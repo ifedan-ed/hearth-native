@@ -53,12 +53,13 @@ object Device {
     }
 
     /** Brings the app back over the browser tab it opened, as the
-     *  launcher would: the activity is singleTask, so the running one comes
-     *  to the front (on tablets the tab is not always above it in one task,
-     *  so the system's back does not always lead there). */
+     *  launcher would: the device's shell starts the activity, and as it is
+     *  singleTask the running one comes to the front. (The app cannot
+     *  start itself from the background, and on tablets the tab is not
+     *  always above it in one task, so the system's back is no sure way.) */
     fun backToApp(scenario: ActivityScenario<*>) {
-        val ctx = instrumentation.targetContext
-        ctx.startActivity(Intent(ctx, MainActivity::class.java).putExtra(LaunchOrigin.EXTRA, origin).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        val pkg = instrumentation.targetContext.packageName
+        shell("am start -n $pkg/.app.MainActivity --es ${LaunchOrigin.EXTRA} $origin")
         repeat(20) {
             if (scenario.state == Lifecycle.State.RESUMED) return
             Thread.sleep(500)
