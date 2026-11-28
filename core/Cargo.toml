@@ -12,7 +12,9 @@ members = [
     "crates/store",
     # Signing in, staying signed in, and connecting the device for sync.
     "crates/session",
-    # Browsing files, online and from the cache.
+    # Uploads and downloads that survive the app stopping.
+    "crates/transfers",
+    # Files: browsing, changes (offline too), lists, sharing, copies.
     "crates/files",
     # The accent colours of an instance's primary colour, as the web's.
     "crates/theme",
@@ -34,15 +36,18 @@ hearth-core-api = { path = "crates/api" }
 hearth-core-store = { path = "crates/store" }
 hearth-core-session = { path = "crates/session" }
 hearth-core-files = { path = "crates/files" }
+hearth-core-transfers = { path = "crates/transfers" }
 hearth-core-theme = { path = "crates/theme" }
 # rustls with ring, never OpenSSL: it cross-builds for iOS and Android with
 # no C library of the system, and ring needs no cmake (aws-lc-rs does).
-reqwest = { version = "0.12.24", default-features = false, features = ["json", "rustls-tls-webpki-roots", "http2"] }
+reqwest = { version = "0.12.24", default-features = false, features = ["json", "rustls-tls-webpki-roots", "http2", "stream"] }
 rusqlite = { version = "0.37", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "fs", "io-util"] }
+# Streams a file's slice as a request body without reading it whole.
+tokio-util = { version = "0.7", features = ["io"] }
 url = "2"
 base64 = "0.22"
 sha2 = "0.10"

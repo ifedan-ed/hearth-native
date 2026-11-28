@@ -8,6 +8,16 @@
 //!     Only these and the schemas they reach are generated, so the core
 //!     compiles in seconds rather than carrying 570 operations.
 //!
+//! A line of operations.txt is `<id>`, `<id> raw` (the answer as
+//! serde_json::Value), `<id> stream` (a call whose body or answer is a
+//! file's bytes: the generator makes a [`RawRequest`] for it, which the
+//! transport or the platform's own background transfer sends) or
+//! `<id> both` (the typed call and the RawRequest: a JSON step that a
+//! background transfer may send while the app is not running). Header
+//! parameters become arguments like query parameters (If-Match,
+//! If-None-Match, Range). An operation that lists a 304 answer is
+//! conditional: its call answers `Conditional<T>`.
+//!
 //! Output: `$OUT_DIR/generated.rs`, included by src/generated.rs.
 //!
 //! Why our own generator rather than a general one (progenitor, typify):
@@ -44,7 +54,7 @@ fn main() {
     // answers the core hands on whole (a passkey prompt's options go to
     // the platform as JSON; typing them would drop members the generator
     // does not know).
-    let lines: Vec<(String, bool)> = std::fs::read_to_string(&ops_path)
+    let lines: Vec<(String, Kind)> = std::fs::read_to_string(&ops_path)
         .expect("read operations.txt")
         .lines()
         .map(|l| l.split('#').next().unwrap().trim().to_string())
@@ -52,7 +62,14 @@ fn main() {
         .map(|l| {
             let mut parts = l.split_whitespace();
             let id = parts.next().unwrap().to_string();
-            (id, parts.next() == Some("raw"))
+            let kind = match parts.next() {
+                None => Kind::Typed,
+                Some("raw") => Kind::Raw,
+                Some("stream") => Kind::Stream,
+                Some("both") => Kind::Both,
+                Some(other) => panic!("operations.txt: unknown kind {other:?} for {id}"),
+            };
+            (id, kind)
         })
         .collect();
     let wanted: Vec<String> = lines.iter().map(|(id, _)| id.clone()).collect();
@@ -70,8 +87,13 @@ fn main() {
                 continue;
             }
             found.insert(id.to_string());
-            let raw = lines.iter().any(|(w, r)| w == id && *r);
-            calls.push_str(&g.operation(path, method, op, raw));
+            let kind = lines.iter().find(|(w, _)| w == id).map(|(_, k)| *k).unwrap_or(Kind::Typed);
+            if kind == Kind::Both {
+                calls.push_str(&g.operation(path, method, op, Kind::Stream));
+                calls.push_str(&g.operation(path, method, op, Kind::Typed));
+            } else {
+                calls.push_str(&g.operation(path, method, op, kind));
+            }
         }
     }
     let missing: Vec<_> = wanted.iter().filter(|w| !found.contains(*w)).collect();
@@ -103,6 +125,19 @@ fn main() {
 
     let dest = PathBuf::from(std::env::var("OUT_DIR").unwrap()).join("generated.rs");
     std::fs::write(dest, out).expect("write generated.rs");
+}
+
+/// How an operation's call is made (operations.txt's second word).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    /// Typed body and answer, sent by the transport.
+    Typed,
+    /// The answer as serde_json::Value.
+    Raw,
+    /// A file's bytes go or come: a RawRequest for whoever sends it.
+    Stream,
+    /// The typed call, and a RawRequest for the platform to send.
+    Both,
 }
 
 /// The generator's state: the document, the structs written so far and
@@ -228,13 +263,16 @@ impl<'a> Gen<'a> {
         self.structs.insert(tname, body.replace("types::", "super::types::"));
     }
 
-    /// One call: `pub async fn <id>(&self, path and query params, body)`.
-    fn operation(&mut self, path: &str, method: &str, op: &Value, raw: bool) -> String {
+    /// One call: `pub async fn <id>(&self, path, query and header
+    /// params, body)`, or for a stream operation `pub fn <id>_request(..)
+    /// -> RawRequest`.
+    fn operation(&mut self, path: &str, method: &str, op: &Value, kind: Kind) -> String {
         let id = op["operationId"].as_str().unwrap();
         let fname = rust_field(&id.replace('-', "_"));
         let mut args = String::new();
         let mut url = format!("\"{}\".to_string()", path);
         let mut query = String::new();
+        let mut headers = String::new();
         for p in op.get("parameters").and_then(Value::as_array).cloned().unwrap_or_default() {
             let pname = p["name"].as_str().unwrap();
             let arg = rust_field(&pname.replace('-', "_").to_lowercase());
@@ -251,49 +289,72 @@ impl<'a> Gen<'a> {
                 }
                 Some("query") if required => {
                     let _ = write!(args, ", {arg}: {pty}");
-                    let _ = writeln!(query, "        q.push((\"{pname}\", {arg}.to_string()));");
+                    let _ = writeln!(query, "        query_params.push((\"{pname}\", {arg}.to_string()));");
                 }
                 Some("query") => {
                     let _ = write!(args, ", {arg}: Option<{pty}>");
                     let _ =
-                        writeln!(query, "        if let Some(v) = {arg} {{ q.push((\"{pname}\", v.to_string())); }}");
+                        writeln!(query, "        if let Some(v) = {arg} {{ query_params.push((\"{pname}\", v.to_string())); }}");
                 }
-                // Headers (If-None-Match) are the transport's business.
+                // Conditions and ranges: always optional, sent as given.
+                Some("header") => {
+                    let _ = write!(args, ", {arg}: Option<&str>");
+                    let _ = writeln!(
+                        headers,
+                        "        if let Some(v) = {arg} {{ header_params.push((\"{pname}\", v.to_string())); }}"
+                    );
+                }
                 _ => {}
             }
         }
+        let summary = op.get("summary").and_then(Value::as_str).unwrap_or(id);
+        let mut s = String::new();
+        let _ = writeln!(s, "    /// {summary} (`{} {path}`, operation `{id}`).", method.to_uppercase());
+        if kind == Kind::Stream {
+            // The bytes are the sender's business; the request is ours.
+            let _ = writeln!(s, "    pub fn {fname}_request(&self{args}) -> crate::RawRequest {{");
+            let _ = writeln!(s, "        let mut query_params: Vec<(&str, String)> = Vec::new();");
+            let _ = writeln!(s, "        let mut header_params: Vec<(&str, String)> = Vec::new();");
+            s.push_str(&query);
+            s.push_str(&headers);
+            let _ = writeln!(s, "        let path = {url};");
+            let _ = writeln!(s, "        self.raw_request(\"{}\", &path, &query_params, &header_params)", method.to_uppercase());
+            s.push_str("    }\n\n");
+            return s.replace("types::", "crate::types::");
+        }
         let mut body_expr = "None".to_string();
         if let Some(rb) = op.get("requestBody")
-            && let Some(s) = rb["content"].get("application/json").map(|c| &c["schema"])
+            && let Some(sc) = rb["content"].get("application/json").map(|c| &c["schema"])
         {
-            let ty = self.rust_type(s, &format!("{}Body", pascal(id)));
+            let ty = self.rust_type(sc, &format!("{}Body", pascal(id)));
             let _ = write!(args, ", body: &{}", ty);
             body_expr = "Some(serde_json::to_value(body).map_err(crate::Error::encode)?)".to_string();
         }
         // The answer: the first 2xx with a JSON body, or none.
         let mut ret = "()".to_string();
-        if raw {
+        let conditional = op["responses"].get("304").is_some();
+        if kind == Kind::Raw {
             ret = "serde_json::Value".to_string();
         } else if let Some(rs) = op["responses"].as_object() {
             for (code, r) in rs {
                 if !code.starts_with('2') {
                     continue;
                 }
-                if let Some(s) = r.get("content").and_then(|c| c.get("application/json")).map(|c| &c["schema"]) {
-                    ret = self.rust_type(s, &format!("{}Output", pascal(id)));
+                if let Some(sc) = r.get("content").and_then(|c| c.get("application/json")).map(|c| &c["schema"]) {
+                    ret = self.rust_type(sc, &format!("{}Output", pascal(id)));
                     break;
                 }
             }
         }
-        let summary = op.get("summary").and_then(Value::as_str).unwrap_or(id);
-        let mut s = String::new();
-        let _ = writeln!(s, "    /// {summary} (`{} {path}`, operation `{id}`).", method.to_uppercase());
+        let (ret, via) = if conditional { (format!("crate::Conditional<{ret}>"), "call_conditional") } else { (ret, "call") };
         let _ = writeln!(s, "    pub async fn {fname}(&self{args}) -> Result<{}, crate::Error> {{", ret);
-        let _ = writeln!(s, "        let mut q: Vec<(&str, String)> = Vec::new();");
+        let _ = writeln!(s, "        let mut query_params: Vec<(&str, String)> = Vec::new();");
+        let _ = writeln!(s, "        let mut header_params: Vec<(&str, String)> = Vec::new();");
         s.push_str(&query);
+        s.push_str(&headers);
         let _ = writeln!(s, "        let path = {url};");
         let _ = writeln!(s, "        let body: Option<serde_json::Value> = {body_expr};");
-        let _ = writeln!(s, "        self.call(reqwest::Method::{}, &path, &q, body).await", method.to_uppercase());
+        let _ = writeln!(s, "        self.{via}(reqwest::Method::{}, &path, &query_params, &header_params, body).await", method.to_uppercase());
         s.push_str("    }\n\n");
         s.replace("types::", "crate::types::")
     }
