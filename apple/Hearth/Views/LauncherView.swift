@@ -56,6 +56,7 @@ struct LauncherGrid: View {
         case "office": "doc.richtext"
         case "talk": "bubble.left.and.bubble.right"
         case "tasks": "checklist"
+        case "spaces": "building.2"
         default: "app"
         }
     }
