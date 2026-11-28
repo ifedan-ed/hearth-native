@@ -134,14 +134,12 @@ android {
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
-        // Release code without R8 and debuggable off, signed with the debug
-        // key, taking the stand-in's address like a debug build: the build
-        // the speed budgets are measured on (a debuggable app starts slower
-        // than what a person installs).
+        // The release build (R8 and its rules, debuggable off) signed with
+        // the debug key and taking the stand-in's address like a debug
+        // build: the build the speed budgets are measured on, and the
+        // emulator's proof that R8 keeps what the core's bindings need.
         create("benchmark") {
             initWith(getByName("release"))
-            isMinifyEnabled = false
-            isShrinkResources = false
             isProfileable = true
             signingConfig = signingConfigs.getByName("debug")
             matchingFallbacks += "release"
