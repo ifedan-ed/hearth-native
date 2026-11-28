@@ -183,6 +183,32 @@ since=$(date "+%Y-%m-%d %H:%M:%S")
 for _ in 1 2 3 4 5; do start /Big; done
 budget_log "$since" >"$out/logs/budget-big-$device.log" 2>&1
 
+# The transfer budgets (N1): one plain start that downloads the stand-in's
+# 64 MiB /Documents/Film.mp4 and uploads it again, through the background
+# URLSession only (HEARTH_TEST_TRANSFERS=background); the app logs both.
+since=$(date "+%Y-%m-%d %H:%M:%S")
+if [ -n "$sim" ]; then
+  env SIMCTL_CHILD_HEARTH_TEST_ORIGIN="$origin" SIMCTL_CHILD_HEARTH_TEST_TRANSFERS=background \
+    SIMCTL_CHILD_HEARTH_TEST_TRANSFER_BUDGET=1 \
+    xcrun simctl launch --terminate-running-process "$udid" com.danvics.hearth >/dev/null
+  for _ in $(seq 1 90); do
+    budget_log "$since" 2>/dev/null | grep -q "budget transfer up" && break
+    sleep 2
+  done
+  xcrun simctl terminate "$udid" com.danvics.hearth
+else
+  env HEARTH_TEST_ORIGIN="$origin" HEARTH_TEST_STORAGE=1 HEARTH_TEST_TRANSFERS=background HEARTH_TEST_TRANSFER_BUDGET=1 \
+    "$bin" >/dev/null 2>&1 &
+  pid=$!
+  for _ in $(seq 1 90); do
+    budget_log "$since" 2>/dev/null | grep -q "budget transfer up" && break
+    sleep 2
+  done
+  kill "$pid"
+  wait "$pid" 2>/dev/null
+fi
+budget_log "$since" >"$out/logs/budget-transfer-$device.log" 2>&1
+
 # Plan 5.4: 400 ms on the phones (the iPad too), 300 ms on the desktops.
 cold_budget=400
 [ "$device" = mac ] && cold_budget=300
@@ -219,6 +245,15 @@ for name, vals in (("of which from the app's first code", main), ("making the co
     if vals:
         unit = "" if name.startswith("pages") else " ms"
         print(f"{device}:   {name}: median {statistics.median(vals):.1f}{unit}")
+# The transfer floors through the background session (N1): 40 MB/s down,
+# 25 MB/s up against the stand-in.
+for kind, floor in (("down", 40.0), ("up", 25.0)):
+    v = values("transfer", rf"budget transfer {kind} bytes=\d+ ms=[\d.]+ mbs=([\d.]+)")
+    if not v:
+        print(f"{device}: 64 MiB {kind}load through the background session: no measurement"); ok = False; continue
+    ok &= v[-1] >= floor
+    print(f"{device}: 64 MiB {kind}load through the background session: {v[-1]:.1f} MB/s; floor {floor:.0f} MB/s: "
+          f"{'within' if v[-1] >= floor else 'UNDER'}")
 sys.exit(0 if ok else 1)
 PY
 budgets=$?

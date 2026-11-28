@@ -17,12 +17,15 @@ struct PhoneShell: View {
     @Environment(\.colours) private var colours
     @State private var tab = PhoneTab.files
     @State private var settingsShown = false
+    @State private var place = Place.myFiles
 
     var body: some View {
         if let files = app.files {
             TabView(selection: $tab) {
                 Tab("Files", systemImage: "folder", value: .files) {
-                    FilesStack(files: files, root: "/", settingsShown: $settingsShown, launcher: nil)
+                    FilesStack(files: files, place: place, root: "/", settingsShown: $settingsShown, launcher: nil,
+                               switcher: $place)
+                        .id(place)
                 }
                 Tab("Apps", systemImage: "square.grid.2x2", value: .apps) {
                     NavigationStack {
@@ -41,7 +44,10 @@ struct PhoneShell: View {
             }
             // A link to a folder: to Files first (its stack opens it).
             .onChange(of: app.route, initial: true) {
-                if case .folder = app.route { tab = .files }
+                if case .folder = app.route {
+                    tab = .files
+                    place = .myFiles
+                }
             }
         }
     }
@@ -51,10 +57,16 @@ struct PhoneShell: View {
     }
 }
 
+/// The sidebar's selection: a place, or a top folder.
+enum SidebarItem: Hashable {
+    case place(Place)
+    case folder(String)
+}
+
 struct SplitShell: View {
     let account: Account
     @Environment(AppModel.self) private var app
-    @State private var place: String? = "/"
+    @State private var place: SidebarItem? = .place(.myFiles)
     @State private var launcherShown = false
     @State private var settingsShown = false
 
@@ -62,11 +74,17 @@ struct SplitShell: View {
         if let files = app.files {
             NavigationSplitView {
                 List(selection: $place) {
-                    Label("All files", systemImage: "folder").tag("/")
-                        .accessibilityIdentifier("place./")
-                    ForEach(files.places, id: \.path) { entry in
-                        Label(entry.name, systemImage: "folder").tag(entry.path)
-                            .accessibilityIdentifier("place.\(entry.path)")
+                    Section {
+                        ForEach(Place.allCases, id: \.self) { p in
+                            Label(p.title, systemImage: p.symbol).tag(SidebarItem.place(p))
+                                .accessibilityIdentifier("place.\(p.rawValue)")
+                        }
+                    }
+                    Section("Folders") {
+                        ForEach(files.places, id: \.path) { entry in
+                            Label(entry.name, systemImage: "folder").tag(SidebarItem.folder(entry.path))
+                                .accessibilityIdentifier("place.\(entry.path)")
+                        }
                     }
                 }
                 .navigationTitle("Files")
@@ -74,13 +92,13 @@ struct SplitShell: View {
                 .navigationSplitViewColumnWidth(min: 180, ideal: 220)
                 #endif
             } detail: {
-                FilesStack(files: files, root: place ?? "/", settingsShown: $settingsShown,
-                           launcher: Launch(account: account, shown: $launcherShown))
+                FilesStack(files: files, place: sidebarPlace, root: sidebarRoot, settingsShown: $settingsShown,
+                           launcher: Launch(account: account, shown: $launcherShown), switcher: nil)
                     .id(place)
             }
             // A link to a folder: from the top of Files (its stack opens it).
             .onChange(of: app.route, initial: true) {
-                if case .folder = app.route { place = "/" }
+                if case .folder = app.route { place = .place(.myFiles) }
             }
             .sheet(isPresented: $settingsShown) {
                 NavigationStack { SettingsView(account: account, core: app.core) }
@@ -89,6 +107,16 @@ struct SplitShell: View {
                 #endif
             }
         }
+    }
+}
+
+extension SplitShell {
+    private var sidebarPlace: Place {
+        if case .place(let p) = place { p } else { .myFiles }
+    }
+
+    private var sidebarRoot: String {
+        if case .folder(let path) = place { path } else { "/" }
     }
 }
 
@@ -102,23 +130,50 @@ struct Launch {
 struct FilesStack: View {
     @Environment(AppModel.self) private var app
     let files: FilesModel
+    /// What the stack starts at: My files (at `root`) or another place.
+    let place: Place
     let root: String
     @Binding var settingsShown: Bool
     let launcher: Launch?
+    /// Phones: the places switched in the top folder's bar.
+    let switcher: Binding<Place>?
     @State private var opened: [String]
+    @State private var presenter = Presenter()
+    @State private var query = ""
 
-    init(files: FilesModel, root: String, settingsShown: Binding<Bool>, launcher: Launch?) {
+    init(files: FilesModel, place: Place, root: String, settingsShown: Binding<Bool>, launcher: Launch?,
+         switcher: Binding<Place>?) {
         self.files = files
+        self.place = place
         self.root = root
         self.launcher = launcher
+        self.switcher = switcher
         _settingsShown = settingsShown
         _opened = State(initialValue: [])
     }
 
     var body: some View {
         NavigationStack(path: $opened) {
-            folder(root)
+            top
+                .searchable(text: $query, prompt: "Search")
+                .onChange(of: query) { files.search.search(query) }
+                .onSubmit(of: .search) { Task { await files.search.askHearth(query) } }
                 .navigationDestination(for: String.self) { folder($0) }
+        }
+        .environment(presenter)
+        .modifier(ItemPresentations(files: files, presenter: presenter))
+        .overlay(alignment: .bottom) {
+            if let notice = files.notice {
+                Text(notice)
+                    .padding(12)
+                    .background(.bar, in: Capsule())
+                    .padding()
+                    .accessibilityIdentifier("files.notice")
+                    .task {
+                        try? await Task.sleep(for: .seconds(4))
+                        files.noticeSeen()
+                    }
+            }
         }
         #if os(macOS)
         .toolbar { launcherButton }
@@ -157,14 +212,58 @@ struct FilesStack: View {
         }
     }
 
-    private func folder(_ path: String) -> some View {
-        FolderView(folder: files.folder(path))
+    /// The stack's first screen: the search's results while searching,
+    /// else the place.
+    @ViewBuilder private var top: some View {
+        Group {
+            if !query.trimmingCharacters(in: .whitespaces).isEmpty {
+                SearchResults(search: files.search, files: files)
+            } else if place == .myFiles {
+                FolderView(folder: files.folder(root), files: files)
+            } else {
+                PlaceView(model: files.place(place), files: files)
+            }
+        }
+        .toolbar {
+            TransfersButton(model: files.transfers)
+            if let switcher {
+                ToolbarItem(placement: Self.switcherPlacement) {
+                    Menu {
+                        Picker("Place", selection: switcher) {
+                            ForEach(Place.allCases, id: \.self) { p in
+                                Label(p.title, systemImage: p.symbol).tag(p)
+                            }
+                        }
+                    } label: {
+                        Label("Places", systemImage: "sidebar.left")
+                    }
+                    .accessibilityIdentifier("place.switcher")
+                }
+            }
             #if os(iOS)
+            launcherButton
+            SettingsButton(shown: $settingsShown)
+            #endif
+        }
+    }
+
+    private func folder(_ path: String) -> some View {
+        FolderView(folder: files.folder(path), files: files)
             .toolbar {
+                TransfersButton(model: files.transfers)
+                #if os(iOS)
                 launcherButton
                 SettingsButton(shown: $settingsShown)
+                #endif
             }
-            #endif
+    }
+
+    static var switcherPlacement: ToolbarItemPlacement {
+        #if os(iOS)
+        .topBarLeading
+        #else
+        .navigation
+        #endif
     }
 
     /// The launcher's button. On iOS each folder's bar carries it; on the
@@ -188,6 +287,23 @@ struct SettingsButton: ToolbarContent {
         ToolbarItem(placement: .primaryAction) {
             Button("Settings", systemImage: "person.crop.circle") { shown = true }
                 .accessibilityIdentifier("settings.open")
+        }
+    }
+}
+
+/// Transfers, with a mark while something needs the person.
+struct TransfersButton: ToolbarContent {
+    let model: TransfersModel
+    @Environment(Presenter.self) private var presenter
+
+    var body: some ToolbarContent {
+        ToolbarItem(placement: .primaryAction) {
+            Button { presenter.transfersShown = true } label: {
+                Label("Transfers", systemImage: model.needsAttention ? "exclamationmark.arrow.triangle.2.circlepath"
+                    : "arrow.up.arrow.down")
+            }
+            .badge(model.active)
+            .accessibilityIdentifier("transfers.open")
         }
     }
 }

@@ -30,6 +30,12 @@ final class HearthUITests: XCTestCase {
         #if os(iOS)
         if device == "ipad" { XCUIDevice.shared.orientation = .landscapeLeft }
         #endif
+        // Tests that change the tree start from the stand-in's own.
+        if let origin = env["HN_STANDIN_ORIGIN"], let url = URL(string: origin + "/standin/reset") {
+            var r = URLRequest(url: url)
+            r.httpMethod = "POST"
+            _ = try? await URLSession.shared.data(for: r)
+        }
     }
 
     // MARK: Flows
@@ -172,6 +178,134 @@ final class HearthUITests: XCTestCase {
         wait("file.Documents")
     }
 
+    /// Files' places and search: Recent, Favourites, Shared with you (and
+    /// Add to My files), Shared by you, Links, Offline; a file opened in
+    /// Quick Look; the item menu; the search's results.
+    func testPlacesAndSearch() throws {
+        try requireStandin()
+        launch(reset: true)
+        signIn("demo", "demo")
+        wait("file.Documents")
+        for place in ["recent", "favourites", "sharedWithMe", "sharedByMe", "links", "offline"] {
+            goTo(place)
+            Thread.sleep(forTimeInterval: 1.5)
+            shot("places", place)
+            if place == "sharedWithMe" {
+                tap("place.add.Trip plans")
+                Thread.sleep(forTimeInterval: 1.5)
+                shot("places", "sharedWithMe-added")
+            }
+        }
+        goTo("myFiles")
+        wait("file.Documents")
+        tap("file.Documents")
+        wait("file.Contract.pdf")
+        openMenu("Contract.pdf")
+        shot("files", "01-menu")
+        choose("action.open", "Open")
+        Thread.sleep(forTimeInterval: 3)
+        shot("files", "02-quicklook", query: false)
+        closePreview()
+        wait("file.Contract.pdf")
+
+        search("contr")
+        Thread.sleep(forTimeInterval: 2)
+        shot("files", "03-search")
+    }
+
+    /// Changes: a new folder, rename, move, favourite, keep offline, delete.
+    func testChanges() throws {
+        try requireStandin()
+        launch(reset: true)
+        signIn("demo", "demo")
+        wait("file.Documents")
+        tap("new.menu")
+        shot("changes", "01-new-menu")
+        choose("new.folder", "New folder")
+        typeInDialog("Inbox", confirm: "Create")
+        wait("file.Inbox")
+        shot("changes", "02-folder-made")
+
+        openMenu("Welcome.txt")
+        choose("action.rename", "Rename")
+        shot("changes", "03-rename")
+        typeInDialog("Hello.txt", confirm: "Rename", replacing: true)
+        wait("file.Hello.txt")
+
+        openMenu("Hello.txt")
+        choose("action.move", "Move")
+        wait("move.Inbox")
+        shot("changes", "04-move")
+        tap("move.Inbox")
+        wait("move.here")
+        tap("move.here")
+        tap("file.Inbox")
+        wait("file.Hello.txt")
+        shot("changes", "05-moved")
+
+        openMenu("Hello.txt")
+        choose("action.favourite", "Add to favourites")
+        openMenu("Hello.txt")
+        choose("action.offline", "Keep offline")
+        Thread.sleep(forTimeInterval: 2)
+        shot("changes", "06-favourite-offline")
+
+        openMenu("Hello.txt")
+        choose("action.delete", "Delete")
+        choose("delete.confirm", "Delete")
+        Thread.sleep(forTimeInterval: 2)
+        XCTAssertFalse(element("file.Hello.txt").exists, "Hello.txt was not deleted")
+        shot("changes", "07-deleted")
+    }
+
+    /// An upload (the test seam's file, as a picked one), the same name
+    /// again: a conflict in Transfers, kept both.
+    func testUploadConflict() throws {
+        try requireStandin()
+        launch(reset: true, upload: true)
+        signIn("demo", "demo")
+        wait("file.Documents")
+        tap("new.menu")
+        choose("new.testfile", "Test file")
+        wait("file.Test upload.txt", timeout: 20)
+        shot("upload", "01-uploaded")
+        tap("new.menu")
+        choose("new.testfile", "Test file")
+        tap("transfers.open")
+        wait("transfer.keepboth", timeout: 20)
+        shot("upload", "02-conflict")
+        tap("transfer.keepboth")
+        Thread.sleep(forTimeInterval: 3)
+        shot("upload", "03-kept-both")
+        tap("transfers.done")
+        let copy = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'file.Test upload (conflict'")).firstMatch
+        XCTAssertTrue(copy.waitForExistence(timeout: 15), "no conflict copy")
+        shot("upload", "04-conflict-copy")
+    }
+
+    /// The sharing screen: a link, a person with Can edit, may share on.
+    func testSharing() throws {
+        try requireStandin()
+        launch(reset: true)
+        signIn("demo", "demo")
+        wait("file.Documents")
+        openMenu("Documents")
+        choose("action.share", "Share")
+        wait("sharing.createlink")
+        shot("sharing", "01-empty")
+        tap("sharing.createlink")
+        wait("sharing.link")
+        type("sharing.find", "ada")
+        wait("sharing.found.Ada Lovelace")
+        shot("sharing", "02-found")
+        tap("sharing.found.Ada Lovelace")
+        wait("sharing.person.Ada Lovelace")
+        reveal("sharing.person.Ada Lovelace")
+        shot("sharing", "03-shared")
+        tap("sharing.done")
+        wait("file.Documents")
+    }
+
     /// Hearth not reachable at start: signed in, the cache shown, "Offline".
     func testOffline() throws {
         try requireStandin()
@@ -244,8 +378,9 @@ final class HearthUITests: XCTestCase {
         try XCTSkipIf(env["HN_STANDIN_ORIGIN"] == nil, "HN_STANDIN_ORIGIN names the stand-in")
     }
 
-    private func launch(reset: Bool, origin: String? = nil, link: String? = nil) {
+    private func launch(reset: Bool, origin: String? = nil, link: String? = nil, upload: Bool = false) {
         app = XCUIApplication()
+        if upload { app.launchEnvironment["HEARTH_TEST_UPLOAD"] = "1" }
         if let link { app.launchEnvironment["HEARTH_TEST_LINK"] = link }
         app.launchEnvironment["HEARTH_TEST_ORIGIN"] = origin ?? env["HN_STANDIN_ORIGIN"]
         if reset { app.launchEnvironment["HEARTH_TEST_RESET"] = "1" }
@@ -295,7 +430,7 @@ final class HearthUITests: XCTestCase {
     /// the sidebar's top place on the Mac.
     private func goBack(from title: String) {
         #if os(macOS)
-        app.staticTexts["All files"].firstMatch.tap()
+        app.staticTexts["My files"].firstMatch.tap()
         #else
         app.navigationBars[title].buttons.element(boundBy: 0).tap()
         #endif
@@ -347,6 +482,81 @@ final class HearthUITests: XCTestCase {
         #else
         let old = (e.value as? String) ?? ""
         e.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: old.count) + text)
+        #endif
+    }
+
+    /// Opens a place: the sidebar on iPad and Mac, the switcher on phones.
+    private func goTo(_ place: String) {
+        if split {
+            tap("place.\(place)")
+        } else {
+            tap("place.switcher")
+            let titles = ["myFiles": "My files", "recent": "Recent", "favourites": "Favourites",
+                          "sharedWithMe": "Shared with you", "sharedByMe": "Shared by you", "links": "Links",
+                          "offline": "Offline"]
+            let b = app.buttons[titles[place]!].firstMatch
+            XCTAssertTrue(b.waitForExistence(timeout: 5), "\(place) is not in the switcher")
+            b.tap()
+        }
+    }
+
+    /// A row's menu.
+    private func openMenu(_ name: String) {
+        tap("file.\(name).menu")
+    }
+
+    /// A menu item or dialog button: by identifier, else by its words (the
+    /// Mac's menus and alerts do not always carry identifiers).
+    private func choose(_ id: String, _ label: String) {
+        if !id.isEmpty {
+            let byID = element(id)
+            if byID.waitForExistence(timeout: 3) {
+                byID.tap()
+                return
+            }
+        }
+        for e in [app.menuItems[label].firstMatch, app.buttons[label].firstMatch] where e.waitForExistence(timeout: 2) {
+            e.tap()
+            return
+        }
+        shot("failed", id)
+        XCTFail("\(id) (\(label)) did not appear")
+    }
+
+    /// Types into the open alert's field and confirms.
+    private func typeInDialog(_ text: String, confirm: String, replacing: Bool = false) {
+        let field = app.textFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5), "the dialog's field did not appear")
+        field.tap()
+        if replacing {
+            #if os(macOS)
+            field.typeKey("a", modifierFlags: .command)
+            #else
+            let old = (field.value as? String) ?? ""
+            field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: old.count))
+            #endif
+        }
+        field.typeText(text)
+        choose("", confirm)
+    }
+
+    private func search(_ text: String) {
+        let field = app.searchFields.firstMatch
+        if !field.waitForExistence(timeout: 3) {
+            app.swipeDown()
+        }
+        XCTAssertTrue(field.waitForExistence(timeout: 5), "no search field")
+        field.tap()
+        field.typeText(text)
+    }
+
+    /// Closes Quick Look (Done on iOS, Escape on the Mac).
+    private func closePreview() {
+        #if os(macOS)
+        app.typeKey(.escape, modifierFlags: [])
+        #else
+        let done = app.buttons["Done"].firstMatch
+        if done.waitForExistence(timeout: 5) { done.tap() } else { app.swipeDown() }
         #endif
     }
 
