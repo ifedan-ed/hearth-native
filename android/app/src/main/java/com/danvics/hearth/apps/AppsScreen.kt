@@ -40,7 +40,7 @@ fun AppsScreen(apps: List<AppLink>, onOpen: (AppDestination) -> Unit, accountBut
     Scaffold(topBar = { TopAppBar(title = { Text(stringResource(R.string.apps)) }, actions = { accountButton() }) }) { padding ->
         LazyVerticalGrid(
             // Tiles grow with the text size, so a name never breaks mid-word.
-            columns = GridCells.Adaptive(minSize = (92 * LocalDensity.current.fontScale).dp),
+            columns = GridCells.Adaptive(minSize = (84 * LocalDensity.current.fontScale).dp),
             modifier = Modifier.padding(padding).fillMaxSize().testTag("apps"),
             contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
