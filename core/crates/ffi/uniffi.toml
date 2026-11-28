@@ -7,3 +7,9 @@ ffi_module_filename = "HearthCoreFFI"
 [bindings.kotlin]
 package_name = "com.danvics.hearth.core"
 cdylib_name = "hearth_core"
+
+# Kotlin's exceptions have a `message` of their own: an error field of
+# that name would be declared twice and the bindings would not compile.
+[bindings.kotlin.rename]
+"CoreError.Refused.message" = "reason"
+"CoreError.Internal.message" = "detail"
