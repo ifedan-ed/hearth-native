@@ -157,6 +157,10 @@ jobs:
     if: github.event_name == 'workflow_dispatch'
     needs: quick
     runs-on: macos-26
+    strategy:
+      fail-fast: false
+      matrix:
+        device: [iphone, ipad]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -175,4 +179,12 @@ jobs:
           HN_LIVE_ORIGIN: ${{ secrets.HN_LIVE_ORIGIN }}
           HN_LIVE_USER: ${{ secrets.HN_LIVE_USER }}
           HN_LIVE_PASSWORD: ${{ secrets.HN_LIVE_PASSWORD }}
-        run: ci/apple/ui-tests.sh iphone
+        run: ci/apple/ui-tests.sh ${{ matrix.device }}
+      # The live screens of a temporary account: kept one day, fetched and
+      # deleted by whoever ran the check (AGENTS.md).
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: apple-live-${{ matrix.device }}
+          path: .work/apple-ui/shots
+          retention-days: 1

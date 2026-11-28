@@ -21,7 +21,8 @@
 # apple/HearthKit (ci/apple/use-core.sh). Writes to $HN_OUT (default
 # .work/apple-ui): shots/*.png, results/*.xcresult, logs/*.log,
 # budgets-DEVICE.txt. LIVE=1 runs the live check instead (testLive, with
-# HN_LIVE_ORIGIN, HN_LIVE_USER, HN_LIVE_PASSWORD; no screenshots kept).
+# HN_LIVE_ORIGIN, HN_LIVE_USER, HN_LIVE_PASSWORD; its screenshots go to
+# shots/ as the others' do, and the workflow keeps them one day only).
 set -uo pipefail
 cd "$(dirname "$0")/../.."
 root=$PWD
@@ -96,8 +97,9 @@ run() {
 if [ "${LIVE:-}" = 1 ]; then
   only=(-only-testing:HearthUITests/HearthUITests/testLive)
   run "live-$device" TEST_RUNNER_HN_LIVE_ORIGIN="$HN_LIVE_ORIGIN" TEST_RUNNER_HN_LIVE_USER="$HN_LIVE_USER" \
-    TEST_RUNNER_HN_LIVE_PASSWORD="$HN_LIVE_PASSWORD" TEST_RUNNER_HN_DEVICE="$device"
-  rm -rf "$out/shots" "$out/results"
+    TEST_RUNNER_HN_LIVE_PASSWORD="$HN_LIVE_PASSWORD" TEST_RUNNER_HN_DEVICE="$device" TEST_RUNNER_HN_SHOTS="$out/shots"
+  # The result bundle and logs may carry the account's name: not kept.
+  rm -rf "$out/results" "$out/logs"
   exit $rc
 fi
 
