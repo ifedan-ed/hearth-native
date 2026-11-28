@@ -151,15 +151,17 @@ struct ItemPresentations: ViewModifier {
             }
             .sheet(item: $presenter.moving) { entry in
                 NavigationStack {
-                    MovePicker(entry: entry, files: files, dir: "/")
-                        .navigationDestination(for: String.self) { MovePicker(entry: entry, files: files, dir: $0) }
+                    MovePicker(entry: entry, files: files, dir: "/", presenter: presenter)
+                        .navigationDestination(for: String.self) {
+                            MovePicker(entry: entry, files: files, dir: $0, presenter: presenter)
+                        }
                 }
                 #if os(macOS)
                     .frame(minWidth: 420, minHeight: 420)
                 #endif
             }
             .sheet(item: $presenter.sharing) { entry in
-                NavigationStack { SharingView(model: files.sharing(entry), files: files) }
+                NavigationStack { SharingView(model: files.sharing(entry), files: files, presenter: presenter) }
                 #if os(macOS)
                     .frame(minWidth: 460, minHeight: 480)
                 #endif

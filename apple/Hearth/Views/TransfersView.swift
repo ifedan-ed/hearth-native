@@ -93,7 +93,9 @@ struct MovePicker: View {
     let entry: FileEntry
     let files: FilesModel
     let dir: String
-    @Environment(Presenter.self) private var presenter
+    /// Handed in: a sheet's pushed screens do not carry the stack's
+    /// environment on the Mac.
+    let presenter: Presenter
 
     var body: some View {
         let folder = files.folder(dir)
