@@ -6,7 +6,13 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Button
@@ -27,7 +33,6 @@ import androidx.core.content.IntentCompat
 import com.danvics.hearth.R
 import com.danvics.hearth.app.HearthApplication
 import com.danvics.hearth.app.MainActivity
-import com.danvics.hearth.files.FolderPicker
 import com.danvics.hearth.transfers.Uploads
 import com.danvics.hearth.ui.HearthTheme
 import kotlinx.coroutines.Dispatchers
@@ -67,7 +72,7 @@ class ShareActivity : ComponentActivity() {
                         sending -> Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
                             CircularProgressIndicator()
                         }
-                        else -> FolderPicker(services.hearth, R.string.upload_here, R.string.upload_here, exclude = null, onPick = { dir ->
+                        else -> FolderScreen(services.hearth, onPick = { dir ->
                             sending = true
                             scope.launch {
                                 withContext(Dispatchers.IO) {
@@ -96,3 +101,65 @@ class ShareActivity : ComponentActivity() {
     }
 
 }
+
+/**
+ * The folder to send to, as a screen of its own (the share sheet's target
+ * is a whole activity): one's folders from the device's cache, listed
+ * again from Hearth on the way down, and Upload here.
+ */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun FolderScreenBody(core: com.danvics.hearth.core.HearthInterface, onPick: (String) -> Unit, onClose: () -> Unit) {
+    val stack = remember { androidx.compose.runtime.mutableStateListOf("/") }
+    val here = stack.last()
+    var rows by remember { mutableStateOf(com.danvics.hearth.files.folders(core, here)) }
+    androidx.compose.runtime.LaunchedEffect(here) {
+        rows = com.danvics.hearth.files.folders(core, here)
+        try {
+            withContext(Dispatchers.Default) { core.refreshFolder(here) }
+        } catch (e: com.danvics.hearth.core.CoreException) {
+            // Offline: the cache is what there is.
+        }
+        rows = com.danvics.hearth.files.folders(core, here)
+    }
+    androidx.activity.compose.BackHandler { if (stack.size > 1) stack.removeAt(stack.lastIndex) else onClose() }
+    androidx.compose.material3.Scaffold(
+        topBar = {
+            androidx.compose.material3.TopAppBar(
+                title = { Text(if (here == "/") stringResource(R.string.my_files) else here.substringAfterLast('/')) },
+                navigationIcon = {
+                    androidx.compose.material3.IconButton(
+                        onClick = { if (stack.size > 1) stack.removeAt(stack.lastIndex) else onClose() },
+                        modifier = Modifier.testTag("picker-up"),
+                    ) {
+                        androidx.compose.material3.Icon(
+                            if (stack.size > 1) androidx.compose.material.icons.Icons.AutoMirrored.Filled.ArrowBack else androidx.compose.material.icons.Icons.Filled.Close,
+                            stringResource(if (stack.size > 1) R.string.back else R.string.close),
+                        )
+                    }
+                },
+            )
+        },
+        bottomBar = {
+            androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp)) {
+                Button(onClick = { onPick(here) }, modifier = Modifier.fillMaxWidth().testTag("picker-ok")) { Text(stringResource(R.string.upload_here)) }
+            }
+        },
+    ) { padding ->
+        androidx.compose.foundation.lazy.LazyColumn(Modifier.padding(padding).fillMaxSize().testTag("folder-picker")) {
+            items(rows.size) { i ->
+                val f = rows[i]
+                androidx.compose.material3.ListItem(
+                    headlineContent = { Text(f.name) },
+                    leadingContent = { androidx.compose.material3.Icon(androidx.compose.ui.res.painterResource(R.drawable.ic_folder), null) },
+                    modifier = Modifier.clickable { stack.add(f.path) }.testTag("pick:${f.name}"),
+                )
+            }
+        }
+    }
+}
+
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun FolderScreen(core: com.danvics.hearth.core.HearthInterface, onPick: (String) -> Unit, onDismiss: () -> Unit) =
+    FolderScreenBody(core, onPick, onDismiss)

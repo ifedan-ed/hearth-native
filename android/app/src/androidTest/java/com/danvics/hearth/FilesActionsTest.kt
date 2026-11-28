@@ -44,9 +44,12 @@ class FilesActionsTest {
         TestSeams.pickFiles = null
     }
 
+    /** Taps the node tagged [tag], found in the unmerged tree: list items
+     *  merge their children's semantics, and the tags inside them (a
+     *  row's menu, a share's role) are on those children. */
     private fun tap(tag: String) {
-        compose.until(tag)
-        compose.onNodeWithTag(tag).performClick()
+        compose.mark(tag)
+        compose.onNodeWithTag(tag, useUnmergedTree = true).performClick()
     }
 
     private fun menu(name: String, action: String) {
@@ -65,7 +68,7 @@ class FilesActionsTest {
             compose.row("IMG_1006.jpg")
             Device.shot("recent")
             tap("place:Favourites")
-            compose.row("Notes")
+            compose.row("Reading list.pdf")
             Device.shot("favourites")
             tap("place:SharedWithMe")
             compose.row("Trip plans")

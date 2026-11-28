@@ -208,7 +208,7 @@ fun FolderPicker(core: HearthInterface, title: Int, confirm: Int, exclude: Strin
 }
 
 /** The folders of [dir] in the cache. */
-private fun folders(core: HearthInterface, dir: String): List<FileEntry> = try {
+internal fun folders(core: HearthInterface, dir: String): List<FileEntry> = try {
     val n = core.folderCount(dir)
     // Folders come first: read until the first file.
     val out = ArrayList<FileEntry>()

@@ -52,6 +52,8 @@ class HearthDocumentsProvider : DocumentsProvider() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     /** Folders being listed on Hearth now, so a query does not list twice. */
     private val refreshing = ConcurrentHashMap.newKeySet<String>()
+    /** When each folder was last listed by the provider. */
+    private val listedAt = ConcurrentHashMap<String, Long>()
     private val writes by lazy { Handler(HandlerThread("hearth-documents-writes").apply { start() }.looper) }
 
     override fun onCreate(): Boolean = true
@@ -98,11 +100,7 @@ class HearthDocumentsProvider : DocumentsProvider() {
 
     override fun queryChildDocuments(parentDocumentId: String, projection: Array<out String>?, sortOrder: String?): Cursor {
         val core = core()
-        val c = object : MatrixCursor(projection ?: DOC_COLUMNS) {
-            override fun getExtras(): Bundle = Bundle().apply {
-                putBoolean(DocumentsContract.EXTRA_LOADING, parentDocumentId in refreshing || !core.folderListed(parentDocumentId))
-            }
-        }
+        val c = MatrixCursor(projection ?: DOC_COLUMNS)
         val n = core.folderCount(parentDocumentId)
         var offset = 0uL
         while (offset < n) {
@@ -110,14 +108,23 @@ class HearthDocumentsProvider : DocumentsProvider() {
             offset += PAGE
         }
         c.setNotificationUri(context!!.contentResolver, DocumentsContract.buildChildDocumentsUri(authority(context!!), parentDocumentId))
-        refresh(parentDocumentId)
+        // Listed again on Hearth when not lately; the cursor says it is
+        // loading only while the folder was never listed (the rows of a
+        // listed folder are good to show, and change notices follow).
+        val started = refresh(parentDocumentId)
+        c.extras = Bundle().apply { putBoolean(DocumentsContract.EXTRA_LOADING, started && !core.folderListed(parentDocumentId)) }
         return c
     }
 
-    /** Lists [dir] on Hearth in the background; the core's folder_changed
-     *  tells the cursor's observers (and a first listing always does). */
-    private fun refresh(dir: String) {
-        if (!refreshing.add(dir)) return
+    /** Lists [dir] on Hearth in the background, unless it was in the last
+     *  [AGAIN_MS] or is being listed; the core's folder_changed tells the
+     *  cursor's observers (and the end of a listing always does). Answers
+     *  whether a listing is under way. */
+    private fun refresh(dir: String): Boolean {
+        val now = System.currentTimeMillis()
+        if ((listedAt[dir] ?: 0L) > now - AGAIN_MS) return dir in refreshing
+        if (!refreshing.add(dir)) return true
+        listedAt[dir] = now
         scope.launch {
             try {
                 services()?.hearth?.refreshFolder(dir)
@@ -128,6 +135,7 @@ class HearthDocumentsProvider : DocumentsProvider() {
                 DocumentsNotify.folder(context!!, dir)
             }
         }
+        return true
     }
 
     override fun querySearchDocuments(rootId: String, query: String, projection: Array<out String>?): Cursor {
@@ -257,6 +265,8 @@ class HearthDocumentsProvider : DocumentsProvider() {
     companion object {
         private const val TAG = "hearth.documents"
         private const val ROOT_ID = "hearth"
+        /** A folder shown again within this is not listed again. */
+        private const val AGAIN_MS = 15_000L
         private val PAGE = 500uL
         private val ROOT_COLUMNS = arrayOf(Root.COLUMN_ROOT_ID, Root.COLUMN_DOCUMENT_ID, Root.COLUMN_TITLE, Root.COLUMN_SUMMARY, Root.COLUMN_ICON, Root.COLUMN_FLAGS)
         private val DOC_COLUMNS = arrayOf(Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME, Document.COLUMN_MIME_TYPE, Document.COLUMN_FLAGS, Document.COLUMN_SIZE, Document.COLUMN_LAST_MODIFIED)
