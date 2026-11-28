@@ -1,0 +1,171 @@
+// The view models over a core in memory.
+
+import Foundation
+import HearthCore
+import Testing
+@testable import HearthKit
+
+@MainActor
+struct AppModelTests {
+    @Test func opensSignedInFromTheKeptSessionAndMeasuresTheColdStart() async {
+        let core = FakeCore()
+        core.kept = account()
+        core.rows["/"] = [entry("/Docs", dir: true), entry("/a.txt")]
+        let seen = Box<[BudgetMeasurement]>([])
+        let app = AppModel(core: core, events: CoreEvents().stream, budgets: budgets(seen))
+        #expect(app.phase == .signedIn(account()))
+        let root = app.files!.root
+        #expect(root.count == 2 && root.entry(at: 0)?.name == "Docs")
+        root.rowAppeared(at: 0)
+        #expect(seen.value.count == 2)
+        #expect(seen.value.last == .coldStartToFiles(.milliseconds(120)))
+    }
+
+    @Test func signsOutOnlyWhenTheCoreSaysSo() async {
+        let core = FakeCore()
+        core.kept = account()
+        core.restored = Restored(account: account(), offline: true)
+        let events = CoreEvents()
+        let app = AppModel(core: core, events: events.stream, budgets: budgets())
+        let run = Task { await app.run() }
+        // Offline at start: still signed in.
+        try? await Task.sleep(for: .milliseconds(50))
+        #expect(app.account != nil)
+        events.signedOut()
+        try? await Task.sleep(for: .milliseconds(50))
+        #expect(app.phase == .signedOut && app.files == nil)
+        run.cancel()
+    }
+
+    @Test func aFolderChangeReloadsThatFolderKeepingItsRows() async {
+        let core = FakeCore()
+        core.kept = account()
+        core.rows["/"] = (0..<250).map { entry("/f\($0)") }
+        let events = CoreEvents()
+        let app = AppModel(core: core, events: events.stream, budgets: budgets())
+        let run = Task { await app.run() }
+        let root = app.files!.root
+        _ = root.entry(at: 220)
+        core.rows["/"] = (0..<251).map { entry("/g\($0)") }
+        events.folderChanged(path: "/")
+        try? await Task.sleep(for: .milliseconds(50))
+        #expect(root.count == 251)
+        let reads = core.pageReads
+        #expect(root.entry(at: 220)?.name == "g220")
+        #expect(core.pageReads == reads, "the pages on screen were read again with the reload")
+        run.cancel()
+    }
+}
+
+@MainActor
+struct SignInModelTests {
+    @Test func passwordThenCode() async {
+        let core = FakeCore()
+        core.signInAnswer = .success(.secondFactor(methods: ["totp", "backup_code"]))
+        core.codeAnswer = .success(.signedIn(account: account()))
+        let done = Box<Account?>(nil)
+        let m = SignInModel(core: core) { done.value = $0 }
+        m.login = " ada "
+        m.password = "pw"
+        #expect(m.canSubmitCredentials)
+        await m.submitCredentials()
+        #expect(m.stage == .secondFactor(methods: [.totp, .backupCode]))
+        #expect(m.method == .totp && !m.canSubmitCode)
+        m.method = .backupCode
+        m.code = "abc"
+        await m.submitCode()
+        #expect(core.calls == ["sign in ada", "code backupCode abc"])
+        #expect(done.value?.username == "ada")
+        #expect(m.password.isEmpty)
+    }
+
+    @Test func showsHearthsWords() async {
+        let core = FakeCore()
+        core.signInAnswer = .failure(.Refused(status: 401, code: "bad_credentials", message: "Wrong username or password"))
+        let m = SignInModel(core: core) { _ in }
+        m.login = "ada"
+        m.password = "x"
+        await m.submitCredentials()
+        #expect(m.error == "Wrong username or password" && m.stage == .credentials && !m.busy)
+    }
+
+    @Test func cancelGoesBack() async {
+        let core = FakeCore()
+        core.signInAnswer = .success(.secondFactor(methods: ["passkey"]))
+        let m = SignInModel(core: core) { _ in }
+        m.login = "ada"
+        m.password = "x"
+        await m.submitCredentials()
+        #expect(m.method == .passkey)
+        m.cancel()
+        #expect(m.stage == .credentials && m.password.isEmpty && core.calls.last == "cancel")
+    }
+}
+
+@MainActor
+struct FolderModelTests {
+    @Test func offlineKeepsTheCache() async {
+        let core = FakeCore()
+        core.rows["/"] = [entry("/a")]
+        core.refreshAnswer = .failure(.Offline)
+        let f = FolderModel(core: core, path: "/", budgets: budgets())
+        await f.refresh()
+        #expect(f.status == .offline && f.count == 1)
+    }
+
+    @Test func emptyOnlyOnceListed() {
+        let core = FakeCore()
+        let f = FolderModel(core: core, path: "/New", budgets: budgets())
+        #expect(!f.isEmpty && f.name == "New")
+        core.rows["/New"] = []
+        f.reload()
+        #expect(f.isEmpty)
+    }
+
+    @Test func placesAreTheTopsFolders() {
+        let core = FakeCore()
+        core.rows["/"] = [entry("/A", dir: true), entry("/B", dir: true), entry("/c.txt")]
+        let files = FilesModel(core: core, budgets: budgets())
+        #expect(files.places.map(\.name) == ["A", "B"])
+        #expect(files.folder("/") === files.root)
+    }
+}
+
+@MainActor
+struct LauncherAndSyncTests {
+    struct Web: WebScreens { func open(path: String) async throws {} }
+
+    @Test func webAppsWaitForTheirOpener() {
+        let items = Launcher.items(for: account(apps: ["files", "mail"]), webScreens: nil)
+        #expect(items.map(\.available) == [true, false])
+        #expect(items[1].destination == .web(path: "/mail"))
+        #expect(Launcher.items(for: account(apps: ["mail"]), webScreens: Web())[0].available)
+    }
+
+    final class Browser: BrowserPresenter {
+        var shown: [String] = []
+        func present(_ url: URL) { shown.append(url.absoluteString) }
+        func dismiss() { shown.append("dismissed") }
+    }
+
+    @Test func connectPollsUntilConnected() async {
+        let core = FakeCore()
+        core.polls = [.pending, .connected(deviceId: "d_1")]
+        let m = SyncConnectModel(core: core, sleep: { _ in })
+        #expect(m.state == .notConnected)
+        let browser = Browser()
+        m.connect(deviceName: "Phone", browser: browser)
+        await m.finished()
+        #expect(m.state == .connected(deviceID: "d_1"))
+        #expect(browser.shown == ["https://hearth.test/connect/g1", "dismissed"])
+    }
+
+    @Test func deniedIsShown() async {
+        let core = FakeCore()
+        core.polls = [.denied]
+        let m = SyncConnectModel(core: core, sleep: { _ in })
+        m.connect(deviceName: "Phone", browser: Browser())
+        await m.finished()
+        #expect(m.state == .denied)
+    }
+}

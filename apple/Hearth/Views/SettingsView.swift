@@ -1,0 +1,104 @@
+// Settings: the account, connecting this device for sync, signing out.
+
+import HearthCore
+import HearthKit
+import SwiftUI
+
+struct SettingsView: View {
+    let account: Account
+    @Environment(AppModel.self) private var app
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.colours) private var colours
+    @State private var sync: SyncConnectModel
+    @State private var browser = SystemBrowser()
+    @State private var confirmSignOut = false
+
+    init(account: Account, core: any HearthProtocol) {
+        self.account = account
+        _sync = State(initialValue: SyncConnectModel(core: core))
+    }
+
+    var body: some View {
+        Form {
+            Section("Account") {
+                LabeledContent("Name", value: account.displayName)
+                LabeledContent("Username", value: account.username)
+                LabeledContent("Hearth", value: account.instanceName)
+            }
+            Section("Sync") { syncRow }
+            Section {
+                Button("Sign out", role: .destructive) { confirmSignOut = true }
+                    .accessibilityIdentifier("settings.signout")
+            }
+        }
+        .formStyle(.grouped)
+        .navigationTitle("Settings")
+        .confirmationDialog("Sign out", isPresented: $confirmSignOut) {
+            Button("Sign out", role: .destructive) {
+                Task {
+                    await app.signOut()
+                    dismiss()
+                }
+            }
+            .accessibilityIdentifier("settings.signout.confirm")
+        }
+        #if os(iOS)
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Done") { dismiss() }.accessibilityIdentifier("settings.done")
+            }
+        }
+        #endif
+    }
+
+    @ViewBuilder private var syncRow: some View {
+        switch sync.state {
+        case .notConnected:
+            connectButton
+        case .waiting(let code):
+            HStack {
+                ProgressView()
+                Text("Waiting")
+                if !code.isEmpty { Text(code).monospaced() }
+                Spacer()
+                Button("Cancel") { sync.cancel() }
+            }
+            .accessibilityIdentifier("sync.waiting")
+        case .connected:
+            Label("Connected", systemImage: "checkmark.circle.fill")
+                .foregroundStyle(.tint)
+                .accessibilityIdentifier("sync.connected")
+        case .denied:
+            LabeledContent("Denied") { connectButton }
+        case .expired:
+            LabeledContent("Expired") { connectButton }
+        case .failed(let message):
+            Text(message).foregroundStyle(Color(colours.danger))
+            connectButton
+        }
+    }
+
+    private var connectButton: some View {
+        Button("Connect this device") { sync.connect(deviceName: Device.name, browser: browser) }
+            .accessibilityIdentifier("sync.connect")
+    }
+}
+
+#if os(macOS)
+/// The Mac's Settings window.
+struct MacSettingsView: View {
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        Group {
+            if let account = app.account {
+                SettingsView(account: account, core: app.core)
+            } else {
+                ContentUnavailableView("Signed out", systemImage: "person.crop.circle")
+            }
+        }
+        .frame(width: 460, height: 380)
+        .tint(Color(HearthColours(primary: app.account?.primary ?? "").accent))
+    }
+}
+#endif

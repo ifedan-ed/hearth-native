@@ -1,0 +1,66 @@
+#!/bin/bash
+# image: swift
+#
+# ci/lanes/swift.sh - the Apple app's logic (apple/HearthKit) built and
+# tested on Linux against the core's Linux library: no Mac needed for
+# most Swift changes (plan 7.1). Steps:
+#   1. the core's .so and the stand-in Hearth (debug, quick to build);
+#   2. the Swift bindings from that library (UniFFI library mode), written
+#      into the package as its HearthCore target, with the C header and a
+#      module map as the HearthCoreFFI system library;
+#   3. the stand-in started on a free port, and `swift test`, whose
+#      stand-in tests use it (HN_STANDIN_ORIGIN).
+# Run with `testrun native <checkout> swift`, on GitHub by
+# .github/workflows/apple.yml (job linux), or anywhere the swift image runs.
+# Writes to $HN_OUT (default .work/out): swift-test.txt.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+root=$PWD
+out=${HN_OUT:-$root/.work/out}
+mkdir -p "$out" "$root/.work/tmp"
+export TMPDIR=$root/.work/tmp
+jobs=${HN_JOBS:-$(nproc)}
+# The Linux toolchain alone: the toolchain file's Apple and Android
+# targets are not needed here.
+export RUSTUP_TOOLCHAIN=1.100.0
+target=${CARGO_TARGET_DIR:-$root/core/target}
+export CARGO_TARGET_DIR=$target
+step() { echo "== $* ($(date +%H:%M:%S))"; }
+
+step core and stand-in
+(cd core && cargo build -p hearth-core-ffi -p hearth-core-standin --locked -j "$jobs")
+
+step bindings
+kit=$root/apple/HearthKit
+gen=$root/.work/swift-bindings
+rm -rf "$gen" && mkdir -p "$gen"
+(cd core && cargo run -q -p hearth-core-ffi --features bindgen --bin uniffi-bindgen --locked -j "$jobs" -- \
+  generate --library "$target/debug/libhearth_core.so" --language swift --out-dir "$gen")
+mkdir -p "$kit/Sources/HearthCore" "$kit/Sources/HearthCoreFFI"
+cp "$gen/HearthCore.swift" "$kit/Sources/HearthCore/"
+cp "$gen/HearthCoreFFI.h" "$kit/Sources/HearthCoreFFI/"
+# UniFFI's module map names Apple's modules (Darwin); Linux's links the .so.
+cat > "$kit/Sources/HearthCoreFFI/module.modulemap" <<'MAP'
+module HearthCoreFFI {
+    header "HearthCoreFFI.h"
+    link "hearth_core"
+    export *
+}
+MAP
+
+step stand-in
+port=$((20000 + RANDOM % 20000))
+"$target/debug/hearth-standin" --listen "127.0.0.1:$port" &
+standin=$!
+trap 'kill $standin 2>/dev/null || true' EXIT
+for _ in $(seq 1 50); do
+  curl -fsS "http://127.0.0.1:$port/api/v1/sync/hello" >/dev/null 2>&1 && break
+  sleep 0.1
+done
+
+step swift test
+cd "$kit"
+export HN_STANDIN_ORIGIN="http://127.0.0.1:$port"
+export LD_LIBRARY_PATH="$target/debug${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+swift --version
+swift test -Xlinker -L"$target/debug" 2>&1 | tee "$out/swift-test.txt"

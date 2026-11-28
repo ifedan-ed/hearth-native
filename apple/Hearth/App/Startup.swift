@@ -1,0 +1,105 @@
+// Making the core once per process: its settings from Info.plist, the
+// Keychain, the data folder in the App Group.
+
+import Foundation
+import HearthCore
+import HearthKit
+import os
+
+/// The app's start: the core and the app model, or why there is none.
+enum Startup {
+    case ready(AppModel)
+    case failed(String)
+
+    @MainActor
+    static func start() -> Startup {
+        do {
+            let settings = try LaunchSettings.read()
+            let events = CoreEvents()
+            let config = CoreConfig(origin: settings.origin, dataDir: settings.dataDir.path,
+                                    platform: Device.platform, build: Device.build, version: Device.version)
+            let core = try Hearth(config: config, secrets: settings.secrets, observer: events)
+            let log = Logger(subsystem: "com.danvics.hearth", category: "budget")
+            let budgets = Budgets(sinceProcessStart: ProcessClock.sinceStart) { measurement in
+                log.notice("\(measurement.line, privacy: .public)")
+            }
+            return .ready(AppModel(core: core, events: events.stream, budgets: budgets))
+        } catch {
+            return .failed(CoreErrors.message(error))
+        }
+    }
+}
+
+/// What the core is made with. Each comes from one place: Info.plist
+/// (Config/Hearth.xcconfig). Debug builds alone also read the UI tests'
+/// settings from the launch environment:
+///   HEARTH_TEST_ORIGIN   the stand-in Hearth's address
+///   HEARTH_TEST_RESET=1  start signed out with an empty data folder
+///   HEARTH_TEST_STORAGE=1 keep the session in a file in the app's
+///                        temporary folder (the Mac's ad hoc test build
+///                        has no Keychain group: Config/CI.xcconfig)
+struct LaunchSettings {
+    let origin: String
+    let dataDir: URL
+    let secrets: SecretStore
+
+    enum Failure: Error, CustomStringConvertible {
+        case missing(String)
+        case appGroup(String)
+        var description: String {
+            switch self {
+            case .missing(let key): "Info.plist has no \(key)"
+            case .appGroup(let id): "No App Group container for \(id)"
+            }
+        }
+    }
+
+    static func read() throws -> LaunchSettings {
+        #if DEBUG
+        let env = ProcessInfo.processInfo.environment
+        let origin = try env["HEARTH_TEST_ORIGIN"] ?? value("HearthOrigin")
+        let storage = try env["HEARTH_TEST_STORAGE"] == "1" ? Storage.testFile : Storage.device
+        if env["HEARTH_TEST_RESET"] == "1" {
+            for key in ["session", "account", "sync-token", "sync-device"] { storage.secrets.delete(key: key) }
+            try? FileManager.default.removeItem(at: storage.dataDir)
+        }
+        #else
+        let origin = try value("HearthOrigin")
+        let storage = try Storage.device
+        #endif
+        return LaunchSettings(origin: origin, dataDir: storage.dataDir, secrets: storage.secrets)
+    }
+
+    /// Where the session and the cache live.
+    private struct Storage {
+        let dataDir: URL
+        let secrets: SecretStore
+
+        /// The Keychain group and the App Group container, shared with the
+        /// extensions (N1).
+        static var device: Storage {
+            get throws {
+                let group = try value("HearthAppGroup")
+                guard let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) else {
+                    throw Failure.appGroup(group)
+                }
+                return Storage(dataDir: container.appending(path: "Library/Application Support/Hearth", directoryHint: .isDirectory),
+                               secrets: KeychainStore(group: try value("HearthKeychainGroup")))
+            }
+        }
+
+        #if DEBUG
+        static var testFile: Storage {
+            let dir = FileManager.default.temporaryDirectory.appending(path: "HearthTest", directoryHint: .isDirectory)
+            return Storage(dataDir: dir, secrets: FileSecretStore(file: dir.deletingLastPathComponent().appending(path: "hearth-test-secrets.json")))
+        }
+        #endif
+    }
+
+    private static func value(_ key: String) throws -> String {
+        guard let v = Bundle.main.object(forInfoDictionaryKey: key) as? String, !v.isEmpty else {
+            throw Failure.missing(key)
+        }
+        return v
+    }
+}

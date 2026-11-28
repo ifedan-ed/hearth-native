@@ -1,0 +1,54 @@
+// Formatting, colours and the passkey JSON.
+
+import Foundation
+import Testing
+@testable import HearthKit
+
+struct ValueTests {
+    let formats: Formats = {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "UTC")!
+        return Formats(locale: Locale(identifier: "en_GB"), calendar: cal)
+    }()
+    let now = Date(timeIntervalSince1970: 1_795_000_000) // 2026-11-18 (UTC)
+
+    @Test func sizes() {
+        #expect(formats.size(0) == "Zero KB" || formats.size(0) == "Zero bytes")
+        #expect(formats.size(4_200_000) == "4.2 MB")
+        #expect(formats.size(1_024) == "1 kB" || formats.size(1_024) == "1 KB")
+    }
+
+    @Test func datesByDistance() {
+        let ms = { (d: Date) in Int64(d.timeIntervalSince1970 * 1000) }
+        #expect(formats.date(ms: ms(now.addingTimeInterval(-3600)), now: now).contains(":"))
+        let earlier = formats.date(ms: ms(now.addingTimeInterval(-86_400 * 30)), now: now)
+        #expect(earlier.contains("Oct") && !earlier.contains("2026"))
+        #expect(formats.date(ms: ms(now.addingTimeInterval(-86_400 * 400)), now: now).contains("2025"))
+    }
+
+    @Test func colours() {
+        #expect(RGB(hex: "#ff8000") == RGB(0xff8000))
+        #expect(RGB(hex: "") == nil && RGB(hex: "#12345") == nil)
+        #expect(RGB(0xff8000).green > 0.5 && RGB(0xff8000).green < 0.51)
+        // The core's palette: an accent for both themes, also for no primary.
+        #expect(HearthColours(primary: "#0f6cbd").accent.light != HearthColours(primary: "#0f6cbd").accent.dark)
+        _ = HearthColours(primary: "")
+    }
+
+    @Test func passkeyOptionsAndAnswer() throws {
+        let c = try PasskeyChallenge(json: #"{"challenge":"AAEC_w","rpId":"hearth.test","allowCredentials":[{"id":"BAU","type":"public-key"}],"userVerification":"required"}"#)
+        #expect(c.challenge == Data([0, 1, 2, 255]) && c.relyingParty == "hearth.test")
+        #expect(c.allowedCredentials == [Data([4, 5])] && c.userVerification == "required")
+        #expect(throws: PasskeyError.malformed("rpId")) { try PasskeyChallenge(json: #"{"challenge":"AA"}"#) }
+
+        let a = PasskeyAssertion(credentialID: Data([251, 255]), clientDataJSON: Data("{}".utf8),
+                                 authenticatorData: Data([1]), signature: Data([2]), userHandle: nil)
+        #expect(a.json() == #"{"authenticatorAttachment":"platform","clientExtensionResults":{},"id":"-_8","rawId":"-_8","response":{"authenticatorData":"AQ","clientDataJSON":"e30","signature":"Ag"},"type":"public-key"}"#)
+    }
+
+    @Test func budgetLines() {
+        #expect(BudgetMeasurement.coldStartToFiles(.milliseconds(312)).line == "budget cold-start-files ms=312.0")
+        #expect(BudgetMeasurement.folderFirstRows(entries: 10_000, .microseconds(12_500)).line
+            == "budget folder-first-rows entries=10000 ms=12.5")
+    }
+}
