@@ -140,6 +140,10 @@ iOS 26 and macOS 26, Swift 6 with strict concurrency.
   at once (also offline), then refreshed from Hearth; pull to refresh.
 - Settings: the account, connecting the device for sync (Hearth's device
   grant, approved in the system browser), signing out.
+- Links: Hearth's links open in the app (Associated Domains, the host from
+  `Hearth.xcconfig`): `/files` and `/files/all/<path>` open that folder,
+  `/s/<token>` shows the public link's page in a web view. The app's own
+  scheme takes the same paths (`hearth:///files/all/Documents`).
 
 Build on a Mac:
 
