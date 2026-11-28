@@ -49,7 +49,7 @@ guard let origin = ProcessInfo.processInfo.environment["HN_STANDIN_ORIGIN"] else
 }
 /// Where the memory goes, step by step (printed with the result).
 var steps: [String] = []
-func note(_ step: String) { steps.append("\(step)=\(String(format: "%.1f", Double(footprint()) / 1_048_576))") }
+@MainActor func note(_ step: String) { steps.append("\(step)=\(String(format: "%.1f", Double(footprint()) / 1_048_576))") }
 note("start")
 let dir = FileManager.default.temporaryDirectory.appendingPathComponent("provider-probe-\(UUID().uuidString)")
 let core = try Hearth(config: CoreConfig(origin: origin, dataDir: dir.path, platform: "ios", build: 1, version: "0.1.0",
