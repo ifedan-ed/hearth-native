@@ -616,6 +616,20 @@ impl Hearth {
         Ok(self.files()?.kept_by(&path)?)
     }
 
+    /// What the person keeps offline (each pin: a file, or a folder and
+    /// everything below it), by path; pins whose entry left the cache are
+    /// not listed.
+    pub fn kept_items(&self) -> Result<Vec<FileEntry>, CoreError> {
+        let f = self.files()?;
+        let mut out = Vec::new();
+        for (path, _) in f.store().pins()? {
+            if let Some(e) = f.entry(&path)? {
+                out.push(row(&f, e)?);
+            }
+        }
+        Ok(out)
+    }
+
     /// Bytes on the device: kept, then opened.
     pub fn copies_size(&self) -> Result<Vec<i64>, CoreError> {
         let (k, o) = self.files()?.copies_size()?;
