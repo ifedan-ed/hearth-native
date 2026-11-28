@@ -157,9 +157,6 @@ struct ProviderTests {
     /// Plan 5.4: a folder of 1,000 items enumerated in 50 ms (here: the
     /// first 1,000 of /Big, page by page, as the system asks for them).
     @Test func aThousandItemsWithinBudget() async throws {
-        #if canImport(Darwin)
-        let before = footprint()
-        #endif
         let (core, _) = try makeCore(MemorySecrets())
         _ = try await core.signIn(login: "demo", password: "demo")
         _ = try await core.refreshFolder(path: "/")
@@ -186,15 +183,6 @@ struct ProviderTests {
         #expect(catalog.parentIdentifier(docs) == ProviderCatalog.root)
         let changes = try catalog.changes(since: 0)
         #expect(!changes.updated.isEmpty && changes.anchor > 0)
-        #if canImport(Darwin)
-        // The extension's memory (budget 15 MB): what making the core and
-        // reading 1,000 items adds to this process's footprint, as the
-        // extension holds them (its own frameworks aside: measured in the
-        // extension by the system, not here).
-        let mb = Double(footprint() &- before) / 1_048_576
-        print("budget provider-memory added-mb=\(String(format: "%.1f", mb))")
-        #expect(mb < 15, "the core and 1,000 items add \(mb) MB")
-        #endif
     }
 
     @Test func theShareSheetQueuesUploads() async throws {
@@ -212,17 +200,3 @@ struct ProviderTests {
     }
 }
 
-#if canImport(Darwin)
-import Darwin
-
-/// This process's physical footprint (what iOS counts against an
-/// extension's limit), in bytes.
-func footprint() -> UInt64 {
-    var info = task_vm_info_data_t()
-    var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
-    let kr = withUnsafeMutablePointer(to: &info) {
-        $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count) }
-    }
-    return kr == KERN_SUCCESS ? info.phys_footprint : 0
-}
-#endif

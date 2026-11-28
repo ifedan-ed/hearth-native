@@ -35,6 +35,11 @@ let package = Package(
         .target(name: "HearthDesign"),
         .target(name: "HearthKit", dependencies: ["HearthCore", "HearthDesign"]),
         .testTarget(name: "HearthKitTests", dependencies: ["HearthKit", "HearthCore"]),
+        // The File Provider extension's memory budget (plan 5.4: 15 MB),
+        // measured in a process of its own that does what the extension
+        // does: the core made, a folder listed and 1,000 items read
+        // (.github/workflows/apple.yml, quick).
+        .executableTarget(name: "provider-probe", dependencies: ["HearthKit", "HearthCore"], path: "Sources/ProviderProbe"),
     ],
     swiftLanguageModes: [.v6]
 )

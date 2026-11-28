@@ -93,6 +93,11 @@ jobs:
           .work/apple-core/hearth-standin --listen 127.0.0.1:18990 &
           cd apple/HearthKit
           HN_STANDIN_ORIGIN=http://127.0.0.1:18990 swift test
+      - name: File Provider memory
+        run: |
+          .work/apple-core/hearth-standin --listen 127.0.0.1:18991 &
+          cd apple/HearthKit
+          HN_STANDIN_ORIGIN=http://127.0.0.1:18991 swift run -c release provider-probe
       - name: Build for iOS
         run: |
           xcodebuild -project apple/Hearth.xcodeproj -scheme Hearth -configuration Debug \
