@@ -16,7 +16,9 @@ import com.danvics.hearth.platform.CoreEvents
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * The Files area: where the person is (a stack of folders), the selected
@@ -90,7 +92,8 @@ class FilesModel(
         rows.refreshing = true
         viewModelScope.launch {
             try {
-                core.refreshFolder(path)
+                // Off the main thread, so a folder opening is not slowed by it.
+                withContext(Dispatchers.Default) { core.refreshFolder(path) }
                 offline = false
             } catch (e: CoreException.Offline) {
                 offline = true

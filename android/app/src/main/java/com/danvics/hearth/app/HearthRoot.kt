@@ -1,6 +1,5 @@
 package com.danvics.hearth.app
 
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Icon
@@ -18,6 +17,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -72,33 +72,32 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
         return
     }
     val accountButton = @Composable { AccountButton(s.account) { settings = true } }
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        val wide = maxWidth >= WIDE
-        NavigationSuiteScaffold(
-            layoutType = if (wide) NavigationSuiteType.NavigationRail else NavigationSuiteType.NavigationBar,
-            navigationSuiteItems = {
-                item(
-                    selected = area == Area.Files, onClick = { area = Area.Files },
-                    icon = { Icon(painterResource(R.drawable.ic_app_files), null) },
-                    label = { Text(stringResource(R.string.files)) },
-                    modifier = Modifier.testTag("nav:files"),
-                )
-                item(
-                    selected = area == Area.Apps, onClick = { area = Area.Apps },
-                    icon = { Icon(painterResource(R.drawable.ic_apps), null) },
-                    label = { Text(stringResource(R.string.apps)) },
-                    modifier = Modifier.testTag("nav:apps"),
-                )
-            },
-        ) {
-            when (area) {
-                Area.Files -> FilesScreen(files, wide, accountButton)
-                Area.Apps -> AppsScreen(
-                    s.account.apps,
-                    onOpen = { d -> if (d is AppDestination.Files) area = Area.Files },
-                    accountButton = accountButton,
-                )
-            }
+    // The window's width, read directly: no subcomposition in the first frame.
+    val wide = LocalConfiguration.current.screenWidthDp.dp >= WIDE
+    NavigationSuiteScaffold(
+        layoutType = if (wide) NavigationSuiteType.NavigationRail else NavigationSuiteType.NavigationBar,
+        navigationSuiteItems = {
+            item(
+                selected = area == Area.Files, onClick = { area = Area.Files },
+                icon = { Icon(painterResource(R.drawable.ic_app_files), null) },
+                label = { Text(stringResource(R.string.files)) },
+                modifier = Modifier.testTag("nav:files"),
+            )
+            item(
+                selected = area == Area.Apps, onClick = { area = Area.Apps },
+                icon = { Icon(painterResource(R.drawable.ic_apps), null) },
+                label = { Text(stringResource(R.string.apps)) },
+                modifier = Modifier.testTag("nav:apps"),
+            )
+        },
+    ) {
+        when (area) {
+            Area.Files -> FilesScreen(files, wide, accountButton)
+            Area.Apps -> AppsScreen(
+                s.account.apps,
+                onOpen = { d -> if (d is AppDestination.Files) area = Area.Files },
+                accountButton = accountButton,
+            )
         }
     }
 }

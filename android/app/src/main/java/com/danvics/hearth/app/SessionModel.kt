@@ -11,7 +11,9 @@ import com.danvics.hearth.signin.SignInOutcome
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Where the app is: signed out, signed in, or too old for Hearth. */
 sealed interface SessionState {
@@ -80,7 +82,10 @@ class SessionModel(private val core: HearthInterface, events: CoreEvents) : View
     /** The kept session, checked with Hearth. */
     private suspend fun check() {
         try {
-            val r = core.restore()
+            // Off the main thread: the first poll of a core call does real
+            // work (the async runtime, the request), and the first frame
+            // must not wait for it.
+            val r = withContext(Dispatchers.Default) { core.restore() }
             state.value = r.account?.let { SessionState.SignedIn(it, r.offline, epoch) } ?: SessionState.SignedOut
         } catch (e: CoreException.UpdateRequired) {
             state.value = SessionState.UpdateRequired
