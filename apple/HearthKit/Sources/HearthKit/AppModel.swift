@@ -38,7 +38,7 @@ public final class AppModel {
         self.budgets = budgets
         var kept: Account?
         do {
-            kept = try core.resume()
+            kept = try core.restoreKept()
         } catch {
             storeError = CoreErrors.message(error)
         }

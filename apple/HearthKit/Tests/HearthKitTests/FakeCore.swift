@@ -18,7 +18,7 @@ final class FakeCore: HearthProtocol, @unchecked Sendable {
     private(set) var calls: [String] = []
     private(set) var pageReads = 0
 
-    func resume() throws -> Account? { kept }
+    func restoreKept() throws -> Account? { kept }
     func account() -> Account? { kept }
     func apiVersions() -> [UInt32] { [1, 1] }
     func cancelSignIn() { calls.append("cancel") }
