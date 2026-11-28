@@ -1,0 +1,71 @@
+// provider-probe: the File Provider extension's work in a process of its
+// own, and that process's memory, for the extension's budget (15 MB,
+// plan 5.4). HN_STANDIN_ORIGIN names the stand-in Hearth.
+//
+//   HN_STANDIN_ORIGIN=http://127.0.0.1:18990 swift run -c release provider-probe
+//
+// Prints `budget provider-memory mb=<n> items=<n>` and fails over budget.
+
+import Foundation
+import HearthCore
+import HearthKit
+#if canImport(Darwin)
+import Darwin
+#endif
+
+final class Secrets: SecretStore, @unchecked Sendable {
+    private var values: [String: String] = [:]
+    private let lock = NSLock()
+    func get(key: String) -> String? { lock.withLock { values[key] } }
+    func set(key: String, value: String) { lock.withLock { values[key] = value } }
+    func delete(key: String) { lock.withLock { _ = values.removeValue(forKey: key) } }
+}
+
+final class Quiet: CoreObserver, @unchecked Sendable {
+    func folderChanged(path: String) {}
+    func signedOut() {}
+    func transfersChanged() {}
+    func transferProgress(id: Int64, done: Int64, size: Int64) {}
+}
+
+/// This process's physical footprint, what iOS counts against an
+/// extension's limit.
+func footprint() -> UInt64 {
+    #if canImport(Darwin)
+    var info = task_vm_info_data_t()
+    var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
+    let kr = withUnsafeMutablePointer(to: &info) {
+        $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count) }
+    }
+    return kr == KERN_SUCCESS ? info.phys_footprint : 0
+    #else
+    return 0
+    #endif
+}
+
+guard let origin = ProcessInfo.processInfo.environment["HN_STANDIN_ORIGIN"] else {
+    print("HN_STANDIN_ORIGIN names the stand-in")
+    exit(2)
+}
+let dir = FileManager.default.temporaryDirectory.appendingPathComponent("provider-probe-\(UUID().uuidString)")
+let core = try Hearth(config: CoreConfig(origin: origin, dataDir: dir.path, platform: "ios", build: 1, version: "0.1.0",
+                                         deviceName: "Probe"),
+                      secrets: Secrets(), observer: Quiet())
+_ = try await core.signIn(login: "demo", password: "demo")
+_ = try await core.refreshFolder(path: "/")
+let catalog = ProviderCatalog(core: core)
+let big = try core.folderId(path: "/Big").map { String($0) } ?? ProviderCatalog.root
+try await catalog.refresh(big)
+var items = 0
+var offset: UInt64? = 0
+while let o = offset, items < 1000 {
+    let page = try catalog.page(big, from: o)
+    items += page.items.count
+    offset = page.next
+}
+let mb = Double(footprint()) / 1_048_576
+print("budget provider-memory mb=\(String(format: "%.1f", mb)) items=\(items)")
+try? FileManager.default.removeItem(at: dir)
+#if canImport(Darwin)
+exit(mb <= 15 ? 0 : 1)
+#endif
