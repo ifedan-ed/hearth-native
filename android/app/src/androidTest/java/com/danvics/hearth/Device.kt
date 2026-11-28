@@ -52,15 +52,17 @@ object Device {
         return ActivityScenario.launch(intent)
     }
 
-    /** Presses the system's back (in whatever app is on top) until
-     *  [scenario]'s activity is resumed again. */
+    /** Brings the app back over the browser tab it opened, as the
+     *  launcher would: the activity is singleTask, so the running one comes
+     *  to the front (on tablets the tab is not always above it in one task,
+     *  so the system's back does not always lead there). */
     fun backToApp(scenario: ActivityScenario<*>) {
-        repeat(5) {
-            Thread.sleep(1500)
+        val ctx = instrumentation.targetContext
+        ctx.startActivity(Intent(ctx, MainActivity::class.java).putExtra(LaunchOrigin.EXTRA, origin).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        repeat(20) {
             if (scenario.state == Lifecycle.State.RESUMED) return
-            shell("input keyevent KEYCODE_BACK")
+            Thread.sleep(500)
         }
-        Thread.sleep(1500)
         check(scenario.state == Lifecycle.State.RESUMED) { "the app did not come back: ${scenario.state}" }
     }
 
