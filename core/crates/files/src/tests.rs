@@ -193,3 +193,41 @@ async fn a_kept_folder_is_fetched_and_kept_current() {
     assert!(!f.copy("/K/a.txt").unwrap().unwrap().kept);
     assert!(f.transfers().list().unwrap().iter().all(|t| t.state == TransferState::Done));
 }
+
+#[tokio::test]
+async fn a_listing_waits_for_the_changes_made_offline() {
+    let dir = tempfile::tempdir().unwrap();
+    let f = files(dir.path());
+    let s = MockServer::start().await;
+    // Hearth before the move, and after it.
+    let moved = Arc::new(Mutex::new(false));
+    struct Listing(Arc<Mutex<bool>>);
+    impl Respond for Listing {
+        fn respond(&self, _: &Request) -> ResponseTemplate {
+            let kids = if *self.0.lock().unwrap() {
+                vec![item("/b.txt", false, "e1")]
+            } else {
+                vec![item("/a.txt", false, "e1")]
+            };
+            ResponseTemplate::new(200).set_body_json(listing("/", &kids))
+        }
+    }
+    struct Move(Arc<Mutex<bool>>);
+    impl Respond for Move {
+        fn respond(&self, _: &Request) -> ResponseTemplate {
+            *self.0.lock().unwrap() = true;
+            ResponseTemplate::new(200).set_body_json(item("/b.txt", false, "e1"))
+        }
+    }
+    Mock::given(method("GET")).and(path("/api/v1/files/list")).respond_with(Listing(moved.clone())).mount(&s).await;
+    Mock::given(method("POST")).and(path("/api/v1/files/move")).respond_with(Move(moved.clone())).mount(&s).await;
+    f.refresh(&api(&s), "/").await.unwrap();
+    let offline = Client::new("http://127.0.0.1:9", &AppId { platform: "ios".into(), build: 1 }).unwrap();
+    f.rename(&offline, "/a.txt", "b.txt").await.unwrap();
+    // Online again, a pull to refresh: the rename is sent first, so the
+    // listing shows it (it never comes back as a.txt).
+    f.refresh(&api(&s), "/").await.unwrap();
+    assert!(*moved.lock().unwrap());
+    assert_eq!(f.page("/", 0, 10).unwrap().iter().map(|e| e.name.as_str()).collect::<Vec<_>>(), ["b.txt"]);
+    assert!(f.pending().unwrap().is_empty());
+}
