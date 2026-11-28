@@ -138,6 +138,11 @@ class HearthDocumentsProvider : DocumentsProvider() {
         return true
     }
 
+    /** Android 10 and later ask with arguments (the Files app's search
+     *  box fills the display name). */
+    override fun querySearchDocuments(rootId: String, projection: Array<out String>?, queryArgs: Bundle): Cursor =
+        querySearchDocuments(rootId, queryArgs.getString(DocumentsContract.QUERY_ARG_DISPLAY_NAME).orEmpty(), projection)
+
     override fun querySearchDocuments(rootId: String, query: String, projection: Array<out String>?): Cursor {
         val c = MatrixCursor(projection ?: DOC_COLUMNS)
         core().searchHere(query, 100u).forEach { row(c, it) }

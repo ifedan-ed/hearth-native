@@ -9,7 +9,9 @@ import androidx.activity.compose.ReportDrawnWhen
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -23,7 +25,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -293,18 +294,25 @@ private fun title(model: FilesModel): String = when {
     else -> stringResource(model.place.label)
 }
 
-/** Phones: the places as chips under the bar. */
+/** Phones: the places as chips under the bar, in a row that scrolls
+ *  sideways when they do not all fit (large text), the one shown kept in
+ *  view. */
 @Composable
 private fun PlaceChips(model: FilesModel) {
-    LazyRow(Modifier.fillMaxWidth().testTag("places"), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        items(Place.top.size) { i ->
-            val p = Place.top[i]
+    val scroll = androidx.compose.foundation.rememberScrollState()
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(scroll).padding(horizontal = 12.dp).testTag("places"),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        for (p in Place.top) {
             val on = model.place == p || (p == Place.SharedWithMe && model.place.shared)
+            val bring = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
+            LaunchedEffect(on) { if (on) bring.bringIntoView() }
             FilterChip(
                 selected = on, onClick = { model.show(p) },
                 label = { Text(stringResource(if (p == Place.SharedWithMe) R.string.shared else p.label)) },
                 leadingIcon = { Icon(painterResource(p.icon), null, Modifier.size(18.dp)) },
-                modifier = Modifier.testTag("place:${p.name}"),
+                modifier = Modifier.bringIntoViewRequester(bring).testTag("place:${p.name}"),
             )
         }
     }

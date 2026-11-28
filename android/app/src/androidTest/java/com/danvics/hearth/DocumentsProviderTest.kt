@@ -104,7 +104,11 @@ class DocumentsProviderTest {
         assertEquals(null, core.fileEntry("/From picker"))
 
         // Search, from the device's names.
-        val found = resolver.query(DocumentsContract.buildSearchDocumentsUri(auth, "hearth", "contr"), null, android.os.Bundle(), null)!!.use { c ->
+        val found = resolver.query(
+            DocumentsContract.buildSearchDocumentsUri(auth, "hearth", "contr"), null,
+            // As the Files app asks: the text in the query's arguments.
+            android.os.Bundle().apply { putString(DocumentsContract.QUERY_ARG_DISPLAY_NAME, "contr") }, null,
+        )!!.use { c ->
             generateSequence { if (c.moveToNext()) c.getString(c.getColumnIndexOrThrow(Document.COLUMN_DOCUMENT_ID)) else null }.toList()
         }
         assertEquals(listOf("/Documents/Contract.pdf"), found)
