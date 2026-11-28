@@ -38,9 +38,14 @@ impl Store {
     pub fn replace_folder(&self, parent: &str, folder: &Folder, children: &[Entry]) -> Result<Listing, Error> {
         let mut conn = self.conn();
         let tx = conn.transaction()?;
-        let before: HashMap<String, Entry> = {
+        // The rows as they were, by path, as a hash each (not the rows
+        // themselves: a folder of 10,000 entries is compared without holding
+        // a second copy of it).
+        let before: HashMap<String, u64> = {
             let mut st = tx.prepare_cached(&format!("SELECT {ENTRY_COLS} FROM entries WHERE parent = ?1"))?;
-            st.query_map([parent], entry_of)?.map(|r| r.map(|e| (e.path.clone(), e))).collect::<Result<_, _>>()?
+            st.query_map([parent], entry_of)?
+                .map(|r| r.map(|e| (e.path.clone(), digest(&e))))
+                .collect::<Result<_, _>>()?
         };
         // A folder listed for the first time is a change even when empty:
         // the app is waiting to learn it is empty, not that it is unchanged.
@@ -53,18 +58,20 @@ impl Store {
             seen.insert(e.path.as_str());
             let mut e = e.clone();
             e.parent = parent.to_string();
-            if before.get(&e.path) == Some(&e) {
+            if before.get(&e.path) == Some(&digest(&e)) {
                 continue;
             }
             out.changed = true;
             upsert(&tx, &e)?;
         }
-        for (path, e) in &before {
-            if seen.contains(path.as_str()) {
-                continue;
-            }
+        let left: Vec<&String> = before.keys().filter(|p| !seen.contains(p.as_str())).collect();
+        for path in left {
+            let e = {
+                let mut st = tx.prepare_cached(&format!("SELECT {ENTRY_COLS} FROM entries WHERE path = ?1"))?;
+                st.query_row([path], entry_of)?
+            };
             out.changed = true;
-            out.removed.extend(remove_tree(&tx, e)?);
+            out.removed.extend(remove_tree(&tx, &e)?);
         }
         tx.execute(
             "INSERT INTO folders (path, id, etag, listed_at, validator) VALUES (?1, ?2, ?3, ?4, ?5)
@@ -291,6 +298,14 @@ impl Store {
         let rows = st.query_map(params![path, below(path)], |r| r.get(0))?;
         Ok(rows.collect::<Result<_, _>>()?)
     }
+}
+
+/// A row's fingerprint, for "did the listing change it".
+fn digest(e: &Entry) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    e.hash(&mut h);
+    h.finish()
 }
 
 /// Writes one row with the next change number; it is no longer gone.

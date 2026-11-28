@@ -61,17 +61,23 @@ note("signed-in")
 _ = try await core.refreshFolder(path: "/")
 note("listed")
 let catalog = ProviderCatalog(core: core)
-let big = try core.folderId(path: "/Big").map { String($0) } ?? ProviderCatalog.root
-try await catalog.refresh(big)
-note("big-listed")
+// The budget's folder: 1,000 items (the stand-in's /.probe/Thousand),
+// listed from Hearth and enumerated as the Files app asks.
+_ = try await core.refreshFolder(path: "/.probe/Thousand")
+let thousand = try core.folderId(path: "/.probe/Thousand").map { String($0) } ?? ProviderCatalog.root
 var items = 0
 var offset: UInt64? = 0
-while let o = offset, items < 1000 {
-    let page = try catalog.page(big, from: o)
+while let o = offset {
+    let page = try catalog.page(thousand, from: o)
     items += page.items.count
     offset = page.next
 }
+note("thousand")
 let mb = Double(footprint()) / 1_048_576
+// For the record: a folder of 10,000 (/Big) listed in the same process.
+let big = try core.folderId(path: "/Big").map { String($0) } ?? ProviderCatalog.root
+try await catalog.refresh(big)
+note("big-listed")
 print("budget provider-memory mb=\(String(format: "%.1f", mb)) items=\(items) steps \(steps.joined(separator: " "))")
 try? FileManager.default.removeItem(at: dir)
 #if canImport(Darwin)

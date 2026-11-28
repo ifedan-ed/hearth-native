@@ -44,7 +44,7 @@ const MIGRATIONS: &[&str] =
 pub struct Error(#[from] rusqlite::Error);
 
 /// One entry of a folder as the cache holds it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Entry {
     /// Hearth's file id (negative: made on this device, not on Hearth yet).
     pub id: i64,
