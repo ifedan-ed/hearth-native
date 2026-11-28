@@ -149,7 +149,12 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
             Area.Files -> FilesScreen(files, wide, accountButton)
             Area.Apps -> AppsScreen(
                 s.account.apps,
-                onOpen = { d -> if (d is AppDestination.Files) area = Area.Files },
+                onOpen = { d ->
+                    when (d) {
+                        AppDestination.Files -> area = Area.Files
+                        is AppDestination.Web -> web = d.path
+                    }
+                },
                 accountButton = accountButton,
             )
         }

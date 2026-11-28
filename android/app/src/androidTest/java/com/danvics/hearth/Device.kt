@@ -100,8 +100,14 @@ object Device {
         instrumentation.targetContext.getExternalFilesDir("shots") ?: error("no external files folder")
 
     private fun shell(cmd: String) {
+        readShell(cmd)
+    }
+
+    /** What the device's shell prints for [cmd] (as the shell user: it
+     *  can read /data/local/tmp, which the app cannot). */
+    fun readShell(cmd: String): String {
         val fd = instrumentation.uiAutomation.executeShellCommand(cmd)
         // The command has run once its output is read to the end.
-        ParcelFileDescriptor.AutoCloseInputStream(fd).use { it.readBytes() }
+        return ParcelFileDescriptor.AutoCloseInputStream(fd).use { it.readBytes() }.toString(Charsets.UTF_8)
     }
 }
