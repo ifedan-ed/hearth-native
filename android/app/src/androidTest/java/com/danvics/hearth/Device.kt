@@ -47,16 +47,6 @@ object Device {
         return ActivityScenario.launch(Intent(ctx, MainActivity::class.java).putExtra(LaunchOrigin.EXTRA, origin))
     }
 
-    /** Brings the app's activity back over a browser tab it opened. */
-    fun bringBack() {
-        val ctx = instrumentation.targetContext
-        ctx.startActivity(
-            Intent(ctx, MainActivity::class.java)
-                .putExtra(LaunchOrigin.EXTRA, origin)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT),
-        )
-    }
-
     /** The test's screenshot of the whole screen, system bars and all,
      *  saved in the app's external files (files/shots/<prefix>-<name>.png;
      *  the test package has none of its own on every image). */

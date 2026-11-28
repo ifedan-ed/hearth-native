@@ -5,6 +5,7 @@ import android.os.Trace
 import com.danvics.hearth.BuildConfig
 import com.danvics.hearth.core.CoreConfig
 import com.danvics.hearth.core.Hearth
+import com.danvics.hearth.core.paletteOf
 import com.danvics.hearth.platform.CoreEvents
 import com.danvics.hearth.platform.KeystoreSealer
 import com.danvics.hearth.platform.SealedSecretStore
@@ -19,9 +20,28 @@ import java.io.File
 class HearthApplication : Application() {
     private var services: CoreServices? = null
 
+    /** The secret store, made with the process so it can be read early. */
+    private val secrets by lazy { SealedSecretStore(File(noBackupFilesDir, "secrets.bin"), KeystoreSealer()) }
+
     override fun onCreate() {
         super.onCreate()
         Timings.mark("start-app")
+        warmUp()
+    }
+
+    /**
+     * The cold start's slow first touches, begun on a thread of their own
+     * while Android makes the activity (plan 5.4): loading the core's
+     * library through JNA, and opening the sealed secrets (a Keystore
+     * operation). The activity's own calls then find both done, or wait
+     * only for what is left of them. Nothing here talks to Hearth.
+     */
+    private fun warmUp() {
+        Thread({
+            paletteOf("")
+            secrets.get("session")
+            Timings.mark("start-warm")
+        }, "hearth-warm-up").start()
     }
 
     /** The core, made on first use for [origin]. */
@@ -40,7 +60,6 @@ class HearthApplication : Application() {
             val events = CoreEvents()
             // noBackupFilesDir: the store is a cache and the secrets'
             // key cannot travel (the manifest turns backups off too).
-            val secrets = SealedSecretStore(File(noBackupFilesDir, "secrets.bin"), KeystoreSealer())
             val config = CoreConfig(
                 origin = origin,
                 dataDir = File(noBackupFilesDir, "core").path,
