@@ -279,13 +279,18 @@ on_screen() {
   sleep 3
   mkdir -p "$out/shots"
   adb exec-out screencap -p > "$out/shots/$name.png"
-  adb shell uiautomator dump /data/local/tmp/ui.xml >/dev/null 2>&1 || true
-  # A web view's text may be a node's text or its description.
-  if adb shell cat /data/local/tmp/ui.xml | grep -q -E "(text|content-desc)=\"$text\""; then
-    echo "$name: shows \"$text\""
-  else
-    echo "$name: \"$text\" not on screen" >&2; failed+=("$name")
-  fi
+  # A web view's text may be a node's text or its description, and its
+  # first page can reach the accessibility tree a moment after it draws:
+  # read the screen up to three times.
+  for _ in 1 2 3; do
+    adb shell uiautomator dump /data/local/tmp/ui.xml >/dev/null 2>&1 || true
+    if adb shell cat /data/local/tmp/ui.xml | grep -q -E "(text|content-desc)=\"$text\""; then
+      echo "$name: shows \"$text\""
+      return 0
+    fi
+    sleep 2
+  done
+  echo "$name: \"$text\" not on screen" >&2; failed+=("$name")
 }
 
 # App Links (the debug build, signed in as demo with / and /Documents
