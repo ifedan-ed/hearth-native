@@ -1,0 +1,22 @@
+[package]
+name = "hearth-core-files"
+description = "Browsing Hearth's files, online and from the offline cache"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+hearth-core-api.workspace = true
+hearth-core-store.workspace = true
+thiserror.workspace = true
+time = { version = "0.3", default-features = false, features = ["parsing", "std"] }
+
+[dev-dependencies]
+tokio.workspace = true
+wiremock.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

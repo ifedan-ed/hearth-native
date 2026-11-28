@@ -1,0 +1,9 @@
+# How the bindings are named on each platform.
+[bindings.swift]
+module_name = "HearthCore"
+ffi_module_name = "HearthCoreFFI"
+ffi_module_filename = "HearthCoreFFI"
+
+[bindings.kotlin]
+package_name = "com.danvics.hearth.core"
+cdylib_name = "hearth_core"

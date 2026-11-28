@@ -1,0 +1,16 @@
+# One compiler for every machine that builds the core: the same one the
+# sync engine pins (hearth-sync's rust-toolchain.toml), because the core
+# will link it. Raised on purpose, in a commit of its own, with the CI
+# images (ci/images/*.Dockerfile) and the workflows.
+[toolchain]
+channel = "1.100.0"
+components = ["rustfmt", "clippy"]
+profile = "minimal"
+targets = [
+    "aarch64-apple-ios",
+    "aarch64-apple-ios-sim",
+    "aarch64-apple-darwin",
+    "x86_64-apple-darwin",
+    "aarch64-linux-android",
+    "x86_64-linux-android",
+]

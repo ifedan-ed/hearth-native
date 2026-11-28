@@ -1,0 +1,24 @@
+# The operations of Hearth's API the core calls (operation ids of
+# api/openapi.json). crates/api/build.rs generates a call for each and the
+# types they reach. A line removed from Hearth's document is a build error.
+
+# "raw" after an id: the call answers serde_json::Value (build.rs).
+
+# Signing in (an app session: X-Hearth-Client: app)
+signin
+signin-totp
+signin-backup-code
+signin-passkey-begin raw
+signin-passkey-finish
+passkey-begin raw
+passkey-finish
+signout
+me
+
+# Connecting the device for sync (docs/sync-api.md in Hearth, section 3)
+sync-hello
+sync-grant
+sync-token
+
+# Files
+files-list

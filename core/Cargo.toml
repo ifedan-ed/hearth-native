@@ -1,0 +1,66 @@
+# hearth-core: the one library the native apps link (docs/plans in the
+# Hearth repository, native-apps.md section 2). One crate per job; the
+# order below is the order of dependence: a crate may depend only on
+# crates listed above it. Only hearth-core-ffi knows about UniFFI.
+[workspace]
+resolver = "3"
+members = [
+    # Hearth's HTTP API: the transport and the types and calls generated
+    # from Hearth's OpenAPI document (api/openapi.json).
+    "crates/api",
+    # The offline database: one SQLite file per account.
+    "crates/store",
+    # Signing in, staying signed in, and connecting the device for sync.
+    "crates/session",
+    # Browsing files, online and from the cache.
+    "crates/files",
+    # The UniFFI interface the apps call, and nothing else.
+    "crates/ffi",
+    # Not linked into the apps: a stand-in Hearth for their UI tests.
+    "crates/standin",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+license = "AGPL-3.0-or-later"
+publish = false
+
+[workspace.dependencies]
+hearth-core-api = { path = "crates/api" }
+hearth-core-store = { path = "crates/store" }
+hearth-core-session = { path = "crates/session" }
+hearth-core-files = { path = "crates/files" }
+# rustls with ring, never OpenSSL: it cross-builds for iOS and Android with
+# no C library of the system, and ring needs no cmake (aws-lc-rs does).
+reqwest = { version = "0.12.24", default-features = false, features = ["json", "rustls-tls-webpki-roots", "http2"] }
+rusqlite = { version = "0.37", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"] }
+url = "2"
+base64 = "0.22"
+sha2 = "0.10"
+rand = "0.9"
+# The bindings: 0.32, the version uniffi-bindgen-cs v0.12.0 (the C#
+# generator for the Windows app) and hearth/crypt's ffi are built on.
+uniffi = "0.32"
+wiremock = "0.6"
+
+[workspace.lints.rust]
+missing_docs = "warn"
+unreachable_pub = "warn"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+undocumented_unsafe_blocks = "deny"
+
+[profile.release]
+# The size budget (plan 2.4): stripped, one codegen unit, LTO.
+lto = true
+codegen-units = 1
+strip = true
+opt-level = "s"
+panic = "unwind"

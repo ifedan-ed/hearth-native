@@ -1,0 +1,72 @@
+//! The interface as an app uses it: sign in, list, sign out, against a
+//! stand-in Hearth, with the app's secret store and observer in memory.
+
+use super::*;
+use std::collections::HashMap;
+use wiremock::matchers::path;
+use wiremock::{Mock, MockServer, ResponseTemplate};
+
+#[derive(Default)]
+struct Mem(Mutex<HashMap<String, String>>);
+impl SecretStore for Mem {
+    fn get(&self, k: String) -> Option<String> {
+        self.0.lock().unwrap().get(&k).cloned()
+    }
+    fn set(&self, k: String, v: String) {
+        self.0.lock().unwrap().insert(k, v);
+    }
+    fn delete(&self, k: String) {
+        self.0.lock().unwrap().remove(&k);
+    }
+}
+
+#[derive(Default)]
+struct Seen(Mutex<Vec<String>>);
+impl CoreObserver for Seen {
+    fn folder_changed(&self, p: String) {
+        self.0.lock().unwrap().push(p);
+    }
+    fn signed_out(&self) {
+        self.0.lock().unwrap().push("signed out".into());
+    }
+}
+
+fn item(p: &str, dir: bool) -> serde_json::Value {
+    serde_json::json!({"id": 1, "path": p, "name": p.rsplit('/').next().unwrap(), "isDir": dir, "size": 1,
+        "mtime": "2026-11-28T10:00:00Z", "etag": "e", "mime": "", "permissions": 31, "favourite": false,
+        "tags": [], "comments": 0, "preview": false})
+}
+
+#[tokio::test]
+async fn sign_in_list_and_lose_the_session() {
+    let s = MockServer::start().await;
+    Mock::given(path("/api/v1/auth/signin")).respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+        "signedIn": true, "apps": [], "unread": 0, "mailUnread": 0, "confirmed": false, "copilot": false,
+        "token": "t", "user": {"id": 7, "username": "ada"}})))
+        .mount(&s).await;
+    Mock::given(path("/api/v1/files/list")).respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+        "folder": item("/", true), "children": [item("/Notes", true), item("/a.txt", false)], "quota": {"used": 0, "limit": 0}})))
+        .up_to_n_times(1).mount(&s).await;
+    let dir = tempfile::tempdir().unwrap();
+    let seen = Arc::new(Seen::default());
+    let config = CoreConfig {
+        origin: s.uri(), data_dir: dir.path().display().to_string(), platform: "android".into(), build: 1, version: "0.1.0".into(),
+    };
+    let h = Hearth::new(config, Arc::new(Mem::default()), seen.clone()).unwrap();
+    assert!(matches!(h.restore().await.unwrap(), Restored { account: None, .. }));
+    let SignInStep::SignedIn { account } = h.sign_in("ada".into(), "pw".into()).await.unwrap() else { panic!() };
+    assert_eq!((account.user_id, account.display_name.as_str()), (7, "ada"));
+    assert!(h.refresh_folder("/".into()).await.unwrap());
+    assert_eq!(h.folder_count("/".into()).unwrap(), 2);
+    assert_eq!(h.folder_page("/".into(), 0, 1).unwrap()[0].name, "Notes");
+    assert!(dir.path().join("account-7.sqlite").exists());
+
+    // The next listing finds the session gone.
+    Mock::given(path("/api/v1/files/list"))
+        .respond_with(ResponseTemplate::new(401).set_body_json(serde_json::json!({"status": 401, "code": "unauthorized", "message": "x"})))
+        .mount(&s).await;
+    assert!(matches!(h.refresh_folder("/".into()).await, Err(CoreError::SignedOut)));
+    assert_eq!(*seen.0.lock().unwrap(), ["/", "signed out"]);
+    assert!(!dir.path().join("account-7.sqlite").exists(), "the cache goes with the session");
+    assert!(h.account().is_none());
+}

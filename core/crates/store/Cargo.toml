@@ -1,0 +1,18 @@
+[package]
+name = "hearth-core-store"
+description = "The offline database: one SQLite file per account, a cache of what is on Hearth"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+rusqlite.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true
