@@ -50,6 +50,17 @@ object Flows {
         }
     }
 
+    /** Waits for a mark inside a row (the row merges its children's
+     *  semantics, so the mark is found in the unmerged tree). */
+    fun ComposeTestRule.mark(tag: String) {
+        try {
+            waitUntil(WAIT) { onAllNodes(hasTestTag(tag), useUnmergedTree = true).fetchSemanticsNodes().size == 1 }
+        } catch (e: ComposeTimeoutException) {
+            Device.shot("failed-" + tag.replace(':', '-'))
+            throw e
+        }
+    }
+
     /** Waits for [text] anywhere. */
     fun ComposeTestRule.text(text: String) {
         waitUntilAtLeastOneExists(hasText(text), WAIT)

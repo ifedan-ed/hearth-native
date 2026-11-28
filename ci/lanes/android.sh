@@ -146,8 +146,9 @@ mode() {
 instrument() {
   local prefix=$1; shift
   local log=$out/instrument-$prefix.txt
+  adb logcat -c 2>/dev/null || true
   adb shell am instrument -w -e hearthOrigin "$origin" -e shots "$prefix" "$@" "$runner" | tr -d '\r' | tee "$log"
-  grep -q '^OK (' "$log" || { failed+=("$prefix"); echo "UI tests failed: $prefix" >&2; }
+  grep -q '^OK (' "$log" || { failed+=("$prefix"); echo "UI tests failed: $prefix" >&2; adb logcat -d > "$out/logcat-$prefix.txt" 2>/dev/null || true; }
 }
 
 pull_shots() {

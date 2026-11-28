@@ -13,6 +13,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.danvics.hearth.Flows.WAIT
 import com.danvics.hearth.Flows.backIfShown
+import com.danvics.hearth.Flows.mark
 import com.danvics.hearth.Flows.password
 import com.danvics.hearth.Flows.row
 import com.danvics.hearth.Flows.until
@@ -61,7 +62,7 @@ class FilesActionsTest {
             compose.until("places")
             Device.shot("files-places")
             tap("place:Recent")
-            compose.row("Budget 2026.xlsx")
+            compose.row("IMG_1006.jpg")
             Device.shot("recent")
             tap("place:Favourites")
             compose.row("Notes")
@@ -111,9 +112,9 @@ class FilesActionsTest {
 
             // Favourite and keep offline: marks on the row.
             menu("Agreement.pdf", "favourite")
-            compose.until("fav:Agreement.pdf")
+            compose.mark("fav:Agreement.pdf")
             menu("Agreement.pdf", "keep")
-            compose.waitUntilExactlyOneExists(hasTestTag("kept:Agreement.pdf"), 60_000)
+            compose.mark("kept:Agreement.pdf")
             Device.shot("kept")
 
             // The menu itself, pictured.
