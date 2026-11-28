@@ -1,0 +1,9 @@
+# The baseline profile: what Android compiles ahead of time at install
+# (profileinstaller) and when the device is idle, so the cold start does
+# not run on the interpreter. The libraries bring their own; these rules
+# add the app's code, the UniFFI bindings and JNA, all of which run on
+# every start.
+HSPLcom/danvics/hearth/**;->**(**)**
+Lcom/danvics/hearth/**;
+HSPLcom/sun/jna/**;->**(**)**
+Lcom/sun/jna/**;

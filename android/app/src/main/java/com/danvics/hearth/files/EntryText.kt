@@ -27,7 +27,14 @@ object EntryText {
         return "$n ${units[i]}"
     }
 
+    /** The formatter of the last locale and zone asked for: rows ask for
+     *  the same one thousands of times, and making one is not cheap. */
+    @Volatile private var dates: Triple<Locale, ZoneId, DateTimeFormatter>? = null
+
     /** The day of a change, in the locale's medium form (`28 Nov 2026`). */
-    fun date(mtimeMs: Long, locale: Locale = Locale.getDefault(), zone: ZoneId = ZoneId.systemDefault()): String =
-        DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale).withZone(zone).format(Instant.ofEpochMilli(mtimeMs))
+    fun date(mtimeMs: Long, locale: Locale = Locale.getDefault(), zone: ZoneId = ZoneId.systemDefault()): String {
+        val d = dates?.takeIf { it.first == locale && it.second == zone }
+            ?: Triple(locale, zone, DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale).withZone(zone)).also { dates = it }
+        return d.third.format(Instant.ofEpochMilli(mtimeMs))
+    }
 }
