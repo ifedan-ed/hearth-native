@@ -59,11 +59,14 @@ object Device {
      *  always above it in one task, so the system's back is no sure way.) */
     fun backToApp(scenario: ActivityScenario<*>) {
         val pkg = instrumentation.targetContext.packageName
-        shell("am start -n $pkg/.app.MainActivity --es ${LaunchOrigin.EXTRA} $origin")
-        repeat(20) {
+        // Again while the browser is still opening over it (a browser's
+        // first start can come to the front after the first try).
+        repeat(10) {
+            Thread.sleep(1000)
             if (scenario.state == Lifecycle.State.RESUMED) return
-            Thread.sleep(500)
+            shell("am start -n $pkg/.app.MainActivity --es ${LaunchOrigin.EXTRA} $origin")
         }
+        Thread.sleep(1000)
         check(scenario.state == Lifecycle.State.RESUMED) { "the app did not come back: ${scenario.state}" }
     }
 
