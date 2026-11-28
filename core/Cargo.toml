@@ -14,6 +14,8 @@ members = [
     "crates/session",
     # Browsing files, online and from the cache.
     "crates/files",
+    # The accent colours of an instance's primary colour, as the web's.
+    "crates/theme",
     # The UniFFI interface the apps call, and nothing else.
     "crates/ffi",
     # Not linked into the apps: a stand-in Hearth for their UI tests.
@@ -32,6 +34,7 @@ hearth-core-api = { path = "crates/api" }
 hearth-core-store = { path = "crates/store" }
 hearth-core-session = { path = "crates/session" }
 hearth-core-files = { path = "crates/files" }
+hearth-core-theme = { path = "crates/theme" }
 # rustls with ring, never OpenSSL: it cross-builds for iOS and Android with
 # no C library of the system, and ring needs no cmake (aws-lc-rs does).
 reqwest = { version = "0.12.24", default-features = false, features = ["json", "rustls-tls-webpki-roots", "http2"] }

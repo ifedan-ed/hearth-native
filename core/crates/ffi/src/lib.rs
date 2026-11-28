@@ -278,6 +278,64 @@ impl From<hearth_core_store::Entry> for FileEntry {
     }
 }
 
+/// The colours an app takes from Hearth's primary colour (the account's
+/// `primary`), for light and dark, `#rrggbb`: the same derivation as the
+/// web's, so every app and the web paint one instance alike.
+#[derive(uniffi::Record)]
+pub struct Palette {
+    /// The primary itself.
+    pub brand: String,
+    /// Text on the primary.
+    pub brand_text: String,
+    /// Light: buttons, links, selection marks.
+    pub accent: String,
+    /// Light: the accent pressed.
+    pub accent_hover: String,
+    /// Light: text on the accent.
+    pub accent_text: String,
+    /// Light: a selected row's fill.
+    pub accent_soft: String,
+    /// Light: a selected row pressed.
+    pub accent_soft_hover: String,
+    /// Light: text on the soft fill.
+    pub accent_soft_text: String,
+    /// Dark: the accent.
+    pub dark_accent: String,
+    /// Dark: the accent pressed.
+    pub dark_accent_hover: String,
+    /// Dark: text on the accent.
+    pub dark_accent_text: String,
+    /// Dark: a selected row's fill.
+    pub dark_accent_soft: String,
+    /// Dark: a selected row pressed.
+    pub dark_accent_soft_hover: String,
+    /// Dark: text on the soft fill.
+    pub dark_accent_soft_text: String,
+}
+
+/// The palette of a primary colour (`#rrggbb`; anything else gives the
+/// default's).
+#[uniffi::export]
+pub fn palette_of(primary: String) -> Palette {
+    let p = hearth_core_theme::palette_of(&primary);
+    Palette {
+        brand: p.brand,
+        brand_text: p.brand_text,
+        accent: p.accent,
+        accent_hover: p.accent_hover,
+        accent_text: p.accent_text,
+        accent_soft: p.accent_soft,
+        accent_soft_hover: p.accent_soft_hover,
+        accent_soft_text: p.accent_soft_text,
+        dark_accent: p.dark_accent,
+        dark_accent_hover: p.dark_accent_hover,
+        dark_accent_text: p.dark_accent_text,
+        dark_accent_soft: p.dark_accent_soft,
+        dark_accent_soft_hover: p.dark_accent_soft_hover,
+        dark_accent_soft_text: p.dark_accent_soft_text,
+    }
+}
+
 /// The core, one per app process.
 #[derive(uniffi::Object)]
 pub struct Hearth {

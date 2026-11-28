@@ -24,12 +24,21 @@ Hearth, the offline database, sync and transfers.
 | hearth-core-store | The offline database: one SQLite file per account, WAL mode, forward-only migrations; a cache of what is on the server |
 | hearth-core-session | Signing in (password, authenticator code, backup code, passkey), staying signed in, and connecting the device for sync with Hearth's device grant |
 | hearth-core-files | Folders from the cache first, then from the server |
+| hearth-core-theme | The accent colours of an instance's primary colour, derived as the web derives them |
 | hearth-core-ffi | The UniFFI interface the apps call (Swift, Kotlin; C# through uniffi-bindgen-cs) |
 | hearth-core-standin | A stand-in server with fixed data for the apps' UI tests and speed budgets |
 
 Calls that reach the network are async. Reads of the offline store are
 synchronous and paged, so a screen draws its first rows from the device
 before any answer arrives.
+
+## Design tokens
+
+`design/tokens.json` holds the web's neutrals, status colours, corners and
+type sizes (from Hearth's `web/src/styles.css`); `design/tokens.py`
+generates `Tokens.swift` and `Tokens.kt` from it and checks they are
+current (`design/tokens.py check [hearth checkout]`). Accents follow the
+instance's colour and come from the core's `palette_of`.
 
 ## Building and testing
 
