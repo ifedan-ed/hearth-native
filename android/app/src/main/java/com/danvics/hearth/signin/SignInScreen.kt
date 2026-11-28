@@ -36,6 +36,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -78,8 +79,9 @@ fun SignInScreen(model: SignInModel, passkeys: PasskeyPrompt) {
 private fun FirstStep(ui: SignInUi, model: SignInModel, passkeys: PasskeyPrompt) {
     var shown by rememberSaveable { mutableStateOf(false) }
     val focus = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
     // The keyboard goes when a step is sent, so the next screen is not under it.
-    val submit = { focus.clearFocus(); model.submitPassword() }
+    val submit = { focus.clearFocus(); keyboard?.hide(); model.submitPassword() }
     Title(R.string.sign_in)
     OutlinedTextField(
         value = ui.login, onValueChange = model::setLogin,
@@ -118,7 +120,8 @@ private fun FirstStep(ui: SignInUi, model: SignInModel, passkeys: PasskeyPrompt)
 private fun SecondStep(ui: SignInUi, model: SignInModel, passkeys: PasskeyPrompt) {
     BackHandler(onBack = model::back)
     val focus = LocalFocusManager.current
-    val submit = { focus.clearFocus(); model.submitCode() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    val submit = { focus.clearFocus(); keyboard?.hide(); model.submitCode() }
     Title(R.string.second_factor)
     if (ui.factors.size > 1) {
         // Chips, not segmented buttons: they wrap when the text is large.

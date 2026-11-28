@@ -20,6 +20,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -38,7 +39,8 @@ import com.danvics.hearth.core.AppLink
 fun AppsScreen(apps: List<AppLink>, onOpen: (AppDestination) -> Unit, accountButton: @Composable () -> Unit) {
     Scaffold(topBar = { TopAppBar(title = { Text(stringResource(R.string.apps)) }, actions = { accountButton() }) }) { padding ->
         LazyVerticalGrid(
-            columns = GridCells.Adaptive(minSize = 104.dp),
+            // Tiles grow with the text size, so a name never breaks mid-word.
+            columns = GridCells.Adaptive(minSize = (92 * LocalDensity.current.fontScale).dp),
             modifier = Modifier.padding(padding).fillMaxSize().testTag("apps"),
             contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -67,7 +69,7 @@ private fun AppTile(app: AppLink, enabled: Boolean, onClick: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Icon(painterResource(AppDestinations.icon(app)), null, Modifier.size(28.dp), tint = if (enabled) colours.primary else colours.onSurfaceVariant)
-            Text(app.name, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(app.name, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }

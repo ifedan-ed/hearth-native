@@ -48,7 +48,7 @@
     <!-- Settings -->
     <string name="account">Account</string>
     <string name="username">Username</string>
-    <string name="instance">Hearth</string>
+    <string name="instance">Server</string>
     <string name="sync">Sync</string>
     <string name="connect_device">Connect this device</string>
     <string name="connecting">Waiting for approval</string>
