@@ -5,7 +5,11 @@ import SwiftUI
 
 @main
 struct HearthApp: App {
+    #if os(iOS)
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var delegate
+    #endif
     @State private var startup = Startup.start()
+    @Environment(\.scenePhase) private var phase
 
     var body: some Scene {
         WindowGroup {
@@ -16,6 +20,21 @@ struct HearthApp: App {
                     // A link goes to the open window (on the Mac a window
                     // group would otherwise open a new window for each).
                     .handlesExternalEvents(preferring: ["*"], allowing: ["*"])
+                    // In front, the core sends the transfers; behind, the
+                    // background session does.
+                    .onChange(of: phase, initial: true) {
+                        guard app.account != nil, let runner = TransferRunner.shared else { return }
+                        switch phase {
+                        case .active: runner.foreground()
+                        case .background:
+                            runner.background()
+                            #if os(iOS)
+                            TransferRunner.schedule()
+                            #endif
+                        default: break
+                        }
+                    }
+                    .task { await TransferBudget.runIfAsked(app) }
             case .failed(let message): StartupFailedView(message: message)
             }
         }

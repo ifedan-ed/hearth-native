@@ -1,0 +1,109 @@
+// The core's transfer steps handed to the platform's background transfer
+// (a background URLSession in the app; the share extension's session with
+// the shared container), and its answers handed back.
+//
+// The pump holds no state of its own: which steps are out lives in the
+// core's store (shared by the app and its extensions), and the task's
+// description carries the step's id, so an answer that arrives in
+// another run of the app, or in the app for a task the share extension
+// started, is applied to the right transfer.
+
+import Foundation
+import HearthCore
+#if canImport(FoundationNetworking)
+// URLRequest on Linux.
+import FoundationNetworking
+#endif
+
+/// What sends a step: one upload or download task each (the app's
+/// background URLSession; a fake in tests).
+public protocol StepSender: AnyObject, Sendable {
+    /// Starts a task for the step. Its `description` must be the step's id,
+    /// so its answer finds it.
+    func send(_ step: StepRequest)
+    /// The steps' ids of the tasks still under way (to find lost steps).
+    func running() async -> Set<String>
+}
+
+/// One step as a request the platform sends.
+public struct StepRequest: Sendable, Equatable {
+    /// The step's id (the task's description).
+    public let step: String
+    public let request: URLRequest
+    /// Sent as the body (an upload task); nil: a download task.
+    public let bodyFile: URL?
+    /// Where a download's bytes go (a 2xx answer only).
+    public let saveTo: URL?
+
+    /// The core's step as a request.
+    public init?(_ s: TransferStep) {
+        guard let url = URL(string: s.url) else { return nil }
+        var r = URLRequest(url: url)
+        r.httpMethod = s.method
+        for h in s.headers { r.setValue(h.value, forHTTPHeaderField: h.name) }
+        step = s.step
+        request = r
+        bodyFile = s.bodyFile.isEmpty ? nil : URL(fileURLWithPath: s.bodyFile)
+        saveTo = s.saveTo.isEmpty ? nil : URL(fileURLWithPath: s.saveTo)
+    }
+}
+
+/// Moves the core's steps to the sender and its answers back.
+public final class StepPump: Sendable {
+    /// Steps out at once: enough to keep a line busy, few enough that a
+    /// session does not hold a whole queue it may run in any order.
+    public static let window: UInt32 = 4
+
+    private let core: any HearthProtocol
+    private let sender: any StepSender
+
+    public init(core: any HearthProtocol, sender: any StepSender) {
+        self.core = core
+        self.sender = sender
+    }
+
+    /// Hands due steps to the sender (as many as free places in the window).
+    public func pump() async {
+        let out = (try? core.transferStepsOut().count) ?? 0
+        let free = Int(Self.window) - out
+        guard free > 0, let steps = try? core.nextTransferSteps(max: UInt32(free)) else { return }
+        for s in steps {
+            if let r = StepRequest(s) {
+                sender.send(r)
+            } else {
+                // A step that cannot be sent: back to the queue as a failure.
+                try? core.transferStepDone(step: s.step, status: 0, headers: [], body: Data())
+            }
+        }
+    }
+
+    /// A task ended: `status` 0 when there was no answer (no network). For
+    /// a download, `downloaded` is where the system put the bytes: moved to
+    /// the step's file before the core is told. Then the next steps go.
+    public func finished(step: String, status: Int, headers: [String: String], body: Data,
+                         downloaded: URL?, saveTo: URL?) async {
+        if let downloaded, let saveTo, (200..<300).contains(status) {
+            try? FileManager.default.removeItem(at: saveTo)
+            do {
+                try FileManager.default.moveItem(at: downloaded, to: saveTo)
+            } catch {
+                try? core.transferStepDone(step: step, status: 0, headers: [], body: Data())
+                await pump()
+                return
+            }
+        }
+        let hs = headers.map { Header(name: $0.key, value: $0.value) }
+        try? core.transferStepDone(step: step, status: UInt16(clamping: status), headers: hs, body: body)
+        await pump()
+    }
+
+    /// At launch: steps the core thinks are out but the sender no longer
+    /// runs (the app was reinstalled, the session reset) go back to the
+    /// queue; then steps are handed out.
+    public func reconcile() async {
+        let running = await sender.running()
+        let lost = ((try? core.transferStepsOut()) ?? []).filter { !running.contains($0) }
+        if !lost.isEmpty { try? core.transferStepsLost(steps: lost) }
+        await pump()
+    }
+}

@@ -23,7 +23,8 @@ let standin = ProcessInfo.processInfo.environment["HN_STANDIN_ORIGIN"]
 /// A core of its own: a fresh data folder, the secrets given.
 func makeCore(_ secrets: MemorySecrets, events: CoreEvents = CoreEvents(), dir: URL? = nil) throws -> (Hearth, URL) {
     let dir = dir ?? FileManager.default.temporaryDirectory.appendingPathComponent("hearthkit-\(UUID().uuidString)")
-    let config = CoreConfig(origin: standin!, dataDir: dir.path, platform: "ios", build: 1, version: "0.1.0")
+    let config = CoreConfig(origin: standin!, dataDir: dir.path, platform: "ios", build: 1, version: "0.1.0",
+                            deviceName: "Test iPhone")
     return (try Hearth(config: config, secrets: secrets, observer: events), dir)
 }
 
@@ -147,3 +148,81 @@ func until(_ condition: () -> Bool) async throws {
     }
     #expect(condition())
 }
+
+/// The File Provider's catalog and the share sheet's queue over the real
+/// core and the stand-in (only in folders no other test reads).
+@MainActor
+@Suite(.enabled(if: standin != nil, "HN_STANDIN_ORIGIN names the stand-in Hearth"))
+struct ProviderTests {
+    /// Plan 5.4: a folder of 1,000 items enumerated in 50 ms (here: the
+    /// first 1,000 of /Big, page by page, as the system asks for them).
+    @Test func aThousandItemsWithinBudget() async throws {
+        #if canImport(Darwin)
+        let before = footprint()
+        #endif
+        let (core, _) = try makeCore(MemorySecrets())
+        _ = try await core.signIn(login: "demo", password: "demo")
+        _ = try await core.refreshFolder(path: "/")
+        _ = try await core.refreshFolder(path: "/Big")
+        let catalog = ProviderCatalog(core: core)
+        let big = try #require(try core.folderId(path: "/Big"))
+        let start = ContinuousClock.now
+        var items: [FileEntry] = []
+        var offset: UInt64? = 0
+        while let o = offset, items.count < 1000 {
+            let page = try catalog.page(String(big), from: o)
+            items += page.items
+            offset = page.next
+        }
+        let took = ContinuousClock.now - start
+        print("budget provider-enumerate items=\(items.count) ms=\(BudgetMeasurement.ms(took))")
+        #expect(items.count >= 1000)
+        // Held where the core is the release build (the macOS lane); the
+        // Linux lane's debug core only prints it.
+        if ProcessInfo.processInfo.environment["HN_CORE_DEBUG"] != "1" { #expect(took < .milliseconds(50)) }
+        #expect(catalog.parentIdentifier(items[0]) == String(big))
+        #expect(catalog.path(of: ProviderCatalog.identifier(items[0])) == items[0].path)
+        let docs = try #require(try core.fileEntry(path: "/Documents"))
+        #expect(catalog.parentIdentifier(docs) == ProviderCatalog.root)
+        let changes = try catalog.changes(since: 0)
+        #expect(!changes.updated.isEmpty && changes.anchor > 0)
+        #if canImport(Darwin)
+        // The extension's memory (budget 15 MB): what making the core and
+        // reading 1,000 items adds to this process's footprint, as the
+        // extension holds them (its own frameworks aside: measured in the
+        // extension by the system, not here).
+        let mb = Double(footprint() &- before) / 1_048_576
+        print("budget provider-memory added-mb=\(String(format: "%.1f", mb))")
+        #expect(mb < 15, "the core and 1,000 items add \(mb) MB")
+        #endif
+    }
+
+    @Test func theShareSheetQueuesUploads() async throws {
+        let (core, _) = try makeCore(MemorySecrets())
+        _ = try await core.signIn(login: "demo", password: "demo")
+        let picked = FileManager.default.temporaryDirectory.appendingPathComponent("shared-\(UUID().uuidString).txt")
+        try Data("from the share sheet".utf8).write(to: picked)
+        let ids = try queueUploads(core: core, files: [picked], into: "/Notes")
+        #expect(ids.count == 1)
+        #expect(FileManager.default.fileExists(atPath: picked.path), "the sheet's own file stays")
+        let run = try await core.runTransfers(budgetMs: 10_000, only: ids)
+        #expect(run.finished == 1)
+        _ = try await core.refreshFolder(path: "/Notes")
+        #expect(try core.fileEntry(path: "/Notes/\(picked.lastPathComponent)") != nil)
+    }
+}
+
+#if canImport(Darwin)
+import Darwin
+
+/// This process's physical footprint (what iOS counts against an
+/// extension's limit), in bytes.
+func footprint() -> UInt64 {
+    var info = task_vm_info_data_t()
+    var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
+    let kr = withUnsafeMutablePointer(to: &info) {
+        $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count) }
+    }
+    return kr == KERN_SUCCESS ? info.phys_footprint : 0
+}
+#endif

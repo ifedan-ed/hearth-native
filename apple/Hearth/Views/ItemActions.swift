@@ -1,0 +1,180 @@
+// What can be done with a file or folder, in one place for every list
+// (folders, places, search): the menu's items, and the sheets, alerts and
+// viewers they open. One Presenter per Files stack holds what is open.
+
+import HearthCore
+import HearthKit
+import Observation
+import QuickLook
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// What a Files stack has open: one at a time each.
+@MainActor
+@Observable
+final class Presenter {
+    var renaming: FileEntry?
+    var newName = ""
+    var moving: FileEntry?
+    var sharing: FileEntry?
+    var deleting: FileEntry?
+    /// A file shown in Quick Look.
+    var previewing: URL?
+    /// A copy to save elsewhere (Save to Files, Downloads on the Mac).
+    var exporting: ExportedFile?
+    /// The transfers sheet.
+    var transfersShown = false
+    /// A new folder's name, while its alert is up.
+    var newFolderIn: String?
+    /// A folder to open (search results, a place's folder).
+    var openFolder: String?
+}
+
+/// A copy handed to the system's file mover.
+struct ExportedFile: Identifiable {
+    let url: URL
+    var id: URL { url }
+}
+
+/// The menu of an item: the same items wherever it is shown.
+struct ItemMenu: View {
+    let entry: FileEntry
+    let files: FilesModel
+    @Environment(Presenter.self) private var presenter
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        if !entry.isDir {
+            Button("Open", systemImage: "eye") { Task { await open(entry, files: files, presenter: presenter, app: app) } }
+                .accessibilityIdentifier("action.open")
+        }
+        if entry.mayShare || entry.mayChange {
+            Button("Share", systemImage: "person.crop.circle.badge.plus") { presenter.sharing = entry }
+                .accessibilityIdentifier("action.share")
+        }
+        Button(entry.favourite ? "Remove from favourites" : "Add to favourites",
+               systemImage: entry.favourite ? "star.slash" : "star") {
+            Task { await files.setFavourite(entry, !entry.favourite) }
+        }
+        .accessibilityIdentifier("action.favourite")
+        Button(entry.onDevice == .kept ? "Remove offline copy" : "Keep offline",
+               systemImage: entry.onDevice == .kept ? "arrow.down.circle.dotted" : "arrow.down.circle") {
+            Task { await files.keepOffline(entry, entry.onDevice != .kept) }
+        }
+        .accessibilityIdentifier("action.offline")
+        if !entry.isDir {
+            Button(Self.saveLabel, systemImage: "square.and.arrow.down") {
+                Task { await export(entry) }
+            }
+            .accessibilityIdentifier("action.save")
+        }
+        if entry.mayDelete {
+            Divider()
+            Button("Rename", systemImage: "pencil") {
+                presenter.newName = entry.name
+                presenter.renaming = entry
+            }
+            .accessibilityIdentifier("action.rename")
+            Button("Move", systemImage: "folder") { presenter.moving = entry }
+                .accessibilityIdentifier("action.move")
+            Button("Delete", systemImage: "trash", role: .destructive) { presenter.deleting = entry }
+                .accessibilityIdentifier("action.delete")
+        }
+    }
+
+    static var saveLabel: String {
+        #if os(macOS)
+        "Download"
+        #else
+        "Save to Files"
+        #endif
+    }
+
+    /// A copy outside the core's folder for the system's file mover (which
+    /// moves what it is given).
+    private func export(_ entry: FileEntry) async {
+        guard let local = await files.localCopy(entry) else { return }
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        do {
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let copy = dir.appendingPathComponent(entry.name)
+            try FileManager.default.copyItem(at: local, to: copy)
+            presenter.exporting = ExportedFile(url: copy)
+        } catch {
+            files.notice = error.localizedDescription
+        }
+    }
+}
+
+/// Opens a file: Quick Look, or Hearth's reader for books.
+@MainActor
+func open(_ entry: FileEntry, files: FilesModel, presenter: Presenter, app: AppModel) async {
+    switch await files.open(entry) {
+    case .preview(let url, _): presenter.previewing = url
+    case .web(let path): await app.openWeb(path)
+    case nil: break
+    }
+}
+
+/// The sheets, alerts and viewers of a stack's Presenter.
+struct ItemPresentations: ViewModifier {
+    let files: FilesModel
+    @Bindable var presenter: Presenter
+
+    func body(content: Content) -> some View {
+        content
+            .quickLookPreview($presenter.previewing)
+            .alert("Rename", isPresented: shown(\.renaming)) {
+                TextField("Name", text: $presenter.newName)
+                    .accessibilityIdentifier("rename.field")
+                Button("Rename") {
+                    if let e = presenter.renaming { Task { await files.rename(e, to: presenter.newName) } }
+                }
+                .accessibilityIdentifier("rename.confirm")
+                Button("Cancel", role: .cancel) {}
+            }
+            .alert("New folder", isPresented: shown(\.newFolderIn)) {
+                TextField("Name", text: $presenter.newName)
+                    .accessibilityIdentifier("newfolder.field")
+                Button("Create") {
+                    if let dir = presenter.newFolderIn { Task { await files.makeFolder(in: dir, name: presenter.newName) } }
+                }
+                .accessibilityIdentifier("newfolder.confirm")
+                Button("Cancel", role: .cancel) {}
+            }
+            .confirmationDialog(presenter.deleting.map { "Delete \($0.name)?" } ?? "", isPresented: shown(\.deleting),
+                                titleVisibility: .visible) {
+                Button("Delete", role: .destructive) {
+                    if let e = presenter.deleting { Task { await files.delete(e) } }
+                }
+                .accessibilityIdentifier("delete.confirm")
+            }
+            .sheet(item: $presenter.moving) { entry in
+                NavigationStack { MovePicker(entry: entry, files: files, dir: "/") }
+                #if os(macOS)
+                    .frame(minWidth: 420, minHeight: 420)
+                #endif
+            }
+            .sheet(item: $presenter.sharing) { entry in
+                NavigationStack { SharingView(model: files.sharing(entry), files: files) }
+                #if os(macOS)
+                    .frame(minWidth: 460, minHeight: 480)
+                #endif
+            }
+            .sheet(isPresented: $presenter.transfersShown) {
+                NavigationStack { TransfersView(model: files.transfers) }
+                #if os(macOS)
+                    .frame(minWidth: 460, minHeight: 360)
+                #endif
+            }
+            .fileMover(isPresented: Binding(get: { presenter.exporting != nil }, set: { if !$0 { presenter.exporting = nil } }),
+                       file: presenter.exporting?.url) { _ in presenter.exporting = nil }
+    }
+
+    /// A Bool binding for "this optional is set".
+    private func shown<T>(_ key: ReferenceWritableKeyPath<Presenter, T?>) -> Binding<Bool> {
+        Binding(get: { presenter[keyPath: key] != nil }, set: { if !$0 { presenter[keyPath: key] = nil } })
+    }
+}
+
+extension FileEntry: @retroactive Identifiable {}
