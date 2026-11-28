@@ -9,6 +9,7 @@
 // Settings (Gradle properties, -P):
 //   hearth.abis  the device ABIs to build the core for, comma-separated
 //                (the emulator lane: x86_64; the release: arm64-v8a)
+import java.net.URI
 import javax.inject.Inject
 
 plugins {
@@ -123,7 +124,7 @@ android {
         versionName = hearthVersion
         buildConfigField("String", "HEARTH_ORIGIN", "\"$hearthOrigin\"")
         // The App Links' host, from the same one place.
-        manifestPlaceholders["hearthHost"] = java.net.URI(hearthOrigin).host
+        manifestPlaceholders["hearthHost"] = URI(hearthOrigin).host
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters += deviceAbis }
     }
