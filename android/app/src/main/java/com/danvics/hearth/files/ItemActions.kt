@@ -1,0 +1,226 @@
+package com.danvics.hearth.files
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.unit.dp
+import com.danvics.hearth.R
+import com.danvics.hearth.core.FileEntry
+import com.danvics.hearth.core.HearthInterface
+import com.danvics.hearth.core.OnDevice
+
+/** The things one can do to an item, offered as its rights allow. */
+enum class Action(val label: Int, val tag: String) {
+    Open(R.string.open, "open"),
+    Send(R.string.send_copy, "send"),
+    Sharing(R.string.sharing, "sharing"),
+    Favourite(R.string.add_favourite, "favourite"),
+    Unfavourite(R.string.remove_favourite, "unfavourite"),
+    Keep(R.string.keep_offline, "keep"),
+    Unkeep(R.string.remove_offline, "unkeep"),
+    Download(R.string.download, "download"),
+    Rename(R.string.rename, "rename"),
+    Move(R.string.move, "move"),
+    Delete(R.string.delete, "delete"),
+    ;
+
+    companion object {
+        /** What [e] offers: rights 2 update, 8 delete, 16 share; an item
+         *  not in one's files (a share not added) offers nothing here. */
+        fun of(e: FileEntry): List<Action> = if (e.path.isEmpty()) emptyList() else buildList {
+            if (!e.isDir) {
+                add(Open)
+                add(Send)
+            }
+            if (e.perms and 16L != 0L) add(Sharing)
+            add(if (e.favourite) Unfavourite else Favourite)
+            add(if (e.onDevice == OnDevice.KEPT) Unkeep else Keep)
+            if (!e.isDir) add(Download)
+            if (e.perms and 8L != 0L) {
+                add(Rename)
+                add(Move)
+                add(Delete)
+            }
+        }
+    }
+}
+
+/** An item's menu, anchored to its button. */
+@Composable
+fun ItemMenu(e: FileEntry, open: Boolean, onDismiss: () -> Unit, onAction: (Action) -> Unit) {
+    DropdownMenu(expanded = open, onDismissRequest = onDismiss) {
+        for (a in Action.of(e)) {
+            DropdownMenuItem(
+                text = { Text(stringResource(a.label)) },
+                onClick = {
+                    onDismiss()
+                    onAction(a)
+                },
+                leadingIcon = { ActionIcon(a) },
+                modifier = Modifier.testTag("action:${a.tag}"),
+            )
+        }
+    }
+}
+
+@Composable
+fun ActionIcon(a: Action) {
+    when (a) {
+        Action.Open -> Icon(painterResource(R.drawable.ic_file), null)
+        Action.Send -> Icon(Icons.Filled.Share, null)
+        Action.Sharing -> Icon(painterResource(R.drawable.ic_people), null)
+        Action.Favourite, Action.Unfavourite -> Icon(painterResource(R.drawable.ic_star), null)
+        Action.Keep, Action.Unkeep -> Icon(painterResource(R.drawable.ic_on_device), null)
+        Action.Download -> Icon(painterResource(R.drawable.ic_download), null)
+        Action.Rename -> Icon(Icons.Filled.Edit, null)
+        Action.Move -> Icon(painterResource(R.drawable.ic_folder), null)
+        Action.Delete -> Icon(Icons.Filled.Delete, null)
+    }
+}
+
+/** A name to type: a new folder's, or a new name (the part before the
+ *  extension selected, as the web's rename). */
+@Composable
+fun NameDialog(title: Int, confirm: Int, initial: String, onDone: (String) -> Unit, onDismiss: () -> Unit) {
+    val stem = initial.substringBeforeLast('.', initial).length.takeIf { initial.contains('.') && !initial.startsWith('.') } ?: initial.length
+    var value by remember { mutableStateOf(TextFieldValue(initial, TextRange(0, stem))) }
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { focus.requestFocus() }
+    val ok = value.text.isNotBlank() && !value.text.contains('/') && value.text != initial
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(title)) },
+        text = {
+            OutlinedTextField(
+                value, { value = it }, singleLine = true, label = { Text(stringResource(R.string.name)) },
+                modifier = Modifier.fillMaxWidth().focusRequester(focus).testTag("name-field"),
+            )
+        },
+        confirmButton = { TextButton(onClick = { onDone(value.text.trim()) }, enabled = ok, modifier = Modifier.testTag("name-ok")) { Text(stringResource(confirm)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
+    )
+}
+
+/** Deleting asks once (it goes to Hearth's trash). */
+@Composable
+fun DeleteDialog(e: FileEntry, onDone: () -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.delete_confirm, e.name)) },
+        confirmButton = { TextButton(onClick = onDone, modifier = Modifier.testTag("delete-ok")) { Text(stringResource(R.string.delete)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
+    )
+}
+
+/**
+ * A folder to pick (a move's destination, the share sheet's upload
+ * place): one's folders from the device's cache, listed again from Hearth
+ * on the way down. [exclude] (the item being moved) cannot be entered.
+ */
+@Composable
+fun FolderPicker(core: HearthInterface, title: Int, confirm: Int, exclude: String?, onPick: (String) -> Unit, onDismiss: () -> Unit) {
+    val stack = remember { mutableStateListOf("/") }
+    val here = stack.last()
+    var rows by remember { mutableStateOf(folders(core, here)) }
+    LaunchedEffect(here) {
+        rows = folders(core, here)
+        try {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { core.refreshFolder(here) }
+        } catch (e: com.danvics.hearth.core.CoreException) {
+            // Offline: the cache is what there is.
+        }
+        rows = folders(core, here)
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Column {
+                Text(stringResource(title))
+                Box(Modifier.fillMaxWidth()) {
+                    ListItem(
+                        headlineContent = { Text(if (here == "/") stringResource(R.string.my_files) else here.substringAfterLast('/')) },
+                        leadingContent = {
+                            if (stack.size > 1) {
+                                IconButton(onClick = { stack.removeAt(stack.lastIndex) }, modifier = Modifier.testTag("picker-up")) {
+                                    Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back))
+                                }
+                            }
+                        },
+                    )
+                }
+                HorizontalDivider()
+            }
+        },
+        text = {
+            LazyColumn(Modifier.heightIn(max = 360.dp).testTag("folder-picker")) {
+                items(rows.size) { i ->
+                    val f = rows[i]
+                    val blocked = exclude != null && (f.path == exclude || f.path.startsWith("$exclude/"))
+                    ListItem(
+                        headlineContent = { Text(f.name) },
+                        leadingContent = { Icon(painterResource(R.drawable.ic_folder), null) },
+                        modifier = Modifier.clickable(enabled = !blocked) { stack.add(f.path) }.testTag("pick:${f.name}"),
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            val parentOfExcluded = exclude?.let { FilesModel.parentOf(it) }
+            TextButton(onClick = { onPick(here) }, enabled = here != parentOfExcluded, modifier = Modifier.testTag("picker-ok")) {
+                Text(stringResource(confirm))
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
+    )
+}
+
+/** The folders of [dir] in the cache. */
+private fun folders(core: HearthInterface, dir: String): List<FileEntry> = try {
+    val n = core.folderCount(dir)
+    // Folders come first: read until the first file.
+    val out = ArrayList<FileEntry>()
+    var offset = 0uL
+    while (offset < n) {
+        val page = core.folderPage(dir, offset, 200u)
+        val dirs = page.takeWhile { it.isDir }
+        out += dirs
+        if (dirs.size < page.size) break
+        offset += 200u
+    }
+    out
+} catch (e: com.danvics.hearth.core.CoreException) {
+    emptyList()
+}

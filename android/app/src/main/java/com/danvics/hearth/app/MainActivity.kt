@@ -25,7 +25,12 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         Timings.mark("start-activity")
-        val services = (application as HearthApplication).services(LaunchOrigin.of(intent))
+        val origin = LaunchOrigin.of(intent)
+        LaunchOrigin.remember(this, origin)
+        val services = (application as HearthApplication).services(origin)
+        // Changes made offline, kept folders and transfers: brought up to
+        // date in the background whenever there is a network.
+        com.danvics.hearth.transfers.Work.catchUp(this)
         router = LinkRouter(services.origin)
         // A recreated activity (rotation) already took its link.
         if (savedInstanceState == null) take(intent)

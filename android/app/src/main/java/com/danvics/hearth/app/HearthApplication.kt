@@ -1,7 +1,9 @@
 package com.danvics.hearth.app
 
 import android.app.Application
+import android.os.Build
 import android.os.Trace
+import android.provider.Settings
 import com.danvics.hearth.BuildConfig
 import com.danvics.hearth.core.CoreConfig
 import com.danvics.hearth.core.Hearth
@@ -44,6 +46,10 @@ class HearthApplication : Application() {
         }, "hearth-warm-up").start()
     }
 
+    /** The core for whatever no launch names (workers, the documents
+     *  provider, the share target): the Hearth last launched. */
+    fun current(): CoreServices = services(LaunchOrigin.remembered(this))
+
     /** The core, made on first use for [origin]. */
     @Synchronized
     fun services(origin: String): CoreServices {
@@ -53,6 +59,11 @@ class HearthApplication : Application() {
         }
         return create(origin).also { services = it }
     }
+
+    /** The device's name as the person set it (Settings, About), for
+     *  conflict copies' names; the model when there is none. */
+    private fun deviceName(): String =
+        Settings.Global.getString(contentResolver, Settings.Global.DEVICE_NAME)?.takeIf { it.isNotBlank() } ?: Build.MODEL
 
     private fun create(origin: String): CoreServices {
         Trace.beginSection("hearth.core.create")
@@ -66,10 +77,13 @@ class HearthApplication : Application() {
                 platform = "android",
                 build = BuildConfig.VERSION_CODE.toUInt(),
                 version = BuildConfig.VERSION_NAME,
+                deviceName = deviceName(),
             )
             val hearth = Hearth(config, secrets, events)
             Timings.mark("start-core")
-            return CoreServices(hearth, events, origin)
+            val services = CoreServices(hearth, events, origin)
+            events.onFolderChanged = { path -> com.danvics.hearth.provider.DocumentsNotify.folder(this, path) }
+            return services
         } finally {
             Trace.endSection()
         }
