@@ -110,6 +110,31 @@ final class HearthUITests: XCTestCase {
         shot("twofa", "03-files")
     }
 
+    /// The mailed code and its link (through the app's scheme, as the
+    /// simulator cannot verify universal links): the link of this device's
+    /// own start signs in at once; another device's asks first. The state
+    /// is the stand-in's first ("st-1"): ci/apple/ui-tests.sh starts a
+    /// fresh stand-in for each run, and no earlier test mails a code or
+    /// asks for a web ticket.
+    func testEmailLink() throws {
+        try requireStandin()
+        launch(reset: true)
+        type("signin.login", "demo@example.org")
+        tap("signin.mail")
+        wait("signin.code")
+        shot("email", "01-code-sent")
+        app.open(URL(string: "hearth:///app/signin/code#a=demo%40example.org&c=123456&s=st-1")!)
+        wait("file.Documents")
+        shot("email", "02-signed-in")
+
+        launch(reset: true)
+        app.open(URL(string: "hearth:///app/signin/code#a=demo%40example.org&c=123456&s=st-other")!)
+        wait("signin.othercode")
+        shot("email", "03-other-device")
+        tap("signin.here")
+        wait("file.Documents")
+    }
+
     /// Links: a folder (with the folders above it) and a public link's
     /// page, through the app's own scheme (universal links need Hearth's
     /// apple-app-site-association verified, which a test machine cannot).
@@ -122,9 +147,15 @@ final class HearthUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Letters"].firstMatch.waitForExistence(timeout: 10), "Letters did not open")
         shot("links", "01-folder")
         app.open(URL(string: "hearth:///s/abc123")!)
-        wait("link.done")
+        wait("web.done")
         shot("links", "02-public-link")
-        tap("link.done")
+        tap("web.done")
+        // A screen not native yet: signed in through a web ticket.
+        app.open(URL(string: "hearth:///mail")!)
+        wait("web.done")
+        Thread.sleep(forTimeInterval: 2)
+        shot("links", "03-web-screen")
+        tap("web.done")
         wait("file.Documents")
     }
 

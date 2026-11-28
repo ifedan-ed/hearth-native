@@ -6,7 +6,6 @@ import SwiftUI
 
 struct RootView: View {
     @Environment(AppModel.self) private var app
-    @Environment(\.openURL) private var openURL
 
     var body: some View {
         let colours = HearthColours(primary: app.account?.primary ?? "")
@@ -24,26 +23,26 @@ struct RootView: View {
                     .padding(12)
                     .background(.bar, in: Capsule())
                     .padding()
+            } else if let notice = app.notice {
+                Text(notice)
+                    .padding(12)
+                    .background(.bar, in: Capsule())
+                    .padding()
+                    .accessibilityIdentifier("notice")
+                    .task {
+                        try? await Task.sleep(for: .seconds(4))
+                        app.noticeSeen()
+                    }
             }
         }
         // Universal links (https on Hearth's host) and the app's scheme
         // both arrive here (SwiftUI hands universal links to onOpenURL).
         .onOpenURL { app.open($0) }
-        .onChange(of: app.route) { webScreenRoute() }
+        .sheet(item: webScreen) { screen in
+            WebSheet(request: screen.request) { app.webScreenClosed() }
+        }
         .sheet(item: publicLink) { link in
-            NavigationStack {
-                WebPage(url: link.url)
-                    .ignoresSafeArea(edges: .bottom)
-                    .toolbar {
-                        ToolbarItem(placement: .cancellationAction) {
-                            Button("Done") { app.routeOpened() }
-                                .accessibilityIdentifier("link.done")
-                        }
-                    }
-            }
-            #if os(macOS)
-            .frame(minWidth: 640, minHeight: 480)
-            #endif
+            WebSheet(request: URLRequest(url: link.url)) { app.routeOpened() }
         }
         .onAppear { app.budgets.step("root") }
         .task { await app.run() }
@@ -51,19 +50,30 @@ struct RootView: View {
 }
 
 extension RootView {
-    /// A screen not native yet: in the system browser until the core's web
-    /// ticket opens it signed in, in the app (the seam is this function).
-    private func webScreenRoute() {
-        guard case .webScreen(let path) = app.route else { return }
-        if let url = app.links.webAddress(path) { openURL(url) }
-        app.routeOpened()
-    }
-
     /// A public link to show; closing the sheet ends the route.
     private var publicLink: Binding<PublicLink?> {
         Binding(
             get: { if case .publicLink(let url) = app.route { PublicLink(url: url) } else { nil } },
             set: { if $0 == nil { app.routeOpened() } })
+    }
+}
+
+extension RootView {
+    /// The web screen open; closing the sheet ends it.
+    private var webScreen: Binding<WebScreen?> {
+        Binding(get: { app.webScreen }, set: { if $0 == nil { app.webScreenClosed() } })
+    }
+}
+
+extension WebScreen {
+    /// The ticket's form, posted to its exchange (which redirects to the
+    /// screen, signed in).
+    var request: URLRequest {
+        var r = URLRequest(url: exchange)
+        r.httpMethod = "POST"
+        r.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+        r.httpBody = form
+        return r
     }
 }
 

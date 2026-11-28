@@ -76,6 +76,53 @@ struct LinkOpeningTests {
 }
 
 @MainActor
+struct MailedCodeTests {
+    @Test func codeTypedAfterMailing() async {
+        let core = FakeCore()
+        core.codeAnswer = .success(.signedIn(account: account()))
+        let done = Box<Account?>(nil)
+        let m = SignInModel(core: core) { done.value = $0 }
+        m.login = "ada"
+        #expect(!m.canMailCode)
+        m.login = "ada@example.test"
+        await m.mailCode()
+        #expect(m.stage == .emailCode(address: "ada@example.test"))
+        m.code = "123456"
+        #expect(m.canSubmitCode)
+        await m.submitCode()
+        #expect(core.calls == ["mail ada@example.test", "verify ada@example.test 123456"])
+        #expect(done.value != nil)
+    }
+
+    @Test func aLinkFromAnotherDeviceAsksFirst() async {
+        let core = FakeCore()
+        core.codeAnswer = .success(.signedIn(account: account()))
+        let done = Box<Account?>(nil)
+        let m = SignInModel(core: core) { done.value = $0 }
+        await m.openLink(URL(string: "https://hearth.test/app/signin/code#a=x&c=y&s=z")!)
+        #expect(m.stage == .otherDevice(address: "ada@example.test", code: "111222") && done.value == nil)
+        await m.signInHere()
+        #expect(core.calls.last == "here ada@example.test 111222" && done.value != nil)
+    }
+
+    @Test func webScreensWaitForSignInAndPostTheirTicket() async throws {
+        let core = FakeCore()
+        let app = AppModel(core: core, events: CoreEvents().stream, budgets: budgets(), links: links)
+        #expect(app.open(URL(string: "https://hearth.test/mail?open=1:a")!))
+        #expect(app.route == .webScreen("/mail?open=1:a") && app.webScreen == nil)
+        core.signInAnswer = .success(.signedIn(account: account()))
+        app.signIn.login = "ada"
+        app.signIn.password = "pw"
+        await app.signIn.submitCredentials()
+        try await Task.sleep(for: .milliseconds(50))
+        let screen = try #require(app.webScreen)
+        #expect(app.route == nil)
+        #expect(screen.exchange.absoluteString == "https://hearth.test/api/v1/auth/web-ticket/exchange")
+        #expect(String(decoding: screen.form, as: UTF8.self) == "ticket=wt%2B1&next=%2Fmail%3Fopen%3D1%3Aa%20b")
+    }
+}
+
+@MainActor
 struct SignInModelTests {
     @Test func passwordThenCode() async {
         let core = FakeCore()
@@ -151,13 +198,9 @@ struct FolderModelTests {
 
 @MainActor
 struct LauncherAndSyncTests {
-    struct Web: WebScreens { func open(path: String) async throws {} }
-
-    @Test func webAppsWaitForTheirOpener() {
-        let items = Launcher.items(for: account(apps: ["files", "mail"]), webScreens: nil)
-        #expect(items.map(\.available) == [true, false])
-        #expect(items[1].destination == .web(path: "/mail"))
-        #expect(Launcher.items(for: account(apps: ["mail"]), webScreens: Web())[0].available)
+    @Test func appsNotNativeAreWebScreens() {
+        let items = Launcher.items(for: account(apps: ["files", "mail"]))
+        #expect(items.map(\.destination) == [.files, .web(path: "/mail")])
     }
 
     final class Browser: BrowserPresenter {

@@ -14,6 +14,8 @@ final class MemorySecrets: SecretStore, @unchecked Sendable {
     func get(key: String) -> String? { lock.withLock { values[key] } }
     func set(key: String, value: String) { lock.withLock { values[key] = value } }
     func delete(key: String) { lock.withLock { _ = values.removeValue(forKey: key) } }
+    /// Every value kept (the tests read the mailed code's state from it).
+    var all: [String] { lock.withLock { Array(values.values) } }
 }
 
 let standin = ProcessInfo.processInfo.environment["HN_STANDIN_ORIGIN"]
@@ -86,6 +88,36 @@ struct StandinTests {
         print(BudgetMeasurement.folderFirstRows(entries: 10_000, best, toView: nil, pagesRead: 1).line)
         #expect(best < .milliseconds(50))
         #expect(app.account?.username == "demo")
+    }
+
+    /// The mailed code typed, then the link: signed in where it was asked
+    /// for (the state kept here), asked first anywhere else.
+    @Test func mailedCodeAndItsLink() async throws {
+        let secrets = MemorySecrets()
+        let (core, _) = try makeCore(secrets)
+        let app = AppModel(core: core, events: CoreEvents().stream, budgets: budgets(), links: links)
+        app.signIn.login = "demo@example.org"
+        await app.signIn.mailCode()
+        #expect(app.signIn.stage == .emailCode(address: "demo@example.org"))
+        let kept = secrets.all.joined(separator: " ")
+        let found = try #require(kept.range(of: "st-[0-9]+", options: .regularExpression))
+        let state = String(kept[found])
+        let link = URL(string: "\(standin!)/app/signin/code#a=demo%40example.org&c=123456&s=\(state)")!
+        await app.signIn.openLink(link)
+        #expect(app.account?.username == "demo")
+
+        let (other, _) = try makeCore(MemorySecrets())
+        let elsewhere = AppModel(core: other, events: CoreEvents().stream, budgets: budgets(), links: links)
+        await elsewhere.signIn.openLink(link)
+        #expect(elsewhere.signIn.stage == .otherDevice(address: "demo@example.org", code: "123456"))
+        #expect(elsewhere.account == nil)
+        await elsewhere.signIn.signInHere()
+        #expect(elsewhere.account?.username == "demo")
+
+        // A web screen's ticket for the signed-in account.
+        await elsewhere.openWeb("/mail")
+        let screen = try #require(elsewhere.webScreen)
+        #expect(screen.exchange.path == "/api/v1/auth/web-ticket/exchange")
     }
 
     @Test func connectsTheDevice() async throws {

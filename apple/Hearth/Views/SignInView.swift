@@ -18,6 +18,8 @@ struct SignInView: View {
                 switch model.stage {
                 case .credentials: credentials
                 case .secondFactor(let methods): secondFactor(methods)
+                case .emailCode(let address): mailedCode(address)
+                case .otherDevice(let address, let code): otherDevice(address, code)
                 }
                 if let error = model.error {
                     Section {
@@ -67,6 +69,55 @@ struct SignInView: View {
                 Task { await model.passkey(using: passkeys) }
             }
             .accessibilityIdentifier("signin.passkey")
+            Button("Email me a code", systemImage: "envelope") {
+                Task { await model.mailCode() }
+            }
+            .disabled(!model.canMailCode)
+            .accessibilityIdentifier("signin.mail")
+        }
+    }
+
+    /// The mailed code: typed here, or its link opened from the mail.
+    @ViewBuilder private func mailedCode(_ address: String) -> some View {
+        Section {
+            LabeledContent("Sent to", value: address)
+            TextField("Code", text: $model.code)
+                .textContentType(.oneTimeCode)
+                .autocorrectionDisabled()
+                #if os(iOS)
+                .keyboardType(.numberPad)
+                #endif
+                .focused($focus, equals: .code)
+                .onSubmit(submitCode)
+                .accessibilityIdentifier("signin.code")
+            Button("Continue", action: submitCode)
+                .disabled(!model.canSubmitCode)
+                .keyboardShortcut(.defaultAction)
+                .accessibilityIdentifier("signin.continue")
+        }
+        cancelSection
+    }
+
+    /// A mailed link started on another device: its code, and the choice.
+    @ViewBuilder private func otherDevice(_ address: String, _ code: String) -> some View {
+        Section {
+            LabeledContent("Sent to", value: address)
+            Text(code)
+                .font(.largeTitle.monospacedDigit().weight(.semibold))
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity)
+                .accessibilityIdentifier("signin.othercode")
+            Button("Sign in here") { Task { await model.signInHere() } }
+                .keyboardShortcut(.defaultAction)
+                .accessibilityIdentifier("signin.here")
+        }
+        cancelSection
+    }
+
+    private var cancelSection: some View {
+        Section {
+            Button("Cancel", role: .cancel) { model.cancel() }
+                .accessibilityIdentifier("signin.cancel")
         }
     }
 
@@ -104,11 +155,8 @@ struct SignInView: View {
                     .accessibilityIdentifier("signin.continue")
             }
         }
-        Section {
-            Button("Cancel", role: .cancel) { model.cancel() }
-                .accessibilityIdentifier("signin.cancel")
-        }
-        .onAppear { focus = .code }
+        cancelSection
+            .onAppear { focus = .code }
     }
 
     private func submitCredentials() {

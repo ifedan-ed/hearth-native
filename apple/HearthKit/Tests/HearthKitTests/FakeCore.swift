@@ -54,6 +54,21 @@ final class FakeCore: HearthProtocol, @unchecked Sendable {
     }
     func signOut() async { calls.append("sign out") }
     func syncDevice() -> String? { device }
+    var linkAnswer: SignInLink = .otherDevice(address: "ada@example.test", code: "111222")
+    var ticket = WebTicket(exchangeUrl: "https://hearth.test/api/v1/auth/web-ticket/exchange", ticket: "wt+1",
+                           next: "/mail?open=1:a b", expiresIn: 60)
+    func emailCodeStart(address: String) async throws { calls.append("mail \(address)") }
+    func emailCodeVerify(address: String, code: String) async throws -> SignInStep {
+        calls.append("verify \(address) \(code)")
+        return try codeAnswer.get()
+    }
+    func signInLink(url: String) async throws -> SignInLink { linkAnswer }
+    func signInLinkHere(address: String, code: String) async throws -> SignInStep {
+        calls.append("here \(address) \(code)")
+        return try codeAnswer.get()
+    }
+    func webTicket(next: String) async throws -> WebTicket { ticket }
+    func nativeInfo() async throws -> NativeInfo { NativeInfo(api: 1, minIos: 0, minMacos: 0, minAndroid: 0) }
 }
 
 extension Optional {
