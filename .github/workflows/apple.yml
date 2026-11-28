@@ -131,8 +131,11 @@ jobs:
           ci/apple/use-core.sh
           brew install xcodegen
           (cd apple && xcodegen generate)
-      - name: UI tests and budgets
-        run: ci/apple/ui-tests.sh ${{ matrix.device }}
+      - name: UI tests and screenshots
+        run: ci/apple/ui-tests.sh ${{ matrix.device }} ui
+      - name: Speed budgets
+        if: always()
+        run: ci/apple/ui-tests.sh ${{ matrix.device }} budgets
       - if: always()
         uses: actions/upload-artifact@v4
         with:

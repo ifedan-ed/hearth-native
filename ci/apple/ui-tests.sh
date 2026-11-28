@@ -1,6 +1,9 @@
 #!/bin/bash
-# ci/apple/ui-tests.sh DEVICE - the Apple full lane on one device, on a Mac
-# (.github/workflows/apple.yml, job full): DEVICE is iphone, ipad or mac.
+# ci/apple/ui-tests.sh DEVICE [ui|budgets] - the Apple full lane on one
+# device, on a Mac (.github/workflows/apple.yml, job full): DEVICE is
+# iphone, ipad or mac; "ui" runs the UI tests and screenshots, "budgets"
+# the speed budgets (separate steps, so a run shows which one failed);
+# both when no part is given.
 #
 #   - starts the stand-in Hearth (from the core's build, .work/apple-core);
 #   - builds the app and its UI tests once (build-for-testing);
@@ -22,7 +25,8 @@
 set -uo pipefail
 cd "$(dirname "$0")/../.."
 root=$PWD
-device=${1:?usage: ci/apple/ui-tests.sh iphone|ipad|mac}
+device=${1:?usage: ci/apple/ui-tests.sh iphone|ipad|mac [ui|budgets]}
+part=${2:-all}
 out=${HN_OUT:-$root/.work/apple-ui}
 mkdir -p "$out/shots" "$out/results" "$out/logs"
 dd=$root/.work/derived
@@ -105,6 +109,7 @@ if [ -n "$sim" ]; then
 else
   shots=$HOME/Library/Containers/com.danvics.hearth.uitests.xctrunner/Data/tmp/HearthShots
 fi
+[ "$part" = budgets ] && configs=
 for c in $configs; do
   theme=${c%%:*} text=${c##*:}
   if [ -n "$sim" ]; then
@@ -130,6 +135,10 @@ done
 # start to warm up (not counted; with /Big open, which also caches /Big),
 # then five counted to the Files list and
 # five with /Big opened at start (HEARTH_TEST_OPEN).
+if [ "$part" = ui ]; then
+  ls "$out/shots" | sed 's/^/  /'
+  exit $rc
+fi
 step "budgets ($device): plain starts"
 fresh_standin
 only=(-only-testing:HearthUITests/HearthUITests/testBudgetsPrepare)
