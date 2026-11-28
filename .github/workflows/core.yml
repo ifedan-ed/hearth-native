@@ -34,9 +34,10 @@ jobs:
         env:
           HN_OUT: ${{ github.workspace }}/.work/out
           CARGO_TARGET_DIR: ${{ github.workspace }}/core/target
-          ANDROID_NDK_HOME: ${{ env.ANDROID_NDK_LATEST_HOME }}
         run: |
           ulimit -c 0
+          # The runner's newest NDK (the test machine's image pins r28c).
+          export ANDROID_NDK_HOME=$ANDROID_NDK_LATEST_HOME
           ci/lanes/core.sh
       - uses: actions/upload-artifact@v4
         with:
