@@ -1,0 +1,83 @@
+package com.danvics.hearth.files
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.danvics.hearth.core.FileEntry
+import com.danvics.hearth.core.HearthInterface
+
+/** The cached folder as the core's store has it: synchronous and paged. */
+interface FolderReader {
+    /** Rows in the folder (0 when never listed). */
+    fun count(path: String): Int
+
+    /** Whether the folder was ever listed on this device. */
+    fun listed(path: String): Boolean
+
+    /** Rows [offset] to [offset] + [limit], folders first, then by name. */
+    fun page(path: String, offset: Int, limit: Int): List<FileEntry>
+}
+
+/** [FolderReader] over the core. */
+class CoreFolderReader(private val core: HearthInterface) : FolderReader {
+    override fun count(path: String) = core.folderCount(path).toInt()
+    override fun listed(path: String) = core.folderListed(path)
+    override fun page(path: String, offset: Int, limit: Int) = core.folderPage(path, offset.toULong(), limit.toULong())
+}
+
+/**
+ * One folder's rows for a lazy list: the count first, then pages of
+ * [chunk] rows read from the store when the list first asks for a row in
+ * them. A folder of 10,000 entries never crosses from the core whole (plan
+ * 2.2): opening it reads its count and one page.
+ *
+ * Reads happen on the main thread, during composition: they are small
+ * SQLite reads (plan 2.2: synchronous and paged so the first frame has
+ * rows). [reload] drops the pages and bumps [generation], which every
+ * [row] read observes, so the list redraws from the store.
+ */
+class FolderRows(private val reader: FolderReader, val path: String, private val chunk: Int = CHUNK) {
+    private val pages = HashMap<Int, List<FileEntry>>()
+
+    /** Rows in the folder. */
+    var count by mutableIntStateOf(0)
+        private set
+
+    /** The folder was listed on this device at least once. */
+    var listed by mutableStateOf(false)
+        private set
+
+    /** A listing from Hearth is under way. */
+    var refreshing by mutableStateOf(false)
+
+    /** Bumped on each reload; [row] reads it so a reload redraws. */
+    var generation by mutableIntStateOf(0)
+        private set
+
+    init {
+        reload()
+    }
+
+    /** Reads the folder from the store again. */
+    fun reload() {
+        pages.clear()
+        count = reader.count(path)
+        listed = reader.listed(path)
+        generation++
+    }
+
+    /** Row [index], or null past the end (the store changed under the list). */
+    fun row(index: Int): FileEntry? {
+        @Suppress("UNUSED_VARIABLE")
+        val g = generation
+        val page = index / chunk
+        val rows = pages.getOrPut(page) { reader.page(path, page * chunk, chunk) }
+        return rows.getOrNull(index % chunk)
+    }
+
+    companion object {
+        /** Rows per read: a few screens, one quick query. */
+        const val CHUNK = 100
+    }
+}

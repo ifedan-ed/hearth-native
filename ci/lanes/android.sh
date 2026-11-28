@@ -1,0 +1,242 @@
+#!/bin/bash
+# image: native
+# kvm: yes
+#
+# ci/lanes/android.sh [build|test|emulator|attached|release|all] - the Android app:
+#   build     the debug, benchmark and test APKs for the emulator (x86_64),
+#             and lint
+#   test      the JVM tests (the bindings over the host's core, against
+#             the stand-in Hearth)
+#   emulator  the UI tests on a phone and a tablet AVD, each in light, dark
+#             and at font scale 2.0, against the stand-in started here; the
+#             screenshots; and on the phone the speed budgets (plan 5.4):
+#             the cold start to the Files list from the cache, measured
+#             with am start on the benchmark build
+#   release   the release APK for phones (arm64-v8a, R8), unsigned:
+#             ci/android-sign.sh signs it where the key is
+#   attached  the emulator step on a device already running (HN_DEVICE
+#             phone or tablet names it; GitHub's emulator runner)
+#   all       (default) build, test, emulator, release, in that order
+#
+# Run on the test machine with `testrun native <checkout> android [step]`, on
+# GitHub by .github/workflows/android.yml (build and test there; its
+# emulator runs through android-emulator-runner), or anywhere the native
+# image runs with /dev/kvm.
+#
+# Writes to $HN_OUT (default .work/out): apks/, unit/, shots/ (every
+# screenshot, <device>-<mode>-<name>.png), instrument-*.txt, budgets.txt,
+# release/.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+root=$PWD
+out=${HN_OUT:-$root/.work/out}
+mkdir -p "$out"
+export CARGO_BUILD_JOBS=${HN_JOBS:-$(nproc)}
+step() { echo "== $* ($(date +%H:%M:%S))"; }
+target=${CARGO_TARGET_DIR:-$root/core/target}
+apks=android/app/build/outputs/apk
+
+# Gradle as the image has it (8.14.3, no wrapper jar in git).
+gradle_() {
+  local abis=$1; shift
+  (cd android && gradle --no-daemon --console=plain --stacktrace -Phearth.abis="$abis" "$@")
+}
+
+build() {
+  step build
+  gradle_ x86_64 assembleDebug assembleBenchmark assembleDebugAndroidTest lintDebug
+  rm -rf "$out/apks" && mkdir -p "$out/apks"
+  cp "$apks/debug/app-debug.apk" "$apks/benchmark/app-benchmark.apk" \
+    "$apks/androidTest/debug/app-debug-androidTest.apk" "$out/apks/"
+  cp android/app/build/reports/lint-results-debug.html "$out/apks/" 2>/dev/null || true
+  ls -l "$out/apks"
+}
+
+unit() {
+  step JVM tests
+  local rc=0
+  gradle_ x86_64 testDebugUnitTest || rc=$?
+  rm -rf "$out/unit" && mkdir -p "$out/unit"
+  cp -r android/app/build/test-results/testDebugUnitTest/. "$out/unit/" 2>/dev/null || true
+  return $rc
+}
+
+release() {
+  step release
+  gradle_ arm64-v8a assembleRelease
+  rm -rf "$out/release" && mkdir -p "$out/release"
+  cp "$apks/release/app-release-unsigned.apk" "$out/release/"
+  cp android/app/build/outputs/mapping/release/mapping.txt "$out/release/" 2>/dev/null || true
+  sed -n 's/^val hearth\(Version\|Build\) = "\{0,1\}\([^"]*\)"\{0,1\}$/\1=\2/p' android/app/build.gradle.kts > "$out/release/version.txt"
+  ls -l "$out/release"; cat "$out/release/version.txt"
+}
+
+# --- The emulator ----------------------------------------------------------
+
+image="system-images;android-35;google_apis;x86_64"
+origin=http://127.0.0.1:18990
+pkg=com.danvics.hearth
+runner=$pkg.test/androidx.test.runner.AndroidJUnitRunner
+failed=()
+
+standin() {
+  local bin=$target/debug/hearth-standin
+  [ -x "$bin" ] || (cd core && cargo build -p hearth-core-standin --locked)
+  "$bin" --listen 127.0.0.1:18990 > "$out/standin.log" 2>&1 &
+  standin_pid=$!
+  for _ in $(seq 1 50); do (echo > /dev/tcp/127.0.0.1/18990) 2>/dev/null && return 0; sleep 0.2; done
+  echo "the stand-in did not start" >&2; return 1
+}
+
+# boot NAME DEVICE: a fresh AVD of DEVICE (avdmanager's device id), booted
+# headless with KVM, animations off, the stand-in reachable at $origin.
+boot() {
+  local name=$1 device=$2
+  export ANDROID_AVD_HOME=$HOME/.android/avd
+  mkdir -p "$ANDROID_AVD_HOME"
+  echo no | avdmanager create avd -f -n "$name" -k "$image" -d "$device" >/dev/null
+  printf 'hw.ramSize=3072\nhw.keyboard=yes\ndisk.dataPartition.size=4G\n' >> "$ANDROID_AVD_HOME/$name.avd/config.ini"
+  emulator -avd "$name" -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect \
+    -accel on -cores 4 > "$out/emulator-$name.log" 2>&1 &
+  emu_pid=$!
+  timeout 120 adb wait-for-device
+  local t=0
+  until [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; do
+    sleep 3; t=$((t + 3))
+    [ $t -lt 400 ] || { echo "$name did not boot" >&2; tail -30 "$out/emulator-$name.log" >&2; return 1; }
+  done
+  for s in window_animation_scale transition_animation_scale animator_duration_scale; do adb shell settings put global $s 0; done
+  adb shell input keyevent 82 || true
+  adb reverse tcp:18990 tcp:18990
+  echo "$name booted in ${t}s: $(adb shell wm size | tr -d '\r') $(adb shell wm density | tr -d '\r')"
+}
+
+halt() {
+  adb emu kill >/dev/null 2>&1 || true
+  wait "$emu_pid" 2>/dev/null || true
+}
+
+# mode NAME: light, dark, or large (light at font scale 2.0).
+mode() {
+  case $1 in
+    light) adb shell cmd uimode night no; adb shell settings put system font_scale 1.0 ;;
+    dark) adb shell cmd uimode night yes; adb shell settings put system font_scale 1.0 ;;
+    large) adb shell cmd uimode night no; adb shell settings put system font_scale 2.0 ;;
+  esac
+  sleep 2
+}
+
+# instrument PREFIX ARGS...: the UI tests, screenshots named PREFIX-*.
+instrument() {
+  local prefix=$1; shift
+  local log=$out/instrument-$prefix.txt
+  adb shell am instrument -w -e hearthOrigin "$origin" -e shots "$prefix" "$@" "$runner" | tr -d '\r' | tee "$log"
+  grep -q '^OK (' "$log" || { failed+=("$prefix"); echo "UI tests failed: $prefix" >&2; }
+}
+
+pull_shots() {
+  mkdir -p "$out/shots"
+  adb pull "/sdcard/Android/data/$pkg.test/files/shots/." "$out/shots/" >/dev/null 2>&1 || true
+  adb pull /data/local/tmp/hearth-shots/. "$out/shots/" >/dev/null 2>&1 || true
+  adb shell rm -rf "/sdcard/Android/data/$pkg.test/files/shots" /data/local/tmp/hearth-shots
+}
+
+# Milliseconds from am start's "Fully drawn ... +1s23ms" line.
+drawn_ms() {
+  sed -n 's/.*Fully drawn [^ ]* +\(\([0-9]*\)s\)\{0,1\}\([0-9]*\)ms.*/\2 \3/p' | head -1 | awk '{ if (NF == 2) print $1 * 1000 + $2; else print $1 }'
+}
+
+# The cold start budget (plan 5.4: 400 ms on phones to a usable Files list
+# from the cache): the debug build signs in and lists / (StartupPrepare),
+# the benchmark build (debuggable off) is installed over it keeping that
+# data, and am start launches it cold eleven times; the first launch is a
+# warm-up (the APK's first run), the median of the other ten is the result.
+cold_start() {
+  step cold start budget
+  instrument startup-prepare -e class com.danvics.hearth.StartupPrepare
+  adb install -r -d "$apks/benchmark/app-benchmark.apk" >/dev/null
+  local totals=() drawn=()
+  for i in $(seq 0 10); do
+    adb shell am force-stop $pkg
+    adb logcat -c
+    local r; r=$(adb shell am start -W -n $pkg/.app.MainActivity --es hearth.origin "$origin" | tr -d '\r')
+    sleep 3
+    local d; d=$(adb logcat -d | drawn_ms)
+    local t; t=$(sed -n 's/^TotalTime: //p' <<<"$r")
+    echo "launch $i: first frame ${t} ms, fully drawn ${d:-none} ms"
+    [ "$i" = 0 ] && continue
+    totals+=("$t"); drawn+=("${d:-99999}")
+  done
+  adb logcat -d -s hearth.timing:I > "$out/timing-cold.txt" || true
+  local mt md
+  mt=$(printf '%s\n' "${totals[@]}" | sort -n | sed -n 5,6p | awk '{s+=$1} END {print s/NR}')
+  md=$(printf '%s\n' "${drawn[@]}" | sort -n | sed -n 5,6p | awk '{s+=$1} END {print s/NR}')
+  {
+    echo "cold-start-first-frame-median-ms $mt"
+    echo "cold-start-files-list-median-ms $md (budget 400)"
+    echo "cold-start-files-list-all-ms ${drawn[*]}"
+  } | tee -a "$out/budgets.txt"
+  awk -v m="$md" 'BEGIN { exit !(m <= 400) }' || { failed+=(cold-start); echo "cold start over budget: $md ms" >&2; }
+  # Back to the debug build for anything after.
+  adb install -r -d "$apks/debug/app-debug.apk" >/dev/null
+}
+
+# The UI tests and screenshots on the device adb sees, named NAME.
+device_tests() {
+  local name=$1
+  adb install -r -t "$apks/debug/app-debug.apk" >/dev/null
+  adb install -r -t "$apks/androidTest/debug/app-debug-androidTest.apk" >/dev/null
+  for m in light dark large; do
+    mode $m
+    instrument "$name-$m" -e notClass com.danvics.hearth.StartupPrepare
+  done
+  mode light
+  [ "$name" = phone ] && cold_start
+  pull_shots
+}
+
+# Before the devices: the APKs, the stand-in, adb; after: the results.
+emulator_begin() {
+  [ -f "$apks/debug/app-debug.apk" ] || build
+  rm -rf "$out/shots" "$out/budgets.txt"
+  standin
+  trap 'kill $standin_pid 2>/dev/null || true; [ -n "${emu_pid:-}" ] && adb emu kill >/dev/null 2>&1; true' EXIT
+  adb start-server >/dev/null
+}
+emulator_end() {
+  cat "$out/shots"/budgets-*.txt >> "$out/budgets.txt" 2>/dev/null || true
+  echo "screenshots: $(ls "$out/shots" | grep -c '\.png$')"
+  cat "$out/budgets.txt" 2>/dev/null || true
+  if [ ${#failed[@]} -gt 0 ]; then echo "failed: ${failed[*]}" >&2; return 1; fi
+}
+
+emulator_() {
+  emulator_begin
+  for d in phone:pixel_7 tablet:pixel_tablet; do
+    step "emulator ${d%%:*} (${d#*:})"
+    boot "${d%%:*}" "${d#*:}"
+    device_tests "${d%%:*}"
+    halt
+  done
+  emulator_end
+}
+
+# An emulator someone else booted (GitHub's android-emulator-runner),
+# named by HN_DEVICE (phone or tablet).
+attached() {
+  emulator_begin
+  adb reverse tcp:18990 tcp:18990
+  for s in window_animation_scale transition_animation_scale animator_duration_scale; do adb shell settings put global $s 0; done
+  device_tests "${HN_DEVICE:?HN_DEVICE: phone or tablet}"
+  emulator_end
+}
+
+case "${1:-all}" in
+  build) build ;;
+  test) unit ;;
+  emulator) emulator_ ;;
+  attached) attached ;;
+  release) release ;;
+  all) build; unit; emulator_; release ;;
+  *) echo "usage: ci/lanes/android.sh [build|test|emulator|attached|release|all]" >&2; exit 2 ;;
+esac

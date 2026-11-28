@@ -1,0 +1,175 @@
+package com.danvics.hearth.signin
+
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.ReportDrawn
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.unit.dp
+import com.danvics.hearth.R
+import com.danvics.hearth.platform.PasskeyPrompt
+
+/**
+ * Sign-in: username or email and password, or a passkey; then the
+ * second factor the account has. Labels and controls only.
+ */
+@Composable
+fun SignInScreen(model: SignInModel, passkeys: PasskeyPrompt) {
+    val ui by model.ui.collectAsState()
+    ReportDrawn()
+    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .safeDrawingPadding()
+                .imePadding()
+                .verticalScroll(rememberScrollState())
+                .padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Column(Modifier.widthIn(max = 420.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Icon(painterResource(R.drawable.ic_app_files), null, Modifier.size(40.dp).align(Alignment.CenterHorizontally), tint = MaterialTheme.colorScheme.primary)
+                if (ui.secondStep) SecondStep(ui, model, passkeys) else FirstStep(ui, model, passkeys)
+            }
+        }
+    }
+}
+
+@Composable
+private fun FirstStep(ui: SignInUi, model: SignInModel, passkeys: PasskeyPrompt) {
+    var shown by rememberSaveable { mutableStateOf(false) }
+    Title(R.string.sign_in)
+    OutlinedTextField(
+        value = ui.login, onValueChange = model::setLogin,
+        label = { Text(stringResource(R.string.login)) }, singleLine = true, enabled = !ui.busy,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Next, autoCorrectEnabled = false),
+        modifier = Modifier.fillMaxWidth().testTag("login"),
+    )
+    OutlinedTextField(
+        value = ui.password, onValueChange = model::setPassword,
+        label = { Text(stringResource(R.string.password)) }, singleLine = true, enabled = !ui.busy,
+        visualTransformation = if (shown) VisualTransformation.None else PasswordVisualTransformation(),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Go),
+        keyboardActions = KeyboardActions(onGo = { model.submitPassword() }),
+        trailingIcon = {
+            IconButton(onClick = { shown = !shown }) {
+                Icon(
+                    painterResource(if (shown) R.drawable.ic_eye_off else R.drawable.ic_eye),
+                    stringResource(if (shown) R.string.hide_password else R.string.show_password),
+                )
+            }
+        },
+        modifier = Modifier.fillMaxWidth().testTag("password"),
+    )
+    Problem(ui.error)
+    Button(onClick = model::submitPassword, enabled = !ui.busy, modifier = Modifier.fillMaxWidth().testTag("sign-in")) {
+        Text(stringResource(R.string.sign_in))
+    }
+    OutlinedButton(onClick = { model.passkeyAlone(passkeys) }, enabled = !ui.busy, modifier = Modifier.fillMaxWidth().testTag("passkey")) {
+        Icon(painterResource(R.drawable.ic_fingerprint), null)
+        Text(stringResource(R.string.sign_in_passkey), Modifier.padding(start = 8.dp))
+    }
+}
+
+@Composable
+private fun SecondStep(ui: SignInUi, model: SignInModel, passkeys: PasskeyPrompt) {
+    BackHandler(onBack = model::back)
+    Title(R.string.second_factor)
+    if (ui.factors.size > 1) {
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+            ui.factors.forEachIndexed { i, f ->
+                SegmentedButton(
+                    selected = ui.factor == f, onClick = { model.choose(f) },
+                    shape = SegmentedButtonDefaults.itemShape(i, ui.factors.size),
+                    modifier = Modifier.testTag("factor:${f.wire}"),
+                ) { Text(stringResource(f.label), maxLines = 1) }
+            }
+        }
+    }
+    if (ui.factor == Factor.Passkey) {
+        Problem(ui.error)
+        Button(onClick = { model.secondFactorPasskey(passkeys) }, enabled = !ui.busy, modifier = Modifier.fillMaxWidth().testTag("use-passkey")) {
+            Icon(painterResource(R.drawable.ic_fingerprint), null)
+            Text(stringResource(R.string.use_passkey), Modifier.padding(start = 8.dp))
+        }
+    } else {
+        val backup = ui.factor == Factor.BackupCode
+        OutlinedTextField(
+            value = ui.code, onValueChange = model::setCode,
+            label = { Text(stringResource(if (backup) R.string.factor_backup else R.string.code)) }, singleLine = true, enabled = !ui.busy,
+            keyboardOptions = KeyboardOptions(
+                keyboardType = if (backup) KeyboardType.Ascii else KeyboardType.NumberPassword,
+                imeAction = ImeAction.Done, autoCorrectEnabled = false,
+            ),
+            keyboardActions = KeyboardActions(onDone = { model.submitCode() }),
+            modifier = Modifier.fillMaxWidth().testTag("code"),
+        )
+        Problem(ui.error)
+        Button(onClick = model::submitCode, enabled = !ui.busy, modifier = Modifier.fillMaxWidth().testTag("verify")) {
+            Text(stringResource(R.string.verify))
+        }
+    }
+    TextButton(onClick = model::back, enabled = !ui.busy, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.back)) }
+}
+
+private val Factor.label: Int
+    get() = when (this) {
+        Factor.Totp -> R.string.factor_totp
+        Factor.BackupCode -> R.string.factor_backup
+        Factor.Passkey -> R.string.factor_passkey
+    }
+
+@Composable
+private fun Title(text: Int) {
+    Text(stringResource(text), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp))
+}
+
+/** A failed step's words, under the fields. */
+@Composable
+private fun Problem(e: SignInError?) {
+    val text = when (e) {
+        null -> return
+        is SignInError.Hearth -> e.message
+        SignInError.Offline -> stringResource(R.string.error_offline)
+        SignInError.PasskeyUnavailable -> stringResource(R.string.error_passkey)
+    }
+    Text(text, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("error"))
+}

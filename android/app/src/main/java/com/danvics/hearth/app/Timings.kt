@@ -1,0 +1,36 @@
+package com.danvics.hearth.app
+
+import android.os.SystemClock
+import android.os.Trace
+import android.util.Log
+import java.util.concurrent.ConcurrentHashMap
+
+/**
+ * The app's own trace markers for the speed budgets (plan 5.4): each span
+ * is a system trace section (seen in Perfetto) and a log line
+ * `hearth.timing: <name> <ms>` the emulator lane reads; the last value of
+ * each is kept for the instrumented tests' budget checks.
+ */
+object Timings {
+    private const val TAG = "hearth.timing"
+    private val started = ConcurrentHashMap<String, Long>()
+    private val last = ConcurrentHashMap<String, Double>()
+
+    /** Starts the span [name] now. */
+    fun start(name: String) {
+        started[name] = SystemClock.elapsedRealtimeNanos()
+        Trace.beginAsyncSection(name, 0)
+    }
+
+    /** Ends the span [name], if it was started and not ended yet. */
+    fun end(name: String) {
+        val t0 = started.remove(name) ?: return
+        Trace.endAsyncSection(name, 0)
+        val ms = (SystemClock.elapsedRealtimeNanos() - t0) / 1e6
+        last[name] = ms
+        Log.i(TAG, "$name ${"%.1f".format(ms)}")
+    }
+
+    /** The last measured length of [name], in milliseconds. */
+    fun last(name: String): Double? = last[name]
+}

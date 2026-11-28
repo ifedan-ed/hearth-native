@@ -1,0 +1,230 @@
+// The Android app: Jetpack Compose over hearth-core (../../core).
+//
+// The core is built here, not committed: cargo-ndk compiles it for the
+// device's ABIs into build/core/jniLibs, the host's own build of it gives
+// the JVM tests a library to load, and UniFFI writes the Kotlin bindings
+// (package com.danvics.hearth.core) from that build into build/core/kotlin.
+// cargo decides itself what is out of date, so its tasks always run.
+//
+// Settings (Gradle properties, -P):
+//   hearth.abis  the device ABIs to build the core for, comma-separated
+//                (the emulator lane: x86_64; the release: arm64-v8a)
+import javax.inject.Inject
+
+plugins {
+    alias(libs.plugins.android.application)
+    alias(libs.plugins.kotlin.android)
+    alias(libs.plugins.kotlin.compose)
+}
+
+// Hearth's address, built in and written once (AGENTS.md): no screen asks
+// for another. The public mirror's filter writes hearth.example here.
+val hearthOrigin = "https://hearth.example"
+// The version. versionCode stays above the Expo builds' (their last
+// Android build was 1, appVersionSource remote) so this APK installs over
+// them under the same key (D8).
+val hearthVersion = "1.1.0"
+val hearthBuild = 2
+
+val deviceAbis: List<String> = (providers.gradleProperty("hearth.abis").orNull ?: error("set -Phearth.abis (arm64-v8a, x86_64, or both)"))
+    .split(",").map { it.trim() }.filter { it.isNotEmpty() }
+val coreDir: File = rootDir.resolve("../core").canonicalFile
+// Cargo's target folder: CARGO_TARGET_DIR when set (the test machine's job keeps
+// one per slot), else the core's own.
+val cargoTarget: File = System.getenv("CARGO_TARGET_DIR")?.let(::File) ?: coreDir.resolve("target")
+val hostLibDir: File = cargoTarget.resolve("debug")
+
+/** Runs cargo in the core's workspace. */
+abstract class CargoTask : DefaultTask() {
+    @get:Inject abstract val exec: ExecOperations
+    @get:Internal abstract val workspace: DirectoryProperty
+
+    init {
+        // cargo's own fingerprints decide what to rebuild.
+        outputs.upToDateWhen { false }
+    }
+
+    protected fun cargo(vararg args: String) {
+        exec.exec {
+            workingDir = workspace.get().asFile
+            commandLine(listOf("cargo") + args)
+        }
+    }
+}
+
+/** The core for the device's ABIs (release: the speed budgets and the
+ *  size budget hold for what ships), into outDir/<abi>/libhearth_core.so. */
+abstract class CoreAndroidLibs : CargoTask() {
+    @get:Input abstract val abis: ListProperty<String>
+    @get:OutputDirectory abstract val outDir: DirectoryProperty
+
+    @TaskAction
+    fun build() {
+        val out = outDir.get().asFile
+        out.deleteRecursively()
+        out.mkdirs()
+        val targets = abis.get().flatMap { listOf("-t", it) }.toTypedArray()
+        cargo("ndk", *targets, "--platform", "29", "-o", out.path, "build", "-p", "hearth-core-ffi", "--release", "--locked")
+    }
+}
+
+/** The host's debug build of the core and the stand-in Hearth: the
+ *  library the bindings are read from and the JVM tests load. */
+abstract class CoreHost : CargoTask() {
+    @TaskAction
+    fun build() {
+        cargo("build", "-p", "hearth-core-ffi", "-p", "hearth-core-standin", "--locked")
+    }
+}
+
+/** UniFFI's Kotlin bindings, read from the host library's metadata. */
+abstract class CoreKotlinBindings : CargoTask() {
+    @get:Internal abstract val library: RegularFileProperty
+    @get:OutputDirectory abstract val outDir: DirectoryProperty
+
+    @TaskAction
+    fun generate() {
+        val out = outDir.get().asFile
+        out.deleteRecursively()
+        cargo(
+            "run", "-q", "-p", "hearth-core-ffi", "--features", "bindgen", "--bin", "uniffi-bindgen", "--locked", "--",
+            "generate", "--library", library.get().asFile.path, "--language", "kotlin", "--no-format", "--out-dir", out.path,
+        )
+    }
+}
+
+val coreHost = tasks.register<CoreHost>("coreHost") {
+    workspace.set(coreDir)
+}
+val coreAndroidLibs = tasks.register<CoreAndroidLibs>("coreAndroidLibs") {
+    workspace.set(coreDir)
+    abis.set(deviceAbis)
+    outDir.set(layout.buildDirectory.dir("core/jniLibs"))
+}
+val coreKotlinBindings = tasks.register<CoreKotlinBindings>("coreKotlinBindings") {
+    dependsOn(coreHost)
+    workspace.set(coreDir)
+    library.set(hostLibDir.resolve("libhearth_core.so"))
+    outDir.set(layout.buildDirectory.dir("core/kotlin"))
+}
+
+android {
+    namespace = "com.danvics.hearth"
+    compileSdk = 36
+
+    defaultConfig {
+        applicationId = "com.danvics.hearth"
+        minSdk = 29
+        targetSdk = 36
+        versionCode = hearthBuild
+        versionName = hearthVersion
+        buildConfigField("String", "HEARTH_ORIGIN", "\"$hearthOrigin\"")
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        ndk { abiFilters += deviceAbis }
+    }
+
+    buildTypes {
+        release {
+            // Built unsigned; ci/android-sign.sh signs it with the release
+            // key on the build server only.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+        }
+        // Release code without R8 and debuggable off, signed with the debug
+        // key, taking the stand-in's address like a debug build: the build
+        // the speed budgets are measured on (a debuggable app starts slower
+        // than what a person installs).
+        create("benchmark") {
+            initWith(getByName("release"))
+            isMinifyEnabled = false
+            isShrinkResources = false
+            isProfileable = true
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += "release"
+        }
+    }
+
+    sourceSets {
+        // The test builds take Hearth's address from the launch intent
+        // (LaunchOrigin); the release build's LaunchOrigin has only the
+        // built-in one.
+        getByName("debug").java.srcDir("src/testOrigin/java")
+        getByName("benchmark").java.srcDir("src/testOrigin/java")
+    }
+
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    packaging {
+        // JNA's own desktop libraries are not for the device.
+        resources.excludes += listOf("META-INF/AL2.0", "META-INF/LGPL2.1")
+    }
+
+    testOptions {
+        unitTests.all {
+            // The JVM tests load the host's build of the core and start
+            // the stand-in Hearth from the same build.
+            it.systemProperty("jna.library.path", hostLibDir.path)
+            it.systemProperty("hearth.standin", hostLibDir.resolve("hearth-standin").path)
+            it.dependsOn(coreHost)
+        }
+    }
+
+    lint {
+        abortOnError = true
+        checkReleaseBuilds = false
+    }
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+    }
+}
+
+androidComponents {
+    onVariants { variant ->
+        variant.sources.java?.addGeneratedSourceDirectory(coreKotlinBindings, CoreKotlinBindings::outDir)
+        variant.sources.jniLibs?.addGeneratedSourceDirectory(coreAndroidLibs, CoreAndroidLibs::outDir)
+    }
+}
+
+dependencies {
+    implementation(libs.androidx.core.ktx)
+    implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.lifecycle.runtime.compose)
+    implementation(libs.androidx.lifecycle.viewmodel.compose)
+    implementation(libs.androidx.credentials)
+    implementation(libs.androidx.credentials.play)
+    implementation(libs.androidx.browser)
+    implementation(libs.kotlinx.coroutines.android)
+    implementation(platform(libs.compose.bom))
+    implementation(libs.compose.ui)
+    implementation(libs.compose.ui.tooling.preview)
+    implementation(libs.compose.material3)
+    implementation(libs.compose.material3.navigation.suite)
+    implementation(libs.compose.material.icons.core)
+    // The UniFFI bindings call the core through JNA; the AAR carries its
+    // native part for each ABI.
+    implementation(libs.jna) { artifact { type = "aar" } }
+
+    // The JVM tests: JNA's jar (its native part for the host).
+    testImplementation(libs.jna)
+    testImplementation(libs.junit)
+    testImplementation(libs.kotlinx.coroutines.test)
+
+    androidTestImplementation(platform(libs.compose.bom))
+    androidTestImplementation(libs.compose.ui.test.junit4)
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.test.core)
+    androidTestImplementation(libs.androidx.test.ext.junit)
+    debugImplementation(libs.compose.ui.test.manifest)
+}
