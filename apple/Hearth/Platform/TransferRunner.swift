@@ -63,8 +63,12 @@ final class TransferRunner {
                 }
                 do {
                     let catchingUp = ContinuousClock.now >= catchUpAt
-                    let r = catchingUp ? try await core.catchUp(budgetMs: 15_000)
-                        : try await core.runTransfers(budgetMs: 15_000, only: nil)
+                    let r: TransfersRun
+                    if catchingUp {
+                        r = try await core.catchUp(budgetMs: 15_000)
+                    } else {
+                        r = try await core.runTransfers(budgetMs: 15_000, only: nil)
+                    }
                     if catchingUp || r.offline {
                         // Out of reach: catch up again as soon as Hearth may be back.
                         catchUpAt = ContinuousClock.now + .seconds(r.offline ? 15 : 300)
@@ -146,6 +150,7 @@ final class TransferRunner {
 #if os(iOS)
 /// UIKit's calls that SwiftUI has no form of: the background session's
 /// wake-up, and the background refresh's registration at launch.
+@MainActor
 final class AppDelegate: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication,
                      didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
@@ -155,9 +160,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
 
     func application(_ application: UIApplication, handleEventsForBackgroundURLSession identifier: String,
                      completionHandler: @escaping () -> Void) {
-        MainActor.assumeIsolated {
-            TransferRunner.shared?.woke(session: identifier, done: completionHandler)
-        }
+        TransferRunner.shared?.woke(session: identifier, done: completionHandler)
     }
 }
 #endif
