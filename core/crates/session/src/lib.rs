@@ -175,7 +175,7 @@ impl Session {
     pub async fn restore(&self) -> Result<Restored, Error> {
         let Some(token) = self.secrets.get(keys::SESSION) else { return Ok(Restored::SignedOut) };
         self.api.set_token(Some(token));
-        let kept: Option<Account> = self.secrets.get(keys::ACCOUNT).and_then(|j| serde_json::from_str(&j).ok());
+        let kept = self.kept_account();
         match self.api.me().await {
             Ok(boot) => match Account::from_boot(&boot) {
                 Some(a) => {
@@ -205,6 +205,24 @@ impl Session {
                 None => Err(e),
             },
         }
+    }
+
+    /// At start, before Hearth is asked: the session and account kept on
+    /// the device, taken as they are, so the first frame draws signed in
+    /// from the cache (the cold-start budget, plan 5.4, allows no round
+    /// trip). [`Session::restore`] then checks them with Hearth. None when
+    /// nothing complete is kept: the app shows sign-in.
+    pub fn restore_kept(&self) -> Option<Account> {
+        let token = self.secrets.get(keys::SESSION)?;
+        let account = self.kept_account()?;
+        self.api.set_token(Some(token));
+        *self.account.write().unwrap_or_else(|e| e.into_inner()) = Some(account.clone());
+        Some(account)
+    }
+
+    /// The account kept by the last sign-in or restore.
+    fn kept_account(&self) -> Option<Account> {
+        self.secrets.get(keys::ACCOUNT).and_then(|j| serde_json::from_str(&j).ok())
     }
 
     /// Step one: username or email, and password.

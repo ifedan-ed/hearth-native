@@ -376,6 +376,17 @@ impl Hearth {
         }
     }
 
+    /// The session kept on the device, opened without asking Hearth: the
+    /// account and its cached folders are readable at once, so the app's
+    /// first frame draws signed in from the cache (plan 5.4's cold start
+    /// leaves no time for a round trip). `restore` then checks the session
+    /// with Hearth. None: nothing is kept, show sign-in.
+    pub fn restore_kept(&self) -> Result<Option<Account>, CoreError> {
+        let Some(account) = self.session.restore_kept() else { return Ok(None) };
+        self.open_files(account.user_id)?;
+        Ok(Some(account.into()))
+    }
+
     /// The account kept from the last sign-in or restore, without asking
     /// Hearth: lets the first frame draw signed in.
     pub fn account(&self) -> Option<Account> {
