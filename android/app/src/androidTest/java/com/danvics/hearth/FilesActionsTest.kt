@@ -7,6 +7,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -52,6 +53,18 @@ class FilesActionsTest {
         compose.onNodeWithTag(tag, useUnmergedTree = true).performClick()
     }
 
+    /** A place's chip: on a phone the chips scroll sideways. */
+    private fun place(name: String) {
+        compose.mark("place:$name")
+        val node = compose.onNodeWithTag("place:$name", useUnmergedTree = true)
+        try {
+            node.performScrollTo()
+        } catch (e: AssertionError) {
+            // A tablet's column does not scroll.
+        }
+        node.performClick()
+    }
+
     private fun menu(name: String, action: String) {
         tap("menu:$name")
         tap("action:$action")
@@ -64,13 +77,13 @@ class FilesActionsTest {
             compose.row("Documents")
             compose.until("places")
             Device.shot("files-places")
-            tap("place:Recent")
+            place("Recent")
             compose.row("IMG_1006.jpg")
             Device.shot("recent")
-            tap("place:Favourites")
+            place("Favourites")
             compose.row("file 00005.txt")
             Device.shot("favourites")
-            tap("place:SharedWithMe")
+            place("SharedWithMe")
             compose.row("Trip plans")
             Device.shot("shared-with-you")
             // Not in one's files yet: its details offer Add to My files.
@@ -82,9 +95,9 @@ class FilesActionsTest {
             Device.shot("shared-by-you")
             tap("tab:Links")
             Device.shot("links")
-            tap("place:Offline")
+            place("Offline")
             Device.shot("offline-empty")
-            tap("place:MyFiles")
+            place("MyFiles")
             compose.row("Documents")
 
             tap("search")

@@ -249,13 +249,21 @@ cold_start() {
 # The transfer budgets (N1): a 64 MiB download and upload through the
 # app's core against the stand-in (TransferBudget, five each, medians),
 # on the debug build (the core is the release build in every APK).
-# Floors: download 40 MB/s, upload 25 MB/s. The app reaches the stand-in
-# through the emulator's own route to the host (10.0.2.2), as a phone
-# reaches Hearth over its network, not through adb's reverse tunnel,
-# which other steps use and which is itself the slowest part of the path.
+# Floors: download 40 MB/s, upload 25 MB/s. The stand-in runs on the
+# emulator itself (built for Android), so the bytes go over the device's
+# own loopback: what is measured is the app and its core on the device's
+# CPU, not a transport between host and emulator (adb's reverse tunnel
+# and the emulator's NAT each cap below the floors and vary with the
+# host's load).
 transfer_budgets() {
   step transfer budgets
-  origin=http://10.0.2.2:18990 instrument transfer-budget -e class com.danvics.hearth.TransferBudget
+  (cd core && cargo ndk -t x86_64 --platform 29 build -p hearth-core-standin --release --locked >/dev/null)
+  adb push "$target/x86_64-linux-android/release/hearth-standin" /data/local/tmp/hearth-standin >/dev/null
+  adb shell chmod 755 /data/local/tmp/hearth-standin
+  adb shell "nohup /data/local/tmp/hearth-standin --listen 127.0.0.1:18991 >/dev/null 2>&1 &"
+  sleep 2
+  origin=http://127.0.0.1:18991 instrument transfer-budget -e class com.danvics.hearth.TransferBudget
+  adb shell "pkill -x hearth-standin; rm -f /data/local/tmp/hearth-standin" || true
   pull_shots
   local f=$out/shots/budgets-transfer-budget.txt
   [ -f "$f" ] || { failed+=(transfer-budgets); echo "no transfer budgets recorded" >&2; return 0; }

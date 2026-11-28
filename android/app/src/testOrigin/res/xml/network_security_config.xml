@@ -1,13 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Debug and benchmark builds only: the stand-in Hearth answers over
-     plain http on the emulator's own address (adb reverse) or the
-     emulator's route to the host (10.0.2.2, the transfer budgets), and the web
+     plain http on the emulator's own address (adb reverse), and the web
      views (share pages, web screens) load from it. Release builds allow
      no cleartext at all. -->
 <network-security-config>
     <domain-config cleartextTrafficPermitted="true">
         <domain includeSubdomains="false">127.0.0.1</domain>
         <domain includeSubdomains="false">localhost</domain>
-        <domain includeSubdomains="false">10.0.2.2</domain>
     </domain-config>
 </network-security-config>
