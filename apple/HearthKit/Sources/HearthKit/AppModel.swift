@@ -24,6 +24,9 @@ public final class AppModel {
     public private(set) var updateRequired = false
     /// The device's store could not be opened (a bug or a full disk).
     public private(set) var storeError: String?
+    /// A link to open, until the screen it goes to has opened it (a folder
+    /// waits for sign-in; a public link needs none).
+    public private(set) var route: LinkRoute?
 
     @ObservationIgnored public let core: any HearthProtocol
     @ObservationIgnored private let events: AsyncStream<CoreEvent>
@@ -32,10 +35,11 @@ public final class AppModel {
 
     /// Opens signed in at once when a session is kept on the device, with
     /// the Files list read from the cache: the first frame needs no network.
-    public init(core: any HearthProtocol, events: AsyncStream<CoreEvent>, budgets: Budgets) {
+    public init(core: any HearthProtocol, events: AsyncStream<CoreEvent>, budgets: Budgets, links: LinkRouter) {
         self.core = core
         self.events = events
         self.budgets = budgets
+        self.links = links
         var kept: Account?
         do {
             kept = try core.restoreKept()
@@ -66,6 +70,20 @@ public final class AppModel {
             group.addTask { await self.restore() }
             group.addTask { await self.listen() }
         }
+    }
+
+    /// A link given to the app (a universal link or the app's scheme).
+    /// Answers whether it is one the app opens.
+    @discardableResult
+    public func open(_ url: URL) -> Bool {
+        guard let r = links.route(url) else { return false }
+        route = r
+        return true
+    }
+
+    /// The screen the route went to has opened it.
+    public func routeOpened() {
+        route = nil
     }
 
     /// Signs out at the person's request; Hearth ends the session and the

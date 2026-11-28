@@ -110,6 +110,24 @@ final class HearthUITests: XCTestCase {
         shot("twofa", "03-files")
     }
 
+    /// Links: a folder (with the folders above it) and a public link's
+    /// page, through the app's own scheme (universal links need Hearth's
+    /// apple-app-site-association verified, which a test machine cannot).
+    func testLinks() throws {
+        try requireStandin()
+        launch(reset: true)
+        signIn("demo", "demo")
+        wait("file.Documents")
+        app.open(URL(string: "hearth:///files/all/Documents/Letters")!)
+        XCTAssertTrue(app.staticTexts["Letters"].firstMatch.waitForExistence(timeout: 10), "Letters did not open")
+        shot("links", "01-folder")
+        app.open(URL(string: "hearth:///s/abc123")!)
+        wait("link.done")
+        shot("links", "02-public-link")
+        tap("link.done")
+        wait("file.Documents")
+    }
+
     /// Hearth not reachable at start: signed in, the cache shown, "Offline".
     func testOffline() throws {
         try requireStandin()

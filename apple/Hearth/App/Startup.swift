@@ -29,7 +29,8 @@ enum Startup {
                                     platform: Device.platform, build: Device.build, version: Device.version)
             let core = try Hearth(config: config, secrets: settings.secrets, observer: events)
             let made = ContinuousClock.now
-            let app = AppModel(core: core, events: events.stream, budgets: budgets)
+            guard let origin = URL(string: settings.origin) else { throw LaunchSettings.Failure.badOrigin(settings.origin) }
+            let app = AppModel(core: core, events: events.stream, budgets: budgets, links: LinkRouter(origin: origin))
             let resumed = ContinuousClock.now
             // Where the start's own time goes (settings and the core; the
             // kept session and the cache opened).
@@ -62,10 +63,12 @@ struct LaunchSettings {
 
     enum Failure: Error, CustomStringConvertible {
         case missing(String)
+        case badOrigin(String)
         case appGroup(String)
         var description: String {
             switch self {
             case .missing(let key): "Info.plist has no \(key)"
+            case .badOrigin(let origin): "Hearth's address cannot be read: \(origin)"
             case .appGroup(let id): "No App Group container for \(id)"
             }
         }

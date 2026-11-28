@@ -85,3 +85,5 @@ final class Box<T> {
     var value: T
     init(_ value: T) { self.value = value }
 }
+
+let links = LinkRouter(origin: URL(string: "https://hearth.test")!)

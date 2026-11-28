@@ -39,6 +39,10 @@ struct PhoneShell: View {
             .sheet(isPresented: $settingsShown) {
                 NavigationStack { SettingsView(account: account, core: app.core) }
             }
+            // A link to a folder: to Files first (its stack opens it).
+            .onChange(of: app.route, initial: true) {
+                if case .folder = app.route { tab = .files }
+            }
         }
     }
 
@@ -74,6 +78,10 @@ struct SplitShell: View {
                            launcher: Launch(account: account, shown: $launcherShown))
                     .id(place)
             }
+            // A link to a folder: from the top of Files (its stack opens it).
+            .onChange(of: app.route, initial: true) {
+                if case .folder = app.route { place = "/" }
+            }
             .sheet(isPresented: $settingsShown) {
                 NavigationStack { SettingsView(account: account, core: app.core) }
                 #if os(macOS)
@@ -92,6 +100,7 @@ struct Launch {
 
 /// A folder and the folders opened from it.
 struct FilesStack: View {
+    @Environment(AppModel.self) private var app
     let files: FilesModel
     let root: String
     @Binding var settingsShown: Bool
@@ -114,6 +123,12 @@ struct FilesStack: View {
         #if os(macOS)
         .toolbar { launcherButton }
         #endif
+        // A link to a folder opens it here, with the folders above it.
+        .onChange(of: app.route, initial: true) {
+            guard root == "/", case .folder(let path) = app.route else { return }
+            opened = LinkRoute.chain(path)
+            app.routeOpened()
+        }
         .task {
             // Test builds: open a folder once the start has settled, as a
             // tap would (the budget of a folder's first rows).

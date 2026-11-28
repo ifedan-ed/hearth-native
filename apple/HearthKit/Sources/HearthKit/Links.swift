@@ -1,0 +1,93 @@
+// Hearth's links opened in the app, from a universal link (https on
+// Hearth's own host, claimed by the server's apple-app-site-association:
+// /s/*, /files, /files/*, /talk, /mail, /calendar, /reader and below them,
+// /app/signin/*; never /api, /dav, /admin, /signin, /connect) or the app's own
+// "hearth:" scheme with the same path (hearth:///files/all/Docs), which
+// the simulators and tests use (universal links need the AASA verified).
+
+import Foundation
+
+/// Where a link takes the app.
+public enum LinkRoute: Equatable, Sendable {
+    /// A folder of Files, by its path in the person's tree ("/" the top).
+    case folder(String)
+    /// A public link's page (/s/<token>) on Hearth, shown in a web view:
+    /// it needs no sign-in.
+    case publicLink(URL)
+    /// The emailed sign-in link (/app/signin/code#a=..&c=..&s=..), whole:
+    /// the core reads it (sign_in_link).
+    case signInLink(URL)
+    /// A screen of Hearth's that is not native yet (/files/library, /talk,
+    /// /mail, /calendar, /reader and below): its path and query, opened as
+    /// a web screen (the web ticket's seam).
+    case webScreen(String)
+
+    /// The folders a folder route opens, top first: "/a/b" is ["/a", "/a/b"]
+    /// (the navigation stack above the top of Files).
+    public static func chain(_ path: String) -> [String] {
+        var out: [String] = []
+        var current = ""
+        for part in path.split(separator: "/") {
+            current += "/" + part
+            out.append(current)
+        }
+        return out
+    }
+}
+
+/// Reads links against Hearth's address.
+public struct LinkRouter: Sendable {
+    /// The app's own scheme.
+    public static let scheme = "hearth"
+    private let origin: URL
+
+    /// `origin`: Hearth's address, the app's one setting (HearthOrigin).
+    public init(origin: URL) {
+        self.origin = origin
+    }
+
+    /// The route of `url`, or nil when it is not a link the app opens (an
+    /// other host, or a path the app has no screen for).
+    ///
+    public func route(_ url: URL) -> LinkRoute? {
+        guard let (path, query) = appPath(url) else { return nil }
+        let parts = path.split(separator: "/", omittingEmptySubsequences: true).map(String.init)
+        let web = LinkRoute.webScreen(path + (query.map { "?" + $0 } ?? ""))
+        switch parts.first {
+        case "files" where parts.count > 1 && parts[1] == "library":
+            return web
+        case "files":
+            // /files and /files/all/<path> are the folder tree (the web's
+            // routeOf); Files' other views (recent, favourites, shared,
+            // tags, trash, activity) are not native yet and open the top.
+            guard parts.count > 1, parts[1] == "all" else { return .folder("/") }
+            let names = parts.dropFirst(2).map { $0.removingPercentEncoding ?? $0 }
+            return .folder(names.isEmpty ? "/" : "/" + names.joined(separator: "/"))
+        case "s" where parts.count == 2:
+            // The page is always Hearth's own, whatever the link's form.
+            return .publicLink(origin.appending(path: "s").appending(path: parts[1]))
+        case "app" where parts.count == 3 && parts[1] == "signin" && parts[2] == "code":
+            return .signInLink(url)
+        case "talk", "mail", "calendar", "reader":
+            return web
+        default:
+            return nil
+        }
+    }
+
+    /// The address on Hearth of a web screen's path and query.
+    public func webAddress(_ pathAndQuery: String) -> URL? {
+        URL(string: pathAndQuery, relativeTo: origin)?.absoluteURL
+    }
+
+    /// The path and query of a link to Hearth: https (or the origin's own scheme) on
+    /// Hearth's host and port, or the app's scheme; still percent-encoded
+    /// (each name is decoded on its own).
+    private func appPath(_ url: URL) -> (String, String?)? {
+        guard let c = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
+        if c.scheme == Self.scheme { return (c.percentEncodedPath, c.percentEncodedQuery) }
+        let o = URLComponents(url: origin, resolvingAgainstBaseURL: false)
+        guard c.scheme == o?.scheme, c.host?.lowercased() == o?.host?.lowercased(), c.port == o?.port else { return nil }
+        return (c.percentEncodedPath, c.percentEncodedQuery)
+    }
+}
