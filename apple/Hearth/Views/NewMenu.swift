@@ -14,8 +14,9 @@ import UIKit
 struct NewMenu: View {
     let dir: String
     let files: FilesModel
+    /// Handed in: toolbar items are outside the stack's environment on the Mac.
+    let presenter: Presenter
     let mayCreate: Bool
-    @Environment(Presenter.self) private var presenter
     @State private var photosShown = false
     @State private var photos: [PhotosPickerItem] = []
     @State private var importerShown = false

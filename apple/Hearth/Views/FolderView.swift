@@ -18,8 +18,9 @@ import AppKit
 struct FolderView: View {
     let folder: FolderModel
     let files: FilesModel
+    /// Handed in, for the toolbar's New menu (see TransfersButton).
+    let presenter: Presenter
     @Environment(AppModel.self) private var app
-    @Environment(Presenter.self) private var presenter
     @Environment(\.colours) private var colours
     /// One for the app: its format styles are made once.
     private static let formats = Formats()
@@ -54,7 +55,7 @@ struct FolderView: View {
         .navigationTitle(folder.name ?? "Files")
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
-                NewMenu(dir: folder.path, files: files, mayCreate: folder.path == "/" || files.mayCreate(in: folder.path))
+                NewMenu(dir: folder.path, files: files, presenter: presenter, mayCreate: folder.path == "/" || files.mayCreate(in: folder.path))
             }
             if folder.status == .offline {
                 ToolbarItem(placement: Self.offlinePlacement) {
@@ -126,7 +127,7 @@ struct FileRow: View {
                 .accessibilityIdentifier("file.\(entry.name)")
                 // The same items as a menu beside the row, so they are a tap
                 // away (and reachable without a long press).
-                Menu { ItemMenu(entry: entry, files: files) } label: {
+                Menu { ItemMenu(entry: entry, files: files, presenter: presenter, app: app) } label: {
                     Image(systemName: "ellipsis")
                         .frame(minWidth: 32, minHeight: 32)
                         .contentShape(Rectangle())
@@ -139,7 +140,7 @@ struct FileRow: View {
                 .accessibilityIdentifier("file.\(entry.name).menu")
                 .padding(.trailing, 8)
             }
-            .contextMenu { ItemMenu(entry: entry, files: files) }
+            .contextMenu { ItemMenu(entry: entry, files: files, presenter: presenter, app: app) }
         } else {
             Text(verbatim: "—").foregroundStyle(Color(colours.muted)).redacted(reason: .placeholder)
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)

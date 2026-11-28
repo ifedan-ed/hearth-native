@@ -160,8 +160,10 @@ struct FilesStack: View {
                 .onSubmit(of: .search) { Task { await files.search.askHearth(query) } }
                 .navigationDestination(for: String.self) { folder($0) }
         }
-        .environment(presenter)
+        // The sheets' contents see the presenter too: it is set outside
+        // the modifier that presents them.
         .modifier(ItemPresentations(files: files, presenter: presenter))
+        .environment(presenter)
         .overlay(alignment: .bottom) {
             if let notice = files.notice {
                 Text(notice)
@@ -219,13 +221,13 @@ struct FilesStack: View {
             if !query.trimmingCharacters(in: .whitespaces).isEmpty {
                 SearchResults(search: files.search, files: files)
             } else if place == .myFiles {
-                FolderView(folder: files.folder(root), files: files)
+                FolderView(folder: files.folder(root), files: files, presenter: presenter)
             } else {
                 PlaceView(model: files.place(place), files: files)
             }
         }
         .toolbar {
-            TransfersButton(model: files.transfers)
+            TransfersButton(model: files.transfers, presenter: presenter)
             if let switcher {
                 ToolbarItem(placement: Self.switcherPlacement) {
                     Menu {
@@ -248,9 +250,9 @@ struct FilesStack: View {
     }
 
     private func folder(_ path: String) -> some View {
-        FolderView(folder: files.folder(path), files: files)
+        FolderView(folder: files.folder(path), files: files, presenter: presenter)
             .toolbar {
-                TransfersButton(model: files.transfers)
+                TransfersButton(model: files.transfers, presenter: presenter)
                 #if os(iOS)
                 launcherButton
                 SettingsButton(shown: $settingsShown)
@@ -292,9 +294,11 @@ struct SettingsButton: ToolbarContent {
 }
 
 /// Transfers, with a mark while something needs the person.
+/// The presenter is handed in: toolbar items are drawn by the window's
+/// toolbar on the Mac, outside the stack's environment.
 struct TransfersButton: ToolbarContent {
     let model: TransfersModel
-    @Environment(Presenter.self) private var presenter
+    let presenter: Presenter
 
     var body: some ToolbarContent {
         ToolbarItem(placement: .primaryAction) {
