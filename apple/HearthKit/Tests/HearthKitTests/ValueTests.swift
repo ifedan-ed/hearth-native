@@ -50,7 +50,7 @@ struct ValueTests {
     @Test func budgetLines() {
         #expect(BudgetMeasurement.coldStartToFiles(.milliseconds(312), sinceMain: .milliseconds(90)).line
             == "budget cold-start-files ms=312.0 main-ms=90.0")
-        #expect(BudgetMeasurement.folderFirstRows(entries: 10_000, .microseconds(12_500)).line
-            == "budget folder-first-rows entries=10000 ms=12.5")
+        #expect(BudgetMeasurement.folderFirstRows(entries: 10_000, .microseconds(12_500), pagesRead: 1).line
+            == "budget folder-first-rows entries=10000 ms=12.5 pages=1")
     }
 }
