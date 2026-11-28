@@ -31,13 +31,17 @@ enum Startup {
 }
 
 /// What the core is made with. Each comes from one place: Info.plist
-/// (Config/Hearth.xcconfig). Debug builds alone also read the UI tests'
-/// settings from the launch environment:
+/// (Config/Hearth.xcconfig). Test builds alone (Debug, and CI's builds with
+/// Config/CI.xcconfig: HEARTH_TEST_SEAMS) also read the UI tests' settings
+/// from the launch environment:
 ///   HEARTH_TEST_ORIGIN   the stand-in Hearth's address
 ///   HEARTH_TEST_RESET=1  start signed out with an empty data folder
 ///   HEARTH_TEST_STORAGE=1 keep the session in a file in the app's
 ///                        temporary folder (the Mac's ad hoc test build
 ///                        has no Keychain group: Config/CI.xcconfig)
+///   HEARTH_TEST_OPEN=PATH open that folder at start (the budget of a
+///                        folder's first rows, measured with no UI test
+///                        attached: ci/apple/ui-tests.sh)
 struct LaunchSettings {
     let origin: String
     let dataDir: URL
@@ -55,7 +59,7 @@ struct LaunchSettings {
     }
 
     static func read() throws -> LaunchSettings {
-        #if DEBUG
+        #if HEARTH_TEST_SEAMS
         let env = ProcessInfo.processInfo.environment
         let origin = try env["HEARTH_TEST_ORIGIN"] ?? value("HearthOrigin")
         let storage = try env["HEARTH_TEST_STORAGE"] == "1" ? Storage.testFile : Storage.device
@@ -88,11 +92,20 @@ struct LaunchSettings {
             }
         }
 
-        #if DEBUG
+        #if HEARTH_TEST_SEAMS
         static var testFile: Storage {
             let dir = FileManager.default.temporaryDirectory.appending(path: "HearthTest", directoryHint: .isDirectory)
             return Storage(dataDir: dir, secrets: FileSecretStore(file: dir.deletingLastPathComponent().appending(path: "hearth-test-secrets.json")))
         }
+        #endif
+    }
+
+    /// The folder to open at start (HEARTH_TEST_OPEN), test builds only.
+    static var testOpenPath: String? {
+        #if HEARTH_TEST_SEAMS
+        ProcessInfo.processInfo.environment["HEARTH_TEST_OPEN"]
+        #else
+        nil
         #endif
     }
 

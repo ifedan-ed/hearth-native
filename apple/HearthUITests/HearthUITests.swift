@@ -7,7 +7,7 @@
 //   HN_DEVICE          iphone, ipad or mac
 //   HN_THEME           light or dark
 //   HN_TEXT            default or xxxl (the largest accessibility size)
-//   HN_BUDGETS=1       also run the speed budgets' launches
+//   HN_BUDGETS=1       also prepare the speed budgets' launches
 //   HN_LIVE_ORIGIN, HN_LIVE_USER, HN_LIVE_PASSWORD  the live check alone
 //
 // Each test starts signed out (HEARTH_TEST_RESET) unless it is testing
@@ -44,11 +44,7 @@ final class HearthUITests: XCTestCase {
         tap("file.Documents")
         wait("file.Contract.pdf")
         shot("demo", "03-documents")
-        if split {
-            tap("place./")
-        } else {
-            app.navigationBars.buttons.firstMatch.tap()
-        }
+        goBack(from: "Documents")
         tap("file.Big")
         wait("file.folder 00000")
         shot("demo", "04-big")
@@ -111,36 +107,20 @@ final class HearthUITests: XCTestCase {
         shot("offline", "01-files")
     }
 
-    /// The speed budgets (plan 5.4), measured by the app itself and logged
-    /// (ci/apple/ui-tests.sh reads and checks them): cold starts to the
-    /// Files list from the cache, then /Big's first rows from the cache.
-    /// Apple's launch metric runs too, for its own figures in the log.
-    func testBudgets() throws {
+    /// Prepares the speed budgets (plan 5.4): signed in as demo with the
+    /// top folder and /Big in the cache. ci/apple/ui-tests.sh then starts
+    /// an optimised build plainly, with no UI test attached (the test
+    /// harness's accessibility traffic would be measured too), and reads
+    /// the times the app logs.
+    func testBudgetsPrepare() throws {
         try requireStandin()
-        try XCTSkipUnless(env["HN_BUDGETS"] == "1", "HN_BUDGETS=1 runs the budgets")
+        try XCTSkipUnless(env["HN_BUDGETS"] == "1", "HN_BUDGETS=1 prepares the budgets")
         launch(reset: true)
         signIn("demo", "demo")
-        wait("file.Documents")
-        tap("file.Big")
-        wait("file.folder 00000")
-        app.terminate()
-
-        for _ in 0..<5 {
-            launch(reset: false)
-            wait("file.Documents")
-            app.terminate()
-        }
-        launch(reset: false)
         wait("file.Big")
         tap("file.Big")
         wait("file.folder 00000")
         app.terminate()
-
-        let options = XCTMeasureOptions()
-        options.iterationCount = 5
-        measure(metrics: [XCTApplicationLaunchMetric(waitUntilResponsive: true)], options: options) {
-            launch(reset: false, launchOnly: true)
-        }
     }
 
     /// The live check (workflow_dispatch `live`): sign in to a real Hearth
@@ -163,20 +143,18 @@ final class HearthUITests: XCTestCase {
         try XCTSkipIf(env["HN_STANDIN_ORIGIN"] == nil, "HN_STANDIN_ORIGIN names the stand-in")
     }
 
-    private func launch(reset: Bool, origin: String? = nil, launchOnly: Bool = false) {
-        if !launchOnly || app == nil {
-            app = XCUIApplication()
-            app.launchEnvironment["HEARTH_TEST_ORIGIN"] = origin ?? env["HN_STANDIN_ORIGIN"]
-            if reset { app.launchEnvironment["HEARTH_TEST_RESET"] = "1" }
-            #if os(macOS)
-            app.launchEnvironment["HEARTH_TEST_STORAGE"] = "1"
-            if env["HN_THEME"] == "dark" { app.launchArguments += ["-AppleInterfaceStyle", "Dark"] }
-            #else
-            if env["HN_TEXT"] == "xxxl" {
-                app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
-            }
-            #endif
+    private func launch(reset: Bool, origin: String? = nil) {
+        app = XCUIApplication()
+        app.launchEnvironment["HEARTH_TEST_ORIGIN"] = origin ?? env["HN_STANDIN_ORIGIN"]
+        if reset { app.launchEnvironment["HEARTH_TEST_RESET"] = "1" }
+        #if os(macOS)
+        app.launchEnvironment["HEARTH_TEST_STORAGE"] = "1"
+        if env["HN_THEME"] == "dark" { app.launchArguments += ["-AppleInterfaceStyle", "Dark"] }
+        #else
+        if env["HN_TEXT"] == "xxxl" {
+            app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
         }
+        #endif
         app.launch()
     }
 
@@ -208,6 +186,16 @@ final class HearthUITests: XCTestCase {
         XCTAssertTrue(e.waitForExistence(timeout: 10), "\(id) did not appear")
         e.tap()
         e.typeText(text)
+    }
+
+    /// Back to the folder above: the navigation bar's back button on iOS,
+    /// the sidebar's top place on the Mac.
+    private func goBack(from title: String) {
+        #if os(macOS)
+        app.staticTexts["All files"].firstMatch.tap()
+        #else
+        app.navigationBars[title].buttons.element(boundBy: 0).tap()
+        #endif
     }
 
     private func closeLauncher() {
