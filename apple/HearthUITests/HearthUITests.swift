@@ -122,6 +122,8 @@ final class HearthUITests: XCTestCase {
         launch(reset: true)
         type("signin.login", "demo@example.org")
         tap("signin.mail")
+        // A tap while the keyboard is still settling can be lost: once more.
+        if !element("signin.code").waitForExistence(timeout: 5) { tap("signin.mail") }
         wait("signin.code")
         shot("email", "01-code-sent")
         openLink(URL(string: "hearth:///app/signin/code#a=demo%40example.org&c=123456&s=st-1")!)
