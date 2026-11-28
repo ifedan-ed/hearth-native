@@ -48,6 +48,8 @@ public struct ThemedRGB: Equatable, Sendable {
 public struct HearthColours: Equatable, Sendable {
     public let accent: ThemedRGB
     public let surface = ThemedRGB(light: Tokens.Light.surface, dark: Tokens.Dark.surface)
+    /// A pressed row.
+    public let surface3 = ThemedRGB(light: Tokens.Light.surface3, dark: Tokens.Dark.surface3)
     public let pageBackground = ThemedRGB(light: Tokens.Light.pageBg, dark: Tokens.Dark.pageBg)
     public let border = ThemedRGB(light: Tokens.Light.borderDark, dark: Tokens.Dark.borderDark)
     public let text = ThemedRGB(light: Tokens.Light.text, dark: Tokens.Dark.text)

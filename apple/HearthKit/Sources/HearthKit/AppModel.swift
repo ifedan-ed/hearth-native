@@ -27,7 +27,8 @@ public final class AppModel {
 
     @ObservationIgnored public let core: any HearthProtocol
     @ObservationIgnored private let events: AsyncStream<CoreEvent>
-    @ObservationIgnored private let budgets: Budgets
+    /// The speed budgets' measurements (the views mark their steps).
+    @ObservationIgnored public let budgets: Budgets
 
     /// Opens signed in at once when a session is kept on the device, with
     /// the Files list read from the cache: the first frame needs no network.

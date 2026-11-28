@@ -185,8 +185,12 @@ for name, vals, budget in (("cold start to the Files list from the cache", cold,
           f"({', '.join(f'{v:.1f}' for v in vals)}); budget {budget:.0f} ms: {'within' if med <= budget else 'OVER'}")
 # Where a cold start's time goes: the app's own part (from its first code
 # to the rows), and in it the core's making and the resume from the cache.
+root = values("cold", r"budget start-step root ms=([\d.]+)")
+folder = values("cold", r"budget start-step folder ms=([\d.]+)")
+pages = values("big", r"budget folder-first-rows entries=10000 ms=[\d.]+ pages=(\d+)")
 for name, vals in (("of which from the app's first code", main), ("making the core", core),
-                   ("resuming from the cache", resume)):
+                   ("resuming from the cache", resume), ("to the root view on screen", root),
+                   ("to the folder view on screen", folder), ("pages read for /Big's first rows", pages)):
     if vals:
         print(f"{device}:   {name}: median {statistics.median(vals):.1f} ms")
 sys.exit(0 if ok else 1)

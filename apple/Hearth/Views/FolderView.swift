@@ -5,21 +5,26 @@ import HearthCore
 import HearthKit
 import SwiftUI
 
+/// The rows are a lazy stack in a scroll view, not a List: SwiftUI's
+/// List built every row of a folder before drawing its first (measured on
+/// iOS 26 and macOS 26: all 100 pages of /Big's 10,000 entries read,
+/// 1.3 to 2.4 s to the first row); the lazy stack builds the rows on
+/// screen only.
 struct FolderView: View {
     let folder: FolderModel
+    @Environment(AppModel.self) private var app
     @Environment(\.colours) private var colours
     private let formats = Formats()
 
     var body: some View {
-        List {
-            ForEach(0..<folder.count, id: \.self) { index in
-                FileRow(entry: folder.entry(at: index), formats: formats)
-                    .onAppear { folder.rowAppeared(at: index) }
+        ScrollView {
+            LazyVStack(spacing: 0) {
+                ForEach(0..<folder.count, id: \.self) { index in
+                    FileRow(entry: folder.entry(at: index), formats: formats)
+                        .onAppear { folder.rowAppeared(at: index) }
+                }
             }
-            .listRowBackground(Color(colours.surface))
         }
-        .listStyle(.plain)
-        .scrollContentBackground(.hidden)
         .background(Color(colours.surface))
         .accessibilityIdentifier("files.list")
         .overlay {
@@ -49,8 +54,19 @@ struct FolderView: View {
                 }
             }
         }
+        .onAppear { app.budgets.step("folder") }
         .refreshable { await folder.refresh() }
         .task { await folder.refresh() }
+    }
+}
+
+/// A row's pressed state: the tokens' third surface behind it.
+struct RowStyle: ButtonStyle {
+    @Environment(\.colours) private var colours
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .background(configuration.isPressed ? Color(colours.surface3) : Color.clear)
     }
 }
 
@@ -72,19 +88,45 @@ struct FileRow: View {
     @Environment(\.colours) private var colours
     @Environment(\.dynamicTypeSize) private var typeSize
     @ScaledMetric(relativeTo: .title3) private var iconWidth: CGFloat = 28
+    @Environment(\.displayScale) private var displayScale
 
     var body: some View {
         if let entry {
             if entry.isDir {
-                NavigationLink(value: entry.path) { content(entry) }
+                NavigationLink(value: entry.path) { row(entry, chevron: true) }
+                    .buttonStyle(RowStyle())
                     .accessibilityIdentifier("file.\(entry.name)")
             } else {
-                content(entry)
+                row(entry, chevron: false)
                     .accessibilityElement(children: .combine)
                     .accessibilityIdentifier("file.\(entry.name)")
             }
         } else {
             Text(verbatim: "—").foregroundStyle(Color(colours.muted)).redacted(reason: .placeholder)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .padding(.horizontal)
+        }
+    }
+
+    /// A row as a plain list draws it: content, a chevron on folders, a
+    /// separator inset to the text.
+    private func row(_ entry: FileEntry, chevron: Bool) -> some View {
+        HStack(spacing: 8) {
+            content(entry)
+            if chevron {
+                Image(systemName: "chevron.forward")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(Color(colours.muted))
+            }
+        }
+        .padding(.horizontal)
+        .padding(.vertical, 8)
+        .contentShape(Rectangle())
+        .overlay(alignment: .bottom) {
+            Rectangle()
+                .fill(Color(colours.border))
+                .frame(height: 1 / displayScale)
+                .padding(.leading, typeSize.isAccessibilitySize ? 16 : 16 + iconWidth + 12)
         }
     }
 
@@ -117,7 +159,6 @@ struct FileRow: View {
                 }
             }
         }
-        .padding(.vertical, 2)
     }
 
     /// The type's symbol, by its MIME type.
