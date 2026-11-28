@@ -92,8 +92,7 @@ class FilesFlowTest {
         val browser = ctx.packageManager.resolveActivity(Intent(Intent.ACTION_VIEW, Uri.parse("http://example.org")), 0) != null
         compose.onNodeWithTag("connect").performClick()
         if (browser) {
-            // Back from the browser tab to the app (it polls meanwhile),
-            // as a person would: the system's back, until the app is on top.
+            // Back from the browser tab to the app (it polls meanwhile).
             Device.backToApp(scenario)
             compose.waitUntilExactlyOneExists(hasTestTag("sync-connected"), WAIT)
         } else {
