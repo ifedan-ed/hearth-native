@@ -263,12 +263,12 @@ impl<'a> Gen<'a> {
             }
         }
         let mut body_expr = "None".to_string();
-        if let Some(rb) = op.get("requestBody") {
-            if let Some(s) = rb["content"].get("application/json").map(|c| &c["schema"]) {
-                let ty = self.rust_type(s, &format!("{}Body", pascal(id)));
-                let _ = write!(args, ", body: &{}", ty);
-                body_expr = "Some(serde_json::to_value(body).map_err(crate::Error::encode)?)".to_string();
-            }
+        if let Some(rb) = op.get("requestBody")
+            && let Some(s) = rb["content"].get("application/json").map(|c| &c["schema"])
+        {
+            let ty = self.rust_type(s, &format!("{}Body", pascal(id)));
+            let _ = write!(args, ", body: &{}", ty);
+            body_expr = "Some(serde_json::to_value(body).map_err(crate::Error::encode)?)".to_string();
         }
         // The answer: the first 2xx with a JSON body, or none.
         let mut ret = "()".to_string();
