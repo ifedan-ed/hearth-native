@@ -45,6 +45,16 @@ jobs:
           path: .work/out
           retention-days: 14
 
+  licences:
+    # D10: nothing of the GPL family from others may ship in the apps.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          manifest-path: core/Cargo.toml
+          command: check licenses bans sources
+
   csharp:
     # Plan 4.3: the C# generator follows UniFFI with a lag; this proves the
     # core's UniFFI version (0.32) is one it supports, on every change.
