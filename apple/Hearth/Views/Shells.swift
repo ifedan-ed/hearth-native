@@ -14,6 +14,7 @@ enum PhoneTab: Hashable {
 struct PhoneShell: View {
     let account: Account
     @Environment(AppModel.self) private var app
+    @Environment(\.colours) private var colours
     @State private var tab = PhoneTab.files
     @State private var settingsShown = false
 
@@ -29,6 +30,7 @@ struct PhoneShell: View {
                             LauncherGrid(account: account) { opened($0) }
                                 .padding()
                         }
+                        .background(Color(colours.pageBackground))
                         .navigationTitle("Apps")
                         .toolbar { SettingsButton(shown: $settingsShown) }
                     }
@@ -97,17 +99,29 @@ struct FilesStack: View {
     let files: FilesModel
     let root: String
     @Binding var settingsShown: Bool
+    @State private var opened: [String]
+
+    init(files: FilesModel, root: String, settingsShown: Binding<Bool>) {
+        self.files = files
+        self.root = root
+        _settingsShown = settingsShown
+        _opened = State(initialValue: root == "/" ? LaunchSettings.testOpenPath.map { [$0] } ?? [] : [])
+    }
 
     var body: some View {
-        NavigationStack {
-            FolderView(folder: files.folder(root))
-                .navigationDestination(for: String.self) { FolderView(folder: files.folder($0)) }
-                .toolbar {
-                    #if os(iOS)
-                    SettingsButton(shown: $settingsShown)
-                    #endif
-                }
+        NavigationStack(path: $opened) {
+            folder(root)
+                .navigationDestination(for: String.self) { folder($0) }
         }
+    }
+
+    private func folder(_ path: String) -> some View {
+        FolderView(folder: files.folder(path))
+            .toolbar {
+                #if os(iOS)
+                SettingsButton(shown: $settingsShown)
+                #endif
+            }
     }
 }
 

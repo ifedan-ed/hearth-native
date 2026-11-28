@@ -7,11 +7,12 @@
 #   - runs the UI tests in each theme and text size: on the simulators
 #     light and dark at the default and the largest accessibility size,
 #     on the Mac light and dark (the Mac has no Dynamic Type for apps);
-#     the speed budgets in the first run only;
+#     the budgets' preparation in the first run only;
 #   - after each run, the whole screen as the system took it (simctl io /
 #     screencapture), so a run that failed early still leaves a picture;
-#   - reads the budgets the app logged and fails when one is missed
-#     (plan 5.4: never loosened).
+#   - the speed budgets: an optimised build started plainly, the times
+#     the app logs read back; fails when one is missed (plan 5.4: never
+#     loosened).
 #
 # Needs apple/Hearth.xcodeproj (xcodegen generate) and the core in
 # apple/HearthKit (ci/apple/use-core.sh). Writes to $HN_OUT (default
@@ -86,52 +87,106 @@ if [ "${LIVE:-}" = 1 ]; then
   exit $rc
 fi
 
+# The Mac's UI test runner is sandboxed: it writes its screenshots in its
+# own container, and they are copied out after each run. The simulators'
+# runners write to $out/shots directly.
+if [ -n "$sim" ]; then
+  shots=$out/shots
+else
+  shots=$HOME/Library/Containers/com.danvics.hearth.uitests.xctrunner/Data/tmp/HearthShots
+fi
 first=1
-since=$(date "+%Y-%m-%d %H:%M:%S")
 for c in $configs; do
   theme=${c%%:*} text=${c##*:}
   if [ -n "$sim" ]; then
     xcrun simctl ui "$udid" appearance "$theme"
   fi
-  run "$device-$theme-$text" TEST_RUNNER_HN_STANDIN_ORIGIN="$origin" TEST_RUNNER_HN_SHOTS="$out/shots" \
+  run "$device-$theme-$text" TEST_RUNNER_HN_STANDIN_ORIGIN="$origin" TEST_RUNNER_HN_SHOTS="$shots" \
     TEST_RUNNER_HN_DEVICE="$device" TEST_RUNNER_HN_THEME="$theme" TEST_RUNNER_HN_TEXT="$text" \
     TEST_RUNNER_HN_BUDGETS="$first"
   first=0
   if [ -n "$sim" ]; then
     xcrun simctl io "$udid" screenshot "$out/shots/end-$device-$theme-$text.png" >/dev/null 2>&1
   else
+    if [ -d "$shots" ]; then cp "$shots"/*.png "$out/shots/" 2>/dev/null
+    else echo "  no $shots; the containers: $(ls "$HOME/Library/Containers" | grep -i hearth | tr '\n' ' ')"; fi
     screencapture -x "$out/shots/end-$device-$theme-$text.png"
   fi
 done
 
-step "budgets ($device)"
-predicate='subsystem == "com.danvics.hearth" AND category == "budget"'
+# The speed budgets (plan 5.4), as a person meets them: an optimised build
+# (Release, with the test settings of Config/CI.xcconfig), started plainly
+# with no UI test attached, so neither a Debug build nor the harness's
+# accessibility traffic is measured. testBudgetsPrepare left demo signed in
+# with / and /Big in the cache; the Release app is installed over the
+# Debug one, which keeps both. One start each to warm up after installing
+# (not counted), then five counted: to the Files list, then with /Big
+# opened at start (HEARTH_TEST_OPEN).
+step "budgets ($device): optimised build"
+xcr=("${xcb[@]}")
+xcr[6]=Release
+"${xcr[@]}" build >"$out/logs/build-release-$device.log" 2>&1 || {
+  grep -E -A5 'error:' "$out/logs/build-release-$device.log" | head -40
+  exit 1
+}
 if [ -n "$sim" ]; then
-  xcrun simctl spawn "$udid" log show --start "$since" --predicate "$predicate" --style compact
+  xcrun simctl ui "$udid" appearance light
+  xcrun simctl install "$udid" "$dd/Build/Products/Release-iphonesimulator/Hearth.app"
 else
-  log show --start "$since" --predicate "$predicate" --style compact
-fi >"$out/logs/budget-$device.log" 2>&1
-# Plan 5.4: 400 ms on the phones (and the iPad), 300 ms on the desktops.
+  bin="$dd/Build/Products/Release/Hearth.app/Contents/MacOS/Hearth"
+fi
+# start [PATH]: one plain start, given four seconds, then ended.
+start() {
+  if [ -n "$sim" ]; then
+    env SIMCTL_CHILD_HEARTH_TEST_ORIGIN="$origin" ${1:+SIMCTL_CHILD_HEARTH_TEST_OPEN="$1"} \
+      xcrun simctl launch --terminate-running-process "$udid" com.danvics.hearth >/dev/null
+    sleep 4
+    xcrun simctl terminate "$udid" com.danvics.hearth
+  else
+    env HEARTH_TEST_ORIGIN="$origin" HEARTH_TEST_STORAGE=1 ${1:+HEARTH_TEST_OPEN="$1"} "$bin" >/dev/null 2>&1 &
+    local pid=$!
+    sleep 4
+    kill "$pid"
+    wait "$pid" 2>/dev/null
+  fi
+}
+budget_log() {
+  local predicate='subsystem == "com.danvics.hearth" AND category == "budget"'
+  if [ -n "$sim" ]; then
+    xcrun simctl spawn "$udid" log show --start "$1" --predicate "$predicate" --style compact
+  else
+    log show --start "$1" --predicate "$predicate" --style compact
+  fi
+}
+start
+since=$(date "+%Y-%m-%d %H:%M:%S")
+for _ in 1 2 3 4 5; do start; done
+budget_log "$since" >"$out/logs/budget-cold-$device.log" 2>&1
+start /Big
+since=$(date "+%Y-%m-%d %H:%M:%S")
+for _ in 1 2 3 4 5; do start /Big; done
+budget_log "$since" >"$out/logs/budget-big-$device.log" 2>&1
+
+# Plan 5.4: 400 ms on the phones (the iPad too), 300 ms on the desktops.
 cold_budget=400
 [ "$device" = mac ] && cold_budget=300
-python3 - "$out/logs/budget-$device.log" "$device" "$cold_budget" >"$out/budgets-$device.txt" <<'PY'
+python3 - "$out/logs" "$device" "$cold_budget" >"$out/budgets-$device.txt" <<'PY'
 import re, statistics, sys
-log, device, cold_budget = sys.argv[1], sys.argv[2], float(sys.argv[3])
-cold, big = [], []
-for line in open(log, errors="replace"):
-    m = re.search(r"budget cold-start-files ms=([\d.]+)", line)
-    if m: cold.append(float(m.group(1)))
-    m = re.search(r"budget folder-first-rows entries=10000 ms=([\d.]+)", line)
-    if m: big.append(float(m.group(1)))
+logs, device, cold_budget = sys.argv[1], sys.argv[2], float(sys.argv[3])
+def values(name, pattern):
+    return [float(m.group(1)) for line in open(f"{logs}/budget-{name}-{device}.log", errors="replace")
+            if (m := re.search(pattern, line))]
+cold = values("cold", r"budget cold-start-files ms=([\d.]+)")
+big = values("big", r"budget folder-first-rows entries=10000 ms=([\d.]+)")
 ok = True
-for name, values, budget in (("cold start to Files from the cache", cold, cold_budget),
-                             ("first rows of 10,000 entries from the cache", big, 50.0)):
-    if not values:
+for name, vals, budget in (("cold start to the Files list from the cache", cold, cold_budget),
+                           ("first rows of 10,000 entries from the cache", big, 50.0)):
+    if not vals:
         print(f"{device}: {name}: no measurement"); ok = False; continue
-    med = statistics.median(values)
-    verdict = "within" if med <= budget else "OVER"
+    med = statistics.median(vals)
     ok &= med <= budget
-    print(f"{device}: {name}: median {med:.1f} ms of {len(values)} ({', '.join(f'{v:.1f}' for v in values)}); budget {budget:.0f} ms: {verdict}")
+    print(f"{device}: {name}: median {med:.1f} ms of {len(vals)} "
+          f"({', '.join(f'{v:.1f}' for v in vals)}); budget {budget:.0f} ms: {'within' if med <= budget else 'OVER'}")
 sys.exit(0 if ok else 1)
 PY
 budgets=$?

@@ -58,6 +58,8 @@ struct FileRow: View {
     let entry: FileEntry?
     let formats: Formats
     @Environment(\.colours) private var colours
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @ScaledMetric(relativeTo: .title3) private var iconWidth: CGFloat = 28
 
     var body: some View {
         if let entry {
@@ -74,26 +76,33 @@ struct FileRow: View {
         }
     }
 
+    /// The icon beside the name; at the accessibility sizes, above it, so
+    /// the name keeps the row's width (as the Files app does).
     private func content(_ entry: FileEntry) -> some View {
-        HStack(spacing: 12) {
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+            : AnyLayout(HStackLayout(spacing: 12))
+        return layout {
             Image(systemName: Self.symbol(entry))
                 .font(.title3)
                 .foregroundStyle(entry.isDir ? AnyShapeStyle(.tint) : AnyShapeStyle(Color(colours.muted)))
-                .frame(width: 28)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(entry.name)
-                    .foregroundStyle(Color(colours.text))
-                    .lineLimit(2)
-                Text("\(formats.size(entry.size)) · \(formats.date(ms: entry.mtimeMs))")
-                    .font(.footnote)
-                    .foregroundStyle(Color(colours.muted))
-            }
-            Spacer(minLength: 0)
-            if entry.favourite {
-                Image(systemName: "star.fill")
-                    .font(.footnote)
-                    .foregroundStyle(Color(colours.favourite))
-                    .accessibilityLabel("Favourite")
+                .frame(width: iconWidth, alignment: .leading)
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(entry.name)
+                        .foregroundStyle(Color(colours.text))
+                        .lineLimit(2)
+                    Text("\(formats.size(entry.size)) · \(formats.date(ms: entry.mtimeMs))")
+                        .font(.footnote)
+                        .foregroundStyle(Color(colours.muted))
+                }
+                Spacer(minLength: 0)
+                if entry.favourite {
+                    Image(systemName: "star.fill")
+                        .font(.footnote)
+                        .foregroundStyle(Color(colours.favourite))
+                        .accessibilityLabel("Favourite")
+                }
             }
         }
         .padding(.vertical, 2)

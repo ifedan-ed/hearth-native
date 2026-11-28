@@ -61,9 +61,9 @@ final class KeychainStore: SecretStore {
     }
 }
 
-#if DEBUG
+#if HEARTH_TEST_SEAMS
 /// The Mac test build's secret store (HEARTH_TEST_STORAGE): a file in the
-/// app's temporary folder. Debug builds only; never in a release.
+/// app's temporary folder. Test builds only; never in a release.
 final class FileSecretStore: SecretStore, @unchecked Sendable {
     private let file: URL
     // Guards the file: the core calls from its own threads.

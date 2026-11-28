@@ -5,9 +5,14 @@
 // signature; macOS refuses the restricted ones (Keychain groups,
 // associated domains, App Groups) without a profile, so the Mac test build
 // runs with the sandbox and network only, and its UI tests keep the
-// session in a file (HEARTH_TEST_STORAGE, Debug builds only).
+// session in a file (HEARTH_TEST_STORAGE).
+//
+// The UI tests' launch settings are compiled in for every configuration
+// built with this file, so the speed budgets run on an optimised (Release)
+// build too. Xcode Cloud's release builds never use this file.
 DEVELOPMENT_TEAM =
 CODE_SIGN_STYLE = Manual
 CODE_SIGN_IDENTITY = -
 PROVISIONING_PROFILE_SPECIFIER =
 CODE_SIGN_ENTITLEMENTS[sdk=macosx*] = Hearth/Hearth-macOS-test.entitlements
+SWIFT_ACTIVE_COMPILATION_CONDITIONS = $(inherited) HEARTH_TEST_SEAMS
