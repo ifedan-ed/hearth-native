@@ -27,6 +27,11 @@ public final class AppModel {
     /// A link to open, until the screen it goes to has opened it (a folder
     /// waits for sign-in; a public link needs none).
     public private(set) var route: LinkRoute?
+    /// A web screen shown signed in (a web ticket made it).
+    public private(set) var webScreen: WebScreen?
+    /// A short message about something that could not be done (a web
+    /// screen while offline), shown once.
+    public private(set) var notice: String?
 
     @ObservationIgnored public let core: any HearthProtocol
     @ObservationIgnored private let events: AsyncStream<CoreEvent>
@@ -79,8 +84,38 @@ public final class AppModel {
     @discardableResult
     public func open(_ url: URL) -> Bool {
         guard let r = links.route(url) else { return false }
-        route = r
+        switch (r, phase) {
+        case (.signInLink(let link), .signedOut):
+            Task { await signIn.openLink(link) }
+        case (.signInLink, .signedIn):
+            // Already signed in: a sign-in link has nothing to do.
+            break
+        case (.webScreen(let path), .signedIn):
+            Task { await openWeb(path) }
+        default:
+            // Folders and web screens wait for sign-in; public links need none.
+            route = r
+        }
         return true
+    }
+
+    /// Opens a screen of Hearth's that is not native yet, signed in.
+    public func openWeb(_ path: String) async {
+        do {
+            webScreen = try WebScreen(try await core.webTicket(next: path))
+        } catch {
+            notice = CoreErrors.message(error)
+        }
+    }
+
+    /// The web screen was closed.
+    public func webScreenClosed() {
+        webScreen = nil
+    }
+
+    /// The notice was shown.
+    public func noticeSeen() {
+        notice = nil
     }
 
     /// The screen the route went to has opened it.
@@ -138,6 +173,10 @@ public final class AppModel {
         }
         files = FilesModel(core: core, budgets: budgets)
         phase = .signedIn(account)
+        if case .webScreen(let path) = route {
+            route = nil
+            Task { await openWeb(path) }
+        }
     }
 
     private func signedOut() {

@@ -135,15 +135,20 @@ iOS 26 and macOS 26, Swift 6 with strict concurrency.
   of Files' places, the launcher in the toolbar, Settings (on the Mac,
   its Settings window).
 - Sign-in: username or email and password, then an authenticator code,
-  a backup code or a passkey; or a passkey alone.
+  a backup code or a passkey; a passkey alone; or a code mailed to the
+  address, typed or opened from the mail's link (a link asked for on
+  another device shows its code and signs in here only on request).
 - Files: folders first, with size and date; drawn from the device's cache
   at once (also offline), then refreshed from Hearth; pull to refresh.
 - Settings: the account, connecting the device for sync (Hearth's device
   grant, approved in the system browser), signing out.
 - Links: Hearth's links open in the app (Associated Domains, the host from
   `Hearth.xcconfig`): `/files` and `/files/all/<path>` open that folder,
-  `/s/<token>` shows the public link's page in a web view. The app's own
-  scheme takes the same paths (`hearth:///files/all/Documents`).
+  `/s/<token>` shows the public link's page in a web view, the mailed
+  sign-in link signs in, and screens not native yet (`/mail`, `/talk`,
+  `/calendar`, `/reader`, `/files/library`, and those apps in the
+  launcher) open in a web view signed in with a one-time web ticket. The
+  app's own scheme takes the same paths (`hearth:///files/all/Documents`).
 
 Build on a Mac:
 

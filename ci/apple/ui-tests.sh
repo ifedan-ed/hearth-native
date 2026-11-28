@@ -7,7 +7,7 @@
 #   - runs the UI tests in each theme and text size: on the simulators
 #     light and dark at the default and the largest accessibility size,
 #     on the Mac light and dark (the Mac has no Dynamic Type for apps);
-#     the budgets' preparation in the first run only;
+#     a fresh stand-in for each run;
 #   - after each run, the whole screen as the system took it (simctl io /
 #     screencapture), so a run that failed early still leaves a picture;
 #   - the speed budgets: an optimised build started plainly, the times
@@ -52,10 +52,17 @@ fi
 
 port=18990
 origin="http://127.0.0.1:$port"
-"$root/.work/apple-core/hearth-standin" --listen "127.0.0.1:$port" >"$out/logs/standin.log" 2>&1 &
-standin=$!
+standin=
+# A fresh stand-in (its counters at nought: the mailed code's first state
+# is st-1, which testEmailLink uses).
+fresh_standin() {
+  [ -n "$standin" ] && { kill "$standin" 2>/dev/null; wait "$standin" 2>/dev/null; }
+  "$root/.work/apple-core/hearth-standin" --listen "127.0.0.1:$port" >>"$out/logs/standin.log" 2>&1 &
+  standin=$!
+  for _ in $(seq 1 50); do curl -fsS "$origin/api/v1/sync/hello" >/dev/null 2>&1 && break; sleep 0.1; done
+}
+fresh_standin
 trap 'kill $standin 2>/dev/null' EXIT
-for _ in $(seq 1 50); do curl -fsS "$origin/api/v1/sync/hello" >/dev/null 2>&1 && break; sleep 0.1; done
 
 # The optimised build (Release) with the test settings of Config/CI.xcconfig:
 # the UI tests and the budgets' plain starts use one and the same app (the
@@ -98,16 +105,15 @@ if [ -n "$sim" ]; then
 else
   shots=$HOME/Library/Containers/com.danvics.hearth.uitests.xctrunner/Data/tmp/HearthShots
 fi
-first=1
 for c in $configs; do
   theme=${c%%:*} text=${c##*:}
   if [ -n "$sim" ]; then
     xcrun simctl ui "$udid" appearance "$theme"
   fi
+  fresh_standin
   run "$device-$theme-$text" TEST_RUNNER_HN_STANDIN_ORIGIN="$origin" TEST_RUNNER_HN_SHOTS="$shots" \
     TEST_RUNNER_HN_DEVICE="$device" TEST_RUNNER_HN_THEME="$theme" TEST_RUNNER_HN_TEXT="$text" \
-    TEST_RUNNER_HN_BUDGETS="$first"
-  first=0
+    TEST_RUNNER_HN_BUDGETS=0
   if [ -n "$sim" ]; then
     xcrun simctl io "$udid" screenshot "$out/shots/end-$device-$theme-$text.png" >/dev/null 2>&1
   else
@@ -131,11 +137,17 @@ fi
 
 # The speed budgets (plan 5.4), as a person meets them: the same app,
 # started plainly with no UI test attached, so the harness's accessibility
-# traffic is not measured. testBudgetsPrepare left demo signed in with the
-# top folder in the cache. One start to warm up (not counted; with /Big
-# open, which also caches /Big), then five counted to the Files list and
+# traffic is not measured. testBudgetsPrepare (run here, against this
+# phase's stand-in) leaves demo signed in with the top folder cached. One
+# start to warm up (not counted; with /Big open, which also caches /Big),
+# then five counted to the Files list and
 # five with /Big opened at start (HEARTH_TEST_OPEN).
 step "budgets ($device): plain starts"
+fresh_standin
+only=(-only-testing:HearthUITests/HearthUITests/testBudgetsPrepare)
+run "$device-budgets-prepare" TEST_RUNNER_HN_STANDIN_ORIGIN="$origin" TEST_RUNNER_HN_DEVICE="$device" \
+  TEST_RUNNER_HN_BUDGETS=1
+only=()
 if [ -n "$sim" ]; then
   xcrun simctl ui "$udid" appearance light
 else

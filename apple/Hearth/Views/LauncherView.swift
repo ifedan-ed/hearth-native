@@ -5,6 +5,7 @@ import HearthKit
 import SwiftUI
 
 struct LauncherGrid: View {
+    @Environment(AppModel.self) private var app
     let account: Account
     /// A native app was chosen.
     let opened: (AppDestination) -> Void
@@ -13,11 +14,10 @@ struct LauncherGrid: View {
 
     var body: some View {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: tile + 40), spacing: 16)], spacing: 20) {
-            // Apps not native yet open as web screens once the core's web
-            // ticket exists (Launcher's WebScreens seam); until then they
-            // are listed and dimmed.
-            ForEach(Launcher.items(for: account, webScreens: nil)) { item in
-                Button { opened(item.destination) } label: {
+            // Apps not native yet open as web screens, signed in with the
+            // core's one-time web ticket.
+            ForEach(Launcher.items(for: account)) { item in
+                Button { open(item.destination) } label: {
                     VStack(spacing: 6) {
                         Image(systemName: Self.symbol(item.id))
                             .font(.title2)
@@ -32,9 +32,15 @@ struct LauncherGrid: View {
                     }
                 }
                 .buttonStyle(.plain)
-                .disabled(!item.available)
                 .accessibilityIdentifier("app.\(item.id)")
             }
+        }
+    }
+
+    private func open(_ destination: AppDestination) {
+        opened(destination)
+        if case .web(let path) = destination {
+            Task { await app.openWeb(path) }
         }
     }
 

@@ -15,6 +15,11 @@ public final class SignInModel {
         case credentials
         /// The password was right; one of `methods` is due.
         case secondFactor(methods: [SecondFactor])
+        /// A code was mailed to `address`: type it, or open the mail's link.
+        case emailCode(address: String)
+        /// A mailed link started on another device: its code is shown, and
+        /// it signs in here only when the person says so.
+        case otherDevice(address: String, code: String)
     }
 
     /// A second factor's kind, named as Hearth names it.
@@ -48,8 +53,15 @@ public final class SignInModel {
         !busy && !login.trimmingCharacters(in: .whitespaces).isEmpty && !password.isEmpty
     }
 
+    /// The login is an address a code can be mailed to.
+    public var canMailCode: Bool {
+        !busy && login.contains("@")
+    }
+
     public var canSubmitCode: Bool {
-        !busy && method != .passkey && code.contains { !$0.isWhitespace }
+        let typed = code.contains { !$0.isWhitespace }
+        if case .emailCode = stage { return !busy && typed }
+        return !busy && method != .passkey && typed
     }
 
     /// Step one.
@@ -59,11 +71,56 @@ public final class SignInModel {
         await step { [core] in try await core.signIn(login: login, password: password) }
     }
 
-    /// Step two with the code typed (an authenticator's or a backup code).
+    /// The code typed: a second factor's (an authenticator's or a backup
+    /// code), or the mailed one.
     public func submitCode() async {
-        let method: CodeMethod = method == .backupCode ? .backupCode : .totp
         let code = code
+        if case .emailCode(let address) = stage {
+            await step { [core] in try await core.emailCodeVerify(address: address, code: code) }
+            return
+        }
+        let method: CodeMethod = method == .backupCode ? .backupCode : .totp
         await step { [core] in try await core.secondFactor(method: method, code: code) }
+    }
+
+    /// Mails a code (and its link) to the login typed as an address.
+    public func mailCode() async {
+        let address = login.trimmingCharacters(in: .whitespaces)
+        guard !busy else { return }
+        busy = true
+        error = nil
+        defer { busy = false }
+        do {
+            try await core.emailCodeStart(address: address)
+            stage = .emailCode(address: address)
+            code = ""
+        } catch {
+            self.error = CoreErrors.message(error)
+        }
+    }
+
+    /// A mailed sign-in link opened in the app: signed in when this device
+    /// asked for it, else its code is shown for "Sign in here".
+    public func openLink(_ url: URL) async {
+        guard !busy else { return }
+        busy = true
+        error = nil
+        defer { busy = false }
+        do {
+            switch try await core.signInLink(url: url.absoluteString) {
+            case .signedIn(let account): apply(.signedIn(account: account))
+            case .secondFactor(let methods): apply(.secondFactor(methods: methods))
+            case .otherDevice(let address, let code): stage = .otherDevice(address: address, code: code)
+            }
+        } catch {
+            self.error = CoreErrors.message(error)
+        }
+    }
+
+    /// "Sign in here": the other device's link, used on this one.
+    public func signInHere() async {
+        guard case .otherDevice(let address, let code) = stage else { return }
+        await step { [core] in try await core.signInLinkHere(address: address, code: code) }
     }
 
     /// A passkey: alone at the first stage, as the second factor after a
@@ -77,7 +134,7 @@ public final class SignInModel {
                 let answer = try await authorizer.assertion(for: PasskeyChallenge(json: prompt.requestJson))
                 return try await core.passkeyFinish(id: prompt.id, credentialJson: answer.json())
             }
-        case .secondFactor:
+        case .secondFactor, .emailCode, .otherDevice:
             await step {
                 let prompt = try await core.secondFactorPasskeyBegin()
                 let answer = try await authorizer.assertion(for: PasskeyChallenge(json: prompt.requestJson))
