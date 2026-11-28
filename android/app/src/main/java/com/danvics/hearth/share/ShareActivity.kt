@@ -7,6 +7,9 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -133,7 +136,7 @@ private fun FolderScreenBody(core: com.danvics.hearth.core.HearthInterface, onPi
                         modifier = Modifier.testTag("picker-up"),
                     ) {
                         androidx.compose.material3.Icon(
-                            if (stack.size > 1) androidx.compose.material.icons.Icons.AutoMirrored.Filled.ArrowBack else androidx.compose.material.icons.Icons.Filled.Close,
+                            if (stack.size > 1) Icons.AutoMirrored.Filled.ArrowBack else Icons.Filled.Close,
                             stringResource(if (stack.size > 1) R.string.back else R.string.close),
                         )
                     }
