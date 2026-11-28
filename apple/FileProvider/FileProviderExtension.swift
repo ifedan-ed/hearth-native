@@ -139,9 +139,9 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension, 
                 }
                 if changedFields.contains(.contents), let newContents {
                     // Replaces only the version the edit started from.
-                    let id = try core.saveEdit(path: e.path, local: newContents.path)
-                    _ = try await core.runTransfers(budgetMs: 600_000, only: [id])
-                    if let t = try core.transfers().first(where: { $0.id == id }), t.state == .conflict {
+                    let transfer = try core.saveEdit(path: e.path, local: newContents.path)
+                    _ = try await core.runTransfers(budgetMs: 600_000, only: [transfer])
+                    if let t = try core.transfers().first(where: { $0.id == transfer }), t.state == .conflict {
                         // The app shows the conflict to settle; the Files
                         // app keeps Hearth's version meanwhile.
                         throw NSFileProviderError(.cannotSynchronize)

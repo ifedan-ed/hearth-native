@@ -70,6 +70,12 @@ impl Tree {
         for i in 0..24 {
             add(&format!("/Photos/IMG_{:04}.jpg", 1000 + i), false, 3_100_000 + i, 20 + i);
         }
+        // A folder of 1,000 entries for the File Provider's budget, out of
+        // the tree the apps show (its parent is no entry of any listing).
+        add("/.probe/Thousand", true, 1_000, 90_000);
+        for i in 0..1_000 {
+            add(&format!("/.probe/Thousand/file {i:04}.txt"), false, i, 90_001 + i);
+        }
         for i in 0..10_000 {
             let dir = i % 10 == 0;
             let name = if dir { format!("/Big/folder {i:05}") } else { format!("/Big/file {i:05}.txt") };
@@ -179,7 +185,7 @@ impl Tree {
                 let mut all: Vec<(String, Node)> = self
                     .nodes
                     .iter()
-                    .filter(|(p, n)| !n.is_dir && !p.starts_with("/Big/"))
+                    .filter(|(p, n)| !n.is_dir && !p.starts_with("/Big/") && !p.starts_with("/.probe/"))
                     .map(|(p, n)| (p.clone(), n.clone()))
                     .collect();
                 all.sort_by(|a, b| b.1.mtime.cmp(&a.1.mtime).then(a.0.cmp(&b.0)));
@@ -283,7 +289,7 @@ impl Tree {
         let items: Vec<Value> = self
             .nodes
             .iter()
-            .filter(|(p, n)| *p != "/" && keep(p, n))
+            .filter(|(p, n)| *p != "/" && !p.starts_with("/.probe/") && keep(p, n))
             .take(limit)
             .map(|(p, n)| self.item(p, n))
             .collect();
