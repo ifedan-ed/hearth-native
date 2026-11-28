@@ -1,0 +1,41 @@
+# The licences that may ship inside the apps (cargo deny check licenses).
+# The App Store's terms clash with the GPL family for others' code (D10):
+# only permissive licences and MPL-2.0's file-level copyleft (UniFFI) are
+# allowed from others; AGPL-3.0-or-later only for this project's own
+# crates, whose copyright the owner holds.
+[graph]
+targets = ["aarch64-apple-ios", "aarch64-linux-android", "aarch64-apple-darwin", "x86_64-linux-android"]
+exclude-dev = true
+
+[licenses]
+allow = [
+    "MIT", "Apache-2.0", "Apache-2.0 WITH LLVM-exception", "BSD-2-Clause", "BSD-3-Clause",
+    "ISC", "Zlib", "Unicode-3.0", "Unlicense", "BSL-1.0", "CDLA-Permissive-2.0", "MPL-2.0",
+]
+confidence-threshold = 0.9
+private = { ignore = true }
+
+[[licenses.exceptions]]
+allow = ["AGPL-3.0-or-later"]
+crate = "hearth-core-api"
+[[licenses.exceptions]]
+allow = ["AGPL-3.0-or-later"]
+crate = "hearth-core-store"
+[[licenses.exceptions]]
+allow = ["AGPL-3.0-or-later"]
+crate = "hearth-core-session"
+[[licenses.exceptions]]
+allow = ["AGPL-3.0-or-later"]
+crate = "hearth-core-files"
+[[licenses.exceptions]]
+allow = ["AGPL-3.0-or-later"]
+crate = "hearth-core-ffi"
+[[licenses.exceptions]]
+allow = ["AGPL-3.0-or-later"]
+crate = "hearth-core-standin"
+
+[bans]
+multiple-versions = "allow"
+
+[advisories]
+yanked = "warn"
