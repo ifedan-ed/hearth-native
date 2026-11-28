@@ -12,7 +12,7 @@ struct AppModelTests {
         core.kept = account()
         core.rows["/"] = [entry("/Docs", dir: true), entry("/a.txt")]
         let seen = Box<[BudgetMeasurement]>([])
-        let app = AppModel(core: core, events: CoreEvents().stream, budgets: budgets(seen))
+        let app = AppModel(core: core, events: CoreEvents().stream, budgets: budgets(seen), links: links)
         #expect(app.phase == .signedIn(account()))
         let root = app.files!.root
         #expect(root.count == 2 && root.entry(at: 0)?.name == "Docs")
@@ -30,7 +30,7 @@ struct AppModelTests {
         core.kept = account()
         core.restored = Restored(account: account(), offline: true)
         let events = CoreEvents()
-        let app = AppModel(core: core, events: events.stream, budgets: budgets())
+        let app = AppModel(core: core, events: events.stream, budgets: budgets(), links: links)
         let run = Task { await app.run() }
         // Offline at start: still signed in.
         try? await Task.sleep(for: .milliseconds(50))
@@ -47,7 +47,7 @@ struct AppModelTests {
         core.rows["/"] = (0..<250).map { entry("/f\($0)") }
         core.restored = Restored(account: account(), offline: false)
         let events = CoreEvents()
-        let app = AppModel(core: core, events: events.stream, budgets: budgets())
+        let app = AppModel(core: core, events: events.stream, budgets: budgets(), links: links)
         let run = Task { await app.run() }
         let root = app.files!.root
         _ = root.entry(at: 220)
@@ -59,6 +59,19 @@ struct AppModelTests {
         #expect(root.entry(at: 220)?.name == "g220")
         #expect(core.pageReads == reads, "the pages on screen were read again with the reload")
         run.cancel()
+    }
+}
+
+@MainActor
+struct LinkOpeningTests {
+    @Test func aLinkWaitsUntilOpened() {
+        let app = AppModel(core: FakeCore(), events: CoreEvents().stream, budgets: budgets(), links: links)
+        #expect(app.phase == .signedOut)
+        #expect(!app.open(URL(string: "https://elsewhere.test/files")!) && app.route == nil)
+        #expect(app.open(URL(string: "https://hearth.test/files/all/Docs")!))
+        #expect(app.route == .folder("/Docs"))
+        app.routeOpened()
+        #expect(app.route == nil)
     }
 }
 

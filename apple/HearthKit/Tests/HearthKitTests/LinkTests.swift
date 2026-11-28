@@ -1,0 +1,57 @@
+// Links to routes.
+
+import Foundation
+import Testing
+@testable import HearthKit
+
+struct LinkTests {
+    let router = LinkRouter(origin: URL(string: "https://hearth.test")!)
+
+    func route(_ s: String) -> LinkRoute? { router.route(URL(string: s)!) }
+
+    @Test func filesAddresses() {
+        #expect(route("https://hearth.test/files") == .folder("/"))
+        #expect(route("https://hearth.test/files/all") == .folder("/"))
+        #expect(route("https://hearth.test/files/all/Documents/Letters") == .folder("/Documents/Letters"))
+        #expect(route("https://HEARTH.test/files/all/My%20files/Caf%C3%A9") == .folder("/My files/Café"))
+        #expect(route("https://hearth.test/files/recent") == .folder("/"))
+        #expect(route("hearth:///files/all/Documents") == .folder("/Documents"))
+    }
+
+    @Test func publicLinksAreHearthsOwnPage() {
+        #expect(route("https://hearth.test/s/abc123") == .publicLink(URL(string: "https://hearth.test/s/abc123")!))
+        #expect(route("hearth:///s/abc123") == .publicLink(URL(string: "https://hearth.test/s/abc123")!))
+        #expect(route("https://hearth.test/s/") == nil)
+    }
+
+    @Test func signInLinkWhole() {
+        let link = "https://hearth.test/app/signin/code#a=ada%40example.test&c=123456&s=st"
+        #expect(route(link) == .signInLink(URL(string: link)!))
+        #expect(route("https://hearth.test/app/signin/other") == nil)
+    }
+
+    @Test func screensNotNativeYet() {
+        #expect(route("https://hearth.test/files/library") == .webScreen("/files/library"))
+        #expect(route("https://hearth.test/talk/r/42") == .webScreen("/talk/r/42"))
+        #expect(route("https://hearth.test/mail?open=1:abc") == .webScreen("/mail?open=1:abc"))
+        #expect(route("https://hearth.test/calendar/week/2026-11-28") == .webScreen("/calendar/week/2026-11-28"))
+    }
+
+    @Test func webAddresses() {
+        #expect(router.webAddress("/mail?open=1:abc")?.absoluteString == "https://hearth.test/mail?open=1:abc")
+    }
+
+    @Test func othersAreNotOpened() {
+        #expect(route("https://elsewhere.test/files/all/a") == nil)
+        #expect(route("http://hearth.test/files") == nil)
+        #expect(route("https://hearth.test:8443/files") == nil)
+        #expect(route("https://hearth.test/admin") == nil)
+        #expect(route("https://hearth.test/signin/code") == nil)
+        #expect(route("https://hearth.test/api/v1/files/list") == nil)
+    }
+
+    @Test func folderChain() {
+        #expect(LinkRoute.chain("/") == [])
+        #expect(LinkRoute.chain("/a/b") == ["/a", "/a/b"])
+    }
+}
