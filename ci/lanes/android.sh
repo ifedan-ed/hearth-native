@@ -109,11 +109,15 @@ boot() {
   echo "$name booted in ${t}s: $(adb shell wm size | tr -d '\r') $(adb shell wm density | tr -d '\r')"
 }
 
-# A booted device made ready: animations off, the screen awake, the
+# A booted device made ready: animations off, no error dialogs of other
+# apps, the screen awake, the
 # stand-in reachable at $origin, and Chrome (it opens Hearth's page for
 # the device grant) without its first-run screens.
 prepare() {
   for s in window_animation_scale transition_animation_scale animator_duration_scale; do adb shell settings put global $s 0; done
+  # A slow runner makes other apps (the launcher) "not responding"; their
+  # dialogs would cover the screens being checked.
+  adb shell settings put global hide_error_dialogs 1
   adb shell input keyevent 82 || true
   adb shell 'echo "chrome --no-first-run --disable-fre --no-default-browser-check" > /data/local/tmp/chrome-command-line'
   adb shell am set-debug-app --persistent com.android.chrome >/dev/null 2>&1 || true
