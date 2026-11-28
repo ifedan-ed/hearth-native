@@ -38,8 +38,10 @@ struct ExportedFile: Identifiable {
 struct ItemMenu: View {
     let entry: FileEntry
     let files: FilesModel
-    @Environment(Presenter.self) private var presenter
-    @Environment(AppModel.self) private var app
+    /// Handed in: a menu's items are drawn by the system's menu, which on
+    /// the Mac does not carry the stack's environment.
+    let presenter: Presenter
+    let app: AppModel
 
     var body: some View {
         if !entry.isDir {
