@@ -10,7 +10,8 @@ import FileProvider
 
 enum FilesDomain {
     #if os(iOS)
-    static let domain = NSFileProviderDomain(identifier: NSFileProviderDomainIdentifier(rawValue: "hearth"),
+    // The system's object, made once and only read.
+    nonisolated(unsafe) static let domain = NSFileProviderDomain(identifier: NSFileProviderDomainIdentifier(rawValue: "hearth"),
                                              displayName: "Hearth")
     /// Folder changes come in bursts (a listing, a catch-up): one signal
     /// for a burst.

@@ -42,7 +42,7 @@ public final class AppModel {
     /// Told when an account signs in or the session ends: the platform's
     /// own pieces follow (the system Files app's domain, the background
     /// transfers).
-    @ObservationIgnored public var sessionChanged: (_ signedIn: Bool) -> Void = { _ in }
+    @ObservationIgnored public var sessionChanged: @MainActor (_ signedIn: Bool) -> Void = { _ in }
 
     /// Opens signed in at once when a session is kept on the device, with
     /// the Files list read from the cache: the first frame needs no network.

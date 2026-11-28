@@ -43,7 +43,7 @@ struct ItemMenu: View {
 
     var body: some View {
         if !entry.isDir {
-            Button("Open", systemImage: "eye") { Task { await open(entry, files: files, presenter: presenter, app: app) } }
+            Button("Open", systemImage: "eye") { Task { await openEntry(entry, files: files, presenter: presenter, app: app) } }
                 .accessibilityIdentifier("action.open")
         }
         if entry.mayShare || entry.mayChange {
@@ -106,7 +106,7 @@ struct ItemMenu: View {
 
 /// Opens a file: Quick Look, or Hearth's reader for books.
 @MainActor
-func open(_ entry: FileEntry, files: FilesModel, presenter: Presenter, app: AppModel) async {
+func openEntry(_ entry: FileEntry, files: FilesModel, presenter: Presenter, app: AppModel) async {
     switch await files.open(entry) {
     case .preview(let url, _): presenter.previewing = url
     case .web(let path): await app.openWeb(path)
@@ -148,7 +148,10 @@ struct ItemPresentations: ViewModifier {
                 .accessibilityIdentifier("delete.confirm")
             }
             .sheet(item: $presenter.moving) { entry in
-                NavigationStack { MovePicker(entry: entry, files: files, dir: "/") }
+                NavigationStack {
+                    MovePicker(entry: entry, files: files, dir: "/")
+                        .navigationDestination(for: String.self) { MovePicker(entry: entry, files: files, dir: $0) }
+                }
                 #if os(macOS)
                     .frame(minWidth: 420, minHeight: 420)
                 #endif

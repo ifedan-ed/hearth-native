@@ -77,6 +77,8 @@ final class Enumerator: NSObject, NSFileProviderEnumerator, @unchecked Sendable 
             return
         }
         let offset = page.rawValue.count == 8 ? UInt64(ProviderCatalog.anchor(page.rawValue) ?? 0) : 0
+        // The system's observer, used once from the task below.
+        nonisolated(unsafe) let observer = observer
         Task {
             if offset == 0 { try? await catalog.refresh(container) }
             do {
