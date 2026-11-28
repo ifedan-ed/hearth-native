@@ -17,7 +17,6 @@
 
 use serde_json::{Value, json};
 use std::collections::HashSet;
-use std::io::Read as _;
 use tiny_http::{Header, Method, Request, Response, Server};
 
 fn main() {
@@ -61,13 +60,12 @@ impl State {
             .map(|h| h.value.as_str().trim_start_matches("Bearer ").to_string())
             .unwrap_or_default();
         let (status, answer) = self.route(req.method(), url.path(), &url, &body, &bearer);
-        let mut res = Response::from_string(answer.to_string())
+        // 204 has no body at all.
+        let text = if status == 204 { String::new() } else { answer.to_string() };
+        let res = Response::from_string(text)
             .with_status_code(status)
             .with_header(Header::from_bytes("Content-Type", "application/json").unwrap())
             .with_header(Header::from_bytes("X-Hearth-API", "1").unwrap());
-        if status == 204 {
-            res = res.with_data(std::io::empty(), Some(0));
-        }
         let _ = req.respond(res);
     }
 
