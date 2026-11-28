@@ -48,8 +48,11 @@ impl Files {
             Conditional::Fresh { etag, body } => (etag, body),
         };
         let (validator, list) = out;
-        let children: Vec<Entry> = list.children.iter().map(entry).collect();
         let folder = Folder { id: list.folder.id, etag: list.folder.etag.clone(), listed_at_ms: now_ms(), validator };
+        // Each of Hearth's items is dropped as its row is made, so a large
+        // folder never holds both at once (the File Provider extension's
+        // memory budget, plan 5.4).
+        let children: Vec<Entry> = list.children.into_iter().map(|f| entry(&f)).collect();
         let listing = self.store.replace_folder(&path, &folder, &children)?;
         for gone in &listing.removed {
             self.forget_bytes(&gone.path)?;
