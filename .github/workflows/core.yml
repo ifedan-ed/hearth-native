@@ -30,6 +30,8 @@ jobs:
           rustup toolchain install
           rustup show active-toolchain
           command -v cargo-ndk || cargo install cargo-ndk --version 3.5.4 --locked
+      - name: Design tokens generated
+        run: design/tokens.py check
       - name: Core lane
         env:
           HN_OUT: ${{ github.workspace }}/.work/out

@@ -32,6 +32,9 @@ allow = ["AGPL-3.0-or-later"]
 crate = "hearth-core-ffi"
 [[licenses.exceptions]]
 allow = ["AGPL-3.0-or-later"]
+crate = "hearth-core-theme"
+[[licenses.exceptions]]
+allow = ["AGPL-3.0-or-later"]
 crate = "hearth-core-standin"
 
 [bans]

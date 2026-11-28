@@ -1,0 +1,11 @@
+[package]
+name = "hearth-core-theme"
+description = "Hearth's accent colours derived from an instance's primary colour, as the web derives them"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
