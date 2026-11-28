@@ -43,21 +43,13 @@ object Device {
         runBlocking { h.signOut() }
     }
 
-    /** Starts the app on the stand-in. */
-    fun launch(): ActivityScenario<MainActivity> {
+    /** Starts the app on the stand-in; with [link], as that link opened
+     *  in the app does (a cold start by a link). */
+    fun launch(link: String? = null): ActivityScenario<MainActivity> {
         val ctx = instrumentation.targetContext
-        return ActivityScenario.launch(Intent(ctx, MainActivity::class.java).putExtra(LaunchOrigin.EXTRA, origin))
-    }
-
-    /** Opens [link] in the running app, as a tapped link would (the
-     *  activity is singleTask: it arrives in onNewIntent). */
-    fun openLink(link: String) {
-        val ctx = instrumentation.targetContext
-        ctx.startActivity(
-            Intent(Intent.ACTION_VIEW, Uri.parse(link), ctx, MainActivity::class.java)
-                .putExtra(LaunchOrigin.EXTRA, origin)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-        )
+        val intent = Intent(ctx, MainActivity::class.java).putExtra(LaunchOrigin.EXTRA, origin)
+        if (link != null) intent.setAction(Intent.ACTION_VIEW).setData(Uri.parse(link))
+        return ActivityScenario.launch(intent)
     }
 
     /** Presses the system's back (in whatever app is on top) until

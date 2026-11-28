@@ -36,13 +36,11 @@ class MailedCodeTest {
         }
     }
 
-    /** A link whose state is not this device's: its code is shown, and
-     *  "Sign in here" signs in. */
+    /** A link whose state is not this device's (none was started here):
+     *  its code is shown, and "Sign in here" signs in. */
     @Test
     fun linkFromAnotherDevice() {
-        Device.launch().use {
-            compose.sendCode()
-            Device.openLink("${Device.origin}/app/signin/code#a=demo%40example.org&c=123456&s=not-this-device")
+        Device.launch("${Device.origin}/app/signin/code#a=demo%40example.org&c=123456&s=not-this-device").use {
             compose.until("other-device-code")
             Device.shot("other-device")
             compose.onNodeWithTag("sign-in-here").performScrollTo().performClick()
