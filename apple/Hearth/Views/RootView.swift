@@ -38,6 +38,7 @@ struct RootView: View {
         // Universal links (https on Hearth's host) and the app's scheme
         // both arrive here (SwiftUI hands universal links to onOpenURL).
         .onOpenURL { app.open($0) }
+        .task { if let link = LaunchSettings.testLink { app.open(link) } }
         .sheet(item: webScreen) { screen in
             WebSheet(request: screen.request) { app.webScreenClosed() }
         }

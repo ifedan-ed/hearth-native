@@ -53,6 +53,9 @@ enum Startup {
 ///                        has no Keychain group: Config/CI.xcconfig)
 ///   HEARTH_TEST_APPEARANCE=dark the Mac app in dark (the simulators'
 ///                        appearance is set with simctl)
+///   HEARTH_TEST_LINK=URL  a link handed to the app at start, as onOpenURL
+///                        hands one (a link opened by a UI test reaches a
+///                        second copy of the app, not the test's)
 ///   HEARTH_TEST_OPEN=PATH open that folder at start (the budget of a
 ///                        folder's first rows, measured with no UI test
 ///                        attached: ci/apple/ui-tests.sh)
@@ -123,6 +126,15 @@ struct LaunchSettings {
         if ProcessInfo.processInfo.environment["HEARTH_TEST_APPEARANCE"] == "dark" {
             NSApplication.shared.appearance = NSAppearance(named: .darkAqua)
         }
+        #endif
+    }
+
+    /// A link to open at start (HEARTH_TEST_LINK), test builds only.
+    static var testLink: URL? {
+        #if HEARTH_TEST_SEAMS
+        ProcessInfo.processInfo.environment["HEARTH_TEST_LINK"].flatMap(URL.init(string:))
+        #else
+        nil
         #endif
     }
 

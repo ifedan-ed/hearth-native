@@ -27,8 +27,16 @@ final class SystemBrowser: NSObject, BrowserPresenter {
     }
 
     func dismiss() {
-        session?.cancel()
-        session = nil
+        guard let session else { return }
+        session.cancel()
+        self.session = nil
+        // A cancel while the sheet is still being presented is ignored (a
+        // grant decided within a second left it up): cancel once more when
+        // the presentation has settled.
+        Task {
+            try? await Task.sleep(for: .seconds(1))
+            session.cancel()
+        }
     }
 }
 
