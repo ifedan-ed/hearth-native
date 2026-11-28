@@ -23,12 +23,18 @@ final class SystemBrowser: NSObject, BrowserPresenter {
         let session = ASWebAuthenticationSession(url: url, callback: .customScheme("hearth")) { @Sendable _, _ in
             ended.set()
         }
-        // Ephemeral: no "wants to use ... to sign in" question first (it
-        // misleads here, as nothing signs in to the app, and on the Mac it
-        // stayed on screen after the grant was decided). Passkeys and saved
-        // passwords still fill in on Hearth's page; the person signs in
-        // there for this one approval.
+        // Each platform as its sheet behaves (iOS 26.5, macOS 26 runners):
+        // on iOS the shared session (the system asks first, and the
+        // person's Safari sign-in carries over) is the one cancel closes; an
+        // ephemeral sheet stayed open after the grant was decided. On the
+        // Mac the shared session's question stayed on screen after it, so
+        // the Mac's is ephemeral (passkeys and saved passwords still fill
+        // in on Hearth's page).
+        #if os(macOS)
         session.prefersEphemeralWebBrowserSession = true
+        #else
+        session.prefersEphemeralWebBrowserSession = false
+        #endif
         session.presentationContextProvider = self
         session.start()
         self.session = session
