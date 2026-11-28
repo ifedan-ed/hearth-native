@@ -115,42 +115,7 @@ schemes:
     build:
       targets:
         Hearth: all
-        HearthFiles:
-    type: app-extension
-    supportedDestinations: [iOS]
-    sources: [FileProvider, Shared]
-    dependencies:
-      - package: HearthKit
-        products: [HearthKit, HearthCore, HearthDesign]
-      - sdk: FileProvider.framework
-    settings:
-      base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.danvics.hearth.files
-        PRODUCT_NAME: HearthFiles
-        INFOPLIST_FILE: FileProvider/Info.plist
-        GENERATE_INFOPLIST_FILE: YES
-        INFOPLIST_KEY_CFBundleDisplayName: Hearth
-        CODE_SIGN_ENTITLEMENTS: FileProvider/FileProvider.entitlements
-        TARGETED_DEVICE_FAMILY: "1,2"
-        SKIP_INSTALL: YES
-  HearthShare:
-    type: app-extension
-    supportedDestinations: [iOS]
-    sources: [ShareExtension, Shared]
-    dependencies:
-      - package: HearthKit
-        products: [HearthKit, HearthCore, HearthDesign]
-    settings:
-      base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.danvics.hearth.share
-        PRODUCT_NAME: HearthShare
-        INFOPLIST_FILE: ShareExtension/Info.plist
-        GENERATE_INFOPLIST_FILE: YES
-        INFOPLIST_KEY_CFBundleDisplayName: Hearth
-        CODE_SIGN_ENTITLEMENTS: ShareExtension/ShareExtension.entitlements
-        TARGETED_DEVICE_FAMILY: "1,2"
-        SKIP_INSTALL: YES
-  HearthUITests: [test]
+        HearthUITests: [test]
     test:
       config: Debug
       targets: [HearthUITests]
