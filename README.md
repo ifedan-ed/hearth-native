@@ -99,6 +99,13 @@ committed:
     ci/android-sign.sh KEYSTORE ENVFILE APK
                                    signs it with the release key
 
+Hearth's links open in the app (Android App Links, verified against
+Hearth's `/.well-known/assetlinks.json`): `/files/all/<path>` opens that
+folder, or the file in its folder; `/s/<token>` shows the share's page;
+`/files/library`, `/reader`, `/talk`, `/mail` and `/calendar` links go to
+those areas; `/app/signin/...` is the emailed sign-in link. Sign-in,
+connect and API pages stay in the browser.
+
 Debug and benchmark builds take another Hearth from the launch intent's
 `hearth.origin` extra (the stand-in, for tests); a release build talks
 only to the address in `android/app/build.gradle.kts`.

@@ -97,7 +97,7 @@ class LinkRouter(origin: String) {
      *  (a path is not a form), and a broken escape stays as typed, as the
      *  web's pathOf does. */
     private fun decode(segment: String): String = try {
-        URLDecoder.decode(segment.replace("+", "%2B"), Charsets.UTF_8)
+        URLDecoder.decode(segment.replace("+", "%2B"), "UTF-8")
     } catch (e: IllegalArgumentException) {
         segment
     }
