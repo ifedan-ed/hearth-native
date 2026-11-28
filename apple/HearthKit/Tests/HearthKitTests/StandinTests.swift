@@ -1,0 +1,117 @@
+// The models over the real core, against the stand-in Hearth
+// (core/crates/standin), started by the lane (ci/lanes/swift.sh, the
+// Apple quick lane) at HN_STANDIN_ORIGIN.
+
+import Foundation
+import HearthCore
+import Testing
+@testable import HearthKit
+
+/// The secret store in memory (the app's is the Keychain).
+final class MemorySecrets: SecretStore, @unchecked Sendable {
+    private let lock = NSLock()
+    private var values: [String: String] = [:]
+    func get(key: String) -> String? { lock.withLock { values[key] } }
+    func set(key: String, value: String) { lock.withLock { values[key] = value } }
+    func delete(key: String) { lock.withLock { _ = values.removeValue(forKey: key) } }
+}
+
+let standin = ProcessInfo.processInfo.environment["HN_STANDIN_ORIGIN"]
+
+/// A core of its own: a fresh data folder, the secrets given.
+func makeCore(_ secrets: MemorySecrets, events: CoreEvents = CoreEvents(), dir: URL? = nil) throws -> (Hearth, URL) {
+    let dir = dir ?? FileManager.default.temporaryDirectory.appendingPathComponent("hearthkit-\(UUID().uuidString)")
+    let config = CoreConfig(origin: standin!, dataDir: dir.path, platform: "ios", build: 1, version: "0.1.0")
+    return (try Hearth(config: config, secrets: secrets, observer: events), dir)
+}
+
+@MainActor
+@Suite(.enabled(if: standin != nil, "HN_STANDIN_ORIGIN names the stand-in Hearth"))
+struct StandinTests {
+    @Test func demoSignsInAndListsFoldersFirst() async throws {
+        let events = CoreEvents()
+        let (core, _) = try makeCore(MemorySecrets(), events: events)
+        let app = AppModel(core: core, events: events.stream, budgets: budgets())
+        let run = Task { await app.run() }
+        defer { run.cancel() }
+        app.signIn.login = "demo"
+        app.signIn.password = "demo"
+        await app.signIn.submitCredentials()
+        let account = try #require(app.account)
+        #expect(account.displayName == "Demo Person" && account.apps.first?.id == "files")
+        let root = app.files!.root
+        await root.refresh()
+        try await until { root.count == 7 }
+        #expect((0..<4).allSatisfy { root.entry(at: $0)?.isDir == true })
+        #expect(root.entry(at: 4)?.name == "Budget 2026.xlsx")
+    }
+
+    @Test func twoFactorWithACode() async throws {
+        let (core, _) = try makeCore(MemorySecrets())
+        let app = AppModel(core: core, events: CoreEvents().stream, budgets: budgets())
+        app.signIn.login = "twofa"
+        app.signIn.password = "twofa"
+        await app.signIn.submitCredentials()
+        #expect(app.signIn.stage == .secondFactor(methods: [.totp, .backupCode]))
+        app.signIn.code = "000000"
+        await app.signIn.submitCode()
+        #expect(app.signIn.error == "Wrong code")
+        app.signIn.code = "123 456"
+        await app.signIn.submitCode()
+        #expect(app.account?.username == "twofa")
+    }
+
+    /// Plan 5.4: a folder of 10,000 entries shows its first rows within
+    /// 50 ms of opening, from the cache. Measured here from the model being
+    /// made to its first page read (the app adds the drawing; the Apple
+    /// full lane measures that on the simulators).
+    @Test func bigFolderFirstRowsWithinBudget() async throws {
+        let secrets = MemorySecrets()
+        let events = CoreEvents()
+        let (core, dir) = try makeCore(secrets, events: events)
+        _ = try await core.signIn(login: "demo", password: "demo")
+        _ = try await core.refreshFolder(path: "/Big")
+        // A new process over the same device: resume, then open /Big.
+        let (again, _) = try makeCore(secrets, dir: dir)
+        let app = AppModel(core: again, events: CoreEvents().stream, budgets: budgets())
+        var best = Duration.seconds(1)
+        for _ in 0..<5 {
+            let files = FilesModel(core: again, budgets: budgets())
+            let start = ContinuousClock.now
+            let big = files.folder("/Big")
+            let first = big.entry(at: 0)
+            best = min(best, ContinuousClock.now - start)
+            #expect(big.count == 10_000 && first?.name == "folder 00000")
+        }
+        print(BudgetMeasurement.folderFirstRows(entries: 10_000, best).line)
+        #expect(best < .milliseconds(50))
+        #expect(app.account?.username == "demo")
+    }
+
+    @Test func connectsTheDevice() async throws {
+        let (core, _) = try makeCore(MemorySecrets())
+        _ = try await core.signIn(login: "demo", password: "demo")
+        let m = SyncConnectModel(core: core, sleep: { _ in try await Task.sleep(for: .milliseconds(10)) })
+        final class Browser: BrowserPresenter {
+            var url: URL?
+            func present(_ url: URL) { self.url = url }
+            func dismiss() {}
+        }
+        let browser = Browser()
+        m.connect(deviceName: "Test", browser: browser)
+        await m.finished()
+        #expect(m.state == .connected(deviceID: "d_1"))
+        #expect(browser.url?.path == "/connect/g_standin")
+        #expect(SyncConnectModel(core: core).state == .connected(deviceID: "d_1"))
+    }
+}
+
+/// Waits up to two seconds for `condition` (the core's folder_changed
+/// arrives through the event stream).
+@MainActor
+func until(_ condition: () -> Bool) async throws {
+    for _ in 0..<200 where !condition() {
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    #expect(condition())
+}

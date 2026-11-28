@@ -1,0 +1,175 @@
+# The Apple app (plan 7.1), on GitHub's runners of the public mirror:
+#   linux  HearthKit (the app's logic) built and tested on Linux against
+#          the core's .so (ci/lanes/swift.sh), in the Swift lane's image
+#   core   the core for Apple as one XCFramework (ci/apple/build-core.sh),
+#          cached by the core's hash: a Swift-only change never builds Rust
+#   quick  the app built for iOS and macOS, HearthKit's tests on macOS
+#   full   the UI tests on an iPhone and an iPad simulator and on the Mac,
+#          light and dark, the largest text size; the speed budgets; the
+#          screenshots as an artifact (ci/apple-shots.sh fetches them)
+#   live   (run by hand) the sign-in and Files list against a real Hearth,
+#          from repository secrets set for the run and deleted after
+name: apple
+
+on:
+  push:
+  workflow_dispatch:
+
+concurrency:
+  group: apple-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: "0"
+  XCODE: /Applications/Xcode_26.6.app
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: core/target-swift
+          key: swift-linux-${{ hashFiles('core/Cargo.lock', 'core/rust-toolchain.toml', 'ci/images/swift.Dockerfile') }}
+          restore-keys: swift-linux-
+      - name: Swift lane
+        run: |
+          docker build -q -t hn-swift -f ci/images/swift.Dockerfile ci/images
+          docker run --rm -v "$PWD:/src" -w /src -e CARGO_TARGET_DIR=/src/core/target-swift \
+            -e HN_OUT=/src/.work/out hn-swift ci/lanes/swift.sh
+
+  core:
+    runs-on: macos-26
+    outputs:
+      hash: ${{ steps.hash.outputs.hash }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: hash
+        run: echo "hash=$(ci/apple/build-core.sh --hash)" >> "$GITHUB_OUTPUT"
+      - id: cache
+        uses: actions/cache@v4
+        with:
+          path: .work/apple-core
+          key: apple-core-${{ steps.hash.outputs.hash }}
+      - if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            core/target
+          key: apple-core-target-${{ hashFiles('core/Cargo.lock', 'core/rust-toolchain.toml') }}
+          restore-keys: apple-core-target-
+      - name: Build the core
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          sudo xcode-select -s "$XCODE"
+          ci/apple/build-core.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apple-core
+          path: .work/apple-core
+          retention-days: 14
+
+  quick:
+    needs: core
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: apple-core
+          path: .work/apple-core
+      - name: Set up
+        run: |
+          sudo xcode-select -s "$XCODE"
+          ci/apple/use-core.sh
+          brew install xcodegen
+          (cd apple && xcodegen generate)
+      - name: HearthKit tests
+        run: |
+          chmod +x .work/apple-core/hearth-standin
+          .work/apple-core/hearth-standin --listen 127.0.0.1:18990 &
+          cd apple/HearthKit
+          HN_STANDIN_ORIGIN=http://127.0.0.1:18990 swift test
+      - name: Build for iOS
+        run: |
+          xcodebuild -project apple/Hearth.xcodeproj -scheme Hearth -configuration Debug \
+            -destination 'generic/platform=iOS' -derivedDataPath .work/derived \
+            CODE_SIGNING_ALLOWED=NO build > .work/build-ios.log 2>&1 || { grep -E -A5 'error:' .work/build-ios.log | head -80; exit 1; }
+          grep -c 'warning:' .work/build-ios.log || true
+      - name: Build for macOS
+        run: |
+          xcodebuild -project apple/Hearth.xcodeproj -scheme Hearth -configuration Debug \
+            -destination 'generic/platform=macOS' -derivedDataPath .work/derived \
+            -xcconfig apple/Config/CI.xcconfig build > .work/build-mac.log 2>&1 || { grep -E -A5 'error:' .work/build-mac.log | head -80; exit 1; }
+          grep -E 'warning:' .work/build-mac.log | grep -v '/HearthCore.swift' | sort -u | head -40 || true
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: apple-quick-logs
+          path: .work/build-*.log
+          retention-days: 14
+
+  full:
+    needs: quick
+    runs-on: macos-26
+    strategy:
+      fail-fast: false
+      matrix:
+        device: [iphone, ipad, mac]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: apple-core
+          path: .work/apple-core
+      - name: Set up
+        run: |
+          sudo xcode-select -s "$XCODE"
+          ci/apple/use-core.sh
+          brew install xcodegen
+          (cd apple && xcodegen generate)
+      - name: UI tests and budgets
+        run: ci/apple/ui-tests.sh ${{ matrix.device }}
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: apple-shots-${{ matrix.device }}
+          path: |
+            .work/apple-ui/shots
+            .work/apple-ui/budgets-*.txt
+          retention-days: 14
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: apple-results-${{ matrix.device }}
+          path: |
+            .work/apple-ui/results
+            .work/apple-ui/logs
+          retention-days: 14
+
+  live:
+    if: github.event_name == 'workflow_dispatch'
+    needs: quick
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: apple-core
+          path: .work/apple-core
+      - name: Set up
+        run: |
+          sudo xcode-select -s "$XCODE"
+          ci/apple/use-core.sh
+          brew install xcodegen
+          (cd apple && xcodegen generate)
+      - name: Live sign-in and Files
+        env:
+          LIVE: "1"
+          HN_LIVE_ORIGIN: ${{ secrets.HN_LIVE_ORIGIN }}
+          HN_LIVE_USER: ${{ secrets.HN_LIVE_USER }}
+          HN_LIVE_PASSWORD: ${{ secrets.HN_LIVE_PASSWORD }}
+        run: ci/apple/ui-tests.sh iphone

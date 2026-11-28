@@ -1,0 +1,12 @@
+// The Apple app's settings, read by every build (apple/project.yml).
+//
+// Hearth's address: built in, written here once (AGENTS.md). It reaches the
+// app through Info.plist (HearthOrigin). Debug builds alone also take the
+// stand-in's address from the UI tests (HEARTH_TEST_ORIGIN). The "$()"
+// keeps the two slashes from starting an xcconfig comment.
+HEARTH_ORIGIN = https:/$()/hearth.example
+// The host of the passkey and universal-link associations.
+HEARTH_HOST = hearth.example
+// The Keychain group and App Group shared with the extensions (N1).
+HEARTH_KEYCHAIN_GROUP = $(AppIdentifierPrefix)com.danvics.hearth
+HEARTH_APP_GROUP = group.com.danvics.hearth

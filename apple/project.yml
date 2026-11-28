@@ -1,0 +1,71 @@
+# The Apple app for XcodeGen: `xcodegen generate` in apple/ writes
+# Hearth.xcodeproj (generated, never committed). One multiplatform target,
+# a real Mac app (not Mac Catalyst), for iPhone, iPad and Mac, over
+# HearthKit (the logic, a local Swift package) and the core's XCFramework.
+name: Hearth
+options:
+  bundleIdPrefix: com.danvics
+  deploymentTarget:
+    iOS: "26.0"
+    macOS: "26.0"
+  createIntermediateGroups: true
+configFiles:
+  Debug: Config/Hearth.xcconfig
+  Release: Config/Hearth.xcconfig
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_STRICT_CONCURRENCY: complete
+    DEVELOPMENT_TEAM: BCNM824X74
+    CODE_SIGN_STYLE: Automatic
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+packages:
+  HearthKit:
+    path: HearthKit
+targets:
+  Hearth:
+    type: application
+    supportedDestinations: [iOS, macOS]
+    sources: [Hearth]
+    dependencies:
+      - package: HearthKit
+        products: [HearthKit, HearthCore, HearthDesign]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.danvics.hearth
+        PRODUCT_NAME: Hearth
+        INFOPLIST_FILE: Hearth/Info.plist
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: Hearth
+        INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.productivity
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SUPPORTS_MACCATALYST: NO
+        ENABLE_HARDENED_RUNTIME: YES
+        CODE_SIGN_ENTITLEMENTS[sdk=iphone*]: Hearth/Hearth-iOS.entitlements
+        CODE_SIGN_ENTITLEMENTS[sdk=macosx*]: Hearth/Hearth-macOS.entitlements
+  HearthUITests:
+    type: bundle.ui-testing
+    supportedDestinations: [iOS, macOS]
+    sources: [HearthUITests]
+    dependencies:
+      - target: Hearth
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.danvics.hearth.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: Hearth
+        TARGETED_DEVICE_FAMILY: "1,2"
+schemes:
+  Hearth:
+    build:
+      targets:
+        Hearth: all
+        HearthUITests: [test]
+    test:
+      config: Debug
+      targets: [HearthUITests]
