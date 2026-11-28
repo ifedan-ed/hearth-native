@@ -5,10 +5,12 @@ import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -33,6 +35,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -58,26 +61,29 @@ fun SettingsScreen(account: Account, connect: ConnectModel, onSignOut: () -> Uni
             )
         },
     ) { padding ->
-        Column(Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).testTag("settings")) {
-            Section(R.string.account)
-            ListItem(
-                leadingContent = { Icon(painterResource(R.drawable.ic_account), null) },
-                headlineContent = { Text(account.displayName) },
-                supportingContent = { Text(account.username) },
-            )
-            ListItem(overlineContent = { Text(stringResource(R.string.instance)) }, headlineContent = { Text(account.instanceName) })
-            HorizontalDivider()
-            Section(R.string.sync)
-            SyncItem(connect)
-            HorizontalDivider()
-            ListItem(overlineContent = { Text(stringResource(R.string.version)) }, headlineContent = { Text("${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})") })
-            OutlinedButton(
-                onClick = { confirm = true },
-                modifier = Modifier.fillMaxWidth().padding(16.dp).testTag("sign-out"),
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
-            ) {
-                Icon(painterResource(R.drawable.ic_logout), null)
-                Text(stringResource(R.string.sign_out), Modifier.padding(start = 8.dp))
+        // On a tablet the settings keep a readable width, in the middle.
+        Box(Modifier.padding(padding).fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+            Column(Modifier.widthIn(max = 640.dp).fillMaxSize().verticalScroll(rememberScrollState()).testTag("settings")) {
+                Section(R.string.account)
+                ListItem(
+                    leadingContent = { Icon(painterResource(R.drawable.ic_account), null) },
+                    headlineContent = { Text(account.displayName) },
+                    supportingContent = { Text(account.username) },
+                )
+                ListItem(overlineContent = { Text(stringResource(R.string.instance)) }, headlineContent = { Text(account.instanceName) })
+                HorizontalDivider()
+                Section(R.string.sync)
+                SyncItem(connect)
+                HorizontalDivider()
+                ListItem(overlineContent = { Text(stringResource(R.string.version)) }, headlineContent = { Text("${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})") })
+                OutlinedButton(
+                    onClick = { confirm = true },
+                    modifier = Modifier.fillMaxWidth().padding(16.dp).testTag("sign-out"),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                ) {
+                    Icon(painterResource(R.drawable.ic_logout), null)
+                    Text(stringResource(R.string.sign_out), Modifier.padding(start = 8.dp))
+                }
             }
         }
     }
