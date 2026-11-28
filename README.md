@@ -96,6 +96,10 @@ committed:
                                    tablet emulator (light, dark, font scale 2.0),
                                    and the speed budgets; needs /dev/kvm
     ci/lanes/android.sh release    the release APK (arm64-v8a, R8), unsigned
+    ci/lanes/android.sh live       the debug build against a real Hearth with a test
+                                   account (HN_LIVE_ORIGIN, HN_LIVE_USER,
+                                   HN_LIVE_PASSWORD; HN_LIVE_RELEASE_APK also checks
+                                   a signed APK's App Links)
     ci/android-sign.sh KEYSTORE ENVFILE APK
                                    signs it with the release key
 
