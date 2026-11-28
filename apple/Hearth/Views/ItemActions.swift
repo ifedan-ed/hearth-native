@@ -26,8 +26,6 @@ final class Presenter {
     var transfersShown = false
     /// A new folder's name, while its alert is up.
     var newFolderIn: String?
-    /// A folder to open (search results, a place's folder).
-    var openFolder: String?
 }
 
 /// A copy handed to the system's file mover.
