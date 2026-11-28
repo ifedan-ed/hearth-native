@@ -24,7 +24,7 @@ import com.danvics.hearth.core.CoreException
 class TransferWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val services = (applicationContext as HearthApplication).current()
-        if (!services.signedIn()) return Result.success()
+        if (services == null || !services.signedIn()) return Result.success()
         var rounds = 0
         while (true) {
             val run = try {
@@ -75,7 +75,7 @@ class TransferWorker(context: Context, params: WorkerParameters) : CoroutineWork
 class CatchUpWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val services = (applicationContext as HearthApplication).current()
-        if (!services.signedIn()) return Result.success()
+        if (services == null || !services.signedIn()) return Result.success()
         return try {
             val run = services.hearth.catchUp(TransferWorker.BUDGET_MS.toULong())
             Saves.deliver(applicationContext, services.hearth)

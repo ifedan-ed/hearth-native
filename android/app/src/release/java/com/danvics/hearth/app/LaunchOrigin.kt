@@ -16,5 +16,5 @@ internal object LaunchOrigin {
     /** The Hearth for what no launch names (workers, the documents
      *  provider, the share target). */
     @Suppress("UNUSED_PARAMETER")
-    fun remembered(context: Context): String = BuildConfig.HEARTH_ORIGIN
+    fun remembered(context: Context): String? = BuildConfig.HEARTH_ORIGIN
 }

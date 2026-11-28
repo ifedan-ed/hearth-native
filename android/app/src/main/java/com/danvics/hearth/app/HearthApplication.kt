@@ -47,8 +47,9 @@ class HearthApplication : Application() {
     }
 
     /** The core for whatever no launch names (workers, the documents
-     *  provider, the share target): the Hearth last launched. */
-    fun current(): CoreServices = services(LaunchOrigin.remembered(this))
+     *  provider, the share target): the Hearth last launched; none in a
+     *  test build that was never launched. */
+    fun current(): CoreServices? = LaunchOrigin.remembered(this)?.let(::services)
 
     /** The core, made on first use for [origin]. */
     @Synchronized

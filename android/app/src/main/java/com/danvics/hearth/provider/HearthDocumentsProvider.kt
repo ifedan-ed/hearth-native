@@ -56,15 +56,15 @@ class HearthDocumentsProvider : DocumentsProvider() {
 
     override fun onCreate(): Boolean = true
 
-    private fun services(): CoreServices = (context!!.applicationContext as HearthApplication).current()
+    private fun services(): CoreServices? = (context!!.applicationContext as HearthApplication).current()
 
     /** The core when someone is signed in; no roots otherwise. */
-    private fun core() = services().takeIf { it.signedIn() }?.hearth ?: throw FileNotFoundException("signed out")
+    private fun core() = services()?.takeIf { it.signedIn() }?.hearth ?: throw FileNotFoundException("signed out")
 
     override fun queryRoots(projection: Array<out String>?): Cursor {
         val c = MatrixCursor(projection ?: ROOT_COLUMNS)
         c.setNotificationUri(context!!.contentResolver, DocumentsContract.buildRootsUri(authority(context!!)))
-        val s = services()
+        val s = services() ?: return c
         if (!s.signedIn()) return c
         val account = s.hearth.account() ?: return c
         c.newRow().apply {
@@ -120,7 +120,7 @@ class HearthDocumentsProvider : DocumentsProvider() {
         if (!refreshing.add(dir)) return
         scope.launch {
             try {
-                services().hearth.refreshFolder(dir)
+                services()?.hearth?.refreshFolder(dir)
             } catch (e: CoreException) {
                 Log.i(TAG, "refresh $dir: ${e.javaClass.simpleName}")
             } finally {
