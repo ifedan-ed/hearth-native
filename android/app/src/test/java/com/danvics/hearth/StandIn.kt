@@ -20,7 +20,7 @@ class StandIn : AutoCloseable {
     init {
         val bin = System.getProperty("hearth.standin") ?: error("hearth.standin is not set (run through Gradle)")
         check(File(bin).canExecute()) { "no stand-in at $bin" }
-        process = ProcessBuilder(bin, "--listen", "127.0.0.1:$port").redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start()
+        process = ProcessBuilder(bin, "--listen", "127.0.0.1:$port").redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.appendTo(File("/dev/null"))).start()
         val until = System.currentTimeMillis() + 10_000
         while (!listening()) {
             check(process.isAlive) { "the stand-in stopped" }
