@@ -47,15 +47,23 @@ guard let origin = ProcessInfo.processInfo.environment["HN_STANDIN_ORIGIN"] else
     print("HN_STANDIN_ORIGIN names the stand-in")
     exit(2)
 }
+/// Where the memory goes, step by step (printed with the result).
+var steps: [String] = []
+func note(_ step: String) { steps.append("\(step)=\(String(format: "%.1f", Double(footprint()) / 1_048_576))") }
+note("start")
 let dir = FileManager.default.temporaryDirectory.appendingPathComponent("provider-probe-\(UUID().uuidString)")
 let core = try Hearth(config: CoreConfig(origin: origin, dataDir: dir.path, platform: "ios", build: 1, version: "0.1.0",
                                          deviceName: "Probe"),
                       secrets: Secrets(), observer: Quiet())
+note("core")
 _ = try await core.signIn(login: "demo", password: "demo")
+note("signed-in")
 _ = try await core.refreshFolder(path: "/")
+note("listed")
 let catalog = ProviderCatalog(core: core)
 let big = try core.folderId(path: "/Big").map { String($0) } ?? ProviderCatalog.root
 try await catalog.refresh(big)
+note("big-listed")
 var items = 0
 var offset: UInt64? = 0
 while let o = offset, items < 1000 {
@@ -64,7 +72,7 @@ while let o = offset, items < 1000 {
     offset = page.next
 }
 let mb = Double(footprint()) / 1_048_576
-print("budget provider-memory mb=\(String(format: "%.1f", mb)) items=\(items)")
+print("budget provider-memory mb=\(String(format: "%.1f", mb)) items=\(items) steps \(steps.joined(separator: " "))")
 try? FileManager.default.removeItem(at: dir)
 #if canImport(Darwin)
 exit(mb <= 15 ? 0 : 1)
