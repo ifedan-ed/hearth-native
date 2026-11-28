@@ -248,7 +248,10 @@ struct Thumbnail: View {
             }
         }
         .frame(width: width, alignment: .leading)
-        .task(id: entry.etag) {
+        // A lazy list reuses a row's view for another entry: the picture
+        // is the entry's own (by id and etag), never the last one's.
+        .task(id: "\(entry.id)-\(entry.etag)") {
+            image = nil
             guard entry.hasPreview, !entry.isDir else { return }
             let px = UInt32((width * scale).rounded(.up))
             guard let path = try? await files.thumbnail(entry, px: px) else { return }

@@ -9,7 +9,8 @@ import SwiftUI
 struct SharingView: View {
     @State var model: SharingModel
     let files: FilesModel
-    @Environment(Presenter.self) private var presenter
+    /// Handed in (a sheet's content).
+    let presenter: Presenter
     @Environment(\.colours) private var colours
     @State private var find = ""
     @State private var newRole = ShareRole.view
