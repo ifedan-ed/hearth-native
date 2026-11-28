@@ -58,7 +58,9 @@ async fn sign_in_list_and_lose_the_session() {
         build: 1,
         version: "0.1.0".into(),
     };
-    let h = Hearth::new(config, Arc::new(Mem::default()), seen.clone()).unwrap();
+    let secrets = Arc::new(Mem::default());
+    let h = Hearth::new(config, secrets.clone(), seen.clone()).unwrap();
+    assert!(h.restore_kept().unwrap().is_none(), "nothing kept yet");
     assert!(matches!(h.restore().await.unwrap(), Restored { account: None, .. }));
     let SignInStep::SignedIn { account } = h.sign_in("ada".into(), "pw".into()).await.unwrap() else { panic!() };
     assert_eq!((account.user_id, account.display_name.as_str()), (7, "ada"));
@@ -66,6 +68,21 @@ async fn sign_in_list_and_lose_the_session() {
     assert_eq!(h.folder_count("/".into()).unwrap(), 2);
     assert_eq!(h.folder_page("/".into(), 0, 1).unwrap()[0].name, "Notes");
     assert!(dir.path().join("account-7.sqlite").exists());
+
+    // A new process: the kept session opens the cache without Hearth.
+    let config2 = CoreConfig {
+        origin: "http://127.0.0.1:9".into(),
+        data_dir: dir.path().display().to_string(),
+        platform: "android".into(),
+        build: 1,
+        version: "0.1.0".into(),
+    };
+    let h2 = Hearth::new(config2, secrets.clone(), Arc::new(Seen::default())).unwrap();
+    let kept = h2.restore_kept().unwrap().expect("the kept account");
+    assert_eq!(kept.user_id, 7);
+    assert_eq!(h2.account().map(|a| a.user_id), Some(7));
+    assert_eq!(h2.folder_count("/".into()).unwrap(), 2);
+    drop(h2);
 
     // The next listing finds the session gone.
     Mock::given(path("/api/v1/files/list"))
