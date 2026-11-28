@@ -32,6 +32,9 @@ import com.danvics.hearth.apps.AppsScreen
 import com.danvics.hearth.core.Account
 import com.danvics.hearth.files.FilesModel
 import com.danvics.hearth.files.FilesScreen
+import com.danvics.hearth.links.LinkModel
+import com.danvics.hearth.links.LinkRoute
+import com.danvics.hearth.links.ShareScreen
 import com.danvics.hearth.platform.PasskeyPrompt
 import com.danvics.hearth.settings.ConnectModel
 import com.danvics.hearth.settings.SettingsScreen
@@ -47,24 +50,30 @@ private val WIDE = 600.dp
 
 /** The app: sign-in, the update screen, or the signed-in shell. */
 @Composable
-fun HearthRoot(services: CoreServices, passkeys: PasskeyPrompt) {
+fun HearthRoot(services: CoreServices, passkeys: PasskeyPrompt, links: LinkModel) {
     val session: SessionModel = viewModel { SessionModel(services.hearth, services.events) }
     val state by session.session.collectAsState()
+    val link by links.route.collectAsState()
     val signedIn = state as? SessionState.SignedIn
     HearthTheme(primary = signedIn?.account?.primary.orEmpty()) {
+        // A share's page needs no account: it opens over whatever is shown.
+        (link as? LinkRoute.Share)?.let { share ->
+            ShareScreen(share.url, onClose = { links.done(share) })
+            return@HearthTheme
+        }
         when (val s = state) {
             SessionState.SignedOut -> {
                 val model: SignInModel = viewModel { SignInModel(services.hearth, session) }
                 SignInScreen(model, passkeys)
             }
             SessionState.UpdateRequired -> UpdateRequired()
-            is SessionState.SignedIn -> Shell(s, services, session)
+            is SessionState.SignedIn -> Shell(s, services, session, links)
         }
     }
 }
 
 @Composable
-private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: SessionModel) {
+private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: SessionModel, links: LinkModel) {
     val files: FilesModel = viewModel(key = "files-${s.epoch}") { FilesModel(services.hearth, services.events) }
     val connect: ConnectModel = viewModel(key = "connect-${s.epoch}") { ConnectModel(services.hearth) }
     // The sign-in's keyboard does not follow into the app (a quick tap can
@@ -73,6 +82,15 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
     LaunchedEffect(s.epoch) { keyboard?.hide() }
     var area by rememberSaveable { mutableStateOf(Area.Files) }
     var settings by rememberSaveable { mutableStateOf(false) }
+    // A Files link, opened now or before signing in, is followed here.
+    val link by links.route.collectAsState()
+    LaunchedEffect(link) {
+        val l = link as? LinkRoute.Files ?: return@LaunchedEffect
+        settings = false
+        area = Area.Files
+        files.openPath(l.path)
+        links.done(l)
+    }
     if (settings) {
         SettingsScreen(s.account, connect, onSignOut = session::signOut, onBack = { settings = false })
         return

@@ -1,22 +1,47 @@
 package com.danvics.hearth.app
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
+import com.danvics.hearth.links.LinkModel
+import com.danvics.hearth.links.LinkRouter
 import com.danvics.hearth.platform.CredentialManagerPasskeys
 
 /**
- * The one activity. Edge to edge (the system bars over the app's own
- * surfaces); everything else is Compose, in [HearthRoot].
+ * The one activity (singleTask: a link opened while the app runs arrives
+ * in onNewIntent, not in a second copy). Edge to edge (the system bars
+ * over the app's own surfaces); everything else is Compose, in
+ * [HearthRoot]. An opened Hearth link is read by [LinkRouter] and left
+ * with [LinkModel] for the screens to follow.
  */
 class MainActivity : ComponentActivity() {
+    private val links: LinkModel by viewModels()
+    private lateinit var router: LinkRouter
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         Timings.mark("start-activity")
         val services = (application as HearthApplication).services(LaunchOrigin.of(intent))
+        router = LinkRouter(services.origin)
+        // A recreated activity (rotation) already took its link.
+        if (savedInstanceState == null) take(intent)
         val passkeys = CredentialManagerPasskeys(this)
-        setContent { HearthRoot(services, passkeys) }
+        setContent { HearthRoot(services, passkeys, links) }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        take(intent)
+    }
+
+    /** The link [intent] opens, if it is one of this Hearth's. */
+    private fun take(intent: Intent) {
+        if (intent.action != Intent.ACTION_VIEW) return
+        intent.dataString?.let(router::route)?.let(links::offer)
     }
 }

@@ -1,0 +1,76 @@
+package com.danvics.hearth.links
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class LinkRouterTest {
+    private val r = LinkRouter("https://hearth.example")
+
+    @Test
+    fun filesLinksAsTheWebMakesThem() {
+        assertEquals(LinkRoute.Files("/"), r.route("https://hearth.example/files"))
+        assertEquals(LinkRoute.Files("/"), r.route("https://hearth.example/files/all"))
+        assertEquals(LinkRoute.Files("/"), r.route("https://hearth.example/files/all/"))
+        assertEquals(LinkRoute.Files("/Documents/Letters"), r.route("https://hearth.example/files/all/Documents/Letters"))
+        assertEquals(LinkRoute.Files("/Budget 2026.xlsx"), r.route("https://hearth.example/files/all/Budget%202026.xlsx"))
+        assertEquals(LinkRoute.Files("/a+b/Zoë"), r.route("https://hearth.example/files/all/a+b/Zo%C3%AB"))
+        assertEquals(LinkRoute.Files("/a%2Fb"), r.route("https://hearth.example/files/all/a%252Fb"))
+        assertEquals(LinkRoute.Files("/x"), r.route("https://hearth.example/files/all/../x"))
+    }
+
+    @Test
+    fun otherFilesViewsOpenTheRoot() {
+        assertEquals(LinkRoute.Files("/"), r.route("https://hearth.example/files/recent"))
+        assertEquals(LinkRoute.Files("/"), r.route("https://hearth.example/files/favourites?x=1"))
+    }
+
+    @Test
+    fun shareLinksKeepTheWholeLink() {
+        val link = "https://hearth.example/s/AbC123/sub?download=1"
+        assertEquals(LinkRoute.Share(link), r.route(link))
+        assertNull(r.route("https://hearth.example/s/"))
+    }
+
+    @Test
+    fun areasNotNativeYetGoToTheirWebScreens() {
+        assertEquals(LinkRoute.Web("/files/library"), r.route("https://hearth.example/files/library"))
+        assertEquals(LinkRoute.Web("/files/library/b/12"), r.route("https://hearth.example/files/library/b/12"))
+        assertEquals(LinkRoute.Web("/files/library"), r.route("https://hearth.example/reader"))
+        assertEquals(LinkRoute.Web("/talk/r/42"), r.route("https://hearth.example/talk/r/42"))
+        assertEquals(LinkRoute.Web("/mail?open=3%3AM1a"), r.route("https://hearth.example/mail?open=3%3AM1a"))
+        assertEquals(LinkRoute.Web("/calendar/week/2026-11-28"), r.route("https://hearth.example/calendar/week/2026-11-28"))
+    }
+
+    @Test
+    fun signInLinksWhole() {
+        val link = "https://hearth.example/app/signin/code#a=ada%40example.org&c=123456&s=xyz"
+        assertEquals(LinkRoute.SignIn(link), r.route(link))
+        assertNull(r.route("https://hearth.example/app/other"))
+    }
+
+    @Test
+    fun browserOnlyPagesStayInTheBrowser() {
+        for (p in listOf("/signin/x", "/connect/g_1", "/login", "/api/v1/auth/me", "/")) {
+            assertNull(p, r.route("https://hearth.example$p"))
+        }
+    }
+
+    @Test
+    fun onlyThisHearth() {
+        assertNull(r.route("https://other.example/files/all/Docs"))
+        assertNull(r.route("http://hearth.example/files"))
+        assertNull(r.route("https://hearth.example:8443/files"))
+        assertEquals(LinkRoute.Files("/"), r.route("https://HEARTH.example:443/files"))
+        assertNull(r.route("https://hearth.example/notes/1"))
+        assertNull(r.route("not a link"))
+        assertNull(r.route("mailto:someone@hearth.example"))
+    }
+
+    @Test
+    fun theStandInsAddress() {
+        val t = LinkRouter("http://127.0.0.1:18990")
+        assertEquals(LinkRoute.Files("/Documents"), t.route("http://127.0.0.1:18990/files/all/Documents"))
+        assertNull(t.route("http://127.0.0.1:18991/files/all/Documents"))
+    }
+}

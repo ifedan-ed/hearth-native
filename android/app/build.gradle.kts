@@ -24,7 +24,7 @@ val hearthOrigin = "https://hearth.example"
 // Android build was 1, appVersionSource remote) so this APK installs over
 // them under the same key (D8).
 val hearthVersion = "1.1.0"
-val hearthBuild = 2
+val hearthBuild = 3
 
 val deviceAbis: List<String> = (providers.gradleProperty("hearth.abis").orNull ?: error("set -Phearth.abis (arm64-v8a, x86_64, or both)"))
     .split(",").map { it.trim() }.filter { it.isNotEmpty() }
@@ -122,6 +122,8 @@ android {
         versionCode = hearthBuild
         versionName = hearthVersion
         buildConfigField("String", "HEARTH_ORIGIN", "\"$hearthOrigin\"")
+        // The App Links' host, from the same one place.
+        manifestPlaceholders["hearthHost"] = java.net.URI(hearthOrigin).host
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters += deviceAbis }
     }
