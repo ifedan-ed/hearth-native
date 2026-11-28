@@ -152,6 +152,9 @@ android {
         // built-in one.
         getByName("debug").java.srcDir("src/testOrigin/java")
         getByName("benchmark").java.srcDir("src/testOrigin/java")
+        // ...and have the cold start's floor activity (FloorActivity).
+        getByName("debug").manifest.srcFile("src/testOrigin/AndroidManifest.xml")
+        getByName("benchmark").manifest.srcFile("src/testOrigin/AndroidManifest.xml")
     }
 
     buildFeatures {
