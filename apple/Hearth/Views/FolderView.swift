@@ -14,7 +14,9 @@ struct FolderView: View {
     let folder: FolderModel
     @Environment(AppModel.self) private var app
     @Environment(\.colours) private var colours
-    private let formats = Formats()
+    /// One for the app: its format styles are made once.
+    private static let formats = Formats()
+    private var formats: Formats { Self.formats }
 
     var body: some View {
         ScrollView {

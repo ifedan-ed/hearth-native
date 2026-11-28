@@ -13,6 +13,12 @@ final class SystemBrowser: NSObject, BrowserPresenter {
         // The grant is decided by polling, not by a redirect back: the
         // callback scheme only gives the session its required form.
         let session = ASWebAuthenticationSession(url: url, callback: .customScheme("hearth")) { _, _ in }
+        // Ephemeral: no "wants to use ... to sign in" question first (it
+        // misleads here, as nothing signs in to the app, and on the Mac it
+        // stayed on screen after the grant was decided). Passkeys and saved
+        // passwords still fill in on Hearth's page; the person signs in
+        // there for this one approval.
+        session.prefersEphemeralWebBrowserSession = true
         session.presentationContextProvider = self
         session.start()
         self.session = session
