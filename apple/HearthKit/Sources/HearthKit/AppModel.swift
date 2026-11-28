@@ -32,6 +32,8 @@ public final class AppModel {
     @ObservationIgnored private let events: AsyncStream<CoreEvent>
     /// The speed budgets' measurements (the views mark their steps).
     @ObservationIgnored public let budgets: Budgets
+    /// Reads the links given to the app against Hearth's address.
+    @ObservationIgnored public let links: LinkRouter
 
     /// Opens signed in at once when a session is kept on the device, with
     /// the Files list read from the cache: the first frame needs no network.
