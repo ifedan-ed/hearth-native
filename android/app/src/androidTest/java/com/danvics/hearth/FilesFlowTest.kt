@@ -9,7 +9,6 @@ import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.danvics.hearth.app.MainActivity
@@ -92,8 +91,9 @@ class FilesFlowTest {
         val browser = ctx.packageManager.resolveActivity(Intent(Intent.ACTION_VIEW, Uri.parse("http://example.org")), 0) != null
         compose.onNodeWithTag("connect").performClick()
         if (browser) {
-            // Back from the browser tab to the app, which polls meanwhile.
-            scenario.moveToState(Lifecycle.State.RESUMED)
+            // Back from the browser tab to the app (it polls meanwhile),
+            // as a person would: the system's back, until the app is on top.
+            Device.backToApp(scenario)
             compose.waitUntilExactlyOneExists(hasTestTag("sync-connected"), WAIT)
         } else {
             compose.waitUntilExactlyOneExists(hasText(ctx.getString(R.string.no_browser)), WAIT)

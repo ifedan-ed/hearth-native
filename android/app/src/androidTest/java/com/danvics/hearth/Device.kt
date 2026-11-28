@@ -3,6 +3,7 @@ package com.danvics.hearth
 import android.content.Intent
 import android.graphics.Bitmap
 import android.os.ParcelFileDescriptor
+import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import com.danvics.hearth.app.HearthApplication
@@ -47,11 +48,26 @@ object Device {
         return ActivityScenario.launch(Intent(ctx, MainActivity::class.java).putExtra(LaunchOrigin.EXTRA, origin))
     }
 
+    /** Presses the system's back (in whatever app is on top) until
+     *  [scenario]'s activity is resumed again. */
+    fun backToApp(scenario: ActivityScenario<*>) {
+        repeat(5) {
+            Thread.sleep(1500)
+            if (scenario.state == Lifecycle.State.RESUMED) return
+            shell("input keyevent KEYCODE_BACK")
+        }
+        Thread.sleep(1500)
+        check(scenario.state == Lifecycle.State.RESUMED) { "the app did not come back: ${scenario.state}" }
+    }
+
     /** The test's screenshot of the whole screen, system bars and all,
      *  saved in the app's external files (files/shots/<prefix>-<name>.png;
      *  the test package has none of its own on every image). */
     fun shot(name: String) {
         instrumentation.waitForIdleSync()
+        // The frame on screen trails the UI thread (the keyboard's and the
+        // screen changes' animations): a moment for them to settle.
+        Thread.sleep(800)
         val bitmap = instrumentation.uiAutomation.takeScreenshot() ?: error("no screenshot")
         val dir = shotsDir()
         FileOutputStream(File(dir, "$prefix-$name.png")).use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
