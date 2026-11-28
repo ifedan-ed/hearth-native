@@ -1,17 +1,17 @@
 package com.danvics.hearth
 
 import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.danvics.hearth.Flows.WAIT
 import com.danvics.hearth.Flows.password
 import com.danvics.hearth.Flows.row
 import com.danvics.hearth.Flows.text
+import com.danvics.hearth.Flows.until
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -29,14 +29,14 @@ class TwoFactorFlowTest {
     fun wrongCodeThenAuthenticatorCode() {
         Device.launch().use {
             compose.password("twofa", "twofa")
-            compose.waitUntilExactlyOneExists(hasTestTag("code"), WAIT)
+            compose.until("code")
             Device.shot("second-factor")
             compose.onNodeWithTag("code").performScrollTo().performTextReplacement("000000")
-            compose.onNodeWithTag("verify").performScrollTo().performClick()
+            compose.onNodeWithTag("code").performImeAction()
             compose.text("Wrong code")
             Device.shot("second-factor-error")
             compose.onNodeWithTag("code").performScrollTo().performTextReplacement("123456")
-            compose.onNodeWithTag("verify").performScrollTo().performClick()
+            compose.onNodeWithTag("code").performImeAction()
             compose.row("Documents")
             Device.screencap("twofa")
         }
@@ -46,11 +46,11 @@ class TwoFactorFlowTest {
     fun backupCode() {
         Device.launch().use {
             compose.password("twofa", "twofa")
-            compose.waitUntilExactlyOneExists(hasTestTag("factor:backup_code"), WAIT)
+            compose.until("factor:backup_code")
             compose.onNodeWithTag("factor:backup_code").performClick()
             compose.onNodeWithTag("code").performScrollTo().performTextReplacement("backupcode")
             Device.shot("backup-code")
-            compose.onNodeWithTag("verify").performScrollTo().performClick()
+            compose.onNodeWithTag("code").performImeAction()
             compose.row("Documents")
             Device.screencap("backup")
         }

@@ -65,13 +65,9 @@ fun FilesScreen(model: FilesModel, wide: Boolean, accountButton: @Composable () 
         EntryPage(selected, onBack = { model.back(wide = false) })
         return
     }
-    // Each folder keeps its own scroll position while it is on the stack.
-    val saved = rememberSaveableStateHolder()
     val path = model.current
     Row(Modifier.fillMaxSize()) {
-        Box(Modifier.weight(1f)) {
-            saved.SaveableStateProvider(path) { FolderPane(model, path, wide, accountButton) }
-        }
+        Box(Modifier.weight(1f)) { FolderPane(model, path, wide, accountButton) }
         if (wide) {
             VerticalDivider()
             Box(Modifier.weight(1f).fillMaxHeight()) {
@@ -85,6 +81,7 @@ fun FilesScreen(model: FilesModel, wide: Boolean, accountButton: @Composable () 
 @Composable
 private fun FolderPane(model: FilesModel, path: String, wide: Boolean, accountButton: @Composable () -> Unit) {
     val rows = model.rows(path)
+    val saved = rememberSaveableStateHolder()
     val snackbar = remember { SnackbarHostState() }
     // Refresh on open: the cache is drawn already, Hearth's answer follows.
     LaunchedEffect(path) { model.refresh(path) }
@@ -119,11 +116,7 @@ private fun FolderPane(model: FilesModel, path: String, wide: Boolean, accountBu
             onRefresh = { model.refresh(path) },
             modifier = Modifier.padding(padding).fillMaxSize(),
         ) {
-            when {
-                rows.count > 0 -> FolderList(rows, model.selected?.takeIf { wide }, onOpen = model::open)
-                rows.listed -> Label(R.drawable.ic_folder, stringResource(R.string.empty_folder))
-                model.offline -> Label(R.drawable.ic_offline, stringResource(R.string.offline))
-            }
+            saved.SaveableStateProvider(path) { FolderContent(model, rows, wide) }
         }
     }
     // The cold start's end (am start's "Fully drawn"): rows on screen, or a
@@ -151,7 +144,9 @@ private fun FolderList(rows: FolderRows, selected: FileEntry?, onOpen: (FileEntr
                 }
             },
     ) {
-        items(count = rows.count, key = { i -> rows.row(i)?.id ?: -1L - i }) { i ->
+        // No keys: a key per row would read every row near the screen from
+        // the core; without them only the rows drawn are read.
+        items(count = rows.count) { i ->
             val e = rows.row(i)
             if (e != null) EntryRow(e, e.id == selected?.id, onOpen)
         }
@@ -178,6 +173,20 @@ private fun EntryRow(e: FileEntry, selected: Boolean, onOpen: (FileEntry) -> Uni
         },
         colors = if (selected) ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.secondaryContainer) else ListItemDefaults.colors(),
     )
+}
+
+/**
+ * One folder's content. Only this changes when another folder opens (the
+ * bar and the pull-to-refresh around it stay), and each folder keeps its
+ * own scroll position while it is on the stack.
+ */
+@Composable
+private fun FolderContent(model: FilesModel, rows: FolderRows, wide: Boolean) {
+    when {
+        rows.count > 0 -> FolderList(rows, model.selected?.takeIf { wide }, onOpen = model::open)
+        rows.listed -> Label(R.drawable.ic_folder, stringResource(R.string.empty_folder))
+        model.offline -> Label(R.drawable.ic_offline, stringResource(R.string.offline))
+    }
 }
 
 /** A centred icon and label (and a second line): an empty or offline
