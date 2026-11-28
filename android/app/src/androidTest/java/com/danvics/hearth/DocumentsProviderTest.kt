@@ -74,11 +74,14 @@ class DocumentsProviderTest {
         runBlocking { core.refreshFolder("/") }
         assertEquals(11L, core.fileEntry("/Welcome.txt")!!.size)
 
-        // A write over a version someone else replaced: a conflict.
-        val theirs = File(core.stagingDir(), "theirs").apply { writeText("theirs") }
-        core.upload(theirs.path, true, "/", "Welcome.txt", true)
-        sendAll()
-        resolver.openOutputStream(doc("/Welcome.txt"), "wt")!!.use { it.write("mine".toByteArray()) }
+        // A write over a version replaced elsewhere while it was open: a
+        // conflict, never an overwrite.
+        resolver.openOutputStream(doc("/Welcome.txt"), "wt")!!.use { out ->
+            val theirs = File(core.stagingDir(), "theirs").apply { writeText("theirs") }
+            core.upload(theirs.path, true, "/", "Welcome.txt", true)
+            sendAll()
+            out.write("mine".toByteArray())
+        }
         sendAll()
         val t = core.transfers().last { it.remote == "/Welcome.txt" }
         assertEquals(TransferState.CONFLICT, t.state)
