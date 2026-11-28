@@ -117,7 +117,7 @@ struct FileRow: View {
                     if entry.isDir {
                         NavigationLink(value: entry.path) { row(entry, chevron: true) }
                     } else {
-                        Button { Task { await open(entry, files: files, presenter: presenter, app: app) } } label: {
+                        Button { Task { await openEntry(entry, files: files, presenter: presenter, app: app) } } label: {
                             row(entry, chevron: false)
                         }
                     }

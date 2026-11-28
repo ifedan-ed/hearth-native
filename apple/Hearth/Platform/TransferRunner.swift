@@ -98,7 +98,9 @@ final class TransferRunner {
     /// Registered once at launch, before the app finishes launching.
     static func registerRefresh() {
         BGTaskScheduler.shared.register(forTaskWithIdentifier: refreshTask, using: nil) { task in
-            guard let task = task as? BGAppRefreshTask else { return }
+            guard let refresh = task as? BGAppRefreshTask else { return }
+            // The system's task object, used only on the main actor below.
+            nonisolated(unsafe) let task = refresh
             Task { @MainActor in
                 schedule()
                 guard let runner = shared else { task.setTaskCompleted(success: false); return }

@@ -63,6 +63,8 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension, 
             completionHandler(nil, nil, NSFileProviderError(.noSuchItem))
             return progress
         }
+        // The system's handler, called once from the task below.
+        nonisolated(unsafe) let completionHandler = completionHandler
         Task {
             do {
                 // The core's own sender, in this process: the extension is
@@ -92,9 +94,11 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension, 
             return Progress()
         }
         let name = template.filename
+        let isFolder = template.contentType == .folder || template.contentType?.conforms(to: .folder) == true
+        nonisolated(unsafe) let completionHandler = completionHandler
         Task {
             do {
-                if template.contentType == .folder || template.contentType?.conforms(to: .folder) == true {
+                if isFolder {
                     let e = try await core.makeFolder(dir: dir, name: name)
                     completionHandler(Item(e, parent: catalog.parentIdentifier(e)), [], false, nil)
                     return
@@ -121,16 +125,17 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension, 
             completionHandler(nil, [], false, NSFileProviderError(.noSuchItem))
             return Progress()
         }
+        let (id, filename, parent) = (item.itemIdentifier.rawValue, item.filename, Self.id(item.parentItemIdentifier))
+        nonisolated(unsafe) let completionHandler = completionHandler
         Task {
             do {
-                if changedFields.contains(.parentItemIdentifier),
-                   let dir = catalog.path(of: Self.id(item.parentItemIdentifier)), dir != e.parent {
+                if changedFields.contains(.parentItemIdentifier), let dir = catalog.path(of: parent), dir != e.parent {
                     try await core.moveInto(path: e.path, dir: dir)
-                    e = catalog.item(item.itemIdentifier.rawValue) ?? e
+                    e = catalog.item(id) ?? e
                 }
-                if changedFields.contains(.filename), item.filename != e.name {
-                    try await core.rename(path: e.path, name: item.filename)
-                    e = catalog.item(item.itemIdentifier.rawValue) ?? e
+                if changedFields.contains(.filename), filename != e.name {
+                    try await core.rename(path: e.path, name: filename)
+                    e = catalog.item(id) ?? e
                 }
                 if changedFields.contains(.contents), let newContents {
                     // Replaces only the version the edit started from.
@@ -141,7 +146,7 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension, 
                         // app keeps Hearth's version meanwhile.
                         throw NSFileProviderError(.cannotSynchronize)
                     }
-                    e = catalog.item(item.itemIdentifier.rawValue) ?? e
+                    e = catalog.item(id) ?? e
                 }
                 completionHandler(Item(e, parent: catalog.parentIdentifier(e)), [], false, nil)
             } catch {
@@ -158,6 +163,7 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension, 
             completionHandler(nil)
             return Progress()
         }
+        nonisolated(unsafe) let completionHandler = completionHandler
         Task {
             do {
                 try await core.delete(path: e.path)
@@ -187,11 +193,11 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension, 
 
     static func error(_ e: Error) -> Error {
         switch e as? CoreError {
-        case .Offline: NSFileProviderError(.serverUnreachable)
-        case .SignedOut: NSFileProviderError(.notAuthenticated)
-        case .Refused(let status, _, _) where status == 404: NSFileProviderError(.noSuchItem)
-        case .Refused(let status, _, _) where status == 409: NSFileProviderError(.filenameCollision)
-        default: e
+        case .Offline: return NSFileProviderError(.serverUnreachable)
+        case .SignedOut: return NSFileProviderError(.notAuthenticated)
+        case .Refused(let status, _, _) where status == 404: return NSFileProviderError(.noSuchItem)
+        case .Refused(let status, _, _) where status == 409: return NSFileProviderError(.filenameCollision)
+        default: return e
         }
     }
 }

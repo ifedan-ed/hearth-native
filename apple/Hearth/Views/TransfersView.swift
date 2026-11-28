@@ -103,7 +103,6 @@ struct MovePicker: View {
                     .accessibilityIdentifier("move.\(f.name)")
             }
         }
-        .navigationDestination(for: String.self) { MovePicker(entry: entry, files: files, dir: $0) }
         .navigationTitle(folder.name ?? "My files")
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {

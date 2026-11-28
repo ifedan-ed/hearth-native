@@ -109,9 +109,9 @@ struct SharingView: View {
         }
         if model.entry.mayShare {
             TextField("Add people", text: $find)
-                .textContentType(.emailAddress)
                 .autocorrectionDisabled()
                 #if os(iOS)
+                .textContentType(.emailAddress)
                 .textInputAutocapitalization(.never)
                 #endif
                 .onChange(of: find) { model.find(find) }
