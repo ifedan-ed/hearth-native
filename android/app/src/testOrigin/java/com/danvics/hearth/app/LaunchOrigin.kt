@@ -10,7 +10,7 @@ import com.danvics.hearth.BuildConfig
  * when the test runner names one (the stand-in server, through adb
  * reverse), else the built-in address. The last one named is remembered,
  * so the workers, the documents provider and the share target, which no
- * launch names, talk to the same Hearth.
+ * launch names, talk to the same Hearth, and do nothing before a launch.
  */
 internal object LaunchOrigin {
     /** The launch intent's extra naming another Hearth. */
@@ -24,6 +24,9 @@ internal object LaunchOrigin {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("origin", origin).commit()
     }
 
-    fun remembered(context: Context): String =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("origin", null) ?: BuildConfig.HEARTH_ORIGIN
+    /** None until a launch named one: a test build's workers and provider
+     *  wait for the app to be started (the system asks the provider for
+     *  its roots as soon as it is installed). */
+    fun remembered(context: Context): String? =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("origin", null)
 }

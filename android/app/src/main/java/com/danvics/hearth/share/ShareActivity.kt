@@ -44,6 +44,12 @@ class ShareActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         val services = (application as HearthApplication).current()
+        if (services == null) {
+            // A test build never launched: nowhere to send to yet.
+            startActivity(Intent(this, MainActivity::class.java))
+            finish()
+            return
+        }
         val signedIn = services.signedIn()
         val uris = streams(intent)
         val text = intent.getStringExtra(Intent.EXTRA_TEXT).takeIf { uris.isEmpty() }
