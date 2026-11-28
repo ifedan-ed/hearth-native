@@ -69,7 +69,12 @@ fun SignInScreen(model: SignInModel, passkeys: PasskeyPrompt) {
         ) {
             Column(Modifier.widthIn(max = 420.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Icon(painterResource(R.drawable.ic_launcher_monochrome), null, Modifier.size(96.dp).align(Alignment.CenterHorizontally), tint = MaterialTheme.colorScheme.primary)
-                if (ui.secondStep) SecondStep(ui, model, passkeys) else FirstStep(ui, model, passkeys)
+                when {
+                    ui.otherDevice != null -> OtherDeviceStep(ui, ui.otherDevice, model)
+                    ui.secondStep -> SecondStep(ui, model, passkeys)
+                    ui.email != null -> EmailCodeStep(ui, ui.email, model)
+                    else -> FirstStep(ui, model, passkeys)
+                }
             }
         }
     }
@@ -113,6 +118,68 @@ private fun FirstStep(ui: SignInUi, model: SignInModel, passkeys: PasskeyPrompt)
         Icon(painterResource(R.drawable.ic_fingerprint), null)
         Text(stringResource(R.string.sign_in_passkey), Modifier.padding(start = 8.dp))
     }
+    OutlinedButton(onClick = model::useEmail, enabled = !ui.busy, modifier = Modifier.fillMaxWidth().testTag("email-code")) {
+        Icon(painterResource(R.drawable.ic_app_mail), null)
+        Text(stringResource(R.string.email_code), Modifier.padding(start = 8.dp))
+    }
+}
+
+/** The mailed code: the address, then the code from the mail (or its
+ *  link, opened on this device, which signs in by itself). */
+@Composable
+private fun EmailCodeStep(ui: SignInUi, email: EmailStep, model: SignInModel) {
+    BackHandler(onBack = model::start)
+    val focus = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    val done = { focus.clearFocus(); keyboard?.hide() }
+    Title(R.string.sign_in)
+    OutlinedTextField(
+        value = email.address, onValueChange = model::setAddress,
+        label = { Text(stringResource(R.string.email)) }, singleLine = true, enabled = !ui.busy,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = if (email.sent) ImeAction.Next else ImeAction.Send, autoCorrectEnabled = false),
+        keyboardActions = KeyboardActions(onSend = { done(); model.sendCode() }),
+        modifier = Modifier.fillMaxWidth().testTag("address"),
+    )
+    if (!email.sent) {
+        Problem(ui.error)
+        Button(onClick = { done(); model.sendCode() }, enabled = !ui.busy, modifier = Modifier.fillMaxWidth().testTag("send-code")) {
+            Text(stringResource(R.string.send_code))
+        }
+    } else {
+        OutlinedTextField(
+            value = ui.code, onValueChange = model::setCode,
+            label = { Text(stringResource(R.string.code)) }, singleLine = true, enabled = !ui.busy,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, imeAction = ImeAction.Done, autoCorrectEnabled = false),
+            keyboardActions = KeyboardActions(onDone = { done(); model.submitEmailCode() }),
+            modifier = Modifier.fillMaxWidth().testTag("code"),
+        )
+        Problem(ui.error)
+        Button(onClick = { done(); model.submitEmailCode() }, enabled = !ui.busy, modifier = Modifier.fillMaxWidth().testTag("verify")) {
+            Text(stringResource(R.string.sign_in))
+        }
+        TextButton(onClick = model::sendCode, enabled = !ui.busy, modifier = Modifier.fillMaxWidth().testTag("send-again")) {
+            Text(stringResource(R.string.send_again))
+        }
+    }
+    TextButton(onClick = model::start, enabled = !ui.busy, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.back)) }
+}
+
+/** A mailed link started on another device: its code, to type there, or
+ *  signing in here instead. */
+@Composable
+private fun OtherDeviceStep(ui: SignInUi, other: OtherDevice, model: SignInModel) {
+    BackHandler(onBack = model::start)
+    Title(R.string.other_device)
+    Text(other.address, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text(
+        other.code, style = MaterialTheme.typography.displaySmall,
+        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp).testTag("other-device-code"),
+    )
+    Problem(ui.error)
+    Button(onClick = model::signInHere, enabled = !ui.busy, modifier = Modifier.fillMaxWidth().testTag("sign-in-here")) {
+        Text(stringResource(R.string.sign_in_here))
+    }
+    TextButton(onClick = model::start, enabled = !ui.busy, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.cancel)) }
 }
 
 @OptIn(ExperimentalLayoutApi::class)

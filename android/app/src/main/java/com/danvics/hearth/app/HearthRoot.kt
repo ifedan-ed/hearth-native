@@ -35,6 +35,8 @@ import com.danvics.hearth.files.FilesScreen
 import com.danvics.hearth.links.LinkModel
 import com.danvics.hearth.links.LinkRoute
 import com.danvics.hearth.links.ShareScreen
+import com.danvics.hearth.links.WebScreen
+import com.danvics.hearth.links.forgetWebSession
 import com.danvics.hearth.platform.PasskeyPrompt
 import com.danvics.hearth.settings.ConnectModel
 import com.danvics.hearth.settings.SettingsScreen
@@ -64,10 +66,22 @@ fun HearthRoot(services: CoreServices, passkeys: PasskeyPrompt, links: LinkModel
         when (val s = state) {
             SessionState.SignedOut -> {
                 val model: SignInModel = viewModel { SignInModel(services.hearth, session) }
+                // A mailed sign-in link is followed here.
+                LaunchedEffect(link) {
+                    val l = link as? LinkRoute.SignIn ?: return@LaunchedEffect
+                    model.openLink(l.url)
+                    links.done(l)
+                }
+                // The web screens' session goes with the app's.
+                LaunchedEffect(Unit) { forgetWebSession() }
                 SignInScreen(model, passkeys)
             }
             SessionState.UpdateRequired -> UpdateRequired()
-            is SessionState.SignedIn -> Shell(s, services, session, links)
+            is SessionState.SignedIn -> {
+                // Already signed in: a mailed sign-in link has nothing to do.
+                LaunchedEffect(link) { (link as? LinkRoute.SignIn)?.let(links::done) }
+                Shell(s, services, session, links)
+            }
         }
     }
 }
@@ -82,14 +96,30 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
     LaunchedEffect(s.epoch) { keyboard?.hide() }
     var area by rememberSaveable { mutableStateOf(Area.Files) }
     var settings by rememberSaveable { mutableStateOf(false) }
-    // A Files link, opened now or before signing in, is followed here.
+    // An area not native yet, open as its web screen (its web path).
+    var web by rememberSaveable { mutableStateOf<String?>(null) }
+    // A link, opened now or before signing in, is followed here.
     val link by links.route.collectAsState()
     LaunchedEffect(link) {
-        val l = link as? LinkRoute.Files ?: return@LaunchedEffect
-        settings = false
-        area = Area.Files
-        files.openPath(l.path)
-        links.done(l)
+        when (val l = link) {
+            is LinkRoute.Files -> {
+                settings = false
+                web = null
+                area = Area.Files
+                files.openPath(l.path)
+                links.done(l)
+            }
+            is LinkRoute.Web -> {
+                settings = false
+                web = l.next
+                links.done(l)
+            }
+            else -> Unit
+        }
+    }
+    web?.let { next ->
+        WebScreen(services.hearth, services.origin, next, webTitle(s.account, next), onClose = { web = null })
+        return
     }
     if (settings) {
         SettingsScreen(s.account, connect, onSignOut = session::signOut, onBack = { settings = false })
@@ -124,6 +154,13 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
             )
         }
     }
+}
+
+/** A web screen's title: the launcher's name of the app whose path [next]
+ *  is in, else the instance's name. */
+private fun webTitle(account: Account, next: String): String {
+    val path = next.substringBefore('?')
+    return account.apps.firstOrNull { path == it.path || path.startsWith(it.path + "/") }?.name ?: account.instanceName
 }
 
 /** The top bars' way to Settings. */

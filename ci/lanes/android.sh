@@ -238,6 +238,40 @@ cold_start() {
   adb install -r -d "$apks/debug/app-debug.apk" >/dev/null
 }
 
+# open_ LINK: the debug app opens LINK (an http link to the stand-in: the
+# activity is named, since the manifest's filter is for Hearth's https
+# host). Quoted for the device's shell: links carry & and #.
+open_() {
+  adb shell "am start -W -a android.intent.action.VIEW -d '$1' -n $pkg/.app.MainActivity --es hearth.origin $origin" >/dev/null
+}
+
+# tap TEXT: taps the middle of what shows TEXT (uiautomator's dump).
+tap() {
+  adb shell uiautomator dump /data/local/tmp/ui.xml >/dev/null 2>&1 || true
+  local b; b=$(adb shell cat /data/local/tmp/ui.xml | grep -o "text=\"$1\"[^>]*bounds=\"[^\"]*\"" | sed 's/.*bounds="\[\([0-9]*\),\([0-9]*\)\]\[\([0-9]*\),\([0-9]*\)\]"/\1 \2 \3 \4/' | head -1 || true)
+  [ -n "$b" ] || { echo "nothing shows \"$1\"" >&2; return 1; }
+  read -r x1 y1 x2 y2 <<<"$b"
+  adb shell input tap $(((x1 + x2) / 2)) $(((y1 + y2) / 2))
+}
+
+# The mailed sign-in link (a fresh stand-in: the first code's state is
+# st-1): started in the app (MailedCodeStart), then opened as the mail's
+# link with that state, which signs in at once; started again and opened
+# with a state this device did not keep, which shows the code with
+# "Sign in here", which signs in.
+mail_link_check() {
+  step mailed sign-in link
+  local link="$origin/app/signin/code#a=demo%40example.org&c=123456"
+  instrument mail-start-1 -e class com.danvics.hearth.MailedCodeStart
+  open_ "$link&s=st-1"
+  on_screen phone-mail-link-this-device Documents
+  instrument mail-start-2 -e class com.danvics.hearth.MailedCodeStart
+  open_ "$link&s=st-elsewhere"
+  on_screen phone-mail-link-other-device 123456
+  tap "Sign in here" || failed+=(mail-link-sign-in-here)
+  on_screen phone-mail-link-signed-in-here Documents
+}
+
 # on_screen NAME TEXT: the screen (uiautomator's dump) shows TEXT; the
 # emulator's screencap is kept as shots/NAME.png either way.
 on_screen() {
@@ -262,15 +296,18 @@ on_screen() {
 # through Android's own resolution.
 links_check() {
   step app links
-  local act=$pkg/.app.MainActivity
-  open_() { adb shell am start -W -a android.intent.action.VIEW -d "$1" -n "$act" --es hearth.origin "$origin" >/dev/null; }
   adb shell am force-stop $pkg
   open_ "$origin/files/all/Documents/Letters"
   on_screen phone-links-cold-folder Letters
   open_ "$origin/files/all/Documents/Contract.pdf"
   on_screen phone-links-running-file application/pdf
   open_ "$origin/s/AbC123"
-  on_screen phone-links-share "Link AbC123"
+  on_screen phone-links-share "/s/AbC123"
+  adb shell input keyevent KEYCODE_BACK
+  # An area not native yet: its web screen, signed in by a web ticket
+  # (the stand-in's page shows the path it landed on).
+  open_ "$origin/talk/r/42"
+  on_screen phone-links-web-talk "/talk/r/42"
   adb shell input keyevent KEYCODE_BACK
   local host; host=$(sed -n 's|^val hearthOrigin = "https://\([^"]*\)"|\1|p' android/app/build.gradle.kts)
   {
@@ -289,9 +326,11 @@ device_tests() {
   local name=$1
   adb install -r -t "$apks/debug/app-debug.apk" >/dev/null
   adb install -r -t "$apks/androidTest/debug/app-debug-androidTest.apk" >/dev/null
+  # First, while the stand-in has started no mailed code.
+  [ "$name" = phone ] && mail_link_check
   for m in light dark large; do
     mode $m
-    instrument "$name-$m" -e notClass com.danvics.hearth.StartupPrepare
+    instrument "$name-$m" -e notClass com.danvics.hearth.StartupPrepare,com.danvics.hearth.MailedCodeStart
   done
   mode light
   [ "$name" = phone ] && cold_start && links_check

@@ -67,4 +67,41 @@ class SignInModelTest {
         assertTrue(!ui.secondStep)
         assertEquals("twofa", ui.login)
     }
+
+    @Test
+    fun mailedCodeTyped() = runBlocking {
+        val outcome = Outcome()
+        val m = SignInModel(testCore(standIn.origin, tmp.root), outcome)
+        m.useEmail()
+        m.setAddress("demo@example.org")
+        m.sendCode()
+        withTimeout(10_000) { m.ui.first { it.email?.sent == true && !it.busy } }
+        m.setCode("123456")
+        m.submitEmailCode()
+        assertEquals("demo", withTimeout(10_000) { outcome.account.await() }.username)
+    }
+
+    @Test
+    fun mailedLinkHereSignsInAtOnce() = runBlocking {
+        val outcome = Outcome()
+        val m = SignInModel(testCore(standIn.origin, tmp.root), outcome)
+        m.useEmail()
+        m.setAddress("demo@example.org")
+        m.sendCode()
+        withTimeout(10_000) { m.ui.first { it.email?.sent == true && !it.busy } }
+        // A fresh stand-in: the first start's state is st-1.
+        m.openLink("${standIn.origin}/app/signin/code#a=demo%40example.org&c=123456&s=st-1")
+        assertEquals("demo", withTimeout(10_000) { outcome.account.await() }.username)
+    }
+
+    @Test
+    fun mailedLinkFromElsewhereShowsTheCodeThenSignsInHere() = runBlocking {
+        val outcome = Outcome()
+        val m = SignInModel(testCore(standIn.origin, tmp.root), outcome)
+        m.openLink("${standIn.origin}/app/signin/code#a=demo%40example.org&c=123456&s=st-9")
+        val other = withTimeout(10_000) { m.ui.first { it.otherDevice != null } }.otherDevice
+        assertEquals(OtherDevice("demo@example.org", "123456"), other)
+        m.signInHere()
+        assertEquals("demo", withTimeout(10_000) { outcome.account.await() }.username)
+    }
 }

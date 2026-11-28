@@ -2,6 +2,7 @@ package com.danvics.hearth
 
 import android.content.Intent
 import android.graphics.Bitmap
+import android.net.Uri
 import android.os.ParcelFileDescriptor
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
@@ -46,6 +47,17 @@ object Device {
     fun launch(): ActivityScenario<MainActivity> {
         val ctx = instrumentation.targetContext
         return ActivityScenario.launch(Intent(ctx, MainActivity::class.java).putExtra(LaunchOrigin.EXTRA, origin))
+    }
+
+    /** Opens [link] in the running app, as a tapped link would (the
+     *  activity is singleTask: it arrives in onNewIntent). */
+    fun openLink(link: String) {
+        val ctx = instrumentation.targetContext
+        ctx.startActivity(
+            Intent(Intent.ACTION_VIEW, Uri.parse(link), ctx, MainActivity::class.java)
+                .putExtra(LaunchOrigin.EXTRA, origin)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
     }
 
     /** Presses the system's back (in whatever app is on top) until
