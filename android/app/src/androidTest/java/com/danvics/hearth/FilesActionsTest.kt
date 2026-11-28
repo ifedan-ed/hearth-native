@@ -1,0 +1,205 @@
+package com.danvics.hearth
+
+import android.net.Uri
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.danvics.hearth.Flows.WAIT
+import com.danvics.hearth.Flows.backIfShown
+import com.danvics.hearth.Flows.password
+import com.danvics.hearth.Flows.row
+import com.danvics.hearth.Flows.until
+import com.danvics.hearth.files.TestSeams
+import org.junit.After
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+
+/**
+ * Files' places, search, every item action, New (a folder, an upload
+ * through the test seam), the sharing screen and the transfers screen
+ * with a conflict, against the stand-in (reset first: these change it).
+ */
+@OptIn(ExperimentalTestApi::class)
+@RunWith(AndroidJUnit4::class)
+class FilesActionsTest {
+    @get:Rule val compose = createEmptyComposeRule()
+
+    @Before fun clean() {
+        Device.resetStandin()
+        Device.signedOut()
+    }
+
+    @After fun seams() {
+        TestSeams.pickFiles = null
+    }
+
+    private fun tap(tag: String) {
+        compose.until(tag)
+        compose.onNodeWithTag(tag).performClick()
+    }
+
+    private fun menu(name: String, action: String) {
+        tap("menu:$name")
+        tap("action:$action")
+    }
+
+    @Test
+    fun placesAndSearch() {
+        Device.launch().use {
+            compose.password("demo", "demo")
+            compose.row("Documents")
+            compose.until("places")
+            Device.shot("files-places")
+            tap("place:Recent")
+            compose.row("Budget 2026.xlsx")
+            Device.shot("recent")
+            tap("place:Favourites")
+            compose.row("Notes")
+            Device.shot("favourites")
+            tap("place:SharedWithMe")
+            compose.row("Trip plans")
+            Device.shot("shared-with-you")
+            // Not in one's files yet: its details offer Add to My files.
+            compose.onNodeWithTag("row:Recipes.pdf").performClick()
+            tap("add-to-my-files")
+            Device.shot("shared-added")
+            compose.backIfShown()
+            tap("tab:SharedByMe")
+            Device.shot("shared-by-you")
+            tap("tab:Links")
+            Device.shot("links")
+            tap("place:Offline")
+            Device.shot("offline-empty")
+            tap("place:MyFiles")
+            compose.row("Documents")
+
+            tap("search")
+            compose.onNodeWithTag("search-field").performTextInput("photo")
+            compose.row("Photos")
+            Device.shot("search")
+            tap("search-close")
+            compose.row("Welcome.txt")
+        }
+    }
+
+    @Test
+    fun itemActions() {
+        Device.launch().use {
+            compose.password("demo", "demo")
+            compose.row("Documents")
+            compose.onNodeWithTag("row:Documents").performClick()
+            compose.row("Contract.pdf")
+            Device.shot("documents")
+
+            // Rename.
+            menu("Contract.pdf", "rename")
+            compose.until("name-field")
+            Device.shot("rename")
+            compose.onNodeWithTag("name-field").performTextReplacement("Agreement.pdf")
+            tap("name-ok")
+            compose.row("Agreement.pdf")
+
+            // Favourite and keep offline: marks on the row.
+            menu("Agreement.pdf", "favourite")
+            compose.until("fav:Agreement.pdf")
+            menu("Agreement.pdf", "keep")
+            compose.waitUntilExactlyOneExists(hasTestTag("kept:Agreement.pdf"), 60_000)
+            Device.shot("kept")
+
+            // The menu itself, pictured.
+            tap("menu:Agreement.pdf")
+            compose.until("action:sharing")
+            Device.shot("item-menu")
+            tap("action:sharing")
+
+            // Sharing: a link, a person with Can edit, then Can view.
+            compose.until("sharing")
+            tap("create-link")
+            compose.until("link-0")
+            compose.onNodeWithTag("recipient-field").performTextInput("ada")
+            tap("recipient:Ada Lovelace")
+            compose.until("person-0")
+            tap("person-0-role")
+            tap("role:edit")
+            compose.waitUntilAtLeastOneExists(hasText(InstrumentationRegistry.getInstrumentation().targetContext.getString(R.string.role_edit)), WAIT)
+            Device.shot("sharing")
+            tap("link-0-menu")
+            tap("link-options")
+            compose.until("link-password")
+            Device.shot("link-options")
+            compose.onNodeWithTag("link-end").performTextReplacement("2027-01-31")
+            tap("link-options-ok")
+            tap("sharing-close")
+            compose.row("Agreement.pdf")
+
+            // Move into Letters through the folder picker.
+            menu("Agreement.pdf", "move")
+            compose.until("folder-picker")
+            Device.shot("move")
+            tap("pick:Letters")
+            tap("picker-ok")
+            compose.waitUntilDoesNotExist(hasTestTag("row:Agreement.pdf"), WAIT)
+
+            // New folder.
+            tap("new")
+            Device.shot("new-menu")
+            tap("new-folder")
+            compose.onNodeWithTag("name-field").performTextInput("Receipts")
+            tap("name-ok")
+            compose.row("Receipts")
+
+            // Delete it.
+            menu("Receipts", "delete")
+            compose.until("delete-ok")
+            Device.shot("delete")
+            tap("delete-ok")
+            compose.waitUntilDoesNotExist(hasTestTag("row:Receipts"), WAIT)
+
+            // Details on a phone, beside the list on a tablet.
+            compose.onNodeWithTag("row:Film.mp4").performClick()
+            compose.until("details")
+            Device.shot("details-actions")
+            compose.backIfShown()
+            Device.screencap("actions")
+        }
+    }
+
+    @Test
+    fun uploadAndAConflict() {
+        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+        val file = File(ctx.cacheDir, "Notes.txt").apply { writeText("from the phone") }
+        TestSeams.pickFiles = { listOf(Uri.fromFile(file)) }
+        Device.launch().use {
+            compose.password("demo", "demo")
+            compose.row("Documents")
+            // An upload into the top folder, sent in the background.
+            tap("new")
+            tap("new-files")
+            compose.waitUntilExactlyOneExists(hasTestTag("row:Notes.txt"), 60_000)
+            Device.shot("uploaded")
+            // The same name again: a conflict on the transfers screen.
+            file.writeText("again")
+            tap("new")
+            tap("new-files")
+            tap("transfers-open")
+            compose.waitUntilExactlyOneExists(hasTestTag("keep-both"), 60_000)
+            Device.shot("transfers-conflict")
+            tap("keep-both")
+            compose.waitUntilDoesNotExist(hasTestTag("keep-both"), 60_000)
+            Device.shot("transfers-done")
+            tap("transfers-close")
+            compose.waitUntilAtLeastOneExists(hasText("Notes (conflict", substring = true), 60_000)
+            Device.shot("conflict-copy")
+        }
+    }
+}

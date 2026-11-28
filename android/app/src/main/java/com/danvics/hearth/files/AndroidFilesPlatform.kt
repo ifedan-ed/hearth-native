@@ -21,5 +21,9 @@ class AndroidFilesPlatform(private val context: Context, private val core: Heart
         Uploads.queueStaged(context, core, file, dir, name)
     }
 
-    override fun catchUp() = Work.catchUp(context)
+    override fun catchUp() {
+        // A file's copy is queued at once; a folder's files by catching up.
+        Work.transfers(context)
+        Work.catchUp(context)
+    }
 }

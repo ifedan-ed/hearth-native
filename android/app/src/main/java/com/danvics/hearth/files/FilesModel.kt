@@ -98,6 +98,13 @@ class FilesModel(
                 query?.let(::searchHere)
             }
         }
+        // A finished download changes a row's on-device mark.
+        viewModelScope.launch {
+            events.transfersChanged.collect {
+                folders[current]?.reload()
+                if (place == Place.Offline) readKept()
+            }
+        }
     }
 
     /** [path]'s rows, read from the store on first use. */

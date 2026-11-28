@@ -46,7 +46,9 @@ object Work {
     fun catchUp(context: Context) {
         val wm = WorkManager.getInstance(context)
         val once = OneTimeWorkRequestBuilder<CatchUpWorker>().setConstraints(network).build()
-        wm.enqueueUniqueWork(CATCH_UP, ExistingWorkPolicy.KEEP, once)
+        // After one under way, not instead of it: what changed since it
+        // started is caught up too.
+        wm.enqueueUniqueWork(CATCH_UP, ExistingWorkPolicy.APPEND_OR_REPLACE, once)
         val periodic = PeriodicWorkRequestBuilder<CatchUpWorker>(4, TimeUnit.HOURS).setConstraints(network).build()
         wm.enqueueUniquePeriodicWork(CATCH_UP_PERIODIC, ExistingPeriodicWorkPolicy.KEEP, periodic)
     }

@@ -11,7 +11,8 @@
 #             and at font scale 2.0, against the stand-in started here; the
 #             screenshots; and on the phone the speed budgets (plan 5.4):
 #             the cold start to the Files list from the cache, measured
-#             with am start on the benchmark build
+#             with am start on the benchmark build, and the transfer
+#             budgets (a 64 MiB download and upload through the core)
 #   release   the release APK for phones (arm64-v8a, R8), unsigned:
 #             ci/android-sign.sh signs it where the key is
 #   attached  the emulator step on a device already running (HN_DEVICE
@@ -244,6 +245,21 @@ cold_start() {
   adb install -r -d "$apks/debug/app-debug.apk" >/dev/null
 }
 
+# The transfer budgets (N1): a 64 MiB download and upload through the
+# app's core against the stand-in (TransferBudget, five each, medians),
+# on the debug build (the core is the release build in every APK).
+# Floors: download 40 MB/s, upload 25 MB/s.
+transfer_budgets() {
+  step transfer budgets
+  instrument transfer-budget -e class com.danvics.hearth.TransferBudget
+  pull_shots
+  local f=$out/shots/budgets-transfer-budget.txt
+  [ -f "$f" ] || { failed+=(transfer-budgets); echo "no transfer budgets recorded" >&2; return 0; }
+  local d u; d=$(sed -n 's/^transfer-download-64mib-median-mbs //p' "$f"); u=$(sed -n 's/^transfer-upload-64mib-median-mbs //p' "$f")
+  echo "transfer-download-64mib-median ${d} MB/s (floor 40); upload ${u} MB/s (floor 25)" | tee -a "$out/budgets.txt"
+  awk -v d="$d" -v u="$u" 'BEGIN { exit !(d >= 40 && u >= 25) }' || { failed+=(transfer-budgets); echo "transfer budgets missed" >&2; }
+}
+
 # open_ LINK: the debug app opens LINK (an http link to the stand-in: the
 # activity is named, since the manifest's filter is for Hearth's https
 # host). Quoted for the device's shell: links carry & and #.
@@ -342,10 +358,10 @@ device_tests() {
   [ "$name" = phone ] && mail_link_check
   for m in light dark large; do
     mode $m
-    instrument "$name-$m" -e notClass com.danvics.hearth.StartupPrepare,com.danvics.hearth.MailedCodeStart,com.danvics.hearth.LiveFlow,com.danvics.hearth.LiveSignOut
+    instrument "$name-$m" -e notClass com.danvics.hearth.StartupPrepare,com.danvics.hearth.MailedCodeStart,com.danvics.hearth.LiveFlow,com.danvics.hearth.LiveSignOut,com.danvics.hearth.LiveFiles,com.danvics.hearth.TransferBudget
   done
   mode light
-  [ "$name" = phone ] && cold_start && links_check
+  [ "$name" = phone ] && cold_start && links_check && transfer_budgets
   pull_shots
 }
 
@@ -415,6 +431,8 @@ live() {
       mode $m
       origin=$HN_LIVE_ORIGIN instrument "$name-$m" -e class com.danvics.hearth.LiveFlow
     done
+    # Files on live Hearth: sample files, made and removed by the test.
+    origin=$HN_LIVE_ORIGIN instrument "$name-files" -e class com.danvics.hearth.LiveFiles
     adb shell rm -f /data/local/tmp/hearth-live
     if [ "$name" = phone ]; then
       # Signed in from the last LiveFlow: the cold start against live Hearth.

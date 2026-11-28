@@ -476,7 +476,7 @@ private fun ListContent(model: FilesModel, rows: ListRows, wide: Boolean, act: (
     LazyColumn(Modifier.fillMaxSize().testTag("list")) {
         items(count = rows.count) { i ->
             val r = rows.row(i) ?: return@items
-            Item(model, r.entry, r.entry.path == selected?.path && r.entry.id == selected.id, act, subOf(model.place, r))
+            Item(model, r.entry, r.entry.id == selected?.id, act, subOf(model.place, r))
         }
     }
 }
