@@ -40,17 +40,23 @@ fn item(p: &str, dir: bool) -> serde_json::Value {
 #[tokio::test]
 async fn sign_in_list_and_lose_the_session() {
     let s = MockServer::start().await;
-    Mock::given(path("/api/v1/auth/signin")).respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+    Mock::given(path("/api/v1/auth/signin"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
         "signedIn": true, "apps": [], "unread": 0, "mailUnread": 0, "confirmed": false, "copilot": false,
         "token": "t", "user": {"id": 7, "username": "ada"}})))
-        .mount(&s).await;
+        .mount(&s)
+        .await;
     Mock::given(path("/api/v1/files/list")).respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
         "folder": item("/", true), "children": [item("/Notes", true), item("/a.txt", false)], "quota": {"used": 0, "limit": 0}})))
         .up_to_n_times(1).mount(&s).await;
     let dir = tempfile::tempdir().unwrap();
     let seen = Arc::new(Seen::default());
     let config = CoreConfig {
-        origin: s.uri(), data_dir: dir.path().display().to_string(), platform: "android".into(), build: 1, version: "0.1.0".into(),
+        origin: s.uri(),
+        data_dir: dir.path().display().to_string(),
+        platform: "android".into(),
+        build: 1,
+        version: "0.1.0".into(),
     };
     let h = Hearth::new(config, Arc::new(Mem::default()), seen.clone()).unwrap();
     assert!(matches!(h.restore().await.unwrap(), Restored { account: None, .. }));
@@ -63,8 +69,12 @@ async fn sign_in_list_and_lose_the_session() {
 
     // The next listing finds the session gone.
     Mock::given(path("/api/v1/files/list"))
-        .respond_with(ResponseTemplate::new(401).set_body_json(serde_json::json!({"status": 401, "code": "unauthorized", "message": "x"})))
-        .mount(&s).await;
+        .respond_with(
+            ResponseTemplate::new(401)
+                .set_body_json(serde_json::json!({"status": 401, "code": "unauthorized", "message": "x"})),
+        )
+        .mount(&s)
+        .await;
     assert!(matches!(h.refresh_folder("/".into()).await, Err(CoreError::SignedOut)));
     assert_eq!(*seen.0.lock().unwrap(), ["/", "signed out"]);
     assert!(!dir.path().join("account-7.sqlite").exists(), "the cache goes with the session");

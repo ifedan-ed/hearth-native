@@ -46,13 +46,19 @@ fn session(uri: &str) -> (Session, Arc<Mem>) {
 #[tokio::test]
 async fn password_then_code_keeps_the_session() {
     let s = MockServer::start().await;
-    Mock::given(method("POST")).and(path("/api/v1/auth/signin")).and(body_partial_json(serde_json::json!({"login": "ada"})))
+    Mock::given(method("POST"))
+        .and(path("/api/v1/auth/signin"))
+        .and(body_partial_json(serde_json::json!({"login": "ada"})))
         .respond_with(ResponseTemplate::new(200).set_body_json(boot("pend", &["totp", "backup_code"])))
-        .mount(&s).await;
-    Mock::given(method("POST")).and(path("/api/v1/auth/signin/totp")).and(header("Authorization", "Bearer pend"))
+        .mount(&s)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api/v1/auth/signin/totp"))
+        .and(header("Authorization", "Bearer pend"))
         .and(body_partial_json(serde_json::json!({"code": "123456"})))
         .respond_with(ResponseTemplate::new(200).set_body_json(boot("app1", &[])))
-        .mount(&s).await;
+        .mount(&s)
+        .await;
     let (sess, mem) = session(&s.uri());
     let step = sess.sign_in("ada", "pw").await.unwrap();
     assert_eq!(step, Step::SecondFactor { methods: vec!["totp".into(), "backup_code".into()] });
@@ -66,21 +72,30 @@ async fn password_then_code_keeps_the_session() {
 #[tokio::test]
 async fn restores_offline_and_signs_out_only_on_unauthorized() {
     let s = MockServer::start().await;
-    Mock::given(path("/api/v1/auth/signin")).respond_with(ResponseTemplate::new(200).set_body_json(boot("app1", &[])))
-        .mount(&s).await;
+    Mock::given(path("/api/v1/auth/signin"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(boot("app1", &[])))
+        .mount(&s)
+        .await;
     let (sess, mem) = session(&s.uri());
     sess.sign_in("ada", "pw").await.unwrap();
 
     // Hearth unreachable: still signed in, from what was kept.
-    let offline = Session::new(Client::new("http://127.0.0.1:9", &AppId { platform: "ios".into(), build: 1 }).unwrap(), mem.clone());
+    let offline = Session::new(
+        Client::new("http://127.0.0.1:9", &AppId { platform: "ios".into(), build: 1 }).unwrap(),
+        mem.clone(),
+    );
     let Restored::SignedIn { account, offline: true } = offline.restore().await.unwrap() else { panic!() };
     assert_eq!(account.username, "ada");
     assert!(mem.get(keys::SESSION).is_some());
 
     // Hearth says the session is gone: everything is forgotten.
     Mock::given(path("/api/v1/auth/me"))
-        .respond_with(ResponseTemplate::new(401).set_body_json(serde_json::json!({"status": 401, "code": "unauthorized", "message": "x"})))
-        .mount(&s).await;
+        .respond_with(
+            ResponseTemplate::new(401)
+                .set_body_json(serde_json::json!({"status": 401, "code": "unauthorized", "message": "x"})),
+        )
+        .mount(&s)
+        .await;
     assert_eq!(sess.restore().await.unwrap(), Restored::SignedOut);
     assert!(mem.get(keys::SESSION).is_none() && mem.get(keys::ACCOUNT).is_none());
 }
@@ -91,8 +106,11 @@ async fn a_passkey_prompt_hands_on_the_options_whole() {
     Mock::given(path("/api/v1/auth/passkey/begin")).respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
         "id": "p1", "options": {"publicKey": {"challenge": "abc", "rpId": "hearth.example", "extensions": {"future": true}}}
     }))).mount(&s).await;
-    Mock::given(path("/api/v1/auth/passkey/finish")).and(wiremock::matchers::query_param("id", "p1"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(boot("app2", &[]))).mount(&s).await;
+    Mock::given(path("/api/v1/auth/passkey/finish"))
+        .and(wiremock::matchers::query_param("id", "p1"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(boot("app2", &[])))
+        .mount(&s)
+        .await;
     let (sess, _) = session(&s.uri());
     let req = sess.passkey_begin().await.unwrap();
     assert_eq!(req.id, "p1");
@@ -104,9 +122,12 @@ async fn a_passkey_prompt_hands_on_the_options_whole() {
 #[tokio::test]
 async fn device_grant_proves_the_verifier() {
     let s = MockServer::start().await;
-    Mock::given(path("/api/v1/sync/hello")).respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-        "instanceId": "i", "name": "Hearth", "api": {}, "features": ["grant-browser"], "limits": {}, "time": 1
-    }))).mount(&s).await;
+    Mock::given(path("/api/v1/sync/hello"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "instanceId": "i", "name": "Hearth", "api": {}, "features": ["grant-browser"], "limits": {}, "time": 1
+        })))
+        .mount(&s)
+        .await;
     Mock::given(path("/api/v1/sync/device/grants")).and(body_partial_json(serde_json::json!({"approval": "browser", "platform": "ios"})))
         .respond_with(|r: &Request| {
             let b: serde_json::Value = serde_json::from_slice(&r.body).unwrap();

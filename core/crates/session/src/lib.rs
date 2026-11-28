@@ -84,7 +84,11 @@ impl Account {
             user_id: u.id,
             username: u.username.clone(),
             display_name: if u.display_name.is_empty() { u.username.clone() } else { u.display_name.clone() },
-            apps: b.apps.iter().map(|a| AppLink { id: a.id.clone(), name: a.name.clone(), path: a.path.clone() }).collect(),
+            apps: b
+                .apps
+                .iter()
+                .map(|a| AppLink { id: a.id.clone(), name: a.name.clone(), path: a.path.clone() })
+                .collect(),
             instance_name: if theming.name.is_empty() { "Hearth".into() } else { theming.name },
             primary: theming.primary,
         })
@@ -192,7 +196,11 @@ impl Session {
             Err(e) => match kept {
                 Some(a) => {
                     *self.account.write().unwrap_or_else(|e| e.into_inner()) = Some(a.clone());
-                    if e == Error::UpdateRequired { Err(e) } else { Ok(Restored::SignedIn { account: a, offline: true }) }
+                    if e == Error::UpdateRequired {
+                        Err(e)
+                    } else {
+                        Ok(Restored::SignedIn { account: a, offline: true })
+                    }
                 }
                 None => Err(e),
             },
@@ -289,7 +297,11 @@ impl Session {
     }
 
     fn finish(&self, boot: types::Boot) -> Result<Step, Error> {
-        let token = boot.token.clone().filter(|t| !t.is_empty()).ok_or_else(|| Error::Decode("Hearth sent no app session".into()))?;
+        let token = boot
+            .token
+            .clone()
+            .filter(|t| !t.is_empty())
+            .ok_or_else(|| Error::Decode("Hearth sent no app session".into()))?;
         if let Some(methods) = boot.pending.clone().filter(|m| !m.is_empty()) {
             *self.pending.lock().unwrap_or_else(|e| e.into_inner()) = Some(token);
             return Ok(Step::SecondFactor { methods });

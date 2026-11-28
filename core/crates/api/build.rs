@@ -38,8 +38,8 @@ fn main() {
     println!("cargo:rerun-if-changed={}", doc_path.display());
     println!("cargo:rerun-if-changed={}", ops_path.display());
 
-    let doc: Value = serde_json::from_slice(&std::fs::read(&doc_path).expect("read openapi.json"))
-        .expect("openapi.json is JSON");
+    let doc: Value =
+        serde_json::from_slice(&std::fs::read(&doc_path).expect("read openapi.json")).expect("openapi.json is JSON");
     // "id" or "id raw": a raw operation answers serde_json::Value, for
     // answers the core hands on whole (a passkey prompt's options go to
     // the platform as JSON; typing them would drop members the generator
@@ -174,7 +174,10 @@ impl<'a> Gen<'a> {
         }
         match s.get("additionalProperties") {
             Some(Value::Object(ap)) if !ap.is_empty() => {
-                format!("std::collections::BTreeMap<String, {}>", self.rust_type(&Value::Object(ap.clone()), &format!("{hint}Value")))
+                format!(
+                    "std::collections::BTreeMap<String, {}>",
+                    self.rust_type(&Value::Object(ap.clone()), &format!("{hint}Value"))
+                )
             }
             _ => "serde_json::Value".to_string(),
         }
@@ -186,8 +189,11 @@ impl<'a> Gen<'a> {
         self.structs.insert(tname.clone(), String::new());
         let empty = Map::new();
         let props = s.get("properties").and_then(Value::as_object).unwrap_or(&empty);
-        let required: BTreeSet<&str> =
-            s.get("required").and_then(Value::as_array).map(|r| r.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
+        let required: BTreeSet<&str> = s
+            .get("required")
+            .and_then(Value::as_array)
+            .map(|r| r.iter().filter_map(Value::as_str).collect())
+            .unwrap_or_default();
         let mut body = String::new();
         let doc = s.get("description").and_then(Value::as_str).unwrap_or("");
         let _ = writeln!(body, "    /// `{name}` of Hearth's API.{}", doc_suffix(doc));
@@ -205,7 +211,8 @@ impl<'a> Gen<'a> {
             let field = rust_field(key);
             let fdoc = ps.get("description").and_then(Value::as_str).unwrap_or("");
             let _ = writeln!(body, "        /// `{key}`{}", doc_suffix(fdoc));
-            let rename = if field.trim_start_matches("r#") != key { format!("rename = \"{key}\", ") } else { String::new() };
+            let rename =
+                if field.trim_start_matches("r#") != key { format!("rename = \"{key}\", ") } else { String::new() };
             if required.contains(key.as_str()) {
                 // Required members still default when absent: an older
                 // server that lacks one must not stop the app reading.
@@ -248,7 +255,8 @@ impl<'a> Gen<'a> {
                 }
                 Some("query") => {
                     let _ = write!(args, ", {arg}: Option<{pty}>");
-                    let _ = writeln!(query, "        if let Some(v) = {arg} {{ q.push((\"{pname}\", v.to_string())); }}");
+                    let _ =
+                        writeln!(query, "        if let Some(v) = {arg} {{ q.push((\"{pname}\", v.to_string())); }}");
                 }
                 // Headers (If-None-Match) are the transport's business.
                 _ => {}
@@ -300,7 +308,11 @@ fn pascal(s: &str) -> String {
     let mut up = true;
     for c in s.chars() {
         if c.is_ascii_alphanumeric() {
-            if up { out.extend(c.to_uppercase()) } else { out.push(c) }
+            if up {
+                out.extend(c.to_uppercase())
+            } else {
+                out.push(c)
+            }
             up = false;
         } else {
             up = true;
@@ -338,10 +350,11 @@ fn rust_field(s: &str) -> String {
     let out = out.trim_matches('_').to_string();
     let out = if out.chars().next().is_some_and(|c| c.is_ascii_digit()) { format!("n{out}") } else { out };
     match out.as_str() {
-        "type" | "ref" | "self" | "match" | "move" | "use" | "mod" | "fn" | "impl" | "loop" | "where" | "async" | "await"
-        | "crate" | "super" | "static" | "struct" | "enum" | "trait" | "dyn" | "box" | "in" | "as" | "for" | "if" | "else"
-        | "let" | "mut" | "pub" | "return" | "true" | "false" | "const" | "extern" | "unsafe" | "while" | "break"
-        | "continue" | "override" | "final" | "macro" | "priv" | "virtual" | "yield" | "try" | "gen" => format!("r#{out}"),
+        "type" | "ref" | "self" | "match" | "move" | "use" | "mod" | "fn" | "impl" | "loop" | "where" | "async"
+        | "await" | "crate" | "super" | "static" | "struct" | "enum" | "trait" | "dyn" | "box" | "in" | "as"
+        | "for" | "if" | "else" | "let" | "mut" | "pub" | "return" | "true" | "false" | "const" | "extern"
+        | "unsafe" | "while" | "break" | "continue" | "override" | "final" | "macro" | "priv" | "virtual" | "yield"
+        | "try" | "gen" => format!("r#{out}"),
         _ => out,
     }
 }

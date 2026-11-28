@@ -107,7 +107,8 @@ impl Store {
         let mut conn = self.conn();
         let tx = conn.transaction()?;
         let before: Vec<(String, String, bool, i64)> = {
-            let mut st = tx.prepare_cached("SELECT path, etag, favourite, mtime FROM entries WHERE parent = ?1 ORDER BY path")?;
+            let mut st =
+                tx.prepare_cached("SELECT path, etag, favourite, mtime FROM entries WHERE parent = ?1 ORDER BY path")?;
             st.query_map([parent], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?.collect::<Result<_, _>>()?
         };
         let mut after: Vec<(String, String, bool, i64)> =
@@ -122,7 +123,17 @@ impl Store {
             )?;
             for e in children {
                 ins.execute(params![
-                    e.path, parent, e.id, e.name, e.is_dir, e.size, e.mtime_ms, e.etag, e.mime, e.favourite, e.shared,
+                    e.path,
+                    parent,
+                    e.id,
+                    e.name,
+                    e.is_dir,
+                    e.size,
+                    e.mtime_ms,
+                    e.etag,
+                    e.mime,
+                    e.favourite,
+                    e.shared,
                     e.has_preview
                 ])?;
             }
@@ -140,7 +151,9 @@ impl Store {
     pub fn folder(&self, path: &str) -> Result<Option<Folder>, Error> {
         let conn = self.conn();
         let mut st = conn.prepare_cached("SELECT id, etag, listed_at FROM folders WHERE path = ?1")?;
-        Ok(st.query_row([path], |r| Ok(Folder { id: r.get(0)?, etag: r.get(1)?, listed_at_ms: r.get(2)? })).optional()?)
+        Ok(st
+            .query_row([path], |r| Ok(Folder { id: r.get(0)?, etag: r.get(1)?, listed_at_ms: r.get(2)? }))
+            .optional()?)
     }
 
     /// How many entries the cached folder has.

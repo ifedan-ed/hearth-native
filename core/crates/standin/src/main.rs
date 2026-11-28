@@ -83,10 +83,18 @@ impl State {
                 }
             }
             (Method::Post, "/api/v1/auth/signin/totp") if bearer == "p-twofa" => {
-                if body["code"] == "123456" { self.signed_in("twofa") } else { problem(401, "bad_code", "Wrong code") }
+                if body["code"] == "123456" {
+                    self.signed_in("twofa")
+                } else {
+                    problem(401, "bad_code", "Wrong code")
+                }
             }
             (Method::Post, "/api/v1/auth/signin/backup-code") if bearer == "p-twofa" => {
-                if body["code"] == "backupcode" { self.signed_in("twofa") } else { problem(401, "bad_code", "Wrong code") }
+                if body["code"] == "backupcode" {
+                    self.signed_in("twofa")
+                } else {
+                    problem(401, "bad_code", "Wrong code")
+                }
             }
             (Method::Post, "/api/v1/auth/signout") => {
                 self.sessions.remove(bearer);
@@ -100,21 +108,30 @@ impl State {
                     None => problem(404, "not_found", "No such folder"),
                 }
             }
-            (Method::Get, "/api/v1/sync/hello") => (200, json!({
-                "instanceId": "standin", "name": "Hearth", "api": {"min": 1, "max": 1},
-                "features": ["grant-browser"], "limits": {}, "time": 0
-            })),
+            (Method::Get, "/api/v1/sync/hello") => (
+                200,
+                json!({
+                    "instanceId": "standin", "name": "Hearth", "api": {"min": 1, "max": 1},
+                    "features": ["grant-browser"], "limits": {}, "time": 0
+                }),
+            ),
             (Method::Post, "/api/v1/sync/device/grants") => {
                 self.polls = 0;
-                (201, json!({"grant": "g_standin", "verifyUrl": "http://standin/connect/g_standin", "expiresIn": 120, "interval": 1}))
+                (
+                    201,
+                    json!({"grant": "g_standin", "verifyUrl": "http://standin/connect/g_standin", "expiresIn": 120, "interval": 1}),
+                )
             }
             (Method::Post, "/api/v1/sync/device/token") => {
                 self.polls += 1;
                 if self.polls < 2 {
                     (202, json!({"state": "pending"}))
                 } else {
-                    (200, json!({"token": "hsd_standin", "device": {"id": "d_1", "name": "", "platform": "", "client": "", "created": 0},
-                                 "scopes": ["sync"], "instanceId": "standin"}))
+                    (
+                        200,
+                        json!({"token": "hsd_standin", "device": {"id": "d_1", "name": "", "platform": "", "client": "", "created": 0},
+                                 "scopes": ["sync"], "instanceId": "standin"}),
+                    )
                 }
             }
             (_, p) if p.starts_with("/api/v1/") && !signed_in => problem(401, "unauthorized", "Sign in"),
@@ -150,7 +167,15 @@ fn boot(token: &str, user: Option<&str>, pending: &[&str]) -> Value {
 
 fn item(path: &str, dir: bool, size: i64, n: i64) -> Value {
     let name = path.rsplit('/').next().unwrap_or("");
-    let mime = if dir { "httpd/unix-directory" } else if name.ends_with(".pdf") { "application/pdf" } else if name.ends_with(".jpg") { "image/jpeg" } else { "text/plain" };
+    let mime = if dir {
+        "httpd/unix-directory"
+    } else if name.ends_with(".pdf") {
+        "application/pdf"
+    } else if name.ends_with(".jpg") {
+        "image/jpeg"
+    } else {
+        "text/plain"
+    };
     json!({
         "id": n, "path": path, "name": name, "isDir": dir, "size": size,
         // Fixed dates: screenshots stay the same from run to run.
@@ -172,8 +197,12 @@ fn listing(path: &str) -> Option<Value> {
             item("/Reading list.pdf", false, 1_204_311, 7),
             item("/Welcome.txt", false, 1_024, 8),
         ],
-        "/Documents" => vec![item("/Documents/Letters", true, 80_000, 10), item("/Documents/Contract.pdf", false, 230_114, 11)],
-        "/Photos" => (0..24).map(|i| item(&format!("/Photos/IMG_{:04}.jpg", 1000 + i), false, 3_100_000 + i, 20 + i)).collect(),
+        "/Documents" => {
+            vec![item("/Documents/Letters", true, 80_000, 10), item("/Documents/Contract.pdf", false, 230_114, 11)]
+        }
+        "/Photos" => {
+            (0..24).map(|i| item(&format!("/Photos/IMG_{:04}.jpg", 1000 + i), false, 3_100_000 + i, 20 + i)).collect()
+        }
         "/Notes" | "/Documents/Letters" => vec![],
         "/Big" => (0..10_000)
             .map(|i| {
@@ -184,5 +213,7 @@ fn listing(path: &str) -> Option<Value> {
             .collect(),
         _ => return None,
     };
-    Some(json!({"folder": item(path, true, 0, 1), "children": kids, "quota": {"used": 187_000_000, "limit": 10_000_000_000i64}}))
+    Some(
+        json!({"folder": item(path, true, 0, 1), "children": kids, "quota": {"used": 187_000_000, "limit": 10_000_000_000i64}}),
+    )
 }
