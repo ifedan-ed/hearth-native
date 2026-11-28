@@ -26,13 +26,13 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.core.content.IntentCompat
+import androidx.lifecycle.lifecycleScope
 import com.danvics.hearth.R
 import com.danvics.hearth.app.HearthApplication
 import com.danvics.hearth.app.MainActivity
@@ -65,7 +65,6 @@ class ShareActivity : ComponentActivity() {
             HearthTheme(primary = services.hearth.account()?.primary.orEmpty()) {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     var sending by remember { mutableStateOf(false) }
-                    val scope = rememberCoroutineScope()
                     when {
                         !signedIn -> Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
                             Button(onClick = { startActivity(Intent(this@ShareActivity, MainActivity::class.java)); finish() }, modifier = Modifier.testTag("share-sign-in")) {
@@ -76,25 +75,32 @@ class ShareActivity : ComponentActivity() {
                             CircularProgressIndicator()
                         }
                         else -> FolderScreen(services.hearth, onPick = { dir ->
-                            android.util.Log.i("hearth.share", "send ${uris.size} to $dir")
                             sending = true
-                            scope.launch {
-                                withContext(Dispatchers.IO) {
-                                    if (text != null) {
-                                        val name = (intent.getStringExtra(Intent.EXTRA_SUBJECT)?.take(60)?.replace('/', '_') ?: "Note") + ".txt"
-                                        val f = Uploads.stage(services.hearth, name).apply { writeText(text) }
-                                        Uploads.queueStaged(this@ShareActivity, services.hearth, f, dir, name)
-                                    } else {
-                                        Uploads.queue(this@ShareActivity, services.hearth, uris, dir)
-                                    }
-                                }
-                                android.util.Log.i("hearth.share", "queued")
-                                finish()
-                            }
+                            send(services.hearth, dir, uris, text)
                         }, onDismiss = { finish() })
                     }
                 }
             }
+        }
+    }
+
+    /**
+     * Copies what was shared into staging and queues it for [dir], then
+     * closes. On the activity's own scope, not the screen's: the screen
+     * changes (to its progress) as soon as this starts.
+     */
+    private fun send(core: com.danvics.hearth.core.HearthInterface, dir: String, uris: List<Uri>, text: String?) {
+        lifecycleScope.launch {
+            withContext(Dispatchers.IO) {
+                if (text != null) {
+                    val name = (intent.getStringExtra(Intent.EXTRA_SUBJECT)?.take(60)?.replace('/', '_') ?: "Note") + ".txt"
+                    val f = Uploads.stage(core, name).apply { writeText(text) }
+                    Uploads.queueStaged(this@ShareActivity, core, f, dir, name)
+                } else {
+                    Uploads.queue(this@ShareActivity, core, uris, dir)
+                }
+            }
+            finish()
         }
     }
 
