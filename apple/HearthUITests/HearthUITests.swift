@@ -79,6 +79,7 @@ final class HearthUITests: XCTestCase {
         openSettings()
         wait("sync.connect")
         shot("demo", "07-settings")
+        reveal("sync.connect")
         tap("sync.connect")
         // The browser sheet shows the stand-in's page (it does not load);
         // the grant is decided by polling and the sheet goes once it is.
@@ -86,7 +87,7 @@ final class HearthUITests: XCTestCase {
         shot("demo", "08-connected")
 
         reveal("settings.signout")
-        tap("settings.signout")
+        press("settings.signout")
         confirmSignOut()
         wait("signin.login")
         shot("demo", "09-signed-out")
@@ -211,6 +212,22 @@ final class HearthUITests: XCTestCase {
         #else
         app.navigationBars[title].buttons.element(boundBy: 0).tap()
         #endif
+    }
+
+    /// Taps where the element is drawn. After the browser sheet closes, the
+    /// accessibility tree can report a visible button as covered for a
+    /// while; a finger's tap at its place is what counts (if something
+    /// really covered it, the next step's dialog would not open).
+    private func press(_ id: String) {
+        let e = element(id)
+        XCTAssertTrue(e.waitForExistence(timeout: 10), "\(id) did not appear")
+        let hittable = NSPredicate(format: "isHittable == true")
+        _ = XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: hittable, object: e)], timeout: 5)
+        if e.isHittable {
+            e.tap()
+        } else {
+            e.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        }
     }
 
     /// Scrolls until the element is on screen (the largest text sizes push

@@ -111,6 +111,9 @@ struct FilesStack: View {
             folder(root)
                 .navigationDestination(for: String.self) { folder($0) }
         }
+        #if os(macOS)
+        .toolbar { launcherButton }
+        #endif
         .task {
             // Test builds: open a folder once the start has settled, as a
             // tap would (the budget of a folder's first rows).
@@ -141,17 +144,24 @@ struct FilesStack: View {
 
     private func folder(_ path: String) -> some View {
         FolderView(folder: files.folder(path))
+            #if os(iOS)
             .toolbar {
-                if let launcher {
-                    ToolbarItem(placement: .primaryAction) {
-                        Button("Apps", systemImage: "square.grid.2x2") { launcher.shown.wrappedValue = true }
-                            .accessibilityIdentifier("launcher.open")
-                    }
-                }
-                #if os(iOS)
+                launcherButton
                 SettingsButton(shown: $settingsShown)
-                #endif
             }
+            #endif
+    }
+
+    /// The launcher's button. On iOS each folder's bar carries it; on the
+    /// Mac the stack carries it once, so opening a folder does not rebuild
+    /// the window's toolbar (part of the folder budget, plan 5.4).
+    @ToolbarContentBuilder private var launcherButton: some ToolbarContent {
+        if let launcher {
+            ToolbarItem(placement: .primaryAction) {
+                Button("Apps", systemImage: "square.grid.2x2") { launcher.shown.wrappedValue = true }
+                    .accessibilityIdentifier("launcher.open")
+            }
+        }
     }
 }
 
