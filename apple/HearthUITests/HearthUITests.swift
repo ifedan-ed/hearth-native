@@ -59,7 +59,7 @@ final class HearthUITests: XCTestCase {
         if split {
             tap("launcher.open")
         } else {
-            tap("tab.apps", in: app.tabBars.buttons["Apps"])
+            app.tabBars.buttons["Apps"].tap()
         }
         wait("app.files")
         shot("demo", "06-apps")
@@ -197,13 +197,10 @@ final class HearthUITests: XCTestCase {
         }
     }
 
-    private func tap(_ id: String, in fallback: XCUIElement? = nil) {
+    private func tap(_ id: String) {
         let e = element(id)
-        if e.waitForExistence(timeout: 10) || fallback == nil {
-            e.tap()
-        } else {
-            fallback?.tap()
-        }
+        XCTAssertTrue(e.waitForExistence(timeout: 10), "\(id) did not appear")
+        e.tap()
     }
 
     private func type(_ id: String, _ text: String) {

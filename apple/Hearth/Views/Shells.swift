@@ -23,7 +23,6 @@ struct PhoneShell: View {
                 Tab("Files", systemImage: "folder", value: .files) {
                     FilesStack(files: files, root: "/", settingsShown: $settingsShown)
                 }
-                .accessibilityIdentifier("tab.files")
                 Tab("Apps", systemImage: "square.grid.2x2", value: .apps) {
                     NavigationStack {
                         ScrollView {
@@ -34,7 +33,6 @@ struct PhoneShell: View {
                         .toolbar { SettingsButton(shown: $settingsShown) }
                     }
                 }
-                .accessibilityIdentifier("tab.apps")
             }
             .sheet(isPresented: $settingsShown) {
                 NavigationStack { SettingsView(account: account, core: app.core) }
