@@ -189,6 +189,55 @@ pub enum SignInStep {
     },
 }
 
+/// What opening a mailed sign-in link led to.
+#[derive(uniffi::Enum)]
+pub enum SignInLink {
+    /// Signed in.
+    SignedIn {
+        /// The account.
+        account: Account,
+    },
+    /// A second factor is due.
+    SecondFactor {
+        /// The account's kinds.
+        methods: Vec<String>,
+    },
+    /// Started on another device: show the code and offer "Sign in here".
+    OtherDevice {
+        /// The address the code went to.
+        address: String,
+        /// The code.
+        code: String,
+    },
+}
+
+/// A ticket for one web screen: POST a form with `ticket` and `next` to
+/// `exchange_url` in the web view.
+#[derive(uniffi::Record)]
+pub struct WebTicket {
+    /// The exchange's address.
+    pub exchange_url: String,
+    /// The one-time ticket.
+    pub ticket: String,
+    /// Where the web view lands.
+    pub next: String,
+    /// Seconds it waits to be used.
+    pub expires_in: u64,
+}
+
+/// The server's API version and the oldest build per platform (0: any).
+#[derive(uniffi::Record)]
+pub struct NativeInfo {
+    /// The API version.
+    pub api: i64,
+    /// iPhone and iPad.
+    pub min_ios: i64,
+    /// Mac.
+    pub min_macos: i64,
+    /// Android.
+    pub min_android: i64,
+}
+
 /// The kind of code typed as a second factor.
 #[derive(uniffi::Enum)]
 pub enum CodeMethod {
@@ -498,6 +547,48 @@ impl Hearth {
             self.observer.folder_changed(path);
         }
         Ok(changed)
+    }
+
+    /// Mails a sign-in code (and its link) to `address`.
+    pub async fn email_code_start(&self, address: String) -> Result<(), CoreError> {
+        Ok(self.session.email_code_start(&address).await?)
+    }
+
+    /// Signs in with a mailed code typed into the app.
+    pub async fn email_code_verify(&self, address: String, code: String) -> Result<SignInStep, CoreError> {
+        let step = self.session.email_code_verify(&address, &code).await?;
+        self.step(step)
+    }
+
+    /// Opens a mailed sign-in link (`https://<host>/app/signin/code#...`):
+    /// signs in when this device started it, else hands the code back.
+    pub async fn sign_in_link(&self, url: String) -> Result<SignInLink, CoreError> {
+        Ok(match self.session.email_link(&url).await? {
+            session::LinkOutcome::Step(step) => match self.step(step)? {
+                SignInStep::SignedIn { account } => SignInLink::SignedIn { account },
+                SignInStep::SecondFactor { methods } => SignInLink::SecondFactor { methods },
+            },
+            session::LinkOutcome::OtherDevice { address, code } => SignInLink::OtherDevice { address, code },
+        })
+    }
+
+    /// "Sign in here": a link started on another device, used on this one.
+    pub async fn sign_in_link_here(&self, address: String, code: String) -> Result<SignInStep, CoreError> {
+        let step = self.session.email_code_here(&address, &code).await?;
+        self.step(step)
+    }
+
+    /// A one-time ticket for a web screen at `next` (a path of the site).
+    pub async fn web_ticket(&self, next: String) -> Result<WebTicket, CoreError> {
+        let r = self.session.web_ticket(&next).await;
+        let t = self.signed_out_check(r)?;
+        Ok(WebTicket { exchange_url: t.exchange_url, ticket: t.ticket, next: t.next, expires_in: t.expires_in })
+    }
+
+    /// The server's API version and the oldest builds it serves.
+    pub async fn native_info(&self) -> Result<NativeInfo, CoreError> {
+        let i = self.session.native_info().await?;
+        Ok(NativeInfo { api: i.api, min_ios: i.min_ios, min_macos: i.min_macos, min_android: i.min_android })
     }
 
     /// The API version the server last answered with, and this core's.

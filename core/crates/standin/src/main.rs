@@ -11,7 +11,10 @@
 //!   - a small tree (Documents, Photos, Notes and a few files) and the
 //!     folder /Big with 10,000 entries for the 10,000-row budget;
 //!   - the sync hello, and a device grant that is allowed at the second
-//!     poll.
+//!     poll;
+//!   - the mailed code for demo@example.org (123456) with its state, web
+//!     tickets and their exchange, and a plain page for any web address
+//!     (what a web screen shows).
 //!
 //! It is a test tool: one thread, tokens kept in memory, no TLS.
 
@@ -45,6 +48,12 @@ struct State {
     sessions: HashSet<String>,
     /// Polls of the open device grant.
     polls: u32,
+    /// Mailed-code starts and tickets made, for unique values.
+    starts: u32,
+    /// The last mailed-code start's state.
+    state: String,
+    /// Web tickets not used yet.
+    tickets: HashSet<String>,
 }
 
 impl State {
@@ -52,6 +61,12 @@ impl State {
         let url = url::Url::parse(&format!("http://x{}", req.url())).expect("request path");
         let mut body = String::new();
         let _ = req.as_reader().read_to_string(&mut body);
+        // The web side a web view sees: the ticket's exchange (a form,
+        // answered with a redirect) and a plain page for any web address.
+        if let Some(res) = self.web(req.method(), url.path(), &body) {
+            let _ = req.respond(res);
+            return;
+        }
         let body: Value = serde_json::from_str(&body).unwrap_or(Value::Null);
         let bearer = req
             .headers()
@@ -67,6 +82,31 @@ impl State {
             .with_header(Header::from_bytes("Content-Type", "application/json").unwrap())
             .with_header(Header::from_bytes("X-Hearth-API", "1").unwrap());
         let _ = req.respond(res);
+    }
+
+    fn web(&mut self, m: &Method, path: &str, body: &str) -> Option<Response<std::io::Cursor<Vec<u8>>>> {
+        if *m == Method::Post && path == "/api/v1/auth/web-ticket/exchange" {
+            let form: std::collections::HashMap<String, String> =
+                url::form_urlencoded::parse(body.as_bytes()).into_owned().collect();
+            let ok = form.get("ticket").is_some_and(|t| self.tickets.remove(t));
+            let next = form.get("next").filter(|n| n.starts_with('/') && !n.starts_with("//")).cloned();
+            let to = if ok { next.unwrap_or_else(|| "/".into()) } else { "/signin".into() };
+            return Some(
+                Response::from_string("")
+                    .with_status_code(303)
+                    .with_header(Header::from_bytes("Location", to).unwrap()),
+            );
+        }
+        if *m == Method::Get && !path.starts_with("/api/") {
+            let page = format!(
+                "<!doctype html><meta name=viewport content='width=device-width'><title>Hearth</title><h1>Hearth</h1><p>{path}</p>"
+            );
+            return Some(
+                Response::from_string(page)
+                    .with_header(Header::from_bytes("Content-Type", "text/html; charset=utf-8").unwrap()),
+            );
+        }
+        None
     }
 
     fn route(&mut self, m: &Method, path: &str, url: &url::Url, body: &Value, bearer: &str) -> (u16, Value) {
@@ -105,6 +145,31 @@ impl State {
                     Some(l) => (200, l),
                     None => problem(404, "not_found", "No such folder"),
                 }
+            }
+            // The mailed code: demo@example.org gets 123456; the start's
+            // state is "st-<n>", and a verify with another state is refused
+            // as Hearth refuses it.
+            (Method::Post, "/api/v1/auth/signin/guest-code") => {
+                self.starts += 1;
+                self.state = format!("st-{}", self.starts);
+                (200, json!({"state": self.state}))
+            }
+            (Method::Post, "/api/v1/auth/signin/guest-code/verify") => {
+                let state_ok = body["state"].as_str().is_none_or(|s| s == self.state);
+                if body["address"] == "demo@example.org" && body["code"] == "123456" && state_ok {
+                    self.signed_in("demo")
+                } else {
+                    problem(401, "wrong_code", "Wrong code")
+                }
+            }
+            (Method::Post, "/api/v1/auth/web-ticket") if signed_in => {
+                self.starts += 1;
+                let t = format!("wt-{}", self.starts);
+                self.tickets.insert(t.clone());
+                (201, json!({"ticket": t, "expiresIn": 60}))
+            }
+            (Method::Get, "/api/v1/apps/native") => {
+                (200, json!({"api": 1, "minBuild": {"ios": 0, "macos": 0, "android": 0}}))
             }
             (Method::Get, "/api/v1/sync/hello") => (
                 200,

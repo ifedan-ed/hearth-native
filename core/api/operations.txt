@@ -14,6 +14,13 @@ passkey-begin raw
 passkey-finish
 signout
 me
+# The mailed code and its link (the guest's way in today)
+signin-guest-code
+signin-guest-verify
+# A web screen signed in from the app's session (a one-time ticket)
+web-ticket
+# The server's API version and the oldest builds it serves
+apps-native
 
 # Connecting the device for sync (docs/sync-api.md in Hearth, section 3)
 sync-hello
