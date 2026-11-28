@@ -144,7 +144,10 @@ final class HearthUITests: XCTestCase {
         signIn("demo", "demo")
         wait("file.Documents")
         openLink(URL(string: "hearth:///files/all/Documents/Letters")!)
-        XCTAssertTrue(app.staticTexts["Letters"].firstMatch.waitForExistence(timeout: 10), "Letters did not open")
+        // Letters is empty: its "No files" shows it opened.
+        let empty = app.staticTexts["No files"].firstMatch
+        if !empty.waitForExistence(timeout: 10) { shot("failed", "letters") }
+        XCTAssertTrue(empty.exists, "Letters did not open")
         shot("links", "01-folder")
         openLink(URL(string: "hearth:///s/abc123")!)
         wait("web.done")
@@ -242,7 +245,8 @@ final class HearthUITests: XCTestCase {
 
     private func tap(_ id: String) {
         let e = element(id)
-        XCTAssertTrue(e.waitForExistence(timeout: 10), "\(id) did not appear")
+        if !e.waitForExistence(timeout: 10) { shot("failed", id) }
+        XCTAssertTrue(e.exists, "\(id) did not appear")
         e.tap()
     }
 
