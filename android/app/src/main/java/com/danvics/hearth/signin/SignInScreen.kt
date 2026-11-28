@@ -69,10 +69,12 @@ fun SignInScreen(model: SignInModel, passkeys: PasskeyPrompt) {
         ) {
             Column(Modifier.widthIn(max = 420.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Icon(painterResource(R.drawable.ic_launcher_monochrome), null, Modifier.size(96.dp).align(Alignment.CenterHorizontally), tint = MaterialTheme.colorScheme.primary)
+                val other = ui.otherDevice
+                val email = ui.email
                 when {
-                    ui.otherDevice != null -> OtherDeviceStep(ui, ui.otherDevice, model)
+                    other != null -> OtherDeviceStep(ui, other, model)
                     ui.secondStep -> SecondStep(ui, model, passkeys)
-                    ui.email != null -> EmailCodeStep(ui, ui.email, model)
+                    email != null -> EmailCodeStep(ui, email, model)
                     else -> FirstStep(ui, model, passkeys)
                 }
             }
