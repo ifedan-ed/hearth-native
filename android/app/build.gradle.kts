@@ -111,6 +111,9 @@ val coreKotlinBindings = tasks.register<CoreKotlinBindings>("coreKotlinBindings"
 android {
     namespace = "com.danvics.hearth"
     compileSdk = 36
+    // The native image's build tools (ci/images/native.Dockerfile); the
+    // plugin's own default (35.0.0) is not in the image.
+    buildToolsVersion = "36.0.0"
 
     defaultConfig {
         applicationId = "com.danvics.hearth"

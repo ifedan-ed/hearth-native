@@ -14,6 +14,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        Timings.mark("start-activity")
         val services = (application as HearthApplication).services(LaunchOrigin.of(intent))
         val passkeys = CredentialManagerPasskeys(this)
         setContent { HearthRoot(services, passkeys) }

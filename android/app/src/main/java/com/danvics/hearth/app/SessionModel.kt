@@ -68,7 +68,9 @@ class SessionModel(private val core: HearthInterface, events: CoreEvents) : View
     }
 
     private fun first(): SessionState = try {
-        core.restoreKept()?.let { SessionState.SignedIn(it, offline = true, epoch = epoch) } ?: SessionState.SignedOut
+        val kept = core.restoreKept()
+        Timings.mark("start-restore-kept")
+        kept?.let { SessionState.SignedIn(it, offline = true, epoch = epoch) } ?: SessionState.SignedOut
     } catch (e: CoreException) {
         // A broken store: sign-in is the way forward.
         Log.w(TAG, "restoreKept", e)

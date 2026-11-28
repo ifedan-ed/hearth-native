@@ -52,6 +52,7 @@ The lanes in `ci/lanes/` run the same steps in a pinned container
 (`ci/images/`):
 
     ci/lanes/core.sh          formatting, lints, tests, bindings, size budget
+    ci/lanes/android.sh       the Android app: build, JVM tests, emulator, release
 
 Bindings, from a built library:
 
@@ -64,6 +65,42 @@ The stand-in server for UI tests:
 
 Users `demo` (password `demo`) and `twofa` (password `twofa`, code
 `123456`), and a folder `/Big` of 10,000 entries.
+
+## The Android app
+
+Jetpack Compose and Material 3, Android 10 (API 29) and later. Sign-in
+(password, authenticator code, backup code, passkey through Credential
+Manager), the Files list (paged from the offline store, folders first,
+pull to refresh), the launcher of the account's apps, and Settings
+(account, connecting the device for sync, signing out). A navigation bar
+on phones; a navigation rail and the file's details beside the list on
+tablets. The session is kept in a file sealed with an AES-GCM key held by
+the Android Keystore.
+
+It needs JDK 21, Gradle 8.14.3, the Android SDK (platform 36, NDK r28c),
+Rust with the Android targets and cargo-ndk; the native image
+(`ci/images/native.Dockerfile`) has all of them. Gradle builds the core
+with cargo-ndk and writes the Kotlin bindings from it, so neither is
+committed:
+
+    cd android
+    gradle -Phearth.abis=x86_64 assembleDebug testDebugUnitTest
+
+`hearth.abis` names the device ABIs to build the core for (`arm64-v8a`,
+`x86_64`, or both, comma-separated). The lane:
+
+    ci/lanes/android.sh build      debug, benchmark and test APKs, lint
+    ci/lanes/android.sh test       JVM tests (the bindings against the stand-in)
+    ci/lanes/android.sh emulator   UI tests and screenshots on a phone and a
+                                   tablet emulator (light, dark, font scale 2.0),
+                                   and the speed budgets; needs /dev/kvm
+    ci/lanes/android.sh release    the release APK (arm64-v8a, R8), unsigned
+    ci/android-sign.sh KEYSTORE ENVFILE APK
+                                   signs it with the release key
+
+Debug and benchmark builds take another Hearth from the launch intent's
+`hearth.origin` extra (the stand-in, for tests); a release build talks
+only to the address in `android/app/build.gradle.kts`.
 
 ## Licence
 

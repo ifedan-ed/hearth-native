@@ -1,5 +1,6 @@
 package com.danvics.hearth.app
 
+import android.os.Process
 import android.os.SystemClock
 import android.os.Trace
 import android.util.Log
@@ -29,6 +30,20 @@ object Timings {
         val ms = (SystemClock.elapsedRealtimeNanos() - t0) / 1e6
         last[name] = ms
         Log.i(TAG, "$name ${"%.1f".format(ms)}")
+    }
+
+    private val marked = ConcurrentHashMap.newKeySet<String>()
+
+    /**
+     * Marks [name] once per process: the time since the process started
+     * (the cold start's parts: the app, the core, the kept session, the
+     * first rows), logged as `<name> +<ms>`.
+     */
+    fun mark(name: String) {
+        if (!marked.add(name)) return
+        val ms = SystemClock.uptimeMillis() - Process.getStartUptimeMillis()
+        last[name] = ms.toDouble()
+        Log.i(TAG, "$name +$ms")
     }
 
     /** The last measured length of [name], in milliseconds. */

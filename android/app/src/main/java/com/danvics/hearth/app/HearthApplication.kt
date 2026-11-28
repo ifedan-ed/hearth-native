@@ -19,6 +19,11 @@ import java.io.File
 class HearthApplication : Application() {
     private var services: CoreServices? = null
 
+    override fun onCreate() {
+        super.onCreate()
+        Timings.mark("start-app")
+    }
+
     /** The core, made on first use for [origin]. */
     @Synchronized
     fun services(origin: String): CoreServices {
@@ -43,7 +48,9 @@ class HearthApplication : Application() {
                 build = BuildConfig.VERSION_CODE.toUInt(),
                 version = BuildConfig.VERSION_NAME,
             )
-            return CoreServices(Hearth(config, secrets, events), events, origin)
+            val hearth = Hearth(config, secrets, events)
+            Timings.mark("start-core")
+            return CoreServices(hearth, events, origin)
         } finally {
             Trace.endSection()
         }
