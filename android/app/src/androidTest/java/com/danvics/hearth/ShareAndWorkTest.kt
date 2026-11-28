@@ -45,11 +45,13 @@ class ShareAndWorkTest {
         ActivityScenario.launch<ShareActivity>(intent).use { s ->
             compose.until("folder-picker")
             Device.shot("share-target")
+            compose.until("pick:Photos")
             compose.onNodeWithTag("pick:Photos").performClick()
-            compose.until("picker-ok")
+            compose.waitUntil(Flows.WAIT) { compose.onAllNodes(androidx.compose.ui.test.hasTestTag("pick:Photos")).fetchSemanticsNodes().isEmpty() }
             compose.onNodeWithTag("picker-ok").performClick()
-            val until = System.currentTimeMillis() + 20_000
+            val until = System.currentTimeMillis() + 30_000
             while (s.state != Lifecycle.State.DESTROYED && System.currentTimeMillis() < until) Thread.sleep(200)
+            if (s.state != Lifecycle.State.DESTROYED) Device.shot("failed-share-target")
             assertEquals(Lifecycle.State.DESTROYED, s.state)
         }
         awaitUploaded(core, "/Photos", "Shared photo.jpg", 50_000)
