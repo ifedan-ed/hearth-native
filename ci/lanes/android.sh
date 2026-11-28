@@ -249,10 +249,13 @@ cold_start() {
 # The transfer budgets (N1): a 64 MiB download and upload through the
 # app's core against the stand-in (TransferBudget, five each, medians),
 # on the debug build (the core is the release build in every APK).
-# Floors: download 40 MB/s, upload 25 MB/s.
+# Floors: download 40 MB/s, upload 25 MB/s. The app reaches the stand-in
+# through the emulator's own route to the host (10.0.2.2), as a phone
+# reaches Hearth over its network, not through adb's reverse tunnel,
+# which other steps use and which is itself the slowest part of the path.
 transfer_budgets() {
   step transfer budgets
-  instrument transfer-budget -e class com.danvics.hearth.TransferBudget
+  origin=http://10.0.2.2:18990 instrument transfer-budget -e class com.danvics.hearth.TransferBudget
   pull_shots
   local f=$out/shots/budgets-transfer-budget.txt
   [ -f "$f" ] || { failed+=(transfer-budgets); echo "no transfer budgets recorded" >&2; return 0; }
@@ -356,7 +359,15 @@ device_tests() {
   adb install -r -t "$apks/debug/app-debug.apk" >/dev/null
   adb install -r -t "$apks/androidTest/debug/app-debug-androidTest.apk" >/dev/null
   # First, while the stand-in has started no mailed code.
-  [ "$name" = phone ] && mail_link_check
+  [ "$name" = phone ] && [ -z "${HN_CLASS:-}" ] && mail_link_check
+  # HN_CLASS: only that test class, light only, nothing else (a quick
+  # look at one class while fixing it).
+  if [ -n "${HN_CLASS:-}" ]; then
+    mode light
+    instrument "$name-light" -e class "$HN_CLASS"
+    pull_shots
+    return 0
+  fi
   for m in light dark large; do
     mode $m
     instrument "$name-$m" -e notClass com.danvics.hearth.StartupPrepare,com.danvics.hearth.MailedCodeStart,com.danvics.hearth.LiveFlow,com.danvics.hearth.LiveSignOut,com.danvics.hearth.LiveFiles,com.danvics.hearth.TransferBudget

@@ -76,6 +76,7 @@ class ShareActivity : ComponentActivity() {
                             CircularProgressIndicator()
                         }
                         else -> FolderScreen(services.hearth, onPick = { dir ->
+                            android.util.Log.i("hearth.share", "send ${uris.size} to $dir")
                             sending = true
                             scope.launch {
                                 withContext(Dispatchers.IO) {
@@ -87,6 +88,7 @@ class ShareActivity : ComponentActivity() {
                                         Uploads.queue(this@ShareActivity, services.hearth, uris, dir)
                                     }
                                 }
+                                android.util.Log.i("hearth.share", "queued")
                                 finish()
                             }
                         }, onDismiss = { finish() })
