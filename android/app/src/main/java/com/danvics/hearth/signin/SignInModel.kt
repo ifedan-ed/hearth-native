@@ -7,6 +7,7 @@ import com.danvics.hearth.core.Account
 import com.danvics.hearth.core.CodeMethod
 import com.danvics.hearth.core.CoreException
 import com.danvics.hearth.core.HearthInterface
+import com.danvics.hearth.core.SignInLink
 import com.danvics.hearth.core.SignInStep
 import com.danvics.hearth.platform.PasskeyPrompt
 import com.danvics.hearth.platform.PasskeyUnavailable
@@ -50,10 +51,21 @@ data class SignInUi(
     val code: String = "",
     val busy: Boolean = false,
     val error: SignInError? = null,
+    /** Signing in with a mailed code instead of the password. */
+    val email: EmailStep? = null,
+    /** A mailed link that was started on another device. */
+    val otherDevice: OtherDevice? = null,
 ) {
     /** The second step is shown. */
     val secondStep: Boolean get() = factors.isNotEmpty()
 }
+
+/** The mailed-code sign-in: the address, and whether the code was sent. */
+data class EmailStep(val address: String = "", val sent: Boolean = false)
+
+/** A mailed link opened here but started elsewhere: its [code], shown
+ *  so the person can type it there, or sign in here instead. */
+data class OtherDevice(val address: String, val code: String)
 
 /** What a finished sign-in leads to. */
 interface SignInOutcome {
@@ -116,23 +128,81 @@ class SignInModel(private val core: HearthInterface, private val outcome: SignIn
         state.update { SignInUi(login = it.login) }
     }
 
+    /** The mailed-code way in, instead of the password. */
+    fun useEmail() = state.update { SignInUi(email = EmailStep(address = it.login.takeIf { l -> '@' in l }.orEmpty())) }
+
+    fun setAddress(v: String) = state.update { it.copy(email = EmailStep(address = v), code = "", error = null) }
+
+    /** Mails a code (and its link) to the address. */
+    fun sendCode() {
+        val e = state.value.email ?: return
+        if (e.address.isBlank()) return
+        perform {
+            core.emailCodeStart(e.address.trim())
+            state.update { it.copy(busy = false, email = e.copy(sent = true)) }
+        }
+    }
+
+    /** Signs in with the mailed code typed here. */
+    fun submitEmailCode() {
+        val s = state.value
+        val e = s.email ?: return
+        if (s.busy || s.code.isBlank()) return
+        attempt { core.emailCodeVerify(e.address.trim(), s.code.trim()) }
+    }
+
+    /**
+     * A mailed sign-in link was opened (LinkRoute.SignIn). Started on this
+     * device, it signs in at once (or asks the second factor); started on
+     * another, its code is shown with "Sign in here".
+     */
+    fun openLink(url: String) = perform {
+        when (val l = core.signInLink(url)) {
+            is SignInLink.SignedIn -> apply(SignInStep.SignedIn(l.account))
+            is SignInLink.SecondFactor -> apply(SignInStep.SecondFactor(l.methods))
+            is SignInLink.OtherDevice -> state.value = SignInUi(otherDevice = OtherDevice(l.address, l.code))
+        }
+    }
+
+    /** The other device's link, used on this one. */
+    fun signInHere() {
+        val o = state.value.otherDevice ?: return
+        attempt { core.signInLinkHere(o.address, o.code) }
+    }
+
+    /** Back to the password from the mailed code or another device's link. */
+    fun start() = state.update { SignInUi(login = it.login) }
+
     /** Runs one step; null from [step] means the person cancelled it. */
-    private fun attempt(step: suspend () -> SignInStep?) {
+    private fun attempt(step: suspend () -> SignInStep?) = perform {
+        val r = step()
+        if (r == null) state.update { it.copy(busy = false) } else apply(r)
+    }
+
+    /** What a step led to: signed in, or the second factor. */
+    private fun apply(r: SignInStep) {
+        when (r) {
+            is SignInStep.SignedIn -> {
+                state.value = SignInUi()
+                outcome.signedIn(r.account)
+            }
+            is SignInStep.SecondFactor -> {
+                val factors = Factor.of(r.methods)
+                state.update {
+                    it.copy(busy = false, password = "", factors = factors, factor = factors.firstOrNull() ?: Factor.Totp, code = "", email = null, otherDevice = null)
+                }
+            }
+        }
+    }
+
+    /** Runs [work] (one or more core calls) with the screen busy, and words
+     *  what went wrong. [work] ends the busy state itself. */
+    private fun perform(work: suspend () -> Unit) {
         if (state.value.busy) return
         state.update { it.copy(busy = true, error = null) }
         viewModelScope.launch {
             try {
-                when (val r = step()) {
-                    null -> state.update { it.copy(busy = false) }
-                    is SignInStep.SignedIn -> {
-                        state.value = SignInUi()
-                        outcome.signedIn(r.account)
-                    }
-                    is SignInStep.SecondFactor -> {
-                        val factors = Factor.of(r.methods)
-                        state.update { it.copy(busy = false, password = "", factors = factors, factor = factors.firstOrNull() ?: Factor.Totp, code = "") }
-                    }
-                }
+                work()
             } catch (e: CoreException.UpdateRequired) {
                 state.update { it.copy(busy = false) }
                 outcome.updateRequired()

@@ -31,8 +31,8 @@ import com.danvics.hearth.R
 import com.danvics.hearth.core.AppLink
 
 /**
- * The launcher: the account's apps in Hearth's order, as on the web. An
- * app this build cannot open yet is shown but not enabled.
+ * The launcher: the account's apps in Hearth's order, as on the web. Files
+ * is native; the others open as their web screens.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -48,18 +48,17 @@ fun AppsScreen(apps: List<AppLink>, onOpen: (AppDestination) -> Unit, accountBut
         ) {
             items(apps, key = { it.id }) { app ->
                 val d = AppDestinations.of(app)
-                AppTile(app, AppDestinations.openable(d)) { onOpen(d) }
+                AppTile(app) { onOpen(d) }
             }
         }
     }
 }
 
 @Composable
-private fun AppTile(app: AppLink, enabled: Boolean, onClick: () -> Unit) {
+private fun AppTile(app: AppLink, onClick: () -> Unit) {
     val colours = MaterialTheme.colorScheme
     OutlinedCard(
         onClick = onClick,
-        enabled = enabled,
         modifier = Modifier.fillMaxWidth().testTag("app:${app.id}"),
         border = BorderStroke(1.dp, colours.outlineVariant),
     ) {
@@ -68,7 +67,7 @@ private fun AppTile(app: AppLink, enabled: Boolean, onClick: () -> Unit) {
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Icon(painterResource(AppDestinations.icon(app)), null, Modifier.size(28.dp), tint = if (enabled) colours.primary else colours.onSurfaceVariant)
+            Icon(painterResource(AppDestinations.icon(app)), null, Modifier.size(28.dp), tint = colours.primary)
             Text(app.name, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }

@@ -11,10 +11,7 @@ sealed interface AppDestination {
 
     /**
      * Not native yet: Hearth's web screen at [path], opened signed in
-     * through a one-time web ticket from the core. The core has no ticket
-     * call yet, so these are not openable (see [AppDestinations.openable]);
-     * when it has, a web screen takes this destination and nothing else
-     * changes.
+     * through a one-time web ticket from the core (links.WebScreen).
      */
     data class Web(val path: String) : AppDestination
 }
@@ -26,9 +23,6 @@ object AppDestinations {
         "files" -> AppDestination.Files
         else -> AppDestination.Web(app.path)
     }
-
-    /** Whether [d] can be opened by this build. */
-    fun openable(d: AppDestination): Boolean = d is AppDestination.Files
 
     /** [app]'s icon: the web launcher's (web/src/modules/<id>.ts). */
     @DrawableRes

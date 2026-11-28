@@ -18,6 +18,12 @@
     <string name="verify">Verify</string>
     <string name="use_passkey">Use passkey</string>
     <string name="back">Back</string>
+    <string name="email_code">Email me a code</string>
+    <string name="email">Email</string>
+    <string name="send_code">Send code</string>
+    <string name="send_again">Send again</string>
+    <string name="other_device">Code for the other device</string>
+    <string name="sign_in_here">Sign in here</string>
     <string name="update_hearth">Update Hearth</string>
 
     <!-- Errors, in place -->
