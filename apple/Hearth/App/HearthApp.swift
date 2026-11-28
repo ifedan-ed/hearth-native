@@ -10,7 +10,9 @@ struct HearthApp: App {
     var body: some Scene {
         WindowGroup {
             switch startup {
-            case .ready(let app): RootView().environment(app)
+            case .ready(let app):
+                RootView().environment(app)
+                    .onAppear(perform: LaunchSettings.applyTestAppearance)
             case .failed(let message): StartupFailedView(message: message)
             }
         }

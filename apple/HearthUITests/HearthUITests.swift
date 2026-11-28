@@ -14,6 +14,9 @@
 // what a later start finds.
 
 import XCTest
+#if os(iOS)
+import UIKit
+#endif
 
 @MainActor
 final class HearthUITests: XCTestCase {
@@ -44,6 +47,17 @@ final class HearthUITests: XCTestCase {
         tap("file.Documents")
         wait("file.Contract.pdf")
         shot("demo", "03-documents")
+        #if os(macOS)
+        // The Mac's accessibility tree of a 10,000-row list is too large
+        // for XCUITest's queries (they time out): /Big is opened from the
+        // sidebar, pictured without a query, and the app started again.
+        app.staticTexts["Big"].firstMatch.tap()
+        Thread.sleep(forTimeInterval: 3)
+        shot("demo", "04-big", query: false)
+        app.terminate()
+        launch(reset: false)
+        wait("file.Documents")
+        #else
         goBack(from: "Documents")
         tap("file.Big")
         wait("file.folder 00000")
@@ -51,6 +65,7 @@ final class HearthUITests: XCTestCase {
         app.swipeUp()
         app.swipeUp()
         shot("demo", "05-big-scrolled")
+        #endif
 
         if split {
             tap("launcher.open")
@@ -65,12 +80,13 @@ final class HearthUITests: XCTestCase {
         wait("sync.connect")
         shot("demo", "07-settings")
         tap("sync.connect")
-        // The browser sheet asks first on iOS; the grant is decided by
-        // polling, so the test waits for Connected either way.
-        acceptBrowserPrompt()
+        // The system asks before showing the browser sheet; the grant is
+        // decided by polling, and the sheet with its question goes once it
+        // is: the test leaves the question and waits for Connected.
         wait("sync.connected", timeout: 30)
         shot("demo", "08-connected")
 
+        reveal("settings.signout")
         tap("settings.signout")
         confirmSignOut()
         wait("signin.login")
@@ -88,7 +104,7 @@ final class HearthUITests: XCTestCase {
         tap("signin.continue")
         wait("signin.error")
         shot("twofa", "02-wrong-code")
-        type("signin.code", String(repeating: XCUIKeyboardKey.delete.rawValue, count: 6) + "123456")
+        replace("signin.code", "123456")
         tap("signin.continue")
         wait("file.Documents")
         shot("twofa", "03-files")
@@ -108,7 +124,8 @@ final class HearthUITests: XCTestCase {
     }
 
     /// Prepares the speed budgets (plan 5.4): signed in as demo with the
-    /// top folder and /Big in the cache. ci/apple/ui-tests.sh then starts
+    /// top folder in the cache (/Big is cached by the script's first,
+    /// uncounted start with it open). ci/apple/ui-tests.sh then starts
     /// an optimised build plainly, with no UI test attached (the test
     /// harness's accessibility traffic would be measured too), and reads
     /// the times the app logs.
@@ -117,9 +134,7 @@ final class HearthUITests: XCTestCase {
         try XCTSkipUnless(env["HN_BUDGETS"] == "1", "HN_BUDGETS=1 prepares the budgets")
         launch(reset: true)
         signIn("demo", "demo")
-        wait("file.Big")
-        tap("file.Big")
-        wait("file.folder 00000")
+        wait("file.Documents")
         app.terminate()
     }
 
@@ -149,7 +164,7 @@ final class HearthUITests: XCTestCase {
         if reset { app.launchEnvironment["HEARTH_TEST_RESET"] = "1" }
         #if os(macOS)
         app.launchEnvironment["HEARTH_TEST_STORAGE"] = "1"
-        if env["HN_THEME"] == "dark" { app.launchArguments += ["-AppleInterfaceStyle", "Dark"] }
+        if env["HN_THEME"] == "dark" { app.launchEnvironment["HEARTH_TEST_APPEARANCE"] = "dark" }
         #else
         if env["HN_TEXT"] == "xxxl" {
             app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
@@ -198,13 +213,31 @@ final class HearthUITests: XCTestCase {
         #endif
     }
 
+    /// Scrolls until the element is on screen (the largest text sizes push
+    /// a form's lower rows below the fold).
+    private func reveal(_ id: String) {
+        let e = element(id)
+        for _ in 0..<6 where !(e.exists && e.isHittable) {
+            app.swipeUp()
+        }
+    }
+
+    /// Replaces a field's text.
+    private func replace(_ id: String, _ text: String) {
+        let e = element(id)
+        e.tap()
+        #if os(macOS)
+        e.typeKey("a", modifierFlags: .command)
+        e.typeText(text)
+        #else
+        let old = (e.value as? String) ?? ""
+        e.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: old.count) + text)
+        #endif
+    }
+
     private func closeLauncher() {
         if split {
-            #if os(macOS)
-            app.typeKey(.escape, modifierFlags: [])
-            #else
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.95)).tap()
-            #endif
+            tap("launcher.done")
         } else {
             app.tabBars.buttons["Files"].tap()
         }
@@ -215,17 +248,6 @@ final class HearthUITests: XCTestCase {
         app.typeKey(",", modifierFlags: .command)
         #else
         tap("settings.open")
-        #endif
-    }
-
-    private func acceptBrowserPrompt() {
-        #if os(iOS)
-        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-        let button = springboard.buttons["Continue"]
-        if button.waitForExistence(timeout: 5) { button.tap() }
-        #else
-        let button = app.buttons["Continue"]
-        if button.waitForExistence(timeout: 5) { button.tap() }
         #endif
     }
 
@@ -240,10 +262,31 @@ final class HearthUITests: XCTestCase {
         inDialog.tap()
     }
 
+    /// The picture upright: a landscape screen is captured in the device's
+    /// portrait frame, so it is turned by the device's orientation.
+    private func png(_ shot: XCUIScreenshot) -> Data {
+        #if os(iOS)
+        let turn: UIImage.Orientation? = switch XCUIDevice.shared.orientation {
+        case .landscapeLeft: .right
+        case .landscapeRight: .left
+        default: nil
+        }
+        guard let turn, let cg = shot.image.cgImage else { return shot.pngRepresentation }
+        let upright = UIImage(cgImage: cg, scale: 1, orientation: turn)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        return UIGraphicsImageRenderer(size: upright.size, format: format).pngData { _ in upright.draw(at: .zero) }
+        #else
+        return shot.pngRepresentation
+        #endif
+    }
+
     /// Writes the screen (the window, on the Mac) to HN_SHOTS and attaches it.
-    private func shot(_ flow: String, _ step: String) {
+    /// `query: false` takes the whole screen without asking the app's
+    /// accessibility tree for its window.
+    private func shot(_ flow: String, _ step: String, query: Bool = true) {
         #if os(macOS)
-        let shot = app.windows.firstMatch.screenshot()
+        let shot = query ? app.windows.firstMatch.screenshot() : XCUIScreen.main.screenshot()
         #else
         let shot = XCUIScreen.main.screenshot()
         #endif
@@ -256,7 +299,7 @@ final class HearthUITests: XCTestCase {
         let url = URL(fileURLWithPath: dir).appendingPathComponent("\(name).png")
         try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
         do {
-            try shot.pngRepresentation.write(to: url)
+            try png(shot).write(to: url)
         } catch {
             XCTFail("screenshot \(url.path): \(error)")
         }

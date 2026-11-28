@@ -29,13 +29,13 @@ struct SignInView: View {
             }
             .formStyle(.grouped)
             .scrollContentBackground(.hidden)
-            .background(Color(colours.pageBackground))
             .disabled(model.busy)
             .navigationTitle("Hearth")
             #if os(macOS)
             .frame(maxWidth: 460)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             #endif
+            .background(Color(colours.pageBackground))
         }
     }
 
