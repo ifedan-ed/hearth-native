@@ -53,6 +53,7 @@ The lanes in `ci/lanes/` run the same steps in a pinned container
 
     ci/lanes/core.sh          formatting, lints, tests, bindings, size budget
     ci/lanes/android.sh       the Android app: build, JVM tests, emulator, release
+    ci/lanes/swift.sh         HearthKit (the Apple app's logic) on Linux
 
 Bindings, from a built library:
 
@@ -113,6 +114,62 @@ connect and API pages stay in the browser.
 Debug and benchmark builds take another Hearth from the launch intent's
 `hearth.origin` extra (the stand-in, for tests); a release build talks
 only to the address in `android/app/build.gradle.kts`.
+
+## The Apple app
+
+One SwiftUI app for iPhone, iPad and Mac (a Mac app, not Catalyst), for
+iOS 26 and macOS 26, Swift 6 with strict concurrency.
+
+    apple/project.yml         the Xcode project, for XcodeGen
+    apple/Config/             Hearth.xcconfig (Hearth's address, the app's
+                              groups), CI.xcconfig (ad hoc test builds)
+    apple/Hearth/             the app: views, the Keychain, passkeys, the
+                              system browser for connecting the device
+    apple/HearthKit/          the logic below the views (Foundation and
+                              Observation only, so it builds on Linux):
+                              sign-in, the Files list, the launcher,
+                              sync connect, formatting, colours
+    apple/HearthUITests/      the UI flows, screenshots and speed budgets
+
+- Phones: tabs for Files and Apps (the launcher). iPad and Mac: a sidebar
+  of Files' places, the launcher in the toolbar, Settings (on the Mac,
+  its Settings window).
+- Sign-in: username or email and password, then an authenticator code,
+  a backup code or a passkey; or a passkey alone.
+- Files: folders first, with size and date; drawn from the device's cache
+  at once (also offline), then refreshed from Hearth; pull to refresh.
+- Settings: the account, connecting the device for sync (Hearth's device
+  grant, approved in the system browser), signing out.
+
+Build on a Mac:
+
+    ci/apple/build-core.sh          the core as HearthCoreFFI.xcframework
+    ci/apple/use-core.sh            put it into apple/HearthKit
+    cd apple && xcodegen generate   then open Hearth.xcodeproj
+
+`ci/apple/build-core.sh` builds the core for aarch64-apple-ios,
+aarch64-apple-ios-sim and the Mac (aarch64 and x86_64 in one library), the
+Swift bindings, the XCFramework zipped with its SwiftPM checksum, and the
+stand-in server; `--hash` prints the core's hash, by which CI caches it.
+
+On Linux, HearthKit's tests (against the stand-in server):
+
+    ci/lanes/swift.sh
+
+`.github/workflows/apple.yml` runs the Linux lane, the core (cached by its
+hash), a quick lane (the app built for iOS and macOS, HearthKit's tests
+on macOS) and a full lane: the UI tests on an iPhone and an iPad simulator
+and on the Mac, in light and dark and, on the simulators, the largest
+text size, with the speed budgets (cold start to the Files list from the
+cache, first rows of a folder of 10,000 entries). Its screenshots, from a
+Linux machine:
+
+    ci/apple-shots.sh <run id or branch>   into .work/shots/apple/<run>/
+
+Debug builds alone read the UI tests' settings from the launch
+environment: `HEARTH_TEST_ORIGIN` (the stand-in's address),
+`HEARTH_TEST_RESET=1` (start signed out) and `HEARTH_TEST_STORAGE=1` (the
+session in a file, for the Mac's ad hoc test build).
 
 ## Licence
 

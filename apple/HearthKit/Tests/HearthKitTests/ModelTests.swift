@@ -41,6 +41,7 @@ struct AppModelTests {
         let core = FakeCore()
         core.kept = account()
         core.rows["/"] = (0..<250).map { entry("/f\($0)") }
+        core.restored = Restored(account: account(), offline: false)
         let events = CoreEvents()
         let app = AppModel(core: core, events: events.stream, budgets: budgets())
         let run = Task { await app.run() }

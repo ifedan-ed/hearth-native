@@ -79,12 +79,12 @@ struct LaunchSettings {
         /// extensions (N1).
         static var device: Storage {
             get throws {
-                let group = try value("HearthAppGroup")
+                let group = try LaunchSettings.value("HearthAppGroup")
                 guard let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) else {
                     throw Failure.appGroup(group)
                 }
                 return Storage(dataDir: container.appending(path: "Library/Application Support/Hearth", directoryHint: .isDirectory),
-                               secrets: KeychainStore(group: try value("HearthKeychainGroup")))
+                               secrets: KeychainStore(group: try LaunchSettings.value("HearthKeychainGroup")))
             }
         }
 
