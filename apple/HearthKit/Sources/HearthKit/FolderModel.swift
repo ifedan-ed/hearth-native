@@ -76,7 +76,7 @@ public final class FolderModel {
     public func rowAppeared(at index: Int) {
         guard index == 0, let opened = openedAt else { return }
         openedAt = nil
-        budgets.firstRowsShown(entries: count, sinceOpen: ContinuousClock.now - opened)
+        budgets.firstRowsShown(entries: count, sinceOpen: ContinuousClock.now - opened, pagesRead: pages.count)
     }
 
     /// Reads the cache again (the core said the rows changed). The pages

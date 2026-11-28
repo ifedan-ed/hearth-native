@@ -83,7 +83,7 @@ struct StandinTests {
             best = min(best, ContinuousClock.now - start)
             #expect(big.count == 10_000 && first?.name == "folder 00000")
         }
-        print(BudgetMeasurement.folderFirstRows(entries: 10_000, best).line)
+        print(BudgetMeasurement.folderFirstRows(entries: 10_000, best, pagesRead: 1).line)
         #expect(best < .milliseconds(50))
         #expect(app.account?.username == "demo")
     }

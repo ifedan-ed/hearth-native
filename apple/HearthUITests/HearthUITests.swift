@@ -252,15 +252,17 @@ final class HearthUITests: XCTestCase {
         #endif
     }
 
+    /// The dialog's Sign out (an action sheet on iOS, a sheet or alert on
+    /// the Mac): by its identifier, else by its label beside the row's own.
     private func confirmSignOut() {
         let byID = element("settings.signout.confirm")
         if byID.waitForExistence(timeout: 3) {
             byID.tap()
             return
         }
-        // Dialogs do not always carry identifiers: the dialog's own button.
-        let inDialog = app.sheets.buttons["Sign out"].exists ? app.sheets.buttons["Sign out"] : app.alerts.buttons["Sign out"]
-        inDialog.tap()
+        let byLabel = app.buttons.matching(NSPredicate(format: "label == 'Sign out' AND identifier != 'settings.signout'")).firstMatch
+        XCTAssertTrue(byLabel.waitForExistence(timeout: 5), "the dialog's Sign out did not appear")
+        byLabel.tap()
     }
 
     /// The picture upright: a landscape screen is captured in the device's
