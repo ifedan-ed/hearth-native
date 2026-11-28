@@ -118,6 +118,7 @@ final class HearthUITests: XCTestCase {
     /// asks for a web ticket.
     func testEmailLink() throws {
         try requireStandin()
+        try skipLinksOnTheMac()
         launch(reset: true)
         type("signin.login", "demo@example.org")
         tap("signin.mail")
@@ -135,26 +136,33 @@ final class HearthUITests: XCTestCase {
         wait("file.Documents")
     }
 
-    /// Links: a folder (with the folders above it) and a public link's
-    /// page, through the app's own scheme (universal links need Hearth's
-    /// apple-app-site-association verified, which a test machine cannot).
+    /// Links: a folder (with the folders above it), a public link's page
+    /// and a screen not native yet (through its web ticket), each handed to
+    /// the app at start as onOpenURL hands it (HEARTH_TEST_LINK): a link
+    /// the test opens through the system reaches a second copy of the app.
     func testLinks() throws {
         try requireStandin()
         launch(reset: true)
         signIn("demo", "demo")
         wait("file.Documents")
-        openLink(URL(string: "hearth:///files/all/Documents/Letters")!)
+        app.terminate()
+
+        launch(reset: false, link: "hearth:///files/all/Documents/Letters")
         // Letters is empty: its "No files" shows it opened.
         let empty = app.staticTexts["No files"].firstMatch
         if !empty.waitForExistence(timeout: 10) { shot("failed", "letters") }
         XCTAssertTrue(empty.exists, "Letters did not open")
         shot("links", "01-folder")
-        openLink(URL(string: "hearth:///s/abc123")!)
+        app.terminate()
+
+        launch(reset: false, link: "hearth:///s/abc123")
         wait("web.done")
+        Thread.sleep(forTimeInterval: 2)
         shot("links", "02-public-link")
         tap("web.done")
-        // A screen not native yet: signed in through a web ticket.
-        openLink(URL(string: "hearth:///mail")!)
+        app.terminate()
+
+        launch(reset: false, link: "hearth:///mail")
         wait("web.done")
         Thread.sleep(forTimeInterval: 2)
         shot("links", "03-web-screen")
@@ -207,12 +215,22 @@ final class HearthUITests: XCTestCase {
 
     // MARK: Steps
 
+    /// On the Mac, a link opened by the test starts a second copy of the
+    /// app (XCUITest's copy is not the one Launch Services hands links to):
+    /// the mailed link's flow through the system is tested on iOS.
+    private func skipLinksOnTheMac() throws {
+        #if os(macOS)
+        throw XCTSkip("links on the Mac: the test's copy of the app does not receive them")
+        #endif
+    }
+
     private func requireStandin() throws {
         try XCTSkipIf(env["HN_STANDIN_ORIGIN"] == nil, "HN_STANDIN_ORIGIN names the stand-in")
     }
 
-    private func launch(reset: Bool, origin: String? = nil) {
+    private func launch(reset: Bool, origin: String? = nil, link: String? = nil) {
         app = XCUIApplication()
+        if let link { app.launchEnvironment["HEARTH_TEST_LINK"] = link }
         app.launchEnvironment["HEARTH_TEST_ORIGIN"] = origin ?? env["HN_STANDIN_ORIGIN"]
         if reset { app.launchEnvironment["HEARTH_TEST_RESET"] = "1" }
         #if os(macOS)

@@ -180,7 +180,8 @@ read the UI tests' settings from the launch
 environment: `HEARTH_TEST_ORIGIN` (the stand-in's address),
 `HEARTH_TEST_RESET=1` (start signed out), `HEARTH_TEST_STORAGE=1` (the
 session in a file, for the Mac's ad hoc test build) and
-`HEARTH_TEST_OPEN=<path>` (open a folder at start, for its budget).
+`HEARTH_TEST_OPEN=<path>` (open a folder at start, for its budget) and
+`HEARTH_TEST_LINK=<url>` (a link handed to the app at start).
 
 ## Licence
 
