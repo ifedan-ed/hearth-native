@@ -103,12 +103,6 @@ object Device {
         readShell(cmd)
     }
 
-    /** The system's back. */
-    fun back() {
-        shell("input keyevent KEYCODE_BACK")
-        instrumentation.waitForIdleSync()
-    }
-
     /** What the device's shell prints for [cmd] (as the shell user: it
      *  can read /data/local/tmp, which the app cannot). */
     fun readShell(cmd: String): String {
