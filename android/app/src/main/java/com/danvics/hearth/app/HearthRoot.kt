@@ -10,6 +10,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffold
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -18,6 +19,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -65,6 +67,10 @@ fun HearthRoot(services: CoreServices, passkeys: PasskeyPrompt) {
 private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: SessionModel) {
     val files: FilesModel = viewModel(key = "files-${s.epoch}") { FilesModel(services.hearth, services.events) }
     val connect: ConnectModel = viewModel(key = "connect-${s.epoch}") { ConnectModel(services.hearth) }
+    // The sign-in's keyboard does not follow into the app (a quick tap can
+    // send the step before the keyboard has finished opening).
+    val keyboard = LocalSoftwareKeyboardController.current
+    LaunchedEffect(s.epoch) { keyboard?.hide() }
     var area by rememberSaveable { mutableStateOf(Area.Files) }
     var settings by rememberSaveable { mutableStateOf(false) }
     if (settings) {

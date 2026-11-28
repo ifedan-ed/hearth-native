@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -70,7 +71,8 @@ fun FilesScreen(model: FilesModel, wide: Boolean, accountButton: @Composable () 
         Box(Modifier.weight(1f)) { FolderPane(model, path, wide, accountButton) }
         if (wide) {
             VerticalDivider()
-            Box(Modifier.weight(1f).fillMaxHeight()) {
+            // The pane has no bar of its own: it keeps clear of the status bar.
+            Box(Modifier.weight(1f).fillMaxHeight().statusBarsPadding()) {
                 if (selected != null) EntryDetails(selected) else FolderSummary(model.rows(path))
             }
         }
