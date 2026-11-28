@@ -1,0 +1,68 @@
+// The speed budgets the app measures on itself (plan 5.4).
+
+import Foundation
+
+/// One measurement against a budget.
+public enum BudgetMeasurement: Equatable, Sendable {
+    /// From the process's start to the first row of the Files list drawn
+    /// from the cache, when the app opened signed in (budget: 400 ms on a
+    /// phone, 300 ms on a desktop).
+    case coldStartToFiles(Duration)
+    /// From opening a folder to its first row drawn, when its rows were
+    /// on the device (budget: 50 ms for 10,000 entries).
+    case folderFirstRows(entries: Int, Duration)
+
+    /// The line the app logs and CI reads (ci/apple/ui-tests.sh). No names
+    /// or paths: only what was measured.
+    public var line: String {
+        switch self {
+        case .coldStartToFiles(let d): "budget cold-start-files ms=\(Self.ms(d))"
+        case .folderFirstRows(let n, let d): "budget folder-first-rows entries=\(n) ms=\(Self.ms(d))"
+        }
+    }
+
+    static func ms(_ d: Duration) -> String {
+        let (s, atto) = d.components
+        let ms = Double(s) * 1000 + Double(atto) / 1e15
+        return String(format: "%.1f", ms)
+    }
+}
+
+/// Collects the measurements and hands them to the app's sink (a log on
+/// Apple platforms). Cheap enough to stay on in release builds.
+@MainActor
+public final class Budgets {
+    private let sinceProcessStart: () -> Duration?
+    private let report: (BudgetMeasurement) -> Void
+    /// Set when the app opened signed in: the next first rows drawn end
+    /// the cold start.
+    private var coldStartOpen = false
+
+    /// `sinceProcessStart` answers how long ago the process started (the
+    /// kernel's own start time on Apple platforms).
+    public init(sinceProcessStart: @escaping () -> Duration?, report: @escaping (BudgetMeasurement) -> Void) {
+        self.sinceProcessStart = sinceProcessStart
+        self.report = report
+    }
+
+    /// The app opened signed in, with the Files list to come from the cache.
+    func coldStartBegan() {
+        coldStartOpen = true
+    }
+
+    /// A folder drew its first row; `sinceOpen` is from the folder's model
+    /// being made.
+    func firstRowsShown(entries: Int, sinceOpen: Duration) {
+        report(.folderFirstRows(entries: entries, sinceOpen))
+        if coldStartOpen {
+            coldStartOpen = false
+            if let d = sinceProcessStart() { report(.coldStartToFiles(d)) }
+        }
+    }
+
+    /// Something other than cached rows came first (sign-in, an empty
+    /// cache): this start is not a cold start from the cache.
+    func coldStartAbandoned() {
+        coldStartOpen = false
+    }
+}

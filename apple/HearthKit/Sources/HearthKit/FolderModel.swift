@@ -1,0 +1,151 @@
+// The Files list: a folder's rows from the device's cache first, then
+// from Hearth.
+
+import Foundation
+import HearthCore
+import Observation
+
+/// One folder as the list shows it. The rows are read from the core's
+/// cache in pages, on demand, as rows come on screen, so a folder of
+/// 10,000 entries never crosses the boundary whole and its first rows are
+/// drawn before Hearth answers.
+@MainActor
+@Observable
+public final class FolderModel {
+    /// Rows read from the cache at a time.
+    public static let pageSize = 100
+
+    /// Where a refresh with Hearth stands.
+    public enum Status: Equatable, Sendable {
+        case idle
+        case refreshing
+        /// Hearth was not reachable: the cache is what is shown.
+        case offline
+        /// Hearth refused, in its words.
+        case failed(String)
+    }
+
+    public let path: String
+    /// Entries in the cache.
+    public private(set) var count = 0
+    /// Listed at least once on this device (else an empty count means
+    /// "not known yet", not "empty").
+    public private(set) var listed = false
+    public private(set) var status: Status = .idle
+    /// Bumped when the cached rows are read again; rows read it, so a
+    /// change redraws them.
+    private var generation = 0
+
+    @ObservationIgnored private var pages: [Int: [FileEntry]] = [:]
+    @ObservationIgnored private let core: any HearthProtocol
+    @ObservationIgnored private let budgets: Budgets
+    /// When the model was made, until its first row is drawn from the cache.
+    @ObservationIgnored private var openedAt: ContinuousClock.Instant?
+
+    init(core: any HearthProtocol, path: String, budgets: Budgets) {
+        self.core = core
+        self.path = path
+        self.budgets = budgets
+        let opened = ContinuousClock.now
+        reload()
+        openedAt = count > 0 ? opened : nil
+    }
+
+    /// The folder's name, or nil for the top of the tree.
+    public var name: String? {
+        path == "/" ? nil : path.split(separator: "/").last.map(String.init)
+    }
+
+    /// Listed, and nothing in it.
+    public var isEmpty: Bool { listed && count == 0 }
+
+    /// The row at `index`, read from the cache with its page when first
+    /// asked for. Nil only when the cache cannot be read.
+    public func entry(at index: Int) -> FileEntry? {
+        _ = generation
+        let page = index / Self.pageSize
+        if pages[page] == nil {
+            let offset = UInt64(page * Self.pageSize)
+            pages[page] = try? core.folderPage(path: path, offset: offset, limit: UInt64(Self.pageSize))
+        }
+        guard let rows = pages[page], index % Self.pageSize < rows.count else { return nil }
+        return rows[index % Self.pageSize]
+    }
+
+    /// A row came on screen; the first one ends the open's measurement.
+    public func rowAppeared(at index: Int) {
+        guard index == 0, let opened = openedAt else { return }
+        openedAt = nil
+        budgets.firstRowsShown(entries: count, sinceOpen: ContinuousClock.now - opened)
+    }
+
+    /// Reads the cache again (the core said the rows changed). The pages
+    /// already read are read again at once, so rows on screen never blank.
+    public func reload() {
+        do {
+            count = Int(try core.folderCount(path: path))
+            listed = try core.folderListed(path: path)
+        } catch {
+            status = .failed(CoreErrors.message(error))
+            return
+        }
+        let read = Array(pages.keys)
+        pages = [:]
+        for page in read { _ = entry(at: page * Self.pageSize) }
+        generation += 1
+    }
+
+    /// Lists the folder on Hearth. The rows themselves come back through
+    /// the core's `folder_changed`, which reloads this model.
+    public func refresh() async {
+        guard status != .refreshing else { return }
+        status = .refreshing
+        do {
+            _ = try await core.refreshFolder(path: path)
+            status = .idle
+        } catch CoreError.Offline {
+            status = .offline
+        } catch CoreError.SignedOut {
+            // The app model has heard signed_out and leaves this screen.
+            status = .idle
+        } catch {
+            status = .failed(CoreErrors.message(error))
+        }
+    }
+}
+
+/// The signed-in account's folders, one model per path for the session,
+/// so going back to a folder finds it as it was left.
+@MainActor
+public final class FilesModel {
+    private var folders: [String: FolderModel] = [:]
+    private let core: any HearthProtocol
+    private let budgets: Budgets
+
+    init(core: any HearthProtocol, budgets: Budgets) {
+        self.core = core
+        self.budgets = budgets
+    }
+
+    /// The folder at `path`, made on first use.
+    public func folder(_ path: String) -> FolderModel {
+        if let folder = folders[path] { return folder }
+        let folder = FolderModel(core: core, path: path, budgets: budgets)
+        folders[path] = folder
+        return folder
+    }
+
+    /// The top of the tree.
+    public var root: FolderModel { folder("/") }
+
+    /// The places of the sidebar (iPad, Mac): the top, then its folders,
+    /// from the cache.
+    public var places: [FileEntry] {
+        let root = root
+        return Array((0..<root.count).lazy.compactMap { root.entry(at: $0) }.prefix { $0.isDir })
+    }
+
+    func folderChanged(_ path: String) {
+        folders[path]?.reload()
+    }
+}
