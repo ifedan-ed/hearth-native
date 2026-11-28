@@ -637,6 +637,7 @@ dependencies = [
  "hearth-core-files",
  "hearth-core-session",
  "hearth-core-store",
+ "hearth-core-theme",
  "serde_json",
  "tempfile",
  "thiserror",
@@ -690,6 +691,10 @@ dependencies = [
  "tempfile",
  "thiserror",
 ]
+
+[[package]]
+name = "hearth-core-theme"
+version = "0.1.0"
 
 [[package]]
 name = "heck"
