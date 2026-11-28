@@ -22,7 +22,7 @@ struct PhoneShell: View {
         if let files = app.files {
             TabView(selection: $tab) {
                 Tab("Files", systemImage: "folder", value: .files) {
-                    FilesStack(files: files, root: "/", settingsShown: $settingsShown)
+                    FilesStack(files: files, root: "/", settingsShown: $settingsShown, launcher: nil)
                 }
                 Tab("Apps", systemImage: "square.grid.2x2", value: .apps) {
                     NavigationStack {
@@ -70,19 +70,9 @@ struct SplitShell: View {
                 .navigationSplitViewColumnWidth(min: 180, ideal: 220)
                 #endif
             } detail: {
-                FilesStack(files: files, root: place ?? "/", settingsShown: $settingsShown)
+                FilesStack(files: files, root: place ?? "/", settingsShown: $settingsShown,
+                           launcher: Launch(account: account, shown: $launcherShown))
                     .id(place)
-            }
-            .toolbar {
-                ToolbarItem(placement: .primaryAction) {
-                    Button("Apps", systemImage: "square.grid.2x2") { launcherShown = true }
-                        .accessibilityIdentifier("launcher.open")
-                        .popover(isPresented: $launcherShown) {
-                            LauncherGrid(account: account) { _ in launcherShown = false }
-                                .padding()
-                                .frame(minWidth: 320)
-                        }
-                }
             }
             .sheet(isPresented: $settingsShown) {
                 NavigationStack { SettingsView(account: account, core: app.core) }
@@ -94,18 +84,26 @@ struct SplitShell: View {
     }
 }
 
+/// The launcher in a folder's toolbar (iPad and Mac; phones have a tab).
+struct Launch {
+    let account: Account
+    let shown: Binding<Bool>
+}
+
 /// A folder and the folders opened from it.
 struct FilesStack: View {
     let files: FilesModel
     let root: String
     @Binding var settingsShown: Bool
+    let launcher: Launch?
     @State private var opened: [String]
 
-    init(files: FilesModel, root: String, settingsShown: Binding<Bool>) {
+    init(files: FilesModel, root: String, settingsShown: Binding<Bool>, launcher: Launch?) {
         self.files = files
         self.root = root
+        self.launcher = launcher
         _settingsShown = settingsShown
-        _opened = State(initialValue: root == "/" ? LaunchSettings.testOpenPath.map { [$0] } ?? [] : [])
+        _opened = State(initialValue: [])
     }
 
     var body: some View {
@@ -113,11 +111,43 @@ struct FilesStack: View {
             folder(root)
                 .navigationDestination(for: String.self) { folder($0) }
         }
+        .task {
+            // Test builds: open a folder once the start has settled, as a
+            // tap would (the budget of a folder's first rows).
+            guard root == "/", let path = LaunchSettings.testOpenPath else { return }
+            try? await Task.sleep(for: .seconds(1))
+            opened = [path]
+        }
+        // One sheet for the stack (each folder's toolbar has the button).
+        .sheet(isPresented: launcher?.shown ?? .constant(false)) {
+            if let launcher {
+                NavigationStack {
+                    ScrollView {
+                        LauncherGrid(account: launcher.account) { _ in launcher.shown.wrappedValue = false }
+                            .padding()
+                    }
+                    .navigationTitle("Apps")
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Done") { launcher.shown.wrappedValue = false }
+                                .accessibilityIdentifier("launcher.done")
+                        }
+                    }
+                }
+                .frame(minWidth: 360, minHeight: 300)
+            }
+        }
     }
 
     private func folder(_ path: String) -> some View {
         FolderView(folder: files.folder(path))
             .toolbar {
+                if let launcher {
+                    ToolbarItem(placement: .primaryAction) {
+                        Button("Apps", systemImage: "square.grid.2x2") { launcher.shown.wrappedValue = true }
+                            .accessibilityIdentifier("launcher.open")
+                    }
+                }
                 #if os(iOS)
                 SettingsButton(shown: $settingsShown)
                 #endif

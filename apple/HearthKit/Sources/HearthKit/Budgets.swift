@@ -6,8 +6,9 @@ import Foundation
 public enum BudgetMeasurement: Equatable, Sendable {
     /// From the process's start to the first row of the Files list drawn
     /// from the cache, when the app opened signed in (budget: 400 ms on a
-    /// phone, 300 ms on a desktop).
-    case coldStartToFiles(Duration)
+    /// phone, 300 ms on a desktop); `sinceMain` is the part from the app's
+    /// own code starting (the rest is the system's launch and the loader).
+    case coldStartToFiles(Duration, sinceMain: Duration)
     /// From opening a folder to its first row drawn, when its rows were
     /// on the device (budget: 50 ms for 10,000 entries).
     case folderFirstRows(entries: Int, Duration)
@@ -16,12 +17,13 @@ public enum BudgetMeasurement: Equatable, Sendable {
     /// or paths: only what was measured.
     public var line: String {
         switch self {
-        case .coldStartToFiles(let d): "budget cold-start-files ms=\(Self.ms(d))"
+        case .coldStartToFiles(let d, let main): "budget cold-start-files ms=\(Self.ms(d)) main-ms=\(Self.ms(main))"
         case .folderFirstRows(let n, let d): "budget folder-first-rows entries=\(n) ms=\(Self.ms(d))"
         }
     }
 
-    static func ms(_ d: Duration) -> String {
+    /// Milliseconds with one decimal.
+    public static func ms(_ d: Duration) -> String {
         let (s, atto) = d.components
         let ms = Double(s) * 1000 + Double(atto) / 1e15
         return String(format: "%.1f", ms)
@@ -34,11 +36,13 @@ public enum BudgetMeasurement: Equatable, Sendable {
 public final class Budgets {
     private let sinceProcessStart: () -> Duration?
     private let report: (BudgetMeasurement) -> Void
+    /// When the app's own code started: the budgets are made first.
+    private let made = ContinuousClock.now
     /// Set when the app opened signed in: the next first rows drawn end
     /// the cold start.
     private var coldStartOpen = false
 
-    /// `sinceProcessStart` answers how long ago the process started (the
+    /// Made first thing at start. `sinceProcessStart` answers how long ago the process started (the
     /// kernel's own start time on Apple platforms).
     public init(sinceProcessStart: @escaping () -> Duration?, report: @escaping (BudgetMeasurement) -> Void) {
         self.sinceProcessStart = sinceProcessStart
@@ -56,7 +60,7 @@ public final class Budgets {
         report(.folderFirstRows(entries: entries, sinceOpen))
         if coldStartOpen {
             coldStartOpen = false
-            if let d = sinceProcessStart() { report(.coldStartToFiles(d)) }
+            if let d = sinceProcessStart() { report(.coldStartToFiles(d, sinceMain: ContinuousClock.now - made)) }
         }
     }
 

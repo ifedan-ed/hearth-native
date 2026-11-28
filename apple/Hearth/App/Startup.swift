@@ -5,6 +5,9 @@ import Foundation
 import HearthCore
 import HearthKit
 import os
+#if os(macOS)
+import AppKit
+#endif
 
 /// The app's start: the core and the app model, or why there is none.
 enum Startup {
@@ -13,17 +16,25 @@ enum Startup {
 
     @MainActor
     static func start() -> Startup {
+        // First, so the cold start's own part is measured from here.
+        let log = Logger(subsystem: "com.danvics.hearth", category: "budget")
+        let budgets = Budgets(sinceProcessStart: ProcessClock.sinceStart) { measurement in
+            log.notice("\(measurement.line, privacy: .public)")
+        }
         do {
+            let began = ContinuousClock.now
             let settings = try LaunchSettings.read()
             let events = CoreEvents()
             let config = CoreConfig(origin: settings.origin, dataDir: settings.dataDir.path,
                                     platform: Device.platform, build: Device.build, version: Device.version)
             let core = try Hearth(config: config, secrets: settings.secrets, observer: events)
-            let log = Logger(subsystem: "com.danvics.hearth", category: "budget")
-            let budgets = Budgets(sinceProcessStart: ProcessClock.sinceStart) { measurement in
-                log.notice("\(measurement.line, privacy: .public)")
-            }
-            return .ready(AppModel(core: core, events: events.stream, budgets: budgets))
+            let made = ContinuousClock.now
+            let app = AppModel(core: core, events: events.stream, budgets: budgets)
+            let resumed = ContinuousClock.now
+            // Where the start's own time goes (settings and the core; the
+            // kept session and the cache opened).
+            log.notice("budget start core-ms=\(BudgetMeasurement.ms(made - began), privacy: .public) resume-ms=\(BudgetMeasurement.ms(resumed - made), privacy: .public)")
+            return .ready(app)
         } catch {
             return .failed(CoreErrors.message(error))
         }
@@ -39,6 +50,8 @@ enum Startup {
 ///   HEARTH_TEST_STORAGE=1 keep the session in a file in the app's
 ///                        temporary folder (the Mac's ad hoc test build
 ///                        has no Keychain group: Config/CI.xcconfig)
+///   HEARTH_TEST_APPEARANCE=dark the Mac app in dark (the simulators'
+///                        appearance is set with simctl)
 ///   HEARTH_TEST_OPEN=PATH open that folder at start (the budget of a
 ///                        folder's first rows, measured with no UI test
 ///                        attached: ci/apple/ui-tests.sh)
@@ -96,6 +109,16 @@ struct LaunchSettings {
         static var testFile: Storage {
             let dir = FileManager.default.temporaryDirectory.appending(path: "HearthTest", directoryHint: .isDirectory)
             return Storage(dataDir: dir, secrets: FileSecretStore(file: dir.deletingLastPathComponent().appending(path: "hearth-test-secrets.json")))
+        }
+        #endif
+    }
+
+    /// The Mac app's appearance for the UI tests (HEARTH_TEST_APPEARANCE).
+    @MainActor
+    static func applyTestAppearance() {
+        #if HEARTH_TEST_SEAMS && os(macOS)
+        if ProcessInfo.processInfo.environment["HEARTH_TEST_APPEARANCE"] == "dark" {
+            NSApplication.shared.appearance = NSAppearance(named: .darkAqua)
         }
         #endif
     }

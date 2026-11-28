@@ -18,7 +18,11 @@ struct AppModelTests {
         #expect(root.count == 2 && root.entry(at: 0)?.name == "Docs")
         root.rowAppeared(at: 0)
         #expect(seen.value.count == 2)
-        #expect(seen.value.last == .coldStartToFiles(.milliseconds(120)))
+        guard case .coldStartToFiles(let total, let main) = seen.value.last else {
+            Issue.record("no cold start measured")
+            return
+        }
+        #expect(total == .milliseconds(120) && main < .seconds(1))
     }
 
     @Test func signsOutOnlyWhenTheCoreSaysSo() async {

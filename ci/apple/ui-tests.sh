@@ -57,7 +57,10 @@ standin=$!
 trap 'kill $standin 2>/dev/null' EXIT
 for _ in $(seq 1 50); do curl -fsS "$origin/api/v1/sync/hello" >/dev/null 2>&1 && break; sleep 0.1; done
 
-xcb=(xcodebuild -project apple/Hearth.xcodeproj -scheme Hearth -configuration Debug
+# The optimised build (Release) with the test settings of Config/CI.xcconfig:
+# the UI tests and the budgets' plain starts use one and the same app (the
+# Mac keeps an app's sandbox container to the signature that made it).
+xcb=(xcodebuild -project apple/Hearth.xcodeproj -scheme Hearth -configuration Release
   -destination "$destination" -xcconfig apple/Config/CI.xcconfig -derivedDataPath "$dd")
 step "build for testing ($device)"
 "${xcb[@]}" build-for-testing >"$out/logs/build-$device.log" 2>&1 || {
@@ -114,24 +117,15 @@ for c in $configs; do
   fi
 done
 
-# The speed budgets (plan 5.4), as a person meets them: an optimised build
-# (Release, with the test settings of Config/CI.xcconfig), started plainly
-# with no UI test attached, so neither a Debug build nor the harness's
-# accessibility traffic is measured. testBudgetsPrepare left demo signed in
-# with / and /Big in the cache; the Release app is installed over the
-# Debug one, which keeps both. One start each to warm up after installing
-# (not counted), then five counted: to the Files list, then with /Big
-# opened at start (HEARTH_TEST_OPEN).
-step "budgets ($device): optimised build"
-xcr=("${xcb[@]}")
-xcr[6]=Release
-"${xcr[@]}" build >"$out/logs/build-release-$device.log" 2>&1 || {
-  grep -E -A5 'error:' "$out/logs/build-release-$device.log" | head -40
-  exit 1
-}
+# The speed budgets (plan 5.4), as a person meets them: the same app,
+# started plainly with no UI test attached, so the harness's accessibility
+# traffic is not measured. testBudgetsPrepare left demo signed in with the
+# top folder in the cache. One start to warm up (not counted; with /Big
+# open, which also caches /Big), then five counted to the Files list and
+# five with /Big opened at start (HEARTH_TEST_OPEN).
+step "budgets ($device): plain starts"
 if [ -n "$sim" ]; then
   xcrun simctl ui "$udid" appearance light
-  xcrun simctl install "$udid" "$dd/Build/Products/Release-iphonesimulator/Hearth.app"
 else
   bin="$dd/Build/Products/Release/Hearth.app/Contents/MacOS/Hearth"
 fi
@@ -158,11 +152,10 @@ budget_log() {
     log show --start "$1" --predicate "$predicate" --style compact
   fi
 }
-start
+start /Big
 since=$(date "+%Y-%m-%d %H:%M:%S")
 for _ in 1 2 3 4 5; do start; done
 budget_log "$since" >"$out/logs/budget-cold-$device.log" 2>&1
-start /Big
 since=$(date "+%Y-%m-%d %H:%M:%S")
 for _ in 1 2 3 4 5; do start /Big; done
 budget_log "$since" >"$out/logs/budget-big-$device.log" 2>&1
@@ -177,6 +170,9 @@ def values(name, pattern):
     return [float(m.group(1)) for line in open(f"{logs}/budget-{name}-{device}.log", errors="replace")
             if (m := re.search(pattern, line))]
 cold = values("cold", r"budget cold-start-files ms=([\d.]+)")
+main = values("cold", r"budget cold-start-files ms=[\d.]+ main-ms=([\d.]+)")
+core = values("cold", r"budget start core-ms=([\d.]+)")
+resume = values("cold", r"budget start core-ms=[\d.]+ resume-ms=([\d.]+)")
 big = values("big", r"budget folder-first-rows entries=10000 ms=([\d.]+)")
 ok = True
 for name, vals, budget in (("cold start to the Files list from the cache", cold, cold_budget),
@@ -187,6 +183,12 @@ for name, vals, budget in (("cold start to the Files list from the cache", cold,
     ok &= med <= budget
     print(f"{device}: {name}: median {med:.1f} ms of {len(vals)} "
           f"({', '.join(f'{v:.1f}' for v in vals)}); budget {budget:.0f} ms: {'within' if med <= budget else 'OVER'}")
+# Where a cold start's time goes: the app's own part (from its first code
+# to the rows), and in it the core's making and the resume from the cache.
+for name, vals in (("of which from the app's first code", main), ("making the core", core),
+                   ("resuming from the cache", resume)):
+    if vals:
+        print(f"{device}:   {name}: median {statistics.median(vals):.1f} ms")
 sys.exit(0 if ok else 1)
 PY
 budgets=$?
