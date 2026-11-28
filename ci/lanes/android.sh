@@ -176,6 +176,33 @@ launches() {
   cold_median=$(median "${drawn[@]}")
 }
 
+# The 10,000-entry folder's budget (plan 5.4: first rows in 50 ms), on
+# the benchmark build, compiled, with /Big cached by StartupPrepare: the
+# app is started, the row "Big" found in uiautomator's dump of the screen
+# and tapped, and the app's span (tap to the first frame with rows,
+# hearth.timing "folder-first-rows /Big") read from the log. Ten times.
+big_open() {
+  local vals=()
+  for i in $(seq 1 10); do
+    adb shell am force-stop $pkg
+    adb shell am start -W -n $pkg/.app.MainActivity --es hearth.origin "$origin" >/dev/null
+    sleep 2
+    adb shell uiautomator dump /data/local/tmp/ui.xml >/dev/null
+    local b; b=$(adb shell cat /data/local/tmp/ui.xml | grep -o 'text="Big"[^>]*bounds="[^"]*"' | sed 's/.*bounds="\[\([0-9]*\),\([0-9]*\)\]\[\([0-9]*\),\([0-9]*\)\]"/\1 \2 \3 \4/' | head -1)
+    [ -n "$b" ] || { echo "no row Big on screen" >&2; failed+=(big-open); return; }
+    read -r x1 y1 x2 y2 <<<"$b"
+    adb logcat -c
+    adb shell input tap $(((x1 + x2) / 2)) $(((y1 + y2) / 2))
+    sleep 2
+    local ms; ms=$(adb logcat -d -s hearth.timing:I | sed -n 's/.*folder-first-rows \/Big \([0-9.]*\).*/\1/p' | tail -1)
+    echo "open /Big $i: first rows ${ms:-none} ms"
+    vals+=("${ms:-99999}")
+  done
+  local m; m=$(printf '%s\n' "${vals[@]}" | sort -n | sed -n 5,6p | awk '{s+=$1} END {print s/NR}')
+  echo "big-first-rows-cached-median-ms $m (budget 50) all: ${vals[*]}" | tee -a "$out/budgets.txt"
+  awk -v m="$m" 'BEGIN { exit !(m <= 50) }' || { failed+=(big-open); echo "/Big over budget: $m ms" >&2; }
+}
+
 # The cold start budget (plan 5.4: 400 ms on phones to a usable Files list
 # from the cache): the debug build signs in and lists / (StartupPrepare),
 # the benchmark build (debuggable off) is installed over it keeping that
@@ -191,6 +218,7 @@ cold_start() {
   launches installed
   adb shell cmd package compile -f -m speed-profile $pkg >/dev/null
   launches compiled
+  big_open
   awk -v m="$cold_median" 'BEGIN { exit !(m <= 400) }' || { failed+=(cold-start); echo "cold start over budget: $cold_median ms" >&2; }
   # Back to the debug build for anything after.
   adb install -r -d "$apks/debug/app-debug.apk" >/dev/null

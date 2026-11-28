@@ -42,7 +42,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.danvics.hearth.R
@@ -178,9 +180,10 @@ private fun EntryRow(e: FileEntry, selected: Boolean, onOpen: (FileEntry) -> Uni
     )
 }
 
-/** A centred icon and label: an empty or offline folder. */
+/** A centred icon and label (and a second line): an empty or offline
+ *  folder, a folder's summary. */
 @Composable
-private fun Label(icon: Int, text: String) {
+private fun Label(icon: Int, text: String, second: String? = null) {
     Column(
         Modifier.fillMaxSize().padding(24.dp),
         verticalArrangement = Arrangement.Center,
@@ -188,7 +191,10 @@ private fun Label(icon: Int, text: String) {
     ) {
         Icon(painterResource(icon), null, Modifier.size(40.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(8.dp))
-        Text(text, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(text, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+        if (second != null) {
+            Text(second, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+        }
     }
 }
 
@@ -197,7 +203,7 @@ private fun Label(icon: Int, text: String) {
 private fun FolderSummary(rows: FolderRows) {
     if (!rows.listed && rows.count == 0) return
     val name = if (rows.path == FilesModel.ROOT) stringResource(R.string.files) else rows.path.substringAfterLast('/')
-    Label(R.drawable.ic_folder, "$name\n" + stringResource(R.string.item_count, rows.count.toString()))
+    Label(R.drawable.ic_folder, name, pluralStringResource(R.plurals.items, rows.count, rows.count))
 }
 
 /** A file's details as a page of its own (phones). */

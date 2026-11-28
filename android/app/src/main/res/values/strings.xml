@@ -40,7 +40,10 @@
     <string name="shared">Shared</string>
     <string name="shared_people">With people</string>
     <string name="shared_public">By link</string>
-    <string name="item_count">%1$s items</string>
+    <plurals name="items">
+        <item quantity="one">%1$,d item</item>
+        <item quantity="other">%1$,d items</item>
+    </plurals>
 
     <!-- Settings -->
     <string name="account">Account</string>

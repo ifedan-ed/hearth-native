@@ -4,6 +4,8 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.ReportDrawn
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
@@ -21,9 +23,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -35,6 +35,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -66,7 +67,7 @@ fun SignInScreen(model: SignInModel, passkeys: PasskeyPrompt) {
             verticalArrangement = Arrangement.Center,
         ) {
             Column(Modifier.widthIn(max = 420.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Icon(painterResource(R.drawable.ic_app_files), null, Modifier.size(40.dp).align(Alignment.CenterHorizontally), tint = MaterialTheme.colorScheme.primary)
+                Icon(painterResource(R.drawable.ic_launcher_monochrome), null, Modifier.size(96.dp).align(Alignment.CenterHorizontally), tint = MaterialTheme.colorScheme.primary)
                 if (ui.secondStep) SecondStep(ui, model, passkeys) else FirstStep(ui, model, passkeys)
             }
         }
@@ -76,6 +77,9 @@ fun SignInScreen(model: SignInModel, passkeys: PasskeyPrompt) {
 @Composable
 private fun FirstStep(ui: SignInUi, model: SignInModel, passkeys: PasskeyPrompt) {
     var shown by rememberSaveable { mutableStateOf(false) }
+    val focus = LocalFocusManager.current
+    // The keyboard goes when a step is sent, so the next screen is not under it.
+    val submit = { focus.clearFocus(); model.submitPassword() }
     Title(R.string.sign_in)
     OutlinedTextField(
         value = ui.login, onValueChange = model::setLogin,
@@ -88,7 +92,7 @@ private fun FirstStep(ui: SignInUi, model: SignInModel, passkeys: PasskeyPrompt)
         label = { Text(stringResource(R.string.password)) }, singleLine = true, enabled = !ui.busy,
         visualTransformation = if (shown) VisualTransformation.None else PasswordVisualTransformation(),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Go),
-        keyboardActions = KeyboardActions(onGo = { model.submitPassword() }),
+        keyboardActions = KeyboardActions(onGo = { submit() }),
         trailingIcon = {
             IconButton(onClick = { shown = !shown }) {
                 Icon(
@@ -100,7 +104,7 @@ private fun FirstStep(ui: SignInUi, model: SignInModel, passkeys: PasskeyPrompt)
         modifier = Modifier.fillMaxWidth().testTag("password"),
     )
     Problem(ui.error)
-    Button(onClick = model::submitPassword, enabled = !ui.busy, modifier = Modifier.fillMaxWidth().testTag("sign-in")) {
+    Button(onClick = submit, enabled = !ui.busy, modifier = Modifier.fillMaxWidth().testTag("sign-in")) {
         Text(stringResource(R.string.sign_in))
     }
     OutlinedButton(onClick = { model.passkeyAlone(passkeys) }, enabled = !ui.busy, modifier = Modifier.fillMaxWidth().testTag("passkey")) {
@@ -109,18 +113,22 @@ private fun FirstStep(ui: SignInUi, model: SignInModel, passkeys: PasskeyPrompt)
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SecondStep(ui: SignInUi, model: SignInModel, passkeys: PasskeyPrompt) {
     BackHandler(onBack = model::back)
+    val focus = LocalFocusManager.current
+    val submit = { focus.clearFocus(); model.submitCode() }
     Title(R.string.second_factor)
     if (ui.factors.size > 1) {
-        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-            ui.factors.forEachIndexed { i, f ->
-                SegmentedButton(
+        // Chips, not segmented buttons: they wrap when the text is large.
+        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ui.factors.forEach { f ->
+                FilterChip(
                     selected = ui.factor == f, onClick = { model.choose(f) },
-                    shape = SegmentedButtonDefaults.itemShape(i, ui.factors.size),
+                    label = { Text(stringResource(f.label)) },
                     modifier = Modifier.testTag("factor:${f.wire}"),
-                ) { Text(stringResource(f.label), maxLines = 1) }
+                )
             }
         }
     }
@@ -139,11 +147,11 @@ private fun SecondStep(ui: SignInUi, model: SignInModel, passkeys: PasskeyPrompt
                 keyboardType = if (backup) KeyboardType.Ascii else KeyboardType.NumberPassword,
                 imeAction = ImeAction.Done, autoCorrectEnabled = false,
             ),
-            keyboardActions = KeyboardActions(onDone = { model.submitCode() }),
+            keyboardActions = KeyboardActions(onDone = { submit() }),
             modifier = Modifier.fillMaxWidth().testTag("code"),
         )
         Problem(ui.error)
-        Button(onClick = model::submitCode, enabled = !ui.busy, modifier = Modifier.fillMaxWidth().testTag("verify")) {
+        Button(onClick = submit, enabled = !ui.busy, modifier = Modifier.fillMaxWidth().testTag("verify")) {
             Text(stringResource(R.string.verify))
         }
     }
