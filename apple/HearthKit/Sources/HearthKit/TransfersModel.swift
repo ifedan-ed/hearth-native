@@ -1,0 +1,108 @@
+// The transfers view's model: uploads and downloads with their progress,
+// conflicts to settle, and the changes Hearth refused.
+
+import Foundation
+import HearthCore
+import Observation
+
+@MainActor
+@Observable
+public final class TransfersModel {
+    /// Unfinished transfers, and those finished in the last minute.
+    public private(set) var items: [TransferInfo] = []
+    /// Changes made offline that Hearth refused (or that still wait).
+    public private(set) var pending: [PendingChange] = []
+    /// Bytes done per transfer, from the core's progress (between the
+    /// list's reads).
+    public private(set) var done: [Int64: Int64] = [:]
+    public private(set) var error: String?
+    @ObservationIgnored private let core: any HearthProtocol
+
+    init(core: any HearthProtocol) {
+        self.core = core
+        reload()
+    }
+
+    /// Transfers not finished yet (the badge on the transfers button).
+    public var active: Int { items.filter { $0.state == .queued || $0.state == .conflict || $0.state == .failed }.count }
+
+    /// Something needs the person: a conflict, a failure or a refusal.
+    public var needsAttention: Bool {
+        items.contains { $0.state == .conflict || $0.state == .failed } || pending.contains(where: \.refused)
+    }
+
+    /// A transfer's share done, 0 to 1.
+    public func fraction(_ t: TransferInfo) -> Double {
+        guard t.size > 0 else { return t.state == .done ? 1 : 0 }
+        return min(1, Double(max(done[t.id] ?? 0, t.done)) / Double(t.size))
+    }
+
+    /// Reads the transfers and queued changes again.
+    public func reload() {
+        do {
+            items = try core.transfers().filter { $0.state != .cancelled }
+            pending = try core.pendingChanges()
+            for t in items where t.state == .done { done[t.id] = nil }
+        } catch {
+            self.error = CoreErrors.message(error)
+        }
+    }
+
+    func progress(id: Int64, done: Int64, size: Int64) {
+        self.done[id] = done
+    }
+
+    public func resolve(_ t: TransferInfo, _ how: Resolution) {
+        act { try self.core.resolveConflict(id: t.id, how: how) }
+    }
+
+    public func retry(_ t: TransferInfo) {
+        act { try self.core.retryTransfer(id: t.id) }
+    }
+
+    public func cancel(_ t: TransferInfo) {
+        act { try self.core.cancelTransfer(id: t.id) }
+    }
+
+    /// Lets a refused change go; the folders it touched are listed again.
+    public func drop(_ p: PendingChange) async {
+        do {
+            try await core.dropPending(n: p.n)
+        } catch {
+            self.error = CoreErrors.message(error)
+        }
+        reload()
+    }
+
+    /// The words of a transfer's state.
+    public static func words(_ t: TransferInfo) -> String {
+        switch t.state {
+        case .queued: t.kind == .upload ? "Uploading" : "Downloading"
+        case .done: "Done"
+        case .failed: t.error.isEmpty ? "Failed" : t.error
+        case .conflict: t.error == "exists" ? "A file of this name exists" : "Changed on Hearth"
+        case .cancelled: "Cancelled"
+        }
+    }
+
+    /// A queued change's words.
+    public static func words(_ p: PendingChange) -> String {
+        let name = p.path.split(separator: "/").last.map(String.init) ?? p.path
+        let what = switch p.kind {
+        case "mkdir": "New folder \(name)"
+        case "move": "Move \(name)"
+        case "delete": "Delete \(name)"
+        default: "Favourite \(name)"
+        }
+        return p.refused ? "\(what): \(p.error)" : what
+    }
+
+    private func act(_ work: () throws -> Void) {
+        do {
+            try work()
+        } catch {
+            self.error = CoreErrors.message(error)
+        }
+        reload()
+    }
+}

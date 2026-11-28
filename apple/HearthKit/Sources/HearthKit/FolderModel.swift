@@ -126,17 +126,26 @@ public final class FolderModel {
     }
 }
 
-/// The signed-in account's folders, one model per path for the session,
-/// so going back to a folder finds it as it was left.
+/// The signed-in account's Files: one model per folder and place for the
+/// session (going back finds it as it was left), the search, the
+/// transfers, and the notice of a change Hearth refused.
 @MainActor
+@Observable
 public final class FilesModel {
-    private var folders: [String: FolderModel] = [:]
-    private let core: any HearthProtocol
-    private let budgets: Budgets
+    /// A short message about something that could not be done, shown once.
+    public var notice: String?
+    public let search: SearchModel
+    public let transfers: TransfersModel
+    @ObservationIgnored private var folders: [String: FolderModel] = [:]
+    @ObservationIgnored private var placeModels: [Place: PlaceModel] = [:]
+    @ObservationIgnored let core: any HearthProtocol
+    @ObservationIgnored private let budgets: Budgets
 
     init(core: any HearthProtocol, budgets: Budgets) {
         self.core = core
         self.budgets = budgets
+        search = SearchModel(core: core)
+        transfers = TransfersModel(core: core)
     }
 
     /// The folder at `path`, made on first use.
@@ -147,17 +156,49 @@ public final class FilesModel {
         return folder
     }
 
+    /// A place other than My files, made on first use.
+    public func place(_ place: Place) -> PlaceModel {
+        if let m = placeModels[place] { return m }
+        let m = PlaceModel(core: core, place: place)
+        placeModels[place] = m
+        return m
+    }
+
     /// The top of the tree.
     public var root: FolderModel { folder("/") }
 
-    /// The places of the sidebar (iPad, Mac): the top, then its folders,
-    /// from the cache.
-    public var places: [FileEntry] {
-        let root = root
-        return Array((0..<root.count).lazy.compactMap { root.entry(at: $0) }.prefix { $0.isDir })
+    /// The top's folders, from the cache (the sidebar's and the move
+    /// picker's first level).
+    public var places: [FileEntry] { subfolders(of: "/") }
+
+    /// A folder's folders, from the cache (folders come first).
+    public func subfolders(of path: String) -> [FileEntry] {
+        let f = folder(path)
+        return Array((0..<f.count).lazy.compactMap { f.entry(at: $0) }.prefix { $0.isDir })
+    }
+
+    /// Adds something shared with one to one's files.
+    public func addToMyFiles(_ row: PlaceRow) async {
+        await perform {
+            _ = try await self.core.addToMyFiles(shareId: row.shareId)
+            _ = try? await self.core.refreshList(list: .sharedWithMe)
+        }
+        place(.sharedWithMe).reload()
+    }
+
+    /// The sharing screen's model for an entry.
+    public func sharing(_ entry: FileEntry) -> SharingModel {
+        SharingModel(core: core, entry: entry)
+    }
+
+    /// The notice was shown.
+    public func noticeSeen() {
+        notice = nil
     }
 
     func folderChanged(_ path: String) {
         folders[path]?.reload()
+        // Favourites, shares and kept files may show rows of that folder.
+        for m in placeModels.values { m.reload() }
     }
 }
