@@ -2,6 +2,39 @@
 
 Choices with lasting effect, and why. Newest first.
 
+## Android: the secrets in one sealed file (2026-11-28)
+
+The core's secrets (the session's token, the kept account, the sync
+token) live in one file sealed with AES-GCM by a key that never leaves the
+Android Keystore, not one Keystore entry or one encrypted preference per
+key. The cold start reads two of them; one Keystore operation instead of
+several is what the 400 ms budget can afford. androidx.security-crypto,
+the usual wrapper, is deprecated. A file the key cannot open (the key was
+removed with the lock screen) reads as empty: sign-in, which is all that
+can be done without the key.
+
+## Android: the speed budgets on a release build (2026-11-28)
+
+A debuggable build runs Compose several times slower than an installed
+app, so the budgets are measured on the benchmark build type: the release
+build (R8, debuggable off, the baseline profile) signed with the debug key
+and taking the stand-in's address from the launch intent like a debug
+build. The cold start is `am start` on it, installed over a debug build
+that signed in and cached the folders, first as installed and then after
+the compile Android does when the device is idle; the 10,000-entry
+folder's first rows are a tap found through uiautomator and the app's own
+trace span. Macrobenchmark was not used: it needs a module of its own and
+its own build of the app, for the same two numbers.
+
+## Android: AGP 8.13 and Compose 1.11 while Gradle is 8.14.3 (2026-11-28)
+
+The native image pins Gradle 8.14.3 (no wrapper jar in git). AGP 9 needs
+Gradle 9, and the AndroidX releases since mid-2026 (Compose 1.12, core
+1.19) ask for AGP 9.1 and compileSdk 37. So the app is on AGP 8.13.2,
+Kotlin 2.3.21 and the Compose BOM 2026.06.01 (Compose 1.11, Material 3
+1.4), all compiling against SDK 36. Raising Gradle, AGP and SDK 37 is one
+change, with the image.
+
 ## UniFFI 0.32 for every platform (2026-11-28)
 
 The C# generator (NordSecurity/uniffi-bindgen-cs) follows UniFFI with a

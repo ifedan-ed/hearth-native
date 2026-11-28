@@ -155,16 +155,17 @@ drawn_ms() {
   sed -n 's/.*Fully drawn [^ ]* +\(\([0-9]*\)s\)\{0,1\}\([0-9]*\)ms.*/\2 \3/p' | head -1 | awk '{ if (NF == 2) print $1 * 1000 + $2; else print $1 }'
 }
 
-# launches LABEL: eleven cold launches of the installed app; the first is
+# launches LABEL [ACTIVITY]: eleven cold launches of the installed app
+# (MainActivity, or ACTIVITY); the first is
 # a warm-up, the median of the other ten is recorded as LABEL. For each:
 # am start's first frame, its "Fully drawn" (the Files list from the
 # cache: FolderPane's ReportDrawnWhen), and the app's own marks.
 launches() {
-  local label=$1 totals=() drawn=() rows=()
+  local label=$1 activity=${2:-.app.MainActivity} totals=() drawn=() rows=()
   for i in $(seq 0 10); do
     adb shell am force-stop $pkg
     adb logcat -c
-    local r; r=$(adb shell am start -W -n $pkg/.app.MainActivity --es hearth.origin "$origin" | tr -d '\r')
+    local r; r=$(adb shell am start -W -n "$pkg/$activity" --es hearth.origin "$origin" | tr -d '\r')
     sleep 3
     local log; log=$(adb logcat -d)
     local d; d=$(drawn_ms <<<"$log")
@@ -182,7 +183,7 @@ launches() {
     echo "cold-start-$label-first-rows-mark-median-ms $(median "${rows[@]}")"
     echo "cold-start-$label-files-list-all-ms ${drawn[*]}"
   } | tee -a "$out/budgets.txt"
-  cold_median=$(median "${drawn[@]}")
+  [ "$label" = floor ] || cold_median=$(median "${drawn[@]}")
 }
 
 # The 10,000-entry folder's budget (plan 5.4: first rows in 50 ms), on
@@ -228,6 +229,9 @@ cold_start() {
   launches installed
   adb shell cmd package compile -f -m speed-profile $pkg >/dev/null
   launches compiled
+  # The floor: one text in Material 3 in this process, no core, same
+  # build and device; what is above it is the app's own cost.
+  launches floor .app.FloorActivity
   big_open
   awk -v m="$cold_median" 'BEGIN { exit !(m <= 400) }' || { failed+=(cold-start); echo "cold start over budget: $cold_median ms" >&2; }
   # Back to the debug build for anything after.
