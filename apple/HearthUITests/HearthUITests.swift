@@ -123,12 +123,12 @@ final class HearthUITests: XCTestCase {
         tap("signin.mail")
         wait("signin.code")
         shot("email", "01-code-sent")
-        app.open(URL(string: "hearth:///app/signin/code#a=demo%40example.org&c=123456&s=st-1")!)
+        openLink(URL(string: "hearth:///app/signin/code#a=demo%40example.org&c=123456&s=st-1")!)
         wait("file.Documents")
         shot("email", "02-signed-in")
 
         launch(reset: true)
-        app.open(URL(string: "hearth:///app/signin/code#a=demo%40example.org&c=123456&s=st-other")!)
+        openLink(URL(string: "hearth:///app/signin/code#a=demo%40example.org&c=123456&s=st-other")!)
         wait("signin.othercode")
         shot("email", "03-other-device")
         tap("signin.here")
@@ -143,15 +143,15 @@ final class HearthUITests: XCTestCase {
         launch(reset: true)
         signIn("demo", "demo")
         wait("file.Documents")
-        app.open(URL(string: "hearth:///files/all/Documents/Letters")!)
+        openLink(URL(string: "hearth:///files/all/Documents/Letters")!)
         XCTAssertTrue(app.staticTexts["Letters"].firstMatch.waitForExistence(timeout: 10), "Letters did not open")
         shot("links", "01-folder")
-        app.open(URL(string: "hearth:///s/abc123")!)
+        openLink(URL(string: "hearth:///s/abc123")!)
         wait("web.done")
         shot("links", "02-public-link")
         tap("web.done")
         // A screen not native yet: signed in through a web ticket.
-        app.open(URL(string: "hearth:///mail")!)
+        openLink(URL(string: "hearth:///mail")!)
         wait("web.done")
         Thread.sleep(forTimeInterval: 2)
         shot("links", "03-web-screen")
@@ -288,6 +288,17 @@ final class HearthUITests: XCTestCase {
         }
     }
 
+    /// Hands a link to the app through the system, as another app would
+    /// (the same route as `simctl openurl`). iOS asks "Open in Hearth?" for
+    /// a scheme opened from outside the app: the test answers Open.
+    private func openLink(_ url: URL) {
+        app.open(url)
+        #if os(iOS)
+        let open = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Open"]
+        if open.waitForExistence(timeout: 3) { open.tap() }
+        #endif
+    }
+
     /// Replaces a field's text.
     private func replace(_ id: String, _ text: String) {
         let e = element(id)
@@ -326,7 +337,8 @@ final class HearthUITests: XCTestCase {
             return
         }
         let byLabel = app.buttons.matching(NSPredicate(format: "label == 'Sign out' AND identifier != 'settings.signout'")).firstMatch
-        XCTAssertTrue(byLabel.waitForExistence(timeout: 5), "the dialog's Sign out did not appear")
+        if !byLabel.waitForExistence(timeout: 5) { shot("failed", "signout-dialog") }
+        XCTAssertTrue(byLabel.exists, "the dialog's Sign out did not appear")
         byLabel.tap()
     }
 

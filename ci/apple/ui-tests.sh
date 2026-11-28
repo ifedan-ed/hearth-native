@@ -123,18 +123,6 @@ for c in $configs; do
   fi
 done
 
-# A link handed to the simulator as another app would hand it (simctl
-# openurl), with the app's scheme: universal links (https) need the AASA
-# verified, which the simulator cannot do. The last UI test left demo or
-# twofa signed in; the folder opens over the cached top.
-if [ -n "$sim" ]; then
-  step "openurl ($device)"
-  xcrun simctl openurl "$udid" "hearth:///files/all/Photos"
-  sleep 4
-  xcrun simctl io "$udid" screenshot "$out/shots/links-openurl-photos-$device.png" >/dev/null 2>&1
-  xcrun simctl terminate "$udid" com.danvics.hearth
-fi
-
 # The speed budgets (plan 5.4), as a person meets them: the same app,
 # started plainly with no UI test attached, so the harness's accessibility
 # traffic is not measured. testBudgetsPrepare (run here, against this

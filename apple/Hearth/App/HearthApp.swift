@@ -13,6 +13,9 @@ struct HearthApp: App {
             case .ready(let app):
                 RootView().environment(app)
                     .onAppear(perform: LaunchSettings.applyTestAppearance)
+                    // A link goes to the open window (on the Mac a window
+                    // group would otherwise open a new window for each).
+                    .handlesExternalEvents(preferring: ["*"], allowing: ["*"])
             case .failed(let message): StartupFailedView(message: message)
             }
         }
