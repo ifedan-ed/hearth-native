@@ -270,8 +270,8 @@ final class HearthUITests: XCTestCase {
     private func png(_ shot: XCUIScreenshot) -> Data {
         #if os(iOS)
         let turn: UIImage.Orientation? = switch XCUIDevice.shared.orientation {
-        case .landscapeLeft: .right
-        case .landscapeRight: .left
+        case .landscapeLeft: .left
+        case .landscapeRight: .right
         default: nil
         }
         guard let turn, let cg = shot.image.cgImage else { return shot.pngRepresentation }
