@@ -14,13 +14,24 @@
 //!     poll;
 //!   - the mailed code for demo@example.org (123456) with its state, web
 //!     tickets and their exchange, and a plain page for any web address
-//!     (what a web screen shows).
+//!     (what a web screen shows);
+//!   - Files as the apps use it (files.rs): listing with a validator,
+//!     changes, content with ranges, one-PUT and chunked uploads with
+//!     their conditions, thumbnails, favourites, recent, search and
+//!     sharing (shares.rs); `POST /standin/reset` puts the tree back as it
+//!     started, for tests that change it.
 //!
-//! It is a test tool: one thread, tokens kept in memory, no TLS.
+//! It is a test tool: a thread per request over one locked state, tokens
+//! kept in memory, no TLS.
 
 use serde_json::{Value, json};
 use std::collections::HashSet;
+use std::sync::{Arc, Mutex};
 use tiny_http::{Header, Method, Request, Response, Server};
+
+mod files;
+mod png;
+mod shares;
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
@@ -36,14 +47,52 @@ fn main() {
         std::process::exit(1);
     });
     eprintln!("hearth-standin: listening on {listen}");
-    let mut state = State::default();
+    let state = Arc::new(Mutex::new(State { tree: files::Tree::fixed(), ..State::default() }));
     for req in server.incoming_requests() {
-        state.handle(req);
+        let state = state.clone();
+        // A thread each: a long download never holds up a listing.
+        std::thread::spawn(move || handle(&state, req));
     }
+}
+
+/// One request: the body read and the answer written outside the lock.
+fn handle(state: &Mutex<State>, mut req: Request) {
+    let mut body = Vec::with_capacity(req.body_length().unwrap_or(0));
+    let _ = req.as_reader().read_to_end(&mut body);
+    let url = url::Url::parse(&format!("http://x{}", req.url())).expect("request path");
+    let headers: Vec<(String, String)> = req
+        .headers()
+        .iter()
+        .map(|h| (h.field.as_str().as_str().to_ascii_lowercase(), h.value.as_str().to_string()))
+        .collect();
+    let answer = state.lock().unwrap_or_else(|e| e.into_inner()).answer(req.method(), &url, &headers, body);
+    let _ = req.respond(answer);
+}
+
+/// What a request is answered with.
+type Answer = Response<Box<dyn std::io::Read + Send>>;
+
+/// A JSON answer.
+fn json_answer(status: u16, v: &Value) -> Answer {
+    // 204 and 304 have no body at all.
+    let text = if status == 204 || status == 304 { String::new() } else { v.to_string() };
+    let len = text.len();
+    Response::new(
+        status.into(),
+        vec![
+            Header::from_bytes("Content-Type", "application/json").unwrap(),
+            Header::from_bytes("X-Hearth-API", "1").unwrap(),
+        ],
+        Box::new(std::io::Cursor::new(text.into_bytes())) as Box<dyn std::io::Read + Send>,
+        Some(len),
+        None,
+    )
 }
 
 #[derive(Default)]
 struct State {
+    /// The file tree and the shares.
+    tree: files::Tree,
     /// App sessions signed in (token "s-<user>").
     sessions: HashSet<String>,
     /// Polls of the open device grant.
@@ -57,31 +106,29 @@ struct State {
 }
 
 impl State {
-    fn handle(&mut self, mut req: Request) {
-        let url = url::Url::parse(&format!("http://x{}", req.url())).expect("request path");
-        let mut body = String::new();
-        let _ = req.as_reader().read_to_string(&mut body);
+    fn answer(&mut self, m: &Method, url: &url::Url, headers: &[(String, String)], raw: Vec<u8>) -> Answer {
+        let text = String::from_utf8_lossy(&raw).to_string();
         // The web side a web view sees: the ticket's exchange (a form,
         // answered with a redirect) and a plain page for any web address.
-        if let Some(res) = self.web(req.method(), url.path(), &body) {
-            let _ = req.respond(res);
-            return;
+        if let Some(res) = self.web(m, url.path(), &text) {
+            return res.boxed();
         }
-        let body: Value = serde_json::from_str(&body).unwrap_or(Value::Null);
-        let bearer = req
-            .headers()
+        if *m == Method::Post && url.path() == "/standin/reset" {
+            self.tree = files::Tree::fixed();
+            return json_answer(204, &Value::Null);
+        }
+        let bearer = headers
             .iter()
-            .find(|h| h.field.equiv("Authorization"))
-            .map(|h| h.value.as_str().trim_start_matches("Bearer ").to_string())
+            .find(|(k, _)| k == "authorization")
+            .map(|(_, v)| v.trim_start_matches("Bearer ").to_string())
             .unwrap_or_default();
-        let (status, answer) = self.route(req.method(), url.path(), &url, &body, &bearer);
-        // 204 has no body at all.
-        let text = if status == 204 { String::new() } else { answer.to_string() };
-        let res = Response::from_string(text)
-            .with_status_code(status)
-            .with_header(Header::from_bytes("Content-Type", "application/json").unwrap())
-            .with_header(Header::from_bytes("X-Hearth-API", "1").unwrap());
-        let _ = req.respond(res);
+        let signed_in = self.sessions.contains(&bearer);
+        if signed_in && let Some(res) = self.tree.route(m, url, headers, raw) {
+            return res;
+        }
+        let body: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
+        let (status, answer) = self.route(m, url.path(), &body, &bearer);
+        json_answer(status, &answer)
     }
 
     fn web(&mut self, m: &Method, path: &str, body: &str) -> Option<Response<std::io::Cursor<Vec<u8>>>> {
@@ -109,7 +156,7 @@ impl State {
         None
     }
 
-    fn route(&mut self, m: &Method, path: &str, url: &url::Url, body: &Value, bearer: &str) -> (u16, Value) {
+    fn route(&mut self, m: &Method, path: &str, body: &Value, bearer: &str) -> (u16, Value) {
         let signed_in = self.sessions.contains(bearer);
         match (m, path) {
             (Method::Post, "/api/v1/auth/signin") => {
@@ -139,13 +186,6 @@ impl State {
                 (204, Value::Null)
             }
             (Method::Get, "/api/v1/auth/me") if signed_in => (200, boot(bearer, Some(&bearer[2..]), &[])),
-            (Method::Get, "/api/v1/files/list") if signed_in => {
-                let p = url.query_pairs().find(|(k, _)| k == "path").map(|(_, v)| v.into_owned()).unwrap_or("/".into());
-                match listing(&p) {
-                    Some(l) => (200, l),
-                    None => problem(404, "not_found", "No such folder"),
-                }
-            }
             // The mailed code: demo@example.org gets 123456; the start's
             // state is "st-<n>", and a verify with another state is refused
             // as Hearth refuses it.
@@ -226,57 +266,4 @@ fn boot(token: &str, user: Option<&str>, pending: &[&str]) -> Value {
         b["user"] = json!({"id": if u == "demo" { 1 } else { 2 }, "username": u, "displayName": display});
     }
     b
-}
-
-fn item(path: &str, dir: bool, size: i64, n: i64) -> Value {
-    let name = path.rsplit('/').next().unwrap_or("");
-    let mime = if dir {
-        "httpd/unix-directory"
-    } else if name.ends_with(".pdf") {
-        "application/pdf"
-    } else if name.ends_with(".jpg") {
-        "image/jpeg"
-    } else {
-        "text/plain"
-    };
-    json!({
-        "id": n, "path": path, "name": name, "isDir": dir, "size": size,
-        // Fixed dates: screenshots stay the same from run to run.
-        "mtime": format!("2026-11-{:02}T09:30:00Z", 1 + n % 27), "etag": format!("e{n}"), "mime": mime,
-        "permissions": 31, "favourite": n % 7 == 0, "tags": [], "comments": 0, "preview": !dir
-    })
-}
-
-/// The fixed tree.
-fn listing(path: &str) -> Option<Value> {
-    let path = if path.len() > 1 { path.trim_end_matches('/') } else { path };
-    let kids: Vec<Value> = match path {
-        "/" => vec![
-            item("/Documents", true, 4_200_000, 2),
-            item("/Photos", true, 182_000_000, 3),
-            item("/Notes", true, 12_000, 4),
-            item("/Big", true, 10_000, 5),
-            item("/Budget 2026.xlsx", false, 48_213, 6),
-            item("/Reading list.pdf", false, 1_204_311, 7),
-            item("/Welcome.txt", false, 1_024, 8),
-        ],
-        "/Documents" => {
-            vec![item("/Documents/Letters", true, 80_000, 10), item("/Documents/Contract.pdf", false, 230_114, 11)]
-        }
-        "/Photos" => {
-            (0..24).map(|i| item(&format!("/Photos/IMG_{:04}.jpg", 1000 + i), false, 3_100_000 + i, 20 + i)).collect()
-        }
-        "/Notes" | "/Documents/Letters" => vec![],
-        "/Big" => (0..10_000)
-            .map(|i| {
-                let dir = i % 10 == 0;
-                let name = if dir { format!("/Big/folder {i:05}") } else { format!("/Big/file {i:05}.txt") };
-                item(&name, dir, i, 100 + i)
-            })
-            .collect(),
-        _ => return None,
-    };
-    Some(
-        json!({"folder": item(path, true, 0, 1), "children": kids, "quota": {"used": 187_000_000, "limit": 10_000_000_000i64}}),
-    )
 }

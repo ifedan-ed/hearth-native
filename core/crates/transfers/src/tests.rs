@@ -68,7 +68,9 @@ impl Respond for Fake {
                 let b: serde_json::Value = serde_json::from_slice(&r.body).unwrap();
                 let id = b["id"].as_str().unwrap().to_string();
                 h.uploads.insert(id.clone(), (b["path"].as_str().unwrap().into(), HashMap::new()));
-                ResponseTemplate::new(201).set_body_json(serde_json::json!({"id": id, "path": b["path"], "size": b["size"], "chunks": [], "created": ""}))
+                ResponseTemplate::new(201).set_body_json(
+                    serde_json::json!({"id": id, "path": b["path"], "size": b["size"], "chunks": [], "created": ""}),
+                )
             }
             ("PUT", _) if parts.len() == 4 && parts[1] == "files" && parts[2] == "uploads" => problem(404, "x"),
             ("PUT", _) if parts.len() == 5 && parts[2] == "uploads" => {
@@ -215,7 +217,15 @@ async fn the_platform_sends_the_same_steps() {
         assert!(t.next_steps(&api, 4).unwrap().is_empty(), "a step out holds its transfer");
         let Some(s) = steps.into_iter().next() else { break };
         // What a background URLSession does: send the file, hand back.
-        let answer = api.send_file(&s.request, s.body_file.as_ref().unwrap(), 0, std::fs::metadata(s.body_file.as_ref().unwrap()).unwrap().len()).await.unwrap();
+        let answer = api
+            .send_file(
+                &s.request,
+                s.body_file.as_ref().unwrap(),
+                0,
+                std::fs::metadata(s.body_file.as_ref().unwrap()).unwrap().len(),
+            )
+            .await
+            .unwrap();
         if let Some(fin) = t.step_done(&s.step, &answer).unwrap() {
             finished = Some(fin);
         }

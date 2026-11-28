@@ -44,7 +44,8 @@ fn label(device: &str) -> String {
 
 /// `yyyy-MM-dd HH.mm.ss`, UTC.
 fn stamp(at_ms: i64) -> String {
-    let t = time::OffsetDateTime::from_unix_timestamp(at_ms.div_euclid(1000)).unwrap_or(time::OffsetDateTime::UNIX_EPOCH);
+    let t =
+        time::OffsetDateTime::from_unix_timestamp(at_ms.div_euclid(1000)).unwrap_or(time::OffsetDateTime::UNIX_EPOCH);
     format!(
         "{:04}-{:02}-{:02} {:02}.{:02}.{:02}",
         t.year(),
@@ -64,7 +65,10 @@ mod tests {
     fn names_keep_the_extension_and_fit() {
         // 2026-11-28 10:30:05 UTC
         let at = 1_795_861_805_000;
-        assert_eq!(conflict_name("Budget.xlsx", "Ada's iPhone", at), "Budget (conflict Ada's iPhone, 2026-11-28 10.30.05).xlsx");
+        assert_eq!(
+            conflict_name("Budget.xlsx", "Ada's iPhone", at),
+            "Budget (conflict Ada's iPhone, 2026-11-28 10.30.05).xlsx"
+        );
         assert_eq!(conflict_name("notes", "a/b(c)", at), "notes (conflict abc, 2026-11-28 10.30.05)");
         let long = conflict_name(&format!("{}.txt", "a".repeat(300)), "D", at);
         assert!(long.len() <= MAX_NAME && long.ends_with(").txt"));

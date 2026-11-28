@@ -206,7 +206,13 @@ impl Client {
 
     /// A stream operation's request, complete with the app's headers and
     /// the token as they are now (generated `<id>_request` calls).
-    fn raw_request(&self, method: &str, path: &str, query: &[(&str, String)], headers: &[(&str, String)]) -> RawRequest {
+    fn raw_request(
+        &self,
+        method: &str,
+        path: &str,
+        query: &[(&str, String)],
+        headers: &[(&str, String)],
+    ) -> RawRequest {
         let mut url = self.base.join(path.trim_start_matches('/')).expect("a generated path joins the base");
         if !query.is_empty() {
             url.query_pairs_mut().extend_pairs(query.iter().map(|(k, v)| (*k, v.as_str())));
@@ -227,7 +233,7 @@ impl Client {
         use tokio::io::{AsyncReadExt, AsyncSeekExt};
         let mut f = tokio::fs::File::open(file).await.map_err(|e| Error::Local(format!("{}: {e}", file.display())))?;
         f.seek(std::io::SeekFrom::Start(offset)).await.map_err(|e| Error::Local(e.to_string()))?;
-        let body = reqwest::Body::wrap_stream(tokio_util::io::ReaderStream::with_capacity(f.take(len), 256 * 1024));
+        let body = reqwest::Body::wrap_stream(tokio_util::io::ReaderStream::with_capacity(f.take(len), 1 << 20));
         let res = self
             .raw_builder(req)?
             .header(reqwest::header::CONTENT_LENGTH, len)
@@ -260,7 +266,8 @@ impl Client {
         progress: &(dyn Fn(u64) + Send + Sync),
     ) -> Result<RawAnswer, Error> {
         use tokio::io::AsyncWriteExt;
-        let mut res = self.raw_builder(req)?.timeout(Duration::from_secs(3600)).send().await.map_err(|_| Error::Offline)?;
+        let mut res =
+            self.raw_builder(req)?.timeout(Duration::from_secs(3600)).send().await.map_err(|_| Error::Offline)?;
         self.note_api(res.headers());
         let status = res.status().as_u16();
         let headers = answer_headers(res.headers());
@@ -268,7 +275,7 @@ impl Client {
             let body = res.bytes().await.map_err(|_| Error::Offline)?.to_vec();
             return Ok(RawAnswer { status, headers, body });
         }
-        let mut out = tokio::fs::OpenOptions::new()
+        let out = tokio::fs::OpenOptions::new()
             .create(true)
             .write(true)
             .append(status == 206)
@@ -276,6 +283,9 @@ impl Client {
             .open(dest)
             .await
             .map_err(|e| Error::Local(format!("{}: {e}", dest.display())))?;
+        // One write to the file per megabyte, not per network read (each
+        // write of tokio's file is a trip to its blocking pool).
+        let mut out = tokio::io::BufWriter::with_capacity(1 << 20, out);
         let (mut written, mut told) = (0u64, 0u64);
         while let Some(chunk) = res.chunk().await.map_err(|_| Error::Offline)? {
             out.write_all(&chunk).await.map_err(|e| Error::Local(e.to_string()))?;
@@ -383,7 +393,11 @@ impl RawAnswer {
 
     /// Hearth's refusal, for an answer whose body went to a file.
     pub fn refusal(&self) -> Option<Error> {
-        if (200..300).contains(&self.status) { None } else { decode::<serde_json::Value>("", self.status, &self.body).err() }
+        if (200..300).contains(&self.status) {
+            None
+        } else {
+            decode::<serde_json::Value>("", self.status, &self.body).err()
+        }
     }
 }
 

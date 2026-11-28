@@ -84,7 +84,8 @@ impl Store {
     /// `room`: what to remove to fit.
     pub fn evictable(&self, room: i64) -> Result<Vec<Copy>, Error> {
         let conn = self.conn();
-        let total: i64 = conn.query_row("SELECT coalesce(sum(size), 0) FROM copies WHERE kept = 0", [], |r| r.get(0))?;
+        let total: i64 =
+            conn.query_row("SELECT coalesce(sum(size), 0) FROM copies WHERE kept = 0", [], |r| r.get(0))?;
         let mut over = total - room;
         if over <= 0 {
             return Ok(Vec::new());
@@ -124,7 +125,8 @@ impl Store {
 
     /// Unpins `path` and every pin below it.
     pub fn unpin(&self, path: &str) -> Result<(), Error> {
-        self.conn().execute("DELETE FROM pins WHERE path = ?1 OR path LIKE ?2 ESCAPE '\\'", params![path, below(path)])?;
+        self.conn()
+            .execute("DELETE FROM pins WHERE path = ?1 OR path LIKE ?2 ESCAPE '\\'", params![path, below(path)])?;
         Ok(())
     }
 

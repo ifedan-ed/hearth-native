@@ -23,7 +23,8 @@ Hearth, the offline database, sync and transfers.
 | hearth-core-api | Hearth's HTTP API. Its types and calls are generated at build time from Hearth's OpenAPI document (`core/api/openapi.json`, for the operations listed in `core/api/operations.txt`); unknown members and enum values in answers are read past, so an installed app keeps working with a newer server |
 | hearth-core-store | The offline database: one SQLite file per account, WAL mode, forward-only migrations; a cache of what is on the server |
 | hearth-core-session | Signing in (password, authenticator code, backup code, passkey, a mailed code and its link), staying signed in, one-time tickets that sign a web screen in, and connecting the device for sync with Hearth's device grant |
-| hearth-core-files | Folders from the cache first, then from the server |
+| hearth-core-transfers | Uploads and downloads that go on when the app is closed: each step committed before the next; one PUT up to 10 MiB, Hearth's chunked upload above; sent by the core itself or handed to the platform's background transfer as complete requests; every write carries the condition the person's view had (If-Match, or no overwrite for a new name), and a file changed on Hearth meanwhile becomes a conflict to settle (keep both, replace, discard) |
+| hearth-core-files | Files on the device: folders from the cache, listed again with Hearth's validator (a 304 when unchanged); make, rename, move, delete and favourite, queued while offline and sent in order; favourites, recent, shared with and by one, links, search on the device (names) and on Hearth; sharing with Hearth's roles; opening, keeping files and folders offline and catching up; thumbnails; the cache's change numbers for the system's file browsers |
 | hearth-core-theme | The accent colours of an instance's primary colour, derived as the web derives them |
 | hearth-core-ffi | The UniFFI interface the apps call (Swift, Kotlin; C# through uniffi-bindgen-cs) |
 | hearth-core-standin | A stand-in server with fixed data for the apps' UI tests and speed budgets |
@@ -66,7 +67,14 @@ The stand-in server for UI tests:
 
 Users `demo` (password `demo`) and `twofa` (password `twofa`, code
 `123456`), the mailed code `123456` for `demo@example.org`, web tickets,
-and a folder `/Big` of 10,000 entries.
+a folder `/Big` of 10,000 entries and `/Documents/Film.mp4` (64 MiB) for
+the transfer budgets. Files works as on Hearth (listing with a validator,
+changes, content with ranges, uploads with their conditions, thumbnails,
+favourites, recent, search, sharing, two shares from others); `POST
+/standin/reset` puts the tree back as it started.
+
+`cargo test -p hearth-core-standin` runs the core end to end against it;
+with `--release` its transfer budgets fail under their floor.
 
 ## The Android app
 

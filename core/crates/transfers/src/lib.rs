@@ -125,7 +125,7 @@ enum Next {
     /// The step committed; the transfer goes on.
     Continue,
     /// It finished.
-    Finished(Finished),
+    Finished(Box<Finished>),
     /// It stopped: failed, conflict or retry later.
     Stopped,
     /// Hearth could not be reached.
@@ -166,7 +166,14 @@ impl Transfers {
     /// edited on the device); empty for a new file, which never replaces
     /// one of the same name unless `overwrite`. `owned`: the file was
     /// handed over (in [`Transfers::staging`]) and is removed when done.
-    pub fn upload(&self, local: &Path, owned: bool, dest: &str, base_etag: &str, overwrite: bool) -> Result<i64, Error> {
+    pub fn upload(
+        &self,
+        local: &Path,
+        owned: bool,
+        dest: &str,
+        base_etag: &str,
+        overwrite: bool,
+    ) -> Result<i64, Error> {
         let size = std::fs::metadata(local).map_err(|e| Error::Local(format!("{}: {e}", local.display())))?.len();
         Ok(self.store.add_transfer(&NewTransfer {
             kind: TransferKind::Upload,
@@ -203,7 +210,13 @@ impl Transfers {
 
     /// Sends due transfers for about `budget` (a step under way is
     /// finished, never cut), up to three at a time. `only`: just these.
-    pub async fn run(&self, api: &Client, budget: Duration, only: Option<&[i64]>, progress: &Progress) -> Result<RunReport, Error> {
+    pub async fn run(
+        &self,
+        api: &Client,
+        budget: Duration,
+        only: Option<&[i64]>,
+        progress: &Progress,
+    ) -> Result<RunReport, Error> {
         let start = Instant::now();
         let mut report = RunReport::default();
         let mut rounds = 0;
@@ -239,7 +252,7 @@ impl Transfers {
             for (id, r) in results {
                 self.unclaim(id)?;
                 match r? {
-                    Next::Finished(f) => report.finished.push(f),
+                    Next::Finished(f) => report.finished.push(*f),
                     Next::Offline => report.offline = true,
                     Next::Stopped | Next::Continue => report.changed.push(id),
                 }
@@ -252,7 +265,14 @@ impl Transfers {
 
     /// Sends one transfer's steps until it ends, Hearth is gone or the
     /// budget is out.
-    async fn drive(&self, api: &Client, mut t: Transfer, start: Instant, budget: Duration, progress: &Progress) -> (i64, Result<Next, Error>) {
+    async fn drive(
+        &self,
+        api: &Client,
+        mut t: Transfer,
+        start: Instant,
+        budget: Duration,
+        progress: &Progress,
+    ) -> (i64, Result<Next, Error>) {
         let id = t.id;
         loop {
             let r = self.step(api, &mut t, progress).await;
@@ -423,7 +443,7 @@ impl Transfers {
             return Ok(None);
         }
         Ok(match self.apply(&mut t, part, answer)? {
-            Next::Finished(f) => Some(f),
+            Next::Finished(f) => Some(*f),
             _ => None,
         })
     }
@@ -457,7 +477,8 @@ impl Transfers {
         match part {
             Part::Get if ok => {
                 let dest = PathBuf::from(&t.local);
-                std::fs::rename(part_file(&dest), &dest).map_err(|e| Error::Local(format!("{}: {e}", dest.display())))?;
+                std::fs::rename(part_file(&dest), &dest)
+                    .map_err(|e| Error::Local(format!("{}: {e}", dest.display())))?;
                 if let Some(e) = a.header("etag") {
                     t.etag = e.trim_matches('"').to_string();
                 }
@@ -518,7 +539,7 @@ impl Transfers {
             let _ = std::fs::remove_file(&t.local);
         }
         self.store.save_transfer(t)?;
-        Ok(Next::Finished(Finished { transfer: t.clone(), item }))
+        Ok(Next::Finished(Box::new(Finished { transfer: t.clone(), item })))
     }
 
     fn conflict(&self, t: &mut Transfer, why: &str) -> Result<Next, Error> {

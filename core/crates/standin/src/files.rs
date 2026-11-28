@@ -1,0 +1,443 @@
+//! The stand-in's file tree: Files' operations as the apps call them, on
+//! fixed data that tests may change (and `POST /standin/reset` restores).
+//!
+//! Contents are made on the fly from a file's id and size (a repeating
+//! pattern), so a 64 MiB file costs no memory until it is replaced by an
+//! upload. Listings carry a validator (a hash of what the listing shows)
+//! and answer 304 to it, as Hearth does.
+
+use super::{Answer, json_answer, png, shares::Shares};
+use serde_json::{Value, json};
+use std::collections::{BTreeMap, HashMap};
+use std::io::Read;
+use tiny_http::{Header, Method, Response};
+
+/// One file or folder.
+#[derive(Clone)]
+pub(crate) struct Node {
+    pub(crate) id: i64,
+    pub(crate) is_dir: bool,
+    pub(crate) size: i64,
+    /// Fixed dates (screenshots stay the same run to run), or the time of
+    /// an upload.
+    pub(crate) mtime: String,
+    /// Bumped on every content change.
+    pub(crate) version: u64,
+    pub(crate) favourite: bool,
+    /// Bytes uploaded; None: the pattern of `id` and `size`.
+    pub(crate) bytes: Option<Vec<u8>>,
+}
+
+/// The tree, the uploads under way and the shares.
+#[derive(Default)]
+pub(crate) struct Tree {
+    pub(crate) nodes: BTreeMap<String, Node>,
+    uploads: HashMap<String, (String, BTreeMap<i64, Vec<u8>>)>,
+    pub(crate) shares: Shares,
+    next_id: i64,
+}
+
+/// The size of the large file for the transfer budgets.
+const FILM: i64 = 64 << 20;
+
+impl Tree {
+    /// The tree every run starts from.
+    pub(crate) fn fixed() -> Tree {
+        let mut t = Tree { next_id: 100_000, shares: Shares::fixed(), ..Tree::default() };
+        let mut add = |path: &str, dir: bool, size: i64, n: i64| {
+            let node = Node {
+                id: n,
+                is_dir: dir,
+                size,
+                mtime: format!("2026-11-{:02}T09:30:00Z", 1 + n % 27),
+                version: 0,
+                favourite: n % 7 == 0,
+                bytes: None,
+            };
+            t.nodes.insert(path.to_string(), node);
+        };
+        add("/", true, 0, 1);
+        add("/Documents", true, 4_200_000, 2);
+        add("/Photos", true, 182_000_000, 3);
+        add("/Notes", true, 12_000, 4);
+        add("/Big", true, 10_000, 5);
+        add("/Budget 2026.xlsx", false, 48_213, 6);
+        add("/Reading list.pdf", false, 1_204_311, 7);
+        add("/Welcome.txt", false, 1_024, 8);
+        add("/Documents/Letters", true, 80_000, 10);
+        add("/Documents/Contract.pdf", false, 230_114, 11);
+        add("/Documents/Film.mp4", false, FILM, 12);
+        for i in 0..24 {
+            add(&format!("/Photos/IMG_{:04}.jpg", 1000 + i), false, 3_100_000 + i, 20 + i);
+        }
+        for i in 0..10_000 {
+            let dir = i % 10 == 0;
+            let name = if dir { format!("/Big/folder {i:05}") } else { format!("/Big/file {i:05}.txt") };
+            add(&name, dir, i, 100 + i);
+        }
+        t
+    }
+
+    /// Hearth's FileItem for a node.
+    pub(crate) fn item(&self, path: &str, n: &Node) -> Value {
+        let name = if path == "/" { "" } else { path.rsplit('/').next().unwrap_or("") };
+        let shared = self.shares.mark(n.id);
+        json!({
+            "id": n.id, "path": path, "name": name, "isDir": n.is_dir, "size": n.size, "mtime": n.mtime,
+            "etag": format!("e{}-{}", n.id, n.version), "mime": mime(name, n.is_dir), "permissions": 31,
+            "favourite": n.favourite, "tags": [], "comments": 0, "preview": !n.is_dir && has_preview(name),
+            "shared": shared
+        })
+    }
+
+    fn children(&self, dir: &str) -> Vec<(String, Node)> {
+        let prefix = if dir == "/" { "/".to_string() } else { format!("{dir}/") };
+        self.nodes
+            .range(prefix.clone()..)
+            .take_while(|(p, _)| p.starts_with(&prefix))
+            .filter(|(p, _)| !p[prefix.len()..].contains('/') && p.len() > prefix.len())
+            .map(|(p, n)| (p.clone(), n.clone()))
+            .collect()
+    }
+
+    /// Files' routes; None when the request is not one of them.
+    pub(crate) fn route(
+        &mut self,
+        m: &Method,
+        url: &url::Url,
+        headers: &[(String, String)],
+        body: Vec<u8>,
+    ) -> Option<Answer> {
+        let path = url.path().strip_prefix("/api/v1")?;
+        let q: HashMap<String, String> = url.query_pairs().into_owned().collect();
+        let header = |name: &str| headers.iter().find(|(k, _)| k == name).map(|(_, v)| v.clone());
+        let json_body: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
+        let qpath = || normal(q.get("path").map(String::as_str).unwrap_or("/"));
+        let parts: Vec<&str> = path.split('/').collect();
+        Some(match (m, path) {
+            (Method::Get, "/files/list") => self.list(&qpath(), header("if-none-match")),
+            (Method::Get, "/files/stat") => match self.nodes.get(&qpath()) {
+                Some(n) => json_answer(200, &self.item(&qpath(), n)),
+                None => not_found(),
+            },
+            (Method::Get, _) if parts.len() == 4 && parts[2] == "by-id" => {
+                let id: i64 = parts[3].parse().unwrap_or(0);
+                match self.nodes.iter().find(|(_, n)| n.id == id) {
+                    Some((p, n)) => json_answer(200, &self.item(p, n)),
+                    None => not_found(),
+                }
+            }
+            (Method::Post, "/files/folder") => {
+                let p = normal(json_body["path"].as_str().unwrap_or(""));
+                if self.nodes.contains_key(&p) {
+                    return Some(problem(409, "exists", "A file or folder of that name exists"));
+                }
+                if !self.nodes.contains_key(&parent(&p)) {
+                    return Some(not_found());
+                }
+                let n = self.new_node(true, 0, None);
+                self.nodes.insert(p.clone(), n.clone());
+                json_answer(201, &self.item(&p, &n))
+            }
+            (Method::Post, "/files/move") => {
+                let (from, to) =
+                    (normal(json_body["from"].as_str().unwrap_or("")), normal(json_body["to"].as_str().unwrap_or("")));
+                if !self.nodes.contains_key(&from) {
+                    return Some(not_found());
+                }
+                if self.nodes.contains_key(&to) {
+                    return Some(problem(409, "exists", "A file or folder of that name exists"));
+                }
+                let moving: Vec<String> =
+                    self.nodes.keys().filter(|p| **p == from || p.starts_with(&format!("{from}/"))).cloned().collect();
+                for p in moving {
+                    let n = self.nodes.remove(&p).unwrap();
+                    self.nodes.insert(format!("{to}{}", &p[from.len()..]), n);
+                }
+                json_answer(200, &self.item(&to, &self.nodes[&to].clone()))
+            }
+            (Method::Delete, "/files") => {
+                let p = qpath();
+                if !self.nodes.contains_key(&p) || p == "/" {
+                    return Some(not_found());
+                }
+                self.nodes.retain(|k, _| *k != p && !k.starts_with(&format!("{p}/")));
+                json_answer(204, &Value::Null)
+            }
+            (Method::Put, "/files/favourite") => {
+                let p = normal(json_body["path"].as_str().unwrap_or(""));
+                match self.nodes.get_mut(&p) {
+                    Some(n) => {
+                        n.favourite = json_body["on"].as_bool().unwrap_or(false);
+                        json_answer(204, &Value::Null)
+                    }
+                    None => not_found(),
+                }
+            }
+            (Method::Get, "/files/favourites") => self.items(|_, n| n.favourite, usize::MAX),
+            (Method::Get, "/files/recent") => {
+                let mut all: Vec<(String, Node)> = self
+                    .nodes
+                    .iter()
+                    .filter(|(p, n)| !n.is_dir && !p.starts_with("/Big/"))
+                    .map(|(p, n)| (p.clone(), n.clone()))
+                    .collect();
+                all.sort_by(|a, b| b.1.mtime.cmp(&a.1.mtime).then(a.0.cmp(&b.0)));
+                let items: Vec<Value> = all.iter().take(20).map(|(p, n)| self.item(p, n)).collect();
+                json_answer(200, &json!({"items": items}))
+            }
+            (Method::Get, "/files/search") => {
+                let needle = q.get("q").map(|s| s.to_lowercase()).unwrap_or_default();
+                self.items(
+                    |p, _| p.rsplit('/').next().unwrap_or("").to_lowercase().contains(&needle) && !needle.is_empty(),
+                    100,
+                )
+            }
+            (Method::Get, "/files/content") => self.content(&qpath(), header("range")),
+            (Method::Put, "/files/content") => {
+                let overwrite = q.get("overwrite").is_none_or(|v| v == "true");
+                self.write(&qpath(), body, header("if-match"), overwrite)
+            }
+            (Method::Get, "/files/preview") => {
+                let px: u32 = q.get("w").and_then(|w| w.parse().ok()).unwrap_or(256).clamp(16, 512);
+                match self.nodes.get(&qpath()) {
+                    Some(n) if !n.is_dir && has_preview(&qpath()) => {
+                        let c = (n.id * 47 % 200) as u8;
+                        let img = png::solid(px, px, [40 + c / 2, 90 + c / 3, 140 + c / 4]);
+                        let len = img.len();
+                        Response::new(
+                            200.into(),
+                            vec![Header::from_bytes("Content-Type", "image/png").unwrap()],
+                            Box::new(std::io::Cursor::new(img)) as Box<dyn Read + Send>,
+                            Some(len),
+                            None,
+                        )
+                    }
+                    Some(_) => problem(404, "no_preview", "No preview"),
+                    None => not_found(),
+                }
+            }
+            (Method::Post, "/files/uploads") => {
+                let id = json_body["id"].as_str().unwrap_or("").to_string();
+                let dest = normal(json_body["path"].as_str().unwrap_or(""));
+                self.uploads.insert(id.clone(), (dest.clone(), BTreeMap::new()));
+                json_answer(
+                    201,
+                    &json!({"id": id, "path": dest, "size": json_body["size"], "chunks": [], "created": "2026-11-28T10:00:00Z"}),
+                )
+            }
+            (Method::Put, _) if parts.len() == 5 && parts[2] == "uploads" => {
+                let n: i64 = parts[4].parse().unwrap_or(0);
+                match self.uploads.get_mut(parts[3]) {
+                    Some(up) => {
+                        up.1.insert(n, body);
+                        json_answer(204, &Value::Null)
+                    }
+                    None => not_found(),
+                }
+            }
+            (Method::Get, _) if parts.len() == 4 && parts[2] == "uploads" => match self.uploads.get(parts[3]) {
+                Some((dest, chunks)) => {
+                    let list: Vec<Value> = chunks.iter().map(|(n, b)| json!({"n": n, "size": b.len()})).collect();
+                    json_answer(200, &json!({"id": parts[3], "path": dest, "size": -1, "chunks": list, "created": ""}))
+                }
+                None => not_found(),
+            },
+            (Method::Post, _) if parts.len() == 5 && parts[2] == "uploads" && parts[4] == "finish" => {
+                let Some((dest, chunks)) = self.uploads.get(parts[3]).cloned() else { return Some(not_found()) };
+                let dest = json_body["path"].as_str().map(normal).unwrap_or(dest);
+                let bytes: Vec<u8> = chunks.into_values().collect::<Vec<_>>().concat();
+                let overwrite = json_body["overwrite"].as_bool().unwrap_or(false);
+                let answer = self.write(&dest, bytes, header("if-match"), overwrite);
+                if answer.status_code().0 == 200 {
+                    self.uploads.remove(parts[3]);
+                }
+                answer
+            }
+            (Method::Delete, _) if parts.len() == 4 && parts[2] == "uploads" => {
+                self.uploads.remove(parts[3]);
+                json_answer(204, &Value::Null)
+            }
+            _ if path.starts_with("/shares") => return self.share_route(m, path, &q, &json_body),
+            _ => return None,
+        })
+    }
+
+    fn list(&self, dir: &str, if_none_match: Option<String>) -> Answer {
+        let Some(folder) = self.nodes.get(dir) else { return problem(404, "not_found", "No such folder") };
+        if !folder.is_dir {
+            return problem(409, "not_folder", "Not a folder");
+        }
+        let kids: Vec<Value> = self.children(dir).iter().map(|(p, n)| self.item(p, n)).collect();
+        let folder = self.item(dir, folder);
+        let validator = format!("\"l{:016x}\"", fnv(json!([folder, kids]).to_string().as_bytes()));
+        if if_none_match.as_deref() == Some(validator.as_str()) {
+            return json_answer(304, &Value::Null);
+        }
+        let out =
+            json!({"folder": folder, "children": kids, "quota": {"used": 187_000_000, "limit": 10_000_000_000i64}});
+        json_answer(200, &out).with_header(Header::from_bytes("ETag", validator).unwrap())
+    }
+
+    fn items(&self, keep: impl Fn(&str, &Node) -> bool, limit: usize) -> Answer {
+        let items: Vec<Value> = self
+            .nodes
+            .iter()
+            .filter(|(p, n)| *p != "/" && keep(p, n))
+            .take(limit)
+            .map(|(p, n)| self.item(p, n))
+            .collect();
+        json_answer(200, &json!({"items": items}))
+    }
+
+    fn content(&self, p: &str, range: Option<String>) -> Answer {
+        let Some(n) = self.nodes.get(p) else { return not_found() };
+        if n.is_dir {
+            return problem(409, "is_dir", "A folder");
+        }
+        let from: u64 = range
+            .as_deref()
+            .and_then(|r| r.strip_prefix("bytes=")?.trim_end_matches('-').parse().ok())
+            .filter(|f: &u64| *f < n.size as u64)
+            .unwrap_or(0);
+        let len = n.size as u64 - from;
+        let reader: Box<dyn Read + Send> = match &n.bytes {
+            Some(b) => Box::new(std::io::Cursor::new(b[from as usize..].to_vec())),
+            None => Box::new(Pattern { id: n.id as u64, at: from, end: n.size as u64 }),
+        };
+        let mut h = vec![
+            Header::from_bytes("Content-Type", mime(p, false)).unwrap(),
+            Header::from_bytes("ETag", format!("\"e{}-{}\"", n.id, n.version)).unwrap(),
+        ];
+        if from > 0 {
+            h.push(Header::from_bytes("Content-Range", format!("bytes {from}-{}/{}", n.size - 1, n.size)).unwrap());
+        }
+        Response::new(if from > 0 { 206.into() } else { 200.into() }, h, reader, Some(len as usize), None)
+    }
+
+    /// A whole file written (a PUT, or a chunked upload's finish), with
+    /// Hearth's conditions.
+    fn write(&mut self, p: &str, bytes: Vec<u8>, if_match: Option<String>, overwrite: bool) -> Answer {
+        let existing = self.nodes.get(p).cloned();
+        if let Some(want) = if_match {
+            let have = existing.as_ref().map(|n| format!("e{}-{}", n.id, n.version));
+            if have.as_deref() != Some(want.trim_matches('"')) {
+                return problem(412, "changed", "The file changed meanwhile");
+            }
+        } else if existing.is_some() && !overwrite {
+            return problem(409, "exists", "A file of that name exists");
+        }
+        if !self.nodes.get(&parent(p)).is_some_and(|n| n.is_dir) {
+            return not_found();
+        }
+        let size = bytes.len() as i64;
+        let node = match existing {
+            Some(mut n) => {
+                n.version += 1;
+                n.size = size;
+                n.bytes = Some(bytes);
+                n.mtime = "2026-11-28T12:00:00Z".into();
+                n
+            }
+            None => {
+                let mut n = self.new_node(false, size, Some(bytes));
+                n.mtime = "2026-11-28T12:00:00Z".into();
+                n
+            }
+        };
+        self.nodes.insert(p.to_string(), node.clone());
+        json_answer(200, &self.item(p, &node))
+    }
+
+    fn new_node(&mut self, is_dir: bool, size: i64, bytes: Option<Vec<u8>>) -> Node {
+        self.next_id += 1;
+        Node {
+            id: self.next_id,
+            is_dir,
+            size,
+            mtime: "2026-11-28T12:00:00Z".into(),
+            version: 0,
+            favourite: false,
+            bytes,
+        }
+    }
+}
+
+/// A file's made-up content: byte i is a function of its id and i.
+struct Pattern {
+    id: u64,
+    at: u64,
+    end: u64,
+}
+
+impl Read for Pattern {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let n = buf.len().min((self.end - self.at) as usize);
+        for (i, b) in buf[..n].iter_mut().enumerate() {
+            let x = self.at + i as u64;
+            *b = (x.wrapping_mul(31).wrapping_add(self.id) % 251) as u8;
+        }
+        self.at += n as u64;
+        Ok(n)
+    }
+}
+
+pub(crate) fn normal(p: &str) -> String {
+    let t = p.trim_end_matches('/');
+    if t.is_empty() {
+        "/".into()
+    } else if t.starts_with('/') {
+        t.into()
+    } else {
+        format!("/{t}")
+    }
+}
+
+pub(crate) fn parent(p: &str) -> String {
+    match p.rfind('/') {
+        Some(0) | None => "/".into(),
+        Some(i) => p[..i].into(),
+    }
+}
+
+pub(crate) fn mime(name: &str, dir: bool) -> &'static str {
+    let lower = name.to_lowercase();
+    if dir {
+        "httpd/unix-directory"
+    } else if lower.ends_with(".pdf") {
+        "application/pdf"
+    } else if lower.ends_with(".jpg") || lower.ends_with(".jpeg") {
+        "image/jpeg"
+    } else if lower.ends_with(".png") {
+        "image/png"
+    } else if lower.ends_with(".mp4") {
+        "video/mp4"
+    } else if lower.ends_with(".xlsx") {
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    } else {
+        "text/plain"
+    }
+}
+
+fn has_preview(name: &str) -> bool {
+    let m = mime(name, false);
+    m.starts_with("image/") || m == "application/pdf" || m.starts_with("video/")
+}
+
+pub(crate) fn problem(status: u16, code: &str, message: &str) -> Answer {
+    json_answer(status, &json!({"status": status, "code": code, "message": message}))
+}
+
+fn not_found() -> Answer {
+    problem(404, "not_found", "Not found")
+}
+
+/// FNV-1a: the validator's hash (a test tool needs no cryptography).
+fn fnv(b: &[u8]) -> u64 {
+    let mut h = 0xcbf2_9ce4_8422_2325u64;
+    for &x in b {
+        h ^= x as u64;
+        h = h.wrapping_mul(0x100_0000_01b3);
+    }
+    h
+}
