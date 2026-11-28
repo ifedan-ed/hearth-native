@@ -1,0 +1,87 @@
+package com.danvics.hearth
+
+import android.content.Intent
+import android.graphics.Bitmap
+import android.os.ParcelFileDescriptor
+import androidx.test.core.app.ActivityScenario
+import androidx.test.platform.app.InstrumentationRegistry
+import com.danvics.hearth.app.HearthApplication
+import com.danvics.hearth.app.LaunchOrigin
+import com.danvics.hearth.app.MainActivity
+import com.danvics.hearth.app.CoreServices
+import kotlinx.coroutines.runBlocking
+import java.io.File
+import java.io.FileOutputStream
+
+/**
+ * What the instrumented tests share: the stand-in's address and the
+ * screenshots' names from the runner's arguments, the app's core, a clean
+ * start, and the two kinds of screenshot.
+ *
+ * Runner arguments (am instrument -e):
+ *   hearthOrigin  the stand-in Hearth, as the emulator reaches it (required)
+ *   shots         the screenshots' prefix: device and mode (phone-dark)
+ */
+object Device {
+    private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
+    private val args get() = InstrumentationRegistry.getArguments()
+
+    /** The stand-in Hearth. */
+    val origin: String get() = args.getString("hearthOrigin") ?: error("run with -e hearthOrigin http://127.0.0.1:18990")
+
+    private val prefix: String get() = args.getString("shots") ?: "shot"
+
+    /** The app's core, made for the stand-in. */
+    fun services(): CoreServices = (instrumentation.targetContext.applicationContext as HearthApplication).services(origin)
+
+    /** Signed out, with nothing kept: the state a test starts from. */
+    fun signedOut() {
+        val h = services().hearth
+        h.restoreKept()
+        runBlocking { h.signOut() }
+    }
+
+    /** Starts the app on the stand-in. */
+    fun launch(): ActivityScenario<MainActivity> {
+        val ctx = instrumentation.targetContext
+        return ActivityScenario.launch(Intent(ctx, MainActivity::class.java).putExtra(LaunchOrigin.EXTRA, origin))
+    }
+
+    /** Brings the app's activity back over a browser tab it opened. */
+    fun bringBack() {
+        val ctx = instrumentation.targetContext
+        ctx.startActivity(
+            Intent(ctx, MainActivity::class.java)
+                .putExtra(LaunchOrigin.EXTRA, origin)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT),
+        )
+    }
+
+    /** The test's screenshot of the whole screen, system bars and all,
+     *  saved in the test app's files (shots/<prefix>-<name>.png). */
+    fun shot(name: String) {
+        instrumentation.waitForIdleSync()
+        val bitmap = instrumentation.uiAutomation.takeScreenshot() ?: error("no screenshot")
+        val dir = File(instrumentation.context.getExternalFilesDir(null), "shots").apply { mkdirs() }
+        FileOutputStream(File(dir, "$prefix-$name.png")).use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    /** The emulator's own screencap at the end of a flow, in
+     *  /data/local/tmp/hearth-shots/<prefix>-<name>-end.png. */
+    fun screencap(name: String) {
+        shell("mkdir -p /data/local/tmp/hearth-shots")
+        shell("screencap -p /data/local/tmp/hearth-shots/$prefix-$name-end.png")
+    }
+
+    /** A measured budget, written beside the shots for the lane to collect. */
+    fun record(name: String, ms: Double) {
+        val dir = File(instrumentation.context.getExternalFilesDir(null), "shots").apply { mkdirs() }
+        File(dir, "budgets-$prefix.txt").appendText("$name ${"%.1f".format(ms)}\n")
+    }
+
+    private fun shell(cmd: String) {
+        val fd = instrumentation.uiAutomation.executeShellCommand(cmd)
+        // The command has run once its output is read to the end.
+        ParcelFileDescriptor.AutoCloseInputStream(fd).use { it.readBytes() }
+    }
+}

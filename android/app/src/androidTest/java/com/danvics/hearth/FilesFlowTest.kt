@@ -1,0 +1,98 @@
+package com.danvics.hearth
+
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.danvics.hearth.Flows.WAIT
+import com.danvics.hearth.Flows.backIfShown
+import com.danvics.hearth.Flows.password
+import com.danvics.hearth.Flows.row
+import com.danvics.hearth.app.Timings
+import com.danvics.hearth.files.FilesModel
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/** Signed in as demo: Files, the 10,000-row folder, a file, Apps, Settings, sign-out. */
+@OptIn(ExperimentalTestApi::class)
+@RunWith(AndroidJUnit4::class)
+class FilesFlowTest {
+    @get:Rule val compose = createEmptyComposeRule()
+
+    @Before fun clean() = Device.signedOut()
+
+    @Test
+    fun demoBrowsesAndSignsOut() {
+        Device.launch().use {
+            compose.waitUntilExactlyOneExists(hasTestTag("login"), WAIT)
+            Device.shot("signin")
+            compose.password("demo", "demo")
+            compose.row("Documents")
+            compose.row("Welcome.txt")
+            Device.shot("files")
+
+            // /Big from Hearth, then again from the cache: the budget
+            // (plan 5.4) is the cached open, first rows in 50 ms.
+            compose.onNodeWithTag("row:Big").performClick()
+            compose.row("folder 00000")
+            Device.shot("big")
+            Timings.last(FilesModel.firstRowsSpan("/Big"))?.let { Device.record("big-first-open", it) }
+            compose.backIfShown()
+            compose.row("Documents")
+            compose.onNodeWithTag("row:Big").performClick()
+            compose.row("folder 00000")
+            val cached = Timings.last(FilesModel.firstRowsSpan("/Big")) ?: error("no first-rows span")
+            Device.record("big-first-rows-cached", cached)
+            assertTrue("first rows of /Big in $cached ms (budget 50)", cached <= 50.0)
+            compose.backIfShown()
+
+            compose.onNodeWithTag("row:Welcome.txt").performClick()
+            compose.waitUntilExactlyOneExists(hasTestTag("details"), WAIT)
+            Device.shot("details")
+            compose.backIfShown()
+
+            compose.onNodeWithTag("nav:apps").performClick()
+            compose.waitUntilExactlyOneExists(hasTestTag("app:mail"), WAIT)
+            Device.shot("apps")
+            compose.onNodeWithTag("app:files").performClick()
+            compose.row("Documents")
+
+            compose.onNodeWithTag("account").performClick()
+            compose.waitUntilExactlyOneExists(hasTestTag("settings"), WAIT)
+            Device.shot("settings")
+            connect()
+
+            compose.onNodeWithTag("sign-out").performScrollTo().performClick()
+            compose.waitUntilExactlyOneExists(hasTestTag("sign-out-confirm"), WAIT)
+            Device.shot("sign-out")
+            compose.onNodeWithTag("sign-out-confirm").performClick()
+            compose.waitUntilExactlyOneExists(hasTestTag("login"), WAIT)
+            Device.screencap("demo")
+        }
+    }
+
+    /** Connect this device: Hearth's page opens in a browser tab, the
+     *  stand-in approves at its second poll, and Settings shows it. */
+    private fun connect() {
+        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+        val browser = ctx.packageManager.resolveActivity(Intent(Intent.ACTION_VIEW, Uri.parse("http://example.org")), 0) != null
+        compose.onNodeWithTag("connect").performClick()
+        if (browser) {
+            Device.bringBack()
+            compose.waitUntilExactlyOneExists(hasTestTag("sync-connected"), WAIT)
+        } else {
+            compose.waitUntilExactlyOneExists(hasText(ctx.getString(R.string.no_browser)), WAIT)
+        }
+        Device.shot("settings-connected")
+    }
+}

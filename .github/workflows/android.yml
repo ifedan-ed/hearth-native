@@ -1,0 +1,127 @@
+# The Android app (ci/lanes/android.sh): the build and the JVM tests, then
+# the UI tests and screenshots on GitHub's KVM emulator, a phone and a
+# tablet, each in light, dark and at font scale 2.0, against the stand-in
+# Hearth. Builds from the mirror are test builds (Hearth's address there is
+# hearth.example); the release APK is built and signed from the Forgejo
+# copy only (ci/lanes/android.sh release, ci/android-sign.sh).
+name: android
+
+on:
+  push:
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: "0"
+  GRADLE_OPTS: -Dorg.gradle.daemon=false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.14.3"
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/bin/cargo-ndk
+            core/target
+          key: android-core-${{ hashFiles('core/Cargo.lock', 'core/rust-toolchain.toml') }}
+          restore-keys: android-core-
+      - name: Toolchain
+        working-directory: core
+        run: |
+          rustup toolchain install
+          command -v cargo-ndk || cargo install cargo-ndk --version 3.5.4 --locked
+      - name: Build
+        env:
+          HN_OUT: ${{ github.workspace }}/.work/out
+        run: |
+          export ANDROID_NDK_HOME=$ANDROID_NDK_LATEST_HOME
+          ci/lanes/android.sh build
+      - name: JVM tests
+        env:
+          HN_OUT: ${{ github.workspace }}/.work/out
+        run: |
+          export ANDROID_NDK_HOME=$ANDROID_NDK_LATEST_HOME
+          ci/lanes/android.sh test
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-build
+          path: |
+            .work/out
+            android/app/build/reports
+          retention-days: 14
+
+  emulator:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - device: phone
+            profile: pixel_7
+          - device: tablet
+            profile: pixel_tablet
+    steps:
+      - uses: actions/checkout@v4
+      - name: KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.14.3"
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/bin/cargo-ndk
+            core/target
+          key: android-core-${{ hashFiles('core/Cargo.lock', 'core/rust-toolchain.toml') }}
+          restore-keys: android-core-
+      - name: Toolchain
+        working-directory: core
+        run: |
+          rustup toolchain install
+          command -v cargo-ndk || cargo install cargo-ndk --version 3.5.4 --locked
+      - name: Build
+        env:
+          HN_OUT: ${{ github.workspace }}/.work/out
+        run: |
+          export ANDROID_NDK_HOME=$ANDROID_NDK_LATEST_HOME
+          ci/lanes/android.sh build
+          cd core && cargo build -p hearth-core-standin --locked
+      - name: UI tests on the emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          HN_OUT: ${{ github.workspace }}/.work/out
+          HN_DEVICE: ${{ matrix.device }}
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: ${{ matrix.profile }}
+          ram-size: 3072M
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -camera-back none
+          script: ci/lanes/android.sh attached
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-shots-${{ matrix.device }}
+          path: .work/out
+          retention-days: 14
