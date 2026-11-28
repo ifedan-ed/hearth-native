@@ -58,11 +58,12 @@ object Device {
     }
 
     /** The test's screenshot of the whole screen, system bars and all,
-     *  saved in the test app's files (shots/<prefix>-<name>.png). */
+     *  saved in the app's external files (files/shots/<prefix>-<name>.png;
+     *  the test package has none of its own on every image). */
     fun shot(name: String) {
         instrumentation.waitForIdleSync()
         val bitmap = instrumentation.uiAutomation.takeScreenshot() ?: error("no screenshot")
-        val dir = File(instrumentation.context.getExternalFilesDir(null), "shots").apply { mkdirs() }
+        val dir = shotsDir()
         FileOutputStream(File(dir, "$prefix-$name.png")).use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
@@ -75,9 +76,12 @@ object Device {
 
     /** A measured budget, written beside the shots for the lane to collect. */
     fun record(name: String, ms: Double) {
-        val dir = File(instrumentation.context.getExternalFilesDir(null), "shots").apply { mkdirs() }
+        val dir = shotsDir()
         File(dir, "budgets-$prefix.txt").appendText("$name ${"%.1f".format(ms)}\n")
     }
+
+    private fun shotsDir(): File =
+        instrumentation.targetContext.getExternalFilesDir("shots") ?: error("no external files folder")
 
     private fun shell(cmd: String) {
         val fd = instrumentation.uiAutomation.executeShellCommand(cmd)

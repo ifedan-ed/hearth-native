@@ -144,6 +144,7 @@ private fun FolderList(rows: FolderRows, selected: FileEntry?, onOpen: (FileEntr
                 // The first frame with rows ends the span opened by the tap.
                 if (!drawn[0] && rows.count > 0) {
                     drawn[0] = true
+                    Timings.mark("start-first-rows")
                     Timings.end(FilesModel.firstRowsSpan(rows.path))
                 }
             },

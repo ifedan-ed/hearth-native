@@ -136,9 +136,9 @@ instrument() {
 
 pull_shots() {
   mkdir -p "$out/shots"
-  adb pull "/sdcard/Android/data/$pkg.test/files/shots/." "$out/shots/" >/dev/null 2>&1 || true
+  adb pull "/sdcard/Android/data/$pkg/files/shots/." "$out/shots/" >/dev/null 2>&1 || true
   adb pull /data/local/tmp/hearth-shots/. "$out/shots/" >/dev/null 2>&1 || true
-  adb shell rm -rf "/sdcard/Android/data/$pkg.test/files/shots" /data/local/tmp/hearth-shots
+  adb shell rm -rf "/sdcard/Android/data/$pkg/files/shots" /data/local/tmp/hearth-shots
 }
 
 # Milliseconds from am start's "Fully drawn ... +1s23ms" line.
@@ -146,37 +146,52 @@ drawn_ms() {
   sed -n 's/.*Fully drawn [^ ]* +\(\([0-9]*\)s\)\{0,1\}\([0-9]*\)ms.*/\2 \3/p' | head -1 | awk '{ if (NF == 2) print $1 * 1000 + $2; else print $1 }'
 }
 
-# The cold start budget (plan 5.4: 400 ms on phones to a usable Files list
-# from the cache): the debug build signs in and lists / (StartupPrepare),
-# the benchmark build (debuggable off) is installed over it keeping that
-# data, and am start launches it cold eleven times; the first launch is a
-# warm-up (the APK's first run), the median of the other ten is the result.
-cold_start() {
-  step cold start budget
-  instrument startup-prepare -e class com.danvics.hearth.StartupPrepare
-  adb install -r -d "$apks/benchmark/app-benchmark.apk" >/dev/null
-  local totals=() drawn=()
+# launches LABEL: eleven cold launches of the installed app; the first is
+# a warm-up, the median of the other ten is recorded as LABEL. For each:
+# am start's first frame, its "Fully drawn" (the Files list from the
+# cache: FolderPane's ReportDrawnWhen), and the app's own marks.
+launches() {
+  local label=$1 totals=() drawn=() rows=()
   for i in $(seq 0 10); do
     adb shell am force-stop $pkg
     adb logcat -c
     local r; r=$(adb shell am start -W -n $pkg/.app.MainActivity --es hearth.origin "$origin" | tr -d '\r')
     sleep 3
-    local d; d=$(adb logcat -d | drawn_ms)
+    local log; log=$(adb logcat -d)
+    local d; d=$(drawn_ms <<<"$log")
     local t; t=$(sed -n 's/^TotalTime: //p' <<<"$r")
-    echo "launch $i: first frame ${t} ms, fully drawn ${d:-none} ms"
+    local marks; marks=$(grep -o 'hearth.timing: start-[a-z-]* +[0-9]*' <<<"$log" | sed 's/hearth.timing: //' | tr '\n' ' ')
+    echo "$label launch $i: first frame ${t} ms, fully drawn ${d:-none} ms; $marks"
     [ "$i" = 0 ] && continue
     totals+=("$t"); drawn+=("${d:-99999}")
+    rows+=("$(sed -n 's/.*start-first-rows +\([0-9]*\).*/\1/p' <<<"$marks")")
   done
-  adb logcat -d -s hearth.timing:I > "$out/timing-cold.txt" || true
-  local mt md
-  mt=$(printf '%s\n' "${totals[@]}" | sort -n | sed -n 5,6p | awk '{s+=$1} END {print s/NR}')
-  md=$(printf '%s\n' "${drawn[@]}" | sort -n | sed -n 5,6p | awk '{s+=$1} END {print s/NR}')
+  median() { printf '%s\n' "$@" | sort -n | sed -n 5,6p | awk '{s+=$1} END {print s/NR}'; }
   {
-    echo "cold-start-first-frame-median-ms $mt"
-    echo "cold-start-files-list-median-ms $md (budget 400)"
-    echo "cold-start-files-list-all-ms ${drawn[*]}"
+    echo "cold-start-$label-first-frame-median-ms $(median "${totals[@]}")"
+    echo "cold-start-$label-files-list-median-ms $(median "${drawn[@]}") (budget 400)"
+    echo "cold-start-$label-first-rows-mark-median-ms $(median "${rows[@]}")"
+    echo "cold-start-$label-files-list-all-ms ${drawn[*]}"
   } | tee -a "$out/budgets.txt"
-  awk -v m="$md" 'BEGIN { exit !(m <= 400) }' || { failed+=(cold-start); echo "cold start over budget: $md ms" >&2; }
+  cold_median=$(median "${drawn[@]}")
+}
+
+# The cold start budget (plan 5.4: 400 ms on phones to a usable Files list
+# from the cache): the debug build signs in and lists / (StartupPrepare),
+# the benchmark build (debuggable off) is installed over it keeping that
+# data, and launched cold: first as installed (a sideloaded APK runs on
+# the JIT until the device compiles it), then after the compile Android
+# does when the device is idle (speed-profile, from the baseline profiles
+# the APK carries). The budget is judged on the second: the state the app
+# is in from its first idle night on.
+cold_start() {
+  step cold start budget
+  instrument startup-prepare -e class com.danvics.hearth.StartupPrepare
+  adb install -r -d "$apks/benchmark/app-benchmark.apk" >/dev/null
+  launches installed
+  adb shell cmd package compile -f -m speed-profile $pkg >/dev/null
+  launches compiled
+  awk -v m="$cold_median" 'BEGIN { exit !(m <= 400) }' || { failed+=(cold-start); echo "cold start over budget: $cold_median ms" >&2; }
   # Back to the debug build for anything after.
   adb install -r -d "$apks/debug/app-debug.apk" >/dev/null
 }
