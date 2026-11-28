@@ -142,6 +142,9 @@ class FilesModel(
             try {
                 // Off the main thread, so a folder opening is not slowed by it.
                 withContext(Dispatchers.Default) { core.refreshFolder(path) }
+                // A first listing of an empty folder changes no row, so the
+                // core reports no change; the folder is listed all the same.
+                if (!rows.listed) rows.reload()
                 offline = false
             } catch (e: CoreException.Offline) {
                 offline = true
