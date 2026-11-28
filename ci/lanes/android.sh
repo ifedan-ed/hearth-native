@@ -2,7 +2,7 @@
 # image: native
 # kvm: yes
 #
-# ci/lanes/android.sh [build|test|emulator|attached|release|all] - the Android app:
+# ci/lanes/android.sh [build|test|emulator|attached|release|live|all] - the Android app:
 #   build     the debug, benchmark and test APKs for the emulator (x86_64),
 #             and lint
 #   test      the JVM tests (the bindings over the host's core, against
@@ -16,6 +16,8 @@
 #             ci/android-sign.sh signs it where the key is
 #   attached  the emulator step on a device already running (HN_DEVICE
 #             phone or tablet names it; GitHub's emulator runner)
+#   live      the debug build against a real Hearth with a temporary
+#             account (HN_LIVE_*; see live() below)
 #   all       (default) build, test, emulator, release, in that order
 #
 # Run on the test machine with `testrun native <checkout> android [step]`, on
@@ -340,7 +342,7 @@ device_tests() {
   [ "$name" = phone ] && mail_link_check
   for m in light dark large; do
     mode $m
-    instrument "$name-$m" -e notClass com.danvics.hearth.StartupPrepare,com.danvics.hearth.MailedCodeStart
+    instrument "$name-$m" -e notClass com.danvics.hearth.StartupPrepare,com.danvics.hearth.MailedCodeStart,com.danvics.hearth.LiveFlow,com.danvics.hearth.LiveSignOut
   done
   mode light
   [ "$name" = phone ] && cold_start && links_check
@@ -384,12 +386,84 @@ attached() {
   emulator_end
 }
 
+# --- Live Hearth ------------------------------------------------------------
+
+# live: the debug build against a real Hearth (HN_LIVE_ORIGIN) with a
+# temporary account (HN_LIVE_USER, HN_LIVE_PASSWORD, never printed: they go
+# to the device in a file the test reads and that is removed after), on a
+# phone and a tablet, light and dark: sign-in, Files, Notes, Apps and a web
+# screen through a ticket (LiveFlow), with screenshots; on the phone the
+# cold start against it (am start on the benchmark build, as
+# cold_start), and, when HN_LIVE_RELEASE_APK names the signed release
+# APK (a path in the checkout), what Android says of its App Links.
+live() {
+  : "${HN_LIVE_ORIGIN:?}" "${HN_LIVE_USER:?}" "${HN_LIVE_PASSWORD:?}"
+  build
+  rm -rf "$out/shots" "$out/budgets.txt"
+  adb start-server >/dev/null
+  local secret=$root/.work/hearth-live
+  for d in phone:pixel_7 tablet:pixel_tablet; do
+    local name=${d%%:*}
+    step "live $name (${d#*:})"
+    boot "$name" "${d#*:}"
+    adb install -r -t "$apks/debug/app-debug.apk" >/dev/null
+    adb install -r -t "$apks/androidTest/debug/app-debug-androidTest.apk" >/dev/null
+    ( umask 077; printf '%s\n%s\n' "$HN_LIVE_USER" "$HN_LIVE_PASSWORD" > "$secret" )
+    adb push "$secret" /data/local/tmp/hearth-live >/dev/null
+    rm -f "$secret"
+    for m in light dark; do
+      mode $m
+      origin=$HN_LIVE_ORIGIN instrument "$name-$m" -e class com.danvics.hearth.LiveFlow
+    done
+    adb shell rm -f /data/local/tmp/hearth-live
+    if [ "$name" = phone ]; then
+      # Signed in from the last LiveFlow: the cold start against live Hearth.
+      local saved=$origin; origin=$HN_LIVE_ORIGIN
+      adb install -r -d "$apks/benchmark/app-benchmark.apk" >/dev/null
+      launches live
+      adb install -r -d "$apks/debug/app-debug.apk" >/dev/null
+      origin=$saved
+    fi
+    origin=$HN_LIVE_ORIGIN instrument "$name-signout" -e class com.danvics.hearth.LiveSignOut
+    [ "$name" = phone ] && [ -n "${HN_LIVE_RELEASE_APK:-}" ] && release_links
+    pull_shots
+    halt
+  done
+  cat "$out/shots"/budgets-*.txt >> "$out/budgets.txt" 2>/dev/null || true
+  cat "$out/budgets.txt" 2>/dev/null || true
+  if [ ${#failed[@]} -gt 0 ]; then echo "failed: ${failed[*]}" >&2; return 1; fi
+}
+
+# The signed release APK's App Links (it carries the key Hearth's
+# assetlinks.json names): installed in place of the test builds, verified
+# again, and asked of; then a link to Hearth opened as any app would.
+release_links() {
+  step "release APK: App Links"
+  adb uninstall com.danvics.hearth.test >/dev/null 2>&1 || true
+  adb uninstall $pkg >/dev/null 2>&1 || true
+  adb install "$HN_LIVE_RELEASE_APK" | tr -d '\r' | tee "$out/release-install.txt"
+  adb shell pm verify-app-links --re-verify $pkg
+  sleep 20
+  local host; host=$(sed -n 's|^val hearthOrigin = "https://\([^"]*\)"|\1|p' android/app/build.gradle.kts)
+  {
+    echo "\$ pm get-app-links $pkg"
+    adb shell pm get-app-links $pkg | tr -d '\r'
+    echo "\$ am start -a VIEW -c BROWSABLE -d https://$host/files/all/Documents"
+    adb shell am start -W -a android.intent.action.VIEW -c android.intent.category.BROWSABLE -d "https://$host/files/all/Documents" | tr -d '\r'
+  } | tee "$out/release-app-links.txt"
+  sleep 5
+  mkdir -p "$out/shots"
+  adb exec-out screencap -p > "$out/shots/phone-release-link.png"
+  adb uninstall $pkg >/dev/null
+}
+
 case "${1:-all}" in
   build) build ;;
   test) unit ;;
   emulator) emulator_ ;;
   attached) attached ;;
+  live) live ;;
   release) release ;;
   all) build; unit; emulator_; release ;;
-  *) echo "usage: ci/lanes/android.sh [build|test|emulator|attached|release|all]" >&2; exit 2 ;;
+  *) echo "usage: ci/lanes/android.sh [build|test|emulator|attached|release|live|all]" >&2; exit 2 ;;
 esac
