@@ -33,10 +33,9 @@ struct SignInView: View {
             .scrollContentBackground(.hidden)
             .disabled(model.busy)
             .navigationTitle("Hearth")
-            #if os(macOS)
-            .frame(maxWidth: 460)
+            // A readable column on iPad and Mac (a phone is narrower).
+            .frame(maxWidth: 520)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            #endif
             .background(Color(colours.pageBackground))
         }
     }
@@ -106,6 +105,7 @@ struct SignInView: View {
                 .font(.largeTitle.monospacedDigit().weight(.semibold))
                 .textSelection(.enabled)
                 .frame(maxWidth: .infinity)
+                .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
                 .accessibilityIdentifier("signin.othercode")
             Button("Sign in here") { Task { await model.signInHere() } }
                 .keyboardShortcut(.defaultAction)
