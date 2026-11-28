@@ -280,7 +280,8 @@ on_screen() {
   mkdir -p "$out/shots"
   adb exec-out screencap -p > "$out/shots/$name.png"
   adb shell uiautomator dump /data/local/tmp/ui.xml >/dev/null 2>&1 || true
-  if adb shell cat /data/local/tmp/ui.xml | grep -q "text=\"$text\""; then
+  # A web view's text may be a node's text or its description.
+  if adb shell cat /data/local/tmp/ui.xml | grep -q -E "(text|content-desc)=\"$text\""; then
     echo "$name: shows \"$text\""
   else
     echo "$name: \"$text\" not on screen" >&2; failed+=("$name")
