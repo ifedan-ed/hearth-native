@@ -250,7 +250,9 @@ device_tests() {
 
 # Before the devices: the APKs, the stand-in, adb; after: the results.
 emulator_begin() {
-  [ -f "$apks/debug/app-debug.apk" ] || build
+  # Always through Gradle: APKs left by an earlier run on the same
+  # machine would be tested otherwise (it rebuilds only what changed).
+  build
   rm -rf "$out/shots" "$out/budgets.txt"
   standin
   trap 'kill $standin_pid 2>/dev/null || true; [ -n "${emu_pid:-}" ] && adb emu kill >/dev/null 2>&1; true' EXIT
