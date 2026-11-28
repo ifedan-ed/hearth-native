@@ -81,8 +81,13 @@ final class HearthUITests: XCTestCase {
         shot("demo", "07-settings")
         tap("sync.connect")
         // The system asks before showing the browser sheet; the grant is
-        // decided by polling, and the sheet with its question goes once it
-        // is: the test leaves the question and waits for Connected.
+        // decided by polling. On iOS the question goes with the sheet once
+        // the grant is decided; the Mac keeps it up until answered, so the
+        // test answers it there, as a person would.
+        #if os(macOS)
+        let prompt = app.buttons["Continue"]
+        if prompt.waitForExistence(timeout: 5) { prompt.tap() }
+        #endif
         wait("sync.connected", timeout: 30)
         shot("demo", "08-connected")
 

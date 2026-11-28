@@ -14,6 +14,9 @@ public enum BudgetMeasurement: Equatable, Sendable {
     /// many pages of rows the list had asked for by then (a lazy list asks
     /// for one or two).
     case folderFirstRows(entries: Int, Duration, pagesRead: Int)
+    /// A step of the first start, from the app's own code starting: where
+    /// a cold start's time goes.
+    case startStep(String, Duration)
 
     /// The line the app logs and CI reads (ci/apple/ui-tests.sh). No names
     /// or paths: only what was measured.
@@ -21,6 +24,7 @@ public enum BudgetMeasurement: Equatable, Sendable {
         switch self {
         case .coldStartToFiles(let d, let main): "budget cold-start-files ms=\(Self.ms(d)) main-ms=\(Self.ms(main))"
         case .folderFirstRows(let n, let d, let pages): "budget folder-first-rows entries=\(n) ms=\(Self.ms(d)) pages=\(pages)"
+        case .startStep(let name, let d): "budget start-step \(name) ms=\(Self.ms(d))"
         }
     }
 
@@ -43,12 +47,20 @@ public final class Budgets {
     /// Set when the app opened signed in: the next first rows drawn end
     /// the cold start.
     private var coldStartOpen = false
+    private var stepsSeen: Set<String> = []
 
     /// Made first thing at start. `sinceProcessStart` answers how long ago the process started (the
     /// kernel's own start time on Apple platforms).
     public init(sinceProcessStart: @escaping () -> Duration?, report: @escaping (BudgetMeasurement) -> Void) {
         self.sinceProcessStart = sinceProcessStart
         self.report = report
+    }
+
+    /// A step of a cold start (the views' first appearances), once each.
+    public func step(_ name: String) {
+        guard coldStartOpen, !stepsSeen.contains(name) else { return }
+        stepsSeen.insert(name)
+        report(.startStep(name, ContinuousClock.now - made))
     }
 
     /// The app opened signed in, with the Files list to come from the cache.

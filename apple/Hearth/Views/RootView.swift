@@ -25,6 +25,7 @@ struct RootView: View {
                     .padding()
             }
         }
+        .onAppear { app.budgets.step("root") }
         .task { await app.run() }
     }
 }
