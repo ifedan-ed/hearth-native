@@ -1,5 +1,6 @@
 package com.danvics.hearth
 
+import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
@@ -7,6 +8,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 
@@ -17,15 +19,26 @@ object Flows {
 
     /** Types [login] and [password] and signs in. */
     fun ComposeTestRule.password(login: String, password: String) {
-        waitUntilExactlyOneExists(hasTestTag("login"), WAIT)
+        until("login")
         onNodeWithTag("login").performScrollTo().performTextInput(login)
+        // Sent from the keyboard (its Go key), as people do: a tap on the
+        // button could land while the keyboard is still moving the layout.
         onNodeWithTag("password").performScrollTo().performTextInput(password)
-        onNodeWithTag("sign-in").performScrollTo().performClick()
+        onNodeWithTag("password").performImeAction()
     }
 
     /** Waits for the row named [name] of the folder shown. */
-    fun ComposeTestRule.row(name: String) {
-        waitUntilExactlyOneExists(hasTestTag("row:$name"), WAIT)
+    fun ComposeTestRule.row(name: String) = until("row:$name")
+
+    /** Waits for the node tagged [tag]; on a timeout the screen is kept
+     *  (failed-<tag>.png) before the test fails. */
+    fun ComposeTestRule.until(tag: String) {
+        try {
+            waitUntilExactlyOneExists(hasTestTag(tag), WAIT)
+        } catch (e: ComposeTimeoutException) {
+            Device.shot("failed-" + tag.replace(':', '-'))
+            throw e
+        }
     }
 
     /** Taps the top bar's back arrow, when there is one (a phone's

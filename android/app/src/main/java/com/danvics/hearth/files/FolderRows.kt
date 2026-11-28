@@ -77,7 +77,8 @@ class FolderRows(private val reader: FolderReader, val path: String, private val
     }
 
     companion object {
-        /** Rows per read: a few screens, one quick query. */
-        const val CHUNK = 100
+        /** Rows per read: a screen and a half on a tall phone, so the
+         *  first frame of a folder reads one page. */
+        const val CHUNK = 40
     }
 }

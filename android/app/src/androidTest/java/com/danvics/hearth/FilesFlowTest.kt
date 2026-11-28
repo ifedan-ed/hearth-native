@@ -11,12 +11,13 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.danvics.hearth.app.MainActivity
 import androidx.test.platform.app.InstrumentationRegistry
 import com.danvics.hearth.Flows.WAIT
 import com.danvics.hearth.Flows.backIfShown
 import com.danvics.hearth.Flows.password
 import com.danvics.hearth.Flows.row
+import com.danvics.hearth.Flows.until
+import com.danvics.hearth.app.MainActivity
 import com.danvics.hearth.app.Timings
 import com.danvics.hearth.files.FilesModel
 import org.junit.Before
@@ -35,7 +36,7 @@ class FilesFlowTest {
     @Test
     fun demoBrowsesAndSignsOut() {
         Device.launch().use { scenario ->
-            compose.waitUntilExactlyOneExists(hasTestTag("login"), WAIT)
+            compose.until("login")
             Device.shot("signin")
             compose.password("demo", "demo")
             compose.row("Documents")
