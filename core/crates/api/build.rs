@@ -293,8 +293,10 @@ impl<'a> Gen<'a> {
                 }
                 Some("query") => {
                     let _ = write!(args, ", {arg}: Option<{pty}>");
-                    let _ =
-                        writeln!(query, "        if let Some(v) = {arg} {{ query_params.push((\"{pname}\", v.to_string())); }}");
+                    let _ = writeln!(
+                        query,
+                        "        if let Some(v) = {arg} {{ query_params.push((\"{pname}\", v.to_string())); }}"
+                    );
                 }
                 // Conditions and ranges: always optional, sent as given.
                 Some("header") => {
@@ -318,7 +320,11 @@ impl<'a> Gen<'a> {
             s.push_str(&query);
             s.push_str(&headers);
             let _ = writeln!(s, "        let path = {url};");
-            let _ = writeln!(s, "        self.raw_request(\"{}\", &path, &query_params, &header_params)", method.to_uppercase());
+            let _ = writeln!(
+                s,
+                "        self.raw_request(\"{}\", &path, &query_params, &header_params)",
+                method.to_uppercase()
+            );
             s.push_str("    }\n\n");
             return s.replace("types::", "crate::types::");
         }
@@ -346,7 +352,8 @@ impl<'a> Gen<'a> {
                 }
             }
         }
-        let (ret, via) = if conditional { (format!("crate::Conditional<{ret}>"), "call_conditional") } else { (ret, "call") };
+        let (ret, via) =
+            if conditional { (format!("crate::Conditional<{ret}>"), "call_conditional") } else { (ret, "call") };
         let _ = writeln!(s, "    pub async fn {fname}(&self{args}) -> Result<{}, crate::Error> {{", ret);
         let _ = writeln!(s, "        let mut query_params: Vec<(&str, String)> = Vec::new();");
         let _ = writeln!(s, "        let mut header_params: Vec<(&str, String)> = Vec::new();");
@@ -354,7 +361,11 @@ impl<'a> Gen<'a> {
         s.push_str(&headers);
         let _ = writeln!(s, "        let path = {url};");
         let _ = writeln!(s, "        let body: Option<serde_json::Value> = {body_expr};");
-        let _ = writeln!(s, "        self.{via}(reqwest::Method::{}, &path, &query_params, &header_params, body).await", method.to_uppercase());
+        let _ = writeln!(
+            s,
+            "        self.{via}(reqwest::Method::{}, &path, &query_params, &header_params, body).await",
+            method.to_uppercase()
+        );
         s.push_str("    }\n\n");
         s.replace("types::", "crate::types::")
     }

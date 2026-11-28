@@ -29,6 +29,8 @@ impl CoreObserver for Seen {
     fn signed_out(&self) {
         self.0.lock().unwrap().push("signed out".into());
     }
+    fn transfers_changed(&self) {}
+    fn transfer_progress(&self, _: i64, _: i64, _: i64) {}
 }
 
 fn item(p: &str, dir: bool) -> serde_json::Value {
@@ -57,6 +59,7 @@ async fn sign_in_list_and_lose_the_session() {
         platform: "android".into(),
         build: 1,
         version: "0.1.0".into(),
+        device_name: "Test".into(),
     };
     let secrets = Arc::new(Mem::default());
     let h = Hearth::new(config, secrets.clone(), seen.clone()).unwrap();
@@ -76,6 +79,7 @@ async fn sign_in_list_and_lose_the_session() {
         platform: "android".into(),
         build: 1,
         version: "0.1.0".into(),
+        device_name: "Test".into(),
     };
     let h2 = Hearth::new(config2, secrets.clone(), Arc::new(Seen::default())).unwrap();
     let kept = h2.restore_kept().unwrap().expect("the kept account");

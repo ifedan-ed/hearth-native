@@ -150,7 +150,8 @@ pub fn join(dir: &str, child: &str) -> String {
 }
 
 /// The columns of an entry row, in [`entry_of`]'s order.
-const ENTRY_COLS: &str = "id, path, parent, name, is_dir, size, mtime, etag, mime, favourite, shared, has_preview, perms";
+const ENTRY_COLS: &str =
+    "id, path, parent, name, is_dir, size, mtime, etag, mime, favourite, shared, has_preview, perms";
 
 fn entry_of(r: &rusqlite::Row<'_>) -> rusqlite::Result<Entry> {
     Ok(Entry {

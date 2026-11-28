@@ -231,9 +231,8 @@ impl Store {
     /// nothing).
     pub fn changes_since(&self, seq: i64, limit: u64) -> Result<Changes, Error> {
         let conn = self.conn();
-        let mut st = conn.prepare_cached(&format!(
-            "SELECT {ENTRY_COLS}, seq FROM entries WHERE seq > ?1 ORDER BY seq LIMIT ?2"
-        ))?;
+        let mut st = conn
+            .prepare_cached(&format!("SELECT {ENTRY_COLS}, seq FROM entries WHERE seq > ?1 ORDER BY seq LIMIT ?2"))?;
         let mut last = seq;
         let mut updated = Vec::new();
         for row in st.query_map(params![seq, limit as i64 + 1], |r| Ok((entry_of(r)?, r.get::<_, i64>(13)?)))? {
@@ -330,15 +329,16 @@ fn upsert(tx: &rusqlite::Transaction<'_>, e: &Entry) -> rusqlite::Result<()> {
 fn remove_tree(tx: &rusqlite::Transaction<'_>, e: &Entry) -> rusqlite::Result<Vec<Entry>> {
     let mut out = vec![e.clone()];
     if e.is_dir {
-        let mut st =
-            tx.prepare_cached(&format!("SELECT {ENTRY_COLS} FROM entries WHERE path LIKE ?1 ESCAPE '\\'"))?;
+        let mut st = tx.prepare_cached(&format!("SELECT {ENTRY_COLS} FROM entries WHERE path LIKE ?1 ESCAPE '\\'"))?;
         out.extend(st.query_map([below(&e.path)], entry_of)?.collect::<Result<Vec<_>, _>>()?);
         tx.execute("DELETE FROM entries WHERE path LIKE ?1 ESCAPE '\\'", [below(&e.path)])?;
         tx.execute("DELETE FROM folders WHERE path = ?1 OR path LIKE ?2 ESCAPE '\\'", params![e.path, below(&e.path)])?;
     }
     tx.execute("DELETE FROM entries WHERE path = ?1", [&e.path])?;
     let seq = next_seq(tx)?;
-    let mut gone = tx.prepare_cached("INSERT INTO gone (id, seq) VALUES (?1, ?2) ON CONFLICT (id) DO UPDATE SET seq = excluded.seq")?;
+    let mut gone = tx.prepare_cached(
+        "INSERT INTO gone (id, seq) VALUES (?1, ?2) ON CONFLICT (id) DO UPDATE SET seq = excluded.seq",
+    )?;
     for r in &out {
         gone.execute(params![r.id, seq])?;
     }

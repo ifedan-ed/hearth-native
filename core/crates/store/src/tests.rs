@@ -101,7 +101,7 @@ fn changes_carry_numbers_and_what_left() {
     s.replace_folder("/", &folder(), &[a.clone(), d.clone()]).unwrap();
     assert!(s.changes_since(anchor, 100).unwrap().updated.is_empty());
     // The folder leaves: it and what was cached below it are gone.
-    let out = s.replace_folder("/", &folder(), &[a.clone()]).unwrap();
+    let out = s.replace_folder("/", &folder(), std::slice::from_ref(&a)).unwrap();
     assert_eq!(out.removed.len(), 2);
     let c = s.changes_since(anchor, 100).unwrap();
     assert!(c.updated.is_empty());
@@ -134,8 +134,12 @@ fn moves_take_what_is_below_along() {
 #[test]
 fn names_are_found_by_word_starts() {
     let s = Store::in_memory().unwrap();
-    s.replace_folder("/", &folder(), &[entry("/", "Budget 2026.xlsx", false), entry("/", "Bud", true), entry("/", "Other.txt", false)])
-        .unwrap();
+    s.replace_folder(
+        "/",
+        &folder(),
+        &[entry("/", "Budget 2026.xlsx", false), entry("/", "Bud", true), entry("/", "Other.txt", false)],
+    )
+    .unwrap();
     let found: Vec<_> = s.search("bud", 10).unwrap().into_iter().map(|e| e.name).collect();
     assert_eq!(found, ["Bud", "Budget 2026.xlsx"]);
     assert_eq!(s.search("2026 budg", 10).unwrap().len(), 1);
@@ -147,7 +151,8 @@ fn names_are_found_by_word_starts() {
 #[test]
 fn lists_pending_and_transfers_are_kept() {
     let s = Store::in_memory().unwrap();
-    let row = ListRow { entry: entry("/", "a", false), owner: "Ada".into(), role: "edit".into(), share_id: 4, at_ms: 9 };
+    let row =
+        ListRow { entry: entry("/", "a", false), owner: "Ada".into(), role: "edit".into(), share_id: 4, at_ms: 9 };
     assert!(s.replace_list("shared", std::slice::from_ref(&row)).unwrap());
     assert!(!s.replace_list("shared", std::slice::from_ref(&row)).unwrap());
     assert_eq!(s.list_page("shared", 0, 10).unwrap(), vec![row]);
@@ -180,7 +185,15 @@ fn lists_pending_and_transfers_are_kept() {
 #[test]
 fn cached_copies_go_first_and_oldest_first() {
     let s = Store::in_memory().unwrap();
-    let c = |p: &str, kept: bool, at: i64| Copy { path: p.into(), id: 1, local: p.into(), etag: "e".into(), size: 10, kept, used_at_ms: at };
+    let c = |p: &str, kept: bool, at: i64| Copy {
+        path: p.into(),
+        id: 1,
+        local: p.into(),
+        etag: "e".into(),
+        size: 10,
+        kept,
+        used_at_ms: at,
+    };
     s.put_copy(&c("/old", false, 1)).unwrap();
     s.put_copy(&c("/new", false, 5)).unwrap();
     s.put_copy(&c("/kept", true, 0)).unwrap();

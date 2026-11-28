@@ -250,10 +250,8 @@ impl Store {
 
     /// Removes finished and cancelled transfers older than `before_ms`.
     pub fn prune_transfers(&self, before_ms: i64) -> Result<(), Error> {
-        self.conn().execute(
-            "DELETE FROM transfers WHERE state IN ('done', 'cancelled') AND updated < ?1",
-            [before_ms],
-        )?;
+        self.conn()
+            .execute("DELETE FROM transfers WHERE state IN ('done', 'cancelled') AND updated < ?1", [before_ms])?;
         Ok(())
     }
 
@@ -269,9 +267,8 @@ impl Store {
     /// The step of that id, and forgets it (its answer is applied once).
     pub fn take_step(&self, step: &str) -> Result<Option<Step>, Error> {
         let conn = self.conn();
-        let mut st = conn.prepare_cached(
-            "DELETE FROM transfer_steps WHERE step = ?1 RETURNING step, transfer, part, chunk, file",
-        )?;
+        let mut st = conn
+            .prepare_cached("DELETE FROM transfer_steps WHERE step = ?1 RETURNING step, transfer, part, chunk, file")?;
         Ok(st
             .query_row([step], |r| {
                 Ok(Step { step: r.get(0)?, transfer: r.get(1)?, part: r.get(2)?, chunk: r.get(3)?, file: r.get(4)? })
@@ -282,7 +279,8 @@ impl Store {
     /// The steps out with the platform.
     pub fn steps(&self) -> Result<Vec<Step>, Error> {
         let conn = self.conn();
-        let mut st = conn.prepare_cached("SELECT step, transfer, part, chunk, file FROM transfer_steps ORDER BY issued")?;
+        let mut st =
+            conn.prepare_cached("SELECT step, transfer, part, chunk, file FROM transfer_steps ORDER BY issued")?;
         let rows = st.query_map([], |r| {
             Ok(Step { step: r.get(0)?, transfer: r.get(1)?, part: r.get(2)?, chunk: r.get(3)?, file: r.get(4)? })
         })?;

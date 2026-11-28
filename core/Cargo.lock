@@ -639,6 +639,7 @@ dependencies = [
  "hearth-core-session",
  "hearth-core-store",
  "hearth-core-theme",
+ "hearth-core-transfers",
  "serde_json",
  "tempfile",
  "thiserror",
@@ -653,7 +654,9 @@ version = "0.1.0"
 dependencies = [
  "hearth-core-api",
  "hearth-core-store",
+ "hearth-core-transfers",
  "serde_json",
+ "tempfile",
  "thiserror",
  "time",
  "tokio",
@@ -680,8 +683,11 @@ dependencies = [
 name = "hearth-core-standin"
 version = "0.1.0"
 dependencies = [
+ "hearth-core-ffi",
  "serde_json",
+ "tempfile",
  "tiny_http",
+ "tokio",
  "url",
 ]
 
