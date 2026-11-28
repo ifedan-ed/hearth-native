@@ -10,10 +10,10 @@ public enum BudgetMeasurement: Equatable, Sendable {
     /// own code starting (the rest is the system's launch and the loader).
     case coldStartToFiles(Duration, sinceMain: Duration)
     /// From opening a folder to its first row drawn, when its rows were
-    /// on the device (budget: 50 ms for 10,000 entries); `pagesRead` is how
-    /// many pages of rows the list had asked for by then (a lazy list asks
-    /// for one or two).
-    case folderFirstRows(entries: Int, Duration, pagesRead: Int)
+    /// on the device (budget: 50 ms for 10,000 entries); `toView` is the
+    /// part until the folder's view was on screen, `pagesRead` how many
+    /// pages of rows the list had asked for (a lazy list asks for one).
+    case folderFirstRows(entries: Int, Duration, toView: Duration?, pagesRead: Int)
     /// A step of the first start, from the app's own code starting: where
     /// a cold start's time goes.
     case startStep(String, Duration)
@@ -23,7 +23,8 @@ public enum BudgetMeasurement: Equatable, Sendable {
     public var line: String {
         switch self {
         case .coldStartToFiles(let d, let main): "budget cold-start-files ms=\(Self.ms(d)) main-ms=\(Self.ms(main))"
-        case .folderFirstRows(let n, let d, let pages): "budget folder-first-rows entries=\(n) ms=\(Self.ms(d)) pages=\(pages)"
+        case .folderFirstRows(let n, let d, let view, let pages):
+            "budget folder-first-rows entries=\(n) ms=\(Self.ms(d)) view-ms=\(view.map(Self.ms) ?? "-") pages=\(pages)"
         case .startStep(let name, let d): "budget start-step \(name) ms=\(Self.ms(d))"
         }
     }
@@ -70,8 +71,8 @@ public final class Budgets {
 
     /// A folder drew its first row; `sinceOpen` is from the folder's model
     /// being made.
-    func firstRowsShown(entries: Int, sinceOpen: Duration, pagesRead: Int) {
-        report(.folderFirstRows(entries: entries, sinceOpen, pagesRead: pagesRead))
+    func firstRowsShown(entries: Int, sinceOpen: Duration, toView: Duration?, pagesRead: Int) {
+        report(.folderFirstRows(entries: entries, sinceOpen, toView: toView, pagesRead: pagesRead))
         if coldStartOpen {
             coldStartOpen = false
             if let d = sinceProcessStart() { report(.coldStartToFiles(d, sinceMain: ContinuousClock.now - made)) }

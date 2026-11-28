@@ -12,7 +12,9 @@ final class SystemBrowser: NSObject, BrowserPresenter {
     func present(_ url: URL) {
         // The grant is decided by polling, not by a redirect back: the
         // callback scheme only gives the session its required form.
-        let session = ASWebAuthenticationSession(url: url, callback: .customScheme("hearth")) { _, _ in }
+        // AuthenticationServices calls the handler on its own queue: it must
+        // not be the main actor's (Swift 6 checks, and stops the app).
+        let session = ASWebAuthenticationSession(url: url, callback: .customScheme("hearth")) { @Sendable _, _ in }
         // Ephemeral: no "wants to use ... to sign in" question first (it
         // misleads here, as nothing signs in to the app, and on the Mac it
         // stayed on screen after the grant was decided). Passkeys and saved
