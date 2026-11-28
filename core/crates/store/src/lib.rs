@@ -114,7 +114,12 @@ impl Store {
         let mut after: Vec<(String, String, bool, i64)> =
             children.iter().map(|e| (e.path.clone(), e.etag.clone(), e.favourite, e.mtime_ms)).collect();
         after.sort();
-        let changed = before != after;
+        // A folder listed for the first time is a change even when empty:
+        // the app is waiting to learn it is empty, not that it is unchanged.
+        let first: bool = tx
+            .prepare_cached("SELECT NOT EXISTS (SELECT 1 FROM folders WHERE path = ?1)")?
+            .query_row([parent], |r| r.get(0))?;
+        let changed = first || before != after;
         if changed {
             tx.execute("DELETE FROM entries WHERE parent = ?1", [parent])?;
             let mut ins = tx.prepare_cached(
