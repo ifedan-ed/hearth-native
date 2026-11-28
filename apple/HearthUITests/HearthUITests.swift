@@ -213,6 +213,20 @@ final class HearthUITests: XCTestCase {
         signIn(user, password)
         wait("files.list", timeout: 30)
         XCTAssertFalse(element("signin.error").exists)
+        // The temporary account holds Documents, Notes, Photos and
+        // Welcome.txt; Notes holds Shopping.txt.
+        wait("file.Notes", timeout: 30)
+        shot("live", "01-files")
+        tap("file.Notes")
+        wait("file.Shopping.txt", timeout: 30)
+        shot("live", "02-notes")
+        if split {
+            tap("launcher.open")
+        } else {
+            app.tabBars.buttons["Apps"].tap()
+        }
+        wait("app.files")
+        shot("live", "03-apps")
     }
 
     // MARK: Steps
