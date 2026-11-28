@@ -80,12 +80,39 @@ with `--release` its transfer budgets fail under their floor.
 
 Jetpack Compose and Material 3, Android 10 (API 29) and later. Sign-in
 (password, authenticator code, backup code, passkey through Credential
-Manager), the Files list (paged from the offline store, folders first,
-pull to refresh), the launcher of the account's apps, and Settings
+Manager), Files, the launcher of the account's apps, and Settings
 (account, connecting the device for sync, signing out). A navigation bar
-on phones; a navigation rail and the file's details beside the list on
-tablets. The session is kept in a file sealed with an AES-GCM key held by
-the Android Keystore.
+on phones; a navigation rail, Files' places in a column and the file's
+details beside the list on tablets. The session is kept in a file sealed
+with an AES-GCM key held by the Android Keystore.
+
+Files:
+- Places: My files, Recent, Favourites, Shared (With you, with Add to My
+  files; By you; Links) and Offline; chips at the top on phones.
+- Folders and lists drawn from the core's offline store, then read again
+  from Hearth (a 304 when unchanged); thumbnails; marks for files kept
+  offline or on the device.
+- Search: the names on the device at once, then Hearth's search.
+- Per item: open (Android's viewer for its type through the documents
+  provider; PDFs and books as Hearth's web screens), send a copy, sharing
+  (links with a role, password and end date; people, groups, teams and
+  addresses with Can view or Can edit, may share on, stop sharing),
+  favourite, keep offline, download to Downloads, rename, move (a folder
+  picker), delete.
+- New: a folder, a photo from the camera, photos and videos (the photo
+  picker), files (the document picker).
+- Transfers: progress, conflicts (Keep both, Replace, Discard), retry and
+  cancel; changes made offline that Hearth refused, to drop.
+- In the background (WorkManager): uploads and downloads go on with the
+  app closed (a data-sync foreground service for long ones), and a
+  catch-up with Hearth (changes made offline, kept folders) whenever a
+  network is there and every few hours.
+- Send to Hearth from Android's share sheet (files or text, into a folder
+  picked).
+- Hearth in Android's file picker and Files app (a DocumentsProvider):
+  browse, search, thumbnails, open, write (saved over Hearth's file only
+  if it is still the version it started from, a conflict otherwise),
+  create, rename, move, delete.
 
 It needs JDK 21, Gradle 8.14.3, the Android SDK (platform 36, NDK r28c),
 Rust with the Android targets and cargo-ndk; the native image
@@ -103,7 +130,9 @@ committed:
     ci/lanes/android.sh test       JVM tests (the bindings against the stand-in)
     ci/lanes/android.sh emulator   UI tests and screenshots on a phone and a
                                    tablet emulator (light, dark, font scale 2.0),
-                                   and the speed budgets; needs /dev/kvm
+                                   the speed budgets and the transfer budgets
+                                   (64 MiB down at 40 MB/s, up at 25 MB/s, or
+                                   the step fails); needs /dev/kvm
     ci/lanes/android.sh release    the release APK (arm64-v8a, R8), unsigned
     ci/lanes/android.sh live       the debug build against a real Hearth with a test
                                    account (HN_LIVE_ORIGIN, HN_LIVE_USER,
