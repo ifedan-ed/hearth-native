@@ -104,7 +104,7 @@ class DocumentsProviderTest {
         assertEquals(null, core.fileEntry("/From picker"))
 
         // Search, from the device's names.
-        val found = resolver.query(DocumentsContract.buildSearchDocumentsUri(auth, "hearth", "contr"), null, null, null, null)!!.use { c ->
+        val found = resolver.query(DocumentsContract.buildSearchDocumentsUri(auth, "hearth", "contr"), null, android.os.Bundle(), null)!!.use { c ->
             generateSequence { if (c.moveToNext()) c.getString(c.getColumnIndexOrThrow(Document.COLUMN_DOCUMENT_ID)) else null }.toList()
         }
         assertEquals(listOf("/Documents/Contract.pdf"), found)

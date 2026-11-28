@@ -68,7 +68,7 @@ class FilesActionsTest {
             compose.row("IMG_1006.jpg")
             Device.shot("recent")
             tap("place:Favourites")
-            compose.row("Reading list.pdf")
+            compose.row("file 00005.txt")
             Device.shot("favourites")
             tap("place:SharedWithMe")
             compose.row("Trip plans")
@@ -146,7 +146,8 @@ class FilesActionsTest {
             tap("sharing-close")
             compose.row("Agreement.pdf")
 
-            // Move into Letters through the folder picker.
+            // Move into Letters through the folder picker (it opens where
+            // the item is).
             menu("Agreement.pdf", "move")
             compose.until("folder-picker")
             Device.shot("move")

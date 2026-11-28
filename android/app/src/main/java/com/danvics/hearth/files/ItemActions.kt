@@ -152,7 +152,9 @@ fun DeleteDialog(e: FileEntry, onDone: () -> Unit, onDismiss: () -> Unit) {
  */
 @Composable
 fun FolderPicker(core: HearthInterface, title: Int, confirm: Int, exclude: String?, onPick: (String) -> Unit, onDismiss: () -> Unit) {
-    val stack = remember { mutableStateListOf("/") }
+    // It opens where the item is (a move is most often near by), with the
+    // way up through the folders above.
+    val stack = remember { mutableStateListOf(*FilesModel.ancestors(exclude?.let(FilesModel::parentOf) ?: "/").toTypedArray()) }
     val here = stack.last()
     var rows by remember { mutableStateOf(folders(core, here)) }
     LaunchedEffect(here) {
