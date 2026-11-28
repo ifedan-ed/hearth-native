@@ -121,13 +121,14 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension, 
                     changedFields: NSFileProviderItemFields, contents newContents: URL?,
                     options: NSFileProviderModifyItemOptions = [], request: NSFileProviderRequest,
                     completionHandler: @escaping (NSFileProviderItem?, NSFileProviderItemFields, Bool, Error?) -> Void) -> Progress {
-        guard let core, let catalog, var e = catalog.item(item.itemIdentifier.rawValue) else {
+        guard let core, let catalog, let start = catalog.item(item.itemIdentifier.rawValue) else {
             completionHandler(nil, [], false, NSFileProviderError(.noSuchItem))
             return Progress()
         }
         let (id, filename, parent) = (item.itemIdentifier.rawValue, item.filename, Self.id(item.parentItemIdentifier))
         nonisolated(unsafe) let completionHandler = completionHandler
         Task {
+            var e = start
             do {
                 if changedFields.contains(.parentItemIdentifier), let dir = catalog.path(of: parent), dir != e.parent {
                     try await core.moveInto(path: e.path, dir: dir)
