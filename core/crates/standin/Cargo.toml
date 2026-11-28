@@ -1,0 +1,20 @@
+[package]
+name = "hearth-core-standin"
+description = "A stand-in Hearth for the apps' UI tests and speed budgets: sign-in and a file tree, from fixtures"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "hearth-standin"
+path = "src/main.rs"
+
+[dependencies]
+serde_json.workspace = true
+tiny_http = "0.12"
+url.workspace = true
+
+[lints]
+workspace = true

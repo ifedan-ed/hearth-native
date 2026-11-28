@@ -1,0 +1,17 @@
+# Build output and scratch (never /tmp: on the build server it is memory).
+/target/
+/core/target/
+/.work/
+**/build/
+**/.gradle/
+/android/local.properties
+/apple/Hearth.xcodeproj/
+/apple/build/
+/apple/HearthKit/.build/
+/apple/HearthKit/Sources/HearthCoreFFI/
+*.xcframework/
+core.[0-9]*
+*.core
+*.jks
+*.keystore
+.DS_Store

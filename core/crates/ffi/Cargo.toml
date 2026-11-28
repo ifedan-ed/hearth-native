@@ -1,0 +1,42 @@
+[package]
+name = "hearth-core-ffi"
+description = "The UniFFI interface of hearth-core: the one library the apps link"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+# libhearth_core.{a,so,dylib}: a static library for Apple's XCFramework,
+# a shared one for Android, the JVM tests and Swift on Linux.
+name = "hearth_core"
+crate-type = ["lib", "staticlib", "cdylib"]
+
+[[bin]]
+# Writes the Swift, Kotlin (and later C#) bindings from the built library:
+#   cargo run -p hearth-core-ffi --bin uniffi-bindgen -- generate \
+#     --library target/debug/libhearth_core.so --language swift --out-dir out
+name = "uniffi-bindgen"
+path = "uniffi-bindgen.rs"
+required-features = ["bindgen"]
+
+[features]
+bindgen = ["uniffi/cli"]
+
+[dependencies]
+hearth-core-api.workspace = true
+hearth-core-store.workspace = true
+hearth-core-session.workspace = true
+hearth-core-files.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+uniffi = { workspace = true, features = ["tokio"] }
+
+[dev-dependencies]
+wiremock.workspace = true
+serde_json.workspace = true
+tempfile = "3"
+
+[lints]
+workspace = true
