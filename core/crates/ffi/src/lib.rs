@@ -292,9 +292,14 @@ pub struct Hearth {
 impl Hearth {
     /// Makes the core. Nothing is read from the network here.
     #[uniffi::constructor]
-    pub fn new(config: CoreConfig, secrets: Arc<dyn SecretStore>, observer: Arc<dyn CoreObserver>) -> Result<Arc<Self>, CoreError> {
+    pub fn new(
+        config: CoreConfig,
+        secrets: Arc<dyn SecretStore>,
+        observer: Arc<dyn CoreObserver>,
+    ) -> Result<Arc<Self>, CoreError> {
         let api = Client::new(&config.origin, &AppId { platform: config.platform.clone(), build: config.build })?;
-        std::fs::create_dir_all(&config.data_dir).map_err(|e| CoreError::Internal { message: format!("data folder: {e}") })?;
+        std::fs::create_dir_all(&config.data_dir)
+            .map_err(|e| CoreError::Internal { message: format!("data folder: {e}") })?;
         let session = Session::new(api, Arc::new(Secrets(secrets)));
         Ok(Arc::new(Hearth { config, session, observer, files: Mutex::new(None) }))
     }
@@ -482,7 +487,12 @@ impl Hearth {
     }
 
     fn files(&self) -> Result<Arc<Files>, CoreError> {
-        self.files.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|(_, f)| f.clone()).ok_or(CoreError::SignedOut)
+        self.files
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .map(|(_, f)| f.clone())
+            .ok_or(CoreError::SignedOut)
     }
 }
 

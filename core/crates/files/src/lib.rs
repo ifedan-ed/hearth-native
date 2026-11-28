@@ -68,7 +68,13 @@ impl Files {
 /// `""` and `"/Docs/"` are `"/"` and `"/Docs"`: one key per folder.
 fn normal(path: &str) -> String {
     let t = path.trim_end_matches('/');
-    if t.is_empty() { "/".into() } else if t.starts_with('/') { t.into() } else { format!("/{t}") }
+    if t.is_empty() {
+        "/".into()
+    } else if t.starts_with('/') {
+        t.into()
+    } else {
+        format!("/{t}")
+    }
 }
 
 fn entry(f: &types::FileItem) -> Entry {

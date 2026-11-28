@@ -14,11 +14,13 @@ fn item(p: &str, dir: bool) -> serde_json::Value {
 #[tokio::test]
 async fn refresh_fills_the_cache_once() {
     let s = MockServer::start().await;
-    Mock::given(path("/api/v1/files/list")).and(query_param("path", "/Docs"))
+    Mock::given(path("/api/v1/files/list"))
+        .and(query_param("path", "/Docs"))
         .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
             "folder": item("/Docs", true), "children": [item("/Docs/b.txt", false), item("/Docs/A", true)],
             "quota": {"used": 1, "limit": 2}})))
-        .mount(&s).await;
+        .mount(&s)
+        .await;
     let api = Client::new(&s.uri(), &AppId { platform: "ios".into(), build: 1 }).unwrap();
     let files = Files::new(Arc::new(Store::in_memory().unwrap()));
     assert!(!files.listed("/Docs/").unwrap());

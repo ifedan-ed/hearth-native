@@ -36,7 +36,8 @@ fn reopening_keeps_rows_and_runs_no_migration_twice() {
 #[test]
 fn folders_first_then_names_without_case() {
     let s = Store::in_memory().unwrap();
-    let kids = [entry("/", "b.txt", false), entry("/", "Zed", true), entry("/", "A.txt", false), entry("/", "alpha", true)];
+    let kids =
+        [entry("/", "b.txt", false), entry("/", "Zed", true), entry("/", "A.txt", false), entry("/", "alpha", true)];
     s.replace_folder("/", &folder(), &kids).unwrap();
     let names: Vec<_> = s.page("/", 0, 10).unwrap().into_iter().map(|e| e.name).collect();
     assert_eq!(names, ["alpha", "Zed", "A.txt", "b.txt"]);
