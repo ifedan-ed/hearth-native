@@ -88,7 +88,13 @@ fun HearthRoot(services: CoreServices, passkeys: PasskeyPrompt, links: LinkModel
 
 @Composable
 private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: SessionModel, links: LinkModel) {
-    val files: FilesModel = viewModel(key = "files-${s.epoch}") { FilesModel(services.hearth, services.events) }
+    val context = androidx.compose.ui.platform.LocalContext.current.applicationContext
+    val files: FilesModel = viewModel(key = "files-${s.epoch}") {
+        FilesModel(services.hearth, services.events, platform = com.danvics.hearth.files.AndroidFilesPlatform(context, services.hearth))
+    }
+    val transfers: com.danvics.hearth.files.TransfersModel = viewModel(key = "transfers-${s.epoch}") {
+        com.danvics.hearth.files.TransfersModel(services.hearth, services.events) { com.danvics.hearth.transfers.Work.transfers(context) }
+    }
     val connect: ConnectModel = viewModel(key = "connect-${s.epoch}") { ConnectModel(services.hearth) }
     // The sign-in's keyboard does not follow into the app (a quick tap can
     // send the step before the keyboard has finished opening).
@@ -146,7 +152,7 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
         },
     ) {
         when (area) {
-            Area.Files -> FilesScreen(files, wide, accountButton)
+            Area.Files -> FilesScreen(files, transfers, wide, accountButton, onWeb = { web = it })
             Area.Apps -> AppsScreen(
                 s.account.apps,
                 onOpen = { d ->

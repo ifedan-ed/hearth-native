@@ -25,7 +25,7 @@ val hearthOrigin = "https://hearth.example"
 // Android build was 1, appVersionSource remote) so this APK installs over
 // them under the same key (D8).
 val hearthVersion = "1.1.0"
-val hearthBuild = 4
+val hearthBuild = 5
 
 val deviceAbis: List<String> = (providers.gradleProperty("hearth.abis").orNull ?: error("set -Phearth.abis (arm64-v8a, x86_64, or both)"))
     .split(",").map { it.trim() }.filter { it.isNotEmpty() }
@@ -214,6 +214,7 @@ dependencies {
     implementation(libs.androidx.credentials)
     implementation(libs.androidx.credentials.play)
     implementation(libs.androidx.browser)
+    implementation(libs.androidx.work)
     implementation(libs.kotlinx.coroutines.android)
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)
@@ -235,5 +236,6 @@ dependencies {
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.core)
     androidTestImplementation(libs.androidx.test.ext.junit)
+    androidTestImplementation(libs.androidx.work.testing)
     debugImplementation(libs.compose.ui.test.manifest)
 }

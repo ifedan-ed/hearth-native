@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Where the camera writes a picture taken for an upload (moved into the
+     core's staging folder after). -->
+<paths>
+    <cache-path name="camera" path="camera/" />
+</paths>
