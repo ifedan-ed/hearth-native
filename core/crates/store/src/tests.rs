@@ -72,3 +72,10 @@ fn first_rows_of_ten_thousand_within_budget() {
     assert!(rows[0].is_dir);
     assert!(took.as_millis() < 50, "first rows took {took:?}");
 }
+
+#[test]
+fn a_first_empty_listing_is_a_change() {
+    let s = Store::in_memory().unwrap();
+    assert!(s.replace_folder("/Empty", &folder(), &[]).unwrap());
+    assert!(!s.replace_folder("/Empty", &folder(), &[]).unwrap());
+}
