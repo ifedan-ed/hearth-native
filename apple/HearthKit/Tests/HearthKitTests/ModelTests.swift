@@ -187,6 +187,16 @@ struct FolderModelTests {
         #expect(f.isEmpty)
     }
 
+    @Test func anEmptyFolderListedFirstShowsEmpty() async {
+        let core = FakeCore()
+        let f = FolderModel(core: core, path: "/Empty", budgets: budgets())
+        #expect(!f.isEmpty)
+        core.rows["/Empty"] = []
+        core.refreshAnswer = .success(false)
+        await f.refresh()
+        #expect(f.isEmpty)
+    }
+
     @Test func placesAreTheTopsFolders() {
         let core = FakeCore()
         core.rows["/"] = [entry("/A", dir: true), entry("/B", dir: true), entry("/c.txt")]

@@ -112,6 +112,9 @@ public final class FolderModel {
         do {
             _ = try await core.refreshFolder(path: path)
             status = .idle
+            // A first listing that found nothing changes no rows, so no
+            // folder_changed comes: read the folder's state here.
+            if !listed { reload() }
         } catch CoreError.Offline {
             status = .offline
         } catch CoreError.SignedOut {
