@@ -82,7 +82,9 @@ class FilesModel(
         stack.addAll(ancestors(parent))
         selected = null
         if (path == ROOT) return
-        if (rows(parent).listed) {
+        // The store itself, not the folder's drawn rows: those reload only
+        // when the core's change report has come through.
+        if (reader.listed(parent)) {
             land(path, parent)
             return
         }
