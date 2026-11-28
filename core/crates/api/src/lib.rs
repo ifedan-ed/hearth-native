@@ -172,7 +172,10 @@ impl Client {
 }
 
 /// A path parameter, percent-encoded as one segment.
-#[allow(dead_code, reason = "called by generated calls that have path parameters; the operations listed today have none")]
+#[allow(
+    dead_code,
+    reason = "called by generated calls that have path parameters; the operations listed today have none"
+)]
 fn segment(s: &str) -> String {
     url::form_urlencoded::byte_serialize(s.as_bytes()).collect::<String>().replace('+', "%20")
 }
