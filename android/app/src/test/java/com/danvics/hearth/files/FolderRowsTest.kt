@@ -42,9 +42,9 @@ class FolderRowsTest {
         assertNull(rows.row(2))
         assertEquals(listOf(0, 0), f.pages)
     }
-
-    private fun entry(i: Int) = FileEntry(
-        id = i.toLong(), path = "/r$i", name = "r$i", isDir = false, size = 0, mtimeMs = 0, mime = "",
-        favourite = false, shared = "", hasPreview = false,
-    )
 }
+
+private fun entry(i: Int) = FileEntry(
+    id = i.toLong(), path = "/r$i", name = "r$i", isDir = false, size = 0, mtimeMs = 0, mime = "",
+    favourite = false, shared = "", hasPreview = false,
+)
