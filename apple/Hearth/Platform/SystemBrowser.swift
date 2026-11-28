@@ -9,6 +9,10 @@ import HearthKit
 final class SystemBrowser: NSObject, BrowserPresenter {
     private var session: ASWebAuthenticationSession?
     private var ended: Ended?
+    private var startedAt = ContinuousClock.now
+    /// How long the sheet may take to come up: a cancel before it is up
+    /// ends the session but leaves the sheet, once it appears, open.
+    private static let presenting = Duration.seconds(3)
 
     func present(_ url: URL) {
         let ended = Ended()
@@ -29,19 +33,23 @@ final class SystemBrowser: NSObject, BrowserPresenter {
         session.start()
         self.session = session
         self.ended = ended
+        startedAt = .now
     }
 
-    /// Closes the sheet. A cancel while the sheet is still being presented
-    /// is ignored (Safari's view service can take seconds to start), so it
-    /// is repeated until the session reports that it ended.
+    /// Closes the sheet: once it has had time to come up (a grant decided
+    /// within seconds, as the stand-in's, would otherwise leave it open),
+    /// then until the session reports that it ended.
     func dismiss() {
         guard let session, let ended else { return }
         self.session = nil
         self.ended = nil
+        let wait = Self.presenting - (ContinuousClock.now - startedAt)
         Task {
-            for _ in 0..<10 where !ended.value {
+            if wait > .zero { try? await Task.sleep(for: wait) }
+            for _ in 0..<5 {
                 session.cancel()
                 try? await Task.sleep(for: .seconds(1))
+                if ended.value { break }
             }
         }
     }
