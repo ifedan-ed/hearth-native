@@ -180,7 +180,7 @@ launches() {
   {
     echo "cold-start-$label-first-frame-median-ms $(median "${totals[@]}")"
     echo "cold-start-$label-files-list-median-ms $(median "${drawn[@]}") (budget 400)"
-    echo "cold-start-$label-first-rows-mark-median-ms $(median "${rows[@]}")"
+    [ "$label" = floor ] || echo "cold-start-$label-first-rows-mark-median-ms $(median "${rows[@]}")"
     echo "cold-start-$label-files-list-all-ms ${drawn[*]}"
   } | tee -a "$out/budgets.txt"
   [ "$label" = floor ] || cold_median=$(median "${drawn[@]}")
