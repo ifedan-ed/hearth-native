@@ -96,7 +96,7 @@ boot() {
   mkdir -p "$ANDROID_AVD_HOME"
   echo no | avdmanager create avd -f -n "$name" -k "$image" -d "$device" >/dev/null
   printf 'hw.ramSize=3072\nhw.keyboard=yes\ndisk.dataPartition.size=4G\n' >> "$ANDROID_AVD_HOME/$name.avd/config.ini"
-  emulator -avd "$name" -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect \
+  emulator -avd "$name" -no-window -no-audio -no-boot-anim -no-snapshot -gpu swangle_indirect \
     -accel on -cores 4 > "$out/emulator-$name.log" 2>&1 &
   emu_pid=$!
   timeout 120 adb wait-for-device
@@ -105,10 +105,19 @@ boot() {
     sleep 3; t=$((t + 3))
     [ $t -lt 400 ] || { echo "$name did not boot" >&2; tail -30 "$out/emulator-$name.log" >&2; return 1; }
   done
+  prepare
+  echo "$name booted in ${t}s: $(adb shell wm size | tr -d '\r') $(adb shell wm density | tr -d '\r')"
+}
+
+# A booted device made ready: animations off, the screen awake, the
+# stand-in reachable at $origin, and Chrome (it opens Hearth's page for
+# the device grant) without its first-run screens.
+prepare() {
   for s in window_animation_scale transition_animation_scale animator_duration_scale; do adb shell settings put global $s 0; done
   adb shell input keyevent 82 || true
+  adb shell 'echo "chrome --no-first-run --disable-fre --no-default-browser-check" > /data/local/tmp/chrome-command-line'
+  adb shell am set-debug-app --persistent com.android.chrome >/dev/null 2>&1 || true
   adb reverse tcp:18990 tcp:18990
-  echo "$name booted in ${t}s: $(adb shell wm size | tr -d '\r') $(adb shell wm density | tr -d '\r')"
 }
 
 halt() {
@@ -187,14 +196,15 @@ big_open() {
     adb shell am force-stop $pkg
     adb shell am start -W -n $pkg/.app.MainActivity --es hearth.origin "$origin" >/dev/null
     sleep 2
-    adb shell uiautomator dump /data/local/tmp/ui.xml >/dev/null
-    local b; b=$(adb shell cat /data/local/tmp/ui.xml | grep -o 'text="Big"[^>]*bounds="[^"]*"' | sed 's/.*bounds="\[\([0-9]*\),\([0-9]*\)\]\[\([0-9]*\),\([0-9]*\)\]"/\1 \2 \3 \4/' | head -1)
-    [ -n "$b" ] || { echo "no row Big on screen" >&2; failed+=(big-open); return; }
+    adb shell uiautomator dump /data/local/tmp/ui.xml >/dev/null || true
+    adb shell cat /data/local/tmp/ui.xml > "$out/big-open-ui.xml" || true
+    local b; b=$(grep -o 'text="Big"[^>]*bounds="[^"]*"' "$out/big-open-ui.xml" | sed 's/.*bounds="\[\([0-9]*\),\([0-9]*\)\]\[\([0-9]*\),\([0-9]*\)\]"/\1 \2 \3 \4/' | head -1 || true)
+    [ -n "$b" ] || { echo "no row Big on screen (big-open-ui.xml)" >&2; failed+=(big-open); return 0; }
     read -r x1 y1 x2 y2 <<<"$b"
     adb logcat -c
     adb shell input tap $(((x1 + x2) / 2)) $(((y1 + y2) / 2))
     sleep 2
-    local ms; ms=$(adb logcat -d -s hearth.timing:I | sed -n 's/.*folder-first-rows \/Big \([0-9.]*\).*/\1/p' | tail -1)
+    local ms; ms=$(adb logcat -d -s hearth.timing:I | sed -n 's/.*folder-first-rows \/Big \([0-9.]*\).*/\1/p' | tail -1 || true)
     echo "open /Big $i: first rows ${ms:-none} ms"
     vals+=("${ms:-99999}")
   done
@@ -268,8 +278,7 @@ emulator_() {
 # named by HN_DEVICE (phone or tablet).
 attached() {
   emulator_begin
-  adb reverse tcp:18990 tcp:18990
-  for s in window_animation_scale transition_animation_scale animator_duration_scale; do adb shell settings put global $s 0; done
+  prepare
   device_tests "${HN_DEVICE:?HN_DEVICE: phone or tablet}"
   emulator_end
 }

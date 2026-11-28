@@ -9,7 +9,10 @@ import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.lifecycle.Lifecycle
+import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.danvics.hearth.app.MainActivity
 import androidx.test.platform.app.InstrumentationRegistry
 import com.danvics.hearth.Flows.WAIT
 import com.danvics.hearth.Flows.backIfShown
@@ -32,7 +35,7 @@ class FilesFlowTest {
 
     @Test
     fun demoBrowsesAndSignsOut() {
-        Device.launch().use {
+        Device.launch().use { scenario ->
             compose.waitUntilExactlyOneExists(hasTestTag("login"), WAIT)
             Device.shot("signin")
             compose.password("demo", "demo")
@@ -71,7 +74,7 @@ class FilesFlowTest {
             compose.onNodeWithTag("account").performClick()
             compose.waitUntilExactlyOneExists(hasTestTag("settings"), WAIT)
             Device.shot("settings")
-            connect()
+            connect(scenario)
 
             compose.onNodeWithTag("sign-out").performScrollTo().performClick()
             compose.waitUntilExactlyOneExists(hasTestTag("sign-out-confirm"), WAIT)
@@ -84,12 +87,13 @@ class FilesFlowTest {
 
     /** Connect this device: Hearth's page opens in a browser tab, the
      *  stand-in approves at its second poll, and Settings shows it. */
-    private fun connect() {
+    private fun connect(scenario: ActivityScenario<MainActivity>) {
         val ctx = InstrumentationRegistry.getInstrumentation().targetContext
         val browser = ctx.packageManager.resolveActivity(Intent(Intent.ACTION_VIEW, Uri.parse("http://example.org")), 0) != null
         compose.onNodeWithTag("connect").performClick()
         if (browser) {
-            Device.bringBack()
+            // Back from the browser tab to the app, which polls meanwhile.
+            scenario.moveToState(Lifecycle.State.RESUMED)
             compose.waitUntilExactlyOneExists(hasTestTag("sync-connected"), WAIT)
         } else {
             compose.waitUntilExactlyOneExists(hasText(ctx.getString(R.string.no_browser)), WAIT)
