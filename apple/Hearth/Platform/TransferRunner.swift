@@ -51,6 +51,10 @@ final class TransferRunner {
         guard loop == nil else { return }
         loop = Task { [core, pump, backgroundOnly, log] in
             await pump.reconcile()
+            // A catch-up (changes made offline sent, kept folders checked)
+            // at the start, after Hearth was out of reach, and every few
+            // minutes; transfers alone in between.
+            var catchUpAt = ContinuousClock.now
             while !Task.isCancelled {
                 if backgroundOnly {
                     await pump.pump()
@@ -58,7 +62,13 @@ final class TransferRunner {
                     continue
                 }
                 do {
-                    let r = try await core.runTransfers(budgetMs: 15_000, only: nil)
+                    let catchingUp = ContinuousClock.now >= catchUpAt
+                    let r = catchingUp ? try await core.catchUp(budgetMs: 15_000)
+                        : try await core.runTransfers(budgetMs: 15_000, only: nil)
+                    if catchingUp || r.offline {
+                        // Out of reach: catch up again as soon as Hearth may be back.
+                        catchUpAt = ContinuousClock.now + .seconds(r.offline ? 15 : 300)
+                    }
                     if r.more { continue }
                     try? await Task.sleep(for: .seconds(r.offline ? 15 : 2))
                 } catch {
