@@ -1,0 +1,65 @@
+//! A web screen signed in from the app, and what the server says about
+//! app builds.
+//!
+//! Areas not native yet open as their Hearth web screen inside the app
+//! (plan 3.2). The app never puts its own token in a page: it asks Hearth
+//! for a one-time ticket (60 seconds, one use) with its session, and the
+//! web view posts the ticket as a form to the exchange address, which
+//! answers with a short browser session and a redirect to `next`. That
+//! browser session is a child of the app's: it ends when the app signs out.
+
+use super::Session;
+use hearth_core_api::{Error, types};
+
+/// A ticket for one web view.
+#[derive(Debug, Clone, PartialEq)]
+pub struct WebTicket {
+    /// Where the web view POSTs the form (fields `ticket` and `next`).
+    pub exchange_url: String,
+    /// The one-time ticket.
+    pub ticket: String,
+    /// The path the web view lands on.
+    pub next: String,
+    /// Seconds it waits to be used.
+    pub expires_in: u64,
+}
+
+/// The server's API version and the oldest build it serves per platform
+/// (0: any).
+#[derive(Debug, Clone, PartialEq)]
+pub struct NativeInfo {
+    /// The API version (`X-Hearth-API`).
+    pub api: i64,
+    /// The oldest iPhone and iPad build.
+    pub min_ios: i64,
+    /// The oldest Mac build.
+    pub min_macos: i64,
+    /// The oldest Android build.
+    pub min_android: i64,
+}
+
+impl Session {
+    /// A ticket for a web view that opens `next` (a path of the site).
+    pub async fn web_ticket(&self, next: &str) -> Result<WebTicket, Error> {
+        let r = self.api.web_ticket(&types::WebTicketInputBody { next: Some(next.into()) }).await;
+        let out = self.guard(r)?;
+        Ok(WebTicket {
+            exchange_url: self.api.site_url("/api/v1/auth/web-ticket/exchange"),
+            ticket: out.ticket,
+            next: next.into(),
+            expires_in: out.expires_in.max(0) as u64,
+        })
+    }
+
+    /// What the server serves (asked at start, to show "Update Hearth"
+    /// before any call fails).
+    pub async fn native_info(&self) -> Result<NativeInfo, Error> {
+        let out = self.api.apps_native().await?;
+        Ok(NativeInfo {
+            api: out.api,
+            min_ios: out.min_build.ios,
+            min_macos: out.min_build.macos,
+            min_android: out.min_build.android,
+        })
+    }
+}

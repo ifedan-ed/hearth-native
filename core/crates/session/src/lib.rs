@@ -17,9 +17,13 @@
 //! (Hearth's docs/sync-api.md, section 3), approved by the person in the
 //! system browser. The sync engine uses it; browsing uses the app session.
 
+mod email;
 mod grant;
+mod web;
 
+pub use email::{LinkOutcome, SignInLink, parse_link};
 pub use grant::{DeviceGrant, GrantState};
+pub use web::{NativeInfo, WebTicket};
 
 use hearth_core_api::{Client, Error, types};
 use serde::{Deserialize, Serialize};

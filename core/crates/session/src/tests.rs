@@ -152,3 +152,40 @@ async fn device_grant_proves_the_verifier() {
     assert_eq!(mem.get(keys::SYNC_TOKEN).as_deref(), Some("hsd_x"));
     assert_eq!(sess.connect_device_poll().await.unwrap(), GrantState::Expired, "a grant is collected once");
 }
+
+#[tokio::test]
+async fn a_mailed_link_signs_in_only_where_it_was_started() {
+    let s = MockServer::start().await;
+    Mock::given(path("/api/v1/auth/signin/guest-code"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({"state": "st1"})))
+        .mount(&s)
+        .await;
+    Mock::given(path("/api/v1/auth/signin/guest-code/verify"))
+        .and(body_partial_json(serde_json::json!({"address": "ada@example.org", "code": "123456", "state": "st1"})))
+        .respond_with(ResponseTemplate::new(200).set_body_json(boot("app3", &[])))
+        .mount(&s)
+        .await;
+    let (sess, mem) = session(&s.uri());
+    // A link nobody started here: the code is handed back, nothing sent.
+    let other = sess.email_link("https://h/app/signin/code#a=ada%40example.org&c=123456&s=zzz").await.unwrap();
+    assert_eq!(other, LinkOutcome::OtherDevice { address: "ada@example.org".into(), code: "123456".into() });
+    sess.email_code_start("Ada@example.org ").await.unwrap();
+    let out = sess.email_link("https://h/app/signin/code#a=ada%40example.org&c=123456&s=st1").await.unwrap();
+    assert!(matches!(out, LinkOutcome::Step(Step::SignedIn(_))));
+    assert_eq!(mem.get(keys::SESSION).as_deref(), Some("app3"));
+    assert!(mem.get("email-state:ada@example.org").is_none(), "a state is used once");
+}
+
+#[tokio::test]
+async fn a_web_ticket_names_the_exchange() {
+    let s = MockServer::start().await;
+    Mock::given(path("/api/v1/auth/web-ticket"))
+        .and(body_partial_json(serde_json::json!({"next": "/mail"})))
+        .respond_with(ResponseTemplate::new(201).set_body_json(serde_json::json!({"ticket": "t", "expiresIn": 60})))
+        .mount(&s)
+        .await;
+    let (sess, _) = session(&s.uri());
+    let t = sess.web_ticket("/mail").await.unwrap();
+    assert_eq!(t.exchange_url, format!("{}/api/v1/auth/web-ticket/exchange", s.uri()));
+    assert_eq!((t.ticket.as_str(), t.expires_in, t.next.as_str()), ("t", 60, "/mail"));
+}

@@ -22,7 +22,7 @@ Hearth, the offline database, sync and transfers.
 | --- | --- |
 | hearth-core-api | Hearth's HTTP API. Its types and calls are generated at build time from Hearth's OpenAPI document (`core/api/openapi.json`, for the operations listed in `core/api/operations.txt`); unknown members and enum values in answers are read past, so an installed app keeps working with a newer server |
 | hearth-core-store | The offline database: one SQLite file per account, WAL mode, forward-only migrations; a cache of what is on the server |
-| hearth-core-session | Signing in (password, authenticator code, backup code, passkey), staying signed in, and connecting the device for sync with Hearth's device grant |
+| hearth-core-session | Signing in (password, authenticator code, backup code, passkey, a mailed code and its link), staying signed in, one-time tickets that sign a web screen in, and connecting the device for sync with Hearth's device grant |
 | hearth-core-files | Folders from the cache first, then from the server |
 | hearth-core-theme | The accent colours of an instance's primary colour, derived as the web derives them |
 | hearth-core-ffi | The UniFFI interface the apps call (Swift, Kotlin; C# through uniffi-bindgen-cs) |
@@ -64,7 +64,8 @@ The stand-in server for UI tests:
     cargo run -p hearth-core-standin -- --listen 127.0.0.1:18990
 
 Users `demo` (password `demo`) and `twofa` (password `twofa`, code
-`123456`), and a folder `/Big` of 10,000 entries.
+`123456`), the mailed code `123456` for `demo@example.org`, web tickets,
+and a folder `/Big` of 10,000 entries.
 
 ## The Android app
 

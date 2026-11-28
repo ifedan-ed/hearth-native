@@ -671,6 +671,7 @@ dependencies = [
  "sha2",
  "thiserror",
  "tokio",
+ "url",
  "wiremock",
 ]
 
