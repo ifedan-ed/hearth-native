@@ -17,10 +17,35 @@
         <activity
             android:name=".app.MainActivity"
             android:exported="true"
+            android:launchMode="singleTask"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- App Links: Hearth's own links open here (Hearth's
+                 /.well-known/assetlinks.json names this app and its key).
+                 The host is build.gradle.kts's hearthOrigin; the paths are
+                 the ones LinkRouter reads. Sign-in, connect and the API
+                 stay in the browser. -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" />
+                <data android:host="${hearthHost}" />
+                <data android:path="/files" />
+                <data android:pathPrefix="/files/" />
+                <data android:pathPrefix="/s/" />
+                <data android:path="/talk" />
+                <data android:pathPrefix="/talk/" />
+                <data android:path="/mail" />
+                <data android:pathPrefix="/mail/" />
+                <data android:path="/calendar" />
+                <data android:pathPrefix="/calendar/" />
+                <data android:path="/reader" />
+                <data android:pathPrefix="/reader/" />
+                <data android:pathPrefix="/app/signin/" />
             </intent-filter>
         </activity>
     </application>

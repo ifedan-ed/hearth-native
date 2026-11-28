@@ -238,6 +238,52 @@ cold_start() {
   adb install -r -d "$apks/debug/app-debug.apk" >/dev/null
 }
 
+# on_screen NAME TEXT: the screen (uiautomator's dump) shows TEXT; the
+# emulator's screencap is kept as shots/NAME.png either way.
+on_screen() {
+  local name=$1 text=$2
+  sleep 3
+  mkdir -p "$out/shots"
+  adb exec-out screencap -p > "$out/shots/$name.png"
+  adb shell uiautomator dump /data/local/tmp/ui.xml >/dev/null 2>&1 || true
+  if adb shell cat /data/local/tmp/ui.xml | grep -q "text=\"$text\""; then
+    echo "$name: shows \"$text\""
+  else
+    echo "$name: \"$text\" not on screen" >&2; failed+=("$name")
+  fi
+}
+
+# App Links (the debug build, signed in as demo with / and /Documents
+# cached by StartupPrepare): links to the stand-in opened with am start,
+# a cold start and then while running (onNewIntent); a share's page; and
+# what Android says of the built-in host's verification. Links to the
+# stand-in name the activity (its http address is not in the manifest's
+# filter, which is for Hearth's https host); the built-in host's link goes
+# through Android's own resolution.
+links_check() {
+  step app links
+  local act=$pkg/.app.MainActivity
+  open_() { adb shell am start -W -a android.intent.action.VIEW -d "$1" -n "$act" --es hearth.origin "$origin" >/dev/null; }
+  adb shell am force-stop $pkg
+  open_ "$origin/files/all/Documents/Letters"
+  on_screen phone-links-cold-folder Letters
+  open_ "$origin/files/all/Documents/Contract.pdf"
+  on_screen phone-links-running-file application/pdf
+  open_ "$origin/s/AbC123"
+  on_screen phone-links-share "Link AbC123"
+  adb shell input keyevent KEYCODE_BACK
+  local host; host=$(sed -n 's|^val hearthOrigin = "https://\([^"]*\)"|\1|p' android/app/build.gradle.kts)
+  {
+    echo "\$ pm get-app-links $pkg"
+    adb shell pm get-app-links $pkg | tr -d '\r'
+    echo "\$ pm query-activities -a VIEW -c BROWSABLE -d https://$host/files/all/Documents"
+    adb shell pm query-activities --brief -a android.intent.action.VIEW -c android.intent.category.BROWSABLE -d "https://$host/files/all/Documents" | tr -d '\r'
+  } | tee "$out/app-links.txt"
+  adb shell am start -W -a android.intent.action.VIEW -c android.intent.category.BROWSABLE -d "https://$host/files/all/Documents" | tr -d '\r' | tee -a "$out/app-links.txt"
+  sleep 4
+  adb exec-out screencap -p > "$out/shots/phone-links-built-in-host.png"
+}
+
 # The UI tests and screenshots on the device adb sees, named NAME.
 device_tests() {
   local name=$1
@@ -248,7 +294,7 @@ device_tests() {
     instrument "$name-$m" -e notClass com.danvics.hearth.StartupPrepare
   done
   mode light
-  [ "$name" = phone ] && cold_start
+  [ "$name" = phone ] && cold_start && links_check
   pull_shots
 }
 

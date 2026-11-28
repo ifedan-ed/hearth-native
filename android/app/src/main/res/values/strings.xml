@@ -45,6 +45,10 @@
         <item quantity="other">%1$,d items</item>
     </plurals>
 
+    <!-- Links -->
+    <string name="shared_link">Shared</string>
+    <string name="close">Close</string>
+
     <!-- Settings -->
     <string name="account">Account</string>
     <string name="username">Username</string>

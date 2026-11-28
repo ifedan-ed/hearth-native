@@ -69,6 +69,52 @@ class FilesModel(
         }
     }
 
+    /**
+     * Goes to [path] (an opened link): its folders from the root down, as
+     * if each were tapped, so back leads up through them. A file is shown
+     * selected in its folder. Whether the last part is a folder or a file
+     * is read from its folder's cache, or, when that folder was never
+     * listed here, from Hearth's listing of it first.
+     */
+    fun openPath(path: String) {
+        val parent = parentOf(path)
+        stack.clear()
+        stack.addAll(ancestors(parent))
+        selected = null
+        if (path == ROOT) return
+        if (rows(parent).listed) {
+            land(path, parent)
+            return
+        }
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.Default) { core.refreshFolder(parent) }
+            } catch (e: CoreException) {
+                Log.w(TAG, "open $path", e)
+            }
+            // Still where the link put the person (nothing tapped since).
+            if (current == parent && selected == null) land(path, parent)
+        }
+    }
+
+    /** The link's last step: into the folder, or the file selected. A
+     *  path its folder does not have leaves the folder shown. */
+    private fun land(path: String, parent: String) {
+        val e = find(parent, path) ?: return
+        if (e.isDir) stack.add(e.path) else selected = e
+    }
+
+    /** [path]'s row in [parent]'s cache, read a page at a time. */
+    private fun find(parent: String, path: String): FileEntry? {
+        val n = reader.count(parent)
+        var offset = 0
+        while (offset < n) {
+            reader.page(parent, offset, FIND_PAGE).firstOrNull { it.path == path }?.let { return it }
+            offset += FIND_PAGE
+        }
+        return null
+    }
+
     /** Whether [back] has somewhere to go. */
     fun canGoBack(wide: Boolean): Boolean = (!wide && selected != null) || stack.size > 1
 
@@ -111,6 +157,16 @@ class FilesModel(
     companion object {
         /** The person's top folder. */
         const val ROOT = "/"
+        private const val FIND_PAGE = 500
+
+        /** The folder holding [path] ("/" for the root's children). */
+        fun parentOf(path: String): String = path.substringBeforeLast('/', "").ifEmpty { ROOT }
+
+        /** "/", then each folder down to [folder]: "/", "/A", "/A/B". */
+        fun ancestors(folder: String): List<String> {
+            val parts = folder.split('/').filter { it.isNotEmpty() }
+            return listOf(ROOT) + parts.indices.map { i -> "/" + parts.take(i + 1).joinToString("/") }
+        }
         private const val TAG = "hearth.files"
 
         /** The span from opening [path] to its first rows drawn. */
