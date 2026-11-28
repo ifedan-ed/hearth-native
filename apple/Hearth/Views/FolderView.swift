@@ -40,7 +40,7 @@ struct FolderView: View {
         .navigationTitle(folder.name ?? "Files")
         .toolbar {
             if folder.status == .offline {
-                ToolbarItem(placement: .status) {
+                ToolbarItem(placement: Self.offlinePlacement) {
                     Label("Offline", systemImage: "wifi.slash")
                         .labelStyle(.titleAndIcon)
                         .font(.footnote)
@@ -51,6 +51,18 @@ struct FolderView: View {
         }
         .refreshable { await folder.refresh() }
         .task { await folder.refresh() }
+    }
+}
+
+extension FolderView {
+    /// Where "Offline" shows: the top bar on iOS (the bottom one is under
+    /// the tab bar), the toolbar's middle on the Mac.
+    static var offlinePlacement: ToolbarItemPlacement {
+        #if os(iOS)
+        .topBarLeading
+        #else
+        .status
+        #endif
     }
 }
 

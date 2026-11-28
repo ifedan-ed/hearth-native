@@ -120,6 +120,7 @@ final class HearthUITests: XCTestCase {
         launch(reset: false, origin: "http://127.0.0.1:9")
         wait("file.Documents")
         wait("files.offline")
+        XCTAssertTrue(element("files.offline").isHittable, "Offline is not on screen")
         shot("offline", "01-files")
     }
 
