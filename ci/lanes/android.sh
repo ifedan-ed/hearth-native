@@ -96,7 +96,7 @@ boot() {
   mkdir -p "$ANDROID_AVD_HOME"
   echo no | avdmanager create avd -f -n "$name" -k "$image" -d "$device" >/dev/null
   printf 'hw.ramSize=3072\nhw.keyboard=yes\ndisk.dataPartition.size=4G\n' >> "$ANDROID_AVD_HOME/$name.avd/config.ini"
-  emulator -avd "$name" -no-window -no-audio -no-boot-anim -no-snapshot -gpu swangle_indirect \
+  emulator -avd "$name" -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect \
     -accel on -cores 4 > "$out/emulator-$name.log" 2>&1 &
   emu_pid=$!
   timeout 120 adb wait-for-device
