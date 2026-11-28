@@ -425,8 +425,10 @@ live() {
       origin=$saved
     fi
     origin=$HN_LIVE_ORIGIN instrument "$name-signout" -e class com.danvics.hearth.LiveSignOut
-    [ "$name" = phone ] && [ -n "${HN_LIVE_RELEASE_APK:-}" ] && release_links
+    # The shots live in the app's files: taken before the release APK
+    # replaces the app.
     pull_shots
+    [ "$name" = phone ] && [ -n "${HN_LIVE_RELEASE_APK:-}" ] && release_links
     halt
   done
   cat "$out/shots"/budgets-*.txt >> "$out/budgets.txt" 2>/dev/null || true

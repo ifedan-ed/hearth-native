@@ -12,6 +12,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.danvics.hearth.Flows.backIfShown
 import com.danvics.hearth.Flows.row
 import com.danvics.hearth.Flows.until
+import com.danvics.hearth.core.CoreException
 import kotlinx.coroutines.runBlocking
 import org.junit.Before
 import org.junit.Rule
@@ -68,16 +69,27 @@ class LiveFlow {
         }
     }
 
-    /** Listing the root on Hearth, five times: the network listing alone. */
+    /**
+     * Listing the root on Hearth, five times a second apart: the network
+     * listing alone. A refusal (Hearth answered 503 once under the test's
+     * load) is counted and recorded, not taken as the screen failing.
+     */
     private fun recordListing() = runBlocking {
         val h = Device.services().hearth
-        val ms = (1..5).map {
+        var refused = 0
+        val ms = (1..5).mapNotNull {
+            Thread.sleep(1000)
             val t0 = System.nanoTime()
-            h.refreshFolder("/")
-            (System.nanoTime() - t0) / 1e6
+            try {
+                h.refreshFolder("/")
+                (System.nanoTime() - t0) / 1e6
+            } catch (e: CoreException.Refused) {
+                refused++
+                null
+            }
         }.sorted()
-        Device.record("live-list-root-median", ms[2])
-        Device.record("live-list-root-first", ms.first())
+        if (ms.isNotEmpty()) Device.record("live-list-root-median", ms[ms.size / 2])
+        Device.record("live-list-root-refused", refused.toDouble())
     }
 }
 
