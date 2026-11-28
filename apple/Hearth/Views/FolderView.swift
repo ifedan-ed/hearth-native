@@ -56,7 +56,10 @@ struct FolderView: View {
                 }
             }
         }
-        .onAppear { app.budgets.step("folder") }
+        .onAppear {
+            folder.viewAppeared()
+            app.budgets.step("folder")
+        }
         .refreshable { await folder.refresh() }
         .task { await folder.refresh() }
     }

@@ -41,6 +41,8 @@ public final class FolderModel {
     @ObservationIgnored private let budgets: Budgets
     /// When the model was made, until its first row is drawn from the cache.
     @ObservationIgnored private var openedAt: ContinuousClock.Instant?
+    /// From the model being made to its view on screen.
+    @ObservationIgnored private var viewAfter: Duration?
 
     init(core: any HearthProtocol, path: String, budgets: Budgets) {
         self.core = core
@@ -72,11 +74,18 @@ public final class FolderModel {
         return rows[index % Self.pageSize]
     }
 
+    /// The folder's view came on screen (the open's first part).
+    public func viewAppeared() {
+        guard let opened = openedAt, viewAfter == nil else { return }
+        viewAfter = ContinuousClock.now - opened
+    }
+
     /// A row came on screen; the first one ends the open's measurement.
     public func rowAppeared(at index: Int) {
         guard index == 0, let opened = openedAt else { return }
         openedAt = nil
-        budgets.firstRowsShown(entries: count, sinceOpen: ContinuousClock.now - opened, pagesRead: pages.count)
+        budgets.firstRowsShown(entries: count, sinceOpen: ContinuousClock.now - opened, toView: viewAfter,
+                               pagesRead: pages.count)
     }
 
     /// Reads the cache again (the core said the rows changed). The pages
