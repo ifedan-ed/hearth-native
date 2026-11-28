@@ -68,6 +68,12 @@ class FilesFlowTest {
             compose.onNodeWithTag("nav:apps").performClick()
             compose.waitUntilExactlyOneExists(hasTestTag("app:mail"), WAIT)
             Device.shot("apps")
+            // An app not native yet: its web screen, through a ticket.
+            compose.onNodeWithTag("app:mail").performClick()
+            compose.until("web-page")
+            Device.shot("apps-web")
+            Device.back()
+            compose.until("app:files")
             compose.onNodeWithTag("app:files").performClick()
             compose.row("Documents")
 
