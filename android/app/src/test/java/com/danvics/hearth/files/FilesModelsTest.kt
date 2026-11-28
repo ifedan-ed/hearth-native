@@ -56,8 +56,8 @@ class FilesModelsTest {
             until { core.fileEntry("/Trip plans") != null }
 
             // A folder found in a list opens in one's folders.
-            onMain { m.show(Place.MyFiles) }
             onMain { m.open(core.fileEntry("/Trip plans")!!) }
+            assertEquals(Place.MyFiles, onMain { m.place })
             assertEquals("/Trip plans", onMain { m.current })
             onMain { m.back(false) }
 
