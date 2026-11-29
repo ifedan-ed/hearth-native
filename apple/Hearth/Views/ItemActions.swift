@@ -31,6 +31,10 @@ final class Presenter {
     var photosInto: String?
     var filesInto: String?
     var cameraInto: String?
+    /// The document camera, scanning into this folder while it is up.
+    var scanInto: String?
+    /// A scan made, waiting for its name and folder (ScanSaveView).
+    var scanned: ScannedPages?
 }
 
 /// A copy handed to the system's file mover.

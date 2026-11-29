@@ -40,6 +40,12 @@ struct NewChoices: View {
     let presenter: Presenter
 
     var body: some View {
+        #if os(iOS)
+        if DocumentCamera.supported {
+            Button { presenter.scanInto = dir } label: { Label { Text("Scan") } icon: { Image("ic_scan") } }
+                .accessibilityIdentifier("new.scan")
+        }
+        #endif
         Button { presenter.newName = ""; presenter.newFolderIn = dir } label: {
             Label { Text("New folder") } icon: { Image("ic_folder_plus") }
         }
@@ -107,7 +113,22 @@ struct NewPresentations: ViewModifier {
                     if scoped { url.stopAccessingSecurityScopedResource() }
                 }
             }
+            .sheet(item: $presenter.scanned) { scan in
+                ScanSaveView(scan: scan, files: files) { presenter.scanned = nil }
+            }
             #if os(iOS)
+            .fullScreenCover(isPresented: shown(\.scanInto)) {
+                let dir = presenter.scanInto ?? "/"
+                DocumentCamera { pages in
+                    // The save sheet comes once the camera's cover has gone
+                    // (one presentation at a time on a view).
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .milliseconds(500))
+                        presenter.scanned = ScannedPages(pages: pages, into: dir)
+                    }
+                }
+                .ignoresSafeArea()
+            }
             .fullScreenCover(isPresented: shown(\.cameraInto)) {
                 let dir = presenter.cameraInto ?? "/"
                 CameraPicker { file in

@@ -1,5 +1,5 @@
 // Home, where the app opens (docs/design.md, "Home"): the round quick
-// actions (Upload photos, Upload files, Take photo, New folder; into one's
+// actions (Upload photos, Upload files, Scan, New folder; into one's
 // top folder), the one-time card pointing to Hearth in the Files app
 // (iPhone and iPad), and the recent files in a soft card. Drawn from the
 // device's cache first; Hearth's answer follows behind.
@@ -83,8 +83,8 @@ struct HomeView: View {
             RoundAction(icon: "ic_image_add", title: "Upload photos", id: "home.photos") { presenter.photosInto = "/" }
             RoundAction(icon: "ic_upload", title: "Upload files", id: "home.files") { presenter.filesInto = "/" }
             #if os(iOS)
-            if UIImagePickerController.isSourceTypeAvailable(.camera) {
-                RoundAction(icon: "ic_camera", title: "Take photo", id: "home.camera") { presenter.cameraInto = "/" }
+            if DocumentCamera.supported {
+                RoundAction(icon: "ic_scan", title: "Scan", id: "home.scan") { presenter.scanInto = "/" }
             }
             #endif
             RoundAction(icon: "ic_folder_plus", title: "New folder", id: "home.folder") {
