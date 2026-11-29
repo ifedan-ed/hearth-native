@@ -11,6 +11,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.danvics.hearth.Flows.openRow
 import com.danvics.hearth.Flows.row
 import com.danvics.hearth.Flows.until
 import com.danvics.hearth.core.OnDevice
@@ -81,7 +82,7 @@ class LiveFiles {
                 core.moveInto("/Native sample 2.txt", "/Documents")
                 core.refreshFolder("/Documents")
                 assertTrue(core.fileEntry("/Documents/Native sample 2.txt") != null)
-                compose.onNodeWithTag("row:Documents").performClick()
+                compose.openRow("Documents")
                 compose.row("Native sample 2.txt")
                 Device.shot("live-files-moved")
                 core.delete("/Documents/Native sample 2.txt")

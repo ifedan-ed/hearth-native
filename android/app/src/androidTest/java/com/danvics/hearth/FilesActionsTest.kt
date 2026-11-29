@@ -16,6 +16,7 @@ import com.danvics.hearth.Flows.WAIT
 import com.danvics.hearth.Flows.backIfShown
 import com.danvics.hearth.Flows.mark
 import com.danvics.hearth.Flows.password
+import com.danvics.hearth.Flows.openRow
 import com.danvics.hearth.Flows.row
 import com.danvics.hearth.Flows.until
 import com.danvics.hearth.files.TestSeams
@@ -66,6 +67,7 @@ class FilesActionsTest {
     }
 
     private fun menu(name: String, action: String) {
+        compose.row(name)
         tap("menu:$name")
         tap("action:$action")
     }
@@ -87,7 +89,7 @@ class FilesActionsTest {
             compose.row("Trip plans")
             Device.shot("shared-with-you")
             // Not in one's files yet: its details offer Add to My files.
-            compose.onNodeWithTag("row:Recipes.pdf").performClick()
+            compose.openRow("Recipes.pdf")
             tap("add-to-my-files")
             Device.shot("shared-added")
             compose.backIfShown()
@@ -114,7 +116,7 @@ class FilesActionsTest {
         Device.launch().use {
             compose.password("demo", "demo")
             compose.row("Documents")
-            compose.onNodeWithTag("row:Documents").performClick()
+            compose.openRow("Documents")
             compose.row("Contract.pdf")
             Device.shot("documents")
 
@@ -184,7 +186,7 @@ class FilesActionsTest {
             compose.waitUntilDoesNotExist(hasTestTag("row:Receipts"), WAIT)
 
             // Details on a phone, beside the list on a tablet.
-            compose.onNodeWithTag("row:Film.mp4").performClick()
+            compose.openRow("Film.mp4")
             compose.until("details")
             Device.shot("details-actions")
             compose.backIfShown()
