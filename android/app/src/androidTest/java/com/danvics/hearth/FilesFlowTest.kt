@@ -19,6 +19,7 @@ import com.danvics.hearth.Flows.openRow
 import com.danvics.hearth.Flows.files
 import com.danvics.hearth.Flows.row
 import com.danvics.hearth.Flows.until
+import com.danvics.hearth.Flows.webPage
 import com.danvics.hearth.app.MainActivity
 import com.danvics.hearth.app.Timings
 import com.danvics.hearth.files.FilesModel
@@ -77,17 +78,20 @@ class FilesFlowTest {
             // Mail and Talk: Hearth's web screens in the app's frame,
             // through a ticket (the stand-in's plain page).
             compose.until("nav:mail")
-            compose.onNodeWithTag("nav:mail").performClick()
-            compose.until("web-page")
+            // Each place shows its own page, through switches back and forth.
+            for ((tab, path) in listOf("mail" to "/mail", "talk" to "/talk", "library" to "/files/library", "mail" to "/mail")) {
+                compose.onNodeWithTag("nav:$tab").performClick()
+                compose.webPage(path)
+            }
             Device.shot("mail-web")
             compose.onNodeWithTag("nav:talk").performClick()
-            compose.until("web-page")
+            compose.webPage("/talk")
             Device.shot("talk-web")
             // An office document opens in Hearth Office, full screen, with
             // its name in the bar; back returns to Files.
             compose.files()
             compose.openRow("Budget 2026.xlsx")
-            compose.until("web-page")
+            compose.webPage("/office/6")
             Device.shot("office-web")
             compose.backIfShown()
             // The New button's sheet (phones), from Home.

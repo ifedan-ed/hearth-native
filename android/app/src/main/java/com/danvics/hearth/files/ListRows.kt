@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.danvics.hearth.core.CoreException
 import com.danvics.hearth.core.FileList
 import com.danvics.hearth.core.HearthInterface
 import com.danvics.hearth.core.ListEntry
@@ -15,11 +16,22 @@ interface ListReader {
     fun page(list: FileList, offset: Int, limit: Int): List<ListEntry>
 }
 
-/** [ListReader] over the core. */
+/** [ListReader] over the core. Once the session has ended (signed out,
+ *  the device wiped) the store is gone: a screen still drawing in that
+ *  moment reads an empty list, and the shell then leaves for sign-in. */
 class CoreListReader(private val core: HearthInterface) : ListReader {
-    override fun known(list: FileList) = core.listKnown(list)
-    override fun count(list: FileList) = core.listCount(list).toInt()
-    override fun page(list: FileList, offset: Int, limit: Int) = core.listPage(list, offset.toULong(), limit.toULong())
+    override fun known(list: FileList) = ended(false) { core.listKnown(list) }
+    override fun count(list: FileList) = ended(0) { core.listCount(list).toInt() }
+    override fun page(list: FileList, offset: Int, limit: Int) = ended(emptyList()) { core.listPage(list, offset.toULong(), limit.toULong()) }
+}
+
+/** [read], or [empty] when the session has ended under it. */
+internal inline fun <T> ended(empty: T, read: () -> T): T = try {
+    read()
+} catch (e: CoreException.SignedOut) {
+    empty
+} catch (e: CoreException.Wiped) {
+    empty
 }
 
 /**
