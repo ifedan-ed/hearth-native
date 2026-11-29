@@ -78,6 +78,10 @@ let mb = Double(footprint()) / 1_048_576
 let big = try core.folderId(path: "/Big").map { String($0) } ?? ProviderCatalog.root
 try await catalog.refresh(big)
 note("big-listed")
+// The 10,000-entry folder's own budget line (the extension lists such a
+// folder when the Files app opens it).
+let bigMB = Double(footprint()) / 1_048_576
+print("budget provider-memory-big mb=\(String(format: "%.1f", bigMB))")
 print("budget provider-memory mb=\(String(format: "%.1f", mb)) items=\(items) steps \(steps.joined(separator: " "))")
 try? FileManager.default.removeItem(at: dir)
 #if canImport(Darwin)
