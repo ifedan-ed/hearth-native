@@ -404,6 +404,16 @@ emulator_end() {
 
 emulator_() {
   emulator_begin
+  # HN_ONLY=transfer-budgets: the phone and the transfer budgets alone.
+  if [ "${HN_ONLY:-}" = transfer-budgets ]; then
+    boot phone pixel_7
+    adb install -r -t "$apks/debug/app-debug.apk" >/dev/null
+    adb install -r -t "$apks/androidTest/debug/app-debug-androidTest.apk" >/dev/null
+    transfer_budgets
+    halt
+    emulator_end
+    return
+  fi
   for d in phone:pixel_7 tablet:pixel_tablet; do
     step "emulator ${d%%:*} (${d#*:})"
     boot "${d%%:*}" "${d#*:}"

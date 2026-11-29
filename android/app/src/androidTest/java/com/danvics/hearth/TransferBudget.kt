@@ -43,6 +43,22 @@ class TransferBudget {
             assertEquals(1u, r.finished)
             up += size / 1e6 / us
         }
+        // The same bytes fetched by Android's own HTTP, to /dev/null and to
+        // a file beside the core's copies: the device's network and disk
+        // alone, for comparing with the core's download.
+        val url = java.net.URL(Device.origin + "/api/v1/files/content?path=%2FDocuments%2FFilm.mp4")
+        fun plain(sink: () -> java.io.OutputStream): Double {
+            val c = url.openConnection() as java.net.HttpURLConnection
+            c.setRequestProperty("Authorization", "Bearer s-demo")
+            c.setRequestProperty("X-Hearth-Client", "app")
+            val t = System.nanoTime()
+            val n = c.inputStream.use { input -> sink().use { input.copyTo(it, 1 shl 20) } }
+            return n / 1e6 / ((System.nanoTime() - t) / 1e9)
+        }
+        Device.record("diag-plain-http-to-null-mbs", plain { java.io.OutputStream.nullOutputStream() })
+        val probe = File(File(core.stagingDir()), "probe.bin")
+        Device.record("diag-plain-http-to-file-mbs", plain { probe.outputStream() })
+        probe.delete()
         Device.record("transfer-download-64mib-median-mbs", down.sorted()[2])
         Device.record("transfer-upload-64mib-median-mbs", up.sorted()[2])
         Device.record("transfer-download-64mib-all-mbs-min", down.min())
