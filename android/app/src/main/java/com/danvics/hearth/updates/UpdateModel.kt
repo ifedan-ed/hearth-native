@@ -1,6 +1,5 @@
 package com.danvics.hearth.updates
 
-import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.danvics.hearth.core.CoreException
@@ -27,8 +26,9 @@ sealed interface UpdateState {
      *  person (and may still be cancelled there). */
     data class Installing(val update: Update) : UpdateState
 
-    /** The download or the hand-over failed; Update may be tried again. */
-    data class Failed(val update: Update) : UpdateState
+    /** The download or the hand-over failed; Update may be tried again.
+     *  [reason] is for tests and debugging, never shown (label only). */
+    data class Failed(val update: Update, val reason: String) : UpdateState
 }
 
 /** Hands a checked build's file to the system's installer. */
@@ -89,14 +89,11 @@ class UpdateModel(
                 installer.install(updater.download(dir))
                 UpdateState.Installing(offered)
             } catch (e: CoreException) {
-                Log.w("hearth.update", "download", e)
-                UpdateState.Failed(offered)
+                UpdateState.Failed(offered, "download: ${e.message}")
             } catch (e: java.io.IOException) {
-                Log.w("hearth.update", "installer", e)
-                UpdateState.Failed(offered)
+                UpdateState.Failed(offered, "installer: ${e.message}")
             } catch (e: SecurityException) {
-                Log.w("hearth.update", "installer", e)
-                UpdateState.Failed(offered)
+                UpdateState.Failed(offered, "installer: ${e.message}")
             }
         }
     }

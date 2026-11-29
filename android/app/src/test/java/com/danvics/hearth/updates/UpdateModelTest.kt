@@ -75,7 +75,8 @@ class UpdateModelTest {
             m.check()
             withTimeout(10_000) { m.update.first { it is UpdateState.Available } }
             m.install()
-            withTimeout(10_000) { m.update.first { it is UpdateState.Failed } }
+            val failed = withTimeout(10_000) { m.update.first { it is UpdateState.Failed } } as UpdateState.Failed
+            assertTrue(failed.reason, "SHA-256" in failed.reason)
             assertTrue(installed.isEmpty())
             assertFalse(File(tmp.root, "updates").listFiles().orEmpty().any())
         }

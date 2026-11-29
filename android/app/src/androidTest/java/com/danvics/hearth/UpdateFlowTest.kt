@@ -59,7 +59,7 @@ class UpdateFlowTest {
             assertTrue("the system's installer shows", installerInFront())
             Device.shot("update-confirm")
             // Cancelled in the system's screen: offered again.
-            Device.readShell("input keyevent KEYCODE_BACK")
+            cancelInstaller()
             compose.waitUntilExactlyOneExists(hasTestTag("update-install"), WAIT)
             Device.screencap("update")
         }
@@ -85,10 +85,28 @@ class UpdateFlowTest {
     private fun installerInFront(): Boolean {
         val until = System.currentTimeMillis() + WAIT
         while (System.currentTimeMillis() < until) {
-            val top = Device.readShell("dumpsys activity activities").lines().filter { "ResumedActivity" in it }
-            if (top.any { "packageinstaller" in it }) return true
+            if (installerResumed()) return true
             Thread.sleep(300)
         }
         return false
+    }
+
+    private fun installerResumed(): Boolean =
+        Device.readShell("dumpsys activity activities").lines().any { "ResumedActivity" in it && "packageinstaller" in it }
+
+    /** Taps the installer's own Cancel (through the accessibility tree, as
+     *  a person's tap; a back key sent while its window is still taking
+     *  focus can be lost) until its screen has gone. */
+    private fun cancelInstaller() {
+        val ui = InstrumentationRegistry.getInstrumentation().uiAutomation
+        val until = System.currentTimeMillis() + WAIT
+        while (installerResumed() && System.currentTimeMillis() < until) {
+            val cancel = ui.rootInActiveWindow
+                ?.findAccessibilityNodeInfosByText("Cancel")
+                ?.firstOrNull { it.packageName?.contains("packageinstaller") == true && it.isClickable }
+            cancel?.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)
+            Thread.sleep(1000)
+        }
+        assertTrue("the system's installer was cancelled", !installerResumed())
     }
 }
