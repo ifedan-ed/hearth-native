@@ -81,13 +81,14 @@ step "build for testing ($device)"
 }
 
 rc=0
-# run NAME VAR=VALUE... : one test run; TEST_RUNNER_X reaches the test
+# run NAME VAR=VALUE... : one test run (a test that hangs is stopped
+# after five minutes, so one stuck flow cannot hold the lane for hours); TEST_RUNNER_X reaches the test
 # process as X. $only limits the tests (xcodebuild -only-testing).
 only=()
 run() {
   local name=$1; shift
   step "UI tests $name"
-  env "$@" "${xcb[@]}" test-without-building ${only[@]+"${only[@]}"} -resultBundlePath "$out/results/$name.xcresult" \
+  env "$@" "${xcb[@]}" test-without-building -test-timeouts-enabled YES -default-test-execution-time-allowance 240 -maximum-test-execution-time-allowance 300 ${only[@]+"${only[@]}"} -resultBundlePath "$out/results/$name.xcresult" \
     >"$out/logs/$name.log" 2>&1
   local r=$?
   grep -E "Test Case .*(passed|failed|skipped)|error:|measured \[" "$out/logs/$name.log" | sed 's/^/  /'
