@@ -14,7 +14,9 @@
 //!   - `Authorization: Bearer <token>` once signed in.
 //!
 //! Only a 401 with the code `unauthorized` means the session is gone
-//! ([`Error::SignedOut`]); a wrong password or code is an ordinary
+//! ([`Error::SignedOut`]); a 401 `device_wiped` means the device was wiped
+//! from Hearth ([`Error::Wiped`]: everything of the account on the device
+//! goes, not only the session); a wrong password or code is an ordinary
 //! [`Error::Api`]. Network trouble is [`Error::Offline`], never a sign-out:
 //! the apps stay signed in until the person signs out.
 
@@ -37,6 +39,10 @@ pub enum Error {
     /// Hearth says the session is gone: the app signs out.
     #[error("signed out")]
     SignedOut,
+    /// Hearth wiped this device (an admin or the person, from Hearth): the
+    /// app deletes everything it holds for the account, then signs out.
+    #[error("this device was wiped")]
+    Wiped,
     /// This build is older than the server accepts.
     #[error("update the app")]
     UpdateRequired,
@@ -408,6 +414,11 @@ impl RawAnswer {
                 headers: Vec::new(),
                 body: br#"{"status":401,"code":"unauthorized","message":"signed out"}"#.to_vec(),
             },
+            Error::Wiped => RawAnswer {
+                status: 401,
+                headers: Vec::new(),
+                body: br#"{"status":401,"code":"device_wiped","message":"this device was wiped"}"#.to_vec(),
+            },
             Error::UpdateRequired => RawAnswer {
                 status: 426,
                 headers: Vec::new(),
@@ -450,6 +461,7 @@ fn decode<T: serde::de::DeserializeOwned>(what: &str, status: u16, bytes: &[u8])
     let err: types::ApiError = serde_json::from_slice(bytes).unwrap_or_default();
     Err(match (status, err.code.as_str()) {
         (401, "unauthorized") => Error::SignedOut,
+        (401, "device_wiped") => Error::Wiped,
         (426, _) | (_, "app_update_required") => Error::UpdateRequired,
         _ => Error::Api {
             status,

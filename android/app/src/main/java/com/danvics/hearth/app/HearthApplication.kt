@@ -84,6 +84,8 @@ class HearthApplication : Application() {
             Timings.mark("start-core")
             val services = CoreServices(hearth, events, origin)
             events.onFolderChanged = { path -> com.danvics.hearth.provider.DocumentsNotify.folder(this, path) }
+            // A wiped device: the app deletes its own data (DeviceWipe).
+            events.onWiped = { com.danvics.hearth.platform.DeviceWipe.run(this, secrets) }
             return services
         } finally {
             Trace.endSection()

@@ -61,6 +61,9 @@ pub enum Error {
     /// Hearth ended the session.
     #[error("signed out")]
     SignedOut,
+    /// Hearth wiped this device.
+    #[error("this device was wiped")]
+    Wiped,
     /// A file on the device.
     #[error("on this device: {0}")]
     Local(String),
@@ -468,8 +471,12 @@ impl Transfers {
     /// Applies one step's answer to the transfer and commits it.
     fn apply(&self, t: &mut Transfer, part: Part, a: &RawAnswer) -> Result<Next, Error> {
         let ok = (200..300).contains(&a.status);
-        if a.status == 401 && a.refusal() == Some(ApiError::SignedOut) {
-            return Err(Error::SignedOut);
+        if a.status == 401 {
+            match a.refusal() {
+                Some(ApiError::SignedOut) => return Err(Error::SignedOut),
+                Some(ApiError::Wiped) => return Err(Error::Wiped),
+                _ => {}
+            }
         }
         if a.status == 0 || a.status >= 500 || a.status == 429 || a.status == 408 || a.status == 423 {
             return self.retry_later(t, a.status == 0);
