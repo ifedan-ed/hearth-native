@@ -500,9 +500,15 @@ final class HearthUITests: XCTestCase {
         }
     }
 
-    /// A row's menu.
+    /// A row's menu: the menu beside it on iOS, the right click on the Mac.
     private func openMenu(_ name: String) {
+        #if os(macOS)
+        let row = element("file.\(name)")
+        XCTAssertTrue(row.waitForExistence(timeout: 10), "file.\(name) did not appear")
+        row.rightClick()
+        #else
         tap("file.\(name).menu")
+        #endif
     }
 
     /// A menu item or dialog button: by identifier, else by its words (the
@@ -515,7 +521,11 @@ final class HearthUITests: XCTestCase {
                 return
             }
         }
-        for e in [app.menuItems[label].firstMatch, app.buttons[label].firstMatch] where e.waitForExistence(timeout: 2) {
+        // A dialog's or sheet's button first (the Mac's confirmation dialog),
+        // then a menu's item, then any button of that label.
+        let candidates = [app.dialogs.buttons[label].firstMatch, app.sheets.buttons[label].firstMatch,
+                          app.alerts.buttons[label].firstMatch, app.menuItems[label].firstMatch, app.buttons[label].firstMatch]
+        for e in candidates where e.waitForExistence(timeout: 1) {
             e.tap()
             return
         }
@@ -550,10 +560,14 @@ final class HearthUITests: XCTestCase {
         field.typeText(text)
     }
 
-    /// Closes Quick Look (Done on iOS, Escape on the Mac).
+    /// Closes Quick Look (Done on iOS; on the Mac its panel takes no
+    /// synthesized keys, so the app is started again, signed in).
     private func closePreview() {
         #if os(macOS)
-        app.typeKey(.escape, modifierFlags: [])
+        app.terminate()
+        launch(reset: false)
+        wait("file.Documents")
+        tap("file.Documents")
         #else
         let done = app.buttons["Done"].firstMatch
         if done.waitForExistence(timeout: 5) { done.tap() } else { app.swipeDown() }

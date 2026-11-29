@@ -162,7 +162,10 @@ public final class AppModel {
             switch event {
             case .signedOut: signedOut()
             case .folderChanged(let path): files?.folderChanged(path)
-            case .transfersChanged: files?.transfers.reload()
+            case .transfersChanged:
+                // A finished download changes a row's mark (on the device).
+                files?.transfers.reload()
+                files?.reloadShown()
             case .transferProgress(let id, let done, let size): files?.transfers.progress(id: id, done: done, size: size)
             }
         }
