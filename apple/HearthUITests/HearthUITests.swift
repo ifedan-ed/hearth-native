@@ -308,8 +308,17 @@ final class HearthUITests: XCTestCase {
         // A plain tap: XCUITest scrolls the row out from under the keyboard
         // first (a touch at its place could land on a key instead).
         let found = element("sharing.found.Ada Lovelace")
-        for _ in 0..<3 where found.exists {
-            found.tap()
+        for attempt in 0..<3 where found.exists {
+            // Where the row is reported, for the log when it is not added.
+            print("sharing.found frame \(found.frame) hittable \(found.isHittable)")
+            if attempt == 0 {
+                found.tap()
+            } else {
+                // At the largest text sizes the plain tap can miss: the
+                // person's name, touched where it is drawn.
+                let name = found.staticTexts["Ada Lovelace"].firstMatch
+                (name.exists ? name : found).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            }
             _ = XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: found)], timeout: 4)
         }
         find("sharing.person.Ada Lovelace")
@@ -539,7 +548,15 @@ final class HearthUITests: XCTestCase {
             // and the place is touched where it is drawn.
             let id = "place.\(place)"
             let row = app.cells.containing(.any, identifier: id).firstMatch
-            let text = row.waitForExistence(timeout: 10) ? row : element(id)
+            // The sidebar makes only the rows in view: one scrolled above
+            // the top (My files after Offline) is dragged back first.
+            if !row.waitForExistence(timeout: 3) {
+                for _ in 0..<4 where !row.exists {
+                    app.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.35))
+                        .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.75)))
+                }
+            }
+            let text = row.waitForExistence(timeout: 5) ? row : element(id)
             XCTAssertTrue(text.exists, "\(id) did not appear")
             let screen = app.frame
             func drag(_ from: CGFloat, _ to: CGFloat) {
@@ -603,8 +620,11 @@ final class HearthUITests: XCTestCase {
         #if os(iOS)
         // A long menu at the largest text sizes scrolls; its lower items
         // exist only once they are scrolled into view.
+        // Swiped on the menu itself: a swipe beside an iPad's menu closes it.
+        let inMenu = element("action.open")
         for _ in 0..<3 {
-            app.swipeUp()
+            let target: XCUIElement = inMenu.exists ? inMenu : app
+            target.swipeUp()
             let e = id.isEmpty ? app.buttons[label].firstMatch : element(id)
             if e.waitForExistence(timeout: 2) { e.tap(); return }
         }
