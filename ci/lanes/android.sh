@@ -269,8 +269,7 @@ speed() {
   tap Files || true; sleep 1
   tap Photos || true; sleep 4
   adb shell input keyevent KEYCODE_BACK; sleep 1
-  tap Welcome.txt || true; sleep 1
-  tap Open || true; sleep 3
+  tap Welcome.txt || true; sleep 3
   adb shell input keyevent KEYCODE_BACK; sleep 1
   adb logcat -d -s hearth.timing:I | sed -n 's/.*hearth.timing: //p' > "$out/speed.txt"
   # Signing in from nothing: the app's data cleared, the fields typed

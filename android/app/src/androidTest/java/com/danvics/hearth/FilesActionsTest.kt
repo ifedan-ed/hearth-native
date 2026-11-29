@@ -197,8 +197,8 @@ class FilesActionsTest {
             tap("delete-ok")
             compose.waitUntilDoesNotExist(hasTestTag("row:Receipts"), WAIT)
 
-            // Details on a phone, beside the list on a tablet.
-            compose.openRow("Film.mp4")
+            // Details (from the sheet) on a phone, beside the list on a tablet.
+            menu("Film.mp4", "details")
             compose.until("details")
             Device.shot("details-actions")
             compose.backIfShown()
