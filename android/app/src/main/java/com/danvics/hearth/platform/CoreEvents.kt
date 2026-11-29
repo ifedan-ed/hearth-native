@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.asStateFlow
 class CoreEvents : CoreObserver {
     private val changed = MutableSharedFlow<String>(extraBufferCapacity = 256)
     private val gone = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    private val wipedFlow = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     private val transfers = MutableSharedFlow<Unit>(extraBufferCapacity = 16)
     private val bytes = MutableStateFlow<Map<Long, Long>>(emptyMap())
 
@@ -25,6 +26,14 @@ class CoreEvents : CoreObserver {
 
     /** Hearth ended the session (401 `unauthorized`). */
     val signedOut: SharedFlow<Unit> = gone.asSharedFlow()
+
+    /** Hearth wiped this device (401 `device_wiped`), after [onWiped] has
+     *  deleted the app's own data: back to sign-in. */
+    val wiped: SharedFlow<Unit> = wipedFlow.asSharedFlow()
+
+    /** Deletes what the app holds for the account when the device is
+     *  wiped (DeviceWipe), on the core's thread, before [wiped] is heard. */
+    @Volatile var onWiped: (() -> Unit)? = null
 
     /** The transfers changed (added, finished, failed, in conflict). */
     val transfersChanged: SharedFlow<Unit> = transfers.asSharedFlow()
@@ -43,6 +52,11 @@ class CoreEvents : CoreObserver {
 
     override fun signedOut() {
         gone.tryEmit(Unit)
+    }
+
+    override fun wiped() {
+        onWiped?.invoke()
+        wipedFlow.tryEmit(Unit)
     }
 
     override fun transfersChanged() {

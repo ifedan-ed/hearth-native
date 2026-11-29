@@ -43,6 +43,14 @@ class SealedSecretStore(private val file: File, private val sealer: Sealer) : Se
         if (m.remove(key) != null) write(m)
     }
 
+    /** A wiped device: every value, the file and the key go. */
+    fun wipe() = synchronized(lock) {
+        values = mutableMapOf()
+        file.delete()
+        File(file.path + ".new").delete()
+        sealer.destroy()
+    }
+
     private fun loaded(): MutableMap<String, String> = values ?: read().also { values = it }
 
     private fun read(): MutableMap<String, String> {

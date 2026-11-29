@@ -48,6 +48,15 @@ object Device {
         c.disconnect()
     }
 
+    /** The stand-in wipes the device signed in as `wipe`: its calls
+     *  answer 401 `device_wiped` until the next reset. */
+    fun wipeStandin() {
+        val c = java.net.URL("$origin/standin/wipe").openConnection() as java.net.HttpURLConnection
+        c.requestMethod = "POST"
+        check(c.responseCode == 204) { "wipe: ${c.responseCode}" }
+        c.disconnect()
+    }
+
     /** Signed in as demo without the screens (tests of the provider, the
      *  share target, the workers). */
     fun signedInDemo(): com.danvics.hearth.core.HearthInterface {
