@@ -413,7 +413,10 @@ final class HearthUITests: XCTestCase {
 
         let settings = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
         settings.launch()
-        let downloaded = settings.staticTexts["Profile Downloaded"].firstMatch
+        // A row of the list on iPhone, of the sidebar on iPad (where Settings
+        // may open on the page it showed last).
+        let downloaded = settings.descendants(matching: .any)
+            .matching(NSPredicate(format: "label == 'Profile Downloaded'")).firstMatch
         if !downloaded.waitForExistence(timeout: 20) { shot("system", "failed-no-profile") }
         XCTAssertTrue(downloaded.exists, "Settings shows no downloaded profile")
         shot("system", "03-settings")
