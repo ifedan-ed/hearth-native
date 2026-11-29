@@ -408,8 +408,8 @@ final class HearthUITests: XCTestCase {
         let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
         XCTAssertTrue(systemButton(safari, ["Allow"], timeout: 30, shotAs: "01-safari-allow"), "Safari did not ask")
         // "Profile Downloaded" is the system's alert, over Safari.
-        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-        systemButton(springboard, ["Close"], timeout: 15, shotAs: "02-profile-downloaded")
+        systemButton(XCUIApplication(bundleIdentifier: "com.apple.springboard"), ["Close"], timeout: 15,
+                     shotAs: "02-profile-downloaded")
 
         let settings = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
         settings.launch()
@@ -421,7 +421,11 @@ final class HearthUITests: XCTestCase {
         // The profile's page, the warning page, the confirming sheet.
         XCTAssertTrue(systemButton(settings, ["Install"], timeout: 15, shotAs: "04-install"), "no Install")
         systemButton(settings, ["Install"], timeout: 10, shotAs: "05-install-warning")
-        systemButton(settings, ["Install"], timeout: 10, shotAs: "06-install-confirm")
+        // The confirming question is an alert, over the page's own Install
+        // (Settings' or SpringBoard's, as the system draws it).
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        XCTAssertTrue(alertButton("Install", in: [settings, springboard], timeout: 15, shotAs: "06-install-confirm"),
+                      "no Install Profile question")
         systemButton(settings, ["Done"], timeout: 30, shotAs: "07-installed")
 
         app.activate()
@@ -854,6 +858,27 @@ final class HearthUITests: XCTestCase {
             Thread.sleep(forTimeInterval: 0.5)
         } while Date() < deadline
         if let step { shot(flow, "missed-\(step)") }
+        return false
+    }
+
+    /// Taps an alert's button in the first of these apps that shows it;
+    /// answers whether one did. Pictured first.
+    @discardableResult
+    private func alertButton(_ label: String, in apps: [XCUIApplication], timeout: TimeInterval,
+                             shotAs step: String) -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        repeat {
+            for other in apps {
+                let b = other.alerts.buttons[label].firstMatch
+                if b.exists {
+                    shot("system", step)
+                    b.tap()
+                    return true
+                }
+            }
+            Thread.sleep(forTimeInterval: 0.5)
+        } while Date() < deadline
+        shot("system", "missed-\(step)")
         return false
     }
 

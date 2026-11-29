@@ -97,6 +97,9 @@ struct ContactsSetupContent: View {
 private struct StepsSection: View {
     let steps: [ContactsSteps.Step]
     let id: String
+    /// One width for every symbol, so the labels line up; it grows with
+    /// the person's text size.
+    @ScaledMetric private var symbolWidth = 28.0
 
     var body: some View {
         Section {
@@ -104,8 +107,7 @@ private struct StepsSection: View {
                 Label {
                     Text("\(n + 1). \(step.label)")
                 } icon: {
-                    // One width for every symbol, so the labels line up.
-                    Image(systemName: step.symbol).foregroundStyle(.secondary).frame(width: 28)
+                    Image(systemName: step.symbol).foregroundStyle(.secondary).frame(width: symbolWidth)
                 }
             }
         }
