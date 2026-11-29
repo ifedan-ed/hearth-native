@@ -265,7 +265,6 @@ impl Client {
         dest: &Path,
         progress: &(dyn Fn(u64) + Send + Sync),
     ) -> Result<RawAnswer, Error> {
-        use tokio::io::AsyncWriteExt;
         let mut res =
             self.raw_builder(req)?.timeout(Duration::from_secs(3600)).send().await.map_err(|_| Error::Offline)?;
         self.note_api(res.headers());
@@ -283,19 +282,43 @@ impl Client {
             .open(dest)
             .await
             .map_err(|e| Error::Local(format!("{}: {e}", dest.display())))?;
-        // One write to the file per megabyte, not per network read (each
-        // write of tokio's file is a trip to its blocking pool).
-        let mut out = tokio::io::BufWriter::with_capacity(1 << 20, out);
-        let (mut written, mut told) = (0u64, 0u64);
-        while let Some(chunk) = res.chunk().await.map_err(|_| Error::Offline)? {
-            out.write_all(&chunk).await.map_err(|e| Error::Local(e.to_string()))?;
-            written += chunk.len() as u64;
-            if written - told >= 1 << 20 {
-                told = written;
-                progress(written);
+        // The body is read on a task of the runtime's own, not in this
+        // future: an app awaits this through its foreign executor (UniFFI),
+        // and every network read would otherwise wake that executor and
+        // cross into the app and back (on a phone, that halved a
+        // download's speed). This future wakes only for the progress, about
+        // once a megabyte, and at the end.
+        let (tx, mut rx) = tokio::sync::watch::channel(0u64);
+        let reader = tokio::spawn(async move {
+            use tokio::io::AsyncWriteExt;
+            // One write to the file per megabyte, not per network read
+            // (each write of tokio's file is a trip to its blocking pool).
+            let mut out = tokio::io::BufWriter::with_capacity(1 << 20, out);
+            let (mut written, mut told) = (0u64, 0u64);
+            while let Some(chunk) = res.chunk().await.map_err(|_| Error::Offline)? {
+                out.write_all(&chunk).await.map_err(|e| Error::Local(e.to_string()))?;
+                written += chunk.len() as u64;
+                if written - told >= 1 << 20 {
+                    told = written;
+                    let _ = tx.send(written);
+                }
+            }
+            out.flush().await.map_err(|e| Error::Local(e.to_string()))?;
+            Ok::<(), Error>(())
+        });
+        // Dropping this future (the app cancelled the download) stops the
+        // task too.
+        let _stop = AbortOnDrop(reader.abort_handle());
+        tokio::pin!(reader);
+        loop {
+            tokio::select! {
+                done = &mut reader => {
+                    done.map_err(|e| Error::Local(format!("download task: {e}")))??;
+                    break;
+                }
+                Ok(()) = rx.changed() => progress(*rx.borrow_and_update()),
             }
         }
-        out.flush().await.map_err(|e| Error::Local(e.to_string()))?;
         Ok(RawAnswer { status, headers, body: Vec::new() })
     }
 
@@ -306,6 +329,15 @@ impl Client {
             b = b.header(k, v);
         }
         Ok(b)
+    }
+}
+
+/// Aborts a spawned task when dropped.
+struct AbortOnDrop(tokio::task::AbortHandle);
+
+impl Drop for AbortOnDrop {
+    fn drop(&mut self) {
+        self.0.abort();
     }
 }
 
