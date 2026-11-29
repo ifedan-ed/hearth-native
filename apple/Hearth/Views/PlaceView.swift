@@ -56,6 +56,7 @@ struct PlaceView: View {
                     .disabled(true)
                 Button("Add to My files") { Task { await files.addToMyFiles(row) } }
                     .buttonStyle(.bordered)
+                    .padding(.trailing)
                     .accessibilityIdentifier("place.add.\(row.entry.name)")
             }
             .listRowInsets(EdgeInsets())
