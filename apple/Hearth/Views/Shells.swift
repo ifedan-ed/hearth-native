@@ -18,13 +18,14 @@ struct PhoneShell: View {
     @State private var tab = PhoneTab.files
     @State private var settingsShown = false
     @State private var place = Place.myFiles
+    @State private var presenter = Presenter()
 
     var body: some View {
         if let files = app.files {
             TabView(selection: $tab) {
                 Tab("Files", systemImage: "folder", value: .files) {
                     FilesStack(files: files, place: place, root: "/", settingsShown: $settingsShown, launcher: nil,
-                               switcher: $place)
+                               switcher: $place, presenter: presenter, presents: true)
                         .id(place)
                 }
                 Tab("Apps", systemImage: "square.grid.2x2", value: .apps) {
@@ -67,6 +68,7 @@ struct SplitShell: View {
     let account: Account
     @Environment(AppModel.self) private var app
     @State private var place: SidebarItem? = .place(.myFiles)
+    @State private var presenter = Presenter()
     @State private var launcherShown = false
     @State private var settingsShown = false
 
@@ -93,9 +95,12 @@ struct SplitShell: View {
                 #endif
             } detail: {
                 FilesStack(files: files, place: sidebarPlace, root: sidebarRoot, settingsShown: $settingsShown,
-                           launcher: Launch(account: account, shown: $launcherShown), switcher: nil)
+                           launcher: Launch(account: account, shown: $launcherShown), switcher: nil,
+                           presenter: presenter, presents: false)
                     .id(place)
             }
+            .modifier(ItemPresentations(files: files, presenter: presenter))
+            .environment(presenter)
             // A link to a folder: from the top of Files (its stack opens it).
             .onChange(of: app.route, initial: true) {
                 if case .folder = app.route { place = .place(.myFiles) }
@@ -139,12 +144,20 @@ struct FilesStack: View {
     /// Phones: the places switched in the top folder's bar.
     let switcher: Binding<Place>?
     @State private var opened: [String]
-    @State private var presenter = Presenter()
+    /// What the stack has open: the shell's, so a split view can present
+    /// from above its columns.
+    let presenter: Presenter
+    /// The stack presents its own sheets and alerts (phones). On iPad and
+    /// the Mac the split view does: an alert asked for from a folder pushed
+    /// in the detail column did not appear.
+    let presents: Bool
     @State private var query = ""
 
     init(files: FilesModel, place: Place, root: String, settingsShown: Binding<Bool>, launcher: Launch?,
-         switcher: Binding<Place>?) {
+         switcher: Binding<Place>?, presenter: Presenter, presents: Bool) {
         self.files = files
+        self.presenter = presenter
+        self.presents = presents
         self.place = place
         self.root = root
         self.launcher = launcher
@@ -161,7 +174,7 @@ struct FilesStack: View {
         }
         // The sheets' contents see the presenter too: it is set outside
         // the modifier that presents them.
-        .modifier(ItemPresentations(files: files, presenter: presenter))
+        .modifier(OptionalPresentations(files: files, presenter: presenter, on: presents))
         .environment(presenter)
         .overlay(alignment: .bottom) {
             if let notice = files.notice {
@@ -312,6 +325,21 @@ struct Searching: ViewModifier {
             .searchable(text: $query, prompt: "Search")
             .onChange(of: query) { files.search.search(query) }
             .onSubmit(of: .search) { Task { await files.search.askHearth(query) } }
+    }
+}
+
+/// The item presentations, when this view is the one to present them.
+struct OptionalPresentations: ViewModifier {
+    let files: FilesModel
+    let presenter: Presenter
+    let on: Bool
+
+    func body(content: Content) -> some View {
+        if on {
+            content.modifier(ItemPresentations(files: files, presenter: presenter))
+        } else {
+            content
+        }
     }
 }
 
