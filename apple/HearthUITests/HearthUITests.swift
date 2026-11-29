@@ -215,6 +215,8 @@ final class HearthUITests: XCTestCase {
 
     /// Changes: a new folder, rename, move, favourite, keep offline, delete.
     func testChanges() throws {
+        // The longest flow: on a slow hosted simulator it can pass four minutes.
+        executionTimeAllowance = 300
         try requireStandin()
         launch(reset: true)
         signIn("demo", "demo")
@@ -299,7 +301,14 @@ final class HearthUITests: XCTestCase {
         type("sharing.find", "ada")
         wait("sharing.found.Ada Lovelace")
         shot("sharing", "02-found")
-        tap("sharing.found.Ada Lovelace")
+        // The found row moves while the results and the role picker settle
+        // (most at the largest text sizes), so a touch can land beside it.
+        // Touched again until the row is gone, which means Ada was added.
+        let found = element("sharing.found.Ada Lovelace")
+        for _ in 0..<3 where found.exists {
+            press("sharing.found.Ada Lovelace")
+            _ = XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: found)], timeout: 4)
+        }
         find("sharing.person.Ada Lovelace")
         reveal("sharing.person.Ada Lovelace")
         shot("sharing", "03-shared")
@@ -448,7 +457,11 @@ final class HearthUITests: XCTestCase {
 
     private func type(_ id: String, _ text: String) {
         let e = element(id)
-        XCTAssertTrue(e.waitForExistence(timeout: 10), "\(id) did not appear")
+        // A form's lower field may lie below the fold, made only once it is
+        // scrolled to (the largest text sizes).
+        if !e.waitForExistence(timeout: 5) { find(id) }
+        XCTAssertTrue(e.exists, "\(id) did not appear")
+        scrollTo(e)
         e.tap()
         e.typeText(text)
     }
@@ -515,20 +528,38 @@ final class HearthUITests: XCTestCase {
     /// Opens a place: the sidebar on iPad and Mac, the switcher on phones.
     private func goTo(_ place: String) {
         if split {
-            // The sidebar's place, touched where it is drawn (at the largest
-            // text sizes it is reported as covered while it is not).
+            #if os(iOS)
+            // The sidebar's place, by its words: the label's icon carries the
+            // same identifier and at the largest text sizes has no point to
+            // touch. The sidebar scrolls on its own, so it is dragged there
+            // (a swipe in the middle of the screen moves the folder instead),
+            // and the place is touched where it is drawn.
+            let id = "place.\(place)"
+            let text = app.staticTexts.matching(identifier: id).firstMatch
+            XCTAssertTrue(text.waitForExistence(timeout: 10), "\(id) did not appear")
+            let screen = app.frame
+            func drag(_ from: CGFloat, _ to: CGFloat) {
+                app.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: from))
+                    .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: to)))
+            }
+            for _ in 0..<5 where text.frame.maxY > screen.maxY - 60 { drag(0.75, 0.35) }
+            for _ in 0..<5 where text.frame.minY < 120 { drag(0.35, 0.75) }
+            text.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            #else
             let e = element("place.\(place)")
             XCTAssertTrue(e.waitForExistence(timeout: 10), "place.\(place) did not appear")
-            scrollTo(e)
             press("place.\(place)")
+            #endif
         } else {
             tap("place.switcher")
             let titles = ["myFiles": "My files", "recent": "Recent", "favourites": "Favourites",
                           "sharedWithMe": "Shared with you", "sharedByMe": "Shared by you", "links": "Links",
                           "offline": "Offline"]
             let b = app.buttons[titles[place]!].firstMatch
-            XCTAssertTrue(b.waitForExistence(timeout: 5), "\(place) is not in the switcher")
-            // A long menu at the largest text sizes scrolls.
+            // A long menu at the largest text sizes scrolls, and its lower
+            // items exist only once they are scrolled into view.
+            for _ in 0..<4 where !b.waitForExistence(timeout: 2) { app.swipeUp() }
+            XCTAssertTrue(b.exists, "\(place) is not in the switcher")
             for _ in 0..<4 where !b.isHittable { app.swipeUp() }
             b.tap()
         }
@@ -578,8 +609,17 @@ final class HearthUITests: XCTestCase {
             #if os(macOS)
             field.typeKey("a", modifierFlags: .command)
             #else
-            let old = (field.value as? String) ?? ""
-            field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: old.count))
+            // The first touch lands in the middle of the field. At the
+            // largest text sizes the name is wider than the field, so the
+            // cursor stops inside it and the deletes leave its tail. Touch
+            // the end of what is left and delete again until it is empty.
+            let empty = field.placeholderValue ?? ""
+            for _ in 0..<4 {
+                let left = (field.value as? String) ?? ""
+                if left.isEmpty || left == empty { break }
+                field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: left.count))
+                field.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.5)).tap()
+            }
             #endif
         }
         field.typeText(text)
