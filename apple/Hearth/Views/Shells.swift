@@ -19,7 +19,9 @@ struct PhoneShell: View {
     let account: Account
     let places: WebPlaces
     @Environment(AppModel.self) private var app
-    @State private var tab = PhoneTab.home
+    /// Home, except in the budgets' test builds that open a folder at
+    /// start (Files is where that folder opens).
+    @State private var tab = LaunchSettings.testOpenPath == nil ? PhoneTab.home : PhoneTab.files
     @State private var settingsShown = false
     @State private var place = Place.myFiles
     @State private var presenter = Presenter()
@@ -139,7 +141,7 @@ struct SplitShell: View {
     let places: WebPlaces
     @Environment(AppModel.self) private var app
     @Environment(\.colours) private var colours
-    @State private var selection: SidebarItem? = .home
+    @State private var selection: SidebarItem? = LaunchSettings.testOpenPath == nil ? .home : .place(.myFiles)
     @State private var presenter = Presenter()
     @State private var settingsShown = false
 

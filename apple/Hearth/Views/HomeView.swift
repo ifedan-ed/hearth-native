@@ -51,6 +51,8 @@ struct HomeView: View {
                                     FileRow(entry: row.entry, formats: Self.formats, files: files, presenter: presenter, app: app)
                                 }
                             }
+                            // The cold start's end: Home's rows on screen.
+                            .onAppear { app.budgets.homeShown() }
                         } else if recent.known {
                             ContentUnavailableView { Label { Text("No recent files") } icon: { HearthIcon(name: "ic_clock", size: 48) } }
                                 .frame(minHeight: 240)
