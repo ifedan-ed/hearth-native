@@ -58,6 +58,12 @@ struct ContactsSetupContent: View {
             }
             Section { removeButton }
         case .added:
+            Section {
+                ForEach(SystemApp.available, id: \.self) { app in
+                    Button(app.title) { app.open() }
+                        .accessibilityIdentifier("contacts.open.\(app.rawValue)")
+                }
+            }
             Section { removeButton }
         case .removed:
             StepsSection(steps: ContactsSteps.remove, id: "contacts.steps.remove")
@@ -206,7 +212,11 @@ struct ContactsOfferSheet: View {
         .modifier(ContactsSetupChecks(setup: setup))
         .onAppear { setup.offerSeen() }
         #if os(macOS)
-        .frame(minWidth: 420, minHeight: 360)
+        .frame(minWidth: 420, minHeight: 300)
+        #else
+        // Half the screen for Add and Not now; the steps after Add scroll
+        // or take the whole height.
+        .presentationDetents([.medium, .large])
         #endif
     }
 }

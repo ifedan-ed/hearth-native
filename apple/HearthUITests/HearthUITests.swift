@@ -369,7 +369,7 @@ final class HearthUITests: XCTestCase {
         shot("contacts", "02-settings-row")
         tap("settings.contacts")
         wait("contacts.add")
-        XCTAssertEqual(element("contacts.state").label, "Not added")
+        XCTAssertTrue(shownText("contacts.state").hasSuffix("Not added"), shownText("contacts.state"))
         shot("contacts", "03-not-added")
         tap("contacts.add")
         #if os(iOS)
@@ -379,7 +379,7 @@ final class HearthUITests: XCTestCase {
         app.activate()
         #endif
         wait("contacts.steps.install", timeout: 30)
-        XCTAssertEqual(element("contacts.state").label, "Downloaded")
+        XCTAssertTrue(shownText("contacts.state").hasSuffix("Downloaded"), shownText("contacts.state"))
         shot("contacts", "05-steps")
         reveal("contacts.remove")
         tap("contacts.remove")
@@ -388,18 +388,13 @@ final class HearthUITests: XCTestCase {
     }
 
     /// The profile through the system, as a person installs it (iOS
-    /// simulators, light and default text only: one install a device):
-    /// Safari's download, Settings' Profile Downloaded and Install, then
-    /// the stand-in's contact, event and tasks in Contacts, Calendar and
-    /// Reminders; Added in the app once the device's accounts signed in;
-    /// Remove.
-    func testContactsInTheSystemApps() throws {
-        try requireStandin()
-        #if os(macOS)
-        throw XCTSkip("the Mac's profile install asks for an administrator in System Settings")
-        #else
-        try XCTSkipUnless(env["HN_THEME"] == "light" && env["HN_TEXT"] == "default", "once a device")
-        executionTimeAllowance = 600
+    /// simulators, light and default text only: one install a device),
+    /// in two parts that each fit a test's time: Safari's download,
+    /// Settings' Profile Downloaded and Install, and Added in the app once
+    /// the device's accounts signed in with the app password.
+    func testContactsSystem1Install() throws {
+        try requireSystemApps()
+        #if os(iOS)
         launch(reset: true)
         signIn("demo", "demo")
         wait("file.Documents")
@@ -409,7 +404,9 @@ final class HearthUITests: XCTestCase {
 
         let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
         XCTAssertTrue(systemButton(safari, ["Allow"], timeout: 30, shotAs: "01-safari-allow"), "Safari did not ask")
-        systemButton(safari, ["Close", "OK"], timeout: 10, shotAs: "02-safari-downloaded")
+        // "Profile Downloaded" is the system's alert, over Safari.
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        systemButton(springboard, ["Close"], timeout: 15, shotAs: "02-profile-downloaded")
 
         let settings = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
         settings.launch()
@@ -419,19 +416,25 @@ final class HearthUITests: XCTestCase {
         shot("system", "03-settings")
         downloaded.tap()
         // The profile's page, the warning page, the confirming sheet.
-        for (n, step) in ["04-install", "05-install-warning", "06-install-confirm"].enumerated() {
-            let found = systemButton(settings, ["Install"], timeout: 10, shotAs: step)
-            XCTAssertTrue(found || n > 0, "no Install on the profile's page")
-        }
-        systemButton(settings, ["Done"], timeout: 20, shotAs: "07-installed")
+        XCTAssertTrue(systemButton(settings, ["Install"], timeout: 15, shotAs: "04-install"), "no Install")
+        systemButton(settings, ["Install"], timeout: 10, shotAs: "05-install-warning")
+        systemButton(settings, ["Install"], timeout: 10, shotAs: "06-install-confirm")
+        systemButton(settings, ["Done"], timeout: 30, shotAs: "07-installed")
 
         app.activate()
-        let added = NSPredicate(format: "label == 'Added'")
-        let state = element("contacts.state")
-        let ok = XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: added, object: state)], timeout: 90)
+        let added = NSPredicate(format: "label CONTAINS 'Added' OR value == 'Added'")
+        let ok = XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: added, object: element("contacts.state"))],
+                                timeout: 90)
         shot("system", "08-app-added")
         XCTAssertEqual(ok, .completed, "the app never saw the accounts sign in")
+        #endif
+    }
 
+    /// The installed profile's contact, event and tasks in Contacts,
+    /// Calendar and Reminders; then Remove in the app.
+    func testContactsSystem2Apps() throws {
+        try requireSystemApps()
+        #if os(iOS)
         let contacts = XCUIApplication(bundleIdentifier: "com.apple.MobileAddressBook")
         contacts.launch()
         dismissWelcome(contacts)
@@ -449,21 +452,25 @@ final class HearthUITests: XCTestCase {
         let reminders = XCUIApplication(bundleIdentifier: "com.apple.reminders")
         reminders.launch()
         dismissWelcome(reminders)
-        for (list, task, step) in [("Personal", "Buy stamps", "11-reminders-personal"), ("Tasks", "Renew passport", "12-reminders-tasks")] {
-            let row = reminders.cells.containing(NSPredicate(format: "label BEGINSWITH %@", list)).firstMatch
-            let byText = reminders.staticTexts[list].firstMatch
-            if !row.waitForExistence(timeout: 60) && !byText.exists { shot("system", "failed-\(list)") }
-            (row.exists ? row : byText).tap()
+        shot("system", "11-reminders-lists")
+        for (list, task, step) in [("Personal", "Buy stamps", "12-reminders-personal"),
+                                   ("Tasks", "Renew passport", "13-reminders-tasks")] {
+            let row = reminders.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", list)).firstMatch
+            if !row.waitForExistence(timeout: 60) { shot("system", "failed-\(list)") }
+            row.tap()
             expectText(reminders, task, shotAs: step)
             let back = reminders.navigationBars.buttons.firstMatch
             if back.exists { back.tap() }
         }
 
-        app.activate()
+        launch(reset: false)
+        wait("file.Documents")
+        openContactsSetup()
+        tap("settings.contacts")
         reveal("contacts.remove")
         tap("contacts.remove")
         wait("contacts.steps.remove")
-        shot("system", "13-app-removed")
+        shot("system", "14-app-removed")
         #endif
     }
 
@@ -797,11 +804,31 @@ final class HearthUITests: XCTestCase {
         }
     }
 
+    /// A text's words: its label on iOS ("Status, Added": the row's
+    /// label and value read together), its value on the Mac.
+    private func shownText(_ id: String) -> String {
+        let e = element(id)
+        if !e.label.isEmpty { return e.label }
+        return (e.value as? String) ?? ""
+    }
+
     /// Settings, scrolled to its Contacts and Calendar row.
     private func openContactsSetup() {
         openSettings()
-        wait("settings.contacts")
+        // At the largest text sizes the row exists only once scrolled to.
+        find("settings.contacts")
         reveal("settings.contacts")
+    }
+
+    /// The system-apps flow: iOS simulators, once a device (light, default
+    /// text). The Mac's profile install asks for an administrator.
+    private func requireSystemApps() throws {
+        try requireStandin()
+        #if os(macOS)
+        throw XCTSkip("the Mac's profile install asks for an administrator in System Settings")
+        #else
+        try XCTSkipUnless(env["HN_THEME"] == "light" && env["HN_TEXT"] == "default", "once a device")
+        #endif
     }
 
     #if os(iOS)

@@ -65,6 +65,49 @@ struct SystemProfileOpener: ProfileOpener {
     #endif
 }
 
+/// The system's apps that show Hearth's contacts, calendars and tasks once
+/// the profile is installed (the app has no screens of its own for them).
+/// iOS opens Calendar and Reminders by their public addresses (calshow:,
+/// x-apple-reminderkit:); Contacts has none, so it is left out there. The
+/// Mac opens all three by bundle identifier.
+@MainActor
+enum SystemApp: String, CaseIterable {
+    case contacts, calendar, reminders
+
+    var title: String {
+        switch self {
+        case .contacts: "Open Contacts"
+        case .calendar: "Open Calendar"
+        case .reminders: "Open Reminders"
+        }
+    }
+
+    /// The ones this platform can open.
+    static var available: [SystemApp] {
+        #if os(iOS)
+        [.calendar, .reminders]
+        #else
+        allCases
+        #endif
+    }
+
+    func open() {
+        #if os(iOS)
+        let address = self == .calendar ? "calshow:" : "x-apple-reminderkit://"
+        if let url = URL(string: address) { UIApplication.shared.open(url) }
+        #else
+        let id = switch self {
+        case .contacts: "com.apple.AddressBook"
+        case .calendar: "com.apple.iCal"
+        case .reminders: "com.apple.reminders"
+        }
+        if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) {
+            NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
+        }
+        #endif
+    }
+}
+
 /// Settings, as near the profiles as an app may open it: iOS opens only
 /// the app's own page in Settings (no public address reaches General >
 /// VPN & Device Management); the Mac opens System Settings' Device
