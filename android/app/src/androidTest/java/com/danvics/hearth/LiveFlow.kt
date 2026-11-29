@@ -10,6 +10,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.danvics.hearth.Flows.backIfShown
+import com.danvics.hearth.Flows.openRow
 import com.danvics.hearth.Flows.row
 import com.danvics.hearth.Flows.until
 import com.danvics.hearth.core.CoreException
@@ -48,7 +49,7 @@ class LiveFlow {
             for (name in listOf("Documents", "Notes", "Photos", "Welcome.txt")) compose.row(name)
             Device.shot("live-files")
             recordListing()
-            compose.onNodeWithTag("row:Notes").performClick()
+            compose.openRow("Notes")
             compose.row("Shopping.txt")
             Device.shot("live-notes")
             compose.backIfShown()

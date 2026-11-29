@@ -10,6 +10,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 
 /** Steps the flows share. */
@@ -27,8 +28,29 @@ object Flows {
         onNodeWithTag("password").performImeAction()
     }
 
-    /** Waits for the row named [name] of the folder shown. */
-    fun ComposeTestRule.row(name: String) = until("row:$name")
+    /** Waits for the row named [name] of the list shown, scrolling the
+     *  list to it (at the largest text a folder's last rows are below the
+     *  screen, and a lazy list has not made them). */
+    fun ComposeTestRule.row(name: String) {
+        val tag = "row:$name"
+        try {
+            waitUntil(WAIT) {
+                if (onAllNodes(hasTestTag(tag)).fetchSemanticsNodes().size == 1) return@waitUntil true
+                for (list in listOf("folder-list", "list", "search-results")) {
+                    if (onAllNodes(hasTestTag(list)).fetchSemanticsNodes().size != 1) continue
+                    try {
+                        onNode(hasTestTag(list)).performScrollToNode(hasTestTag(tag))
+                    } catch (e: AssertionError) {
+                        // Not in this list (yet).
+                    }
+                }
+                onAllNodes(hasTestTag(tag)).fetchSemanticsNodes().size == 1
+            }
+        } catch (e: ComposeTimeoutException) {
+            Device.shot("failed-" + tag.replace(':', '-'))
+            throw e
+        }
+    }
 
     /** Waits for the node tagged [tag]; on a timeout the screen is kept
      *  (failed-<tag>.png) before the test fails. */
@@ -59,6 +81,12 @@ object Flows {
             Device.shot("failed-" + tag.replace(':', '-'))
             throw e
         }
+    }
+
+    /** Scrolls to the row named [name] and taps it. */
+    fun ComposeTestRule.openRow(name: String) {
+        row(name)
+        onNodeWithTag("row:$name").performClick()
     }
 
     /** Waits for [text] anywhere. */
