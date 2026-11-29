@@ -2,6 +2,7 @@
 /target/
 /core/target/
 /.work/
+/.work-*.log
 **/build/
 **/.gradle/
 /android/local.properties

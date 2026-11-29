@@ -35,6 +35,12 @@ struct HearthApp: App {
                         }
                     }
                     .task { await TransferBudget.runIfAsked(app) }
+                    // The updater asks at start, at a sign-in and whenever
+                    // the app comes to the front (the core asks Hearth at
+                    // most once a day); only signed in, as Hearth answers.
+                    .task(id: UpdateMoment(active: phase == .active, account: app.account?.userId)) {
+                        if phase == .active, app.account != nil { await app.updates?.check() }
+                    }
             case .failed(let message): StartupFailedView(message: message)
             }
         }
@@ -50,6 +56,12 @@ struct HearthApp: App {
         }
         #endif
     }
+}
+
+/// When the updater asks again: the app in front, and who is signed in.
+private struct UpdateMoment: Equatable {
+    let active: Bool
+    let account: Int64?
 }
 
 /// The settings or the device's storage cannot be read: a bug in the build.

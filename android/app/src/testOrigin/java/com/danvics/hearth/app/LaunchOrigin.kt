@@ -11,10 +11,14 @@ import com.danvics.hearth.BuildConfig
  * reverse), else the built-in address. The last one named is remembered,
  * so the workers, the documents provider and the share target, which no
  * launch names, talk to the same Hearth, and do nothing before a launch.
+ * The updater's release key is taken the same way (`hearth.releaseKey`:
+ * the stand-in's test key), else the built-in one.
  */
 internal object LaunchOrigin {
     /** The launch intent's extra naming another Hearth. */
     const val EXTRA = "hearth.origin"
+    /** The launch intent's extra naming another release key. */
+    const val KEY_EXTRA = "hearth.releaseKey"
     private const val PREFS = "hearth-test-origin"
 
     fun of(intent: Intent): String = intent.getStringExtra(EXTRA) ?: BuildConfig.HEARTH_ORIGIN
@@ -23,6 +27,20 @@ internal object LaunchOrigin {
     fun remember(context: Context, origin: String) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("origin", origin).commit()
     }
+
+    /** Notes the release key a launch named, or the built-in one when it
+     *  named none (a test's key never outlives the launch that gave it). */
+    fun rememberKey(context: Context, intent: Intent) {
+        val key = intent.getStringExtra(KEY_EXTRA) ?: BuildConfig.HEARTH_RELEASE_KEY
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        // Written only when it changes: a disk write on every start would
+        // cost the cold start (measured on this build).
+        if (prefs.getString("release-key", null) != key) prefs.edit().putString("release-key", key).commit()
+    }
+
+    /** The release key the updater trusts. */
+    fun releaseKey(context: Context): String =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("release-key", null) ?: BuildConfig.HEARTH_RELEASE_KEY
 
     /** None until a launch named one: a test build's workers and provider
      *  wait for the app to be started (the system asks the provider for

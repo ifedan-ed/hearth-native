@@ -36,6 +36,10 @@ public final class AppModel {
     /// screen while offline), shown once.
     public private(set) var notice: String?
 
+    /// The in-app updater's row (an ad hoc iOS build only; nil otherwise),
+    /// set once at start.
+    public var updates: UpdateModel?
+
     @ObservationIgnored public let core: any HearthProtocol
     @ObservationIgnored private let events: AsyncStream<CoreEvent>
     /// The speed budgets' measurements (the views mark their steps).

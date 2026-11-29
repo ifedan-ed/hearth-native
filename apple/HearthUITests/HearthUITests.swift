@@ -289,6 +289,35 @@ final class HearthUITests: XCTestCase {
         shot("upload", "04-conflict-copy")
     }
 
+    /// The in-app updater of an ad hoc build (CI.xcconfig turns it on): the
+    /// stand-in offers a newer build signed with its test key, Settings
+    /// shows "Update available" with Install. Install's itms-services link
+    /// goes to iOS, whose prompt a simulator cannot show, so the test ends
+    /// at the row. iPhone and iPad only (a Mac has no updater).
+    func testUpdateOffered() async throws {
+        try requireStandin()
+        #if os(macOS)
+        throw XCTSkip("the Mac has no in-app updater")
+        #else
+        let origin = env["HN_STANDIN_ORIGIN"]!
+        var offer = URLRequest(url: URL(string: origin + "/standin/release")!)
+        offer.httpMethod = "POST"
+        offer.httpBody = Data(#"{"case":"good","build":100000}"#.utf8)
+        _ = try await URLSession.shared.data(for: offer)
+        let (keyData, _) = try await URLSession.shared.data(from: URL(string: origin + "/standin/release-key")!)
+        let key = try XCTUnwrap((try JSONSerialization.jsonObject(with: keyData) as? [String: Any])?["key"] as? String)
+        app = XCUIApplication()
+        app.launchEnvironment["HEARTH_TEST_RELEASE_KEY"] = key
+        launchPrepared()
+        signIn("demo", "demo")
+        wait("file.Documents")
+        openSettings()
+        reveal("update.install")
+        wait("update")
+        shot("update", "01-available")
+        #endif
+    }
+
     /// The sharing screen: a link, a person with Can edit, may share on.
     func testSharing() throws {
         try requireStandin()
@@ -573,6 +602,14 @@ final class HearthUITests: XCTestCase {
     private func launch(reset: Bool, origin: String? = nil, link: String? = nil, upload: Bool = false,
                         offers: Bool = false) {
         app = XCUIApplication()
+        launchPrepared(reset: reset, origin: origin, link: link, upload: upload, offers: offers)
+    }
+
+    /// Launches `app` as made by the test (its own launch settings set),
+    /// signed out from an empty device unless `reset` is false; `offers`
+    /// as for launch.
+    private func launchPrepared(reset: Bool = true, origin: String? = nil, link: String? = nil, upload: Bool = false,
+                                offers: Bool = false) {
         if !offers { app.launchEnvironment["HEARTH_TEST_NO_OFFER"] = "1" }
         if upload { app.launchEnvironment["HEARTH_TEST_UPLOAD"] = "1" }
         if let link { app.launchEnvironment["HEARTH_TEST_LINK"] = link }

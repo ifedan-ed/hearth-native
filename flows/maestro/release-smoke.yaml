@@ -1,0 +1,11 @@
+# The release smoke flow (.github/workflows/release.yml): the signed
+# release APK, installed fresh, starts and shows its sign-in screen. It
+# signs nobody in: a release build talks only to the real Hearth.
+appId: com.danvics.hearth
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible: "Sign in"
+    timeout: 30000
+- takeScreenshot: release-sign-in

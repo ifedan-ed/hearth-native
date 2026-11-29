@@ -19,8 +19,10 @@ use std::sync::{Arc, Mutex};
 
 mod dav;
 mod files;
+mod updates;
 pub use dav::*;
 pub use files::*;
+pub use updates::*;
 
 uniffi::setup_scaffolding!();
 

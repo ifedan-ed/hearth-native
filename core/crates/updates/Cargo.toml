@@ -1,0 +1,28 @@
+[package]
+name = "hearth-core-updates"
+description = "Updates of an app installed outside the stores: Hearth's signed manifest of the newest build, checked, and the build's file, checked"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+hearth-core-api.workspace = true
+base64.workspace = true
+# Ed25519 verification: ring is already linked for rustls, so the check
+# adds no second crypto library to the apps (plan 2.4's size budget).
+ring.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+tempfile = "3"
+tokio.workspace = true
+wiremock.workspace = true
+
+[lints]
+workspace = true

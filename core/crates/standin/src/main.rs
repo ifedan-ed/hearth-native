@@ -1,7 +1,7 @@
 //! hearth-standin: a stand-in Hearth for the apps' UI tests, screenshots
 //! and speed budgets, so CI never needs the live server or real data.
 //!
-//!   hearth-standin --listen 127.0.0.1:18990
+//!   hearth-standin --listen 127.0.0.1:18990 [--release-apk PATH]
 //!
 //! It answers the few operations the apps call in their shape of Hearth's
 //! API (the core reads them with the same generated types), from fixed
@@ -23,6 +23,10 @@
 //!     their conditions, thumbnails, favourites, recent, search and
 //!     sharing (shares.rs); `POST /standin/reset` puts the tree back as it
 //!     started, for tests that change it;
+//!   - native releases for the in-app updater (releases.rs): nothing until
+//!     a test offers a build with `POST /standin/release`, signed with a
+//!     test key (`GET /standin/release-key`); `--release-apk PATH` is the
+//!     Android build's file;
 //!   - remote wipe: the account `wipe` (password `wipe`) sees demo's
 //!     files; after `POST /standin/wipe` its calls answer 401
 //!     `device_wiped`, as Hearth does for a wiped device, until the next
@@ -40,6 +44,7 @@ use tiny_http::{Header, Method, Request, Response, Server};
 mod dav;
 mod files;
 mod png;
+mod releases;
 mod shares;
 
 fn main() {
@@ -56,7 +61,19 @@ fn main() {
         std::process::exit(1);
     });
     eprintln!("hearth-standin: listening on {listen}");
-    let state = Arc::new(Mutex::new(State { tree: files::Tree::fixed(), ..State::default() }));
+    // The Android build the releases offer: a real APK when given (the
+    // system's installer then has a package to confirm), else fixed bytes.
+    let apk = args.iter().position(|a| a == "--release-apk").and_then(|i| args.get(i + 1)).map(|p| {
+        std::fs::read(p).unwrap_or_else(|e| {
+            eprintln!("hearth-standin: {p}: {e}");
+            std::process::exit(1);
+        })
+    });
+    let state = Arc::new(Mutex::new(State {
+        tree: files::Tree::fixed(),
+        releases: apk.map(releases::Releases::new).unwrap_or_default(),
+        ..State::default()
+    }));
     for req in server.incoming_requests() {
         let state = state.clone();
         // A thread each: a long download never holds up a listing.
@@ -121,6 +138,8 @@ struct State {
     tickets: HashSet<String>,
     /// Contacts, calendars and tasks over DAV, and the app passwords.
     dav: dav::Dav,
+    /// The native builds offered to the in-app updater.
+    releases: releases::Releases,
 }
 
 impl State {
@@ -128,6 +147,14 @@ impl State {
         let text = String::from_utf8_lossy(&raw).to_string();
         if let Some(res) = self.dav.route(m, url.path(), headers, &text) {
             return res;
+        }
+        // The releases' controls (`/standin/release...`), before the web
+        // side's plain page for any address that is not the API's.
+        if url.path().starts_with("/standin/release") {
+            let body: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
+            if let Some(res) = self.releases.route(m, url.path(), &body, false) {
+                return res;
+            }
         }
         // The web side a web view sees: the ticket's exchange (a form,
         // answered with a redirect) and a plain page for any web address.
@@ -137,6 +164,7 @@ impl State {
         if *m == Method::Post && url.path() == "/standin/reset" {
             self.tree = files::Tree::fixed();
             self.dav.reset();
+            self.releases.reset();
             self.wiped = false;
             return json_answer(204, &Value::Null);
         }
@@ -158,6 +186,9 @@ impl State {
         let host = headers.iter().find(|(k, _)| k == "host").map(|(_, v)| v.as_str()).unwrap_or("127.0.0.1");
         let user = signed_in.then(|| bearer.trim_start_matches("s-"));
         if let Some(res) = self.dav.api(m, url, host, user, &body) {
+            return res;
+        }
+        if let Some(res) = self.releases.route(m, url.path(), &body, signed_in) {
             return res;
         }
         if signed_in && let Some(res) = self.tree.route(m, url, headers, raw) {
