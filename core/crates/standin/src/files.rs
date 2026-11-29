@@ -309,7 +309,7 @@ impl Tree {
         let len = n.size as u64 - from;
         let reader: Box<dyn Read + Send> = match &n.bytes {
             Some(b) => Box::new(std::io::Cursor::new(b[from as usize..].to_vec())),
-            None => Box::new(Pattern { id: n.id as u64, at: from, end: n.size as u64 }),
+            None => Box::new(Pattern::new(n.id as u64, from, n.size as u64)),
         };
         let mut h = vec![
             Header::from_bytes("Content-Type", mime(p, false)).unwrap(),
@@ -369,19 +369,35 @@ impl Tree {
     }
 }
 
-/// A file's made-up content: byte i is a function of its id and i.
+/// A file's made-up content: byte i is a function of its id and i,
+/// repeating every 251 bytes, so it is served by copying one 251-byte
+/// period (a byte-by-byte loop held the transfer budgets down on a
+/// device's CPU).
 struct Pattern {
-    id: u64,
+    period: [u8; 251],
     at: u64,
     end: u64,
+}
+
+impl Pattern {
+    fn new(id: u64, at: u64, end: u64) -> Self {
+        let mut period = [0u8; 251];
+        for (x, b) in period.iter_mut().enumerate() {
+            *b = ((x as u64).wrapping_mul(31).wrapping_add(id) % 251) as u8;
+        }
+        Pattern { period, at, end }
+    }
 }
 
 impl Read for Pattern {
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
         let n = buf.len().min((self.end - self.at) as usize);
-        for (i, b) in buf[..n].iter_mut().enumerate() {
-            let x = self.at + i as u64;
-            *b = (x.wrapping_mul(31).wrapping_add(self.id) % 251) as u8;
+        let mut done = 0;
+        while done < n {
+            let off = ((self.at + done as u64) % 251) as usize;
+            let take = (251 - off).min(n - done);
+            buf[done..done + take].copy_from_slice(&self.period[off..off + take]);
+            done += take;
         }
         self.at += n as u64;
         Ok(n)
