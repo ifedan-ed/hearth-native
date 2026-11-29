@@ -54,7 +54,7 @@ jobs:
     runs-on: ubuntu-24.04
     environment: release
     steps:
-      - uses: ifedan-ed/app-release/actions/mask@dd4bcdffd704a13172c86bc7d3cb04f936803504
+      - uses: ifedan-ed/app-release/actions/mask@016864a982a16c20a8747b29c8c83a1f12637e29
         with:
           words: ${{ secrets.MASK_WORDS }}
       - uses: actions/checkout@v4
@@ -70,7 +70,7 @@ jobs:
         run: |
           rustup toolchain install
           command -v cargo-ndk || cargo install cargo-ndk --version 3.5.4 --locked
-      - uses: ifedan-ed/app-release/actions/setup-fastlane@dd4bcdffd704a13172c86bc7d3cb04f936803504
+      - uses: ifedan-ed/app-release/actions/setup-fastlane@016864a982a16c20a8747b29c8c83a1f12637e29
       - name: Release APK
         env:
           HEARTH_RELEASE_HOST: ${{ secrets.HEARTH_RELEASE_HOST }}
@@ -115,7 +115,7 @@ jobs:
             adb install -r out/android/hearth-*.apk
             maestro test flows/maestro/release-smoke.yaml --test-output-dir out/android/maestro --format junit --output out/android/maestro/report.xml
       - if: always()
-        uses: ifedan-ed/app-release/actions/seal@dd4bcdffd704a13172c86bc7d3cb04f936803504
+        uses: ifedan-ed/app-release/actions/seal@016864a982a16c20a8747b29c8c83a1f12637e29
         with:
           path: out/android
           name: hearth-android
@@ -126,7 +126,7 @@ jobs:
     runs-on: macos-26
     environment: release
     steps:
-      - uses: ifedan-ed/app-release/actions/mask@dd4bcdffd704a13172c86bc7d3cb04f936803504
+      - uses: ifedan-ed/app-release/actions/mask@016864a982a16c20a8747b29c8c83a1f12637e29
         with:
           words: ${{ secrets.MASK_WORDS }}
       - uses: actions/checkout@v4
@@ -137,7 +137,7 @@ jobs:
           ci/apple/use-core.sh
           brew install xcodegen
           (cd apple && xcodegen generate)
-      - uses: ifedan-ed/app-release/actions/setup-fastlane@dd4bcdffd704a13172c86bc7d3cb04f936803504
+      - uses: ifedan-ed/app-release/actions/setup-fastlane@016864a982a16c20a8747b29c8c83a1f12637e29
       - name: Release IPA
         env:
           HEARTH_RELEASE_HOST: ${{ secrets.HEARTH_RELEASE_HOST }}
@@ -148,7 +148,7 @@ jobs:
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
         run: bundle exec fastlane ios release type:${{ inputs.ios_type }} renew:${{ inputs.ios_renew }}
       - if: always()
-        uses: ifedan-ed/app-release/actions/seal@dd4bcdffd704a13172c86bc7d3cb04f936803504
+        uses: ifedan-ed/app-release/actions/seal@016864a982a16c20a8747b29c8c83a1f12637e29
         with:
           path: out/ios
           name: hearth-ios

@@ -1,7 +1,7 @@
 # Release builds of the native apps, on GitHub's runners of the public
 # mirror (.github/workflows/release.yml). The shared lanes (signing,
-# building, verifying, uploading) come from app-release at a pinned
-# commit; this file only says what Hearth's apps are.
+# building, verifying, uploading) come from app-release at a pinned tag
+# (the actions at its commit); this file only says what Hearth's apps are.
 #
 # A mirror's checkout says hearth.example where Hearth's address goes (the
 # export's filter). A release build writes the real address in first,
@@ -17,7 +17,7 @@
 # and version.txt. The workflow seals that folder for the server.
 import_from_git(
   url: "https://github.com/ifedan-ed/app-release",
-  branch: "dd4bcdffd704a13172c86bc7d3cb04f936803504",
+  branch: "v0.1.2",
   path: "fastlane/Fastfile"
 )
 
