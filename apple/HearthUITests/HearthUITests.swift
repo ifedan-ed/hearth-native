@@ -575,14 +575,20 @@ final class HearthUITests: XCTestCase {
     /// touched where it is drawn. The Mac: pressed.
     private func sidebar(_ id: String) {
         #if os(iOS)
-        let row = app.cells.containing(.any, identifier: id).firstMatch
-        let text = row.waitForExistence(timeout: 10) ? row : element(id)
-        XCTAssertTrue(text.exists, "\(id) did not appear")
-        let screen = app.frame
         func drag(_ from: CGFloat, _ to: CGFloat) {
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: from))
                 .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: to)))
         }
+        // The sidebar keeps only the rows in view: one out of view (Mail
+        // below the folders, My files above them) is brought in first.
+        let row = app.cells.containing(.any, identifier: id).firstMatch
+        if !row.waitForExistence(timeout: 5) {
+            for _ in 0..<6 where !row.exists { drag(0.75, 0.35) }
+            for _ in 0..<12 where !row.exists { drag(0.35, 0.75) }
+        }
+        let text = row.exists ? row : element(id)
+        XCTAssertTrue(text.waitForExistence(timeout: 5), "\(id) did not appear")
+        let screen = app.frame
         for _ in 0..<5 where text.frame.maxY > screen.maxY - 60 { drag(0.75, 0.35) }
         for _ in 0..<5 where text.frame.minY < 120 { drag(0.35, 0.75) }
         text.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
