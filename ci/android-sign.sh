@@ -29,13 +29,7 @@ outdir=$root/.work/release
 mkdir -p "$outdir"
 name=hearth-$version-$build.apk
 
-# The native image, tagged by its Dockerfile as dellrun tags it on the Dell.
-df=$(sha256sum "$root/ci/images/native.Dockerfile" | cut -c1-12)
-image=hearth-native-runner:$df
-if ! docker image inspect "$image" >/dev/null 2>&1; then
-  echo "building $image (once)"
-  /usr/local/bin/loadwait docker build -q -t "$image" -f "$root/ci/images/native.Dockerfile" "$root/ci/images" >/dev/null
-fi
+image=$("$root/ci/native-image.sh")
 
 container=hearth-native-sign-$$
 trap 'docker rm -f "$container" >/dev/null 2>&1 || true' EXIT

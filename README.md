@@ -13,7 +13,8 @@ Hearth, the offline database, sync and transfers.
     apple/      the Apple app (iPhone, iPad, Mac)
     android/    the Android app
     ci/         the scripts every build machine runs
-    flows/      UI flows shared by the phone apps
+    fastlane/   the release lanes (fastlane)
+    flows/      UI flows shared by the phone apps (Maestro)
     docs/       design notes and decisions
 
 ## The core
@@ -308,6 +309,39 @@ session in a file, for the Mac's ad hoc test build) and
 background session) and `HEARTH_TEST_TRANSFER_BUDGET=1` (the transfer
 budgets at start). The app keeps the stand-in's address in the App
 Group in test builds, so its extensions use it too.
+
+## Release builds
+
+Release builds run on GitHub's runners with fastlane
+(`.github/workflows/release.yml`, started by hand from `main` only):
+
+- `fastlane/Fastfile` says what Hearth's apps are: the targets, their
+  bundle identifiers and the version. The signing, building, verifying
+  and uploading lanes are shared and come from
+  [app-release](https://github.com/ifedan-ed/app-release) at a pinned
+  commit.
+- Android: the release APK for arm64-v8a, signed through the Android
+  Gradle plugin's injected signing. Its signer is checked against the
+  release certificate, and then a Maestro flow
+  (`flows/maestro/release-smoke.yaml`) installs the signed APK on GitHub's
+  emulator and checks that it starts on its sign-in screen. On request,
+  the same build is also uploaded as an AAB to Google Play's internal
+  track as a draft.
+- iOS: the iPhone and iPad app, signed ad hoc for the registered devices
+  or for the App Store (TestFlight through pilot), with one profile per
+  target made through the App Store Connect API. codesign verifies it deep
+  and strict.
+- One version for both platforms: `hearthVersion` and `hearthBuild` in
+  `android/app/build.gradle.kts`.
+- The workflow runs only in the `release` environment, which holds the
+  signing material. A release build writes Hearth's real address over
+  `hearth.example`, in exactly the two places that hold it. The address
+  and the signer's name are masked in the log, and Xcode's own output is
+  kept out of it. The results leave the runner only encrypted with
+  [age](https://age-encryption.org) to the publishing server's key.
+
+Every push to this copy also runs `public-check`: gitleaks and a private
+denylist over the whole history. A hit fails the run.
 
 ## Licence
 
