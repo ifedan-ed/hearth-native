@@ -23,6 +23,9 @@ public protocol ProfileOpener {
 public protocol SettingsStore: AnyObject {
     func string(_ key: String) -> String?
     func set(_ value: String?, _ key: String)
+    /// Removes every value whose key starts with `prefix` (a wiped device,
+    /// a test build starting afresh).
+    func removeAll(prefix: String)
 }
 
 /// The Contacts and Calendar setup of the signed-in account: the offer

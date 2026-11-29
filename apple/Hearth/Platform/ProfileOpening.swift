@@ -133,16 +133,15 @@ final class DefaultsSettings: SettingsStore {
 
     func string(_ key: String) -> String? { defaults.string(forKey: key) }
     func set(_ value: String?, _ key: String) { defaults.set(value, forKey: key) }
+    func removeAll(prefix: String) {
+        for key in defaults.dictionaryRepresentation().keys where key.hasPrefix(prefix) { defaults.removeObject(forKey: key) }
+    }
 
     /// The store, emptied first when a test build starts afresh
     /// (HEARTH_TEST_RESET), as the session and the cache are.
     static func make() -> DefaultsSettings {
         let store = DefaultsSettings()
-        if LaunchSettings.testReset {
-            for key in store.defaults.dictionaryRepresentation().keys where key.hasPrefix(ContactsSetupModel.storePrefix) {
-                store.defaults.removeObject(forKey: key)
-            }
-        }
+        if LaunchSettings.testReset { store.removeAll(prefix: ContactsSetupModel.storePrefix) }
         return store
     }
 }

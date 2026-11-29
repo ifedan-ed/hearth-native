@@ -194,6 +194,7 @@ final class MemoryStore: SettingsStore {
     var values: [String: String] = [:]
     func string(_ key: String) -> String? { values[key] }
     func set(_ value: String?, _ key: String) { values[key] = value }
+    func removeAll(prefix: String) { values = values.filter { !$0.key.hasPrefix(prefix) } }
 }
 
 func share(_ id: Int64, _ kind: String, _ role: ShareRole, _ with: String = "") -> ShareEntry {

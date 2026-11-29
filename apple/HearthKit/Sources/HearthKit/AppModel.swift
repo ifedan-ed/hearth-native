@@ -170,6 +170,7 @@ public final class AppModel {
         for await event in events {
             switch event {
             case .signedOut: signedOut()
+            case .wiped: wiped()
             case .folderChanged(let path): files?.folderChanged(path)
             case .transfersChanged:
                 // A finished download changes a row's mark (on the device).
@@ -197,6 +198,14 @@ public final class AppModel {
             route = nil
             Task { await openWeb(path) }
         }
+    }
+
+    /// Hearth wiped this device: what the app keeps per account (the
+    /// Contacts and Calendar setup's values) goes too, then sign-in. The
+    /// system's file roots go with the session (sessionChanged).
+    private func wiped() {
+        store.removeAll(prefix: ContactsSetupModel.storePrefix)
+        signedOut()
     }
 
     private func signedOut() {

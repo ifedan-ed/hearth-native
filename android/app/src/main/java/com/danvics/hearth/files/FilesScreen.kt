@@ -130,14 +130,18 @@ fun FilesScreen(
  * for the whole signed-in shell, so a file opened from Home opens too.
  */
 @Composable
-fun CollectOpenings(model: FilesModel, snackbar: SnackbarHostState, onWeb: (String) -> Unit) {
+fun CollectOpenings(model: FilesModel, snackbar: SnackbarHostState, onWeb: (next: String, title: String) -> Unit) {
     val context = LocalContext.current
     val noApp = stringResource(R.string.no_app)
     LaunchedEffect(model) {
         model.openings.collect { o ->
             when (o) {
-                is Opening.Web -> onWeb(o.next)
+                is Opening.Web -> {
+                    Timings.end(Timings.OPEN_FILE)
+                    onWeb(o.next, o.title)
+                }
                 is Opening.View, is Opening.Send -> {
+                    Timings.end(Timings.OPEN_FILE)
                     val e = if (o is Opening.View) o.entry else (o as Opening.Send).entry
                     val uri = DocumentsContract.buildDocumentUri(HearthDocumentsProvider.authority(context), e.path)
                     val mime = HearthDocumentsProvider.mimeOf(e)
@@ -173,7 +177,11 @@ private fun FilesBody(
     val core = model.core
     val act: (FileEntry, Action) -> Unit = { e, a ->
         when (a) {
-            Action.Open -> model.openFile(e)
+            Action.Open -> {
+                Timings.start(Timings.OPEN_FILE)
+                model.openFile(e)
+            }
+            Action.Details -> model.details(e)
             Action.Send -> model.sendFile(e)
             Action.Sharing -> onSharing(e)
             Action.Favourite -> model.favourite(e, true)
@@ -300,7 +308,7 @@ private fun ListPane(
 /** One may make things in the folder shown (Hearth's create right). */
 private fun canCreate(model: FilesModel): Boolean {
     if (model.stack.size == 1) return true
-    val e = model.core.fileEntry(model.current) ?: return true
+    val e = ended(null) { model.core.fileEntry(model.current) } ?: return true
     return e.perms and 4L != 0L
 }
 
@@ -423,7 +431,11 @@ private fun NewItem(label: Int, icon: Int, tag: String, onClick: () -> Unit) {
 @Composable
 private fun Item(model: FilesModel, e: FileEntry, selected: Boolean, act: (FileEntry, Action) -> Unit, sub: String? = null) {
     var menu by remember { mutableStateOf(false) }
-    EntryRow(model.core, e, selected, model::open, sub) {
+    val open = { x: FileEntry ->
+        if (!x.isDir) Timings.start(Timings.OPEN_FILE)
+        model.open(x)
+    }
+    EntryRow(model.core, e, selected, open, sub) {
         if (Action.of(e).isNotEmpty()) {
             Box {
                 MenuButton(e) { menu = true }
@@ -579,7 +591,7 @@ private fun EntryPage(model: FilesModel, e: FileEntry, act: (FileEntry, Action) 
 @Composable
 fun EntryDetails(model: FilesModel, e: FileEntry, act: (FileEntry, Action) -> Unit) {
     // The row as the cache has it now (a favourite or a pin changed it).
-    val live = (if (e.path.isEmpty()) null else model.core.fileEntry(e.path)) ?: e
+    val live = (if (e.path.isEmpty()) null else ended(null) { model.core.fileEntry(e.path) }) ?: e
     LazyColumn(Modifier.fillMaxWidth().testTag("details")) {
         item {
             Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -589,7 +601,8 @@ fun EntryDetails(model: FilesModel, e: FileEntry, act: (FileEntry, Action) -> Un
             }
         }
         item {
-            val actions = Action.of(live)
+            // The details' own buttons: everything but Details itself.
+            val actions = Action.of(live) - Action.Details
             if (actions.isEmpty() && e.path.isEmpty()) {
                 // Shared with one, not in one's files yet.
                 val shareId = model.listRows(com.danvics.hearth.core.FileList.SHARED_WITH_ME).let { rows ->
@@ -622,7 +635,7 @@ fun EntryDetails(model: FilesModel, e: FileEntry, act: (FileEntry, Action) -> Un
                 "public" -> Fact(R.string.shared, stringResource(R.string.shared_public))
             }
             if (live.onDevice == OnDevice.KEPT) {
-                val by = model.core.keptBy(live.path)
+                val by = ended(null) { model.core.keptBy(live.path) }
                 Fact(R.string.offline_files, if (by == null || by == live.path) stringResource(R.string.kept_offline) else stringResource(R.string.kept_by_folder, by.substringAfterLast('/')))
             }
         }

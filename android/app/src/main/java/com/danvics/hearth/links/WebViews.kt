@@ -5,6 +5,7 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.net.Uri
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
@@ -89,6 +90,7 @@ class WebViews(private val context: Context, private val host: String) {
             override fun onPageFinished(view: WebView, url: String?) {
                 place.loading = false
                 place.painted = true
+                place.path = url?.let(Uri::parse)?.path.orEmpty()
                 view.evaluateJavascript(TOUCH_WATCH, null)
             }
 
@@ -110,6 +112,8 @@ class WebViews(private val context: Context, private val host: String) {
   if (window.__hearthTouchWatch) return;
   window.__hearthTouchWatch = true;
   document.addEventListener('touchstart', function (e) {
+    // Two fingers (a pinch, a zoom) are never a pull to refresh.
+    if (e.touches.length > 1) { HearthApp.atTop(false); return; }
     var top = true;
     for (var n = e.target; n && n.nodeType === 1; n = n.parentElement) {
       if (n.scrollTop > 0) { top = false; break; }
@@ -138,6 +142,11 @@ class WebPlace internal constructor(val view: WebView) {
     /** Some page has painted: until then the view stays hidden on the
      *  theme's ground. */
     var painted by mutableStateOf(false)
+        internal set
+
+    /** The path of the page shown (the screen's semantics carry it, so a
+     *  test can tell which page a place shows). */
+    var path by mutableStateOf("")
         internal set
 
     /** The page has somewhere to go back to. */

@@ -117,8 +117,9 @@ public final class FolderModel {
             if !listed { reload() }
         } catch CoreError.Offline {
             status = .offline
-        } catch CoreError.SignedOut {
-            // The app model has heard signed_out and leaves this screen.
+        } catch CoreError.SignedOut, CoreError.Wiped {
+            // The app model has heard signed_out (or wiped) and leaves this
+            // screen.
             status = .idle
         } catch {
             status = .failed(CoreErrors.message(error))

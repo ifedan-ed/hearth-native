@@ -12,9 +12,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsPropertyKey
+import androidx.compose.ui.semantics.SemanticsPropertyReceiver
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
@@ -52,14 +56,16 @@ fun WebPage(
         Box(Modifier.fillMaxWidth().height(2.dp)) {
             if (place.loading) LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp), color = accent, trackColor = ground)
         }
-        AndroidView(
-            modifier = Modifier.fillMaxSize().testTag(tag),
+        // One node per place: switching tabs from one web place to another
+        // must not reuse the frame holding the other place's view.
+        key(place) { AndroidView(
+            modifier = Modifier.fillMaxSize().testTag(tag).semantics { webPath = place.path },
             factory = { context ->
-                SwipeRefreshLayout(context).apply {
+                PinchAwareRefresh(context).apply {
                     // A view kept from an earlier visit leaves its old frame first.
                     (place.view.parent as? ViewGroup)?.removeView(place.view)
                     addView(place.view)
-                    setOnChildScrollUpCallback { _, _ -> !place.scroll.atTop }
+                    setOnChildScrollUpCallback { _, _ -> !place.scroll.atTop || pinching }
                     setOnRefreshListener {
                         place.view.reload()
                         isRefreshing = false
@@ -74,6 +80,48 @@ fun WebPage(
                 layout.setColorSchemeColors(accent.toArgb())
                 layout.setProgressBackgroundColorSchemeColor(ground.toArgb())
             },
-        )
+        ) }
+    }
+}
+
+/** The path of the page a web screen shows, in its semantics: not read
+ *  aloud (no accessibility role reads a custom key); for the UI tests. */
+val WebPath = SemanticsPropertyKey<String>("WebPath")
+var SemanticsPropertyReceiver.webPath by WebPath
+
+/**
+ * Pull to refresh that never starts during a gesture of two or more
+ * fingers (a pinch to zoom a PDF at the top of its page): from the second
+ * finger down until all are up, the gesture belongs to the page.
+ */
+class PinchAwareRefresh(context: android.content.Context) : SwipeRefreshLayout(context) {
+    /** Two or more fingers are, or were in this gesture, on the screen. */
+    var pinching = false
+        private set
+
+    override fun onInterceptTouchEvent(ev: android.view.MotionEvent): Boolean {
+        when (ev.actionMasked) {
+            android.view.MotionEvent.ACTION_DOWN -> pinching = false
+            android.view.MotionEvent.ACTION_POINTER_DOWN -> pinching = true
+        }
+        if (pinching || ev.pointerCount > 1) {
+            pinching = true
+            return false
+        }
+        return super.onInterceptTouchEvent(ev)
+    }
+
+    // A second finger arriving after a pull began: the pull is cancelled
+    // and the rest of the gesture goes to the page.
+    override fun onTouchEvent(ev: android.view.MotionEvent): Boolean {
+        if (ev.actionMasked == android.view.MotionEvent.ACTION_POINTER_DOWN && !pinching) {
+            pinching = true
+            val cancel = android.view.MotionEvent.obtain(ev).apply { action = android.view.MotionEvent.ACTION_CANCEL }
+            super.onTouchEvent(cancel)
+            cancel.recycle()
+            return false
+        }
+        if (pinching) return false
+        return super.onTouchEvent(ev)
     }
 }

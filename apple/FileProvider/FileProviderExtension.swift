@@ -195,7 +195,7 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension, 
     static func error(_ e: Error) -> Error {
         switch e as? CoreError {
         case .Offline: return NSFileProviderError(.serverUnreachable)
-        case .SignedOut: return NSFileProviderError(.notAuthenticated)
+        case .SignedOut, .Wiped: return NSFileProviderError(.notAuthenticated)
         case .Refused(let status, _, _) where status == 404: return NSFileProviderError(.noSuchItem)
         case .Refused(let status, _, _) where status == 409: return NSFileProviderError(.filenameCollision)
         default: return e
@@ -212,6 +212,8 @@ final class ExtensionObserver: CoreObserver, @unchecked Sendable {
         NSFileProviderManager(for: domain)?.signalEnumerator(for: .workingSet) { _ in }
     }
     func signedOut() {}
+    /// The app deletes what it holds when Hearth wipes the device.
+    func wiped() {}
     func transfersChanged() {}
     func transferProgress(id: Int64, done: Int64, size: Int64) {}
 }

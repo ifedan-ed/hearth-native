@@ -1,7 +1,6 @@
 package com.danvics.hearth
 
 import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -60,12 +59,6 @@ class LiveFlow {
             compose.backIfShown()
             compose.row("Documents")
 
-            // More's list on phones (tablets list every app in the sidebar).
-            if (compose.onAllNodes(hasTestTag("nav:more")).fetchSemanticsNodes().isNotEmpty()) {
-                compose.onNodeWithTag("nav:more").performClick()
-                compose.until("more")
-                Device.shot("live-more")
-            }
             compose.onNodeWithTag("nav:mail").performClick()
             compose.until("web-page")
             // The ticket's exchange and the web app's first page.

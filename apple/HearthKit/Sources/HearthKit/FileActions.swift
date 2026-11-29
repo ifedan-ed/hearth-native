@@ -148,6 +148,7 @@ extension FilesModel {
 
     func tell(_ error: any Error) {
         if case CoreError.SignedOut = error { return }
+        if case CoreError.Wiped = error { return }
         notice = CoreErrors.message(error)
     }
 }

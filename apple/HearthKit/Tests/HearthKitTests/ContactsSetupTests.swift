@@ -126,6 +126,19 @@ struct ContactsSetupTests {
         #expect(setup.state == .added)
     }
 
+    @Test func aWipedDeviceForgetsTheSetup() async {
+        core.kept = account(7)
+        let events = CoreEvents()
+        let app = AppModel(core: core, events: events.stream, budgets: budgets(), links: links, store: store)
+        let run = Task { await app.run() }
+        defer { run.cancel() }
+        await app.contactsSetup?.add(deviceName: "iPad", opener: RecordingOpener())
+        #expect(store.values["contacts-setup.7.password-id"] == "41")
+        events.wiped()
+        try? await Task.sleep(for: .milliseconds(50))
+        #expect(app.phase == .signedOut && store.values.isEmpty)
+    }
+
     @Test func theAppModelMakesOnePerSignedInAccount() async {
         core.kept = account(7)
         let app = AppModel(core: core, events: CoreEvents().stream, budgets: budgets(), links: links, store: store)

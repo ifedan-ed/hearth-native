@@ -24,6 +24,8 @@ final class Secrets: SecretStore, @unchecked Sendable {
 final class Quiet: CoreObserver, @unchecked Sendable {
     func folderChanged(path: String) {}
     func signedOut() {}
+    /// The app deletes what it holds when Hearth wipes the device.
+    func wiped() {}
     func transfersChanged() {}
     func transferProgress(id: Int64, done: Int64, size: Int64) {}
 }

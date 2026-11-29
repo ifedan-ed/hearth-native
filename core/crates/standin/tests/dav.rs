@@ -51,6 +51,7 @@ struct Quiet;
 impl CoreObserver for Quiet {
     fn folder_changed(&self, _: String) {}
     fn signed_out(&self) {}
+    fn wiped(&self) {}
     fn transfers_changed(&self) {}
     fn transfer_progress(&self, _: i64, _: i64, _: i64) {}
 }

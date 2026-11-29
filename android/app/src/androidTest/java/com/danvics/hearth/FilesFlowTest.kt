@@ -19,6 +19,7 @@ import com.danvics.hearth.Flows.openRow
 import com.danvics.hearth.Flows.files
 import com.danvics.hearth.Flows.row
 import com.danvics.hearth.Flows.until
+import com.danvics.hearth.Flows.webPage
 import com.danvics.hearth.app.MainActivity
 import com.danvics.hearth.app.Timings
 import com.danvics.hearth.files.FilesModel
@@ -66,33 +67,33 @@ class FilesFlowTest {
             Device.record("big-first-rows-cached-debug", cached)
             compose.backIfShown()
 
-            compose.openRow("Welcome.txt")
+            // A file's details: from its sheet (a tap opens the file).
+            compose.row("Welcome.txt")
+            compose.onNodeWithTag("menu:Welcome.txt", useUnmergedTree = true).performClick()
+            compose.onNodeWithTag("action:details", useUnmergedTree = true).performClick()
             compose.waitUntilExactlyOneExists(hasTestTag("details"), WAIT)
             Device.shot("details")
             compose.backIfShown()
 
-            // Mail, a main place not native yet: its web screen in the
-            // app's frame, through a ticket.
+            // Mail and Talk: Hearth's web screens in the app's frame,
+            // through a ticket (the stand-in's plain page).
             compose.until("nav:mail")
-            compose.onNodeWithTag("nav:mail").performClick()
-            compose.until("web-page")
-            Device.shot("mail-web")
-            // The other apps: More's list on phones, the sidebar on tablets;
-            // one of them opens as a screen with its own bar.
-            if (compose.onAllNodes(hasTestTag("nav:more")).fetchSemanticsNodes().isNotEmpty()) {
-                compose.onNodeWithTag("nav:more").performClick()
-                compose.until("more")
-                Device.shot("more")
-                compose.onNodeWithTag("app:calendar").performClick()
-                compose.until("web-page")
-                Device.shot("calendar-web")
-                compose.backIfShown()
-                compose.until("more")
-            } else {
-                compose.onNodeWithTag("nav:calendar").performClick()
-                compose.until("web-page")
-                Device.shot("calendar-web")
+            // Each place shows its own page, through switches back and forth.
+            for ((tab, path) in listOf("mail" to "/mail", "talk" to "/talk", "library" to "/files/library", "mail" to "/mail")) {
+                compose.onNodeWithTag("nav:$tab").performClick()
+                compose.webPage(path)
             }
+            Device.shot("mail-web")
+            compose.onNodeWithTag("nav:talk").performClick()
+            compose.webPage("/talk")
+            Device.shot("talk-web")
+            // An office document opens in Hearth Office, full screen, with
+            // its name in the bar; back returns to Files.
+            compose.files()
+            compose.openRow("Budget 2026.xlsx")
+            compose.webPage("/office/6")
+            Device.shot("office-web")
+            compose.backIfShown()
             // The New button's sheet (phones), from Home.
             compose.onNodeWithTag("nav:home").performClick()
             compose.until("home")
