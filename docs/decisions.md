@@ -2,6 +2,41 @@
 
 Choices with lasting effect, and why. Newest first.
 
+## Contacts, calendars and tasks in the system (2026-11-29)
+
+Maintainer: "Remember the contacts setup, like Nextcloud does automatically
+in iOS: contacts, calendar and tasks. Android: I don't want it to
+require DAVx5."
+
+- One credential, the platforms' own way: an app password made for the
+  device from the app's session (Hearth's native-dav-account-create,
+  native-dav-profile), never the person's password, revocable alone
+  (Remove, sign-out, or the web's app passwords). Apple's platforms get it
+  inside a configuration profile carrying a CardDAV and a CalDAV account,
+  downloaded once from a one-time address (the profile is made by Hearth,
+  as Nextcloud's server makes its own); Contacts, Calendar and Reminders
+  are then the system's. Android gets a system account of the app's own
+  type with two sync adapters.
+- On Android the adapters speak CardDAV and CalDAV through the core
+  (hearth-core-dav), not the JSON changes call the plan names for N4's
+  own screens (plan section 6, item 9): the system account is the same
+  account the standards define, with the same tokens, ETags and
+  conditions Apple's and DAVx5's use, so Hearth serves one protocol to
+  every system account and no second change feed is needed for it. The
+  core keeps each resource's text as last agreed: the base of a three-way
+  merge when an edit meets a change made on Hearth (field by field, the
+  phone's edit winning a field both changed), and what Android's columns
+  cannot hold, written back unchanged. N4's native Calendar and Contacts
+  screens may still use the JSON call.
+- Tasks: Android has no system store for them. The app's own Tasks
+  screen (Hearth's Tasks API) is where they live there; writing them into
+  OpenTasks or jtx Board when one of those is installed is not done.
+- Battery: an hourly periodic sync (one ctag compare per collection when
+  nothing changed), an upload sync started by Android on any edit, and
+  Sync now; push from Hearth (D6) is to replace the hourly wait.
+- The profile is not signed (iOS shows it as unverified); signing it
+  with the site's certificate needs that key inside Hearth's container.
+
 ## The apps' look and navigation (2026-11-29)
 
 Maintainer on build 4: "The native app is trash", "Ugly", "the way it shows

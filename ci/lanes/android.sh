@@ -453,11 +453,31 @@ device_tests() {
   fi
   for m in light dark large; do
     mode $m
-    instrument "$name-$m" -e notClass com.danvics.hearth.StartupPrepare,com.danvics.hearth.MailedCodeStart,com.danvics.hearth.LiveFlow,com.danvics.hearth.LiveSignOut,com.danvics.hearth.LiveFiles,com.danvics.hearth.TransferBudget
+    instrument "$name-$m" -e notClass com.danvics.hearth.StartupPrepare,com.danvics.hearth.MailedCodeStart,com.danvics.hearth.LiveFlow,com.danvics.hearth.LiveSignOut,com.danvics.hearth.LiveFiles,com.danvics.hearth.TransferBudget,com.danvics.hearth.DavSyncTest,com.danvics.hearth.DavShowcase
   done
   mode light
   [ "$name" = phone ] && cold_start && speed && files_app_check && links_check && transfer_budgets
+  [ "$name" = phone ] && dav_check
   pull_shots
+}
+
+# Hearth's contacts and calendars in the system's own stores (no DAVx5):
+# the system account's adapters both ways (DavSyncTest), then the account
+# left synced (DavShowcase) and the system's Contacts and Calendar apps
+# opened on Hearth's data, their screens kept.
+dav_check() {
+  step contacts and calendars
+  instrument dav-sync -e class com.danvics.hearth.DavSyncTest
+  instrument dav-showcase -e class com.danvics.hearth.DavShowcase
+  adb shell pm list packages | tr -d '\r' | grep -E 'contacts|calendar|etar' || true
+  adb shell am force-stop com.android.contacts 2>/dev/null || true
+  adb shell "am start -W -a android.intent.action.VIEW -d content://com.android.contacts/contacts" >/dev/null
+  on_screen phone-system-contacts "Ada Lovelace"
+  adb shell input keyevent KEYCODE_HOME
+  # The stand-in's event, 2026-12-01 09:00 London: the calendar at that day.
+  adb shell "am start -W -a android.intent.action.VIEW -d content://com.android.calendar/time/1796115600000" >/dev/null
+  on_screen phone-system-calendar "Planning"
+  adb shell input keyevent KEYCODE_HOME
 }
 
 # Before the devices: the APKs, the stand-in, adb; after: the results.
@@ -479,6 +499,20 @@ emulator_end() {
 
 emulator_() {
   emulator_begin
+  # HN_ONLY=dav: the phone, the contacts and calendar flow in light, and
+  # the system account's check (dav_check) alone.
+  if [ "${HN_ONLY:-}" = dav ]; then
+    boot phone pixel_7
+    adb install -r -t "$apks/debug/app-debug.apk" >/dev/null
+    adb install -r -t "$apks/androidTest/debug/app-debug-androidTest.apk" >/dev/null
+    mode light
+    instrument phone-light -e class com.danvics.hearth.ContactsCalendarFlowTest
+    dav_check
+    pull_shots
+    halt
+    emulator_end
+    return
+  fi
   # HN_ONLY=transfer-budgets: the phone and the transfer budgets alone.
   if [ "${HN_ONLY:-}" = transfer-budgets ]; then
     boot phone pixel_7
