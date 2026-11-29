@@ -195,7 +195,7 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension, 
     static func error(_ e: Error) -> Error {
         switch e as? CoreError {
         case .Offline: return NSFileProviderError(.serverUnreachable)
-        case .SignedOut: return NSFileProviderError(.notAuthenticated)
+        case .SignedOut, .Wiped: return NSFileProviderError(.notAuthenticated)
         case .Refused(let status, _, _) where status == 404: return NSFileProviderError(.noSuchItem)
         case .Refused(let status, _, _) where status == 409: return NSFileProviderError(.filenameCollision)
         default: return e

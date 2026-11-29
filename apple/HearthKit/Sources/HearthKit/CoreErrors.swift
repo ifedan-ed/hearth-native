@@ -10,6 +10,7 @@ public enum CoreErrors {
         switch error as? CoreError {
         case .Offline: "Not connected"
         case .SignedOut: "Signed out"
+        case .Wiped: "This device was wiped"
         case .UpdateRequired: "Update Hearth"
         case .Refused(_, _, let message): message
         case .Internal(let message): message
