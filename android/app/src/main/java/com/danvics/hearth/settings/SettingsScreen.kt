@@ -52,7 +52,8 @@ import com.danvics.hearth.core.Account
 
 /** Settings: the account, Hearth in the system's Files app, Hearth's
  *  contacts and calendars on the device ([contactsCalendar]'s row),
- *  connecting the device for sync, signing out. [onBack] is null where Settings is
+ *  connecting the device for sync, the version with an update on offer
+ *  above it ([update]'s row), signing out. [onBack] is null where Settings is
  *  a place of its own (the tablets' sidebar). */
 @Composable
 fun SettingsScreen(
@@ -61,6 +62,7 @@ fun SettingsScreen(
     onSignOut: () -> Unit,
     onFilesApp: () -> Unit,
     onBack: (() -> Unit)?,
+    update: @Composable () -> Unit,
     contactsCalendar: @Composable () -> Unit,
 ) {
     if (onBack != null) BackHandler(onBack = onBack)
@@ -85,6 +87,7 @@ fun SettingsScreen(
                 contactsCalendar()
                 Section(R.string.sync)
                 SyncItem(connect)
+                update()
                 ListItem(overlineContent = { Text(stringResource(R.string.version)) }, headlineContent = { Text("${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})") })
                 OutlinedButton(
                     onClick = { confirm = true },

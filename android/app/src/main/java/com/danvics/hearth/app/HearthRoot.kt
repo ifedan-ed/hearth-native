@@ -44,6 +44,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.danvics.hearth.R
 import com.danvics.hearth.core.Account
@@ -73,6 +74,10 @@ import com.danvics.hearth.accounts.ContactsCalendarScreen
 import com.danvics.hearth.accounts.SystemAccount
 import com.danvics.hearth.accounts.SystemAccountModel
 import com.danvics.hearth.signin.SignInModel
+import com.danvics.hearth.updates.Distribution
+import com.danvics.hearth.updates.SystemInstaller
+import com.danvics.hearth.updates.UpdateModel
+import com.danvics.hearth.updates.UpdateRow
 import com.danvics.hearth.signin.SignInScreen
 import com.danvics.hearth.ui.Avatar
 import com.danvics.hearth.ui.FloatingSearch
@@ -184,6 +189,25 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
     val connect: ConnectModel = viewModel(key = "connect-${s.epoch}") { ConnectModel(services.hearth) }
     val accounts: SystemAccountModel = viewModel(key = "accounts-${s.epoch}") {
         SystemAccountModel(app as android.app.Application, services.hearth, s.account, services.origin)
+    }
+    // The in-app updater (none for a build Play installed): Hearth is asked
+    // at start and whenever the app comes back (the core asks at most once
+    // a day); an installation the system ended without installing is
+    // offered again.
+    val updates: UpdateModel? = if (Distribution.updatesOn(app)) {
+        viewModel(key = "updates") {
+            val dir = java.io.File(app.cacheDir, "updates").path
+            UpdateModel(services.updater(LaunchOrigin.releaseKey(app)), SystemInstaller(app), dir)
+        }
+    } else {
+        null
+    }
+    if (updates != null) {
+        LifecycleResumeEffect(updates) {
+            updates.check()
+            onPauseOrDispose {}
+        }
+        LaunchedEffect(updates) { SystemInstaller.Ended.events.collect { updates.installEnded() } }
     }
     // Home's one-time offer of Hearth's contacts and calendars on the device.
     var contactsCard by remember(s.epoch) { mutableStateOf(accounts.offerDue()) }
@@ -305,6 +329,7 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
                 s.account, connect,
                 onSignOut = { scope.launch { accounts.leave(); session.signOut() } },
                 onFilesApp = openFilesApp, onBack = onBack,
+                update = { updates?.let { UpdateRow(it) } },
             ) { ContactsCalendarRow(accounts) { open(Places.CONTACTS_CALENDAR) } }
             Places.CONTACTS_CALENDAR -> ContactsCalendarScreen(
                 accounts,

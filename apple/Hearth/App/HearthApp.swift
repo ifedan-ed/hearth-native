@@ -35,6 +35,11 @@ struct HearthApp: App {
                         }
                     }
                     .task { await TransferBudget.runIfAsked(app) }
+                    // The updater asks at start and whenever the app comes
+                    // to the front (the core asks Hearth at most once a day).
+                    .task(id: phase) {
+                        if phase == .active, app.account != nil { await app.updates?.check() }
+                    }
             case .failed(let message): StartupFailedView(message: message)
             }
         }

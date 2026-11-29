@@ -27,6 +27,7 @@ class MainActivity : ComponentActivity() {
         Timings.mark("start-activity")
         val origin = LaunchOrigin.of(intent)
         LaunchOrigin.remember(this, origin)
+        LaunchOrigin.rememberKey(this, intent)
         val services = (application as HearthApplication).services(origin)
         // Changes made offline, kept folders and transfers: brought up to
         // date in the background whenever there is a network.

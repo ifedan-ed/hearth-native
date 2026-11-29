@@ -68,3 +68,9 @@ native-dav-account-create
 native-dav-profile
 native-dav-account
 native-dav-account-revoke
+
+# Updates of an app installed outside the stores (hearth-core-updates):
+# the newest build's signed manifest, its file, and iOS's install link
+native-release-latest
+native-release-download stream
+native-release-install-link

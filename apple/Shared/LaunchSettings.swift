@@ -26,12 +26,31 @@ import AppKit
 ///   HEARTH_TEST_OPEN=PATH open that folder at start (the budget of a
 ///                        folder's first rows, measured with no UI test
 ///                        attached: ci/apple/ui-tests.sh)
+///   HEARTH_TEST_RELEASE_KEY=KEY the updater trusts the stand-in's test
+///                        release key instead of the built-in one
 struct LaunchSettings {
     let origin: String
     let dataDir: URL
     let secrets: SecretStore
     /// The App Group (nil in the Mac's test build, which has none).
     var appGroup: String? { try? Self.value("HearthAppGroup") }
+
+    /// The in-app updater of an ad hoc build on iPhone or iPad (Info.plist's
+    /// HearthUpdater, Config/Hearth.xcconfig); nil for a store build or a Mac.
+    @MainActor
+    func makeUpdater(core: Hearth) throws -> Updater? {
+        #if os(iOS)
+        guard try Self.value("HearthUpdater") == "YES" else { return nil }
+        #if HEARTH_TEST_SEAMS
+        let key = try ProcessInfo.processInfo.environment["HEARTH_TEST_RELEASE_KEY"] ?? Self.value("HearthReleaseKey")
+        #else
+        let key = try Self.value("HearthReleaseKey")
+        #endif
+        return try Updater(core: core, releaseKey: key, packageName: Self.value("CFBundleIdentifier"))
+        #else
+        return nil
+        #endif
+    }
 
     /// The core over these settings, in the app: the device's platform
     /// and name are read here (UIKit's main actor) and kept in the App

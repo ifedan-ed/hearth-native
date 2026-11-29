@@ -28,8 +28,9 @@ Hearth, the offline database, sync and transfers.
 | hearth-core-files | Files on the device: folders from the cache, listed again with Hearth's validator (a 304 when unchanged); make, rename, move, delete and favourite, queued while offline and sent in order; favourites, recent, shared with and by one, links, search on the device (names) and on Hearth; sharing with Hearth's roles; opening, keeping files and folders offline and catching up; thumbnails; the cache's change numbers for the system's file browsers |
 | hearth-core-dav | Contacts, calendars and tasks over CardDAV and CalDAV for the system's own stores: the client (address books and calendars, changes since a sync token, multiget, writes conditioned on the ETag), vCard and iCalendar read into the fields an address book or calendar holds and written back without losing what they do not hold, and the two-way sync of a collection (the device's changes up, a refused write merged three ways and sent again, Hearth's changes down, kept in one transaction once the platform has stored them) |
 | hearth-core-theme | The accent colours of an instance's primary colour, derived as the web derives them |
+| hearth-core-updates | Updates of a build installed from Hearth rather than a store: Hearth's manifest of the newest build, taken only when its Ed25519 signature verifies with the key built into the app, it names this platform and app, and its build is higher than the running one; the build's file kept only when its size and SHA-256 are the signed ones |
 | hearth-core-ffi | The UniFFI interface the apps call (Swift, Kotlin; C# through uniffi-bindgen-cs) |
-| hearth-core-standin | A stand-in server with fixed data for the apps' UI tests and speed budgets |
+| hearth-core-standin | A stand-in server with fixed data for the apps' UI tests and speed budgets (and signed test releases for the updater, with a test key of its own) |
 
 Calls that reach the network are async. Reads of the offline store are
 synchronous and paged, so a screen draws its first rows from the device
@@ -193,9 +194,18 @@ folder, or the file in its folder; `/s/<token>` shows the share's page;
 those areas; `/app/signin/...` is the emailed sign-in link. Sign-in,
 connect and API pages stay in the browser.
 
+Updates: an APK installed from Hearth checks Hearth for a newer signed
+build at start and once a day. Settings then shows Update available with
+Update: the core downloads the build and checks its size and SHA-256
+against the signed manifest, and Android's own installer asks to confirm
+(it installs only over an app signed with the same key). An app installed
+from Google Play has no updater. The trusted public key is
+`hearthReleaseKey` in `android/app/build.gradle.kts`.
+
 Debug and benchmark builds take another Hearth from the launch intent's
-`hearth.origin` extra (the stand-in, for tests); a release build talks
-only to the address in `android/app/build.gradle.kts`.
+`hearth.origin` extra (the stand-in, for tests), and the updater another
+release key from `hearth.releaseKey`; a release build talks only to the
+address in `android/app/build.gradle.kts` and trusts only its key.
 
 ## The Apple app
 
@@ -204,7 +214,8 @@ iOS 26 and macOS 26, Swift 6 with strict concurrency.
 
     apple/project.yml         the Xcode project, for XcodeGen
     apple/Config/             Hearth.xcconfig (Hearth's address, the app's
-                              groups), CI.xcconfig (ad hoc test builds)
+                              groups, the release key, the updater's
+                              switch), CI.xcconfig (ad hoc test builds)
     apple/Hearth/             the app: views, passkeys, the system browser
                               for connecting the device, the transfers'
                               runner, the Files app's domain
@@ -262,6 +273,14 @@ iOS 26 and macOS 26, Swift 6 with strict concurrency.
   the upload goes on after the sheet closes.
 - Settings: the account, connecting the device for sync (Hearth's device
   grant, approved in the system browser), signing out.
+- Updates (ad hoc iPhone and iPad builds installed from Hearth): Hearth
+  is checked for a newer signed build at start and once a day; Settings
+  then shows Update available with Install, which opens Hearth's
+  short-lived install link and iOS asks to confirm. The updater is on
+  only in builds made with `HEARTH_UPDATER=YES` (the ad hoc build's
+  xcodebuild, CI's test builds); `Hearth.xcconfig` has `NO`, so App Store
+  and TestFlight builds, which Apple updates, have none, and neither has
+  the Mac.
 - Links: Hearth's links open in the app (Associated Domains, the host from
   `Hearth.xcconfig`): `/files` and `/files/all/<path>` open that folder,
   `/s/<token>` shows the public link's page in a web view, the mailed
@@ -306,8 +325,9 @@ session in a file, for the Mac's ad hoc test build) and
 `HEARTH_TEST_LINK=<url>` (a link handed to the app at start),
 `HEARTH_TEST_UPLOAD=1` (New offers a test file, as a picked one),
 `HEARTH_TEST_TRANSFERS=background` (every transfer through the
-background session) and `HEARTH_TEST_TRANSFER_BUDGET=1` (the transfer
-budgets at start). The app keeps the stand-in's address in the App
+background session), `HEARTH_TEST_TRANSFER_BUDGET=1` (the transfer
+budgets at start) and `HEARTH_TEST_RELEASE_KEY=<key>` (the updater trusts
+the stand-in's test key). The app keeps the stand-in's address in the App
 Group in test builds, so its extensions use it too.
 
 ## Release builds

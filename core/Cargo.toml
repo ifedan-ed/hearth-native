@@ -20,6 +20,9 @@ members = [
     "crates/dav",
     # The accent colours of an instance's primary colour, as the web's.
     "crates/theme",
+    # Updates of a build installed outside the stores: the signed
+    # manifest and the build's file, both checked.
+    "crates/updates",
     # The UniFFI interface the apps call, and nothing else.
     "crates/ffi",
     # Not linked into the apps: a stand-in Hearth for their UI tests.
@@ -41,6 +44,7 @@ hearth-core-files = { path = "crates/files" }
 hearth-core-transfers = { path = "crates/transfers" }
 hearth-core-theme = { path = "crates/theme" }
 hearth-core-dav = { path = "crates/dav" }
+hearth-core-updates = { path = "crates/updates" }
 hearth-core-ffi = { path = "crates/ffi" }
 # rustls with ring, never OpenSSL: it cross-builds for iOS and Android with
 # no C library of the system, and ring needs no cmake (aws-lc-rs does).
@@ -55,6 +59,9 @@ tokio-util = { version = "0.7", features = ["io"] }
 url = "2"
 base64 = "0.22"
 sha2 = "0.10"
+# The version rustls already links (Cargo.lock): Ed25519 for the updates'
+# signed manifests, never a second crypto library.
+ring = "0.17.14"
 rand = "0.9"
 # The bindings: 0.32, the version uniffi-bindgen-cs v0.12.0 (the C#
 # generator for the Windows app) and hearth/crypt's ffi are built on.

@@ -19,3 +19,6 @@ SWIFT_ACTIVE_COMPILATION_CONDITIONS = $(inherited) HEARTH_TEST_SEAMS
 // Only the runner's architecture: the core's simulator slice is arm64
 // (Apple silicon), and a test build needs no other.
 ONLY_ACTIVE_ARCH = YES
+// The in-app updater on, as in an ad hoc build (its UI test offers a
+// build from the stand-in).
+HEARTH_UPDATER = YES

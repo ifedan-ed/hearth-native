@@ -30,6 +30,11 @@ enum Startup {
             let made = ContinuousClock.now
             guard let origin = URL(string: settings.origin) else { throw LaunchSettings.Failure.badOrigin(settings.origin) }
             let app = AppModel(core: core, events: events.stream, budgets: budgets, links: LinkRouter(origin: origin))
+            // The in-app updater (ad hoc builds): its install link opens
+            // in the system, which asks the person.
+            if let updater = try settings.makeUpdater(core: core) {
+                app.updates = UpdateModel(updater: updater) { url in await SystemLinks.open(url) }
+            }
             let runner = TransferRunner(core: core, group: settings.appGroup)
             TransferRunner.shared = runner
             app.sessionChanged = { signedIn in
