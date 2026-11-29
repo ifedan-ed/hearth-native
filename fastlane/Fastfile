@@ -17,7 +17,7 @@
 # and version.txt. The workflow seals that folder for the server.
 import_from_git(
   url: "https://github.com/ifedan-ed/app-release",
-  branch: "v0.1.2",
+  branch: "v0.1.3",
   path: "fastlane/Fastfile"
 )
 
@@ -65,6 +65,13 @@ APPLE_HOST = [
   /^(HEARTH_HOST = )#{Regexp.escape(PLACEHOLDER)}()$/
 ].freeze
 
+# The Gradle on PATH, put there by the workflow's setup-gradle step.
+def gradle_on_path
+  path = `command -v gradle`.strip
+  UI.user_error!("no gradle on PATH") if path.empty?
+  path
+end
+
 def out_dir(platform)
   dir = File.join(ROOT, "out", platform)
   FileUtils.mkdir_p(dir)
@@ -87,7 +94,10 @@ platform :android do
       module: "app",
       task: "assemble",
       properties: { "hearth.abis" => "arm64-v8a" },
-      flags: "--no-daemon --console=plain"
+      flags: "--no-daemon --console=plain",
+      # The app has no wrapper jar in git (AGENTS.md): the runner's Gradle
+      # (setup-gradle, the pinned 8.14.3).
+      gradle_path: gradle_on_path
     )
     dir = out_dir("android")
     name = "hearth-#{version}-#{build}.apk"
@@ -106,7 +116,10 @@ platform :android do
       module: "app",
       task: "bundle",
       properties: { "hearth.abis" => "arm64-v8a" },
-      flags: "--no-daemon --console=plain"
+      flags: "--no-daemon --console=plain",
+      # The app has no wrapper jar in git (AGENTS.md): the runner's Gradle
+      # (setup-gradle, the pinned 8.14.3).
+      gradle_path: gradle_on_path
     )
     play_upload(package_name: "com.danvics.hearth", aab: aab, track: "internal", release_status: "draft")
     write_version(out_dir("android-play"), version, build)
