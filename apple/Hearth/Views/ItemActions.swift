@@ -142,12 +142,14 @@ struct ItemPresentations: ViewModifier {
                 .accessibilityIdentifier("newfolder.confirm")
                 Button("Cancel", role: .cancel) {}
             }
-            .confirmationDialog(presenter.deleting.map { "Delete \($0.name)?" } ?? "", isPresented: shown(\.deleting),
-                                titleVisibility: .visible) {
+            // An alert, not a confirmation dialog: on the Mac a dialog asked
+            // for from a context menu never appeared.
+            .alert(presenter.deleting.map { "Delete \($0.name)?" } ?? "", isPresented: shown(\.deleting)) {
                 Button("Delete", role: .destructive) {
                     if let e = presenter.deleting { Task { await files.delete(e) } }
                 }
                 .accessibilityIdentifier("delete.confirm")
+                Button("Cancel", role: .cancel) {}
             }
             .sheet(item: $presenter.moving) { entry in
                 NavigationStack {

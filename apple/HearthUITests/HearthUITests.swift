@@ -552,9 +552,12 @@ final class HearthUITests: XCTestCase {
 
     private func search(_ text: String) {
         let field = app.searchFields.firstMatch
+        #if os(iOS)
+        // The search field shows when the list is pulled down.
         if !field.waitForExistence(timeout: 3) {
             app.swipeDown()
         }
+        #endif
         XCTAssertTrue(field.waitForExistence(timeout: 5), "no search field")
         field.tap()
         field.typeText(text)
