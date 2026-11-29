@@ -89,16 +89,20 @@ class FilesModelsTest {
             onMain { m.show(Place.Offline) }
             assertEquals(listOf("Budget 2026.xlsx"), onMain { m.kept.map { it.name } })
 
-            // Opening: a PDF goes to Hearth's PDF app, a text file is fetched.
+            // Opening: a PDF goes to Hearth's PDF app, a sheet to Hearth
+            // Office, a text file is fetched for Android's viewer.
             val pdf = core.fileEntry("/Reading list.pdf")!!
+            val text = core.fileEntry("/Welcome.txt")!!
             val opened = mutableListOf<Opening>()
             val job = kotlinx.coroutines.CoroutineScope(Dispatchers.Main).launch { m.openings.collect { opened += it } }
             onMain { m.openFile(pdf) }
             onMain { m.openFile(budget) }
-            until { opened.size == 2 }
+            onMain { m.openFile(text) }
+            until { opened.size == 3 }
             job.cancel()
             assertEquals(Opening.Web("/pdf/${pdf.id}", pdf.name), opened[0])
-            assertTrue(File((opened[1] as Opening.View).local).exists())
+            assertEquals(Opening.Web("/office/${budget.id}", budget.name), opened[1])
+            assertTrue(File((opened[2] as Opening.View).local).exists())
         }
     }
 
