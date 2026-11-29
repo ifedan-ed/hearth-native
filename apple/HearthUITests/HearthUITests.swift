@@ -133,8 +133,10 @@ final class HearthUITests: XCTestCase {
         wait("signin.code")
         shot("email", "01-code-sent")
         openLink(URL(string: "hearth:///app/signin/code#a=demo%40example.org&c=123456&s=st-1")!)
-        // Signing in and the first listing take longer on a slow simulator.
-        wait("file.Documents", timeout: 30)
+        // Signing in and the first listing take longer on a slow simulator,
+        // and one look at the largest text sizes can itself take over a
+        // minute; a second look sees the list already shown.
+        if !element("file.Documents").waitForExistence(timeout: 30) { wait("file.Documents", timeout: 30) }
         shot("email", "02-signed-in")
 
         launch(reset: true)
@@ -308,6 +310,15 @@ final class HearthUITests: XCTestCase {
         // A plain tap: XCUITest scrolls the row out from under the keyboard
         // first (a touch at its place could land on a key instead).
         let found = element("sharing.found.Ada Lovelace")
+        #if os(iOS)
+        // With the keyboard up, the form reports the row where it would be
+        // without the keyboard's inset (under the keys at the largest text
+        // sizes), so touches miss it. Return puts the keyboard away first.
+        if app.keyboards.firstMatch.exists {
+            element("sharing.find").typeText("\n")
+            _ = XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: app.keyboards.firstMatch)], timeout: 5)
+        }
+        #endif
         for attempt in 0..<3 where found.exists {
             // Where the row is reported, for the log when it is not added.
             print("sharing.found frame \(found.frame) hittable \(found.isHittable)")
