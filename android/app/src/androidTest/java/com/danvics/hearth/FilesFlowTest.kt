@@ -66,7 +66,10 @@ class FilesFlowTest {
             Device.record("big-first-rows-cached-debug", cached)
             compose.backIfShown()
 
-            compose.openRow("Welcome.txt")
+            // A file's details: from its sheet (a tap opens the file).
+            compose.row("Welcome.txt")
+            compose.onNodeWithTag("menu:Welcome.txt", useUnmergedTree = true).performClick()
+            compose.onNodeWithTag("action:details", useUnmergedTree = true).performClick()
             compose.waitUntilExactlyOneExists(hasTestTag("details"), WAIT)
             Device.shot("details")
             compose.backIfShown()

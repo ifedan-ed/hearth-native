@@ -282,13 +282,25 @@ class FilesModel(
             openPath(e.path)
             return
         }
-        if (e.isDir) {
-            Timings.start(firstRowsSpan(e.path))
-            stack.add(e.path)
-            selected = null
-        } else {
-            selected = e
+        when {
+            e.isDir -> {
+                Timings.start(firstRowsSpan(e.path))
+                stack.add(e.path)
+                selected = null
+            }
+            // Shared with one and not in one's files yet: its details,
+            // which offer Add to My files.
+            e.path.isEmpty() -> selected = e
+            // A file opens (Office, the PDF app, the reader, or Android's
+            // viewer), as a tap does in OneDrive; its details are in its
+            // sheet (Action.Details).
+            else -> openFile(e)
         }
+    }
+
+    /** Shows [e]'s details (beside the list on a tablet, over it on a phone). */
+    fun details(e: FileEntry) {
+        selected = e
     }
 
     /**
