@@ -258,8 +258,10 @@ fn problem(status: u16, code: &str, message: &str) -> (u16, Value) {
 }
 
 fn boot(token: &str, user: Option<&str>, pending: &[&str]) -> Value {
-    let apps = ["Files", "Photos", "Mail", "Calendar", "Contacts", "Notes", "Office"]
-        .map(|n| json!({"id": n.to_lowercase(), "name": n, "path": format!("/{}", n.to_lowercase())}));
+    // Hearth's ids and names; the reader's launcher name is Library.
+    let apps = [("files", "Files"), ("photos", "Photos"), ("mail", "Mail"), ("calendar", "Calendar"), ("contacts", "Contacts"),
+        ("notes", "Notes"), ("office", "Office"), ("talk", "Talk"), ("reader", "Library")]
+        .map(|(id, n)| json!({"id": id, "name": n, "path": format!("/{id}")}));
     let mut b = json!({
         "signedIn": user.is_some(), "apps": apps, "unread": 0, "mailUnread": 0, "confirmed": false,
         "copilot": false, "token": token, "pending": pending,
