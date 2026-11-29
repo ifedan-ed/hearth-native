@@ -8,6 +8,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.danvics.hearth.Flows.backIfShown
 import com.danvics.hearth.Flows.password
 import com.danvics.hearth.Flows.openRow
+import com.danvics.hearth.Flows.files
 import com.danvics.hearth.Flows.row
 import org.junit.Before
 import org.junit.Rule
@@ -32,6 +33,7 @@ class StartupPrepare {
     fun signInAndCache() {
         Device.launch().use {
             compose.password("demo", "demo")
+            compose.files()
             compose.row("Documents")
             compose.openRow("Big")
             compose.row("folder 00000")

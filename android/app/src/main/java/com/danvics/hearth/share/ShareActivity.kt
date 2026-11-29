@@ -1,5 +1,6 @@
 package com.danvics.hearth.share
 
+import androidx.compose.ui.res.painterResource
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -7,9 +8,6 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.clickable
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -144,7 +142,7 @@ private fun FolderScreenBody(core: com.danvics.hearth.core.HearthInterface, onPi
                         modifier = Modifier.testTag("picker-up"),
                     ) {
                         androidx.compose.material3.Icon(
-                            if (stack.size > 1) Icons.AutoMirrored.Filled.ArrowBack else Icons.Filled.Close,
+                            if (stack.size > 1) painterResource(R.drawable.ic_arrow_back) else painterResource(R.drawable.ic_close),
                             stringResource(if (stack.size > 1) R.string.back else R.string.close),
                         )
                     }

@@ -14,6 +14,21 @@ import java.util.concurrent.ConcurrentHashMap
  */
 object Timings {
     private const val TAG = "hearth.timing"
+
+    /** Sign-in's password sent to Home showing its recent files. */
+    const val SIGN_IN = "signin-to-home"
+
+    /** A tap on a place in the navigation to its first frame. */
+    fun tab(key: String) = "tab $key"
+
+    /** A web place's first visit to its page's first paint. */
+    fun webPaint(key: String) = "web-first-paint $key"
+
+    /** A file's open asked to the file ready on the device. */
+    const val OPEN_FILE = "open-file"
+
+    /** A row's thumbnail asked to decoded. */
+    const val THUMB = "thumb"
     private val started = ConcurrentHashMap<String, Long>()
     private val last = ConcurrentHashMap<String, Double>()
 

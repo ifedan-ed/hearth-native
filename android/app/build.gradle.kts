@@ -24,8 +24,8 @@ val hearthOrigin = "https://hearth.example"
 // The version. versionCode stays above the Expo builds' (their last
 // Android build was 1, appVersionSource remote) so this APK installs over
 // them under the same key (D8).
-val hearthVersion = "1.1.0"
-val hearthBuild = 5
+val hearthVersion = "1.2.0"
+val hearthBuild = 6
 
 val deviceAbis: List<String> = (providers.gradleProperty("hearth.abis").orNull ?: error("set -Phearth.abis (arm64-v8a, x86_64, or both)"))
     .split(",").map { it.trim() }.filter { it.isNotEmpty() }
@@ -214,14 +214,14 @@ dependencies {
     implementation(libs.androidx.credentials)
     implementation(libs.androidx.credentials.play)
     implementation(libs.androidx.browser)
+    // The web screens' pull to refresh around the web view.
+    implementation(libs.androidx.swiperefreshlayout)
     implementation(libs.androidx.work)
     implementation(libs.kotlinx.coroutines.android)
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)
     implementation(libs.compose.ui.tooling.preview)
     implementation(libs.compose.material3)
-    implementation(libs.compose.material3.navigation.suite)
-    implementation(libs.compose.material.icons.core)
     // The UniFFI bindings call the core through JNA; the AAR carries its
     // native part for each ABI.
     implementation(libs.jna) { artifact { type = "aar" } }

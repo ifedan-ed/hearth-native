@@ -2,6 +2,28 @@
 
 Choices with lasting effect, and why. Newest first.
 
+## The apps' look and navigation (2026-11-29)
+
+Maintainer on build 4: "The native app is trash", "Ugly", "the way it shows
+as apps", the apps "open as browsers". So, replacing D4's Apps tab:
+
+- No launcher. The app opens on Home (Dropbox's: round quick actions, a
+  soft card of recent files); phones have a floating pill of main places
+  (Home, Files, Mail, More), the round New button and the search field
+  (Maintainer's reference, Dropbox for iOS); More lists the other apps as
+  rows. Tablets a sidebar with every place, as Outlook and OneDrive.
+- Web screens in the app's frame: the web page leaves out its own header
+  when its user agent says HearthApp (Hearth's web/src/lib/inApp.ts), the
+  app's bar names the screen, the view is kept warm, never shows white
+  before its first paint, pulls to refresh. A screen still reads as the
+  app's while it is not native yet.
+- Fluent System Icons in both apps (MIT, one SVG path each, generated
+  from design/icons.json), not Material Icons or SF Symbols: one set, so a
+  place looks the same on Android and Apple, beside Microsoft's own apps.
+  The web keeps Material Design Icons.
+- Light screens stand on white, cards on the web's grey (#f5f5f5); dark
+  cards on Fluent's #1f1f1f rather than the web's #292929 panel grey.
+
 ## Android: the secrets in one sealed file (2026-11-28)
 
 The core's secrets (the session's token, the kept account, the sync

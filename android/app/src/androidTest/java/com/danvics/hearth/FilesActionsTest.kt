@@ -17,6 +17,7 @@ import com.danvics.hearth.Flows.backIfShown
 import com.danvics.hearth.Flows.mark
 import com.danvics.hearth.Flows.password
 import com.danvics.hearth.Flows.openRow
+import com.danvics.hearth.Flows.files
 import com.danvics.hearth.Flows.row
 import com.danvics.hearth.Flows.until
 import com.danvics.hearth.files.TestSeams
@@ -54,6 +55,15 @@ class FilesActionsTest {
         compose.onNodeWithTag(tag, useUnmergedTree = true).performClick()
     }
 
+    /** New: the round button by the pill on a phone (its sheet), Files'
+     *  own button on a tablet (its menu). Both offer the same tags. */
+    private fun tapNew() {
+        compose.waitUntil(WAIT) {
+            listOf("new", "plus").any { compose.onAllNodes(hasTestTag(it), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        }
+        tap(if (compose.onAllNodes(hasTestTag("new"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()) "new" else "plus")
+    }
+
     /** A place's chip: on a phone the chips scroll sideways. */
     private fun place(name: String) {
         compose.mark("place:$name")
@@ -76,6 +86,7 @@ class FilesActionsTest {
     fun placesAndSearch() {
         Device.launch().use {
             compose.password("demo", "demo")
+            compose.files()
             compose.row("Documents")
             compose.until("places")
             Device.shot("files-places")
@@ -115,6 +126,7 @@ class FilesActionsTest {
     fun itemActions() {
         Device.launch().use {
             compose.password("demo", "demo")
+            compose.files()
             compose.row("Documents")
             compose.openRow("Documents")
             compose.row("Contract.pdf")
@@ -171,7 +183,7 @@ class FilesActionsTest {
             compose.waitUntilDoesNotExist(hasTestTag("row:Agreement.pdf"), WAIT)
 
             // New folder.
-            tap("new")
+            tapNew()
             Device.shot("new-menu")
             tap("new-folder")
             compose.onNodeWithTag("name-field").performTextInput("Receipts")
@@ -201,15 +213,16 @@ class FilesActionsTest {
         TestSeams.pickFiles = { listOf(Uri.fromFile(file)) }
         Device.launch().use {
             compose.password("demo", "demo")
+            compose.files()
             compose.row("Documents")
             // An upload into the top folder, sent in the background.
-            tap("new")
+            tapNew()
             tap("new-files")
             compose.waitUntilExactlyOneExists(hasTestTag("row:Notes.txt"), 60_000)
             Device.shot("uploaded")
             // The same name again: a conflict on the transfers screen.
             file.writeText("again")
-            tap("new")
+            tapNew()
             tap("new-files")
             tap("transfers-open")
             compose.waitUntilExactlyOneExists(hasTestTag("keep-both"), 60_000)

@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
@@ -68,7 +69,7 @@ fun SignInScreen(model: SignInModel, passkeys: PasskeyPrompt) {
             verticalArrangement = Arrangement.Center,
         ) {
             Column(Modifier.widthIn(max = 420.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Icon(painterResource(R.drawable.ic_launcher_monochrome), null, Modifier.size(96.dp).align(Alignment.CenterHorizontally), tint = MaterialTheme.colorScheme.primary)
+                Icon(painterResource(R.drawable.ic_launcher_monochrome), null, Modifier.size(88.dp).align(Alignment.CenterHorizontally), tint = MaterialTheme.colorScheme.primary)
                 val other = ui.otherDevice
                 val email = ui.email
                 when {
@@ -91,12 +92,14 @@ private fun FirstStep(ui: SignInUi, model: SignInModel, passkeys: PasskeyPrompt)
     val submit = { focus.clearFocus(); keyboard?.hide(); model.submitPassword() }
     Title(R.string.sign_in)
     OutlinedTextField(
+        shape = MaterialTheme.shapes.medium,
         value = ui.login, onValueChange = model::setLogin,
         label = { Text(stringResource(R.string.login)) }, singleLine = true, enabled = !ui.busy,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Next, autoCorrectEnabled = false),
         modifier = Modifier.fillMaxWidth().testTag("login"),
     )
     OutlinedTextField(
+        shape = MaterialTheme.shapes.medium,
         value = ui.password, onValueChange = model::setPassword,
         label = { Text(stringResource(R.string.password)) }, singleLine = true, enabled = !ui.busy,
         visualTransformation = if (shown) VisualTransformation.None else PasswordVisualTransformation(),
@@ -113,14 +116,14 @@ private fun FirstStep(ui: SignInUi, model: SignInModel, passkeys: PasskeyPrompt)
         modifier = Modifier.fillMaxWidth().testTag("password"),
     )
     Problem(ui.error)
-    Button(onClick = submit, enabled = !ui.busy, modifier = Modifier.fillMaxWidth().testTag("sign-in")) {
+    Button(onClick = submit, enabled = !ui.busy, modifier = Modifier.fillMaxWidth().height(52.dp).testTag("sign-in")) {
         Text(stringResource(R.string.sign_in))
     }
-    OutlinedButton(onClick = { model.passkeyAlone(passkeys) }, enabled = !ui.busy, modifier = Modifier.fillMaxWidth().testTag("passkey")) {
+    OutlinedButton(onClick = { model.passkeyAlone(passkeys) }, enabled = !ui.busy, modifier = Modifier.fillMaxWidth().height(52.dp).testTag("passkey")) {
         Icon(painterResource(R.drawable.ic_fingerprint), null)
         Text(stringResource(R.string.sign_in_passkey), Modifier.padding(start = 8.dp))
     }
-    OutlinedButton(onClick = model::useEmail, enabled = !ui.busy, modifier = Modifier.fillMaxWidth().testTag("email-code")) {
+    OutlinedButton(onClick = model::useEmail, enabled = !ui.busy, modifier = Modifier.fillMaxWidth().height(52.dp).testTag("email-code")) {
         Icon(painterResource(R.drawable.ic_app_mail), null)
         Text(stringResource(R.string.email_code), Modifier.padding(start = 8.dp))
     }
@@ -136,6 +139,7 @@ private fun EmailCodeStep(ui: SignInUi, email: EmailStep, model: SignInModel) {
     val done = { focus.clearFocus(); keyboard?.hide() }
     Title(R.string.sign_in)
     OutlinedTextField(
+        shape = MaterialTheme.shapes.medium,
         value = email.address, onValueChange = model::setAddress,
         label = { Text(stringResource(R.string.email)) }, singleLine = true, enabled = !ui.busy,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = if (email.sent) ImeAction.Next else ImeAction.Send, autoCorrectEnabled = false),
@@ -144,11 +148,12 @@ private fun EmailCodeStep(ui: SignInUi, email: EmailStep, model: SignInModel) {
     )
     if (!email.sent) {
         Problem(ui.error)
-        Button(onClick = { done(); model.sendCode() }, enabled = !ui.busy, modifier = Modifier.fillMaxWidth().testTag("send-code")) {
+        Button(onClick = { done(); model.sendCode() }, enabled = !ui.busy, modifier = Modifier.fillMaxWidth().height(52.dp).testTag("send-code")) {
             Text(stringResource(R.string.send_code))
         }
     } else {
         OutlinedTextField(
+        shape = MaterialTheme.shapes.medium,
             value = ui.code, onValueChange = model::setCode,
             label = { Text(stringResource(R.string.code)) }, singleLine = true, enabled = !ui.busy,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, imeAction = ImeAction.Done, autoCorrectEnabled = false),
@@ -156,10 +161,10 @@ private fun EmailCodeStep(ui: SignInUi, email: EmailStep, model: SignInModel) {
             modifier = Modifier.fillMaxWidth().testTag("code"),
         )
         Problem(ui.error)
-        Button(onClick = { done(); model.submitEmailCode() }, enabled = !ui.busy, modifier = Modifier.fillMaxWidth().testTag("verify")) {
+        Button(onClick = { done(); model.submitEmailCode() }, enabled = !ui.busy, modifier = Modifier.fillMaxWidth().height(52.dp).testTag("verify")) {
             Text(stringResource(R.string.sign_in))
         }
-        TextButton(onClick = model::sendCode, enabled = !ui.busy, modifier = Modifier.fillMaxWidth().testTag("send-again")) {
+        TextButton(onClick = model::sendCode, enabled = !ui.busy, modifier = Modifier.fillMaxWidth().height(52.dp).testTag("send-again")) {
             Text(stringResource(R.string.send_again))
         }
     }
@@ -178,7 +183,7 @@ private fun OtherDeviceStep(ui: SignInUi, other: OtherDevice, model: SignInModel
         modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp).testTag("other-device-code"),
     )
     Problem(ui.error)
-    Button(onClick = model::signInHere, enabled = !ui.busy, modifier = Modifier.fillMaxWidth().testTag("sign-in-here")) {
+    Button(onClick = model::signInHere, enabled = !ui.busy, modifier = Modifier.fillMaxWidth().height(52.dp).testTag("sign-in-here")) {
         Text(stringResource(R.string.sign_in_here))
     }
     TextButton(onClick = model::start, enabled = !ui.busy, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.cancel)) }
@@ -206,13 +211,14 @@ private fun SecondStep(ui: SignInUi, model: SignInModel, passkeys: PasskeyPrompt
     }
     if (ui.factor == Factor.Passkey) {
         Problem(ui.error)
-        Button(onClick = { model.secondFactorPasskey(passkeys) }, enabled = !ui.busy, modifier = Modifier.fillMaxWidth().testTag("use-passkey")) {
+        Button(onClick = { model.secondFactorPasskey(passkeys) }, enabled = !ui.busy, modifier = Modifier.fillMaxWidth().height(52.dp).testTag("use-passkey")) {
             Icon(painterResource(R.drawable.ic_fingerprint), null)
             Text(stringResource(R.string.use_passkey), Modifier.padding(start = 8.dp))
         }
     } else {
         val backup = ui.factor == Factor.BackupCode
         OutlinedTextField(
+        shape = MaterialTheme.shapes.medium,
             value = ui.code, onValueChange = model::setCode,
             label = { Text(stringResource(if (backup) R.string.factor_backup else R.string.code)) }, singleLine = true, enabled = !ui.busy,
             keyboardOptions = KeyboardOptions(
@@ -223,7 +229,7 @@ private fun SecondStep(ui: SignInUi, model: SignInModel, passkeys: PasskeyPrompt
             modifier = Modifier.fillMaxWidth().testTag("code"),
         )
         Problem(ui.error)
-        Button(onClick = submit, enabled = !ui.busy, modifier = Modifier.fillMaxWidth().testTag("verify")) {
+        Button(onClick = submit, enabled = !ui.busy, modifier = Modifier.fillMaxWidth().height(52.dp).testTag("verify")) {
             Text(stringResource(R.string.verify))
         }
     }
@@ -239,7 +245,7 @@ private val Factor.label: Int
 
 @Composable
 private fun Title(text: Int) {
-    Text(stringResource(text), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp))
+    Text(stringResource(text), style = MaterialTheme.typography.headlineLarge, modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 12.dp))
 }
 
 /** A failed step's words, under the fields. */

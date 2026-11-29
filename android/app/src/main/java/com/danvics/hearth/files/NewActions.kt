@@ -1,0 +1,103 @@
+package com.danvics.hearth.files
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.core.content.FileProvider
+import com.danvics.hearth.R
+import com.danvics.hearth.ui.NavRow
+import java.io.File
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
+
+/**
+ * What can be made or added, wherever it is offered (Home's round
+ * actions, the New button's sheet, Files' New button on tablets): a
+ * photo taken now, photos and videos, files, a folder. Each adds to the
+ * folder [into] answers when it is started.
+ */
+class NewActions internal constructor(
+    val photo: () -> Unit,
+    val media: () -> Unit,
+    val files: () -> Unit,
+    val folder: () -> Unit,
+)
+
+/**
+ * [NewActions] for [model]: the system's own pickers and camera, their
+ * results uploaded into [into]'s answer at the time each was started.
+ * [onFolder] asks for the new folder's name (its dialog belongs to the
+ * screen) with the folder it goes into.
+ */
+@Composable
+fun rememberNewActions(model: FilesModel, into: () -> String, onFolder: (String) -> Unit): NewActions {
+    val context = LocalContext.current
+    // Where the picker's or camera's result goes: fixed when it was started.
+    var target by remember { mutableStateOf(FilesModel.ROOT) }
+    var shot by remember { mutableStateOf<File?>(null) }
+    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+        val f = shot ?: return@rememberLauncherForActivityResult
+        shot = null
+        if (ok && f.length() > 0) {
+            val name = "IMG_" + LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss")) + ".jpg"
+            val staged = com.danvics.hearth.transfers.Uploads.stage(model.core, name)
+            if (f.renameTo(staged)) model.uploadStaged(staged, name, target)
+        } else {
+            f.delete()
+        }
+    }
+    val photos = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { model.upload(it, target) }
+    val files = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { model.upload(it, target) }
+    return remember(model) {
+        NewActions(
+            photo = {
+                target = into()
+                val dir = File(context.cacheDir, "camera").apply { mkdirs() }
+                val f = File(dir, "${System.nanoTime()}.jpg").also { shot = it }
+                camera.launch(FileProvider.getUriForFile(context, context.packageName + ".camera", f))
+            },
+            media = {
+                target = into()
+                photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
+            },
+            files = {
+                target = into()
+                val seam = TestSeams.pickFiles
+                if (seam != null) model.upload(seam(), target) else files.launch(arrayOf("*/*"))
+            },
+            folder = { onFolder(into()) },
+        )
+    }
+}
+
+/** The New button's sheet: the four [actions] as rows. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun NewSheet(actions: NewActions, onDismiss: () -> Unit) {
+    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet, containerColor = MaterialTheme.colorScheme.surfaceContainer) {
+        Column(Modifier.navigationBarsPadding().padding(bottom = 8.dp).testTag("new-sheet")) {
+            NavRow(R.drawable.ic_image_add, stringResource(R.string.upload_photos), "new-media") { onDismiss(); actions.media() }
+            NavRow(R.drawable.ic_upload, stringResource(R.string.upload_files), "new-files") { onDismiss(); actions.files() }
+            NavRow(R.drawable.ic_camera, stringResource(R.string.take_photo), "new-photo") { onDismiss(); actions.photo() }
+            NavRow(R.drawable.ic_folder_plus, stringResource(R.string.new_folder), "new-folder") { onDismiss(); actions.folder() }
+        }
+    }
+}

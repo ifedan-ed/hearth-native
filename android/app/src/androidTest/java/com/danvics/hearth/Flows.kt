@@ -28,6 +28,13 @@ object Flows {
         onNodeWithTag("password").performImeAction()
     }
 
+    /** Signed in, the app opens on Home: goes to Files (the phones' pill
+     *  or the tablets' sidebar; both tag it nav:files). */
+    fun ComposeTestRule.files() {
+        until("nav:files")
+        onNodeWithTag("nav:files").performClick()
+    }
+
     /** Waits for the row named [name] of the list shown, scrolling the
      *  list to it (at the largest text a folder's last rows are below the
      *  screen, and a lazy list has not made them). */

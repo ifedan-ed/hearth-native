@@ -12,9 +12,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -85,7 +82,7 @@ fun SharingScreen(model: SharingModel, onClose: () -> Unit) {
         topBar = {
             TopAppBar(
                 title = { Text(model.item.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                navigationIcon = { IconButton(onClick = onClose, modifier = Modifier.testTag("sharing-close")) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back)) } },
+                navigationIcon = { IconButton(onClick = onClose, modifier = Modifier.testTag("sharing-close")) { Icon(painterResource(R.drawable.ic_arrow_back), stringResource(R.string.back)) } },
             )
         },
     ) { padding ->
@@ -175,7 +172,7 @@ fun SharingScreen(model: SharingModel, onClose: () -> Unit) {
 
 @Composable
 private fun Section(label: Int) {
-    Text(stringResource(label), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp))
+    Text(stringResource(label), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp))
 }
 
 /** One share: who or which link, its role (a menu), and its own menu. */
@@ -194,7 +191,7 @@ private fun ShareRow(
                 if (share.mine) RolePicker(share.role, roles, Modifier.testTag("$tag-role"), onRole) else Text(stringResource(roleLabel(share.role)))
                 if (share.mine) {
                     Box {
-                        IconButton(onClick = { open = true }, modifier = Modifier.testTag("$tag-menu")) { Icon(Icons.Filled.MoreVert, stringResource(R.string.more)) }
+                        IconButton(onClick = { open = true }, modifier = Modifier.testTag("$tag-menu")) { Icon(painterResource(R.drawable.ic_more), stringResource(R.string.more)) }
                         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
                             Column(Modifier.clickable { open = false }) { menu() }
                         }

@@ -97,8 +97,12 @@ struct State {
     sessions: HashSet<String>,
     /// Polls of the open device grant.
     polls: u32,
-    /// Mailed-code starts and tickets made, for unique values.
+    /// Mailed-code starts: the n of the next state "st-<n>". Counted apart
+    /// from the tickets, so a test can know its state ("st-1" on a fresh
+    /// stand-in) however many web screens earlier tests opened.
     starts: u32,
+    /// Web tickets made, for unique values.
+    tickets_made: u32,
     /// The last mailed-code start's state.
     state: String,
     /// Web tickets not used yet.
@@ -146,7 +150,7 @@ impl State {
         }
         if *m == Method::Get && !path.starts_with("/api/") {
             let page = format!(
-                "<!doctype html><meta name=viewport content='width=device-width'><title>Hearth</title><h1>Hearth</h1><p>{path}</p>"
+                "<!doctype html><meta name=viewport content='width=device-width'><meta name=color-scheme content='light dark'><title>Hearth</title><h1>Hearth</h1><p>{path}</p>"
             );
             return Some(
                 Response::from_string(page)
@@ -203,8 +207,8 @@ impl State {
                 }
             }
             (Method::Post, "/api/v1/auth/web-ticket") if signed_in => {
-                self.starts += 1;
-                let t = format!("wt-{}", self.starts);
+                self.tickets_made += 1;
+                let t = format!("wt-{}", self.tickets_made);
                 self.tickets.insert(t.clone());
                 (201, json!({"ticket": t, "expiresIn": 60}))
             }

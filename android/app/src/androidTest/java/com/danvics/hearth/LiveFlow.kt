@@ -11,6 +11,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.danvics.hearth.Flows.backIfShown
 import com.danvics.hearth.Flows.openRow
+import com.danvics.hearth.Flows.files
 import com.danvics.hearth.Flows.row
 import com.danvics.hearth.Flows.until
 import com.danvics.hearth.core.CoreException
@@ -46,6 +47,10 @@ class LiveFlow {
             compose.onNodeWithTag("login").performScrollTo().performTextInput(user)
             compose.onNodeWithTag("password").performScrollTo().performTextInput(password)
             compose.onNodeWithTag("password").performImeAction()
+            compose.until("home")
+            Thread.sleep(3_000)
+            Device.shot("live-home")
+            compose.files()
             for (name in listOf("Documents", "Notes", "Photos", "Welcome.txt")) compose.row(name)
             Device.shot("live-files")
             recordListing()
@@ -55,13 +60,13 @@ class LiveFlow {
             compose.backIfShown()
             compose.row("Documents")
 
-            compose.onNodeWithTag("nav:apps").performClick()
-            compose.until("apps")
-            Device.shot("live-apps")
-            val web = listOf("app:calendar", "app:mail", "app:contacts").first {
-                compose.onAllNodes(hasTestTag(it)).fetchSemanticsNodes().isNotEmpty()
+            // More's list on phones (tablets list every app in the sidebar).
+            if (compose.onAllNodes(hasTestTag("nav:more")).fetchSemanticsNodes().isNotEmpty()) {
+                compose.onNodeWithTag("nav:more").performClick()
+                compose.until("more")
+                Device.shot("live-more")
             }
-            compose.onNodeWithTag(web).performScrollTo().performClick()
+            compose.onNodeWithTag("nav:mail").performClick()
             compose.until("web-page")
             // The ticket's exchange and the web app's first page.
             Thread.sleep(8_000)

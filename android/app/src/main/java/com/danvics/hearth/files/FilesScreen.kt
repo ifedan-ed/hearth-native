@@ -6,9 +6,6 @@ import android.net.Uri
 import android.provider.DocumentsContract
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.ReportDrawnWhen
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.relocation.bringIntoViewRequester
@@ -26,11 +23,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.DropdownMenu
@@ -39,6 +31,8 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -79,7 +73,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.core.content.FileProvider
 import com.danvics.hearth.R
 import com.danvics.hearth.app.Timings
 import com.danvics.hearth.core.FileEntry
@@ -87,41 +80,59 @@ import com.danvics.hearth.core.HearthInterface
 import com.danvics.hearth.core.ListEntry
 import com.danvics.hearth.core.OnDevice
 import com.danvics.hearth.provider.HearthDocumentsProvider
-import java.io.File
-import java.time.LocalDateTime
-import java.time.format.DateTimeFormatter
 
 /** What Files shows over its list: one of the screens an action opens. */
 private sealed interface Over {
     data class Rename(val e: FileEntry) : Over
     data class MoveTo(val e: FileEntry) : Over
     data class Delete(val e: FileEntry) : Over
-    data object NewFolder : Over
 }
 
 /**
  * Files: the places, the list of the one shown (a folder, a list, Offline,
  * a search), a file's details (beside the list when [wide], over it on a
- * phone), the New menu, item menus and their dialogs, the sharing screen
- * and the transfers. [onWeb] opens a Hearth web screen (PDFs, books).
+ * phone), item sheets and their dialogs, the sharing screen and the
+ * transfers. On tablets ([wide]) its own New button offers [newActions];
+ * phones have the shell's round New button instead. Files opened are
+ * handed to Android by [CollectOpenings], which the shell runs.
  */
 @Composable
 fun FilesScreen(
     model: FilesModel,
     transfers: TransfersModel,
     wide: Boolean,
+    snackbar: SnackbarHostState,
+    newActions: NewActions,
     accountButton: @Composable () -> Unit,
-    onWeb: (String) -> Unit,
 ) {
     val core = model.core
     var sharing by remember { mutableStateOf<FileEntry?>(null) }
     var showTransfers by remember { mutableStateOf(false) }
     var over by remember { mutableStateOf<Over?>(null) }
-    val snackbar = remember { SnackbarHostState() }
-    val context = LocalContext.current
-    val noApp = stringResource(R.string.no_app)
 
     LaunchedEffect(model) { model.messages.collect { snackbar.showSnackbar(it) } }
+
+    sharing?.let { e ->
+        val m = remember(e.path) { SharingModel(core, e) }
+        SharingScreen(m, onClose = { sharing = null })
+        return
+    }
+    if (showTransfers) {
+        TransfersScreen(transfers, onClose = { showTransfers = false })
+        return
+    }
+    FilesBody(model, transfers, wide, snackbar, newActions, accountButton, onSharing = { sharing = it }, onTransfers = { showTransfers = true }, over = over, setOver = { over = it })
+}
+
+/**
+ * Hands files opened in [model] to Android (a viewer, the share sheet),
+ * or to [onWeb] for those Hearth's web screens open (PDFs, books). Runs
+ * for the whole signed-in shell, so a file opened from Home opens too.
+ */
+@Composable
+fun CollectOpenings(model: FilesModel, snackbar: SnackbarHostState, onWeb: (String) -> Unit) {
+    val context = LocalContext.current
+    val noApp = stringResource(R.string.no_app)
     LaunchedEffect(model) {
         model.openings.collect { o ->
             when (o) {
@@ -144,30 +155,35 @@ fun FilesScreen(
             }
         }
     }
+}
 
-    sharing?.let { e ->
-        val m = remember(e.path) { SharingModel(core, e) }
-        SharingScreen(m, onClose = { sharing = null })
-        return
-    }
-    if (showTransfers) {
-        TransfersScreen(transfers, onClose = { showTransfers = false })
-        return
-    }
-
+@Composable
+private fun FilesBody(
+    model: FilesModel,
+    transfers: TransfersModel,
+    wide: Boolean,
+    snackbar: SnackbarHostState,
+    newActions: NewActions,
+    accountButton: @Composable () -> Unit,
+    onSharing: (FileEntry) -> Unit,
+    onTransfers: () -> Unit,
+    over: Over?,
+    setOver: (Over?) -> Unit,
+) {
+    val core = model.core
     val act: (FileEntry, Action) -> Unit = { e, a ->
         when (a) {
             Action.Open -> model.openFile(e)
             Action.Send -> model.sendFile(e)
-            Action.Sharing -> sharing = e
+            Action.Sharing -> onSharing(e)
             Action.Favourite -> model.favourite(e, true)
             Action.Unfavourite -> model.favourite(e, false)
             Action.Keep -> model.keep(e, true)
             Action.Unkeep -> model.keep(e, false)
             Action.Download -> model.download(e)
-            Action.Rename -> over = Over.Rename(e)
-            Action.Move -> over = Over.MoveTo(e)
-            Action.Delete -> over = Over.Delete(e)
+            Action.Rename -> setOver(Over.Rename(e))
+            Action.Move -> setOver(Over.MoveTo(e))
+            Action.Delete -> setOver(Over.Delete(e))
         }
     }
 
@@ -184,7 +200,7 @@ fun FilesScreen(
                 VerticalDivider()
             }
             Box(Modifier.weight(1f)) {
-                ListPane(model, transfers, wide, accountButton, snackbar, act, onNew = { over = Over.NewFolder }, onTransfers = { showTransfers = true })
+                ListPane(model, transfers, wide, accountButton, snackbar, act, newActions, onTransfers)
             }
             if (wide) {
                 VerticalDivider()
@@ -196,10 +212,9 @@ fun FilesScreen(
     }
 
     when (val o = over) {
-        is Over.Rename -> NameDialog(R.string.rename, R.string.rename, o.e.name, onDone = { model.rename(o.e, it); over = null }, onDismiss = { over = null })
-        is Over.MoveTo -> FolderPicker(core, R.string.move, R.string.move_here, o.e.path, onPick = { model.moveInto(o.e, it); over = null }, onDismiss = { over = null })
-        is Over.Delete -> DeleteDialog(o.e, onDone = { model.delete(o.e); over = null }, onDismiss = { over = null })
-        Over.NewFolder -> NameDialog(R.string.new_folder, R.string.create, "", onDone = { model.newFolder(it); over = null }, onDismiss = { over = null })
+        is Over.Rename -> NameDialog(R.string.rename, R.string.rename, o.e.name, onDone = { model.rename(o.e, it); setOver(null) }, onDismiss = { setOver(null) })
+        is Over.MoveTo -> FolderPicker(core, R.string.move, R.string.move_here, o.e.path, onPick = { model.moveInto(o.e, it); setOver(null) }, onDismiss = { setOver(null) })
+        is Over.Delete -> DeleteDialog(o.e, onDone = { model.delete(o.e); setOver(null) }, onDismiss = { setOver(null) })
         null -> Unit
     }
 }
@@ -213,7 +228,7 @@ private fun ListPane(
     accountButton: @Composable () -> Unit,
     snackbar: SnackbarHostState,
     act: (FileEntry, Action) -> Unit,
-    onNew: () -> Unit,
+    newActions: NewActions,
     onTransfers: () -> Unit,
 ) {
     val path = model.current
@@ -226,10 +241,11 @@ private fun ListPane(
         topBar = {
             Column {
                 if (searching) SearchBar(model) else TopAppBar(
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background, scrolledContainerColor = MaterialTheme.colorScheme.background),
                     title = { Text(title(model), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     navigationIcon = {
                         if (place == Place.MyFiles && model.stack.size > 1) {
-                            IconButton(onClick = { model.back(wide) }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back)) }
+                            IconButton(onClick = { model.back(wide) }) { Icon(painterResource(R.drawable.ic_arrow_back), stringResource(R.string.back)) }
                         }
                     },
                     actions = {
@@ -239,7 +255,7 @@ private fun ListPane(
                                 Modifier.padding(horizontal = 12.dp).testTag("offline"), tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        IconButton(onClick = { model.search("") }, modifier = Modifier.testTag("search")) { Icon(Icons.Filled.Search, stringResource(R.string.search)) }
+                        IconButton(onClick = { model.search("") }, modifier = Modifier.testTag("search")) { Icon(painterResource(R.drawable.ic_search), stringResource(R.string.search)) }
                         IconButton(onClick = onTransfers, modifier = Modifier.testTag("transfers-open")) {
                             BadgedBox(badge = { if (transfers.active > 0) Badge { Text(transfers.active.toString()) } }) {
                                 Icon(painterResource(R.drawable.ic_transfers), stringResource(R.string.transfers))
@@ -253,8 +269,10 @@ private fun ListPane(
                 if (model.fetching != null) LinearProgressIndicator(Modifier.fillMaxWidth().testTag("fetching"))
             }
         },
-        floatingActionButton = { if (!searching && place == Place.MyFiles && canCreate(model)) NewButton(model, onNew) },
+        // Phones: the shell's round New button; tablets: Files' own.
+        floatingActionButton = { if (wide && !searching && place == Place.MyFiles && canCreate(model)) NewButton(newActions) },
         snackbarHost = { SnackbarHost(snackbar) },
+        containerColor = MaterialTheme.colorScheme.background,
     ) { padding ->
         val refreshing = when {
             searching -> false
@@ -301,18 +319,27 @@ private fun title(model: FilesModel): String = when {
 private fun PlaceChips(model: FilesModel) {
     val scroll = androidx.compose.foundation.rememberScrollState()
     Row(
-        Modifier.fillMaxWidth().horizontalScroll(scroll).padding(horizontal = 12.dp).testTag("places"),
+        Modifier.fillMaxWidth().horizontalScroll(scroll).padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 8.dp).testTag("places"),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         for (p in Place.top) {
             val on = model.place == p || (p == Place.SharedWithMe && model.place.shared)
             val bring = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
             LaunchedEffect(on) { if (on) bring.bringIntoView() }
+            // Soft pills, no outline (docs/design.md, "Chips"): the open
+            // one in the accent's soft fill.
             FilterChip(
                 selected = on, onClick = { model.show(p) },
-                label = { Text(stringResource(if (p == Place.SharedWithMe) R.string.shared else p.label)) },
-                leadingIcon = { Icon(painterResource(p.icon), null, Modifier.size(18.dp)) },
-                modifier = Modifier.bringIntoViewRequester(bring).testTag("place:${p.name}"),
+                label = { Text(stringResource(if (p == Place.SharedWithMe) R.string.shared else p.label), style = MaterialTheme.typography.bodyMedium) },
+                shape = androidx.compose.foundation.shape.CircleShape,
+                border = null,
+                colors = FilterChipDefaults.filterChipColors(
+                    containerColor = com.danvics.hearth.ui.hearthColours.fill,
+                    labelColor = MaterialTheme.colorScheme.onSurface,
+                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                ),
+                modifier = Modifier.height(36.dp).bringIntoViewRequester(bring).testTag("place:${p.name}"),
             )
         }
     }
@@ -359,53 +386,30 @@ private fun SearchBar(model: FilesModel) {
                 modifier = Modifier.fillMaxWidth().focusRequester(focus).testTag("search-field"),
             )
         },
-        navigationIcon = { IconButton(onClick = { model.search(null) }, modifier = Modifier.testTag("search-close")) { Icon(Icons.Filled.Close, stringResource(R.string.close)) } },
+        navigationIcon = { IconButton(onClick = { model.search(null) }, modifier = Modifier.testTag("search-close")) { Icon(painterResource(R.drawable.ic_close), stringResource(R.string.close)) } },
     )
 }
 
-/** The New button and its menu: a folder, a photo, photos, files. */
+/** Tablets' New button and its menu: [actions] (a folder, a photo,
+ *  photos, files) into the folder shown. */
 @Composable
-private fun NewButton(model: FilesModel, onFolder: () -> Unit) {
-    val context = LocalContext.current
+private fun NewButton(actions: NewActions) {
     var open by remember { mutableStateOf(false) }
-    var shot by remember { mutableStateOf<File?>(null) }
-    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
-        val f = shot ?: return@rememberLauncherForActivityResult
-        shot = null
-        if (ok && f.length() > 0) {
-            val name = "IMG_" + LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss")) + ".jpg"
-            val staged = com.danvics.hearth.transfers.Uploads.stage(model.core, name)
-            if (f.renameTo(staged)) model.uploadStaged(staged, name)
-        } else {
-            f.delete()
-        }
-    }
-    val photos = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { model.upload(it) }
-    val files = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { model.upload(it) }
     Box {
         ExtendedFloatingActionButton(
             onClick = { open = true },
-            icon = { Icon(Icons.Filled.Add, null) },
+            icon = { Icon(painterResource(R.drawable.ic_add), null) },
             text = { Text(stringResource(R.string.new_)) },
+            containerColor = MaterialTheme.colorScheme.primary,
+            contentColor = MaterialTheme.colorScheme.onPrimary,
+            shape = androidx.compose.foundation.shape.CircleShape,
             modifier = Modifier.testTag("new"),
         )
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            NewItem(R.string.new_folder, R.drawable.ic_folder_plus, "new-folder") { open = false; onFolder() }
-            NewItem(R.string.take_photo, R.drawable.ic_camera, "new-photo") {
-                open = false
-                val dir = File(context.cacheDir, "camera").apply { mkdirs() }
-                val f = File(dir, "${System.nanoTime()}.jpg").also { shot = it }
-                camera.launch(FileProvider.getUriForFile(context, context.packageName + ".camera", f))
-            }
-            NewItem(R.string.photos_videos, R.drawable.ic_image, "new-media") {
-                open = false
-                photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
-            }
-            NewItem(R.string.upload_files, R.drawable.ic_file_upload, "new-files") {
-                open = false
-                val seam = TestSeams.pickFiles
-                if (seam != null) model.upload(seam()) else files.launch(arrayOf("*/*"))
-            }
+            NewItem(R.string.new_folder, R.drawable.ic_folder_plus, "new-folder") { open = false; actions.folder() }
+            NewItem(R.string.take_photo, R.drawable.ic_camera, "new-photo") { open = false; actions.photo() }
+            NewItem(R.string.photos_videos, R.drawable.ic_image_add, "new-media") { open = false; actions.media() }
+            NewItem(R.string.upload_files, R.drawable.ic_upload, "new-files") { open = false; actions.files() }
         }
     }
 }
@@ -423,7 +427,7 @@ private fun Item(model: FilesModel, e: FileEntry, selected: Boolean, act: (FileE
         if (Action.of(e).isNotEmpty()) {
             Box {
                 MenuButton(e) { menu = true }
-                ItemMenu(e, menu, onDismiss = { menu = false }) { act(e, it) }
+                ItemMenu(model.core, e, menu, onDismiss = { menu = false }) { act(e, it) }
             }
         }
     }
@@ -533,7 +537,7 @@ private fun SearchContent(model: FilesModel, wide: Boolean, act: (FileEntry, Act
 
 @Composable
 private fun Heading(label: Int) {
-    Text(stringResource(label), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp))
+    Text(stringResource(label), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp))
 }
 
 @Composable
@@ -544,20 +548,7 @@ private fun Quiet(label: Int) {
 /** A centred icon and label (and a second line): an empty or offline
  *  folder, a folder's summary. */
 @Composable
-private fun Label(icon: Int, text: String, second: String? = null) {
-    Column(
-        Modifier.fillMaxSize().padding(24.dp),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Icon(painterResource(icon), null, Modifier.size(40.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(Modifier.height(8.dp))
-        Text(text, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
-        if (second != null) {
-            Text(second, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
-        }
-    }
-}
+private fun Label(icon: Int, text: String, second: String? = null) = com.danvics.hearth.ui.EmptyState(icon, text, second)
 
 /** The details pane's content when no file is selected: the folder itself. */
 @Composable
@@ -576,7 +567,7 @@ private fun EntryPage(model: FilesModel, e: FileEntry, act: (FileEntry, Action) 
             Column {
                 TopAppBar(
                     title = { Text(e.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back)) } },
+                    navigationIcon = { IconButton(onClick = onBack) { Icon(painterResource(R.drawable.ic_arrow_back), stringResource(R.string.back)) } },
                 )
                 if (model.fetching != null) LinearProgressIndicator(Modifier.fillMaxWidth().testTag("fetching"))
             }

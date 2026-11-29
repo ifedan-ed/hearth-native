@@ -269,7 +269,7 @@ class HearthDocumentsProvider : DocumentsProvider() {
 
     companion object {
         private const val TAG = "hearth.documents"
-        private const val ROOT_ID = "hearth"
+        const val ROOT_ID = "hearth"
         /** A folder shown again within this is not listed again. */
         private const val AGAIN_MS = 15_000L
         private val PAGE = 500uL

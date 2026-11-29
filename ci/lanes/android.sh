@@ -205,6 +205,9 @@ big_open() {
     adb shell am force-stop $pkg
     adb shell am start -W -n $pkg/.app.MainActivity --es hearth.origin "$origin" >/dev/null
     sleep 2
+    # The app opens on Home; Files is one tap away.
+    tap Files || true
+    sleep 1
     adb shell uiautomator dump /data/local/tmp/ui.xml >/dev/null || true
     adb shell cat /data/local/tmp/ui.xml > "$out/big-open-ui.xml" || true
     local b; b=$(grep -o 'text="Big"[^>]*bounds="[^"]*"' "$out/big-open-ui.xml" | sed 's/.*bounds="\[\([0-9]*\),\([0-9]*\)\]\[\([0-9]*\),\([0-9]*\)\]"/\1 \2 \3 \4/' | head -1 || true)
@@ -244,6 +247,58 @@ cold_start() {
   awk -v m="$cold_median" 'BEGIN { exit !(m <= 400) }' || { failed+=(cold-start); echo "cold start over budget: $cold_median ms" >&2; }
   # Back to the debug build for anything after.
   adb install -r -d "$apks/debug/app-debug.apk" >/dev/null
+}
+
+# What a person feels after the start (docs/design.md, "Speed"), on the
+# benchmark build signed in with StartupPrepare's cache: each tab's tap
+# to its first frame (the app's "tab <place>" spans; target 100 ms), Mail's
+# web page to its first paint (or none: loaded ahead), a folder opened,
+# a file opened, the thumbnails of a folder of pictures; then, after the
+# app's data is cleared, the sign-in to Home's recent files. Recorded in
+# budgets.txt as speed-*; the spans' every value in speed.txt.
+speed() {
+  step speed
+  adb install -r -d "$apks/benchmark/app-benchmark.apk" >/dev/null
+  adb shell cmd package compile -f -m speed-profile $pkg >/dev/null
+  adb shell am force-stop $pkg
+  adb logcat -c
+  adb shell am start -W -n $pkg/.app.MainActivity --es hearth.origin "$origin" >/dev/null
+  sleep 4
+  for t in Files Mail More Home Files Mail More Home; do tap "$t" || true; sleep 2; done
+  sleep 3
+  tap Files || true; sleep 1
+  tap Photos || true; sleep 4
+  adb shell input keyevent KEYCODE_BACK; sleep 1
+  tap Welcome.txt || true; sleep 1
+  tap Open || true; sleep 3
+  adb shell input keyevent KEYCODE_BACK; sleep 1
+  adb logcat -d -s hearth.timing:I | sed -n 's/.*hearth.timing: //p' > "$out/speed.txt"
+  # Signing in from nothing: the app's data cleared, the fields typed
+  # (the UI tests' screenshots, kept in the app's own folder, are taken
+  # off the device first).
+  pull_shots
+  adb shell pm clear $pkg >/dev/null
+  adb logcat -c
+  adb shell am start -W -n $pkg/.app.MainActivity --es hearth.origin "$origin" >/dev/null
+  sleep 3
+  tap "Username or email" && adb shell input text demo
+  tap Password && adb shell input text demo && adb shell input keyevent KEYCODE_ENTER
+  sleep 8
+  adb logcat -d -s hearth.timing:I | sed -n 's/.*hearth.timing: //p' >> "$out/speed.txt"
+  awk '
+    $1 == "tab" { v = $NF + 0; n[$2]++; s[$2] += v; if (v > mx[$2]) mx[$2] = v }
+    $1 == "web-first-paint" { printf "speed-web-first-paint-%s-ms %s\n", $2, $3 }
+    $1 == "folder-first-rows" { printf "speed-folder-first-rows-%s-ms %s\n", $2, $3 }
+    $1 == "open-file" { printf "speed-open-file-ms %s\n", $2 }
+    $1 == "thumb" { v = $NF + 0; t++; ts += v; if (v > tm) tm = v }
+    $1 == "signin-to-home" { printf "speed-signin-to-home-ms %s\n", $2 }
+    END {
+      for (k in n) printf "speed-tab-%s-mean-ms %.1f (max %.1f, %d taps; target 100)\n", k, s[k] / n[k], mx[k], n[k]
+      if (t) printf "speed-thumbnail-mean-ms %.1f (max %.1f, %d)\n", ts / t, tm, t
+    }' "$out/speed.txt" | tee -a "$out/budgets.txt"
+  # The debug build again, signed in, for the steps after.
+  adb install -r -d "$apks/debug/app-debug.apk" >/dev/null
+  instrument startup-prepare-again -e class com.danvics.hearth.StartupPrepare
 }
 
 # The transfer budgets (N1): a 64 MiB download and upload through the
@@ -298,12 +353,12 @@ mail_link_check() {
   local link="$origin/app/signin/code#a=demo%40example.org&c=123456"
   instrument mail-start-1 -e class com.danvics.hearth.MailedCodeStart
   open_ "$link&s=st-1"
-  on_screen phone-mail-link-this-device Documents
+  on_screen phone-mail-link-this-device Home
   instrument mail-start-2 -e class com.danvics.hearth.MailedCodeStart
   open_ "$link&s=st-elsewhere"
   on_screen phone-mail-link-other-device 123456
   tap "Sign in here" || failed+=(mail-link-sign-in-here)
-  on_screen phone-mail-link-signed-in-here Documents
+  on_screen phone-mail-link-signed-in-here Home
 }
 
 # on_screen NAME TEXT: the screen (uiautomator's dump) shows TEXT; the
@@ -361,6 +416,26 @@ links_check() {
   adb exec-out screencap -p > "$out/shots/phone-links-built-in-host.png"
 }
 
+# Hearth in the system's Files app (signed in as demo, StartupPrepare):
+# the Files app opened on Hearth's root as Home's card opens it, listing
+# its folders; then the system's picker (any app's "open a file") with its
+# roots shown, Hearth among them.
+files_app_check() {
+  step files app
+  adb shell am force-stop com.google.android.documentsui 2>/dev/null || true
+  adb shell "am start -W -a android.intent.action.VIEW -t vnd.android.document/root -d content://$pkg.documents/root/hearth" >/dev/null
+  on_screen phone-files-app-hearth Documents
+  adb shell input keyevent KEYCODE_HOME
+  adb shell "am start -W -a android.intent.action.OPEN_DOCUMENT -c android.intent.category.OPENABLE -t '*/*'" >/dev/null
+  sleep 3
+  adb shell uiautomator dump /data/local/tmp/ui.xml >/dev/null 2>&1 || true
+  local b; b=$(adb shell cat /data/local/tmp/ui.xml | grep -o 'content-desc="Show roots"[^>]*bounds="[^"]*"' | sed 's/.*bounds="\[\([0-9]*\),\([0-9]*\)\]\[\([0-9]*\),\([0-9]*\)\]"/\1 \2 \3 \4/' | head -1 || true)
+  if [ -n "$b" ]; then read -r x1 y1 x2 y2 <<<"$b"; adb shell input tap $(((x1 + x2) / 2)) $(((y1 + y2) / 2)); fi
+  on_screen phone-files-picker-roots Hearth
+  adb shell input keyevent KEYCODE_BACK
+  adb shell input keyevent KEYCODE_BACK
+}
+
 # The UI tests and screenshots on the device adb sees, named NAME.
 device_tests() {
   local name=$1
@@ -381,7 +456,7 @@ device_tests() {
     instrument "$name-$m" -e notClass com.danvics.hearth.StartupPrepare,com.danvics.hearth.MailedCodeStart,com.danvics.hearth.LiveFlow,com.danvics.hearth.LiveSignOut,com.danvics.hearth.LiveFiles,com.danvics.hearth.TransferBudget
   done
   mode light
-  [ "$name" = phone ] && cold_start && links_check && transfer_budgets
+  [ "$name" = phone ] && cold_start && speed && files_app_check && links_check && transfer_budgets
   pull_shots
 }
 
@@ -504,7 +579,46 @@ release_links() {
   sleep 5
   mkdir -p "$out/shots"
   adb exec-out screencap -p > "$out/shots/phone-release-link.png"
+  release_walk
   adb uninstall $pkg >/dev/null
+}
+
+# The signed release APK used as a person would, against live Hearth: the
+# temporary account typed into sign-in, then Home, Files, a folder, Mail,
+# More and Calendar, light and dark, each screen kept as
+# phone-release-<theme>-<screen>.png; then cold starts from the app's own
+# cache (median of five, "Fully drawn").
+release_walk() {
+  step "release APK: walked against live"
+  adb shell am force-stop $pkg
+  adb shell am start -W -n $pkg/.app.MainActivity >/dev/null
+  sleep 4
+  tap "Username or email" && adb shell input text "$HN_LIVE_USER"
+  tap Password && adb shell input text "$HN_LIVE_PASSWORD" && adb shell input keyevent KEYCODE_ENTER
+  sleep 8
+  for m in light dark; do
+    mode $m
+    local p=$out/shots/phone-release-$m
+    tap Home || true; sleep 3; adb exec-out screencap -p > "$p-home.png"
+    tap Files || true; sleep 3; adb exec-out screencap -p > "$p-files.png"
+    tap Notes || true; sleep 3; adb exec-out screencap -p > "$p-folder.png"
+    adb shell input keyevent KEYCODE_BACK; sleep 1
+    tap Mail || true; sleep 8; adb exec-out screencap -p > "$p-mail.png"
+    tap More || true; sleep 2; adb exec-out screencap -p > "$p-more.png"
+    tap Calendar || true; sleep 8; adb exec-out screencap -p > "$p-calendar.png"
+    adb shell input keyevent KEYCODE_BACK; sleep 1
+    tap Home || true; sleep 1
+  done
+  mode light
+  local drawn=()
+  for i in 1 2 3 4 5; do
+    adb shell am force-stop $pkg
+    adb logcat -c
+    adb shell am start -W -n $pkg/.app.MainActivity >/dev/null
+    sleep 3
+    drawn+=("$(adb logcat -d | drawn_ms)")
+  done
+  echo "release-live-cold-start-ms ${drawn[*]}" | tee -a "$out/budgets.txt"
 }
 
 case "${1:-all}" in

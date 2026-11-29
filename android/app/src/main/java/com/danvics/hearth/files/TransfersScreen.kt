@@ -8,8 +8,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -49,7 +47,7 @@ fun TransfersScreen(model: TransfersModel, onClose: () -> Unit) {
         topBar = {
             TopAppBar(
                 title = { Text(stringResource(R.string.transfers)) },
-                navigationIcon = { IconButton(onClick = onClose, modifier = Modifier.testTag("transfers-close")) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back)) } },
+                navigationIcon = { IconButton(onClick = onClose, modifier = Modifier.testTag("transfers-close")) { Icon(painterResource(R.drawable.ic_arrow_back), stringResource(R.string.back)) } },
             )
         },
     ) { padding ->

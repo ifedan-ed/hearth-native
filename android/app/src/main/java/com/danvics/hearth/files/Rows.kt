@@ -8,8 +8,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
@@ -78,7 +76,12 @@ fun EntryRow(
         },
         leadingContent = { Picture(core, e) },
         trailingContent = menu,
-        colors = if (selected) ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.secondaryContainer) else ListItemDefaults.colors(),
+        // Clear, not white: a row stands on whatever is behind it (the page,
+        // Home's soft card); the open one takes the accent's soft fill.
+        colors = ListItemDefaults.colors(
+            containerColor = if (selected) MaterialTheme.colorScheme.secondaryContainer else androidx.compose.ui.graphics.Color.Transparent,
+            supportingColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        ),
     )
 }
 
@@ -95,22 +98,33 @@ fun Picture(core: HearthInterface, e: FileEntry) {
     val key = "${e.path}|${e.etag}|$px"
     val thumb by produceState(decoded.get(key), key) {
         if (value != null || !e.hasPreview || e.id < 0) return@produceState
+        val span = com.danvics.hearth.app.Timings.THUMB + " " + e.path
+        com.danvics.hearth.app.Timings.start(span)
         value = withContext(Dispatchers.IO) {
             try {
                 core.thumbnail(e.path, px.toUInt())?.let { f -> BitmapFactory.decodeFile(f)?.asImageBitmap() }
             } catch (x: CoreException) {
                 null
             }
-        }?.also { decoded.put(key, it) }
+        }?.also {
+            decoded.put(key, it)
+            com.danvics.hearth.app.Timings.end(span)
+        }
     }
     Box(Modifier.size(THUMB), contentAlignment = Alignment.Center) {
         val t = thumb
         if (t != null) {
-            Image(t, null, Modifier.size(THUMB).clip(RoundedCornerShape(6.dp)).testTag("thumb:${e.name}"), contentScale = ContentScale.Crop)
+            Image(t, null, Modifier.size(THUMB).clip(RoundedCornerShape(8.dp)).testTag("thumb:${e.name}"), contentScale = ContentScale.Crop)
         } else {
+            val dark = androidx.compose.foundation.isSystemInDarkTheme()
+            val kind = FileKind.colour(e, dark)
             Icon(
-                painterResource(FileKind.icon(e)), null,
-                tint = if (e.isDir) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                painterResource(FileKind.icon(e)), null, Modifier.size(if (e.isDir) 32.dp else 28.dp),
+                tint = when {
+                    e.isDir -> com.danvics.hearth.ui.hearthColours.folder
+                    kind != null -> androidx.compose.ui.graphics.Color(kind)
+                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                },
             )
         }
     }
@@ -120,6 +134,6 @@ fun Picture(core: HearthInterface, e: FileEntry) {
 @Composable
 fun MenuButton(e: FileEntry, onClick: () -> Unit) {
     IconButton(onClick = onClick, modifier = Modifier.testTag("menu:${e.name}")) {
-        Icon(Icons.Filled.MoreVert, stringResource(R.string.more))
+        Icon(painterResource(R.drawable.ic_more), stringResource(R.string.more), tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

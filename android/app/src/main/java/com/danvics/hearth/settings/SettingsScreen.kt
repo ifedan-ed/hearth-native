@@ -13,8 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -36,6 +34,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.Row
+import com.danvics.hearth.ui.Avatar
+import com.danvics.hearth.ui.Chevron
+import com.danvics.hearth.ui.HearthTopBar
+import com.danvics.hearth.ui.NavRow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -47,34 +50,32 @@ import com.danvics.hearth.BuildConfig
 import com.danvics.hearth.R
 import com.danvics.hearth.core.Account
 
-/** Settings: the account, connecting the device for sync, signing out. */
-@OptIn(ExperimentalMaterial3Api::class)
+/** Settings: the account, Hearth in the system's Files app, connecting
+ *  the device for sync, signing out. [onBack] is null where Settings is
+ *  a place of its own (the tablets' sidebar). */
 @Composable
-fun SettingsScreen(account: Account, connect: ConnectModel, onSignOut: () -> Unit, onBack: () -> Unit) {
-    BackHandler(onBack = onBack)
+fun SettingsScreen(account: Account, connect: ConnectModel, onSignOut: () -> Unit, onFilesApp: () -> Unit, onBack: (() -> Unit)?) {
+    if (onBack != null) BackHandler(onBack = onBack)
     var confirm by rememberSaveable { mutableStateOf(false) }
     Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text(stringResource(R.string.settings)) },
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back)) } },
-            )
-        },
+        topBar = { HearthTopBar(stringResource(R.string.settings), onBack = onBack) },
+        containerColor = MaterialTheme.colorScheme.background,
     ) { padding ->
         // On a tablet the settings keep a readable width, in the middle.
         Box(Modifier.padding(padding).fillMaxSize(), contentAlignment = Alignment.TopCenter) {
             Column(Modifier.widthIn(max = 640.dp).fillMaxSize().verticalScroll(rememberScrollState()).testTag("settings")) {
-                Section(R.string.account)
-                ListItem(
-                    leadingContent = { Icon(painterResource(R.drawable.ic_account), null) },
-                    headlineContent = { Text(account.displayName) },
-                    supportingContent = { Text(account.username) },
-                )
-                ListItem(overlineContent = { Text(stringResource(R.string.instance)) }, headlineContent = { Text(account.instanceName) })
-                HorizontalDivider()
+                // The account: who is signed in, on which Hearth.
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Avatar(account.displayName.ifEmpty { account.username }, 56.dp)
+                    Column(Modifier.padding(start = 16.dp)) {
+                        Text(account.displayName.ifEmpty { account.username }, style = MaterialTheme.typography.titleMedium)
+                        Text(account.username + " · " + account.instanceName, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                Section(R.string.files)
+                NavRow(R.drawable.ic_app_files, stringResource(R.string.in_files_app), "files-app", trailing = { Chevron() }, onClick = onFilesApp)
                 Section(R.string.sync)
                 SyncItem(connect)
-                HorizontalDivider()
                 ListItem(overlineContent = { Text(stringResource(R.string.version)) }, headlineContent = { Text("${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})") })
                 OutlinedButton(
                     onClick = { confirm = true },
@@ -104,8 +105,8 @@ private fun Section(title: Int) {
     Text(
         stringResource(title),
         style = MaterialTheme.typography.titleSmall,
-        color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp),
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 4.dp),
     )
 }
 
