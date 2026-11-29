@@ -152,6 +152,9 @@ class FilesActionsTest {
             compose.until("action:sharing")
             Device.shot("item-menu")
             tap("action:sharing")
+            // The sheet is gone before Sharing is touched (a tap during its
+            // exit could land on its scrim).
+            compose.waitUntilDoesNotExist(hasTestTag("item-sheet"), WAIT)
 
             // Sharing: a link, a person with Can edit, then Can view.
             compose.until("sharing")
