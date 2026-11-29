@@ -214,12 +214,15 @@ struct LauncherAndSyncTests {
     }
 
     @Test func navigationHoldsLibraryTalkAndMail() {
-        let a = account(apps: ["home", "files", "talk", "calendar", "mail", "notes", "reader"])
+        let a = account(apps: ["home", "files", "talk", "calendar", "mail", "notes"])
         // Library, Talk, Mail, whatever the account's order; nothing else.
+        // The Library comes with Files (Hearth lists no app for it).
         let places = Navigation.webPlaces(a)
         #expect(places.map(\.id) == ["reader", "talk", "mail"])
         #expect(places.first?.destination == .web(path: "/files/library"))
-        #expect(Navigation.webPlaces(account(apps: ["files", "notes"])).isEmpty)
+        #expect(places.first?.name == "Library")
+        #expect(Navigation.webPlaces(account(apps: ["files", "notes"])).map(\.id) == ["reader"])
+        #expect(Navigation.webPlaces(account(apps: ["notes"])).isEmpty)
     }
 
     final class Browser: BrowserPresenter {

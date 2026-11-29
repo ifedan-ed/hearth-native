@@ -67,18 +67,22 @@ public enum Launcher {
 /// The app's places for an account (Maintainer, 2026-11-29: "App must not have
 /// everything. Just things people need to be on mobile", "Talk in mobile
 /// too"): Home and Files are native and always there; the reader's
-/// Library, Talk and Mail are web places when the account has them.
+/// Library (everyone with Files has it; Hearth lists no app of its own for
+/// it), Talk and Mail are web places when the account has them.
 /// Office documents, PDFs and books open from Files; contacts, calendars
 /// and tasks sync into the system's apps; the rest stays on the web.
 public enum Navigation {
-    /// The web places, in this order, with their web paths.
-    static let places: [(id: String, path: String)] = [("reader", "/files/library"), ("talk", "/talk"), ("mail", "/mail")]
+    /// The web places, in this order: the place, the app of Hearth's that
+    /// brings it, its web path, and its name when not that app's.
+    static let places: [(id: String, needs: String, path: String, name: String?)] = [
+        ("reader", "files", "/files/library", "Library"), ("talk", "talk", "/talk", nil), ("mail", "mail", "/mail", nil),
+    ]
 
-    /// The account's web places, in that order: its own name for each,
-    /// and the path the app opens (Library's, not the launcher's /reader).
+    /// The account's web places, in that order: a name for each, and the
+    /// path the app opens.
     public static func webPlaces(_ account: Account) -> [LauncherItem] {
         places.compactMap { p in
-            account.apps.first { $0.id == p.id }.map { LauncherItem(id: p.id, name: $0.name, destination: .web(path: p.path)) }
+            account.apps.first { $0.id == p.needs }.map { LauncherItem(id: p.id, name: p.name ?? $0.name, destination: .web(path: p.path)) }
         }
     }
 }
