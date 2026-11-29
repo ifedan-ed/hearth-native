@@ -104,9 +104,9 @@ public final class AppModel {
     }
 
     /// Opens a screen of Hearth's that is not native yet, signed in.
-    public func openWeb(_ path: String) async {
+    public func openWeb(_ path: String, title: String? = nil) async {
         do {
-            webScreen = try WebScreen(try await core.webTicket(next: path))
+            webScreen = try WebScreen(try await core.webTicket(next: path), title: title)
         } catch {
             notice = CoreErrors.message(error)
         }

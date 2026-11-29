@@ -78,27 +78,26 @@ final class HearthUITests: XCTestCase {
         shot("demo", "05-big-scrolled")
         #endif
 
-        // Mail, a main place not native yet: its web place in the app's
-        // frame; the other apps in More (phones) or the sidebar.
-        if split {
-            sidebar("nav.mail")
-        } else {
-            app.tabBars.buttons["Mail"].tap()
+        // Mail and Talk: Hearth's pages in the app's frame (the stand-in's
+        // plain page).
+        for (name, id) in [("Mail", "mail"), ("Talk", "talk")] {
+            if split {
+                sidebar("nav.\(id)")
+            } else {
+                app.tabBars.buttons[name].tap()
+            }
+            wait("web.page")
+            Thread.sleep(forTimeInterval: 2)
+            shot("demo", "06-\(id)")
         }
-        wait("web.page")
+        // An office document opens in Hearth Office, full screen with its
+        // name in the bar; Done returns to Files.
+        toFiles()
+        tap("file.Budget 2026.xlsx")
+        wait("web.done")
         Thread.sleep(forTimeInterval: 2)
-        shot("demo", "06-mail")
-        if split {
-            sidebar("nav.calendar")
-        } else {
-            app.tabBars.buttons["More"].tap()
-            wait("more")
-            shot("demo", "06-more")
-            tap("app.calendar")
-        }
-        wait("web.page")
-        Thread.sleep(forTimeInterval: 2)
-        shot("demo", "06-calendar")
+        shot("demo", "06-office")
+        tap("web.done")
         home()
 
         openSettings()

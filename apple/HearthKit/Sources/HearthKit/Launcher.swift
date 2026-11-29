@@ -32,11 +32,14 @@ public struct WebScreen: Identifiable, Equatable, Sendable {
     public let form: Data
     /// The page it lands on (a path of Hearth's web app).
     public let next: String
+    /// Its name in the bar (a file's), when the opener knows it.
+    public let title: String?
 
-    public init(_ ticket: WebTicket) throws {
+    public init(_ ticket: WebTicket, title: String? = nil) throws {
         guard let url = URL(string: ticket.exchangeUrl) else { throw PasskeyError.malformed("exchangeUrl") }
         exchange = url
         next = ticket.next
+        self.title = title
         form = Data(Self.formEncoded([("ticket", ticket.ticket), ("next", ticket.next)]).utf8)
     }
 
@@ -61,32 +64,21 @@ public enum Launcher {
     }
 }
 
-/// The app's places for an account: Home and Files are native and always
-/// there; Mail and Calendar are main places when the account has them;
-/// the rest are More's list (phones) or the sidebar's Apps (iPad, Mac).
-/// The web's Dashboard is left out: the native Home takes its place.
+/// The app's places for an account (Maintainer, 2026-11-29: "App must not have
+/// everything. Just things people need to be on mobile", "Talk in mobile
+/// too"): Home and Files are native and always there; the reader's
+/// Library, Talk and Mail are web places when the account has them.
+/// Office documents, PDFs and books open from Files; contacts, calendars
+/// and tasks sync into the system's apps; the rest stays on the web.
 public enum Navigation {
-    /// The main web places, in this order, when the account has them.
-    static let main = ["mail", "calendar"]
-    /// How many of them a phone's tab bar holds beside Home, Files and More.
-    public static let mainOnPhones = 1
-    static let dashboard = "home"
+    /// The web places, in this order, with their web paths.
+    static let places: [(id: String, path: String)] = [("reader", "/files/library"), ("talk", "/talk"), ("mail", "/mail")]
 
-    /// The account's main web places (Mail, Calendar), in that order.
-    public static func mainApps(_ account: Account) -> [LauncherItem] {
-        let items = Launcher.items(for: account)
-        return main.compactMap { id in items.first { $0.id == id } }
-    }
-
-    /// The phones' tabs beyond Home and Files.
-    public static func phoneTabs(_ account: Account) -> [LauncherItem] {
-        Array(mainApps(account).prefix(mainOnPhones))
-    }
-
-    /// The rest, in the account's order: everything that is not Files,
-    /// the Dashboard, or one of `shown`.
-    public static func rest(_ account: Account, shown: [LauncherItem]) -> [LauncherItem] {
-        let ids = Set(shown.map(\.id))
-        return Launcher.items(for: account).filter { $0.id != "files" && $0.id != dashboard && !ids.contains($0.id) }
+    /// The account's web places, in that order: its own name for each,
+    /// and the path the app opens (Library's, not the launcher's /reader).
+    public static func webPlaces(_ account: Account) -> [LauncherItem] {
+        places.compactMap { p in
+            account.apps.first { $0.id == p.id }.map { LauncherItem(id: p.id, name: $0.name, destination: .web(path: p.path)) }
+        }
     }
 }

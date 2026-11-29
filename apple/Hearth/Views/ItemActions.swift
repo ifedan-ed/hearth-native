@@ -116,7 +116,7 @@ struct ItemMenu: View {
 func openEntry(_ entry: FileEntry, files: FilesModel, presenter: Presenter, app: AppModel) async {
     switch await files.open(entry) {
     case .preview(let url, _): presenter.previewing = url
-    case .web(let path): await app.openWeb(path)
+    case .web(let path, let title): await app.openWeb(path, title: title)
     case nil: break
     }
 }

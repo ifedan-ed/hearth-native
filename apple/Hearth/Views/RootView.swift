@@ -39,9 +39,18 @@ struct RootView: View {
         // both arrive here (SwiftUI hands universal links to onOpenURL).
         .onOpenURL { app.open($0) }
         .task { if let link = LaunchSettings.testLink { app.open(link) } }
-        .sheet(item: webScreen) { screen in
-            WebSheet(request: screen.request, title: webTitle(screen.next)) { app.webScreenClosed() }
+        // A file opened in Office, the PDF app or the reader (or a Hearth
+        // page from a link) covers the screen on iPhone and iPad, under the
+        // app's bar with the file's name; on the Mac, a sheet.
+        #if os(iOS)
+        .fullScreenCover(item: webScreen) { screen in
+            WebSheet(request: screen.request, title: screen.title ?? webTitle(screen.next)) { app.webScreenClosed() }
         }
+        #else
+        .sheet(item: webScreen) { screen in
+            WebSheet(request: screen.request, title: screen.title ?? webTitle(screen.next)) { app.webScreenClosed() }
+        }
+        #endif
         .sheet(item: publicLink) { link in
             WebSheet(request: URLRequest(url: link.url), title: "Shared link") { app.routeOpened() }
         }

@@ -213,20 +213,13 @@ struct LauncherAndSyncTests {
         #expect(items.map(\.destination) == [.files, .web(path: "/mail")])
     }
 
-    @Test func navigationHasMainPlacesAndMore() {
-        let a = account(apps: ["home", "files", "talk", "calendar", "mail", "notes"])
-        // Mail before Calendar, whatever the account's order.
-        #expect(Navigation.mainApps(a).map(\.id) == ["mail", "calendar"])
-        #expect(Navigation.phoneTabs(a).map(\.id) == ["mail"])
-        // More: the rest in the account's order, no Files, no Dashboard.
-        #expect(Navigation.rest(a, shown: Navigation.phoneTabs(a)).map(\.id) == ["talk", "calendar", "notes"])
-        #expect(Navigation.rest(a, shown: Navigation.mainApps(a)).map(\.id) == ["talk", "notes"])
-    }
-
-    @Test func navigationWithoutMail() {
-        let a = account(apps: ["files", "notes"])
-        #expect(Navigation.phoneTabs(a).isEmpty)
-        #expect(Navigation.rest(a, shown: []).map(\.id) == ["notes"])
+    @Test func navigationHoldsLibraryTalkAndMail() {
+        let a = account(apps: ["home", "files", "talk", "calendar", "mail", "notes", "reader"])
+        // Library, Talk, Mail, whatever the account's order; nothing else.
+        let places = Navigation.webPlaces(a)
+        #expect(places.map(\.id) == ["reader", "talk", "mail"])
+        #expect(places.first?.destination == .web(path: "/files/library"))
+        #expect(Navigation.webPlaces(account(apps: ["files", "notes"])).isEmpty)
     }
 
     final class Browser: BrowserPresenter {

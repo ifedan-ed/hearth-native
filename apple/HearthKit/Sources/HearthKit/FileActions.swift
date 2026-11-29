@@ -10,13 +10,34 @@ import HearthCore
 public enum Opening: Equatable, Sendable {
     /// The platform's viewer (Quick Look) on the file's bytes on the device.
     case preview(URL, stale: Bool)
-    /// A screen of Hearth's, signed in (books, in the reader).
-    case web(path: String)
+    /// A screen of Hearth's, signed in, named `title` (office documents in
+    /// Hearth Office, PDFs in the PDF app, books in the reader).
+    case web(path: String, title: String)
 }
 
 extension FileEntry {
     /// A book: EPUB, read in Hearth's reader until N3 makes it native.
     public var isBook: Bool { mime == "application/epub+zip" || name.lowercased().hasSuffix(".epub") }
+
+    /// Where Hearth's web opens the file, when it does: office documents in
+    /// Hearth Office (to edit), PDFs in the PDF app, books in the reader.
+    /// Anything else opens in the platform's viewer.
+    public var webPath: String? {
+        if isDir { return nil }
+        let ext = (name as NSString).pathExtension.lowercased()
+        if Self.office.contains(ext) { return "/office/\(id)" }
+        if mime == "application/pdf" || ext == "pdf" { return "/pdf/\(id)" }
+        if isBook { return "/reader/\(id)" }
+        return nil
+    }
+
+    /// What Hearth Office edits: Word, Excel and PowerPoint and their
+    /// OpenDocument kinds (the web's office.ts list, its common part).
+    static let office: Set<String> = [
+        "docx", "docm", "dotx", "doc", "odt", "ott", "rtf",
+        "xlsx", "xlsm", "xltx", "xls", "ods", "ots", "csv",
+        "pptx", "pptm", "potx", "ppsx", "ppt", "odp", "otp",
+    ]
 
     /// Rights (FileItem.permissions).
     public var mayChange: Bool { perms & 2 != 0 }
@@ -27,11 +48,12 @@ extension FileEntry {
 }
 
 extension FilesModel {
-    /// Opens a file: books in the reader, anything else in the platform's
-    /// viewer from its bytes (fetched now unless a current copy is on the
-    /// device; offline, an older copy is shown as it is).
+    /// Opens a file: office documents, PDFs and books in Hearth's web
+    /// (webPath), anything else in the platform's viewer from its bytes
+    /// (fetched now unless a current copy is on the device; offline, an
+    /// older copy is shown as it is).
     public func open(_ entry: FileEntry) async -> Opening? {
-        if entry.isBook { return .web(path: "/reader/\(entry.id)") }
+        if let path = entry.webPath { return .web(path: path, title: entry.name) }
         do {
             let o = try await core.openFile(path: entry.path)
             return .preview(URL(fileURLWithPath: o.local), stale: o.stale)

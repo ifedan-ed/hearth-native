@@ -1,9 +1,9 @@
 // The signed-in frame (docs/design.md, "Navigation"). Phones: a tab bar
-// with Home, Files, Mail and More (the account's other apps as a list).
-// iPad and Mac: a sidebar with Home, Files' places, the main apps (Mail,
-// Calendar) and the rest under Apps. The app opens on Home, never on a
-// grid of apps; the areas not native yet are web places in the app's own
-// frame (WebPage.swift), kept warm for the session.
+// with Home, Files, Library, Talk and Mail; Settings from the account's
+// button. iPad and Mac: a sidebar with Home, Files' places, Library, Talk,
+// Mail and Settings. The app opens on Home, never on a grid of apps; the
+// web places are Hearth's pages in the app's own frame (WebPage.swift),
+// kept warm for the session.
 
 import HearthCore
 import HearthKit
@@ -11,7 +11,7 @@ import SwiftUI
 
 /// The tabs of a phone.
 enum PhoneTab: Hashable {
-    case home, files, more
+    case home, files
     case app(String)
 }
 
@@ -29,7 +29,7 @@ struct PhoneShell: View {
 
     var body: some View {
         if let files = app.files {
-            let main = Navigation.phoneTabs(account)
+            let main = Navigation.webPlaces(account)
             TabView(selection: $tab) {
                 Tab(value: PhoneTab.home) {
                     NavigationStack {
@@ -55,12 +55,6 @@ struct PhoneShell: View {
                         NavigationStack { appScreen(item) }
                     } label: { TabLabel(title: item.name, icon: AppIcon.name(item.id)) }
                 }
-                Tab(value: PhoneTab.more) {
-                    NavigationStack {
-                        MoreView(account: account, apps: Navigation.rest(account, shown: main), places: places,
-                                 settingsShown: $settingsShown)
-                    }
-                } label: { TabLabel(title: "More", icon: "ic_more_horizontal") }
             }
             .sheet(isPresented: $settingsShown) {
                 NavigationStack { SettingsView(account: account, core: app.core) }
@@ -76,11 +70,14 @@ struct PhoneShell: View {
         }
     }
 
-    /// A main app's web place, with Mail's New in its bar.
+    /// A web place, with Mail's New and the account's button in its bar.
     @ViewBuilder private func appScreen(_ item: LauncherItem) -> some View {
         if case .web(let path) = item.destination {
             AppWebScreen(key: "app.\(item.id)", path: path, title: item.name, places: places)
-                .toolbar { ComposeButton(item: item, places: places, origin: app.links.origin) }
+                .toolbar {
+                    ComposeButton(item: item, places: places, origin: app.links.origin)
+                    SettingsButton(shown: $settingsShown, account: account)
+                }
         }
     }
 }
@@ -115,12 +112,12 @@ struct ComposeButton: ToolbarContent {
     }
 }
 
-/// The main web places start loading a moment after the first screen is
-/// up, so their first visit shows a page, not a loading one.
+/// The web places start loading a moment after the first screen is up, so
+/// their first visit shows a page, not a loading one.
 @MainActor
 func prewarm(_ places: WebPlaces, account: Account, core: any HearthProtocol) async {
     try? await Task.sleep(for: .milliseconds(1500))
-    for item in Navigation.mainApps(account) {
+    for item in Navigation.webPlaces(account) {
         if case .web(let path) = item.destination {
             try? await places.open("app.\(item.id)", path: path, core: core)
         }
@@ -147,7 +144,7 @@ struct SplitShell: View {
 
     var body: some View {
         if let files = app.files {
-            let main = Navigation.mainApps(account)
+            let main = Navigation.webPlaces(account)
             NavigationSplitView {
                 List(selection: $selection) {
                     Label { Text("Home") } icon: { Image(selection == .home ? "ic_app_home_on" : "ic_app_home") }
@@ -163,8 +160,8 @@ struct SplitShell: View {
                                 .accessibilityIdentifier("place.\(entry.path)")
                         }
                     }
-                    Section("Apps") {
-                        ForEach(main + Navigation.rest(account, shown: main)) { item in
+                    Section {
+                        ForEach(main) { item in
                             Label { Text(item.name) } icon: { Image(AppIcon.name(item.id, on: selection == .app(item.id))) }
                                 .tag(SidebarItem.app(item.id))
                                 .accessibilityIdentifier("nav.\(item.id)")
@@ -219,7 +216,7 @@ struct SplitShell: View {
             FilesStack(files: files, place: .myFiles, root: path, settingsShown: $settingsShown, account: account,
                        switcher: nil, presenter: presenter, presents: false)
         case .app(let id):
-            if let item = Launcher.items(for: account).first(where: { $0.id == id }), case .web(let path) = item.destination {
+            if let item = Navigation.webPlaces(account).first(where: { $0.id == id }), case .web(let path) = item.destination {
                 NavigationStack {
                     AppWebScreen(key: "app.\(id)", path: path, title: item.name, places: places)
                         .toolbar { ComposeButton(item: item, places: places, origin: app.links.origin) }

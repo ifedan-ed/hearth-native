@@ -126,13 +126,11 @@ enum FileKind {
     }
 }
 
-/// An app's icon in Hearth's set, by Hearth's id (the outline one, or the
-/// filled one for the open place).
+/// A place's icon in Hearth's set, by Hearth's id (the outline one, or the
+/// filled one for the open place): the reader's is Library's book.
 enum AppIcon {
     static func name(_ id: String, on: Bool = false) -> String {
-        let known: Set = ["home", "mail", "calendar", "contacts", "tasks", "files", "photos", "notes", "deck",
-                          "references", "appointments", "copilot", "teams", "spaces", "pdf", "passwords", "talk", "office"]
-        let base = known.contains(id) ? "ic_app_\(id)" : "ic_apps"
+        let base = id == "reader" ? "ic_app_library" : "ic_app_\(id)"
         return on ? base + "_on" : base
     }
 }
