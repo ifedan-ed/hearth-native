@@ -112,6 +112,8 @@ class WebViews(private val context: Context, private val host: String) {
   if (window.__hearthTouchWatch) return;
   window.__hearthTouchWatch = true;
   document.addEventListener('touchstart', function (e) {
+    // Two fingers (a pinch, a zoom) are never a pull to refresh.
+    if (e.touches.length > 1) { HearthApp.atTop(false); return; }
     var top = true;
     for (var n = e.target; n && n.nodeType === 1; n = n.parentElement) {
       if (n.scrollTop > 0) { top = false; break; }
