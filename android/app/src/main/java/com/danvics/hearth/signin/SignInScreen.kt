@@ -89,7 +89,13 @@ private fun FirstStep(ui: SignInUi, model: SignInModel, passkeys: PasskeyPrompt)
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     // The keyboard goes when a step is sent, so the next screen is not under it.
-    val submit = { focus.clearFocus(); keyboard?.hide(); model.submitPassword() }
+    val submit = {
+        focus.clearFocus()
+        keyboard?.hide()
+        // Sign-in to the first screen with content (Home's recent files).
+        com.danvics.hearth.app.Timings.start(com.danvics.hearth.app.Timings.SIGN_IN)
+        model.submitPassword()
+    }
     Title(R.string.sign_in)
     OutlinedTextField(
         shape = MaterialTheme.shapes.medium,

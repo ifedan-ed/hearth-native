@@ -191,6 +191,7 @@ class FilesModel(
      *  from its copy on the device (fetched first when it has none). */
     fun openFile(e: FileEntry) {
         when (WebKind.of(e)) {
+            WebKind.Office -> opening.tryEmit(Opening.Web("/office/${e.id}", e.name))
             WebKind.Pdf -> opening.tryEmit(Opening.Web("/pdf/${e.id}", e.name))
             WebKind.Book -> opening.tryEmit(Opening.Web("/reader/${e.id}", e.name))
             null -> fetch(e) { Opening.View(e, it) }
@@ -203,12 +204,8 @@ class FilesModel(
     private fun fetch(e: FileEntry, then: (String) -> Opening) {
         if (fetching != null) return
         fetching = e.path
-        Timings.start(Timings.OPEN_FILE)
         viewModelScope.launch {
-            call { withContext(Dispatchers.Default) { core.openFile(e.path) } }?.let {
-                Timings.end(Timings.OPEN_FILE)
-                opening.tryEmit(then(it.local))
-            }
+            call { withContext(Dispatchers.Default) { core.openFile(e.path) } }?.let { opening.tryEmit(then(it.local)) }
             fetching = null
         }
     }
