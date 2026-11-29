@@ -34,7 +34,7 @@ object DavDevice {
     }
 
     /**
-     * Waits until both stores have finished a sync that ended after [since]
+     * Waits until every store has finished a sync that started after [since]
      * (the adapters record each end: SystemAccount.synced), 90 s at most.
      * Android's own pending flag cannot be waited on: a periodic sync is
      * always pending.
@@ -51,7 +51,9 @@ object DavDevice {
                 asked = System.currentTimeMillis()
             }
             val done = SystemAccount.authorities(ctx).all { a ->
-                (SystemAccount.lastSync(ctx, account, a)?.first ?: 0) > since && !ContentResolver.isSyncActive(account, a)
+                // A sync that started after [since]: one already running
+                // when it was asked for may not have seen the changes.
+                (SystemAccount.lastSync(ctx, account, a)?.started ?: -1) > since && !ContentResolver.isSyncActive(account, a)
             }
             if (done) return
             Thread.sleep(300)
