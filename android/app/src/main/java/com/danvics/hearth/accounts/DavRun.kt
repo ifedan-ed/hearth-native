@@ -47,6 +47,7 @@ interface DavStore {
  */
 fun runSync(context: Context, account: Account, authority: String, store: DavStore, result: SyncResult) {
     val started = System.currentTimeMillis()
+    var cancelled = false
     try {
         DavSync(SystemAccount.config(context, account)).use { sync -> runBlocking {
             val cols = sync.collections().filter(store::accepts)
@@ -68,6 +69,7 @@ fun runSync(context: Context, account: Account, authority: String, store: DavSto
         // Android cancelled the sync (the account removed, the sync turned
         // off): what was confirmed stays, the rest runs again next time.
         Log.i(TAG, "$authority: cancelled")
+        cancelled = true
     } catch (e: CoreException.Offline) {
         result.stats.numIoExceptions++
     } catch (e: CoreException.SignedOut) {
@@ -88,7 +90,8 @@ fun runSync(context: Context, account: Account, authority: String, store: DavSto
         Log.e(TAG, "the store of $authority refused", e)
         result.databaseError = true
     } finally {
-        SystemAccount.synced(context, account, authority, started, !result.hasError())
+        // A cancelled run is no sync: the last one stays the last.
+        if (!cancelled) SystemAccount.synced(context, account, authority, started, !result.hasError())
     }
 }
 
