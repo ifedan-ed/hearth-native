@@ -694,8 +694,8 @@ release_links() {
 }
 
 # The signed release APK used as a person would, against live Hearth: the
-# temporary account typed into sign-in, then Home, Files, a folder,
-# Library, Talk and Mail, light and dark, each screen kept as
+# temporary account typed into sign-in, then Home, Files, a folder, an
+# office document and a PDF, Library, Talk and Mail, light and dark, each screen kept as
 # phone-release-<theme>-<screen>.png; then cold starts from the app's own
 # cache (median of five, "Fully drawn").
 release_walk() {
@@ -713,6 +713,10 @@ release_walk() {
     tap Files || true; sleep 3; adb exec-out screencap -p > "$p-files.png"
     tap Notes || true; sleep 3; adb exec-out screencap -p > "$p-folder.png"
     adb shell input keyevent KEYCODE_BACK; sleep 1
+    # Office documents and PDFs open full screen (an account without
+    # them skips these screens).
+    tap Report.docx && { sleep 12; adb exec-out screencap -p > "$p-office.png"; adb shell input keyevent KEYCODE_BACK; sleep 2; }
+    tap Reading.pdf && { sleep 10; adb exec-out screencap -p > "$p-pdf.png"; adb shell input keyevent KEYCODE_BACK; sleep 2; }
     tap Library || true; sleep 8; adb exec-out screencap -p > "$p-library.png"
     tap Talk || true; sleep 8; adb exec-out screencap -p > "$p-talk.png"
     tap Mail || true; sleep 8; adb exec-out screencap -p > "$p-mail.png"

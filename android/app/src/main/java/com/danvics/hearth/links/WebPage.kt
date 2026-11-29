@@ -16,6 +16,9 @@ import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsPropertyKey
+import androidx.compose.ui.semantics.SemanticsPropertyReceiver
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
@@ -56,7 +59,7 @@ fun WebPage(
         // One node per place: switching tabs from one web place to another
         // must not reuse the frame holding the other place's view.
         key(place) { AndroidView(
-            modifier = Modifier.fillMaxSize().testTag(tag),
+            modifier = Modifier.fillMaxSize().testTag(tag).semantics { webPath = place.path },
             factory = { context ->
                 SwipeRefreshLayout(context).apply {
                     // A view kept from an earlier visit leaves its old frame first.
@@ -80,3 +83,8 @@ fun WebPage(
         ) }
     }
 }
+
+/** The path of the page a web screen shows, in its semantics: not read
+ *  aloud (no accessibility role reads a custom key); for the UI tests. */
+val WebPath = SemanticsPropertyKey<String>("WebPath")
+var SemanticsPropertyReceiver.webPath by WebPath

@@ -308,7 +308,7 @@ private fun ListPane(
 /** One may make things in the folder shown (Hearth's create right). */
 private fun canCreate(model: FilesModel): Boolean {
     if (model.stack.size == 1) return true
-    val e = model.core.fileEntry(model.current) ?: return true
+    val e = ended(null) { model.core.fileEntry(model.current) } ?: return true
     return e.perms and 4L != 0L
 }
 
@@ -591,7 +591,7 @@ private fun EntryPage(model: FilesModel, e: FileEntry, act: (FileEntry, Action) 
 @Composable
 fun EntryDetails(model: FilesModel, e: FileEntry, act: (FileEntry, Action) -> Unit) {
     // The row as the cache has it now (a favourite or a pin changed it).
-    val live = (if (e.path.isEmpty()) null else model.core.fileEntry(e.path)) ?: e
+    val live = (if (e.path.isEmpty()) null else ended(null) { model.core.fileEntry(e.path) }) ?: e
     LazyColumn(Modifier.fillMaxWidth().testTag("details")) {
         item {
             Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -635,7 +635,7 @@ fun EntryDetails(model: FilesModel, e: FileEntry, act: (FileEntry, Action) -> Un
                 "public" -> Fact(R.string.shared, stringResource(R.string.shared_public))
             }
             if (live.onDevice == OnDevice.KEPT) {
-                val by = model.core.keptBy(live.path)
+                val by = ended(null) { model.core.keptBy(live.path) }
                 Fact(R.string.offline_files, if (by == null || by == live.path) stringResource(R.string.kept_offline) else stringResource(R.string.kept_by_folder, by.substringAfterLast('/')))
             }
         }
