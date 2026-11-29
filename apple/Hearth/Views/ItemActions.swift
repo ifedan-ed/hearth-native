@@ -124,31 +124,26 @@ struct ItemPresentations: ViewModifier {
     func body(content: Content) -> some View {
         content
             .quickLookPreview($presenter.previewing)
-            .alert("Rename", isPresented: shown(\.renaming)) {
-                TextField("Name", text: $presenter.newName)
-                    .accessibilityIdentifier("rename.field")
-                Button("Rename") {
-                    if let e = presenter.renaming { Task { await files.rename(e, to: presenter.newName) } }
+            // One alert for the three questions: several alerts on one view
+            // left the Mac's delete question unshown.
+            .alert(promptTitle, isPresented: prompting) {
+                if presenter.deleting != nil {
+                    Button("Delete", role: .destructive) {
+                        if let e = presenter.deleting { Task { await files.delete(e) } }
+                    }
+                    .accessibilityIdentifier("delete.confirm")
+                } else {
+                    TextField("Name", text: $presenter.newName)
+                        .accessibilityIdentifier(presenter.renaming != nil ? "rename.field" : "newfolder.field")
+                    Button(presenter.renaming != nil ? "Rename" : "Create") {
+                        if let e = presenter.renaming {
+                            Task { await files.rename(e, to: presenter.newName) }
+                        } else if let dir = presenter.newFolderIn {
+                            Task { await files.makeFolder(in: dir, name: presenter.newName) }
+                        }
+                    }
+                    .accessibilityIdentifier(presenter.renaming != nil ? "rename.confirm" : "newfolder.confirm")
                 }
-                .accessibilityIdentifier("rename.confirm")
-                Button("Cancel", role: .cancel) {}
-            }
-            .alert("New folder", isPresented: shown(\.newFolderIn)) {
-                TextField("Name", text: $presenter.newName)
-                    .accessibilityIdentifier("newfolder.field")
-                Button("Create") {
-                    if let dir = presenter.newFolderIn { Task { await files.makeFolder(in: dir, name: presenter.newName) } }
-                }
-                .accessibilityIdentifier("newfolder.confirm")
-                Button("Cancel", role: .cancel) {}
-            }
-            // An alert, not a confirmation dialog: on the Mac a dialog asked
-            // for from a context menu never appeared.
-            .alert(presenter.deleting.map { "Delete \($0.name)?" } ?? "", isPresented: shown(\.deleting)) {
-                Button("Delete", role: .destructive) {
-                    if let e = presenter.deleting { Task { await files.delete(e) } }
-                }
-                .accessibilityIdentifier("delete.confirm")
                 Button("Cancel", role: .cancel) {}
             }
             .sheet(item: $presenter.moving) { entry in
@@ -178,9 +173,23 @@ struct ItemPresentations: ViewModifier {
                        file: presenter.exporting?.url) { _ in presenter.exporting = nil }
     }
 
-    /// A Bool binding for "this optional is set".
-    private func shown<T>(_ key: ReferenceWritableKeyPath<Presenter, T?>) -> Binding<Bool> {
-        Binding(get: { presenter[keyPath: key] != nil }, set: { if !$0 { presenter[keyPath: key] = nil } })
+    /// The alert's title: delete, rename or a new folder.
+    private var promptTitle: String {
+        if let e = presenter.deleting { return "Delete \(e.name)?" }
+        return presenter.renaming != nil ? "Rename" : "New folder"
+    }
+
+    /// Whether a question is up; closing it clears all three.
+    private var prompting: Binding<Bool> {
+        Binding(
+            get: { presenter.deleting != nil || presenter.renaming != nil || presenter.newFolderIn != nil },
+            set: {
+                if !$0 {
+                    presenter.deleting = nil
+                    presenter.renaming = nil
+                    presenter.newFolderIn = nil
+                }
+            })
     }
 }
 
