@@ -16,7 +16,8 @@
 //!   tampered        the bytes changed after signing (build N + 1)
 //!   wrong-platform  a build for the other platform
 //!   wrong-package   a build of another app
-//!   bad-hash        signed, but the file is not the one it names
+//!   bad-hash        signed, but the file is not the one it names (the
+//!                   same size, one byte different)
 //!
 //! The Android build's file is the APK given with `--release-apk PATH`
 //! (the lane passes the app's own debug APK, so the system's installer
@@ -124,12 +125,19 @@ impl Releases {
             "wrong-package" => (platform, "com.example.other"),
             _ => (platform, PACKAGE),
         };
-        let content: &[u8] = if self.case == "bad-hash" { b"not the build" } else { self.content(platform) };
+        // bad-hash: the manifest names a file of the same size with one
+        // byte changed, so only the SHA-256 can tell them apart.
+        let mut content = self.content(platform).to_vec();
+        if self.case == "bad-hash"
+            && let Some(last) = content.last_mut()
+        {
+            *last ^= 1;
+        }
         let ext = if file_platform == "android" { "apk" } else { "ipa" };
         let manifest = json!({
             "schema": 1, "platform": file_platform, "package": package, "version": "9.9.9", "build": self.build,
             "file": format!("{file_platform}/hearth-9.9.9-{}.{ext}", self.build),
-            "sha256": Sha256::digest(content).iter().map(|b| format!("{b:02x}")).collect::<String>(),
+            "sha256": Sha256::digest(&content).iter().map(|b| format!("{b:02x}")).collect::<String>(),
             "size": content.len(), "date": "2026-11-29T12:00:00Z"
         });
         let bytes = serde_json::to_vec(&manifest).expect("a manifest");
