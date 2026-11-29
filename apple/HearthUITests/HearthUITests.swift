@@ -267,7 +267,8 @@ final class HearthUITests: XCTestCase {
         wait("file.Documents")
         tap("new.menu")
         choose("new.testfile", "Test file")
-        wait("file.Test upload.txt", timeout: 20)
+        Thread.sleep(forTimeInterval: 3)
+        find("file.Test upload.txt")
         shot("upload", "01-uploaded")
         tap("new.menu")
         choose("new.testfile", "Test file")
@@ -299,7 +300,7 @@ final class HearthUITests: XCTestCase {
         wait("sharing.found.Ada Lovelace")
         shot("sharing", "02-found")
         tap("sharing.found.Ada Lovelace")
-        wait("sharing.person.Ada Lovelace")
+        find("sharing.person.Ada Lovelace")
         reveal("sharing.person.Ada Lovelace")
         shot("sharing", "03-shared")
         tap("sharing.done")
@@ -416,7 +417,32 @@ final class HearthUITests: XCTestCase {
         let e = element(id)
         if !e.waitForExistence(timeout: 10) { shot("failed", id) }
         XCTAssertTrue(e.exists, "\(id) did not appear")
+        scrollTo(e)
         e.tap()
+    }
+
+    /// Waits for an element a lazy list may not have made yet: scrolls
+    /// down between looks (the largest text sizes).
+    private func find(_ id: String, file: StaticString = #filePath, line: UInt = #line) {
+        let e = element(id)
+        for _ in 0..<6 where !e.waitForExistence(timeout: 3) {
+            #if os(iOS)
+            app.swipeUp()
+            #endif
+        }
+        if !e.exists {
+            shot("failed", id)
+            XCTFail("\(id) did not appear", file: file, line: line)
+        }
+    }
+
+    /// Scrolls until the element can be touched (at the largest text sizes
+    /// rows and sidebar places lie below the fold, or above it).
+    private func scrollTo(_ e: XCUIElement) {
+        #if os(iOS)
+        for _ in 0..<5 where !e.isHittable { app.swipeUp() }
+        for _ in 0..<8 where !e.isHittable { app.swipeDown() }
+        #endif
     }
 
     private func type(_ id: String, _ text: String) {
@@ -496,6 +522,8 @@ final class HearthUITests: XCTestCase {
                           "offline": "Offline"]
             let b = app.buttons[titles[place]!].firstMatch
             XCTAssertTrue(b.waitForExistence(timeout: 5), "\(place) is not in the switcher")
+            // A long menu at the largest text sizes scrolls.
+            for _ in 0..<4 where !b.isHittable { app.swipeUp() }
             b.tap()
         }
     }
@@ -507,6 +535,8 @@ final class HearthUITests: XCTestCase {
         XCTAssertTrue(row.waitForExistence(timeout: 10), "file.\(name) did not appear")
         row.rightClick()
         #else
+        find("file.\(name)")
+        scrollTo(element("file.\(name)"))
         tap("file.\(name).menu")
         #endif
     }
