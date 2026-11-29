@@ -51,6 +51,7 @@ impl CoreObserver for Seen {
         self.0.lock().unwrap().push(p);
     }
     fn signed_out(&self) {}
+    fn wiped(&self) {}
     fn transfers_changed(&self) {}
     fn transfer_progress(&self, _: i64, _: i64, _: i64) {}
 }

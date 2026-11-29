@@ -12,4 +12,9 @@ interface Sealer {
     /** The bytes back; throws [java.security.GeneralSecurityException]
      *  when they were not sealed by this key or were changed. */
     fun open(sealed: ByteArray): ByteArray
+
+    /** Destroys the key (a wiped device): what it sealed can never be
+     *  opened again; the next seal makes a new key. A key held only in
+     *  memory (the JVM tests') has nothing to destroy. */
+    fun destroy() {}
 }
