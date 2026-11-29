@@ -115,15 +115,17 @@ object SystemAccount {
     fun filled(context: Context, account: Account, authority: String) =
         AccountManager.get(context).setUserData(account, FRESH + authority, null)
 
-    /** Records the end of a sync of [authority]: when, and whether it
-     *  went through ([lastSync]). */
-    fun synced(context: Context, account: Account, authority: String, ok: Boolean) =
-        AccountManager.get(context).setUserData(account, LAST + authority, "${System.currentTimeMillis()} ${if (ok) "ok" else "failed"}")
+    /** Records a sync of [authority]: when it started and ended, and
+     *  whether it went through ([lastSync]). */
+    fun synced(context: Context, account: Account, authority: String, started: Long, ok: Boolean) =
+        AccountManager.get(context).setUserData(account, LAST + authority, "${System.currentTimeMillis()} $started ${if (ok) "ok" else "failed"}")
 
-    /** The end of the last sync of [authority]: Unix milliseconds and
-     *  whether it went through; null before the first. */
-    fun lastSync(context: Context, account: Account, authority: String): Pair<Long, Boolean>? =
-        AccountManager.get(context).getUserData(account, LAST + authority)?.split(' ')?.let { it[0].toLong() to (it[1] == "ok") }
+    /** The last sync of [authority]; null before the first. */
+    fun lastSync(context: Context, account: Account, authority: String): LastSync? =
+        AccountManager.get(context).getUserData(account, LAST + authority)?.split(' ')?.let { LastSync(it[0].toLong(), it[1].toLong(), it[2] == "ok") }
+
+    /** A sync's end and start (Unix milliseconds) and whether it went through. */
+    data class LastSync(val ended: Long, val started: Long, val ok: Boolean)
 
     /** Asks for a sync of both stores now. */
     fun syncNow(context: Context, account: Account) {

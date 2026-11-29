@@ -151,8 +151,8 @@ class SystemAccountModel(
     private fun current(): SystemAccountState {
         val a = SystemAccount.find(context) ?: return SystemAccountState.Off
         val ends = SystemAccount.authorities(context).map { SystemAccount.lastSync(context, a, it) }
-        val last = if (ends.all { it != null }) ends.minOf { it!!.first } else null
-        return SystemAccountState.On(a.name, SystemAccount.syncing(context, a), last, ends.any { it?.second == false })
+        val last = if (ends.all { it != null }) ends.minOf { it!!.ended } else null
+        return SystemAccountState.On(a.name, SystemAccount.syncing(context, a), last, ends.any { it?.ok == false })
     }
 
     private fun prefs() = context.getSharedPreferences("accounts", Context.MODE_PRIVATE)

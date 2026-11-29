@@ -88,7 +88,7 @@ fun runSync(context: Context, account: Account, authority: String, store: DavSto
         Log.e(TAG, "the store of $authority refused", e)
         result.databaseError = true
     } finally {
-        SystemAccount.synced(context, account, authority, !result.hasError())
+        SystemAccount.synced(context, account, authority, started, !result.hasError())
     }
 }
 
