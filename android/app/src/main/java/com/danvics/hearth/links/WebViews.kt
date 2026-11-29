@@ -5,6 +5,7 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.net.Uri
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
@@ -89,6 +90,7 @@ class WebViews(private val context: Context, private val host: String) {
             override fun onPageFinished(view: WebView, url: String?) {
                 place.loading = false
                 place.painted = true
+                place.path = url?.let(Uri::parse)?.path.orEmpty()
                 view.evaluateJavascript(TOUCH_WATCH, null)
             }
 
@@ -138,6 +140,11 @@ class WebPlace internal constructor(val view: WebView) {
     /** Some page has painted: until then the view stays hidden on the
      *  theme's ground. */
     var painted by mutableStateOf(false)
+        internal set
+
+    /** The path of the page shown (the screen's semantics carry it, so a
+     *  test can tell which page a place shows). */
+    var path by mutableStateOf("")
         internal set
 
     /** The page has somewhere to go back to. */
