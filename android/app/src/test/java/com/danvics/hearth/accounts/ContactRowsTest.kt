@@ -31,7 +31,9 @@ class ContactRowsTest {
     @Test
     fun rowsReadBackUnchangedKeepEveryFieldAsHearthSentIt() {
         val back = ContactRows.contactOf(ContactRows.rowsOf(ada), ada, ada.photo)
-        assertEquals(ada.copy(photo = ByteArray(0)), back.copy(photo = ByteArray(0)))
+        // ByteArray compares by reference in a data class: the photo apart.
+        val none = ByteArray(0)
+        assertEquals(ada.copy(photo = none), back.copy(photo = none))
         assertArrayEquals(ada.photo, back.photo)
         assertEquals(listOf("Family"), back.categories)
     }
