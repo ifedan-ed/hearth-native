@@ -127,7 +127,10 @@ struct FileRow: View {
                 }
                 .buttonStyle(RowStyle())
                 .accessibilityIdentifier("file.\(entry.name)")
-                // The same items as a menu beside the row, so they are a tap
+                #if os(iOS)
+                // The same items as a menu beside the row, a tap away (the
+                // Mac has the right click, its own way, and no extra control
+                // per row: a folder of 10,000 draws its first rows faster).
                 // away (and reachable without a long press).
                 Menu { ItemMenu(entry: entry, files: files, presenter: presenter, app: app) } label: {
                     Image(systemName: "ellipsis")
@@ -141,6 +144,7 @@ struct FileRow: View {
                 .accessibilityLabel("More")
                 .accessibilityIdentifier("file.\(entry.name).menu")
                 .padding(.trailing, 8)
+                #endif
             }
             .contextMenu { ItemMenu(entry: entry, files: files, presenter: presenter, app: app) }
         } else {

@@ -196,6 +196,13 @@ public final class FilesModel {
         notice = nil
     }
 
+    /// Reads every folder and place again (a transfer finished: rows'
+    /// marks of what is on the device changed).
+    func reloadShown() {
+        for f in folders.values { f.reload() }
+        for m in placeModels.values { m.reload() }
+    }
+
     func folderChanged(_ path: String) {
         folders[path]?.reload()
         // Favourites, shares and kept files may show rows of that folder.

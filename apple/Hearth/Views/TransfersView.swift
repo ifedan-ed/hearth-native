@@ -83,7 +83,6 @@ struct TransfersView: View {
             }
         }
         .padding(.vertical, 4)
-        .accessibilityIdentifier("transfer.\(t.name)")
     }
 }
 
