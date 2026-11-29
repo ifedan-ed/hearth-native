@@ -129,6 +129,7 @@ struct Launch {
 /// A folder and the folders opened from it.
 struct FilesStack: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.colours) private var colours
     let files: FilesModel
     /// What the stack starts at: My files (at `root`) or another place.
     let place: Place
@@ -155,9 +156,7 @@ struct FilesStack: View {
     var body: some View {
         NavigationStack(path: $opened) {
             top
-                .searchable(text: $query, prompt: "Search")
-                .onChange(of: query) { files.search.search(query) }
-                .onSubmit(of: .search) { Task { await files.search.askHearth(query) } }
+                .modifier(Searching(query: $query, files: files))
                 .navigationDestination(for: String.self) { folder($0) }
         }
         // The sheets' contents see the presenter too: it is set outside
@@ -249,8 +248,17 @@ struct FilesStack: View {
         }
     }
 
+    /// A folder opened in the stack, searchable as the top is (the
+    /// results show over it while there is text).
     private func folder(_ path: String) -> some View {
         FolderView(folder: files.folder(path), files: files, presenter: presenter)
+            .overlay {
+                if !query.trimmingCharacters(in: .whitespaces).isEmpty {
+                    SearchResults(search: files.search, files: files, presenter: presenter)
+                        .background(Color(colours.surface))
+                }
+            }
+            .modifier(Searching(query: $query, files: files))
             .toolbar {
                 TransfersButton(model: files.transfers, presenter: presenter)
                 #if os(iOS)
@@ -290,6 +298,20 @@ struct SettingsButton: ToolbarContent {
             Button("Settings", systemImage: "person.crop.circle") { shown = true }
                 .accessibilityIdentifier("settings.open")
         }
+    }
+}
+
+/// The search field: names on the device as typed, Hearth asked on
+/// submit (and after a pause, by the model).
+struct Searching: ViewModifier {
+    @Binding var query: String
+    let files: FilesModel
+
+    func body(content: Content) -> some View {
+        content
+            .searchable(text: $query, prompt: "Search")
+            .onChange(of: query) { files.search.search(query) }
+            .onSubmit(of: .search) { Task { await files.search.askHearth(query) } }
     }
 }
 
