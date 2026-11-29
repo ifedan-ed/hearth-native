@@ -194,7 +194,9 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
     // of the screen: Hearth is asked at start and whenever the app comes
     // back (the core asks at most once a day); an installation the system
     // ended without installing is offered again.
-    val updates: UpdateModel? = if (Distribution.updatesOn(app)) {
+    // Read once (a call into the package manager), not at every recomposition.
+    val updatesOn = remember { Distribution.updatesOn(app) }
+    val updates: UpdateModel? = if (updatesOn) {
         viewModel(key = "updates-${s.epoch}") {
             val dir = java.io.File(app.cacheDir, "updates").path
             UpdateModel(services.updater(LaunchOrigin.releaseKey(app)), SystemInstaller(app), dir)

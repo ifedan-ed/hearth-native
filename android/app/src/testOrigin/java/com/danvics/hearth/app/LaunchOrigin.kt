@@ -32,7 +32,10 @@ internal object LaunchOrigin {
      *  named none (a test's key never outlives the launch that gave it). */
     fun rememberKey(context: Context, intent: Intent) {
         val key = intent.getStringExtra(KEY_EXTRA) ?: BuildConfig.HEARTH_RELEASE_KEY
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("release-key", key).commit()
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        // Written only when it changes: a disk write on every start would
+        // cost the cold start (measured on this build).
+        if (prefs.getString("release-key", null) != key) prefs.edit().putString("release-key", key).commit()
     }
 
     /** The release key the updater trusts. */
