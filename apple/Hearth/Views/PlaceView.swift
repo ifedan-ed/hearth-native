@@ -9,7 +9,7 @@ import SwiftUI
 struct PlaceView: View {
     let model: PlaceModel
     let files: FilesModel
-    @Environment(Presenter.self) private var presenter
+    let presenter: Presenter
     @Environment(AppModel.self) private var app
     @Environment(\.colours) private var colours
     private static let formats = Formats()
@@ -52,7 +52,7 @@ struct PlaceView: View {
         if row.notPlaced {
             // Shared with one, not in one's files yet: Add to My files.
             HStack {
-                FileRow(entry: row.entry, formats: Self.formats, files: files, detail: row.detail)
+                FileRow(entry: row.entry, formats: Self.formats, files: files, presenter: presenter, app: app, detail: row.detail)
                     .disabled(true)
                 Button("Add to My files") { Task { await files.addToMyFiles(row) } }
                     .buttonStyle(.bordered)
@@ -61,7 +61,7 @@ struct PlaceView: View {
             .listRowInsets(EdgeInsets())
             .listRowBackground(Color.clear)
         } else {
-            FileRow(entry: row.entry, formats: Self.formats, files: files, detail: row.detail)
+            FileRow(entry: row.entry, formats: Self.formats, files: files, presenter: presenter, app: app, detail: row.detail)
                 .listRowInsets(EdgeInsets())
                 .listRowSeparator(.hidden)
                 .listRowBackground(Color.clear)
@@ -101,6 +101,8 @@ struct PlaceView: View {
 struct SearchResults: View {
     let search: SearchModel
     let files: FilesModel
+    let presenter: Presenter
+    @Environment(AppModel.self) private var app
     @Environment(\.colours) private var colours
     private static let formats = Formats()
 
@@ -130,7 +132,7 @@ struct SearchResults: View {
 
     /// A result, with the folder it is in as its second line.
     private func row(_ e: FileEntry) -> some View {
-        FileRow(entry: e, formats: Self.formats, files: files, detail: e.parent)
+        FileRow(entry: e, formats: Self.formats, files: files, presenter: presenter, app: app, detail: e.parent)
             .listRowInsets(EdgeInsets())
             .listRowBackground(Color.clear)
     }
