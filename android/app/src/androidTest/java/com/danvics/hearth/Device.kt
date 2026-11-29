@@ -33,8 +33,31 @@ object Device {
 
     private val prefix: String get() = args.getString("shots") ?: "shot"
 
-    /** The app's core, made for the stand-in. */
-    fun services(): CoreServices = (instrumentation.targetContext.applicationContext as HearthApplication).services(origin)
+    /** The app's core, made for the stand-in (also for what no launch
+     *  names: the workers, the documents provider, the share target). */
+    fun services(): CoreServices {
+        LaunchOrigin.remember(instrumentation.targetContext, origin)
+        return (instrumentation.targetContext.applicationContext as HearthApplication).services(origin)
+    }
+
+    /** The stand-in's tree back as it started (tests that change it). */
+    fun resetStandin() {
+        val c = java.net.URL("$origin/standin/reset").openConnection() as java.net.HttpURLConnection
+        c.requestMethod = "POST"
+        check(c.responseCode == 204) { "reset: ${c.responseCode}" }
+        c.disconnect()
+    }
+
+    /** Signed in as demo without the screens (tests of the provider, the
+     *  share target, the workers). */
+    fun signedInDemo(): com.danvics.hearth.core.HearthInterface {
+        val h = services().hearth
+        runBlocking {
+            signedOut()
+            h.signIn("demo", "demo")
+        }
+        return h
+    }
 
     /** Signed out, with nothing kept: the state a test starts from. */
     fun signedOut() {
