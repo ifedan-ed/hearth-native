@@ -381,11 +381,25 @@ final class HearthUITests: XCTestCase {
         wait("contacts.steps.install", timeout: 30)
         XCTAssertTrue(shownText("contacts.state").hasSuffix("Downloaded"), shownText("contacts.state"))
         shot("contacts", "05-steps")
-        // The Mac's System Settings came to the front with the profile: the
-        // app's window is brought back first, or the click only raises it.
+        #if os(macOS)
+        // The Mac shows its own "Profile Downloaded" alert (OK) and brings
+        // System Settings forward: the alert is answered and the app's
+        // window brought back, or the click only raises it.
+        let notice = XCUIApplication(bundleIdentifier: "com.apple.UserNotificationCenter")
+        if notice.buttons["OK"].firstMatch.waitForExistence(timeout: 10) {
+            shot("contacts", "05-mac-profile-downloaded", query: false)
+            notice.buttons["OK"].firstMatch.tap()
+        }
         app.activate()
+        #endif
         reveal("contacts.remove")
         tap("contacts.remove")
+        #if os(macOS)
+        if !element("contacts.steps.remove").waitForExistence(timeout: 5) {
+            app.activate()
+            tap("contacts.remove")
+        }
+        #endif
         wait("contacts.steps.remove")
         shot("contacts", "06-removed")
     }
