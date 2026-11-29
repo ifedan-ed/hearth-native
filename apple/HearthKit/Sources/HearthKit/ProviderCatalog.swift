@@ -5,6 +5,9 @@
 
 import Foundation
 import HearthCore
+#if canImport(Darwin)
+import Darwin
+#endif
 
 /// Items and changes for the File Provider extension, read from the
 /// core's store (the App Group's, shared with the app).
@@ -57,6 +60,16 @@ public struct ProviderCatalog: Sendable {
     public func refresh(_ container: String) async throws {
         guard let path = path(of: container) else { return }
         _ = try await core.refreshFolder(path: path)
+        Self.returnFreedMemory()
+    }
+
+    /// Hands the pages a large listing left free back to the system: the
+    /// allocator keeps them otherwise, and they count against the
+    /// extension's memory limit (a folder of 10,000 entries).
+    public static func returnFreedMemory() {
+        #if canImport(Darwin)
+        _ = malloc_zone_pressure_relief(nil, 0)
+        #endif
     }
 
     /// The anchor now: the store's last change number.
