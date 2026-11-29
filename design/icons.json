@@ -4,6 +4,8 @@
   "version": "1.1.347",
   "icons": {
     "ic_add": "add_24_regular",
+    "ic_app_calendar": "calendar_ltr_24_regular",
+    "ic_app_contacts": "contact_card_24_regular",
     "ic_app_files": "folder_24_regular",
     "ic_app_files_on": "folder_24_filled",
     "ic_app_home": "home_24_regular",
@@ -14,6 +16,7 @@
     "ic_app_mail_on": "mail_24_filled",
     "ic_app_talk": "chat_24_regular",
     "ic_app_talk_on": "chat_24_filled",
+    "ic_app_tasks": "task_list_square_ltr_24_regular",
     "ic_arrow_back": "arrow_left_24_regular",
     "ic_camera": "camera_24_regular",
     "ic_check": "checkmark_24_regular",
