@@ -18,6 +18,6 @@ jobs:
         with:
           fetch-depth: 0
       - run: git fetch --quiet origin '+refs/heads/*:refs/remotes/origin/*'
-      - uses: ifedan-ed/app-release/actions/public-check@016864a982a16c20a8747b29c8c83a1f12637e29
+      - uses: ifedan-ed/app-release/actions/public-check@c0d6c1b0c9fb50b68ddaea68d2c4d3ed257bb06f
         with:
           denylist: ${{ secrets.PUBLIC_DENYLIST }}
