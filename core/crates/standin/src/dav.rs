@@ -224,13 +224,17 @@ impl Dav {
     /// A DAV request; none if the path is not under the tree.
     pub(crate) fn route(&mut self, m: &Method, path: &str, headers: &[(String, String)], body: &str) -> Option<Answer> {
         let path = percent_decode(path);
-        if path.starts_with("/.well-known/") || path.starts_with(ROOT) {
+        let dav_method = matches!(m.as_str(), "PROPFIND" | "REPORT" | "OPTIONS");
+        if dav_method || path.starts_with("/.well-known/") || path.starts_with(ROOT) {
             // Each DAV request in the stand-in's log (the Apple lane keeps
             // it): whether a device's accounts reached it, and how.
             let auth = headers.iter().any(|(k, _)| k == "authorization");
             eprintln!("hearth-standin: dav {} {path} authorization={auth}", m.as_str());
         }
-        if path == "/.well-known/carddav" || path == "/.well-known/caldav" {
+        // The well-known addresses, and a DAV client's probe of the site's
+        // root (Apple's accounts ask "/" first), lead to the DAV root.
+        let root_probe = path == "/" && dav_method;
+        if path == "/.well-known/carddav" || path == "/.well-known/caldav" || root_probe {
             return Some(
                 Response::from_string("")
                     .with_status_code(301)
