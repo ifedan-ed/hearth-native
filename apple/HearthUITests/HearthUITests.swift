@@ -440,10 +440,10 @@ final class HearthUITests: XCTestCase {
         tap("contacts.add")
 
         let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
-        XCTAssertTrue(systemButton(safari, ["Allow"], timeout: 30, shotAs: "01-safari-allow"), "Safari did not ask")
+        XCTAssertTrue(systemButton(safari, ["Allow"], timeout: 30, shotAs: "01-safari-allow", untilGone: true), "Safari did not ask")
         // "Profile Downloaded" is the system's alert, over Safari.
         systemButton(XCUIApplication(bundleIdentifier: "com.apple.springboard"), ["Close"], timeout: 15,
-                     shotAs: "02-profile-downloaded")
+                     shotAs: "02-profile-downloaded", untilGone: true)
 
         let settings = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
         settings.launch()
@@ -892,14 +892,22 @@ final class HearthUITests: XCTestCase {
     /// screen is pictured first when `shotAs` names the step.
     @discardableResult
     private func systemButton(_ other: XCUIApplication, _ labels: [String], timeout: TimeInterval,
-                              shotAs step: String? = nil, flow: String = "system") -> Bool {
+                              shotAs step: String? = nil, flow: String = "system", untilGone: Bool = false) -> Bool {
         let deadline = Date().addingTimeInterval(timeout)
         repeat {
             for label in labels {
                 let b = other.buttons[label].firstMatch
                 if b.exists && b.isHittable {
                     if let step { shot(flow, step) }
-                    b.tap()
+                    // A tap while an alert is still animating in can be
+                    // lost: with `untilGone` (an alert whose button does
+                    // not come back on the next page) tapped again until
+                    // the button goes.
+                    for _ in 0..<(untilGone ? 3 : 1) where b.exists {
+                        b.tap()
+                        _ = XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: b)],
+                                           timeout: 3)
+                    }
                     return true
                 }
             }
