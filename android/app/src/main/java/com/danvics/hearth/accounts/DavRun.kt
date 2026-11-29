@@ -50,7 +50,7 @@ fun runSync(context: Context, account: Account, authority: String, store: DavSto
     try {
         DavSync(SystemAccount.config(context, account)).use { sync -> runBlocking {
             val cols = sync.collections().filter(store::accepts)
-            if (SystemAccount.fresh(context, account, authority)) cols.forEach { sync.forgetCollection(it.href) }
+            if (SystemAccount.fresh(context, account, authority)) cols.forEach { sync.forgetCollection(it.href, store.want) }
             store.prepare(cols)
             for (col in cols) {
                 val local = store.changes(col, cols, sync)
