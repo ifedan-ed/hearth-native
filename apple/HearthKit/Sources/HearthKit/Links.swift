@@ -39,7 +39,8 @@ public enum LinkRoute: Equatable, Sendable {
 public struct LinkRouter: Sendable {
     /// The app's own scheme.
     public static let scheme = "hearth"
-    private let origin: URL
+    /// Hearth's address (the web places build their own pages from it).
+    public let origin: URL
 
     /// `origin`: Hearth's address, the app's one setting (HearthOrigin).
     public init(origin: URL) {

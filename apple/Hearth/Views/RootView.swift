@@ -12,7 +12,7 @@ struct RootView: View {
         Group {
             switch app.phase {
             case .signedOut: SignInView(model: app.signIn)
-            case .signedIn(let account): SignedInView(account: account)
+            case .signedIn(let account): SignedInView(account: account, host: app.links.origin.host())
             }
         }
         .tint(Color(colours.accent))
@@ -40,10 +40,10 @@ struct RootView: View {
         .onOpenURL { app.open($0) }
         .task { if let link = LaunchSettings.testLink { app.open(link) } }
         .sheet(item: webScreen) { screen in
-            WebSheet(request: screen.request) { app.webScreenClosed() }
+            WebSheet(request: screen.request, title: webTitle(screen.next)) { app.webScreenClosed() }
         }
         .sheet(item: publicLink) { link in
-            WebSheet(request: URLRequest(url: link.url)) { app.routeOpened() }
+            WebSheet(request: URLRequest(url: link.url), title: "Shared link") { app.routeOpened() }
         }
         .onAppear { app.budgets.step("root") }
         .task { await app.run() }
@@ -60,6 +60,14 @@ extension RootView {
 }
 
 extension RootView {
+    /// A web screen's title: the name of the app whose path `next` is in,
+    /// else the instance's name.
+    private func webTitle(_ next: String) -> String {
+        let path = next.split(separator: "?").first.map(String.init) ?? next
+        let apps = app.account?.apps ?? []
+        return apps.first { path == $0.path || path.hasPrefix($0.path + "/") }?.name ?? app.account?.instanceName ?? "Hearth"
+    }
+
     /// The web screen open; closing the sheet ends it.
     private var webScreen: Binding<WebScreen?> {
         Binding(get: { app.webScreen }, set: { if $0 == nil { app.webScreenClosed() } })
@@ -84,22 +92,34 @@ struct PublicLink: Identifiable {
     var id: URL { url }
 }
 
-/// Phones: tabs. iPad (full width) and Mac: a sidebar.
+/// Phones: tabs. iPad (full width) and Mac: a sidebar. The session's web
+/// places live as long as it does.
 struct SignedInView: View {
     let account: Account
+    @State private var places: WebPlaces
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var sizeClass
     #endif
 
+    /// `host`: Hearth's (the web places keep their pages to it).
+    init(account: Account, host: String?) {
+        self.account = account
+        _places = State(initialValue: WebPlaces(host: host))
+    }
+
     var body: some View {
-        #if os(iOS)
-        if sizeClass == .compact {
-            PhoneShell(account: account)
-        } else {
-            SplitShell(account: account)
+        Group {
+            #if os(iOS)
+            if sizeClass == .compact {
+                PhoneShell(account: account, places: places)
+            } else {
+                SplitShell(account: account, places: places)
+            }
+            #else
+            SplitShell(account: account, places: places)
+            #endif
         }
-        #else
-        SplitShell(account: account)
-        #endif
+        // Signed out: the web session goes with the app's.
+        .onDisappear { places.forget() }
     }
 }

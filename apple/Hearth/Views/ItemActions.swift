@@ -26,6 +26,11 @@ final class Presenter {
     var transfersShown = false
     /// A new folder's name, while its alert is up.
     var newFolderIn: String?
+    /// The pickers of New (NewPresentations): the folder each uploads into
+    /// while it is up.
+    var photosInto: String?
+    var filesInto: String?
+    var cameraInto: String?
 }
 
 /// A copy handed to the system's file mover.
@@ -123,6 +128,7 @@ struct ItemPresentations: ViewModifier {
 
     func body(content: Content) -> some View {
         content
+            .modifier(NewPresentations(files: files, presenter: presenter))
             .quickLookPreview($presenter.previewing)
             // One alert for the three questions: several alerts on one view
             // left the Mac's delete question unshown.

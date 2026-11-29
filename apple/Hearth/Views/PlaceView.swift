@@ -22,7 +22,7 @@ struct PlaceView: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        .background(Color(colours.surface))
+        .background(Color(colours.page))
         .accessibilityIdentifier("place.list")
         .overlay {
             if model.isEmpty {

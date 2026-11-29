@@ -40,14 +40,19 @@ final class HearthUITests: XCTestCase {
 
     // MARK: Flows
 
-    /// Sign in as demo, browse, the launcher, Settings, connect, sign out.
+    /// Sign in as demo: Home, Files, /Big, Mail and Calendar in the app's
+    /// frame, Settings, connect, sign out.
     func testDemo() throws {
         try requireStandin()
         launch(reset: true)
         wait("signin.login")
         shot("demo", "01-signin")
         signIn("demo", "demo")
-        wait("file.Documents")
+        // Signed in, the app opens on Home: the round actions, Recent.
+        wait("home")
+        Thread.sleep(forTimeInterval: 1.5)
+        shot("demo", "02-home")
+        files()
         shot("demo", "02-files")
 
         tap("file.Documents")
@@ -62,7 +67,7 @@ final class HearthUITests: XCTestCase {
         shot("demo", "04-big", query: false)
         app.terminate()
         launch(reset: false)
-        wait("file.Documents")
+        files()
         #else
         goBack(from: "Documents")
         tap("file.Big")
@@ -73,14 +78,28 @@ final class HearthUITests: XCTestCase {
         shot("demo", "05-big-scrolled")
         #endif
 
+        // Mail, a main place not native yet: its web place in the app's
+        // frame; the other apps in More (phones) or the sidebar.
         if split {
-            tap("launcher.open")
+            tap("nav.mail")
         } else {
-            app.tabBars.buttons["Apps"].tap()
+            app.tabBars.buttons["Mail"].tap()
         }
-        wait("app.files")
-        shot("demo", "06-apps")
-        closeLauncher()
+        wait("web.page")
+        Thread.sleep(forTimeInterval: 2)
+        shot("demo", "06-mail")
+        if split {
+            tap("nav.calendar")
+        } else {
+            app.tabBars.buttons["More"].tap()
+            wait("more")
+            shot("demo", "06-more")
+            tap("app.calendar")
+        }
+        wait("web.page")
+        Thread.sleep(forTimeInterval: 2)
+        shot("demo", "06-calendar")
+        home()
 
         openSettings()
         wait("sync.connect")
@@ -112,7 +131,7 @@ final class HearthUITests: XCTestCase {
         shot("twofa", "02-wrong-code")
         replace("signin.code", "123456")
         tap("signin.continue")
-        wait("file.Documents")
+        files()
         shot("twofa", "03-files")
     }
 
@@ -135,8 +154,8 @@ final class HearthUITests: XCTestCase {
         openLink(URL(string: "hearth:///app/signin/code#a=demo%40example.org&c=123456&s=st-1")!)
         // Signing in and the first listing take longer on a slow simulator,
         // and one look at the largest text sizes can itself take over a
-        // minute; a second look sees the list already shown.
-        if !element("file.Documents").waitForExistence(timeout: 30) { wait("file.Documents", timeout: 30) }
+        // minute; files() looks twice (Home first, then Files' list).
+        files(timeout: 30)
         shot("email", "02-signed-in")
 
         launch(reset: true)
@@ -144,7 +163,7 @@ final class HearthUITests: XCTestCase {
         wait("signin.othercode")
         shot("email", "03-other-device")
         tap("signin.here")
-        wait("file.Documents")
+        files()
     }
 
     /// Links: a folder (with the folders above it), a public link's page
@@ -155,7 +174,7 @@ final class HearthUITests: XCTestCase {
         try requireStandin()
         launch(reset: true)
         signIn("demo", "demo")
-        wait("file.Documents")
+        files()
         app.terminate()
 
         launch(reset: false, link: "hearth:///files/all/Documents/Letters")
@@ -178,7 +197,7 @@ final class HearthUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 2)
         shot("links", "03-web-screen")
         tap("web.done")
-        wait("file.Documents")
+        files()
     }
 
     /// Files' places and search: Recent, Favourites, Shared with you (and
@@ -188,7 +207,7 @@ final class HearthUITests: XCTestCase {
         try requireStandin()
         launch(reset: true)
         signIn("demo", "demo")
-        wait("file.Documents")
+        files()
         for place in ["recent", "favourites", "sharedWithMe", "sharedByMe", "links", "offline"] {
             goTo(place)
             Thread.sleep(forTimeInterval: 1.5)
@@ -200,7 +219,7 @@ final class HearthUITests: XCTestCase {
             }
         }
         goTo("myFiles")
-        wait("file.Documents")
+        files()
         tap("file.Documents")
         wait("file.Contract.pdf")
         openMenu("Contract.pdf")
@@ -223,7 +242,7 @@ final class HearthUITests: XCTestCase {
         try requireStandin()
         launch(reset: true)
         signIn("demo", "demo")
-        wait("file.Documents")
+        files()
         tap("new.menu")
         shot("changes", "01-new-menu")
         choose("new.folder", "New folder")
@@ -269,7 +288,7 @@ final class HearthUITests: XCTestCase {
         try requireStandin()
         launch(reset: true, upload: true)
         signIn("demo", "demo")
-        wait("file.Documents")
+        files()
         tap("new.menu")
         choose("new.testfile", "Test file")
         Thread.sleep(forTimeInterval: 3)
@@ -294,7 +313,7 @@ final class HearthUITests: XCTestCase {
         try requireStandin()
         launch(reset: true)
         signIn("demo", "demo")
-        wait("file.Documents")
+        files()
         openMenu("Documents")
         choose("action.share", "Share")
         wait("sharing.createlink")
@@ -336,7 +355,7 @@ final class HearthUITests: XCTestCase {
         reveal("sharing.person.Ada Lovelace")
         shot("sharing", "03-shared")
         tap("sharing.done")
-        wait("file.Documents")
+        files()
     }
 
     /// Hearth not reachable at start: signed in, the cache shown, "Offline".
@@ -344,10 +363,10 @@ final class HearthUITests: XCTestCase {
         try requireStandin()
         launch(reset: true)
         signIn("demo", "demo")
-        wait("file.Documents")
+        files()
         app.terminate()
         launch(reset: false, origin: "http://127.0.0.1:9")
-        wait("file.Documents")
+        files()
         wait("files.offline")
         XCTAssertTrue(element("files.offline").isHittable, "Offline is not on screen")
         shot("offline", "01-files")
@@ -364,7 +383,7 @@ final class HearthUITests: XCTestCase {
         try XCTSkipUnless(env["HN_BUDGETS"] == "1", "HN_BUDGETS=1 prepares the budgets")
         launch(reset: true)
         signIn("demo", "demo")
-        wait("file.Documents")
+        files()
         app.terminate()
     }
 
@@ -378,6 +397,8 @@ final class HearthUITests: XCTestCase {
         }
         launch(reset: true, origin: origin)
         signIn(user, password)
+        wait("home", timeout: 30)
+        toFiles()
         wait("files.list", timeout: 30)
         XCTAssertFalse(element("signin.error").exists)
         // The temporary account holds Documents, Notes, Photos and
@@ -388,12 +409,11 @@ final class HearthUITests: XCTestCase {
         wait("file.Shopping.txt", timeout: 30)
         shot("live", "02-notes")
         if split {
-            tap("launcher.open")
+            tap("nav.mail")
         } else {
-            app.tabBars.buttons["Apps"].tap()
+            app.tabBars.buttons["Mail"].tap()
         }
-        wait("app.files")
-        shot("live", "03-apps")
+        wait("web.page", timeout: 30)
     }
 
     // MARK: Steps
@@ -689,7 +709,7 @@ final class HearthUITests: XCTestCase {
         #if os(macOS)
         app.terminate()
         launch(reset: false)
-        wait("file.Documents")
+        files()
         tap("file.Documents")
         #else
         let done = app.buttons["Done"].firstMatch
@@ -697,12 +717,33 @@ final class HearthUITests: XCTestCase {
         #endif
     }
 
-    private func closeLauncher() {
+    /// Waits for Files' top folder: the app opens on Home after a start
+    /// or a sign-in, so Files is opened from there when Home shows.
+    private func files(timeout: TimeInterval = 15) {
+        let home = element("home"), documents = element("file.Documents")
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline && !home.exists && !documents.exists { Thread.sleep(forTimeInterval: 0.25) }
+        if !documents.exists && home.exists { toFiles() }
+        wait("file.Documents", timeout: timeout)
+    }
+
+    /// To Files: its tab on a phone, My files in the sidebar.
+    private func toFiles() {
         if split {
-            tap("launcher.done")
+            tap("place.myFiles")
         } else {
             app.tabBars.buttons["Files"].tap()
         }
+    }
+
+    /// To Home: its tab on a phone, the sidebar's first item.
+    private func home() {
+        if split {
+            tap("nav.home")
+        } else {
+            app.tabBars.buttons["Home"].tap()
+        }
+        wait("home")
     }
 
     private func openSettings() {
