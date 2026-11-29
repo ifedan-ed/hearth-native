@@ -1,0 +1,137 @@
+# Release builds of the native apps, on GitHub's runners of the public
+# mirror (.github/workflows/release.yml). The shared lanes (signing,
+# building, verifying, uploading) come from app-release at a pinned
+# commit; this file only says what Hearth's apps are.
+#
+# A mirror's checkout says hearth.example where Hearth's address goes (the
+# export's filter). A release build writes the real address in first,
+# from HEARTH_RELEASE_HOST (a secret, masked in the log), in exactly the two
+# places that hold it, android/app/build.gradle.kts and
+# apple/Config/Hearth.xcconfig (AGENTS.md: written once per platform).
+#
+# The version is the app's own: hearthVersion and hearthBuild in
+# android/app/build.gradle.kts, for both platforms. hearthBuild only goes
+# up, and every release must be above the builds already installed.
+#
+# Output goes to out/<platform>: the signed file, its verification report
+# and version.txt. The workflow seals that folder for the server.
+import_from_git(
+  url: "https://github.com/ifedan-ed/app-release",
+  branch: "dd4bcdffd704a13172c86bc7d3cb04f936803504",
+  path: "fastlane/Fastfile"
+)
+
+ROOT = File.expand_path("..", __dir__)
+GRADLE_FILE = File.join(ROOT, "android/app/build.gradle.kts")
+XCCONFIG = File.join(ROOT, "apple/Config/Hearth.xcconfig")
+PLACEHOLDER = "hearth.example"
+TEAM_ID = "BCNM824X74"
+# The Apple app's targets and their bundle identifiers (apple/project.yml).
+APPLE_TARGETS = {
+  "Hearth" => "com.danvics.hearth",
+  "HearthFiles" => "com.danvics.hearth.files",
+  "HearthShare" => "com.danvics.hearth.share"
+}.freeze
+
+# hearthVersion and hearthBuild from the Android build file.
+def hearth_version
+  text = File.read(GRADLE_FILE)
+  version = text[/^val hearthVersion = "([^"]+)"$/, 1]
+  build = text[/^val hearthBuild = (\d+)$/, 1]
+  UI.user_error!("#{GRADLE_FILE}: no hearthVersion or hearthBuild") unless version && build
+  [version, Integer(build)]
+end
+
+# Writes Hearth's real host over the placeholder in one file, and fails
+# unless it was there exactly `count` times: a moved or renamed setting is
+# a failed release, never an app built for hearth.example.
+def write_host(path, count)
+  host = required_env("HEARTH_RELEASE_HOST")
+  text = File.read(path)
+  found = text.scan(PLACEHOLDER).size
+  UI.user_error!("#{path}: #{found} times #{PLACEHOLDER}, expected #{count}") unless found == count
+  File.write(path, text.gsub(PLACEHOLDER, host))
+end
+
+def out_dir(platform)
+  dir = File.join(ROOT, "out", platform)
+  FileUtils.mkdir_p(dir)
+  dir
+end
+
+def write_version(dir, version, build)
+  commit = ENV.fetch("GITHUB_SHA", "")[0, 12]
+  File.write(File.join(dir, "version.txt"), "Version=#{version}\nBuild=#{build}\nMirrorCommit=#{commit}\n")
+end
+
+platform :android do
+  # The release APK for arm64-v8a (phones), signed with the release key,
+  # checked against the expected signer.
+  lane :release do
+    version, build = hearth_version
+    write_host(GRADLE_FILE, 1)
+    apk = signed_build(
+      project_dir: File.join(ROOT, "android"),
+      module: "app",
+      task: "assemble",
+      properties: { "hearth.abis" => "arm64-v8a" },
+      flags: "--no-daemon --console=plain"
+    )
+    dir = out_dir("android")
+    name = "hearth-#{version}-#{build}.apk"
+    FileUtils.cp(apk, File.join(dir, name))
+    verify_apk(apk: File.join(dir, name), report: File.join(dir, "#{name}.verify.txt"))
+    write_version(dir, version, build)
+  end
+
+  # The same build as an AAB, uploaded to Google Play's internal track as
+  # a draft. Needs the Play app entry for com.danvics.hearth.
+  lane :play_internal do
+    version, build = hearth_version
+    write_host(GRADLE_FILE, 1)
+    aab = signed_build(
+      project_dir: File.join(ROOT, "android"),
+      module: "app",
+      task: "bundle",
+      properties: { "hearth.abis" => "arm64-v8a" },
+      flags: "--no-daemon --console=plain"
+    )
+    play_upload(package_name: "com.danvics.hearth", aab: aab, track: "internal", release_status: "draft")
+    write_version(out_dir("android-play"), version, build)
+  end
+end
+
+platform :ios do
+  # The iPhone and iPad app, ad hoc (the registered devices) or for the
+  # App Store (TestFlight). The core's XCFramework and the Xcode project
+  # are made by the workflow before this lane (ci/apple/build-core.sh,
+  # ci/apple/use-core.sh, xcodegen).
+  #
+  # Options: type ("adhoc" or "appstore"), renew (new profiles, e.g. after
+  # a device was registered).
+  lane :release do |options|
+    type = options.fetch(:type)
+    version, build = hearth_version
+    write_host(XCCONFIG, 2)
+    profiles = signing(bundle_ids: APPLE_TARGETS.values, type: type, renew: options[:renew].to_s == "true")
+    dir = out_dir("ios")
+    name = "hearth-#{version}-#{build}"
+    ipa = build(
+      project: File.join(ROOT, "apple/Hearth.xcodeproj"),
+      scheme: "Hearth",
+      configuration: "Release",
+      targets: APPLE_TARGETS,
+      profiles: profiles,
+      team_id: TEAM_ID,
+      type: type,
+      output_directory: dir,
+      # One version for both platforms: the Android file's.
+      xcargs: "MARKETING_VERSION=#{version} CURRENT_PROJECT_VERSION=#{build}"
+    )
+    final = File.join(dir, "#{name}.ipa")
+    FileUtils.mv(ipa, final)
+    verify_ipa(ipa: final, team_id: TEAM_ID, type: type, report: File.join(dir, "#{name}.ipa.verify.txt"))
+    write_version(dir, version, build)
+    testflight_upload(ipa: final) if type == "appstore"
+  end
+end
