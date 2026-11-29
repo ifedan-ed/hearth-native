@@ -39,6 +39,10 @@ public final class AppModel {
     @ObservationIgnored public let budgets: Budgets
     /// Reads the links given to the app against Hearth's address.
     @ObservationIgnored public let links: LinkRouter
+    /// Told when an account signs in or the session ends: the platform's
+    /// own pieces follow (the system Files app's domain, the background
+    /// transfers).
+    @ObservationIgnored public var sessionChanged: @MainActor (_ signedIn: Bool) -> Void = { _ in }
 
     /// Opens signed in at once when a session is kept on the device, with
     /// the Files list read from the cache: the first frame needs no network.
@@ -158,6 +162,11 @@ public final class AppModel {
             switch event {
             case .signedOut: signedOut()
             case .folderChanged(let path): files?.folderChanged(path)
+            case .transfersChanged:
+                // A finished download changes a row's mark (on the device).
+                files?.transfers.reload()
+                files?.reloadShown()
+            case .transferProgress(let id, let done, let size): files?.transfers.progress(id: id, done: done, size: size)
             }
         }
     }
@@ -173,6 +182,7 @@ public final class AppModel {
         }
         files = FilesModel(core: core, budgets: budgets)
         phase = .signedIn(account)
+        sessionChanged(true)
         if case .webScreen(let path) = route {
             route = nil
             Task { await openWeb(path) }
@@ -184,5 +194,6 @@ public final class AppModel {
         files = nil
         signIn = makeSignIn()
         phase = .signedOut
+        sessionChanged(false)
     }
 }

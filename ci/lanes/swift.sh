@@ -61,6 +61,9 @@ done
 step swift test
 cd "$kit"
 export HN_STANDIN_ORIGIN="http://127.0.0.1:$port"
+# The core here is a debug build: the speed budgets print their times
+# and are held on the macOS lane, whose core is the release build.
+export HN_CORE_DEBUG=1
 export LD_LIBRARY_PATH="$target/debug${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 swift --version
 swift test -Xlinker -L"$target/debug" 2>&1 | tee "$out/swift-test.txt"

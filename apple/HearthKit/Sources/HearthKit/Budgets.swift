@@ -17,6 +17,9 @@ public enum BudgetMeasurement: Equatable, Sendable {
     /// A step of the first start, from the app's own code starting: where
     /// a cold start's time goes.
     case startStep(String, Duration)
+    /// A transfer through the background session, end to end (budget, plan
+    /// 5.4 as N1 adds it: 40 MB/s down, 25 MB/s up against the stand-in).
+    case transfer(upload: Bool, bytes: Int64, Duration)
 
     /// The line the app logs and CI reads (ci/apple/ui-tests.sh). No names
     /// or paths: only what was measured.
@@ -26,7 +29,16 @@ public enum BudgetMeasurement: Equatable, Sendable {
         case .folderFirstRows(let n, let d, let view, let pages):
             "budget folder-first-rows entries=\(n) ms=\(Self.ms(d)) view-ms=\(view.map(Self.ms) ?? "-") pages=\(pages)"
         case .startStep(let name, let d): "budget start-step \(name) ms=\(Self.ms(d))"
+        case .transfer(let up, let bytes, let d):
+            "budget transfer \(up ? "up" : "down") bytes=\(bytes) ms=\(Self.ms(d)) mbs=\(String(format: "%.1f", Self.megabytesPerSecond(bytes, d)))"
         }
+    }
+
+    /// Decimal megabytes a second.
+    public static func megabytesPerSecond(_ bytes: Int64, _ d: Duration) -> Double {
+        let (s, atto) = d.components
+        let secs = Double(s) + Double(atto) / 1e18
+        return secs > 0 ? Double(bytes) / 1e6 / secs : 0
     }
 
     /// Milliseconds with one decimal.
@@ -55,6 +67,11 @@ public final class Budgets {
     public init(sinceProcessStart: @escaping () -> Duration?, report: @escaping (BudgetMeasurement) -> Void) {
         self.sinceProcessStart = sinceProcessStart
         self.report = report
+    }
+
+    /// A transfer measured (the budgets' test seam).
+    public func transferred(upload: Bool, bytes: Int64, in d: Duration) {
+        report(.transfer(upload: upload, bytes: bytes, d))
     }
 
     /// A step of a cold start (the views' first appearances), once each.

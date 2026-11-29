@@ -33,10 +33,18 @@ targets:
   Hearth:
     type: application
     supportedDestinations: [iOS, macOS]
-    sources: [Hearth]
+    # Shared/: the core's settings, the Keychain and the background
+    # session, compiled into the app and each extension.
+    sources: [Hearth, Shared]
     dependencies:
       - package: HearthKit
         products: [HearthKit, HearthCore, HearthDesign]
+      # iPhone and iPad only: the Files app's provider and the share sheet
+      # (the Mac ships without Finder integration in N1, plan D2).
+      - target: HearthFiles
+        destinationFilters: [iOS]
+      - target: HearthShare
+        destinationFilters: [iOS]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.danvics.hearth
@@ -55,6 +63,41 @@ targets:
         ENABLE_HARDENED_RUNTIME: YES
         CODE_SIGN_ENTITLEMENTS[sdk=iphone*]: Hearth/Hearth-iOS.entitlements
         CODE_SIGN_ENTITLEMENTS[sdk=macosx*]: Hearth/Hearth-macOS.entitlements
+  HearthFiles:
+    type: app-extension
+    supportedDestinations: [iOS]
+    sources: [FileProvider, Shared]
+    dependencies:
+      - package: HearthKit
+        products: [HearthKit, HearthCore, HearthDesign]
+      - sdk: FileProvider.framework
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.danvics.hearth.files
+        PRODUCT_NAME: HearthFiles
+        INFOPLIST_FILE: FileProvider/Info.plist
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: Hearth
+        CODE_SIGN_ENTITLEMENTS: FileProvider/FileProvider.entitlements
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SKIP_INSTALL: YES
+  HearthShare:
+    type: app-extension
+    supportedDestinations: [iOS]
+    sources: [ShareExtension, Shared]
+    dependencies:
+      - package: HearthKit
+        products: [HearthKit, HearthCore, HearthDesign]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.danvics.hearth.share
+        PRODUCT_NAME: HearthShare
+        INFOPLIST_FILE: ShareExtension/Info.plist
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: Hearth
+        CODE_SIGN_ENTITLEMENTS: ShareExtension/ShareExtension.entitlements
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SKIP_INSTALL: YES
   HearthUITests:
     type: bundle.ui-testing
     supportedDestinations: [iOS, macOS]

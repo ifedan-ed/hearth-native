@@ -1,0 +1,165 @@
+// The Files models over a core in memory: places, search, actions,
+// transfers, sharing and the background pump.
+
+import Foundation
+import HearthCore
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+import Testing
+@testable import HearthKit
+
+@MainActor
+struct FilesModelTests {
+    @Test func sharedWithYouRowsSayWhoAndTheRole() {
+        let core = FakeCore()
+        core.lists[.sharedWithMe] = [
+            ListEntry(entry: entry("", id: 9), owner: "Ada Lovelace", role: "edit", shareId: 501, atMs: 0),
+        ]
+        let files = FilesModel(core: core, budgets: budgets())
+        let place = files.place(.sharedWithMe)
+        let row = try! #require(place.row(at: 0))
+        #expect(row.detail == "Ada Lovelace · Can edit")
+        #expect(row.notPlaced && row.shareId == 501)
+        #expect(files.place(.recent).isEmpty == false, "never read: not known, so not empty")
+    }
+
+    @Test func addToMyFilesPlacesAndReadsAgain() async {
+        let core = FakeCore()
+        let files = FilesModel(core: core, budgets: budgets())
+        await files.addToMyFiles(PlaceRow(entry: entry("", id: 9), detail: nil, shareId: 501))
+        #expect(core.calls.contains("place 501") && core.calls.contains("list sharedWithMe"))
+    }
+
+    @Test func searchShowsTheDeviceAtOnceThenHearth() async {
+        let core = FakeCore()
+        core.found = [entry("/Budget.xlsx")]
+        core.lists[.search] = [
+            ListEntry(entry: entry("/Budget.xlsx"), owner: "", role: "", shareId: 0, atMs: 0),
+            ListEntry(entry: entry("/Old/Budget 2019.xlsx"), owner: "", role: "", shareId: 0, atMs: 0),
+        ]
+        let files = FilesModel(core: core, budgets: budgets())
+        files.search.search("budg")
+        #expect(files.search.here.map(\.name) == ["Budget.xlsx"])
+        await files.search.askHearth("budg")
+        #expect(files.search.hearth.map(\.path) == ["/Old/Budget 2019.xlsx"], "what the device showed is not repeated")
+        files.search.search("")
+        #expect(files.search.here.isEmpty && files.search.hearth.isEmpty)
+    }
+
+    @Test func actionsGoThroughTheCoreAndRefusalsShow() async {
+        let core = FakeCore()
+        let files = FilesModel(core: core, budgets: budgets())
+        let doc = entry("/Docs/a.txt")
+        await files.rename(doc, to: " b/c.txt ")
+        await files.move(doc, into: "/Other")
+        await files.move(entry("/Docs", dir: true), into: "/Docs/Inner")
+        await files.setFavourite(doc, true)
+        await files.keepOffline(doc, true)
+        #expect(core.calls == ["rename /Docs/a.txt b-c.txt", "move /Docs/a.txt /Other", "favourite /Docs/a.txt true",
+                               "keep /Docs/a.txt true", "catch up"])
+        core.changeAnswer = .failure(.Refused(status: 409, code: "exists", message: "Taken already exists"))
+        await files.delete(doc)
+        #expect(files.notice == "Taken already exists")
+        #expect(await files.open(FileEntry(id: 7, path: "/b.epub", parent: "/", name: "b.epub", isDir: false, size: 1,
+                                           mtimeMs: 0, etag: "", mime: "application/epub+zip", favourite: false,
+                                           shared: "", hasPreview: false, perms: 31, onDevice: .no)) == .web(path: "/reader/7"))
+    }
+
+    @Test func transfersSayWhatHappened() {
+        let core = FakeCore()
+        core.transferList = [
+            TransferInfo(id: 1, kind: .upload, remote: "/a.txt", name: "a.txt", size: 100, done: 50, state: .queued, error: "", purpose: ""),
+            TransferInfo(id: 2, kind: .upload, remote: "/b.txt", name: "b.txt", size: 1, done: 0, state: .conflict, error: "changed", purpose: ""),
+        ]
+        core.pendingList = [PendingChange(n: 3, kind: "move", path: "/x.txt", target: "/Taken", refused: true, error: "Taken already exists")]
+        let files = FilesModel(core: core, budgets: budgets())
+        let t = files.transfers
+        #expect(t.fraction(t.items[0]) == 0.5)
+        t.progress(id: 1, done: 75, size: 100)
+        #expect(t.fraction(t.items[0]) == 0.75)
+        #expect(TransfersModel.words(t.items[1]) == "Changed on Hearth")
+        #expect(t.needsAttention && t.active == 2)
+        #expect(TransfersModel.words(t.pending[0]) == "Move x.txt: Taken already exists")
+        t.resolve(t.items[1], .keepBoth)
+        #expect(core.calls.last == "resolve 2 keepBoth")
+    }
+
+    @Test func sharingOffersTheRolesTheItemAllows() async {
+        let core = FakeCore()
+        var readOnly = entry("/Docs", dir: true)
+        readOnly.perms = 1 | 16
+        let m = FilesModel(core: core, budgets: budgets()).sharing(readOnly)
+        #expect(m.linkRoles == [.view, .upload])
+        #expect(m.personRoles == [.view])
+        await m.makeLink()
+        #expect(m.links.count == 1 && m.people.isEmpty)
+        await m.add(ShareRecipient(kind: .user, id: 3, name: "Ada", sub: "ada"), role: .view)
+        #expect(m.people.map(\.withName) == ["Ada"])
+        await m.setRole(m.people[0], .edit)
+        #expect(m.people[0].role == .edit)
+        await m.setExpiry(m.links[0], Date(timeIntervalSince1970: 1_795_861_805))
+        #expect(core.calls.last == "link - 2026-11-28")
+        await m.stop(m.links[0])
+        #expect(m.links.isEmpty)
+    }
+}
+
+/// A sender that records the steps it was given.
+final class RecordingSender: StepSender, @unchecked Sendable {
+    var sent: [StepRequest] = []
+    var live: Set<String> = []
+    func send(_ step: StepRequest) { sent.append(step); live.insert(step.step) }
+    func running() async -> Set<String> { live }
+}
+
+@MainActor
+struct StepPumpTests {
+    func step(_ id: String, save: String = "") -> TransferStep {
+        TransferStep(step: id, transfer: 1, method: "PUT", url: "https://hearth.test/api/v1/files/content?path=%2Fa",
+                     headers: [Header(name: "If-Match", value: "\"e\"")], bodyFile: save.isEmpty ? "/tmp/body" : "", saveTo: save)
+    }
+
+    @Test func aWindowOfStepsAndAnswersBack() async {
+        let core = FakeCore()
+        core.steps = (1...6).map { step("s\($0)") }
+        let sender = RecordingSender()
+        let pump = StepPump(core: core, sender: sender)
+        await pump.pump()
+        #expect(sender.sent.count == Int(StepPump.window))
+        #expect(sender.sent[0].request.value(forHTTPHeaderField: "If-Match") == "\"e\"")
+        #expect(sender.sent[0].request.httpMethod == "PUT" && sender.sent[0].bodyFile?.path == "/tmp/body")
+        await pump.finished(step: "s1", status: 200, headers: ["ETag": "\"x\""], body: Data(), downloaded: nil, saveTo: nil)
+        #expect(core.stepsDone.map(\.0) == ["s1"])
+        #expect(sender.sent.count == 5, "one place freed, one more step")
+    }
+
+    @Test func aDownloadIsMovedBeforeTheCoreHears() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let tmp = dir.appendingPathComponent("system-tmp")
+        try Data("bytes".utf8).write(to: tmp)
+        let part = dir.appendingPathComponent("a.txt.part")
+        let core = FakeCore()
+        let pump = StepPump(core: core, sender: RecordingSender())
+        await pump.finished(step: "d1", status: 200, headers: [:], body: Data(), downloaded: tmp, saveTo: part)
+        #expect(try Data(contentsOf: part) == Data("bytes".utf8))
+        #expect(core.stepsDone.first?.1 == 200)
+    }
+
+    @Test func stepsTheSenderLostGoBack() async {
+        let core = FakeCore()
+        core.stepsOut = ["gone", "live"]
+        let sender = RecordingSender()
+        sender.live = ["live"]
+        await StepPump(core: core, sender: sender).reconcile()
+        #expect(core.lost == ["gone"])
+    }
+
+    @Test func anchorsRoundTrip() {
+        for a: Int64 in [0, 1, 255, 1 << 40] {
+            #expect(ProviderCatalog.anchor(ProviderCatalog.data(a)) == a)
+        }
+        #expect(ProviderCatalog.anchor(Data([1, 2])) == nil)
+    }
+}

@@ -1,0 +1,166 @@
+// Who sends the transfers, by the app's state: while the app is in front
+// the core sends them itself (fast, in process, resumed with ranges);
+// when it goes to the background, what is left is handed to the
+// background URLSession, which goes on with the app suspended or closed.
+// A background refresh (BGAppRefreshTask) catches up and hands out more.
+
+import Foundation
+import HearthCore
+import HearthKit
+import os
+#if os(iOS)
+import BackgroundTasks
+import UIKit
+#endif
+
+@MainActor
+final class TransferRunner {
+    /// The one per process (the app delegate's wake-ups reach it here).
+    static var shared: TransferRunner?
+    static let refreshTask = "com.danvics.hearth.refresh"
+
+    let core: any HearthProtocol
+    let pump: StepPump
+    let session: BackgroundTransfers
+    /// The share extension's session, for answers to what it started.
+    let shareSession: BackgroundTransfers
+    private var loop: Task<Void, Never>?
+    private let log = Logger(subsystem: "com.danvics.hearth", category: "transfers")
+    /// Test builds: every transfer through the background session
+    /// (HEARTH_TEST_TRANSFERS=background), for its budget.
+    let backgroundOnly: Bool
+
+    init(core: any HearthProtocol, group: String?) {
+        self.core = core
+        session = BackgroundTransfers(identifier: BackgroundTransfers.appSession, group: nil)
+        shareSession = BackgroundTransfers(identifier: BackgroundTransfers.shareSession, group: group)
+        pump = StepPump(core: core, sender: session)
+        session.attach(pump)
+        shareSession.attach(StepPump(core: core, sender: shareSession))
+        #if HEARTH_TEST_SEAMS
+        backgroundOnly = ProcessInfo.processInfo.environment["HEARTH_TEST_TRANSFERS"] == "background"
+        #else
+        backgroundOnly = false
+        #endif
+    }
+
+    /// Signed in and the app in front: steps the session lost go back,
+    /// then the core sends until there is nothing left, looking again
+    /// every few seconds (a new upload, the network back).
+    func foreground() {
+        guard loop == nil else { return }
+        loop = Task { [core, pump, backgroundOnly, log] in
+            await pump.reconcile()
+            // A catch-up (changes made offline sent, kept folders checked)
+            // at the start, after Hearth was out of reach, and every few
+            // minutes; transfers alone in between.
+            var catchUpAt = ContinuousClock.now
+            while !Task.isCancelled {
+                if backgroundOnly {
+                    await pump.pump()
+                    try? await Task.sleep(for: .milliseconds(200))
+                    continue
+                }
+                do {
+                    let catchingUp = ContinuousClock.now >= catchUpAt
+                    let r: TransfersRun
+                    if catchingUp {
+                        r = try await core.catchUp(budgetMs: 15_000)
+                    } else {
+                        r = try await core.runTransfers(budgetMs: 15_000, only: nil)
+                    }
+                    if catchingUp || r.offline {
+                        // Out of reach: catch up again as soon as Hearth may be back.
+                        catchUpAt = ContinuousClock.now + .seconds(r.offline ? 15 : 300)
+                    }
+                    if r.more { continue }
+                    try? await Task.sleep(for: .seconds(r.offline ? 15 : 2))
+                } catch {
+                    log.error("transfers: \(CoreErrors.message(error), privacy: .public)")
+                    try? await Task.sleep(for: .seconds(15))
+                }
+            }
+        }
+    }
+
+    /// The app leaves the front: the core's current step finishes (within
+    /// the time the system gives), then what is left goes to the session.
+    func background() {
+        loop?.cancel()
+        loop = nil
+        #if os(iOS)
+        let id = UIApplication.shared.beginBackgroundTask(withName: "transfers")
+        Task { [pump] in
+            // A run stops after its step in flight; the leases it held are
+            // let go, and the pump finds the transfers free.
+            try? await Task.sleep(for: .seconds(1))
+            await pump.pump()
+            UIApplication.shared.endBackgroundTask(id)
+        }
+        #else
+        Task { [pump] in await pump.pump() }
+        #endif
+    }
+
+    /// Signed out: nothing more is sent.
+    func stop() {
+        loop?.cancel()
+        loop = nil
+    }
+
+    #if os(iOS)
+    /// Registered once at launch, before the app finishes launching.
+    static func registerRefresh() {
+        BGTaskScheduler.shared.register(forTaskWithIdentifier: refreshTask, using: nil) { task in
+            guard let refresh = task as? BGAppRefreshTask else { return }
+            // The system's task object, used only on the main actor below.
+            nonisolated(unsafe) let task = refresh
+            Task { @MainActor in
+                schedule()
+                guard let runner = shared else { task.setTaskCompleted(success: false); return }
+                let work = Task {
+                    _ = try? await runner.core.catchUp(budgetMs: 20_000)
+                    await runner.pump.pump()
+                }
+                task.expirationHandler = { work.cancel() }
+                await work.value
+                task.setTaskCompleted(success: true)
+            }
+        }
+    }
+
+    /// Asks for the next background refresh (the system picks the time).
+    static func schedule() {
+        let r = BGAppRefreshTaskRequest(identifier: refreshTask)
+        r.earliestBeginDate = Date(timeIntervalSinceNow: 30 * 60)
+        try? BGTaskScheduler.shared.submit(r)
+    }
+    #endif
+
+    /// The system woke the app for a session's events.
+    func woke(session identifier: String, done: @escaping () -> Void) {
+        if identifier == BackgroundTransfers.shareSession {
+            shareSession.wokeForEvents(done)
+        } else {
+            session.wokeForEvents(done)
+        }
+    }
+}
+
+#if os(iOS)
+/// UIKit's calls that SwiftUI has no form of: the background session's
+/// wake-up, and the background refresh's registration at launch.
+@MainActor
+final class AppDelegate: NSObject, UIApplicationDelegate {
+    func application(_ application: UIApplication,
+                     didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        TransferRunner.registerRefresh()
+        return true
+    }
+
+    func application(_ application: UIApplication, handleEventsForBackgroundURLSession identifier: String,
+                     completionHandler: @escaping () -> Void) {
+        TransferRunner.shared?.woke(session: identifier, done: completionHandler)
+    }
+}
+#endif
