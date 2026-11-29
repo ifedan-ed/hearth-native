@@ -46,8 +46,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.danvics.hearth.R
-import com.danvics.hearth.apps.AppDestinations
-import com.danvics.hearth.apps.MoreScreen
 import com.danvics.hearth.core.Account
 import com.danvics.hearth.core.FileEntry
 import com.danvics.hearth.files.CollectOpenings
@@ -131,18 +129,37 @@ fun HearthRoot(services: CoreServices, passkeys: PasskeyPrompt, links: LinkModel
 private object Places {
     const val HOME = "home"
     const val FILES = "files"
-    const val MORE = "more"
+    const val LIBRARY = "library"
+    const val TALK = "talk"
+    const val MAIL = "mail"
     const val SETTINGS = "settings"
-    fun app(id: String) = "app:$id"
 }
+
+/** The web places the app keeps (Hearth's id, the place, its web path). */
+private class WebArea(val app: String, val place: String, val path: String, val label: Int, val icon: Int, val iconOn: Int)
+
+/**
+ * What a phone is for (Maintainer, 2026-11-29: "App must not have everything.
+ * Just things people need to be on mobile", "Talk in mobile too"): files,
+ * the reader's Library, Talk and mail, each when the account has the app.
+ * Office documents, PDFs and books open from Files full screen; contacts,
+ * calendars and tasks sync into the phone's own apps. The rest of Hearth
+ * stays in the browser.
+ */
+private val webAreas = listOf(
+    WebArea("reader", Places.LIBRARY, "/files/library", R.string.library, R.drawable.ic_app_library, R.drawable.ic_app_library_on),
+    WebArea("talk", Places.TALK, "/talk", R.string.talk, R.drawable.ic_app_talk, R.drawable.ic_app_talk_on),
+    WebArea("mail", Places.MAIL, "/mail", R.string.mail, R.drawable.ic_app_mail, R.drawable.ic_app_mail_on),
+)
 
 /**
  * The signed-in app (docs/design.md, "Navigation"). Phones: the place
- * shown, and at its foot the search field, the pill of main places (Home,
- * Files, Mail, More) and the round New button; an app opened from More
- * covers the screen with its own bar and back. Tablets: a sidebar with
- * every place beside the one shown. Web places keep their views
- * ([WebViews]) for the whole session, so coming back to one is instant.
+ * shown, and at its foot the search field, the pill (Home, Files, Library,
+ * Talk, Mail) and the round New button; Settings opens over it from the
+ * account's button. Tablets: a sidebar with the same places and Settings.
+ * A file opened in Office, the PDF editor or the reader covers everything
+ * with its own bar. Web places keep their views ([WebViews]) for the
+ * session, so coming back to one is instant.
  */
 @Composable
 private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: SessionModel, links: LinkModel) {
@@ -160,9 +177,9 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
     val snackbar = remember { SnackbarHostState() }
     val prefs = remember { app.getSharedPreferences("shell", Context.MODE_PRIVATE) }
     var filesAppCard by remember { mutableStateOf(!prefs.getBoolean(FILES_APP_SEEN, false)) }
-    val noFilesApp = stringResource(R.string.no_app)
+    val noApp = stringResource(R.string.no_app)
     val scope = rememberCoroutineScope()
-    val openFilesApp: () -> Unit = { if (!SystemFiles.open(context)) scope.launch { snackbar.showSnackbar(noFilesApp) } }
+    val openFilesApp: () -> Unit = { if (!SystemFiles.open(context)) scope.launch { snackbar.showSnackbar(noApp) } }
     // The sign-in's keyboard does not follow into the app (a quick tap can
     // send the step before the keyboard has finished opening). Hearth's
     // root appears in the system's Files app and pickers at once.
@@ -172,15 +189,15 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
         SystemFiles.announce(app)
     }
 
-    val apps = s.account.apps
     val wide = LocalConfiguration.current.screenWidthDp.dp >= WIDE
-    val mainApps = remember(apps) { AppDestinations.main(apps) }
-    val phoneMain = remember(mainApps) { mainApps.take(AppDestinations.MAIN_ON_PHONES) }
+    val areas = remember(s.account.apps) { webAreas.filter { a -> s.account.apps.any { it.id == a.app } } }
     var place by rememberSaveable { mutableStateOf(Places.HOME) }
-    // Phones: a place opened over the shell (an app from More, Settings).
+    // Phones: Settings, opened over the shell.
     var pushed by rememberSaveable { mutableStateOf<String?>(null) }
-    // A Hearth web link opened from outside, shown over everything.
+    // A file opened in Hearth's web (Office, PDF, a book) or a Hearth link
+    // from outside: its web path and its title, shown over everything.
     var web by rememberSaveable { mutableStateOf<String?>(null) }
+    var webName by rememberSaveable { mutableStateOf<String?>(null) }
     var newSheet by remember { mutableStateOf(false) }
     var newFolderIn by remember { mutableStateOf<String?>(null) }
     val newActions = rememberNewActions(
@@ -189,7 +206,7 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
         into = { if (place == Places.FILES && files.place == Place.MyFiles && files.query == null) files.current else FilesModel.ROOT },
         onFolder = { newFolderIn = it },
     )
-    CollectOpenings(files, snackbar, onWeb = { web = it })
+    CollectOpenings(files, snackbar, onWeb = { next, name -> web = next; webName = name })
 
     // A link, opened now or before signing in, is followed here.
     val link by links.route.collectAsState()
@@ -204,22 +221,31 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
             }
             is LinkRoute.Web -> {
                 pushed = null
-                web = l.next
+                // A link to a place the app keeps opens that place; any
+                // other page of Hearth opens over everything.
+                val area = areas.firstOrNull { it.path == l.next.substringBefore('?') }
+                if (area != null) {
+                    place = area.place
+                } else {
+                    web = l.next
+                    webName = null
+                }
                 links.done(l)
             }
             else -> Unit
         }
     }
-    // The main web places load ahead, once the first screen is up, so the
-    // first visit shows a page, not a loading one.
+    // The web places load ahead, once the first screen is up, so the first
+    // visit shows a page, not a loading one.
     LaunchedEffect(views) {
         delay(PREWARM_AFTER_MS)
-        for (a in mainApps) runCatching { openPlace(services.hearth, views, Places.app(a.id), a.path) }
+        for (a in areas) runCatching { openPlace(services.hearth, views, a.place, a.path) }
     }
 
     web?.let { next ->
-        val key = "link:$next"
-        WebScreen(services.hearth, views, key, next, webTitle(s.account, next), onBack = { views.drop(key); web = null })
+        val key = "open:$next"
+        val close = { views.drop(key); web = null; webName = null }
+        WebScreen(services.hearth, views, key, next, webName ?: webTitle(s.account, next), onBack = close)
         return
     }
 
@@ -234,14 +260,15 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
             place = Places.FILES
             files.showFolder(e.path)
         } else {
+            Timings.start(Timings.OPEN_FILE)
             files.openFile(e)
         }
     }
 
     @Composable
     fun Content(key: String, onBack: (() -> Unit)?) {
-        when {
-            key == Places.HOME -> HomeScreen(
+        when (key) {
+            Places.HOME -> HomeScreen(
                 files, newActions,
                 filesAppCard = filesAppCard,
                 onFilesApp = openFilesApp,
@@ -253,47 +280,46 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
                 onSeeAll = { place = Places.FILES; files.show(Place.Recent) },
                 headActions = accountButton,
             )
-            key == Places.FILES -> FilesScreen(files, transfers, wide, snackbar, newActions, accountButton)
-            key == Places.MORE -> MoreScreen(
-                s.account, AppDestinations.rest(apps, phoneMain),
-                onOpen = { a -> pushed = Places.app(a.id) },
-                onSettings = openSettings,
+            Places.FILES -> FilesScreen(files, transfers, wide, snackbar, newActions, accountButton)
+            Places.SETTINGS -> SettingsScreen(
+                s.account, connect, onSignOut = session::signOut, onFilesApp = openFilesApp, onBack = onBack,
             )
-            key == Places.SETTINGS -> SettingsScreen(s.account, connect, onSignOut = session::signOut, onFilesApp = openFilesApp, onBack = onBack)
             else -> {
-                val a = apps.firstOrNull { Places.app(it.id) == key }
+                val a = areas.firstOrNull { it.place == key }
                 if (a == null) {
                     // The account lost the app while it was open.
                     LaunchedEffect(key) { place = Places.HOME; pushed = null }
                     return
                 }
-                val compose = if (a.id == "mail") ({ pushed = null; place = key; composeMail(views, services.origin, key) }) else null
-                WebScreen(services.hearth, views, key, a.path, a.name, onBack = onBack) {
-                    if (wide && compose != null) {
-                        IconButton(onClick = compose, modifier = Modifier.testTag("compose")) { Icon(painterResource(R.drawable.ic_edit), stringResource(R.string.compose)) }
+                WebScreen(services.hearth, views, a.place, a.path, stringResource(a.label), onBack = onBack) {
+                    if (wide && a.place == Places.MAIL) {
+                        IconButton(onClick = { composeMail(views, services.origin, a.place) }, modifier = Modifier.testTag("compose")) {
+                            Icon(painterResource(R.drawable.ic_edit), stringResource(R.string.compose))
+                        }
                     }
+                    if (!wide) accountButton()
                 }
             }
         }
     }
 
+    val items = listOf(
+        NavItem(Places.HOME, stringResource(R.string.home), R.drawable.ic_app_home, R.drawable.ic_app_home_on, "nav:home"),
+        NavItem(Places.FILES, stringResource(R.string.files), R.drawable.ic_app_files, R.drawable.ic_app_files_on, "nav:files"),
+    ) + areas.map { NavItem(it.place, stringResource(it.label), it.icon, it.iconOn, "nav:${it.place}") }
+    val select: (NavItem) -> Unit = { Timings.start(Timings.tab(it.key)); place = it.key }
+
     // A Surface, not a plain box: it gives everything inside the theme's
     // text colour (onBackground), light and dark.
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { Box(Modifier.fillMaxSize()) {
         if (wide) {
-            val item = { key: String, label: String, icon: Int, on: Int -> NavItem(key, label, icon, on, "nav:" + key.removePrefix("app:")) }
             Row(Modifier.fillMaxSize()) {
                 Sidebar(
                     title = s.account.instanceName,
-                    main = listOf(
-                        item(Places.HOME, stringResource(R.string.home), R.drawable.ic_app_home, R.drawable.ic_app_home_on),
-                        item(Places.FILES, stringResource(R.string.files), R.drawable.ic_app_files, R.drawable.ic_app_files_on),
-                    ) + mainApps.map { item(Places.app(it.id), it.name, AppDestinations.icon(it), AppDestinations.iconOn(it)) },
-                    apps = AppDestinations.rest(apps, mainApps).map { item(Places.app(it.id), it.name, AppDestinations.icon(it), AppDestinations.iconOn(it)) },
-                    appsLabel = stringResource(R.string.apps),
-                    footer = listOf(item(Places.SETTINGS, stringResource(R.string.settings), R.drawable.ic_settings, R.drawable.ic_settings)),
+                    main = items,
+                    footer = listOf(NavItem(Places.SETTINGS, stringResource(R.string.settings), R.drawable.ic_settings, R.drawable.ic_settings, "nav:settings")),
                     selected = place,
-                    onSelect = { Timings.start(Timings.tab(it.key)); place = it.key },
+                    onSelect = select,
                 )
                 VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Box(Modifier.weight(1f).fillMaxSize().drawWithContent { drawContent(); Timings.end(Timings.tab(place)) }) { Content(place, onBack = null) }
@@ -309,18 +335,14 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
                 Column(Modifier.fillMaxSize()) {
                     Box(Modifier.weight(1f).drawWithContent { drawContent(); Timings.end(Timings.tab(place)) }) { Content(place, onBack = null) }
                     PhoneFoot(
-                        items = listOf(
-                            NavItem(Places.HOME, stringResource(R.string.home), R.drawable.ic_app_home, R.drawable.ic_app_home_on, "nav:home"),
-                            NavItem(Places.FILES, stringResource(R.string.files), R.drawable.ic_app_files, R.drawable.ic_app_files_on, "nav:files"),
-                        ) + phoneMain.map { NavItem(Places.app(it.id), it.name, AppDestinations.icon(it), AppDestinations.iconOn(it), "nav:${it.id}") } +
-                            NavItem(Places.MORE, stringResource(R.string.more), R.drawable.ic_more_horizontal, R.drawable.ic_more_horizontal_on, "nav:more"),
+                        items = items,
                         selected = place,
-                        onSelect = { Timings.start(Timings.tab(it.key)); place = it.key },
+                        onSelect = select,
                         search = (place == Places.HOME || (place == Places.FILES && files.query == null)),
                         onSearch = { place = Places.FILES; files.search("") },
-                        plus = when {
-                            place == Places.HOME || place == Places.FILES -> ({ newSheet = true })
-                            place == Places.app("mail") -> ({ composeMail(views, services.origin, place) })
+                        plus = when (place) {
+                            Places.HOME, Places.FILES -> ({ newSheet = true })
+                            Places.MAIL -> ({ composeMail(views, services.origin, Places.MAIL) })
                             else -> null
                         },
                     )

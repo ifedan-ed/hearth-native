@@ -98,32 +98,33 @@ icons match the web's meaning one to one (AppDestinations).
 
 ## Navigation
 
-The app opens on Home, never on a grid of apps.
+The app opens on Home, never on a grid of apps. It holds what people need
+on a phone (Maintainer, 2026-11-29: "App must not have everything. Just things
+people need to be on mobile", "Talk in mobile too"): Home, Files, the
+reader's Library, Talk and Mail, each when the account has the app. Office
+documents (to edit), PDFs and books open from Files and Home full screen.
+Contacts, calendars and tasks sync into the phone's own apps (Settings
+turns it on); everything else of Hearth stays in the browser.
 
-- Phones: at the foot, a white pill with the main places (Home, Files,
-  Mail, More), the open one in a grey pill of its own with its icon
-  filled; beside it the round New button (accent, 64 dp); above them,
-  where there is something to search (Home, Files), the search field.
-  They float with a hairline edge (the New button with a light shadow)
-  and hide while the keyboard is up. The New button makes things where one is: in Files
-  into the folder shown, on Home into one's top folder, in Mail a new
-  mail.
-- More lists the account's other apps (Calendar first, then the rest in
-  the account's order) as rows with their icons, and Settings; the
-  account itself heads it. An app from More opens over the shell with
-  its own bar and back; the pill is not shown under it.
+- Phones: at the foot, a white pill with Home, Files, Library, Talk and
+  Mail, the open one in a grey pill of its own with its icon filled;
+  beside it the round New button (accent, 64 dp); above them, where there
+  is something to search (Home, Files), the search field. They float with
+  a hairline edge (the New button with a light shadow) and hide while the
+  keyboard is up. The New button makes things where one is: in Files into
+  the folder shown, on Home into one's top folder, in Mail a new mail.
+  Settings opens from the account's button in the bars.
 - Tablets (600 dp and wider): a sidebar (264 dp) with Hearth's name, the
-  main places (Home, Files, Mail, Calendar), then the other apps under
-  "Apps", Settings at the foot. The open place has the accent's soft
-  fill and a filled icon. Files keeps its places column and details pane
-  beside its list.
+  same places and Settings at the foot. Files keeps its places column and
+  details pane beside its list.
+- A file opened in Office, the PDF app or the reader covers the screen
+  with the app's bar (back, the file's name).
 - Back: walks the open screen (a folder, a web page's history) first;
   from another main place it goes to Home; from Home it leaves the app.
-- Apple: a TabView with the same places (Home, Files, Mail, More) on
-  iPhone; a NavigationSplitView sidebar on iPad and Mac. The system's
-  tab bar (Liquid Glass) is accepted (decision D5); the New button is a
-  toolbar button on Apple, where a floating round button is not the
-  platform's way.
+- Apple: a TabView with the same places on iPhone; a NavigationSplitView
+  sidebar on iPad and Mac. The system's tab bar (Liquid Glass) is
+  accepted (decision D5); the New button is a toolbar button on Apple,
+  where a floating round button is not the platform's way.
 
 ## Home
 
@@ -184,16 +185,17 @@ inside the app's frame, and must not read as a browser:
   the page's first paint; a 2 dp line in the accent under the bar while a
   page loads, never a spinner on a blank screen.
 - One view per place, kept for the session: going back to Mail shows it
-  as it was, at once. The main places (Mail, Calendar) start loading a
-  moment after the first screen is up.
+  as it was, at once. Library, Talk and Mail start loading a moment after
+  the first screen is up.
 - Pull to refresh (only when the touched pane is at its top), and the
   back gesture walks the page's history before leaving.
 - Links off this Hearth open in the browser.
 
-The web screens today: Mail, Calendar, Contacts, Tasks, Notes, Photos,
-Deck, Teams, Spaces, Appointments, Tables, PDF, References, Passwords,
-Copilot, Talk, Office, and share links. Native: sign-in, Home, Files
-(with its sheets, sharing and transfers), More, Settings.
+The web screens today: Library, Talk, Mail, and files opened in Office,
+the PDF app and the reader, and share links. Native: sign-in, Home, Files
+(with its sheets, sharing and transfers), Settings. Talk's native screen
+and calls (CallKit, ConnectionService) and an unread badge on its tab are
+later work (docs/todo.md).
 
 ## Empty states
 

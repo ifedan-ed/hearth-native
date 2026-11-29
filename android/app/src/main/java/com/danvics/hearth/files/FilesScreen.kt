@@ -130,14 +130,18 @@ fun FilesScreen(
  * for the whole signed-in shell, so a file opened from Home opens too.
  */
 @Composable
-fun CollectOpenings(model: FilesModel, snackbar: SnackbarHostState, onWeb: (String) -> Unit) {
+fun CollectOpenings(model: FilesModel, snackbar: SnackbarHostState, onWeb: (next: String, title: String) -> Unit) {
     val context = LocalContext.current
     val noApp = stringResource(R.string.no_app)
     LaunchedEffect(model) {
         model.openings.collect { o ->
             when (o) {
-                is Opening.Web -> onWeb(o.next)
+                is Opening.Web -> {
+                    Timings.end(Timings.OPEN_FILE)
+                    onWeb(o.next, o.title)
+                }
                 is Opening.View, is Opening.Send -> {
+                    Timings.end(Timings.OPEN_FILE)
                     val e = if (o is Opening.View) o.entry else (o as Opening.Send).entry
                     val uri = DocumentsContract.buildDocumentUri(HearthDocumentsProvider.authority(context), e.path)
                     val mime = HearthDocumentsProvider.mimeOf(e)
@@ -173,7 +177,10 @@ private fun FilesBody(
     val core = model.core
     val act: (FileEntry, Action) -> Unit = { e, a ->
         when (a) {
-            Action.Open -> model.openFile(e)
+            Action.Open -> {
+                Timings.start(Timings.OPEN_FILE)
+                model.openFile(e)
+            }
             Action.Send -> model.sendFile(e)
             Action.Sharing -> onSharing(e)
             Action.Favourite -> model.favourite(e, true)
