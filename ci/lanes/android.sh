@@ -486,14 +486,16 @@ system_apps() {
   adb shell "am start -W -a android.intent.action.VIEW -d content://com.android.contacts/contacts" >/dev/null
   past_intro
   on_screen "$name-system-contacts" "$contact"
-  # The apps' nodes may carry more than the name ("Planning, 9 – 10 AM"):
-  # matched as part of the text.
-  tap "$contact" && past_intro && on_screen "$name-system-contact" "[^\"]*$contact[^\"]*"
+  # The contact opened: its screen kept (Google Contacts' first-visit tip
+  # keeps uiautomator from reading it, so the list above is the check).
+  tap "$contact" && { sleep 3; adb exec-out screencap -p > "$out/shots/$name-system-contact.png"; }
   adb shell input keyevent KEYCODE_HOME
   adb shell "am start -W -a android.intent.action.VIEW -d content://com.android.calendar/time/$at" >/dev/null
   past_intro
   # The welcome pages may have dropped the day asked for: asked again.
   adb shell "am start -W -a android.intent.action.VIEW -d content://com.android.calendar/time/$at" >/dev/null
+  # Its nodes carry more than the title ("Planning, 9 – 10 AM"): matched
+  # as part of the text.
   on_screen "$name-system-calendar" "[^\"]*$event[^\"]*"
   adb shell input keyevent KEYCODE_HOME
 }
