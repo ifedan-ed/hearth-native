@@ -656,7 +656,6 @@ dependencies = [
  "hearth-core-files",
  "hearth-core-session",
  "hearth-core-store",
- "hearth-core-tasks",
  "hearth-core-theme",
  "hearth-core-transfers",
  "serde_json",
@@ -718,13 +717,6 @@ dependencies = [
  "rusqlite",
  "tempfile",
  "thiserror",
-]
-
-[[package]]
-name = "hearth-core-tasks"
-version = "0.1.0"
-dependencies = [
- "hearth-core-api",
 ]
 
 [[package]]

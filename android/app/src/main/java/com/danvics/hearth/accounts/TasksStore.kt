@@ -89,7 +89,10 @@ class TasksStore(private val provider: ContentProviderClient, private val accoun
             val task = (r.item as? DavItem.Task)?.task ?: continue
             val id = byHref[href]?.id
             val b = if (id == null) {
+                // Clean from the start: OpenTasks marks a new row dirty
+                // even for its sync adapter unless told otherwise.
                 ContentProviderOperation.newInsert(adapter(tasksUri)).withValue(OpenTasks.LIST_ID, list).withValue(OpenTasks.SYNC_ID, href)
+                    .withValue(OpenTasks.DIRTY, 0)
             } else {
                 ContentProviderOperation.newUpdate(adapter(ContentUris.withAppendedId(tasksUri, id))).withValue(OpenTasks.DIRTY, 0)
             }
@@ -104,7 +107,8 @@ class TasksStore(private val provider: ContentProviderClient, private val accoun
             val row = now.firstOrNull { it.href == href } ?: return@mapNotNull null
             val parent = idOfUid[task.parent]
             if (parent == row.parent) null
-            else ContentProviderOperation.newUpdate(adapter(ContentUris.withAppendedId(tasksUri, row.id))).withValue(OpenTasks.PARENT_ID, parent).build()
+            else ContentProviderOperation.newUpdate(adapter(ContentUris.withAppendedId(tasksUri, row.id)))
+                .withValue(OpenTasks.PARENT_ID, parent).withValue(OpenTasks.DIRTY, 0).build()
         }
         apply(parents)
     }

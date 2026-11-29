@@ -541,14 +541,10 @@ impl DavSync {
         Ok(self.sync.collections().await?.into_iter().map(Into::into).collect())
     }
 
-    /// The collections synced before.
-    pub fn known_collections(&self) -> Result<Vec<String>, CoreError> {
-        Ok(self.sync.known()?)
-    }
-
-    /// Forgets a collection gone from Hearth or from the device.
-    pub fn forget_collection(&self, href: String) -> Result<(), CoreError> {
-        Ok(self.sync.forget(&href)?)
+    /// Forgets what was synced of a collection for one kind (a system
+    /// account added again starts from nothing).
+    pub fn forget_collection(&self, href: String, want: DavWant) -> Result<(), CoreError> {
+        Ok(self.sync.forget(&href, want.into())?)
     }
 
     /// A resource's item as last agreed (none if unknown), for the
