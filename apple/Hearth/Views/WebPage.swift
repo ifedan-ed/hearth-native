@@ -124,6 +124,15 @@ final class WebPlaces {
         return p
     }
 
+    /// Whether `key` has a view (loaded or loading).
+    func has(_ key: String) -> Bool { places[key] != nil }
+
+    /// Drops `key`'s view (the kept Office page, when memory is wanted).
+    func drop(_ key: String) {
+        places[key]?.view.removeFromSuperview()
+        places[key] = nil
+    }
+
     /// Starts `key` at Hearth's `path` if it has not started: the core's
     /// one-time web ticket posted to its exchange, which signs the view in
     /// and lands on the page. Also used ahead of time for the main places.

@@ -31,7 +31,11 @@ struct FolderView: View {
             LazyVStack(spacing: 0) {
                 ForEach(0..<folder.count, id: \.self) { index in
                     FileRow(entry: folder.entry(at: index), formats: formats, files: files, presenter: presenter, app: app)
-                        .onAppear { folder.rowAppeared(at: index) }
+                        .onAppear {
+                            folder.rowAppeared(at: index)
+                            // The kept Office page readies the editor for what shows.
+                            if let e = folder.entry(at: index), e.isOffice { KeptOffice.current?.prepare(e.name) }
+                        }
                 }
             }
         }

@@ -120,7 +120,10 @@ struct ItemMenu: View {
 func openEntry(_ entry: FileEntry, files: FilesModel, presenter: Presenter, app: AppModel) async {
     switch await files.open(entry) {
     case .preview(let url, _): presenter.previewing = url
-    case .web(let path, let title): await app.openWeb(path, title: title)
+    case .web(let path, let title):
+        // In the page kept for opens when there is one; otherwise a page of its own.
+        if let kept = KeptOffice.current, await kept.open(path, title: title) { return }
+        await app.openWeb(path, title: title)
     case nil: break
     }
 }

@@ -71,6 +71,9 @@ struct FilesModelTests {
         #expect(await files.open(FileEntry(id: 9, path: "/p.pdf", parent: "/", name: "p.pdf", isDir: false, size: 1,
                                            mtimeMs: 0, etag: "", mime: "application/pdf", favourite: false,
                                            shared: "", hasPreview: false, perms: 31, onDevice: .no)) == .web(path: "/pdf/9", title: "p.pdf"))
+        // Which rows the kept Office page readies the editor for.
+        #expect(entry("/r.DOCX").isOffice && entry("/s.xlsx").isOffice)
+        #expect(!entry("/p.pdf").isOffice && !entry("/Docs.docx", dir: true).isOffice)
     }
 
     @Test func transfersSayWhatHappened() {

@@ -31,6 +31,9 @@ extension FileEntry {
         return nil
     }
 
+    /// An office document (opened in Hearth Office).
+    public var isOffice: Bool { !isDir && Self.office.contains((name as NSString).pathExtension.lowercased()) }
+
     /// What Hearth Office edits: Word, Excel and PowerPoint and their
     /// OpenDocument kinds (the web's office.ts list, its common part).
     static let office: Set<String> = [

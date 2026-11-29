@@ -106,6 +106,9 @@ struct PublicLink: Identifiable {
 struct SignedInView: View {
     let account: Account
     @State private var places: WebPlaces
+    /// The page kept for opening office documents (KeptOffice).
+    @State private var kept: KeptOffice?
+    @Environment(AppModel.self) private var app
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var sizeClass
     #endif
@@ -128,7 +131,35 @@ struct SignedInView: View {
             SplitShell(account: account, places: places)
             #endif
         }
+        // The kept Office page: made once the app has settled, when the
+        // account has Office.
+        .task {
+            let k = KeptOffice(places: places, core: app.core)
+            kept = k
+            KeptOffice.current = k
+            try? await Task.sleep(for: .seconds(3))
+            if account.apps.contains(where: { $0.id == "office" }) { await k.warm() }
+        }
+        #if os(iOS)
+        .fullScreenCover(item: keptOpen) { open in
+            if let kept { KeptSheet(kept: kept, open: open) }
+        }
+        #else
+        .sheet(item: keptOpen) { open in
+            if let kept { KeptSheet(kept: kept, open: open) }
+        }
+        #endif
         // Signed out: the web session goes with the app's.
-        .onDisappear { places.forget() }
+        .onDisappear {
+            kept?.stop()
+            places.forget()
+        }
+    }
+}
+
+extension SignedInView {
+    /// The open shown in the kept Office page; closing the cover closes it.
+    private var keptOpen: Binding<KeptOpen?> {
+        Binding(get: { kept?.showing }, set: { if $0 == nil { kept?.close() } })
     }
 }
