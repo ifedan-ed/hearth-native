@@ -63,13 +63,12 @@ fn main() {
     eprintln!("hearth-standin: listening on {listen}");
     // The Android build the releases offer: a real APK when given (the
     // system's installer then has a package to confirm), else fixed bytes.
-    let apk = match args.iter().position(|a| a == "--release-apk").and_then(|i| args.get(i + 1)) {
-        Some(p) => Some(std::fs::read(p).unwrap_or_else(|e| {
+    let apk = args.iter().position(|a| a == "--release-apk").and_then(|i| args.get(i + 1)).map(|p| {
+        std::fs::read(p).unwrap_or_else(|e| {
             eprintln!("hearth-standin: {p}: {e}");
             std::process::exit(1);
-        })),
-        None => None,
-    };
+        })
+    });
     let state = Arc::new(Mutex::new(State {
         tree: files::Tree::fixed(),
         releases: apk.map(releases::Releases::new).unwrap_or_default(),
@@ -148,6 +147,14 @@ impl State {
         let text = String::from_utf8_lossy(&raw).to_string();
         if let Some(res) = self.dav.route(m, url.path(), headers, &text) {
             return res;
+        }
+        // The releases' controls (`/standin/release...`), before the web
+        // side's plain page for any address that is not the API's.
+        if url.path().starts_with("/standin/release") {
+            let body: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
+            if let Some(res) = self.releases.route(m, url.path(), &body, false) {
+                return res;
+            }
         }
         // The web side a web view sees: the ticket's exchange (a form,
         // answered with a redirect) and a plain page for any web address.
