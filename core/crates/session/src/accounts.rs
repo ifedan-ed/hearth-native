@@ -34,6 +34,17 @@ pub struct DavProfile {
     pub expires_in: u64,
 }
 
+/// An app password's state as Hearth reports it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DavAccountState {
+    /// Revoked (here or on the web) or never made.
+    Gone,
+    /// It works, and no client has signed in with it yet.
+    Unused,
+    /// A client has signed in with it.
+    Used,
+}
+
 impl Session {
     /// Makes the app password of the device's system account.
     pub async fn dav_account(&self, device: &str) -> Result<DavAccount, Error> {
@@ -56,6 +67,20 @@ impl Session {
         match self.api.native_dav_account(id).await {
             Ok(_) => Ok(true),
             Err(Error::Api { status: 404, .. }) => Ok(false),
+            Err(e) => self.guard(Err(e)),
+        }
+    }
+
+    /// Whether the app password still works and whether a client has
+    /// used it yet (Hearth's lastUsedAt): an Apple profile's password is
+    /// first used when the device has installed the profile and its
+    /// Contacts or Calendar reached Hearth, so "used" is the honest sign
+    /// that the accounts are on the device.
+    pub async fn dav_account_state(&self, id: i64) -> Result<DavAccountState, Error> {
+        match self.api.native_dav_account(id).await {
+            Ok(a) if a.last_used_at.is_some() => Ok(DavAccountState::Used),
+            Ok(_) => Ok(DavAccountState::Unused),
+            Err(Error::Api { status: 404, .. }) => Ok(DavAccountState::Gone),
             Err(e) => self.guard(Err(e)),
         }
     }

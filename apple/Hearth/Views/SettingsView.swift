@@ -1,4 +1,5 @@
-// Settings: the account, connecting this device for sync, signing out.
+// Settings: the account, connecting this device for sync, Contacts and
+// Calendar, signing out.
 
 import HearthCore
 import HearthKit
@@ -26,6 +27,16 @@ struct SettingsView: View {
                 LabeledContent("Hearth", value: account.instanceName)
             }
             Section("Sync") { syncRow }
+            if let setup = app.contactsSetup {
+                Section {
+                    NavigationLink {
+                        ContactsSetupView(setup: setup)
+                    } label: {
+                        LabeledContent("Contacts and Calendar", value: setup.state.label)
+                    }
+                    .accessibilityIdentifier("settings.contacts")
+                }
+            }
             Section {
                 Button("Sign out", role: .destructive) { confirmSignOut = true }
                     .accessibilityIdentifier("settings.signout")
@@ -92,12 +103,12 @@ struct MacSettingsView: View {
     var body: some View {
         Group {
             if let account = app.account {
-                SettingsView(account: account, core: app.core)
+                NavigationStack { SettingsView(account: account, core: app.core) }
             } else {
                 ContentUnavailableView("Signed out", systemImage: "person.crop.circle")
             }
         }
-        .frame(width: 460, height: 380)
+        .frame(width: 460, height: 460)
         .tint(Color(HearthColours(primary: app.account?.primary ?? "").accent))
     }
 }

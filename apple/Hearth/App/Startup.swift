@@ -29,7 +29,8 @@ enum Startup {
             let core = try settings.makeCore(observer: events)
             let made = ContinuousClock.now
             guard let origin = URL(string: settings.origin) else { throw LaunchSettings.Failure.badOrigin(settings.origin) }
-            let app = AppModel(core: core, events: events.stream, budgets: budgets, links: LinkRouter(origin: origin))
+            let app = AppModel(core: core, events: events.stream, budgets: budgets, links: LinkRouter(origin: origin),
+                               store: DefaultsSettings.make())
             let runner = TransferRunner(core: core, group: settings.appGroup)
             TransferRunner.shared = runner
             app.sessionChanged = { signedIn in

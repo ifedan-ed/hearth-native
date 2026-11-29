@@ -15,7 +15,7 @@
 
 use super::{Answer, json_answer};
 use serde_json::{Value, json};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use tiny_http::{Header, Method, Response};
 
 /// The DAV tree's root.
@@ -44,6 +44,10 @@ pub(crate) struct Dav {
     next_id: i64,
     /// One-time profile tokens: token to app password id.
     profiles: HashMap<String, i64>,
+    /// The app passwords a DAV client has signed in with (Hearth's
+    /// lastUsedAt), so the apps can tell a profile installed from one only
+    /// downloaded.
+    used: BTreeSet<i64>,
     cols: Vec<Col>,
     /// Resources by href.
     items: BTreeMap<String, Res>,
@@ -67,6 +71,7 @@ impl Dav {
             passwords: BTreeMap::new(),
             next_id: 1,
             profiles: HashMap::new(),
+            used: BTreeSet::new(),
             cols: vec![
                 Col {
                     href: format!("{home_b}contacts/"),
@@ -104,9 +109,11 @@ impl Dav {
     /// Puts the data back as it started, keeping the app passwords.
     pub(crate) fn reset(&mut self) {
         let keep = std::mem::take(&mut self.passwords);
+        let used = std::mem::take(&mut self.used);
         let next = self.next_id;
         *self = Dav::fixed();
         self.passwords = keep;
+        self.used = used;
         self.next_id = next;
     }
 
@@ -171,12 +178,14 @@ impl Dav {
                 Some(id) if self.passwords.get(&id).is_some_and(|(u, _)| u == user) => {
                     if *m == Method::Delete {
                         self.passwords.remove(&id);
+                        self.used.remove(&id);
                         json_answer(204, &Value::Null)
                     } else {
+                        let last_used = self.used.contains(&id).then_some("2026-11-29T10:05:00Z");
                         json_answer(
                             200,
                             &json!({"id": id, "name": format!("Contacts and calendars ({device})"),
-                            "createdAt": "2026-11-29T10:00:00Z", "lastUsedAt": null}),
+                            "createdAt": "2026-11-29T10:00:00Z", "lastUsedAt": last_used}),
                         )
                     }
                 }
@@ -408,11 +417,15 @@ impl Dav {
         })
     }
 
-    fn basic_user(&self, auth: &str) -> Option<String> {
+    /// The user of a Basic authorisation with a working app password;
+    /// the password is marked used, as Hearth's lastUsedAt.
+    fn basic_user(&mut self, auth: &str) -> Option<String> {
         let raw = auth.strip_prefix("Basic ")?;
         let decoded = decode_b64(raw.trim())?;
         let (u, p) = decoded.split_once(':')?;
-        self.passwords.values().find(|(pu, ps)| pu == u && ps == p).map(|(u, _)| u.clone())
+        let (id, (user, _)) = self.passwords.iter().find(|(_, (pu, ps))| pu == u && ps == p)?;
+        self.used.insert(*id);
+        Some(user.clone())
     }
 
     fn col_of(&self, href: &str) -> Option<&Col> {

@@ -158,6 +158,50 @@ final class FakeCore: HearthProtocol, @unchecked Sendable {
         calls.append("upload \(name) \(dir) \(owned)")
         return 1
     }
+
+    // Contacts and calendars: app passwords by id and their state; the
+    // tests read `calls` for what was made and revoked.
+    var davStates: [Int64: DavAccountState] = [:]
+    var davNextId: Int64 = 41
+    var davAnswer: Result<Void, CoreError> = .success(())
+    func davAccountCreate(device: String) async throws -> DavAccountInfo {
+        calls.append("dav account \(device)")
+        throw CoreError.Offline
+    }
+    func davProfile(device: String) async throws -> DavProfileInfo {
+        try davAnswer.get()
+        let id = davNextId
+        davNextId += 1
+        davStates[id] = .unused
+        calls.append("dav profile \(device) \(id)")
+        return DavProfileInfo(id: id, url: "https://hearth.test/api/v1/native/dav-profile/pt-\(id)", expiresIn: 600)
+    }
+    func davAccountExists(id: Int64) async throws -> Bool { (davStates[id] ?? .gone) != .gone }
+    func davAccountState(id: Int64) async throws -> DavAccountState {
+        try davAnswer.get()
+        return davStates[id] ?? .gone
+    }
+    func davAccountRevoke(id: Int64) async throws {
+        try davAnswer.get()
+        calls.append("dav revoke \(id)")
+        davStates[id] = .gone
+    }
+    func taskLists() async throws -> [TaskListInfo] { [] }
+    func tasks(lists: [Int64]) async throws -> [TaskInfo] { [] }
+    func taskCreate(list: Int64, summary: String, due: String) async throws -> TaskInfo { throw CoreError.Offline }
+    func taskUpdate(task: TaskInfo, summary: String, description: String, due: String) async throws -> TaskInfo {
+        throw CoreError.Offline
+    }
+    func taskSetDone(task: TaskInfo, done: Bool) async throws -> [TaskInfo] { [] }
+    func taskDelete(task: TaskInfo) async throws {}
+}
+
+/// The app's per-account settings in memory.
+@MainActor
+final class MemoryStore: SettingsStore {
+    var values: [String: String] = [:]
+    func string(_ key: String) -> String? { values[key] }
+    func set(_ value: String?, _ key: String) { values[key] = value }
 }
 
 func share(_ id: Int64, _ kind: String, _ role: ShareRole, _ with: String = "") -> ShareEntry {

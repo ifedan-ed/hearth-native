@@ -348,6 +348,125 @@ final class HearthUITests: XCTestCase {
         app.terminate()
     }
 
+    /// Contacts and Calendar: the offer after sign-in, Settings' row and
+    /// screen, Add (the profile opened: Safari on iOS, where its question
+    /// is ignored here; System Settings on the Mac), the steps, Remove.
+    func testContactsSetup() throws {
+        try requireStandin()
+        launch(reset: true, offers: true)
+        signIn("demo", "demo")
+        wait("offer.add", timeout: 30)
+        shot("contacts", "01-offer")
+        tap("offer.notnow")
+        wait("file.Documents")
+        // Once per account: not offered again on the next start.
+        app.terminate()
+        launch(reset: false, offers: true)
+        wait("file.Documents")
+        XCTAssertFalse(element("offer.add").waitForExistence(timeout: 3), "offered twice")
+
+        openContactsSetup()
+        shot("contacts", "02-settings-row")
+        tap("settings.contacts")
+        wait("contacts.add")
+        XCTAssertEqual(element("contacts.state").label, "Not added")
+        shot("contacts", "03-not-added")
+        tap("contacts.add")
+        #if os(iOS)
+        // Safari asks whether to allow the profile's download.
+        let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
+        systemButton(safari, ["Ignore"], timeout: 20, shotAs: "04-safari-asks", flow: "contacts")
+        app.activate()
+        #endif
+        wait("contacts.steps.install", timeout: 30)
+        XCTAssertEqual(element("contacts.state").label, "Downloaded")
+        shot("contacts", "05-steps")
+        reveal("contacts.remove")
+        tap("contacts.remove")
+        wait("contacts.steps.remove")
+        shot("contacts", "06-removed")
+    }
+
+    /// The profile through the system, as a person installs it (iOS
+    /// simulators, light and default text only: one install a device):
+    /// Safari's download, Settings' Profile Downloaded and Install, then
+    /// the stand-in's contact, event and tasks in Contacts, Calendar and
+    /// Reminders; Added in the app once the device's accounts signed in;
+    /// Remove.
+    func testContactsInTheSystemApps() throws {
+        try requireStandin()
+        #if os(macOS)
+        throw XCTSkip("the Mac's profile install asks for an administrator in System Settings")
+        #else
+        try XCTSkipUnless(env["HN_THEME"] == "light" && env["HN_TEXT"] == "default", "once a device")
+        executionTimeAllowance = 600
+        launch(reset: true)
+        signIn("demo", "demo")
+        wait("file.Documents")
+        openContactsSetup()
+        tap("settings.contacts")
+        tap("contacts.add")
+
+        let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
+        XCTAssertTrue(systemButton(safari, ["Allow"], timeout: 30, shotAs: "01-safari-allow"), "Safari did not ask")
+        systemButton(safari, ["Close", "OK"], timeout: 10, shotAs: "02-safari-downloaded")
+
+        let settings = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
+        settings.launch()
+        let downloaded = settings.staticTexts["Profile Downloaded"].firstMatch
+        if !downloaded.waitForExistence(timeout: 20) { shot("system", "failed-no-profile") }
+        XCTAssertTrue(downloaded.exists, "Settings shows no downloaded profile")
+        shot("system", "03-settings")
+        downloaded.tap()
+        // The profile's page, the warning page, the confirming sheet.
+        for (n, step) in ["04-install", "05-install-warning", "06-install-confirm"].enumerated() {
+            let found = systemButton(settings, ["Install"], timeout: 10, shotAs: step)
+            XCTAssertTrue(found || n > 0, "no Install on the profile's page")
+        }
+        systemButton(settings, ["Done"], timeout: 20, shotAs: "07-installed")
+
+        app.activate()
+        let added = NSPredicate(format: "label == 'Added'")
+        let state = element("contacts.state")
+        let ok = XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: added, object: state)], timeout: 90)
+        shot("system", "08-app-added")
+        XCTAssertEqual(ok, .completed, "the app never saw the accounts sign in")
+
+        let contacts = XCUIApplication(bundleIdentifier: "com.apple.MobileAddressBook")
+        contacts.launch()
+        dismissWelcome(contacts)
+        expectText(contacts, "Ada Lovelace", shotAs: "09-contacts")
+
+        // Calendar on the event's day (calshow: seconds since 2001).
+        let calendar = XCUIApplication(bundleIdentifier: "com.apple.mobilecal")
+        calendar.launch()
+        dismissWelcome(calendar)
+        let day = ISO8601DateFormatter().date(from: "2026-12-01T09:00:00Z")!.timeIntervalSinceReferenceDate
+        XCUIDevice.shared.system.open(URL(string: "calshow:\(Int(day))")!)
+        dismissWelcome(calendar)
+        expectText(calendar, "Planning", shotAs: "10-calendar")
+
+        let reminders = XCUIApplication(bundleIdentifier: "com.apple.reminders")
+        reminders.launch()
+        dismissWelcome(reminders)
+        for (list, task, step) in [("Personal", "Buy stamps", "11-reminders-personal"), ("Tasks", "Renew passport", "12-reminders-tasks")] {
+            let row = reminders.cells.containing(NSPredicate(format: "label BEGINSWITH %@", list)).firstMatch
+            let byText = reminders.staticTexts[list].firstMatch
+            if !row.waitForExistence(timeout: 60) && !byText.exists { shot("system", "failed-\(list)") }
+            (row.exists ? row : byText).tap()
+            expectText(reminders, task, shotAs: step)
+            let back = reminders.navigationBars.buttons.firstMatch
+            if back.exists { back.tap() }
+        }
+
+        app.activate()
+        reveal("contacts.remove")
+        tap("contacts.remove")
+        wait("contacts.steps.remove")
+        shot("system", "13-app-removed")
+        #endif
+    }
+
     /// The live check (workflow_dispatch `live`): sign in to a real Hearth
     /// with a temporary account and see the Files list. No screenshots:
     /// the account's names stay out of the public artifacts.
@@ -391,8 +510,12 @@ final class HearthUITests: XCTestCase {
         try XCTSkipIf(env["HN_STANDIN_ORIGIN"] == nil, "HN_STANDIN_ORIGIN names the stand-in")
     }
 
-    private func launch(reset: Bool, origin: String? = nil, link: String? = nil, upload: Bool = false) {
+    /// Starts the app; `offers` lets the offers after sign-in show (only
+    /// the flows about them ask for it).
+    private func launch(reset: Bool, origin: String? = nil, link: String? = nil, upload: Bool = false,
+                        offers: Bool = false) {
         app = XCUIApplication()
+        if !offers { app.launchEnvironment["HEARTH_TEST_NO_OFFER"] = "1" }
         if upload { app.launchEnvironment["HEARTH_TEST_UPLOAD"] = "1" }
         if let link { app.launchEnvironment["HEARTH_TEST_LINK"] = link }
         app.launchEnvironment["HEARTH_TEST_ORIGIN"] = origin ?? env["HN_STANDIN_ORIGIN"]
@@ -673,6 +796,56 @@ final class HearthUITests: XCTestCase {
             app.tabBars.buttons["Files"].tap()
         }
     }
+
+    /// Settings, scrolled to its Contacts and Calendar row.
+    private func openContactsSetup() {
+        openSettings()
+        wait("settings.contacts")
+        reveal("settings.contacts")
+    }
+
+    #if os(iOS)
+    /// Taps the first of these buttons another app shows (Safari's
+    /// question, Settings' Install); answers whether one appeared. The
+    /// screen is pictured first when `shotAs` names the step.
+    @discardableResult
+    private func systemButton(_ other: XCUIApplication, _ labels: [String], timeout: TimeInterval,
+                              shotAs step: String? = nil, flow: String = "system") -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        repeat {
+            for label in labels {
+                let b = other.buttons[label].firstMatch
+                if b.exists && b.isHittable {
+                    if let step { shot(flow, step) }
+                    b.tap()
+                    return true
+                }
+            }
+            Thread.sleep(forTimeInterval: 0.5)
+        } while Date() < deadline
+        if let step { shot(flow, "missed-\(step)") }
+        return false
+    }
+
+    /// The first-start pages and questions of Apple's apps.
+    private func dismissWelcome(_ other: XCUIApplication) {
+        for _ in 0..<4 {
+            if !systemButton(other, ["Continue", "Not Now", "Allow While Using App", "Don't Allow", "OK"], timeout: 3) { break }
+        }
+    }
+
+    /// Waits for a text in another app (a sync takes a moment) and
+    /// pictures it; pulls to refresh once halfway.
+    private func expectText(_ other: XCUIApplication, _ text: String, shotAs step: String) {
+        let e = other.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
+        if !e.waitForExistence(timeout: 45) {
+            other.swipeDown()
+            _ = e.waitForExistence(timeout: 45)
+        }
+        shot("system", step)
+        XCTAssertTrue(e.exists, "\(text) did not appear")
+    }
+    #endif
 
     private func openSettings() {
         #if os(macOS)

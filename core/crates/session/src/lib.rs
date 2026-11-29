@@ -22,7 +22,7 @@ mod email;
 mod grant;
 mod web;
 
-pub use accounts::{DavAccount, DavProfile};
+pub use accounts::{DavAccount, DavAccountState, DavProfile};
 pub use email::{LinkOutcome, SignInLink, parse_link};
 pub use grant::{DeviceGrant, GrantState};
 pub use web::{NativeInfo, WebTicket};

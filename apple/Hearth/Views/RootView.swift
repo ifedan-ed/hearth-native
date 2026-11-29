@@ -91,7 +91,23 @@ struct SignedInView: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
     #endif
 
+    @Environment(AppModel.self) private var app
+    @State private var offerShown = false
+
     var body: some View {
+        shell
+            // Once per account, after sign-in: Contacts and Calendar.
+            .task(id: account.userId) {
+                guard let setup = app.contactsSetup else { return }
+                if LaunchSettings.testSkipsOffers { setup.offerSeen() }
+                offerShown = setup.offerDue
+            }
+            .sheet(isPresented: $offerShown) {
+                if let setup = app.contactsSetup { ContactsOfferSheet(setup: setup) }
+            }
+    }
+
+    @ViewBuilder private var shell: some View {
         #if os(iOS)
         if sizeClass == .compact {
             PhoneShell(account: account)

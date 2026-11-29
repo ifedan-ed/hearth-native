@@ -55,6 +55,29 @@ pub struct DavProfileInfo {
     pub expires_in: u64,
 }
 
+/// An app password's state: gone (revoked), unused (made, no client has
+/// signed in with it yet) or used.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum DavAccountState {
+    /// Revoked, here or on the web.
+    Gone,
+    /// It works; no client has used it yet.
+    Unused,
+    /// A client (the device's Contacts, Calendar or Reminders) has used it.
+    Used,
+}
+
+impl From<hearth_core_session::DavAccountState> for DavAccountState {
+    fn from(s: hearth_core_session::DavAccountState) -> Self {
+        use hearth_core_session::DavAccountState as S;
+        match s {
+            S::Gone => DavAccountState::Gone,
+            S::Unused => DavAccountState::Unused,
+            S::Used => DavAccountState::Used,
+        }
+    }
+}
+
 /// A task list.
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct TaskListInfo {
@@ -149,6 +172,13 @@ impl Hearth {
     pub async fn dav_account_exists(&self, id: i64) -> Result<bool, CoreError> {
         let r = self.session.dav_account_exists(id).await;
         self.signed_out_check(r)
+    }
+
+    /// Whether an app password works and has been used by a client: the
+    /// Apple app shows its profile as added once it has been used.
+    pub async fn dav_account_state(&self, id: i64) -> Result<DavAccountState, CoreError> {
+        let r = self.session.dav_account_state(id).await;
+        Ok(self.signed_out_check(r)?.into())
     }
 
     /// Revokes an app password (one already gone is fine).

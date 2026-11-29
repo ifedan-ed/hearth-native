@@ -34,7 +34,7 @@ struct StandinTests {
     @Test func demoSignsInAndListsFoldersFirst() async throws {
         let events = CoreEvents()
         let (core, _) = try makeCore(MemorySecrets(), events: events)
-        let app = AppModel(core: core, events: events.stream, budgets: budgets(), links: links)
+        let app = AppModel(core: core, events: events.stream, budgets: budgets(), links: links, store: MemoryStore())
         let run = Task { await app.run() }
         defer { run.cancel() }
         app.signIn.login = "demo"
@@ -51,7 +51,7 @@ struct StandinTests {
 
     @Test func twoFactorWithACode() async throws {
         let (core, _) = try makeCore(MemorySecrets())
-        let app = AppModel(core: core, events: CoreEvents().stream, budgets: budgets(), links: links)
+        let app = AppModel(core: core, events: CoreEvents().stream, budgets: budgets(), links: links, store: MemoryStore())
         app.signIn.login = "twofa"
         app.signIn.password = "twofa"
         await app.signIn.submitCredentials()
@@ -76,7 +76,7 @@ struct StandinTests {
         _ = try await core.refreshFolder(path: "/Big")
         // A new process over the same device: resume, then open /Big.
         let (again, _) = try makeCore(secrets, dir: dir)
-        let app = AppModel(core: again, events: CoreEvents().stream, budgets: budgets(), links: links)
+        let app = AppModel(core: again, events: CoreEvents().stream, budgets: budgets(), links: links, store: MemoryStore())
         var best = Duration.seconds(1)
         for _ in 0..<5 {
             let files = FilesModel(core: again, budgets: budgets())
@@ -96,7 +96,7 @@ struct StandinTests {
     @Test func mailedCodeAndItsLink() async throws {
         let secrets = MemorySecrets()
         let (core, _) = try makeCore(secrets)
-        let app = AppModel(core: core, events: CoreEvents().stream, budgets: budgets(), links: links)
+        let app = AppModel(core: core, events: CoreEvents().stream, budgets: budgets(), links: links, store: MemoryStore())
         app.signIn.login = "demo@example.org"
         await app.signIn.mailCode()
         #expect(app.signIn.stage == .emailCode(address: "demo@example.org"))
@@ -108,7 +108,7 @@ struct StandinTests {
         #expect(app.account?.username == "demo")
 
         let (other, _) = try makeCore(MemorySecrets())
-        let elsewhere = AppModel(core: other, events: CoreEvents().stream, budgets: budgets(), links: links)
+        let elsewhere = AppModel(core: other, events: CoreEvents().stream, budgets: budgets(), links: links, store: MemoryStore())
         await elsewhere.signIn.openLink(link)
         #expect(elsewhere.signIn.stage == .otherDevice(address: "demo@example.org", code: "123456"))
         #expect(elsewhere.account == nil)

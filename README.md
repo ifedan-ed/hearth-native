@@ -177,7 +177,8 @@ iOS 26 and macOS 26, Swift 6 with strict concurrency.
                               sign-in, Files (folders, places, search,
                               actions, transfers, sharing), the background
                               steps, the Files app's catalog, the navigation,
-                              sync connect, formatting, colours
+                              sync connect, Contacts and Calendar's setup,
+                              formatting, colours
     apple/HearthUITests/      the UI flows, screenshots and speed budgets
 
 - Opens on Home: round quick actions (upload photos, upload files, take a
@@ -220,7 +221,17 @@ iOS 26 and macOS 26, Swift 6 with strict concurrency.
 - Send to Hearth: the share sheet of any app uploads to a chosen folder;
   the upload goes on after the sheet closes.
 - Settings: the account, connecting the device for sync (Hearth's device
-  grant, approved in the system browser), signing out.
+  grant, approved in the system browser), Contacts and Calendar, signing
+  out.
+- Contacts and Calendar: offered once per account after sign-in, and in
+  Settings. Add makes an app password for the device and opens an Apple
+  configuration profile with a CardDAV and a CalDAV account: on iPhone
+  and iPad in Safari (then Settings, Profile Downloaded, Install), on the
+  Mac as a file System Settings takes in (General, Device Management).
+  Hearth's contacts, calendars and task lists then appear in Contacts,
+  Calendar and Reminders. The screen shows Downloaded until the device's
+  accounts have signed in with the password, then Added. Remove revokes
+  the password at once; the profile itself is removed in Settings.
 - Links: Hearth's links open in the app (Associated Domains, the host from
   `Hearth.xcconfig`): `/files` and `/files/all/<path>` open that folder,
   `/s/<token>` shows the public link's page in a web view, the mailed
@@ -260,7 +271,8 @@ Test builds alone (Debug, and CI's builds with `apple/Config/CI.xcconfig`)
 read the UI tests' settings from the launch
 environment: `HEARTH_TEST_ORIGIN` (the stand-in's address),
 `HEARTH_TEST_RESET=1` (start signed out), `HEARTH_TEST_STORAGE=1` (the
-session in a file, for the Mac's ad hoc test build) and
+session in a file, for the Mac's ad hoc test build),
+`HEARTH_TEST_NO_OFFER=1` (the offers after sign-in count as answered),
 `HEARTH_TEST_OPEN=<path>` (open a folder at start, for its budget),
 `HEARTH_TEST_LINK=<url>` (a link handed to the app at start),
 `HEARTH_TEST_UPLOAD=1` (New offers a test file, as a picked one),
