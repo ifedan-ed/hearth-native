@@ -417,7 +417,6 @@ final class HearthUITests: XCTestCase {
         let e = element(id)
         if !e.waitForExistence(timeout: 10) { shot("failed", id) }
         XCTAssertTrue(e.exists, "\(id) did not appear")
-        scrollTo(e)
         e.tap()
     }
 
@@ -440,8 +439,10 @@ final class HearthUITests: XCTestCase {
     /// rows and sidebar places lie below the fold, or above it).
     private func scrollTo(_ e: XCUIElement) {
         #if os(iOS)
-        for _ in 0..<5 where !e.isHittable { app.swipeUp() }
-        for _ in 0..<8 where !e.isHittable { app.swipeDown() }
+        // Only what is off the screen; a control under the keyboard is not.
+        let screen = app.frame
+        for _ in 0..<5 where e.frame.minY > screen.maxY - 80 { app.swipeUp() }
+        for _ in 0..<5 where e.frame.maxY < 80 { app.swipeDown() }
         #endif
     }
 
@@ -514,7 +515,12 @@ final class HearthUITests: XCTestCase {
     /// Opens a place: the sidebar on iPad and Mac, the switcher on phones.
     private func goTo(_ place: String) {
         if split {
-            tap("place.\(place)")
+            // The sidebar's place, touched where it is drawn (at the largest
+            // text sizes it is reported as covered while it is not).
+            let e = element("place.\(place)")
+            XCTAssertTrue(e.waitForExistence(timeout: 10), "place.\(place) did not appear")
+            scrollTo(e)
+            press("place.\(place)")
         } else {
             tap("place.switcher")
             let titles = ["myFiles": "My files", "recent": "Recent", "favourites": "Favourites",
