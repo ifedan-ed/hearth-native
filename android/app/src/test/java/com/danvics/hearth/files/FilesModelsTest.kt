@@ -68,6 +68,22 @@ class FilesModelsTest {
             onMain { m.search(null) }
             assertTrue(onMain { m.foundHere.isEmpty() })
 
+            // Opening: a PDF goes to Hearth's PDF app, a sheet to Hearth
+            // Office, a text file is fetched for Android's viewer.
+            val pdf = core.fileEntry("/Reading list.pdf")!!
+            val text = core.fileEntry("/Welcome.txt")!!
+            val opened = mutableListOf<Opening>()
+            val job = kotlinx.coroutines.CoroutineScope(Dispatchers.Main).launch { m.openings.collect { opened += it } }
+            onMain { m.openFile(pdf) }
+            onMain { m.openFile(core.fileEntry("/Budget 2026.xlsx")!!) }
+            onMain { m.openFile(text) }
+            until { opened.size == 3 }
+            job.cancel()
+            assertEquals(Opening.Web("/pdf/${pdf.id}", pdf.name), opened[0])
+            val sheet = core.fileEntry("/Budget 2026.xlsx")!!
+            assertEquals(Opening.Web("/office/${sheet.id}", sheet.name), opened[1])
+            assertTrue(File((opened[2] as Opening.View).local).exists())
+
             // Actions.
             val welcome = core.fileEntry("/Welcome.txt")!!
             onMain { m.rename(welcome, "Hello.txt") }
@@ -89,16 +105,6 @@ class FilesModelsTest {
             onMain { m.show(Place.Offline) }
             assertEquals(listOf("Budget 2026.xlsx"), onMain { m.kept.map { it.name } })
 
-            // Opening: a PDF goes to Hearth's PDF app, a text file is fetched.
-            val pdf = core.fileEntry("/Reading list.pdf")!!
-            val opened = mutableListOf<Opening>()
-            val job = kotlinx.coroutines.CoroutineScope(Dispatchers.Main).launch { m.openings.collect { opened += it } }
-            onMain { m.openFile(pdf) }
-            onMain { m.openFile(budget) }
-            until { opened.size == 2 }
-            job.cancel()
-            assertEquals(Opening.Web("/pdf/${pdf.id}", pdf.name), opened[0])
-            assertTrue(File((opened[1] as Opening.View).local).exists())
         }
     }
 

@@ -49,6 +49,7 @@ class SessionModel(private val core: HearthInterface, events: CoreEvents) : View
     init {
         if (state.value is SessionState.SignedIn) viewModelScope.launch { check() }
         viewModelScope.launch { events.signedOut.collect { state.value = SessionState.SignedOut } }
+        viewModelScope.launch { events.wiped.collect { state.value = SessionState.SignedOut } }
     }
 
     /** A sign-in finished. */

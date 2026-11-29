@@ -119,6 +119,9 @@ pub enum Step {
 pub enum Restored {
     /// No session stored.
     SignedOut,
+    /// Hearth wiped this device while the app was closed: the session is
+    /// forgotten, and the app deletes the rest of the account's data.
+    Wiped,
     /// Signed in; `offline` when Hearth did not answer and the account
     /// is the one kept from last time.
     SignedIn {
@@ -196,6 +199,10 @@ impl Session {
             Err(Error::SignedOut) => {
                 self.forget();
                 Ok(Restored::SignedOut)
+            }
+            Err(Error::Wiped) => {
+                self.forget();
+                Ok(Restored::Wiped)
             }
             // Hearth not reachable, or refusing this build: open with what
             // was kept, still signed in; the error is for the app to show.
@@ -301,10 +308,11 @@ impl Session {
         self.forget();
     }
 
-    /// Passes a call's result through, signing out on [`Error::SignedOut`].
-    /// Every call made with the session's token goes through here.
+    /// Passes a call's result through, signing out on [`Error::SignedOut`]
+    /// and [`Error::Wiped`]. Every call made with the session's token goes
+    /// through here.
     pub fn guard<T>(&self, r: Result<T, Error>) -> Result<T, Error> {
-        if let Err(Error::SignedOut) = &r {
+        if let Err(Error::SignedOut | Error::Wiped) = &r {
             self.forget();
         }
         r

@@ -15,7 +15,9 @@ import javax.crypto.spec.GCMParameterSpec
  * the ciphertext with its 16-byte tag.
  */
 class KeystoreSealer(private val alias: String = "hearth-secrets") : Sealer {
-    private val key: SecretKey by lazy { existing() ?: create() }
+    @Volatile private var cached: SecretKey? = null
+    private val key: SecretKey
+        get() = cached ?: synchronized(this) { cached ?: (existing() ?: create()).also { cached = it } }
 
     override fun seal(plain: ByteArray): ByteArray {
         val c = Cipher.getInstance(TRANSFORMATION)
@@ -28,6 +30,11 @@ class KeystoreSealer(private val alias: String = "hearth-secrets") : Sealer {
         val c = Cipher.getInstance(TRANSFORMATION)
         c.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(TAG_BITS, sealed, 0, IV_BYTES))
         return c.doFinal(sealed, IV_BYTES, sealed.size - IV_BYTES)
+    }
+
+    override fun destroy() = synchronized(this) {
+        KeyStore.getInstance(KEYSTORE).apply { load(null) }.deleteEntry(alias)
+        cached = null
     }
 
     private fun existing(): SecretKey? {

@@ -95,7 +95,7 @@ impl Files {
                     self.store.remove_pending(p.n)?;
                 }
                 Err(ApiError::Offline) => break,
-                Err(e @ (ApiError::SignedOut | ApiError::UpdateRequired)) => return Err(e.into()),
+                Err(e @ (ApiError::SignedOut | ApiError::Wiped | ApiError::UpdateRequired)) => return Err(e.into()),
                 // Deleting what is already gone is done.
                 Err(ApiError::Api { status: 404, .. }) if matches!(p.op, PendingOp::Delete { .. }) => {
                     self.store.remove_pending(p.n)?;

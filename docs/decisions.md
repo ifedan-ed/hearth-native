@@ -39,6 +39,17 @@ require DAVx5."
   Sync now; push from Hearth (D6) is to replace the hourly wait.
 - The profile is not signed (iOS shows it as unverified); signing it
   with the site's certificate needs that key inside Hearth's container.
+## What the apps hold (2026-11-29)
+
+Maintainer: "App must not have everything. Just things people need to be on
+mobile: Word edit, PDF, Reader, Contacts (we expect to sync with the app),
+Mail maybe", then "Talk in mobile too" and "No need for open in browser".
+So the apps hold Home, Files, Library, Talk and Mail, and open office
+documents (to edit), PDFs and books full screen; contacts, calendars and
+tasks sync into the phone's own apps. The list of every Hearth app (More)
+is gone: what a phone does not need stays on the web. Five places fit the
+pill beside the New button at 320 dp; Mail stays in it because it is used
+daily.
 
 ## The apps' look and navigation (2026-11-29)
 

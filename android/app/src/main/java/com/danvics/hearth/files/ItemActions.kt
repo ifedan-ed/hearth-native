@@ -54,6 +54,7 @@ import com.danvics.hearth.core.OnDevice
 /** The things one can do to an item, offered as its rights allow. */
 enum class Action(val label: Int, val tag: String) {
     Open(R.string.open, "open"),
+    Details(R.string.details, "details"),
     Send(R.string.send_copy, "send"),
     Sharing(R.string.sharing, "sharing"),
     Favourite(R.string.add_favourite, "favourite"),
@@ -72,6 +73,7 @@ enum class Action(val label: Int, val tag: String) {
         fun of(e: FileEntry): List<Action> = if (e.path.isEmpty()) emptyList() else buildList {
             if (!e.isDir) {
                 add(Open)
+                add(Details)
                 add(Send)
             }
             if (e.perms and 16L != 0L) add(Sharing)
@@ -131,6 +133,7 @@ fun ItemMenu(core: HearthInterface, e: FileEntry, open: Boolean, onDismiss: () -
 fun ActionIcon(a: Action) {
     val icon = when (a) {
         Action.Open -> R.drawable.ic_file
+        Action.Details -> R.drawable.ic_info
         Action.Send -> R.drawable.ic_share
         Action.Sharing -> R.drawable.ic_people
         Action.Favourite -> R.drawable.ic_star_outline

@@ -50,6 +50,10 @@ pub enum CoreError {
     /// Signed out by Hearth: back to sign-in.
     #[error("Signed out")]
     SignedOut,
+    /// Hearth wiped this device: the core has deleted the account's data;
+    /// the app deletes its own (CoreObserver::wiped) and shows sign-in.
+    #[error("This device was wiped")]
+    Wiped,
     /// Hearth needs a newer app: the update screen.
     #[error("Update Hearth")]
     UpdateRequired,
@@ -76,6 +80,7 @@ impl From<ApiError> for CoreError {
         match e {
             ApiError::Offline => CoreError::Offline,
             ApiError::SignedOut => CoreError::SignedOut,
+            ApiError::Wiped => CoreError::Wiped,
             ApiError::UpdateRequired => CoreError::UpdateRequired,
             ApiError::Api { status, code, message } => CoreError::Refused { status, code, message },
             ApiError::Decode(m) | ApiError::Local(m) => CoreError::Internal { message: m },
@@ -98,6 +103,7 @@ impl From<hearth_core_transfers::Error> for CoreError {
     fn from(e: hearth_core_transfers::Error) -> Self {
         match e {
             hearth_core_transfers::Error::SignedOut => CoreError::SignedOut,
+            hearth_core_transfers::Error::Wiped => CoreError::Wiped,
             other => CoreError::Internal { message: other.to_string() },
         }
     }
@@ -132,6 +138,11 @@ pub trait CoreObserver: Send + Sync {
     fn transfer_progress(&self, id: i64, done: i64, size: i64);
     /// Hearth ended the session: show sign-in.
     fn signed_out(&self);
+    /// Hearth wiped this device (401 `device_wiped`): the core has already
+    /// deleted the session, the store, the copies and thumbnails; the app
+    /// deletes everything else it holds for the account (the system's file
+    /// roots, synced accounts, web data, its keys), then shows sign-in.
+    fn wiped(&self);
 }
 
 /// The adapter from the app's store to the session's trait.
@@ -400,6 +411,11 @@ impl Hearth {
                 self.remove_files();
                 Ok(Restored { account: None, offline: false })
             }
+            session::Restored::Wiped => {
+                self.remove_files();
+                self.observer.wiped();
+                Ok(Restored { account: None, offline: false })
+            }
             session::Restored::SignedIn { account, offline } => {
                 self.open_files(account.user_id)?;
                 Ok(Restored { account: Some(account.into()), offline })
@@ -563,13 +579,19 @@ impl Hearth {
         })
     }
 
-    /// Tells the app when a call found the session gone.
+    /// Tells the app when a call found the session gone or the device
+    /// wiped. Either way nothing of the account stays in the core's folder;
+    /// a wipe also has the app delete what it holds itself.
     fn signed_out_check<T, E: Into<CoreError>>(&self, r: Result<T, E>) -> Result<T, CoreError> {
         let r = r.map_err(Into::into);
-        if let Err(CoreError::SignedOut) = &r {
+        if let Err(e @ (CoreError::SignedOut | CoreError::Wiped)) = &r {
             self.session.forget();
             self.remove_files();
-            self.observer.signed_out();
+            if matches!(e, CoreError::Wiped) {
+                self.observer.wiped();
+            } else {
+                self.observer.signed_out();
+            }
         }
         r
     }
