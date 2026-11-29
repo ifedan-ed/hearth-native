@@ -134,7 +134,9 @@ struct FileRow: View {
                 // Mac has the right click, its own way, and no extra control
                 // per row: a folder of 10,000 draws its first rows faster).
                 Menu { ItemMenu(entry: entry, files: files, presenter: presenter, app: app) } label: {
-                    HearthIcon(name: "ic_more", size: 22)
+                    // A plain image, not HearthIcon: the menu's label must stay
+                    // in the accessibility tree (HearthIcon hides itself).
+                    Image("ic_more").renderingMode(.template).resizable().frame(width: 22, height: 22)
                         .frame(minWidth: 44, minHeight: 44)
                         .contentShape(Rectangle())
                 }
