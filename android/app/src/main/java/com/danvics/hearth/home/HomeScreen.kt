@@ -53,6 +53,9 @@ private const val RECENT_ON_HOME = 8
  * system's Files app, and the recent files in a soft card. Everything is
  * drawn from the device's cache first; Hearth's answer follows.
  *
+ * [offer] is a one-time card after sign-in (Hearth's contacts and
+ * calendars on the device), shown under the Files app's.
+ *
  * [onOpen] opens a recent item (a folder in Files, a file in its viewer);
  * [onSeeAll] shows Files' Recent. [headActions] are the head's buttons
  * (transfers, account).
@@ -67,6 +70,7 @@ fun HomeScreen(
     onOpen: (FileEntry) -> Unit,
     onSeeAll: () -> Unit,
     headActions: @Composable () -> Unit,
+    offer: (@Composable () -> Unit)? = null,
 ) {
     val recent = model.listRows(FileList.RECENT)
     LaunchedEffect(model) { model.refreshRecent() }
@@ -78,6 +82,7 @@ fun HomeScreen(
         item { LargeTitle(stringResource(R.string.home)) { headActions() } }
         item { QuickActions(actions) }
         if (filesAppCard) item { FilesAppCard(onFilesApp, onDismissFilesApp) }
+        if (offer != null) item { offer() }
         item {
             SoftCard(
                 Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 8.dp).testTag("recent-card").drawWithContent {

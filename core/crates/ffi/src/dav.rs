@@ -670,6 +670,12 @@ impl DavSync {
         Ok(self.sync.forget(&href)?)
     }
 
+    /// A resource's item as last agreed (none if unknown), for the
+    /// platform to start a changed row's item from.
+    pub fn base(&self, href: String, want: DavWant) -> Result<Option<DavItem>, CoreError> {
+        Ok(self.sync.base(&href, want.into())?.map(Into::into))
+    }
+
     /// Syncs one collection both ways.
     pub async fn sync(
         &self,

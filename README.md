@@ -22,9 +22,11 @@ Hearth, the offline database, sync and transfers.
 | --- | --- |
 | hearth-core-api | Hearth's HTTP API. Its types and calls are generated at build time from Hearth's OpenAPI document (`core/api/openapi.json`, for the operations listed in `core/api/operations.txt`); unknown members and enum values in answers are read past, so an installed app keeps working with a newer server |
 | hearth-core-store | The offline database: one SQLite file per account, WAL mode, forward-only migrations; a cache of what is on the server |
-| hearth-core-session | Signing in (password, authenticator code, backup code, passkey, a mailed code and its link), staying signed in, one-time tickets that sign a web screen in, and connecting the device for sync with Hearth's device grant |
+| hearth-core-session | Signing in (password, authenticator code, backup code, passkey, a mailed code and its link), staying signed in, one-time tickets that sign a web screen in, connecting the device for sync with Hearth's device grant, and the app password of the system's contacts and calendars account (or of an Apple configuration profile), checked and revoked |
 | hearth-core-transfers | Uploads and downloads that go on when the app is closed: each step committed before the next; one PUT up to 10 MiB, Hearth's chunked upload above; sent by the core itself or handed to the platform's background transfer as complete requests; every write carries the condition the person's view had (If-Match, or no overwrite for a new name), and a file changed on Hearth meanwhile becomes a conflict to settle (keep both, replace, discard) |
 | hearth-core-files | Files on the device: folders from the cache, listed again with Hearth's validator (a 304 when unchanged); make, rename, move, delete and favourite, queued while offline and sent in order; favourites, recent, shared with and by one, links, search on the device (names) and on Hearth; sharing with Hearth's roles; opening, keeping files and folders offline and catching up; thumbnails; the cache's change numbers for the system's file browsers |
+| hearth-core-dav | Contacts, calendars and tasks over CardDAV and CalDAV for the system's own stores: the client (address books and calendars, changes since a sync token, multiget, writes conditioned on the ETag), vCard and iCalendar read into the fields an address book or calendar holds and written back without losing what they do not hold, and the two-way sync of a collection (the device's changes up, a refused write merged three ways and sent again, Hearth's changes down, kept in one transaction once the platform has stored them) |
+| hearth-core-tasks | Task lists and tasks for the app's own Tasks screen, through Hearth's Tasks API, each change conditioned on the task's ETag |
 | hearth-core-theme | The accent colours of an instance's primary colour, derived as the web derives them |
 | hearth-core-ffi | The UniFFI interface the apps call (Swift, Kotlin; C# through uniffi-bindgen-cs) |
 | hearth-core-standin | A stand-in server with fixed data for the apps' UI tests and speed budgets |
@@ -70,8 +72,15 @@ Users `demo` (password `demo`) and `twofa` (password `twofa`, code
 a folder `/Big` of 10,000 entries and `/Documents/Film.mp4` (64 MiB) for
 the transfer budgets. Files works as on Hearth (listing with a validator,
 changes, content with ranges, uploads with their conditions, thumbnails,
-favourites, recent, search, sharing, two shares from others); `POST
-/standin/reset` puts the tree back as it started.
+favourites, recent, search, sharing, two shares from others). Contacts,
+calendars and tasks over CardDAV and CalDAV at Hearth's addresses
+(`/remote.php/dav/`, with ETags, conditions, sync tokens and multiget)
+for app passwords it makes for the app session, its Apple configuration
+profile, and the Tasks API over the same tasks: the contact Ada Lovelace,
+the event Planning (2026-12-01 09:00, Europe/London) and the task Buy
+stamps in the calendar Personal, and Renew passport in the task list
+Tasks. `POST /standin/reset` puts the tree and the DAV data back as they
+started.
 
 `cargo test -p hearth-core-standin` runs the core end to end against it;
 with `--release` its transfer budgets fail under their floor.
@@ -117,6 +126,32 @@ Files:
   browse, search, thumbnails, open, write (saved over Hearth's file only
   if it is still the version it started from, a conflict otherwise),
   create, rename, move, delete.
+
+Contacts and Calendar, with no other app needed:
+- Offered once on Home after sign-in, and in Settings, Contacts and
+  Calendar (Add, Sync now, Remove). Add asks for the contacts and
+  calendar permissions, makes an app password for this device on Hearth
+  and adds a Hearth account to Android (Settings, Passwords and accounts)
+  with two sync adapters.
+- Hearth's address books and calendars then appear in the system's own
+  stores, so Google Contacts, the Samsung or Google calendar and any
+  contacts or calendar app show them and edit them. Changes go both ways:
+  an edit on the phone is sent at once (Android starts the upload sync),
+  Hearth's changes arrive at the next sync (every hour, and on Sync now);
+  only what changed is fetched (sync tokens, a ctag check when nothing
+  did). An edit that meets a change made on Hearth meanwhile is merged
+  field by field; what Android has no field for (groups, custom kinds,
+  an event's link, Outlook's zone names) is kept as Hearth had it.
+- Repeating events and their changed occurrences, reminders, attendees,
+  all-day events and time zones; contact photos, phones, addresses,
+  birthdays and notes.
+- Remove revokes the app password on Hearth and takes the account, and
+  the contacts and calendars it brought, off the phone; so does signing
+  out. An app password revoked on the web takes the account off too.
+- Tasks: Android has no system store for tasks, so Hearth's task lists
+  are the app's own Tasks screen (lists, new task, due date, notes, done,
+  delete), opened from Contacts and Calendar or as the account's Tasks
+  app. Task lists for OpenTasks or jtx Board are not written.
 
 It needs JDK 21, Gradle 8.14.3, the Android SDK (platform 36, NDK r28c),
 Rust with the Android targets and cargo-ndk; the native image

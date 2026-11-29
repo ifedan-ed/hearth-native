@@ -212,6 +212,13 @@ impl Sync {
         self.store.dav_collections()
     }
 
+    /// A resource's item as both sides last agreed. The platform starts a
+    /// changed row's item from it, so what its store has no column for
+    /// (a contact's groups, an event's link) is sent back unchanged.
+    pub fn base(&self, href: &str, want: Want) -> Result<Option<Item>, hearth_core_store::Error> {
+        Ok(self.store.dav_item(href)?.and_then(|i| Item::read(want, &i.raw)))
+    }
+
     /// Runs one collection's sync (the module's three steps, the first two).
     pub async fn run(&self, col: &Collection, want: Want, local: Vec<LocalChange>) -> Result<Outcome, Error> {
         let state = self.store.dav_state(&col.href).map_err(store_err)?;
