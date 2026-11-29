@@ -53,22 +53,24 @@ class UpdateModel(
     private val dir: String,
 ) : ViewModel() {
     private val state = MutableStateFlow<UpdateState>(UpdateState.None)
-    private var job: Job? = null
+    /** The check under way, and the download and hand-over under way: two
+     *  jobs, so a tap on Update never waits for (or is lost to) a check. */
+    private var checking: Job? = null
+    private var installing: Job? = null
 
     /** The current state. */
     val update: StateFlow<UpdateState> = state.asStateFlow()
 
-    /** Asks the core for the build on offer; quiet, as the core is. Leaves
-     *  a download or an installation under way alone. The job that does
-     *  it (or the one already under way). */
+    /** Asks the core for the build on offer; quiet, as the core is. Its
+     *  answer never replaces a download or an installation under way. The
+     *  job that does it (or the one already under way). */
     fun check(): Job {
-        job?.takeIf { it.isActive }?.let { return it }
+        checking?.takeIf { it.isActive }?.let { return it }
         return viewModelScope.launch {
             val offered = updater.check()
-            val now = state.value
-            if (now is UpdateState.Installing && offered?.build == now.update.build) return@launch
+            if (state.value is UpdateState.Downloading || state.value is UpdateState.Installing) return@launch
             state.value = offered?.let(UpdateState::Available) ?: UpdateState.None
-        }.also { job = it }
+        }.also { checking = it }
     }
 
     /** Downloads the build on offer, checked by the core, and hands it to
@@ -79,9 +81,10 @@ class UpdateModel(
             is UpdateState.Failed -> s.update
             else -> return
         }
-        if (job?.isActive == true) return
-        job = viewModelScope.launch {
-            state.value = UpdateState.Downloading(offered)
+        if (installing?.isActive == true) return
+        // Set before the job starts, so a check ending meanwhile leaves it.
+        state.value = UpdateState.Downloading(offered)
+        installing = viewModelScope.launch {
             state.value = try {
                 installer.install(updater.download(dir))
                 UpdateState.Installing(offered)
