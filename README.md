@@ -318,8 +318,7 @@ Release builds run on GitHub's runners with fastlane
 - `fastlane/Fastfile` says what Hearth's apps are: the targets, their
   bundle identifiers and the version. The signing, building, verifying
   and uploading lanes are shared and come from
-  [app-release](https://github.com/ifedan-ed/app-release) at a pinned
-  commit.
+  [app-release](https://github.com/ifedan-ed/app-release) at a pinned tag.
 - Android: the release APK for arm64-v8a, signed through the Android
   Gradle plugin's injected signing. Its signer is checked against the
   release certificate, and then a Maestro flow
