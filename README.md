@@ -230,8 +230,10 @@ iOS 26 and macOS 26, Swift 6 with strict concurrency.
   Mac as a file System Settings takes in (General, Device Management).
   Hearth's contacts, calendars and task lists then appear in Contacts,
   Calendar and Reminders. The screen shows Downloaded until the device's
-  accounts have signed in with the password, then Added. Remove revokes
-  the password at once; the profile itself is removed in Settings.
+  accounts have signed in with the password, then Added, with buttons
+  that open Calendar and Reminders (and Contacts on the Mac). Remove
+  revokes the password at once; the profile itself is removed in Settings.
+  The app has no contacts, calendar or tasks screens of its own.
 - Links: Hearth's links open in the app (Associated Domains, the host from
   `Hearth.xcconfig`): `/files` and `/files/all/<path>` open that folder,
   `/s/<token>` shows the public link's page in a web view, the mailed
