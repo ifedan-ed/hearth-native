@@ -133,7 +133,8 @@ final class HearthUITests: XCTestCase {
         wait("signin.code")
         shot("email", "01-code-sent")
         openLink(URL(string: "hearth:///app/signin/code#a=demo%40example.org&c=123456&s=st-1")!)
-        wait("file.Documents")
+        // Signing in and the first listing take longer on a slow simulator.
+        wait("file.Documents", timeout: 30)
         shot("email", "02-signed-in")
 
         launch(reset: true)
@@ -304,9 +305,11 @@ final class HearthUITests: XCTestCase {
         // The found row moves while the results and the role picker settle
         // (most at the largest text sizes), so a touch can land beside it.
         // Touched again until the row is gone, which means Ada was added.
+        // A plain tap: XCUITest scrolls the row out from under the keyboard
+        // first (a touch at its place could land on a key instead).
         let found = element("sharing.found.Ada Lovelace")
         for _ in 0..<3 where found.exists {
-            press("sharing.found.Ada Lovelace")
+            found.tap()
             _ = XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: found)], timeout: 4)
         }
         find("sharing.person.Ada Lovelace")
@@ -529,14 +532,15 @@ final class HearthUITests: XCTestCase {
     private func goTo(_ place: String) {
         if split {
             #if os(iOS)
-            // The sidebar's place, by its words: the label's icon carries the
-            // same identifier and at the largest text sizes has no point to
-            // touch. The sidebar scrolls on its own, so it is dragged there
+            // The sidebar's row holding the place: the label's icon carries
+            // the same identifier and at the largest text sizes has no point
+            // to touch. The sidebar scrolls on its own, so it is dragged there
             // (a swipe in the middle of the screen moves the folder instead),
             // and the place is touched where it is drawn.
             let id = "place.\(place)"
-            let text = app.staticTexts.matching(identifier: id).firstMatch
-            XCTAssertTrue(text.waitForExistence(timeout: 10), "\(id) did not appear")
+            let row = app.cells.containing(.any, identifier: id).firstMatch
+            let text = row.waitForExistence(timeout: 10) ? row : element(id)
+            XCTAssertTrue(text.exists, "\(id) did not appear")
             let screen = app.frame
             func drag(_ from: CGFloat, _ to: CGFloat) {
                 app.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: from))
@@ -596,6 +600,15 @@ final class HearthUITests: XCTestCase {
             e.tap()
             return
         }
+        #if os(iOS)
+        // A long menu at the largest text sizes scrolls; its lower items
+        // exist only once they are scrolled into view.
+        for _ in 0..<3 {
+            app.swipeUp()
+            let e = id.isEmpty ? app.buttons[label].firstMatch : element(id)
+            if e.waitForExistence(timeout: 2) { e.tap(); return }
+        }
+        #endif
         shot("failed", id)
         XCTFail("\(id) (\(label)) did not appear")
     }
