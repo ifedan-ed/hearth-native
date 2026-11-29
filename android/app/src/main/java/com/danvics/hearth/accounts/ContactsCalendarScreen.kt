@@ -64,22 +64,30 @@ private fun rememberAdd(model: SystemAccountModel, onDenied: () -> Unit): () -> 
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted ->
         if (granted.values.all { it }) model.add((context.applicationContext as HearthApplication).deviceName()) else onDenied()
     }
-    return { launcher.launch(SystemAccountModel.PERMISSIONS) }
+    return { launcher.launch(SystemAccount.permissions(context)) }
+}
+
+/** Asks for the permissions a store added since needs, then syncs. */
+@Composable
+private fun rememberAllow(model: SystemAccountModel): () -> Unit {
+    val context = LocalContext.current
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { model.syncNow() }
+    return { launcher.launch(SystemAccount.permissions(context)) }
 }
 
 /**
- * Settings, Contacts and Calendar: whether Hearth's contacts and calendars
- * are on the device, Add or Remove, Sync now, and Tasks (Android keeps no
- * tasks of its own, so they are this app's screen). [onBack] is null
- * where it is a place of its own.
+ * Settings, Contacts and Calendar: whether Hearth's contacts, calendars
+ * and tasks are on the device, Add or Remove, Sync now, and the system
+ * apps that show them. [onBack] is null where it is a place of its own.
  */
 @Composable
-fun ContactsCalendarScreen(model: SystemAccountModel, onTasks: (() -> Unit)?, onBack: (() -> Unit)?) {
+fun ContactsCalendarScreen(model: SystemAccountModel, onBack: (() -> Unit)?) {
     if (onBack != null) BackHandler(onBack = onBack)
     val context = LocalContext.current
     val state by model.accountState.collectAsState()
     var denied by rememberSaveable { mutableStateOf(false) }
     val add = rememberAdd(model) { denied = true }
+    val allow = rememberAllow(model)
     LaunchedEffect(model) { model.check() }
     Scaffold(
         topBar = { HearthTopBar(stringResource(R.string.contacts_calendar), onBack = onBack) },
@@ -102,7 +110,16 @@ fun ContactsCalendarScreen(model: SystemAccountModel, onTasks: (() -> Unit)?, on
                     },
                     headlineContent = { Text(stringResource(if (s is SystemAccountState.On) R.string.added else R.string.not_added)) },
                     supportingContent = when (s) {
-                        is SystemAccountState.On -> ({ Text(s.name) })
+                        is SystemAccountState.On -> ({
+                            val last = s.last?.let { android.text.format.DateUtils.getRelativeTimeSpanString(it).toString() } ?: stringResource(R.string.never)
+                            Column {
+                                Text(s.name)
+                                Text(
+                                    stringResource(R.string.last_synced) + ": " + last,
+                                    color = if (s.failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        })
                         is SystemAccountState.Failed -> ({ Text(s.message.ifEmpty { stringResource(R.string.error_offline) }, color = MaterialTheme.colorScheme.error) })
                         else -> null
                     },
@@ -117,9 +134,23 @@ fun ContactsCalendarScreen(model: SystemAccountModel, onTasks: (() -> Unit)?, on
                         val now = CalendarContract.CONTENT_URI.buildUpon().appendPath("time").appendPath(System.currentTimeMillis().toString()).build()
                         openSystem(context, Intent(Intent.ACTION_VIEW, now))
                     }
+                    // Tasks: OpenTasks, when installed (Android has no tasks app).
+                    if (OpenTasks.AUTHORITY in SystemAccount.authorities(context)) {
+                        NavRow(R.drawable.ic_app_tasks, stringResource(R.string.tasks), "accounts-tasks", trailing = { Chevron() }) {
+                            context.packageManager.getLaunchIntentForPackage(OpenTasks.PACKAGE)?.let { openSystem(context, it) }
+                        }
+                    }
                 }
-                if (onTasks != null) {
-                    NavRow(R.drawable.ic_app_tasks, stringResource(R.string.tasks_here), "accounts-tasks", trailing = { Chevron() }, onClick = onTasks)
+                // A store added since (OpenTasks installed later) needs its
+                // permissions before it can sync.
+                val missing = SystemAccount.permissions(context).any {
+                    androidx.core.content.ContextCompat.checkSelfPermission(context, it) != android.content.pm.PackageManager.PERMISSION_GRANTED
+                }
+                if (s is SystemAccountState.On && missing) {
+                    ListItem(
+                        headlineContent = { Text(stringResource(R.string.permission_needed)) },
+                        trailingContent = { TextButton(onClick = allow, modifier = Modifier.testTag("accounts-allow")) { Text(stringResource(R.string.allow)) } },
+                    )
                 }
                 if (denied && s !is SystemAccountState.On) {
                     ListItem(

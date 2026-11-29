@@ -145,7 +145,8 @@ class CalendarStore(private val provider: ContentProviderClient, private val acc
         } else {
             at = ops.size
             val b = ContentProviderOperation.newInsert(adapter(Events.CONTENT_URI))
-            for ((k, v) in rows.valuesOf(master)) b.withValue(k, v)
+            // A new row names only what it has: nulls are for clearing.
+            for ((k, v) in rows.valuesOf(master)) if (v != null) b.withValue(k, v)
             ops += b.withValue(Events.CALENDAR_ID, cal).withValue(Events._SYNC_ID, href).withValue(Events.SYNC_DATA1, etag).build()
         }
         val owner = { b: ContentProviderOperation.Builder, col: String ->
@@ -154,7 +155,7 @@ class CalendarStore(private val provider: ContentProviderClient, private val acc
         children(ops, master, owner)
         for (x in events.filter { it.recurrenceId != null }) {
             val b = ContentProviderOperation.newInsert(adapter(Events.CONTENT_URI))
-            for ((k, v) in rows.valuesOf(x.copy(rrule = "", rdates = emptyList(), exdates = emptyList()))) b.withValue(k, v)
+            for ((k, v) in rows.valuesOf(x.copy(rrule = "", rdates = emptyList(), exdates = emptyList()))) if (v != null) b.withValue(k, v)
             b.withValue(Events.CALENDAR_ID, cal).withValue(Events.ORIGINAL_SYNC_ID, href)
                 .withValue(Events.ORIGINAL_INSTANCE_TIME, rows.instant(x.recurrenceId!!))
                 .withValue(Events.ORIGINAL_ALL_DAY, if (master.start.isDay()) 1 else 0)

@@ -46,6 +46,7 @@ interface DavStore {
  * (Settings then shows the account's problem).
  */
 fun runSync(context: Context, account: Account, authority: String, store: DavStore, result: SyncResult) {
+    val started = System.currentTimeMillis()
     try {
         DavSync(SystemAccount.config(context, account)).use { sync -> runBlocking {
             val cols = sync.collections().filter(store::accepts)
@@ -61,7 +62,12 @@ fun runSync(context: Context, account: Account, authority: String, store: DavSto
                 result.stats.numUpdates += out.uploaded.size.toLong()
             }
             SystemAccount.filled(context, account, authority)
+            Log.i(TAG, "$authority: ${cols.size} collections, ${result.stats.numInserts} in, ${result.stats.numUpdates} up, ${result.stats.numDeletes} gone, ${System.currentTimeMillis() - started} ms")
         } }
+    } catch (e: InterruptedException) {
+        // Android cancelled the sync (the account removed, the sync turned
+        // off): what was confirmed stays, the rest runs again next time.
+        Log.i(TAG, "$authority: cancelled")
     } catch (e: CoreException.Offline) {
         result.stats.numIoExceptions++
     } catch (e: CoreException.SignedOut) {
@@ -76,6 +82,13 @@ fun runSync(context: Context, account: Account, authority: String, store: DavSto
     } catch (e: android.os.RemoteException) {
         Log.w(TAG, "the store of $authority", e)
         result.databaseError = true
+    } catch (e: RuntimeException) {
+        // The provider is another process: what it throws back (a bug of
+        // its own, a row it refuses) fails this sync, never the app.
+        Log.e(TAG, "the store of $authority refused", e)
+        result.databaseError = true
+    } finally {
+        SystemAccount.synced(context, account, authority, !result.hasError())
     }
 }
 

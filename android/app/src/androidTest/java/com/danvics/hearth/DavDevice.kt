@@ -9,8 +9,8 @@ import android.provider.ContactsContract
 import android.provider.ContactsContract.CommonDataKinds.Phone
 import android.provider.ContactsContract.CommonDataKinds.StructuredName
 import androidx.test.platform.app.InstrumentationRegistry
+import com.danvics.hearth.accounts.OpenTasks
 import com.danvics.hearth.accounts.SystemAccount
-import com.danvics.hearth.accounts.SystemAccountModel
 
 /**
  * What the system-account tests share: the permissions granted as the
@@ -23,36 +23,57 @@ object DavDevice {
     /** The contacts and calendar permissions, granted. */
     fun grant() {
         val pkg = instrumentation.targetContext.packageName
-        for (p in SystemAccountModel.PERMISSIONS) instrumentation.uiAutomation.grantRuntimePermission(pkg, p)
+        for (p in SystemAccount.permissions(instrumentation.targetContext)) instrumentation.uiAutomation.grantRuntimePermission(pkg, p)
     }
 
     /** Asks for a sync of both stores and waits for it to end. */
     fun syncAndWait(account: Account) {
-        SystemAccount.syncNow(account)
-        waitForSync(account)
+        val since = System.currentTimeMillis()
+        SystemAccount.syncNow(instrumentation.targetContext, account)
+        waitForSync(account, since)
     }
 
-    /** Waits until neither store is syncing or waiting to (60 s at most). */
-    fun waitForSync(account: Account) {
-        // A requested sync is pending a moment before it is active.
-        Thread.sleep(1500)
-        val end = System.currentTimeMillis() + 60_000
+    /**
+     * Waits until both stores have finished a sync that ended after [since]
+     * (the adapters record each end: SystemAccount.synced), 90 s at most.
+     * Android's own pending flag cannot be waited on: a periodic sync is
+     * always pending.
+     */
+    fun waitForSync(account: Account, since: Long = 0) {
+        val ctx = instrumentation.targetContext
+        val end = System.currentTimeMillis() + 90_000
+        var asked = System.currentTimeMillis()
         while (System.currentTimeMillis() < end) {
-            val busy = SystemAccount.AUTHORITIES.any { ContentResolver.isSyncActive(account, it) || ContentResolver.isSyncPending(account, it) }
-            if (!busy) return
+            // Android may hold a requested sync back (a sync of the account
+            // removed a moment ago still ending): asked again now and then.
+            if (System.currentTimeMillis() - asked > 15_000) {
+                SystemAccount.syncNow(ctx, account)
+                asked = System.currentTimeMillis()
+            }
+            val done = SystemAccount.authorities(ctx).all { a ->
+                (SystemAccount.lastSync(ctx, account, a)?.first ?: 0) > since && !ContentResolver.isSyncActive(account, a)
+            }
+            if (done) return
             Thread.sleep(300)
         }
-        error("the sync did not end")
+        error("the sync did not end: " + SystemAccount.authorities(ctx).map { SystemAccount.lastSync(ctx, account, it) })
     }
 
-    /** The raw contact of [account] whose shown name is [name]. */
-    fun rawContact(r: ContentResolver, account: Account, name: String): Long? =
-        r.query(
+    /** The raw contact of [account] whose shown name is [name], not
+     *  deleted (the Data view has no deleted column: it is the raw
+     *  contact's). */
+    fun rawContact(r: ContentResolver, account: Account, name: String): Long? {
+        val ids = r.query(
             ContactsContract.Data.CONTENT_URI, arrayOf(ContactsContract.Data.RAW_CONTACT_ID),
             "${ContactsContract.RawContacts.ACCOUNT_TYPE} = ? AND ${ContactsContract.RawContacts.ACCOUNT_NAME} = ? AND " +
-                "${ContactsContract.Data.MIMETYPE} = ? AND ${StructuredName.DISPLAY_NAME} = ? AND ${ContactsContract.RawContacts.DELETED} = 0",
+                "${ContactsContract.Data.MIMETYPE} = ? AND ${StructuredName.DISPLAY_NAME} = ?",
             arrayOf(account.type, account.name, StructuredName.CONTENT_ITEM_TYPE, name), null,
-        )?.use { c -> if (c.moveToFirst()) c.getLong(0) else null }
+        )?.use { c -> buildList { while (c.moveToNext()) add(c.getLong(0)) } } ?: emptyList()
+        return ids.firstOrNull { id ->
+            r.query(ContentUris.withAppendedId(ContactsContract.RawContacts.CONTENT_URI, id), arrayOf(ContactsContract.RawContacts.DELETED), null, null, null)
+                ?.use { c -> c.moveToFirst() && c.getInt(0) == 0 } == true
+        }
+    }
 
     /** A raw contact's phone numbers. */
     fun phones(r: ContentResolver, rawId: Long): List<String> =
@@ -125,5 +146,30 @@ object DavDevice {
             put(CalendarContract.Events.DTSTART, start)
             put(CalendarContract.Events.DTEND, end)
             put(CalendarContract.Events.EVENT_TIMEZONE, zone)
+        })!!)
+
+    /** OpenTasks' tasks. */
+    val TASKS: android.net.Uri = android.net.Uri.parse("content://${OpenTasks.AUTHORITY}/tasks")
+
+    /** The account's task lists in OpenTasks: Hearth's path to the row id. */
+    fun taskLists(r: ContentResolver, account: Account): Map<String, Long> =
+        r.query(
+            android.net.Uri.parse("content://${OpenTasks.AUTHORITY}/tasklists"), arrayOf(OpenTasks.SYNC_ID, OpenTasks.ID),
+            "${OpenTasks.ACCOUNT_TYPE} = ? AND ${OpenTasks.ACCOUNT_NAME} = ?", arrayOf(account.type, account.name), null,
+        )?.use { c -> buildMap { while (c.moveToNext()) put(c.getString(0), c.getLong(1)) } } ?: emptyMap()
+
+    /** The task titled [title], as a tasks app reads it. */
+    fun task(r: ContentResolver, title: String): Long? =
+        r.query(TASKS, arrayOf(OpenTasks.ID), "${OpenTasks.TITLE} = ?", arrayOf(title), null)?.use { c -> if (c.moveToFirst()) c.getLong(0) else null }
+
+    /** A task's resource on Hearth. */
+    fun taskSyncId(r: ContentResolver, id: Long): String? =
+        r.query(ContentUris.withAppendedId(TASKS, id), arrayOf(OpenTasks.SYNC_ID), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+
+    /** Makes a task in list [list], as a tasks app does. */
+    fun newTask(r: ContentResolver, list: Long, title: String): Long =
+        ContentUris.parseId(r.insert(TASKS, ContentValues().apply {
+            put(OpenTasks.LIST_ID, list)
+            put(OpenTasks.TITLE, title)
         })!!)
 }

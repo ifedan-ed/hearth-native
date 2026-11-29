@@ -11,6 +11,7 @@ import android.provider.ContactsContract.CommonDataKinds.StructuredName
 import android.util.Base64
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.danvics.hearth.accounts.OpenTasks
 import com.danvics.hearth.accounts.SystemAccount
 import com.danvics.hearth.core.CoreException
 import com.danvics.hearth.core.DavAccountInfo
@@ -22,6 +23,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -161,6 +163,35 @@ class DavSyncTest {
         DavDevice.syncAndWait(account)
         assertEquals("404", dav("GET", href).first)
         assertNull(DavDevice.event(resolver, cal, "Planning (final)"))
+    }
+
+    @Test
+    fun tasksBothWaysInOpenTasks() {
+        assumeTrue("OpenTasks is installed (the lane installs it)", OpenTasks.AUTHORITY in SystemAccount.authorities(ctx))
+        val lists = DavDevice.taskLists(resolver, account)
+        assertEquals("Personal and Tasks hold tasks", setOf(personal, "/remote.php/dav/calendars/demo/tasks/"), lists.keys)
+        val passport = DavDevice.task(resolver, "Renew passport")
+        assertNotNull(passport)
+        assertNotNull(DavDevice.task(resolver, "Buy stamps"))
+
+        // Done on the device, and a new task: both go up.
+        resolver.update(ContentUris.withAppendedId(DavDevice.TASKS, passport!!), ContentValues().apply {
+            put(OpenTasks.STATUS, OpenTasks.STATUS_COMPLETED)
+            put(OpenTasks.COMPLETED, 1_796_000_000_000L)
+        }, null, null)
+        val bank = DavDevice.newTask(resolver, lists.getValue("/remote.php/dav/calendars/demo/tasks/"), "Call the bank")
+        DavDevice.syncAndWait(account)
+        val done = dav("GET", "/remote.php/dav/calendars/demo/tasks/passport.ics").second
+        assertTrue(done, done.contains("STATUS:COMPLETED") && done.contains("PRIORITY:1"))
+        val bankHref = DavDevice.taskSyncId(resolver, bank)
+        assertNotNull(bankHref)
+        assertTrue(dav("GET", bankHref!!).second.contains("SUMMARY:Call the bank"))
+
+        // Changed on Hearth: comes down.
+        val (etag, body) = dav("GET", "${personal}stamps.ics")
+        dav("PUT", "${personal}stamps.ics", body.replace("SUMMARY:Buy stamps", "SUMMARY:Buy stamps and envelopes"), "If-Match" to etag)
+        DavDevice.syncAndWait(account)
+        assertNotNull(DavDevice.task(resolver, "Buy stamps and envelopes"))
     }
 
     @Test

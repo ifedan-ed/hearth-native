@@ -28,9 +28,12 @@ require DAVx5."
   phone's edit winning a field both changed), and what Android's columns
   cannot hold, written back unchanged. N4's native Calendar and Contacts
   screens may still use the JSON call.
-- Tasks: Android has no system store for them. The app's own Tasks
-  screen (Hearth's Tasks API) is where they live there; writing them into
-  OpenTasks or jtx Board when one of those is installed is not done.
+- No Contacts, Calendar or Tasks screens in the app (Maintainer, 2026-11-29:
+  the app keeps the mobile essentials; contacts sync with the phone): one
+  Settings entry and the one-time offer. Tasks: Android has no system
+  store for them, so they go into OpenTasks' provider when OpenTasks is
+  installed (a third sync adapter, the same core sync); otherwise they
+  stay on Hearth. jtx Board's provider is not written.
 - Battery: an hourly periodic sync (one ctag compare per collection when
   nothing changed), an upload sync started by Android on any edit, and
   Sync now; push from Hearth (D6) is to replace the hourly wait.

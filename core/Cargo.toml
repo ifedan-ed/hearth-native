@@ -18,8 +18,6 @@ members = [
     "crates/files",
     # Contacts, calendars and tasks over CardDAV and CalDAV.
     "crates/dav",
-    # Tasks for the app's own Tasks screen.
-    "crates/tasks",
     # The accent colours of an instance's primary colour, as the web's.
     "crates/theme",
     # The UniFFI interface the apps call, and nothing else.
@@ -43,7 +41,6 @@ hearth-core-files = { path = "crates/files" }
 hearth-core-transfers = { path = "crates/transfers" }
 hearth-core-theme = { path = "crates/theme" }
 hearth-core-dav = { path = "crates/dav" }
-hearth-core-tasks = { path = "crates/tasks" }
 hearth-core-ffi = { path = "crates/ffi" }
 # rustls with ring, never OpenSSL: it cross-builds for iOS and Android with
 # no C library of the system, and ring needs no cmake (aws-lc-rs does).

@@ -66,6 +66,7 @@
     <string name="rename">Rename</string>
     <string name="move">Move</string>
     <string name="move_here">Move here</string>
+    <string name="delete">Delete</string>
     <string name="delete_confirm">Delete %1$s?</string>
     <string name="add_favourite">Add to favourites</string>
     <string name="remove_favourite">Remove from favourites</string>
@@ -82,6 +83,7 @@
     <string name="upload_files">Upload files</string>
     <string name="upload_here">Upload here</string>
     <string name="create">Create</string>
+    <string name="save">Save</string>
     <string name="add_to_my_files">Add to My files</string>
     <string name="shared_by">From %1$s</string>
     <string name="no_app">No app opens this</string>
@@ -114,6 +116,7 @@
     <string name="uploading">Uploading</string>
     <string name="downloading">Downloading</string>
     <string name="waiting">Waiting</string>
+    <string name="done">Done</string>
     <string name="failed">Failed</string>
     <string name="conflict_changed">Changed on Hearth</string>
     <string name="conflict_exists">Name taken</string>
@@ -173,23 +176,10 @@
     <string name="sync_now">Sync now</string>
     <string name="last_synced">Last synced</string>
     <string name="never">Never</string>
-    <string name="permission_needed">Allow contacts and calendar</string>
+    <string name="permission_needed">Allow access</string>
+    <string name="allow">Allow</string>
     <string name="open_app_settings">Open settings</string>
     <string name="contacts">Contacts</string>
     <string name="calendar">Calendar</string>
     <string name="tasks">Tasks</string>
-    <string name="tasks_here">Tasks in this app</string>
-    <string name="tasks_in_app">Tasks: %1$s</string>
-    <string name="new_task">New task</string>
-    <string name="title">Title</string>
-    <string name="due">Due</string>
-    <string name="no_due">No date</string>
-    <string name="notes">Notes</string>
-    <string name="done">Done</string>
-    <string name="save">Save</string>
-    <string name="delete">Delete</string>
-    <string name="changed_elsewhere">Changed elsewhere</string>
-    <string name="no_tasks">No tasks</string>
-    <string name="completed">Completed</string>
-    <string name="all">All</string>
 </resources>

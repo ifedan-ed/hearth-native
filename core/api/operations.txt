@@ -68,11 +68,3 @@ native-dav-account-create
 native-dav-profile
 native-dav-account
 native-dav-account-revoke
-
-# Tasks, the app's own list (Android has no system store for tasks)
-task-lists
-tasks
-task-create
-task-update
-task-complete
-task-delete
