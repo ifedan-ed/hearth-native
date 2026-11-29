@@ -97,8 +97,6 @@ class SignInModel(private val core: HearthInterface, private val outcome: SignIn
     fun submitPassword() {
         val s = state.value
         if (s.busy || s.login.isBlank() || s.password.isEmpty()) return
-        // Sign-in to the first screen with content (Home's recent files).
-        com.danvics.hearth.app.Timings.start(com.danvics.hearth.app.Timings.SIGN_IN)
         attempt { core.signIn(s.login.trim(), s.password) }
     }
 

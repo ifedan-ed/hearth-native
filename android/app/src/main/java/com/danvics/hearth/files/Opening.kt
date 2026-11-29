@@ -10,22 +10,32 @@ sealed interface Opening {
     /** To another app, through the share sheet. */
     data class Send(val entry: FileEntry, val local: String) : Opening
 
-    /** As Hearth's web screen at [next] (PDFs, books). */
+    /** As Hearth's web screen at [next] (office documents, PDFs, books). */
     data class Web(val next: String, val title: String) : Opening
 }
 
-/** Files that open as Hearth's web screens until their native viewers
- *  come (plan N3): PDFs in Hearth's PDF app, books in its reader. */
+/** Files that open as Hearth's web screens, full screen in the app's
+ *  frame: office documents in Hearth Office (to edit), PDFs in Hearth's PDF
+ *  app, books in its reader. */
 enum class WebKind {
-    Pdf, Book;
+    Office, Pdf, Book;
 
     companion object {
         fun of(e: FileEntry): WebKind? = when {
             e.isDir -> null
             e.mime == "application/pdf" || e.name.endsWith(".pdf", true) -> Pdf
             e.mime == "application/epub+zip" || e.name.endsWith(".epub", true) -> Book
+            e.name.substringAfterLast('.', "").lowercase() in OFFICE -> Office
             else -> null
         }
+
+        /** What Hearth Office edits: Word, Excel and PowerPoint, and their
+         *  OpenDocument kinds (the web's office.ts list, its common part). */
+        private val OFFICE = setOf(
+            "docx", "docm", "dotx", "doc", "odt", "ott", "rtf",
+            "xlsx", "xlsm", "xltx", "xls", "ods", "ots", "csv",
+            "pptx", "pptm", "potx", "ppsx", "ppt", "odp", "otp",
+        )
     }
 }
 

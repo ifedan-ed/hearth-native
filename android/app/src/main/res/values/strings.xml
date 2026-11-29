@@ -32,7 +32,6 @@
 
     <!-- The shell -->
     <string name="files">Files</string>
-    <string name="apps">Apps</string>
     <string name="settings">Settings</string>
     <string name="offline">Offline</string>
 
@@ -156,10 +155,12 @@
     <string name="version">Version</string>
     <!-- The shell (docs/design.md, "Navigation"). -->
     <string name="home">Home</string>
+    <string name="library">Library</string>
+    <string name="talk">Talk</string>
+    <string name="mail">Mail</string>
     <string name="upload_photos">Upload photos</string>
     <string name="see_all">See all</string>
     <string name="in_files_app">Hearth in the Files app</string>
     <string name="dismiss">Dismiss</string>
-    <string name="reload">Reload</string>
     <string name="compose">New</string>
 </resources>
