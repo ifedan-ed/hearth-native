@@ -381,6 +381,9 @@ final class HearthUITests: XCTestCase {
         wait("contacts.steps.install", timeout: 30)
         XCTAssertTrue(shownText("contacts.state").hasSuffix("Downloaded"), shownText("contacts.state"))
         shot("contacts", "05-steps")
+        // The Mac's System Settings came to the front with the profile: the
+        // app's window is brought back first, or the click only raises it.
+        app.activate()
         reveal("contacts.remove")
         tap("contacts.remove")
         wait("contacts.steps.remove")

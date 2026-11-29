@@ -104,7 +104,8 @@ private struct StepsSection: View {
                 Label {
                     Text("\(n + 1). \(step.label)")
                 } icon: {
-                    Image(systemName: step.symbol).foregroundStyle(.secondary)
+                    // One width for every symbol, so the labels line up.
+                    Image(systemName: step.symbol).foregroundStyle(.secondary).frame(width: 28)
                 }
             }
         }
