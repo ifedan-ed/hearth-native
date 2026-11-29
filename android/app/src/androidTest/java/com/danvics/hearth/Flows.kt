@@ -91,7 +91,10 @@ object Flows {
     /** Scrolls to the row named [name] and taps it. */
     fun ComposeTestRule.openRow(name: String) {
         row(name)
-        onNodeWithTag("row:$name").performClick()
+        // The list settles after a scroll before the tap, so the tap lands
+        // on this row and not on the one that was there a frame before.
+        waitForIdle()
+        onNodeWithTag("row:$name").performScrollTo().performClick()
     }
 
     /** Waits for [text] anywhere. */
