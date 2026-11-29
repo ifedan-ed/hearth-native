@@ -11,7 +11,8 @@
 #             and at font scale 2.0, against the stand-in started here; the
 #             screenshots; and on the phone the speed budgets (plan 5.4):
 #             the cold start to the Files list from the cache, measured
-#             with am start on the benchmark build
+#             with am start on the benchmark build, and the transfer
+#             budgets (a 64 MiB download and upload through the core)
 #   release   the release APK for phones (arm64-v8a, R8), unsigned:
 #             ci/android-sign.sh signs it where the key is
 #   attached  the emulator step on a device already running (HN_DEVICE
@@ -145,8 +146,9 @@ mode() {
 instrument() {
   local prefix=$1; shift
   local log=$out/instrument-$prefix.txt
+  adb logcat -c 2>/dev/null || true
   adb shell am instrument -w -e hearthOrigin "$origin" -e shots "$prefix" "$@" "$runner" | tr -d '\r' | tee "$log"
-  grep -q '^OK (' "$log" || { failed+=("$prefix"); echo "UI tests failed: $prefix" >&2; }
+  grep -q '^OK (' "$log" || { failed+=("$prefix"); echo "UI tests failed: $prefix" >&2; adb logcat -d > "$out/logcat-$prefix.txt" 2>/dev/null || true; }
 }
 
 pull_shots() {
@@ -244,6 +246,32 @@ cold_start() {
   adb install -r -d "$apks/debug/app-debug.apk" >/dev/null
 }
 
+# The transfer budgets (N1): a 64 MiB download and upload through the
+# app's core against the stand-in (TransferBudget, five each, medians),
+# on the debug build (the core is the release build in every APK).
+# Floors: download 40 MB/s, upload 25 MB/s. The stand-in runs on the
+# emulator itself (built for Android), so the bytes go over the device's
+# own loopback: what is measured is the app and its core on the device's
+# CPU, not a transport between host and emulator (adb's reverse tunnel
+# and the emulator's NAT each cap below the floors and vary with the
+# host's load).
+transfer_budgets() {
+  step transfer budgets
+  (cd core && cargo ndk -t x86_64 --platform 29 build -p hearth-core-standin --release --locked >/dev/null)
+  adb push "$target/x86_64-linux-android/release/hearth-standin" /data/local/tmp/hearth-standin >/dev/null
+  adb shell chmod 755 /data/local/tmp/hearth-standin
+  adb shell "nohup /data/local/tmp/hearth-standin --listen 127.0.0.1:18991 >/dev/null 2>&1 &"
+  sleep 2
+  origin=http://127.0.0.1:18991 instrument transfer-budget -e class com.danvics.hearth.TransferBudget
+  adb shell "pkill -x hearth-standin; rm -f /data/local/tmp/hearth-standin" || true
+  pull_shots
+  local f=$out/shots/budgets-transfer-budget.txt
+  [ -f "$f" ] || { failed+=(transfer-budgets); echo "no transfer budgets recorded" >&2; return 0; }
+  local d u; d=$(sed -n 's/^transfer-download-64mib-median-mbs //p' "$f"); u=$(sed -n 's/^transfer-upload-64mib-median-mbs //p' "$f")
+  echo "transfer-download-64mib-median ${d} MB/s (floor 40); upload ${u} MB/s (floor 25)" | tee -a "$out/budgets.txt"
+  awk -v d="$d" -v u="$u" 'BEGIN { exit !(d >= 40 && u >= 25) }' || { failed+=(transfer-budgets); echo "transfer budgets missed" >&2; }
+}
+
 # open_ LINK: the debug app opens LINK (an http link to the stand-in: the
 # activity is named, since the manifest's filter is for Hearth's https
 # host). Quoted for the device's shell: links carry & and #.
@@ -339,13 +367,21 @@ device_tests() {
   adb install -r -t "$apks/debug/app-debug.apk" >/dev/null
   adb install -r -t "$apks/androidTest/debug/app-debug-androidTest.apk" >/dev/null
   # First, while the stand-in has started no mailed code.
-  [ "$name" = phone ] && mail_link_check
+  [ "$name" = phone ] && [ -z "${HN_CLASS:-}" ] && mail_link_check
+  # HN_CLASS: only that test class, light only, nothing else (a quick
+  # look at one class while fixing it).
+  if [ -n "${HN_CLASS:-}" ]; then
+    mode light
+    instrument "$name-light" -e class "$HN_CLASS"
+    pull_shots
+    return 0
+  fi
   for m in light dark large; do
     mode $m
-    instrument "$name-$m" -e notClass com.danvics.hearth.StartupPrepare,com.danvics.hearth.MailedCodeStart,com.danvics.hearth.LiveFlow,com.danvics.hearth.LiveSignOut
+    instrument "$name-$m" -e notClass com.danvics.hearth.StartupPrepare,com.danvics.hearth.MailedCodeStart,com.danvics.hearth.LiveFlow,com.danvics.hearth.LiveSignOut,com.danvics.hearth.LiveFiles,com.danvics.hearth.TransferBudget
   done
   mode light
-  [ "$name" = phone ] && cold_start && links_check
+  [ "$name" = phone ] && cold_start && links_check && transfer_budgets
   pull_shots
 }
 
@@ -368,6 +404,16 @@ emulator_end() {
 
 emulator_() {
   emulator_begin
+  # HN_ONLY=transfer-budgets: the phone and the transfer budgets alone.
+  if [ "${HN_ONLY:-}" = transfer-budgets ]; then
+    boot phone pixel_7
+    adb install -r -t "$apks/debug/app-debug.apk" >/dev/null
+    adb install -r -t "$apks/androidTest/debug/app-debug-androidTest.apk" >/dev/null
+    transfer_budgets
+    halt
+    emulator_end
+    return
+  fi
   for d in phone:pixel_7 tablet:pixel_tablet; do
     step "emulator ${d%%:*} (${d#*:})"
     boot "${d%%:*}" "${d#*:}"
@@ -415,6 +461,8 @@ live() {
       mode $m
       origin=$HN_LIVE_ORIGIN instrument "$name-$m" -e class com.danvics.hearth.LiveFlow
     done
+    # Files on live Hearth: sample files, made and removed by the test.
+    origin=$HN_LIVE_ORIGIN instrument "$name-files" -e class com.danvics.hearth.LiveFiles
     adb shell rm -f /data/local/tmp/hearth-live
     if [ "$name" = phone ]; then
       # Signed in from the last LiveFlow: the cold start against live Hearth.

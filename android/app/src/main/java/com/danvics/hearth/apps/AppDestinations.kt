@@ -40,7 +40,7 @@ object AppDestinations {
         "appointments" -> R.drawable.ic_app_appointments
         "copilot" -> R.drawable.ic_app_copilot
         "teams" -> R.drawable.ic_app_teams
-        "sites" -> R.drawable.ic_app_sites
+        "spaces" -> R.drawable.ic_app_spaces
         "pdf" -> R.drawable.ic_app_pdf
         "passwords" -> R.drawable.ic_app_passwords
         "talk" -> R.drawable.ic_app_talk

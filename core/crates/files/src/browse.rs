@@ -1,0 +1,73 @@
+//! Folders from the cache, listed again from Hearth with its validator.
+
+use super::{Error, Files, entry, normal};
+use hearth_core_api::{Client, Conditional};
+use hearth_core_store::{Changes, Entry, Folder, now_ms};
+
+impl Files {
+    /// How many entries the cached folder has (0 if never listed).
+    pub fn count(&self, path: &str) -> Result<u64, Error> {
+        Ok(self.store.count(&normal(path))?)
+    }
+
+    /// A page of the cached folder, folders first, then by name.
+    pub fn page(&self, path: &str, offset: u64, limit: u64) -> Result<Vec<Entry>, Error> {
+        Ok(self.store.page(&normal(path), offset, limit)?)
+    }
+
+    /// Whether the folder was ever listed (an empty folder is not "not
+    /// loaded").
+    pub fn listed(&self, path: &str) -> Result<bool, Error> {
+        Ok(self.store.folder(&normal(path))?.is_some())
+    }
+
+    /// One cached entry.
+    pub fn entry(&self, path: &str) -> Result<Option<Entry>, Error> {
+        Ok(self.store.entry(&normal(path))?)
+    }
+
+    /// Sends any changes made offline, then lists the folder on Hearth (a
+    /// 304 when nothing changed since the last listing) and stores it. Copies of files that left go from the
+    /// device; kept copies that are out of date are fetched again; files
+    /// new in a kept folder are fetched. Answers whether what the app
+    /// shows changed.
+    pub async fn refresh(&self, api: &Client, path: &str) -> Result<bool, Error> {
+        let path = normal(path);
+        // Changes made offline go first: a listing taken before them would
+        // put Hearth's older state over what the person did.
+        if self.store.next_pending()?.is_some() {
+            self.send_pending(api).await?;
+        }
+        let known = self.store.folder(&path)?;
+        let validator = known.as_ref().map(|f| f.validator.clone()).filter(|v| !v.is_empty());
+        let out = match api.files_list(Some(&path), validator.as_deref()).await? {
+            Conditional::NotModified => {
+                self.store.touch_folder(&path, now_ms())?;
+                return Ok(false);
+            }
+            Conditional::Fresh { etag, body } => (etag, body),
+        };
+        let (validator, list) = out;
+        let folder = Folder { id: list.folder.id, etag: list.folder.etag.clone(), listed_at_ms: now_ms(), validator };
+        // Each of Hearth's items is dropped as its row is made, so a large
+        // folder never holds both at once (the File Provider extension's
+        // memory budget, plan 5.4).
+        let children: Vec<Entry> = list.children.into_iter().map(|f| entry(&f)).collect();
+        let listing = self.store.replace_folder(&path, &folder, &children)?;
+        for gone in &listing.removed {
+            self.forget_bytes(&gone.path)?;
+        }
+        self.keep_current(&path, &children)?;
+        Ok(listing.changed)
+    }
+
+    /// Cached entries whose names have words starting with those of `q`.
+    pub fn search_here(&self, q: &str, limit: u64) -> Result<Vec<Entry>, Error> {
+        Ok(self.store.search(q, limit)?)
+    }
+
+    /// What changed in the cache since change number `seq`.
+    pub fn changes_since(&self, seq: i64, limit: u64) -> Result<Changes, Error> {
+        Ok(self.store.changes_since(seq, limit)?)
+    }
+}

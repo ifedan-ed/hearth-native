@@ -7,6 +7,7 @@ import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.danvics.hearth.Flows.backIfShown
 import com.danvics.hearth.Flows.password
+import com.danvics.hearth.Flows.openRow
 import com.danvics.hearth.Flows.row
 import org.junit.Before
 import org.junit.Rule
@@ -32,7 +33,7 @@ class StartupPrepare {
         Device.launch().use {
             compose.password("demo", "demo")
             compose.row("Documents")
-            compose.onNodeWithTag("row:Big").performClick()
+            compose.openRow("Big")
             compose.row("folder 00000")
             compose.backIfShown()
             compose.row("Documents")

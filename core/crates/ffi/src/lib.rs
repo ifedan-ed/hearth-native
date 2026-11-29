@@ -13,8 +13,12 @@ use hearth_core_api::{AppId, Client, Error as ApiError};
 use hearth_core_files::Files;
 use hearth_core_session::{self as session, Session};
 use hearth_core_store::Store;
+use hearth_core_transfers::Transfers;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
+
+mod files;
+pub use files::*;
 
 uniffi::setup_scaffolding!();
 
@@ -31,6 +35,8 @@ pub struct CoreConfig {
     pub build: u32,
     /// The app's version, for the device list (`1.0.0`).
     pub version: String,
+    /// The device's name (shown in conflict copies' names).
+    pub device_name: String,
 }
 
 /// An error, in the terms the apps act on.
@@ -70,7 +76,7 @@ impl From<ApiError> for CoreError {
             ApiError::SignedOut => CoreError::SignedOut,
             ApiError::UpdateRequired => CoreError::UpdateRequired,
             ApiError::Api { status, code, message } => CoreError::Refused { status, code, message },
-            ApiError::Decode(m) => CoreError::Internal { message: m },
+            ApiError::Decode(m) | ApiError::Local(m) => CoreError::Internal { message: m },
         }
     }
 }
@@ -79,7 +85,18 @@ impl From<hearth_core_files::Error> for CoreError {
     fn from(e: hearth_core_files::Error) -> Self {
         match e {
             hearth_core_files::Error::Api(a) => a.into(),
+            hearth_core_files::Error::Transfers(t) => t.into(),
             hearth_core_files::Error::Store(s) => CoreError::Internal { message: s.to_string() },
+            hearth_core_files::Error::NotCached => CoreError::Internal { message: "not on this device".into() },
+        }
+    }
+}
+
+impl From<hearth_core_transfers::Error> for CoreError {
+    fn from(e: hearth_core_transfers::Error) -> Self {
+        match e {
+            hearth_core_transfers::Error::SignedOut => CoreError::SignedOut,
+            other => CoreError::Internal { message: other.to_string() },
         }
     }
 }
@@ -104,8 +121,13 @@ pub trait SecretStore: Send + Sync {
 /// What the core tells the app, from any thread.
 #[uniffi::export(with_foreign)]
 pub trait CoreObserver: Send + Sync {
-    /// A folder's cached rows changed: read them again if it is shown.
+    /// A folder's cached rows changed: read them again if it is shown
+    /// (and tell the system's file browser).
     fn folder_changed(&self, path: String);
+    /// The transfers changed (one added, finished, failed, in conflict).
+    fn transfers_changed(&self);
+    /// A transfer's bytes so far (about every megabyte).
+    fn transfer_progress(&self, id: i64, done: i64, size: i64);
     /// Hearth ended the session: show sign-in.
     fn signed_out(&self);
 }
@@ -283,48 +305,6 @@ pub enum GrantState {
     Denied,
     /// Ran out: start again.
     Expired,
-}
-
-/// One row of a folder.
-#[derive(uniffi::Record)]
-pub struct FileEntry {
-    /// Hearth's id.
-    pub id: i64,
-    /// Path in the person's tree.
-    pub path: String,
-    /// Name.
-    pub name: String,
-    /// A folder.
-    pub is_dir: bool,
-    /// Bytes.
-    pub size: i64,
-    /// Last change, Unix milliseconds.
-    pub mtime_ms: i64,
-    /// The type.
-    pub mime: String,
-    /// A favourite.
-    pub favourite: bool,
-    /// `""`, `"people"`, `"public"`.
-    pub shared: String,
-    /// Hearth has a preview.
-    pub has_preview: bool,
-}
-
-impl From<hearth_core_store::Entry> for FileEntry {
-    fn from(e: hearth_core_store::Entry) -> Self {
-        FileEntry {
-            id: e.id,
-            path: e.path,
-            name: e.name,
-            is_dir: e.is_dir,
-            size: e.size,
-            mtime_ms: e.mtime_ms,
-            mime: e.mime,
-            favourite: e.favourite,
-            shared: e.shared,
-            has_preview: e.has_preview,
-        }
-    }
 }
 
 /// The colours an app takes from Hearth's primary colour (the account's
@@ -522,33 +502,6 @@ impl Hearth {
         self.session.sync_device()
     }
 
-    /// The cached folder's size (0 when never listed).
-    pub fn folder_count(&self, path: String) -> Result<u64, CoreError> {
-        Ok(self.files()?.count(&path)?)
-    }
-
-    /// Whether the folder was ever listed on this device.
-    pub fn folder_listed(&self, path: String) -> Result<bool, CoreError> {
-        Ok(self.files()?.listed(&path)?)
-    }
-
-    /// A page of the cached folder: folders first, then by name.
-    pub fn folder_page(&self, path: String, offset: u64, limit: u64) -> Result<Vec<FileEntry>, CoreError> {
-        Ok(self.files()?.page(&path, offset, limit)?.into_iter().map(Into::into).collect())
-    }
-
-    /// Lists the folder on Hearth; the observer hears `folder_changed`
-    /// when the rows changed. Answers whether they did.
-    pub async fn refresh_folder(&self, path: String) -> Result<bool, CoreError> {
-        let files = self.files()?;
-        let r = files.refresh(self.session.api(), &path).await.map_err(CoreError::from);
-        let changed = self.signed_out_check(r)?;
-        if changed {
-            self.observer.folder_changed(path);
-        }
-        Ok(changed)
-    }
-
     /// Mails a sign-in code (and its link) to `address`.
     pub async fn email_code_start(&self, address: String) -> Result<(), CoreError> {
         Ok(self.session.email_code_start(&address).await?)
@@ -623,13 +576,20 @@ impl Hearth {
         PathBuf::from(&self.config.data_dir).join(format!("account-{user_id}.sqlite"))
     }
 
+    /// The account's folder: copies, thumbnails, staging, step files.
+    fn account_dir(&self, user_id: i64) -> PathBuf {
+        PathBuf::from(&self.config.data_dir).join(format!("account-{user_id}"))
+    }
+
     fn open_files(&self, user_id: i64) -> Result<(), CoreError> {
         let mut f = self.files.lock().unwrap_or_else(|e| e.into_inner());
         if f.as_ref().is_some_and(|(id, _)| *id == user_id) {
             return Ok(());
         }
-        let store = Store::open(&self.store_path(user_id))?;
-        *f = Some((user_id, Arc::new(Files::new(Arc::new(store)))));
+        let store = Arc::new(Store::open(&self.store_path(user_id))?);
+        let dir = self.account_dir(user_id);
+        let transfers = Arc::new(Transfers::new(store.clone(), dir.clone(), self.config.device_name.clone()));
+        *f = Some((user_id, Arc::new(Files::new(store, transfers, dir))));
         Ok(())
     }
 
@@ -641,7 +601,13 @@ impl Hearth {
         let Ok(dir) = std::fs::read_dir(&self.config.data_dir) else { return };
         for f in dir.flatten() {
             if f.file_name().to_string_lossy().starts_with("account-") {
-                let _ = std::fs::remove_file(f.path());
+                // The store, its WAL files, and the account's folder of
+                // copies: nothing of the account stays on the device.
+                if f.path().is_dir() {
+                    let _ = std::fs::remove_dir_all(f.path());
+                } else {
+                    let _ = std::fs::remove_file(f.path());
+                }
             }
         }
     }

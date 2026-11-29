@@ -45,6 +45,6 @@ class FolderRowsTest {
 }
 
 private fun entry(i: Int) = FileEntry(
-    id = i.toLong(), path = "/r$i", name = "r$i", isDir = false, size = 0, mtimeMs = 0, mime = "",
-    favourite = false, shared = "", hasPreview = false,
+    id = i.toLong(), path = "/r$i", parent = "/", name = "r$i", isDir = false, size = 0, mtimeMs = 0, etag = "", mime = "",
+    favourite = false, shared = "", hasPreview = false, perms = 31, onDevice = com.danvics.hearth.core.OnDevice.NO,
 )

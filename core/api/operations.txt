@@ -2,7 +2,9 @@
 # api/openapi.json). crates/api/build.rs generates a call for each and the
 # types they reach. A line removed from Hearth's document is a build error.
 
-# "raw" after an id: the call answers serde_json::Value (build.rs).
+# "raw" after an id: the call answers serde_json::Value; "stream": a
+# RawRequest for a file's bytes; "both": the typed call and a RawRequest
+# (a step the platform's background transfer may also send) (build.rs).
 
 # Signing in (an app session: X-Hearth-Client: app)
 signin
@@ -29,3 +31,32 @@ sync-token
 
 # Files
 files-list
+files-stat
+files-by-id
+files-mkdir
+files-move
+files-copy
+files-delete
+files-recent
+files-search
+favourite
+favourites
+# A file's bytes, sent by the core or the platform's background transfer
+files-download stream
+files-upload stream
+files-preview stream
+uploads-start both
+uploads-status
+uploads-chunk stream
+uploads-finish both
+uploads-abort
+
+# Sharing (roles are permission bits, read and written in hearth-core-files)
+shares-of
+shares-mine
+shares-with-me
+share-create
+share-update
+share-delete
+share-place
+share-recipients

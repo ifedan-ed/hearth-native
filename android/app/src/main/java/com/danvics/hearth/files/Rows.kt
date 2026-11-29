@@ -1,0 +1,125 @@
+package com.danvics.hearth.files
+
+import android.graphics.BitmapFactory
+import android.util.LruCache
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.danvics.hearth.R
+import com.danvics.hearth.core.CoreException
+import com.danvics.hearth.core.FileEntry
+import com.danvics.hearth.core.HearthInterface
+import com.danvics.hearth.core.OnDevice
+import com.danvics.hearth.ui.favouriteColour
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+/** The size of a row's picture. */
+private val THUMB = 40.dp
+
+/** Thumbnails decoded, by path, etag and size: a list scrolled back
+ *  draws from memory, the disk has the rest (the core's own cache). */
+private val decoded = LruCache<String, ImageBitmap>(200)
+
+/**
+ * One file or folder in a list: its picture (the thumbnail when Hearth has
+ * one, else the type's icon), name, a second line ([sub], or size and
+ * date), marks (on the device, favourite) and its menu.
+ */
+@Composable
+fun EntryRow(
+    core: HearthInterface,
+    e: FileEntry,
+    selected: Boolean,
+    onOpen: (FileEntry) -> Unit,
+    sub: String? = null,
+    menu: (@Composable () -> Unit)? = null,
+) {
+    val detail = sub ?: if (e.isDir) EntryText.date(e.mtimeMs) else "${EntryText.size(e.size)} · ${EntryText.date(e.mtimeMs)}"
+    ListItem(
+        modifier = Modifier.clickable { onOpen(e) }.testTag("row:${e.name}"),
+        headlineContent = { Text(e.name, maxLines = 1, overflow = TextOverflow.MiddleEllipsis) },
+        supportingContent = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                when (e.onDevice) {
+                    OnDevice.KEPT -> Mark(R.drawable.ic_on_device, R.string.kept_offline, MaterialTheme.colorScheme.primary, "kept:${e.name}")
+                    OnDevice.OPENED -> Mark(R.drawable.ic_on_device, R.string.on_this_device, MaterialTheme.colorScheme.onSurfaceVariant, "opened:${e.name}")
+                    OnDevice.NO -> Unit
+                }
+                if (e.favourite) Mark(R.drawable.ic_star, R.string.favourite, favouriteColour(), "fav:${e.name}")
+                Text(detail, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        },
+        leadingContent = { Picture(core, e) },
+        trailingContent = menu,
+        colors = if (selected) ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.secondaryContainer) else ListItemDefaults.colors(),
+    )
+}
+
+@Composable
+private fun Mark(icon: Int, label: Int, tint: androidx.compose.ui.graphics.Color, tag: String) {
+    Icon(painterResource(icon), stringResource(label), Modifier.size(14.dp).testTag(tag), tint = tint)
+    androidx.compose.foundation.layout.Spacer(Modifier.size(4.dp))
+}
+
+/** The row's picture: a thumbnail, fetched off the main thread. */
+@Composable
+fun Picture(core: HearthInterface, e: FileEntry) {
+    val px = with(LocalDensity.current) { THUMB.roundToPx() }
+    val key = "${e.path}|${e.etag}|$px"
+    val thumb by produceState(decoded.get(key), key) {
+        if (value != null || !e.hasPreview || e.id < 0) return@produceState
+        value = withContext(Dispatchers.IO) {
+            try {
+                core.thumbnail(e.path, px.toUInt())?.let { f -> BitmapFactory.decodeFile(f)?.asImageBitmap() }
+            } catch (x: CoreException) {
+                null
+            }
+        }?.also { decoded.put(key, it) }
+    }
+    Box(Modifier.size(THUMB), contentAlignment = Alignment.Center) {
+        val t = thumb
+        if (t != null) {
+            Image(t, null, Modifier.size(THUMB).clip(RoundedCornerShape(6.dp)).testTag("thumb:${e.name}"), contentScale = ContentScale.Crop)
+        } else {
+            Icon(
+                painterResource(FileKind.icon(e)), null,
+                tint = if (e.isDir) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+/** The row's menu button. */
+@Composable
+fun MenuButton(e: FileEntry, onClick: () -> Unit) {
+    IconButton(onClick = onClick, modifier = Modifier.testTag("menu:${e.name}")) {
+        Icon(Icons.Filled.MoreVert, stringResource(R.string.more))
+    }
+}

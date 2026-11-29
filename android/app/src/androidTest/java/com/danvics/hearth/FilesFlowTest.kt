@@ -16,6 +16,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.danvics.hearth.Flows.WAIT
 import com.danvics.hearth.Flows.backIfShown
 import com.danvics.hearth.Flows.password
+import com.danvics.hearth.Flows.openRow
 import com.danvics.hearth.Flows.row
 import com.danvics.hearth.Flows.until
 import com.danvics.hearth.app.MainActivity
@@ -49,19 +50,19 @@ class FilesFlowTest {
             // emulator lane on the benchmark build, since a debuggable
             // build's Compose runs several times slower than an installed
             // app's.
-            compose.onNodeWithTag("row:Big").performClick()
+            compose.openRow("Big")
             compose.row("folder 00000")
             Device.shot("big")
             Timings.last(FilesModel.firstRowsSpan("/Big"))?.let { Device.record("big-first-open-debug", it) }
             compose.backIfShown()
             compose.row("Documents")
-            compose.onNodeWithTag("row:Big").performClick()
+            compose.openRow("Big")
             compose.row("folder 00000")
             val cached = Timings.last(FilesModel.firstRowsSpan("/Big")) ?: error("no first-rows span")
             Device.record("big-first-rows-cached-debug", cached)
             compose.backIfShown()
 
-            compose.onNodeWithTag("row:Welcome.txt").performClick()
+            compose.openRow("Welcome.txt")
             compose.waitUntilExactlyOneExists(hasTestTag("details"), WAIT)
             Device.shot("details")
             compose.backIfShown()

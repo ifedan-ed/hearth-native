@@ -23,7 +23,8 @@ Hearth, the offline database, sync and transfers.
 | hearth-core-api | Hearth's HTTP API. Its types and calls are generated at build time from Hearth's OpenAPI document (`core/api/openapi.json`, for the operations listed in `core/api/operations.txt`); unknown members and enum values in answers are read past, so an installed app keeps working with a newer server |
 | hearth-core-store | The offline database: one SQLite file per account, WAL mode, forward-only migrations; a cache of what is on the server |
 | hearth-core-session | Signing in (password, authenticator code, backup code, passkey, a mailed code and its link), staying signed in, one-time tickets that sign a web screen in, and connecting the device for sync with Hearth's device grant |
-| hearth-core-files | Folders from the cache first, then from the server |
+| hearth-core-transfers | Uploads and downloads that go on when the app is closed: each step committed before the next; one PUT up to 10 MiB, Hearth's chunked upload above; sent by the core itself or handed to the platform's background transfer as complete requests; every write carries the condition the person's view had (If-Match, or no overwrite for a new name), and a file changed on Hearth meanwhile becomes a conflict to settle (keep both, replace, discard) |
+| hearth-core-files | Files on the device: folders from the cache, listed again with Hearth's validator (a 304 when unchanged); make, rename, move, delete and favourite, queued while offline and sent in order; favourites, recent, shared with and by one, links, search on the device (names) and on Hearth; sharing with Hearth's roles; opening, keeping files and folders offline and catching up; thumbnails; the cache's change numbers for the system's file browsers |
 | hearth-core-theme | The accent colours of an instance's primary colour, derived as the web derives them |
 | hearth-core-ffi | The UniFFI interface the apps call (Swift, Kotlin; C# through uniffi-bindgen-cs) |
 | hearth-core-standin | A stand-in server with fixed data for the apps' UI tests and speed budgets |
@@ -66,18 +67,52 @@ The stand-in server for UI tests:
 
 Users `demo` (password `demo`) and `twofa` (password `twofa`, code
 `123456`), the mailed code `123456` for `demo@example.org`, web tickets,
-and a folder `/Big` of 10,000 entries.
+a folder `/Big` of 10,000 entries and `/Documents/Film.mp4` (64 MiB) for
+the transfer budgets. Files works as on Hearth (listing with a validator,
+changes, content with ranges, uploads with their conditions, thumbnails,
+favourites, recent, search, sharing, two shares from others); `POST
+/standin/reset` puts the tree back as it started.
+
+`cargo test -p hearth-core-standin` runs the core end to end against it;
+with `--release` its transfer budgets fail under their floor.
 
 ## The Android app
 
 Jetpack Compose and Material 3, Android 10 (API 29) and later. Sign-in
 (password, authenticator code, backup code, passkey through Credential
-Manager), the Files list (paged from the offline store, folders first,
-pull to refresh), the launcher of the account's apps, and Settings
+Manager), Files, the launcher of the account's apps, and Settings
 (account, connecting the device for sync, signing out). A navigation bar
-on phones; a navigation rail and the file's details beside the list on
-tablets. The session is kept in a file sealed with an AES-GCM key held by
-the Android Keystore.
+on phones; a navigation rail, Files' places in a column and the file's
+details beside the list on tablets. The session is kept in a file sealed
+with an AES-GCM key held by the Android Keystore.
+
+Files:
+- Places: My files, Recent, Favourites, Shared (With you, with Add to My
+  files; By you; Links) and Offline; chips at the top on phones.
+- Folders and lists drawn from the core's offline store, then read again
+  from Hearth (a 304 when unchanged); thumbnails; marks for files kept
+  offline or on the device.
+- Search: the names on the device at once, then Hearth's search.
+- Per item: open (Android's viewer for its type through the documents
+  provider; PDFs and books as Hearth's web screens), send a copy, sharing
+  (links with a role, password and end date; people, groups, teams and
+  addresses with Can view or Can edit, may share on, stop sharing),
+  favourite, keep offline, download to Downloads, rename, move (a folder
+  picker), delete.
+- New: a folder, a photo from the camera, photos and videos (the photo
+  picker), files (the document picker).
+- Transfers: progress, conflicts (Keep both, Replace, Discard), retry and
+  cancel; changes made offline that Hearth refused, to drop.
+- In the background (WorkManager): uploads and downloads go on with the
+  app closed (a data-sync foreground service for long ones), and a
+  catch-up with Hearth (changes made offline, kept folders) whenever a
+  network is there and every few hours.
+- Send to Hearth from Android's share sheet (files or text, into a folder
+  picked).
+- Hearth in Android's file picker and Files app (a DocumentsProvider):
+  browse, search, thumbnails, open, write (saved over Hearth's file only
+  if it is still the version it started from, a conflict otherwise),
+  create, rename, move, delete.
 
 It needs JDK 21, Gradle 8.14.3, the Android SDK (platform 36, NDK r28c),
 Rust with the Android targets and cargo-ndk; the native image
@@ -95,7 +130,9 @@ committed:
     ci/lanes/android.sh test       JVM tests (the bindings against the stand-in)
     ci/lanes/android.sh emulator   UI tests and screenshots on a phone and a
                                    tablet emulator (light, dark, font scale 2.0),
-                                   and the speed budgets; needs /dev/kvm
+                                   the speed budgets and the transfer budgets
+                                   (64 MiB down at 40 MB/s, up at 25 MB/s, or
+                                   the step fails); needs /dev/kvm
     ci/lanes/android.sh release    the release APK (arm64-v8a, R8), unsigned
     ci/lanes/android.sh live       the debug build against a real Hearth with a test
                                    account (HN_LIVE_ORIGIN, HN_LIVE_USER,

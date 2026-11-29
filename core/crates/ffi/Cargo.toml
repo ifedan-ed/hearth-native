@@ -29,6 +29,7 @@ hearth-core-api.workspace = true
 hearth-core-store.workspace = true
 hearth-core-session.workspace = true
 hearth-core-files.workspace = true
+hearth-core-transfers.workspace = true
 hearth-core-theme.workspace = true
 thiserror.workspace = true
 tokio.workspace = true

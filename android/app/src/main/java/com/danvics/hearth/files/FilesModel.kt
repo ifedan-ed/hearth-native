@@ -11,28 +11,65 @@ import com.danvics.hearth.app.Timings
 import com.danvics.hearth.app.words
 import com.danvics.hearth.core.CoreException
 import com.danvics.hearth.core.FileEntry
+import com.danvics.hearth.core.FileList
 import com.danvics.hearth.core.HearthInterface
 import com.danvics.hearth.platform.CoreEvents
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * The Files area: where the person is (a stack of folders), the selected
- * file, and each folder's rows. Every folder shows its cache at once and
- * is listed on Hearth each time it is opened, on pull to refresh, and
+ * The Files area: the place shown (one's folders, Recent, Favourites,
+ * Shared, Offline), where the person is in their folders (a stack), the
+ * selected file, each folder's and list's rows, a search, and what the
+ * person does to items. Every folder and list shows its cache at once and
+ * is read from Hearth each time it is opened, on pull to refresh, and
  * redrawn when the core reports its rows changed.
+ *
+ * What needs the platform (Downloads, the pickers' files, background
+ * work) goes through [platform]; opening a file is handed to the screen
+ * as an [Opening].
  */
 class FilesModel(
-    private val core: HearthInterface,
+    val core: HearthInterface,
     events: CoreEvents,
     private val reader: FolderReader = CoreFolderReader(core),
+    private val platform: FilesPlatform = FilesPlatform.None,
+    private val listReader: ListReader = CoreListReader(core),
 ) : ViewModel() {
     private val folders = HashMap<String, FolderRows>()
+    private val lists = HashMap<FileList, ListRows>()
     private val problems = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    private val opening = MutableSharedFlow<Opening>(extraBufferCapacity = 4)
+    private var searching: Job? = null
+
+    /** The place shown. */
+    var place by mutableStateOf(Place.MyFiles)
+        private set
+
+    /** The search typed (null: no search open). */
+    var query by mutableStateOf<String?>(null)
+        private set
+
+    /** What the device's cache finds for [query], at once. */
+    var foundHere by mutableStateOf<List<FileEntry>>(emptyList())
+        private set
+
+    /** What is kept offline (the Offline place). */
+    var kept by mutableStateOf<List<FileEntry>>(emptyList())
+        private set
+
+    /** A file being fetched to open (its path). */
+    var fetching by mutableStateOf<String?>(null)
+        private set
+
+    /** Files opened or shared: for the screen to hand to Android. */
+    val openings: SharedFlow<Opening> = opening.asSharedFlow()
 
     /** The open folders, root first. */
     val stack = mutableStateListOf(ROOT)
@@ -52,14 +89,185 @@ class FilesModel(
     val current: String get() = stack.last()
 
     init {
-        viewModelScope.launch { events.folderChanged.collect { folders[it]?.reload() } }
+        viewModelScope.launch {
+            events.folderChanged.collect {
+                folders[it]?.reload()
+                // A change anywhere may show in a list (a favourite, a move).
+                lists.values.forEach(ListRows::reload)
+                if (place == Place.Offline) readKept()
+                query?.let(::searchHere)
+            }
+        }
+        // A finished download changes a row's on-device mark.
+        viewModelScope.launch {
+            events.transfersChanged.collect {
+                folders[current]?.reload()
+                if (place == Place.Offline) readKept()
+            }
+        }
     }
 
     /** [path]'s rows, read from the store on first use. */
     fun rows(path: String): FolderRows = folders.getOrPut(path) { FolderRows(reader, path) }
 
-    /** A row was tapped: a folder opens, a file is selected. */
+    /** [list]'s rows, read from the store on first use. */
+    fun listRows(list: FileList): ListRows = lists.getOrPut(list) { ListRows(listReader, list) }
+
+    /** Shows [p], read again from Hearth. */
+    fun show(p: Place) {
+        place = p
+        selected = null
+        refreshPlace()
+    }
+
+    /** Reads the place shown from Hearth (a list) or the device (Offline). */
+    fun refreshPlace() {
+        when {
+            place == Place.MyFiles -> refresh(current)
+            place == Place.Offline -> readKept()
+            else -> refreshList(place.list!!)
+        }
+    }
+
+    private fun refreshList(list: FileList) {
+        val rows = listRows(list)
+        if (rows.refreshing) return
+        rows.refreshing = true
+        viewModelScope.launch {
+            call { withContext(Dispatchers.Default) { core.refreshList(list) } }
+            rows.reload()
+            rows.refreshing = false
+        }
+    }
+
+    private fun readKept() {
+        kept = try {
+            core.keptItems()
+        } catch (e: CoreException) {
+            emptyList()
+        }
+    }
+
+    /** Opens the search ("" to start one), or closes it (null). */
+    fun search(q: String?) {
+        query = q
+        searching?.cancel()
+        if (q.isNullOrBlank()) {
+            foundHere = emptyList()
+            return
+        }
+        searchHere(q)
+        // Hearth's answer once typing pauses.
+        searching = viewModelScope.launch {
+            delay(SEARCH_PAUSE_MS)
+            val rows = listRows(FileList.SEARCH)
+            rows.refreshing = true
+            call { withContext(Dispatchers.Default) { core.searchHearth(q) } }
+            rows.reload()
+            rows.refreshing = false
+        }
+    }
+
+    private fun searchHere(q: String) {
+        foundHere = if (q.isBlank()) emptyList() else try {
+            core.searchHere(q, SEARCH_HERE.toULong())
+        } catch (e: CoreException) {
+            emptyList()
+        }
+    }
+
+    /** Opens a file: a PDF or a book as Hearth's web screen, anything else
+     *  from its copy on the device (fetched first when it has none). */
+    fun openFile(e: FileEntry) {
+        when (WebKind.of(e)) {
+            WebKind.Pdf -> opening.tryEmit(Opening.Web("/pdf/${e.id}", e.name))
+            WebKind.Book -> opening.tryEmit(Opening.Web("/reader/${e.id}", e.name))
+            null -> fetch(e) { Opening.View(e, it) }
+        }
+    }
+
+    /** Hands a file to another app through Android's share sheet. */
+    fun sendFile(e: FileEntry) = fetch(e) { Opening.Send(e, it) }
+
+    private fun fetch(e: FileEntry, then: (String) -> Opening) {
+        if (fetching != null) return
+        fetching = e.path
+        viewModelScope.launch {
+            call { withContext(Dispatchers.Default) { core.openFile(e.path) } }?.let { opening.tryEmit(then(it.local)) }
+            fetching = null
+        }
+    }
+
+    fun rename(e: FileEntry, name: String) = act { core.rename(e.path, name) }
+
+    fun moveInto(e: FileEntry, dir: String) = act { core.moveInto(e.path, dir) }
+
+    fun delete(e: FileEntry) = act {
+        core.delete(e.path)
+        if (selected?.path == e.path) selected = null
+    }
+
+    fun favourite(e: FileEntry, on: Boolean) = act {
+        core.setFavourite(e.path, on)
+        if (selected?.path == e.path) selected = e.copy(favourite = on)
+    }
+
+    /** Keeps [e] offline (or lets it go); the fetching runs in the background. */
+    fun keep(e: FileEntry, on: Boolean) {
+        call { core.keepOffline(e.path, on) }
+        if (on) platform.catchUp()
+        if (place == Place.Offline) readKept()
+        if (selected?.path == e.path) selected = core.fileEntry(e.path)
+    }
+
+    /** Saves a copy in the device's Downloads. */
+    fun download(e: FileEntry) = platform.saveToDownloads(e)
+
+    /** Makes a folder [name] in the folder shown. */
+    fun newFolder(name: String) = act { core.makeFolder(current, name) }
+
+    /** Adds a share given to one to one's files. */
+    fun addToMyFiles(shareId: Long) = act { core.addToMyFiles(shareId) }
+
+    /** Uploads files the pickers handed (copied into staging first). */
+    fun upload(uris: List<android.net.Uri>) {
+        val dir = current
+        viewModelScope.launch { call { withContext(Dispatchers.IO) { platform.upload(uris, dir) } } }
+    }
+
+    /** Uploads a file already in staging (the camera's picture). */
+    fun uploadStaged(file: java.io.File, name: String) {
+        call { platform.uploadStaged(file, current, name) }
+    }
+
+    /** Runs [block] on the core, its refusals to the snackbar. */
+    private fun act(block: suspend () -> Unit) {
+        viewModelScope.launch { call { withContext(Dispatchers.Default) { block() } } }
+    }
+
+    private inline fun <T> call(block: () -> T): T? = try {
+        block().also { offline = false }
+    } catch (e: CoreException.Offline) {
+        offline = true
+        null
+    } catch (e: CoreException.SignedOut) {
+        null
+    } catch (e: CoreException) {
+        Log.w(TAG, "files", e)
+        problems.tryEmit(e.words())
+        null
+    }
+
+    /** A row was tapped: a folder opens (in one's folders, wherever it
+     *  was found), a file is selected. */
     fun open(e: FileEntry) {
+        if (e.isDir && (place != Place.MyFiles || query != null)) {
+            if (e.path.isEmpty()) return
+            place = Place.MyFiles
+            search(null)
+            openPath(e.path)
+            return
+        }
         if (e.isDir) {
             Timings.start(firstRowsSpan(e.path))
             stack.add(e.path)
@@ -173,6 +381,8 @@ class FilesModel(
             return listOf(ROOT) + parts.indices.map { i -> "/" + parts.take(i + 1).joinToString("/") }
         }
         private const val TAG = "hearth.files"
+        private const val SEARCH_PAUSE_MS = 350L
+        private const val SEARCH_HERE = 50
 
         /** The span from opening [path] to its first rows drawn. */
         fun firstRowsSpan(path: String) = "folder-first-rows $path"

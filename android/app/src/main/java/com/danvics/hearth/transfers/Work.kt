@@ -1,0 +1,55 @@
+package com.danvics.hearth.transfers
+
+import android.content.Context
+import androidx.work.BackoffPolicy
+import androidx.work.Constraints
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.OutOfQuotaPolicy
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
+import java.util.concurrent.TimeUnit
+
+/**
+ * The background work, through WorkManager, so it goes on with the app
+ * closed and comes back after a reboot:
+ *   - "transfers": sends the core's queued uploads and downloads
+ *     ([TransferWorker]), expedited when it can be, whenever a network is
+ *     there; enqueued when a transfer is added;
+ *   - "catch-up": the changes made offline, kept folders listed again and
+ *     their files fetched ([CatchUpWorker]); once when the app starts or a
+ *     run found Hearth unreachable (it then waits for a network), and
+ *     every few hours.
+ */
+object Work {
+    private const val TRANSFERS = "transfers"
+    private const val CATCH_UP = "catch-up"
+    private const val CATCH_UP_PERIODIC = "catch-up-periodic"
+
+    private val network = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
+
+    /** Sends the queued transfers now (or as soon as there is a network). */
+    fun transfers(context: Context) {
+        val req = OneTimeWorkRequestBuilder<TransferWorker>()
+            .setConstraints(network)
+            .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 10, TimeUnit.SECONDS)
+            .build()
+        // A run under way takes the new transfer in its next round; one more
+        // run queued after it covers a transfer added at its very end.
+        WorkManager.getInstance(context).enqueueUniqueWork(TRANSFERS, ExistingWorkPolicy.APPEND_OR_REPLACE, req)
+    }
+
+    /** Brings the device up to date with Hearth when a network is there. */
+    fun catchUp(context: Context) {
+        val wm = WorkManager.getInstance(context)
+        val once = OneTimeWorkRequestBuilder<CatchUpWorker>().setConstraints(network).build()
+        // After one under way, not instead of it: what changed since it
+        // started is caught up too.
+        wm.enqueueUniqueWork(CATCH_UP, ExistingWorkPolicy.APPEND_OR_REPLACE, once)
+        val periodic = PeriodicWorkRequestBuilder<CatchUpWorker>(4, TimeUnit.HOURS).setConstraints(network).build()
+        wm.enqueueUniquePeriodicWork(CATCH_UP_PERIODIC, ExistingPeriodicWorkPolicy.KEEP, periodic)
+    }
+}

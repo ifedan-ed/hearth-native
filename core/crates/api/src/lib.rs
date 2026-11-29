@@ -18,6 +18,7 @@
 //! [`Error::Api`]. Network trouble is [`Error::Offline`], never a sign-out:
 //! the apps stay signed in until the person signs out.
 
+use std::path::Path;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, RwLock};
 use std::time::Duration;
@@ -52,6 +53,9 @@ pub enum Error {
     /// An answer did not have the shape of the document (a bug).
     #[error("unexpected answer: {0}")]
     Decode(String),
+    /// A file on the device could not be read or written.
+    #[error("on this device: {0}")]
+    Local(String),
 }
 
 impl Error {
@@ -135,12 +139,53 @@ impl Client {
         method: reqwest::Method,
         path: &str,
         query: &[(&str, String)],
+        headers: &[(&str, String)],
         body: Option<serde_json::Value>,
     ) -> Result<T, Error> {
+        let res = self.send(method, path, query, headers, body).await?;
+        let status = res.status().as_u16();
+        let bytes = res.bytes().await.map_err(|_| Error::Offline)?;
+        decode(path, status, &bytes)
+    }
+
+    /// A call that may answer 304: the generated calls of operations
+    /// whose document lists a 304 come here. The validator to send next
+    /// time is the answer's ETag.
+    async fn call_conditional<T: serde::de::DeserializeOwned>(
+        &self,
+        method: reqwest::Method,
+        path: &str,
+        query: &[(&str, String)],
+        headers: &[(&str, String)],
+        body: Option<serde_json::Value>,
+    ) -> Result<Conditional<T>, Error> {
+        let res = self.send(method, path, query, headers, body).await?;
+        let status = res.status().as_u16();
+        if status == 304 {
+            return Ok(Conditional::NotModified);
+        }
+        let etag = res.headers().get("ETag").and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
+        let bytes = res.bytes().await.map_err(|_| Error::Offline)?;
+        Ok(Conditional::Fresh { etag, body: decode(path, status, &bytes)? })
+    }
+
+    /// Sends one request with the app's headers and token; records the
+    /// server's API version.
+    async fn send(
+        &self,
+        method: reqwest::Method,
+        path: &str,
+        query: &[(&str, String)],
+        headers: &[(&str, String)],
+        body: Option<serde_json::Value>,
+    ) -> Result<reqwest::Response, Error> {
         let url = self.base.join(path.trim_start_matches('/')).map_err(|e| Error::Decode(format!("path: {e}")))?;
         let mut req = self.http.request(method, url).header("X-Hearth-Client", "app").header("X-Hearth-App", &self.app);
         if !query.is_empty() {
             req = req.query(query);
+        }
+        for (k, v) in headers {
+            req = req.header(*k, v);
         }
         if let Some(t) = self.token.read().unwrap_or_else(|e| e.into_inner()).as_deref() {
             req = req.bearer_auth(t);
@@ -149,33 +194,272 @@ impl Client {
             req = req.json(&b);
         }
         let res = req.send().await.map_err(|_| Error::Offline)?;
-        if let Some(v) = res.headers().get("X-Hearth-API").and_then(|v| v.to_str().ok()).and_then(|v| v.parse().ok()) {
+        self.note_api(res.headers());
+        Ok(res)
+    }
+
+    fn note_api(&self, headers: &reqwest::header::HeaderMap) {
+        if let Some(v) = headers.get("X-Hearth-API").and_then(|v| v.to_str().ok()).and_then(|v| v.parse().ok()) {
             self.server_api.store(v, Ordering::Relaxed);
         }
-        let status = res.status().as_u16();
-        let bytes = res.bytes().await.map_err(|_| Error::Offline)?;
-        if (200..300).contains(&status) {
-            let text: &[u8] = if bytes.is_empty() { b"null" } else { &bytes };
-            return serde_json::from_slice(text).map_err(|e| Error::Decode(format!("{path}: {e}")));
+    }
+
+    /// A stream operation's request, complete with the app's headers and
+    /// the token as they are now (generated `<id>_request` calls).
+    fn raw_request(
+        &self,
+        method: &str,
+        path: &str,
+        query: &[(&str, String)],
+        headers: &[(&str, String)],
+    ) -> RawRequest {
+        let mut url = self.base.join(path.trim_start_matches('/')).expect("a generated path joins the base");
+        if !query.is_empty() {
+            url.query_pairs_mut().extend_pairs(query.iter().map(|(k, v)| (*k, v.as_str())));
         }
-        let err: types::ApiError = serde_json::from_slice(&bytes).unwrap_or_default();
-        Err(match (status, err.code.as_str()) {
-            (401, "unauthorized") => Error::SignedOut,
-            (426, _) | (_, "app_update_required") => Error::UpdateRequired,
-            _ => Error::Api {
-                status,
-                message: if err.message.is_empty() { format!("HTTP {status}") } else { err.message },
-                code: if err.code.is_empty() { "error".into() } else { err.code },
-            },
-        })
+        let mut h: Vec<(String, String)> =
+            vec![("X-Hearth-Client".into(), "app".into()), ("X-Hearth-App".into(), self.app.clone())];
+        if let Some(t) = self.token.read().unwrap_or_else(|e| e.into_inner()).as_deref() {
+            h.push(("Authorization".into(), format!("Bearer {t}")));
+        }
+        h.extend(headers.iter().map(|(k, v)| (k.to_string(), v.clone())));
+        RawRequest { method: method.into(), url: url.to_string(), headers: h }
+    }
+
+    /// Sends a raw request with `len` bytes of `file` from `offset` as its
+    /// body (an upload or a chunk), streamed: never more than a buffer of
+    /// it in memory.
+    pub async fn send_file(&self, req: &RawRequest, file: &Path, offset: u64, len: u64) -> Result<RawAnswer, Error> {
+        use tokio::io::{AsyncReadExt, AsyncSeekExt};
+        let mut f = tokio::fs::File::open(file).await.map_err(|e| Error::Local(format!("{}: {e}", file.display())))?;
+        f.seek(std::io::SeekFrom::Start(offset)).await.map_err(|e| Error::Local(e.to_string()))?;
+        let body = reqwest::Body::wrap_stream(tokio_util::io::ReaderStream::with_capacity(f.take(len), 1 << 20));
+        let res = self
+            .raw_builder(req)?
+            .header(reqwest::header::CONTENT_LENGTH, len)
+            .body(body)
+            // A chunk on a slow line: no total timeout, only the connect one.
+            .timeout(Duration::from_secs(3600))
+            .send()
+            .await
+            .map_err(|_| Error::Offline)?;
+        self.note_api(res.headers());
+        let status = res.status().as_u16();
+        let headers = answer_headers(res.headers());
+        let body = res.bytes().await.map_err(|_| Error::Offline)?.to_vec();
+        Ok(RawAnswer { status, headers, body })
+    }
+
+    /// Sends a raw request and writes a 2xx answer's body to `dest`
+    /// (appending when the answer is 206 to a Range), streamed. Other
+    /// answers keep their body in the RawAnswer for [`decode`].
+    pub async fn fetch_to(&self, req: &RawRequest, dest: &Path) -> Result<RawAnswer, Error> {
+        self.fetch_to_with(req, dest, &|_| {}).await
+    }
+
+    /// [`Client::fetch_to`], telling `progress` the bytes written so far
+    /// (about every megabyte).
+    pub async fn fetch_to_with(
+        &self,
+        req: &RawRequest,
+        dest: &Path,
+        progress: &(dyn Fn(u64) + Send + Sync),
+    ) -> Result<RawAnswer, Error> {
+        let mut res =
+            self.raw_builder(req)?.timeout(Duration::from_secs(3600)).send().await.map_err(|_| Error::Offline)?;
+        self.note_api(res.headers());
+        let status = res.status().as_u16();
+        let headers = answer_headers(res.headers());
+        if !(200..300).contains(&status) {
+            let body = res.bytes().await.map_err(|_| Error::Offline)?.to_vec();
+            return Ok(RawAnswer { status, headers, body });
+        }
+        let out = tokio::fs::OpenOptions::new()
+            .create(true)
+            .write(true)
+            .append(status == 206)
+            .truncate(status != 206)
+            .open(dest)
+            .await
+            .map_err(|e| Error::Local(format!("{}: {e}", dest.display())))?;
+        // The body is read on a task of the runtime's own, not in this
+        // future: an app awaits this through its foreign executor (UniFFI),
+        // and every network read would otherwise wake that executor and
+        // cross into the app and back (on a phone, that halved a
+        // download's speed). This future wakes only for the progress, about
+        // once a megabyte, and at the end.
+        let (tx, mut rx) = tokio::sync::watch::channel(0u64);
+        let reader = tokio::spawn(async move {
+            use tokio::io::AsyncWriteExt;
+            // One write to the file per megabyte, not per network read
+            // (each write of tokio's file is a trip to its blocking pool).
+            let mut out = tokio::io::BufWriter::with_capacity(1 << 20, out);
+            let (mut written, mut told) = (0u64, 0u64);
+            while let Some(chunk) = res.chunk().await.map_err(|_| Error::Offline)? {
+                out.write_all(&chunk).await.map_err(|e| Error::Local(e.to_string()))?;
+                written += chunk.len() as u64;
+                if written - told >= 1 << 20 {
+                    told = written;
+                    let _ = tx.send(written);
+                }
+            }
+            out.flush().await.map_err(|e| Error::Local(e.to_string()))?;
+            Ok::<(), Error>(())
+        });
+        // Dropping this future (the app cancelled the download) stops the
+        // task too.
+        let _stop = AbortOnDrop(reader.abort_handle());
+        tokio::pin!(reader);
+        loop {
+            tokio::select! {
+                done = &mut reader => {
+                    done.map_err(|e| Error::Local(format!("download task: {e}")))??;
+                    break;
+                }
+                Ok(()) = rx.changed() => progress(*rx.borrow_and_update()),
+            }
+        }
+        Ok(RawAnswer { status, headers, body: Vec::new() })
+    }
+
+    fn raw_builder(&self, req: &RawRequest) -> Result<reqwest::RequestBuilder, Error> {
+        let method = reqwest::Method::from_bytes(req.method.as_bytes()).map_err(|e| Error::Decode(e.to_string()))?;
+        let mut b = self.http.request(method, &req.url);
+        for (k, v) in &req.headers {
+            b = b.header(k, v);
+        }
+        Ok(b)
     }
 }
 
+/// Aborts a spawned task when dropped.
+struct AbortOnDrop(tokio::task::AbortHandle);
+
+impl Drop for AbortOnDrop {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
+/// A conditional call's answer.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Conditional<T> {
+    /// 304: what was sent as If-None-Match is still current.
+    NotModified,
+    /// A new answer and its validator (the ETag, quoted as sent).
+    Fresh {
+        /// The validator for the next If-None-Match.
+        etag: String,
+        /// The answer.
+        body: T,
+    },
+}
+
+/// A request whose body or answer is a file's bytes, complete (address,
+/// the app's headers, the token, conditions), so that whoever sends it
+/// needs nothing else: the core's own transport ([`Client::send_file`],
+/// [`Client::fetch_to`]) or the platform's background transfer (a
+/// background URLSession keeps going while the app is not running).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RawRequest {
+    /// `GET`, `PUT`, `POST`.
+    pub method: String,
+    /// The full address, query included.
+    pub url: String,
+    /// Every header to send.
+    pub headers: Vec<(String, String)>,
+}
+
+/// What came back for a [`RawRequest`]: status, the headers the core reads
+/// (ETag, Content-Range) and, unless it was written to a file, the body.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct RawAnswer {
+    /// The HTTP status.
+    pub status: u16,
+    /// Header names in lower case.
+    pub headers: Vec<(String, String)>,
+    /// The body (empty when it went to a file).
+    pub body: Vec<u8>,
+}
+
+impl RawAnswer {
+    /// A header's value by its lower-case name.
+    pub fn header(&self, name: &str) -> Option<&str> {
+        self.headers.iter().find(|(k, _)| k == name).map(|(_, v)| v.as_str())
+    }
+
+    /// Reads a JSON answer, or Hearth's refusal in the apps' terms.
+    pub fn decode<T: serde::de::DeserializeOwned>(&self, what: &str) -> Result<T, Error> {
+        decode(what, self.status, &self.body)
+    }
+
+    /// A call's error as an answer, so one place judges both: offline is
+    /// status 0; a refusal keeps its status and words.
+    pub fn from_error(e: &Error) -> Self {
+        match e {
+            Error::Api { status, code, message } => RawAnswer {
+                status: *status,
+                headers: Vec::new(),
+                body: serde_json::to_vec(&serde_json::json!({"status": status, "code": code, "message": message}))
+                    .unwrap_or_default(),
+            },
+            Error::SignedOut => RawAnswer {
+                status: 401,
+                headers: Vec::new(),
+                body: br#"{"status":401,"code":"unauthorized","message":"signed out"}"#.to_vec(),
+            },
+            Error::UpdateRequired => RawAnswer {
+                status: 426,
+                headers: Vec::new(),
+                body: br#"{"status":426,"code":"app_update_required","message":"update the app"}"#.to_vec(),
+            },
+            Error::Offline => RawAnswer::default(),
+            Error::Decode(m) | Error::Local(m) => RawAnswer {
+                status: 400,
+                headers: Vec::new(),
+                body: serde_json::to_vec(&serde_json::json!({"status": 400, "code": "local", "message": m}))
+                    .unwrap_or_default(),
+            },
+        }
+    }
+
+    /// Hearth's refusal, for an answer whose body went to a file.
+    pub fn refusal(&self) -> Option<Error> {
+        if (200..300).contains(&self.status) {
+            None
+        } else {
+            decode::<serde_json::Value>("", self.status, &self.body).err()
+        }
+    }
+}
+
+/// The headers a RawAnswer keeps.
+fn answer_headers(h: &reqwest::header::HeaderMap) -> Vec<(String, String)> {
+    ["etag", "content-range", "content-type", "content-length"]
+        .iter()
+        .filter_map(|n| h.get(*n).and_then(|v| v.to_str().ok()).map(|v| (n.to_string(), v.to_string())))
+        .collect()
+}
+
+/// One answer read: a 2xx as T, anything else as Hearth's refusal.
+fn decode<T: serde::de::DeserializeOwned>(what: &str, status: u16, bytes: &[u8]) -> Result<T, Error> {
+    if (200..300).contains(&status) {
+        let text: &[u8] = if bytes.is_empty() { b"null" } else { bytes };
+        return serde_json::from_slice(text).map_err(|e| Error::Decode(format!("{what}: {e}")));
+    }
+    let err: types::ApiError = serde_json::from_slice(bytes).unwrap_or_default();
+    Err(match (status, err.code.as_str()) {
+        (401, "unauthorized") => Error::SignedOut,
+        (426, _) | (_, "app_update_required") => Error::UpdateRequired,
+        _ => Error::Api {
+            status,
+            message: if err.message.is_empty() { format!("HTTP {status}") } else { err.message },
+            code: if err.code.is_empty() { "error".into() } else { err.code },
+        },
+    })
+}
+
 /// A path parameter, percent-encoded as one segment.
-#[allow(
-    dead_code,
-    reason = "called by generated calls that have path parameters; the operations listed today have none"
-)]
 fn segment(s: &str) -> String {
     url::form_urlencoded::byte_serialize(s.as_bytes()).collect::<String>().replace('+', "%20")
 }

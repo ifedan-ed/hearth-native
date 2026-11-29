@@ -30,7 +30,7 @@ async fn sends_app_headers_and_token() {
         .await;
     let c = Client::new(&server.uri(), &app()).unwrap();
     c.set_token(Some("t1".into()));
-    let out = c.files_list(Some("/Docs")).await.unwrap();
+    let Conditional::Fresh { body: out, .. } = c.files_list(Some("/Docs"), None).await.unwrap() else { panic!() };
     assert_eq!(out.folder.name, "Docs");
     assert!(out.folder.is_dir);
     assert_eq!(c.server_api(), 1);
@@ -49,7 +49,7 @@ async fn maps_errors() {
     assert_eq!(c.me().await.unwrap_err(), Error::SignedOut);
     let wrong = c.signin(&types::SigninInputBody { login: "a".into(), password: "b".into() }).await.unwrap_err();
     assert!(matches!(wrong, Error::Api { status: 401, ref code, .. } if code == "bad_credentials"));
-    assert_eq!(c.files_list(None).await.unwrap_err(), Error::UpdateRequired);
+    assert_eq!(c.files_list(None, None).await.unwrap_err(), Error::UpdateRequired);
 }
 
 #[tokio::test]
@@ -62,4 +62,23 @@ async fn unreachable_is_offline() {
 #[test]
 fn segment_encodes_one_path_part() {
     assert_eq!(segment("a b/c"), "a%20b%2Fc");
+}
+
+#[tokio::test]
+async fn a_validator_answers_not_modified_and_raw_requests_are_complete() {
+    let server = MockServer::start().await;
+    Mock::given(path("/api/v1/files/list"))
+        .and(header("If-None-Match", "\"v\""))
+        .respond_with(ResponseTemplate::new(304))
+        .mount(&server)
+        .await;
+    let c = Client::new(&server.uri(), &app()).unwrap();
+    c.set_token(Some("t1".into()));
+    assert_eq!(c.files_list(Some("/"), Some("\"v\"")).await.unwrap(), Conditional::NotModified);
+    let r = c.files_upload_request(Some("/a b.txt"), None, Some(false), Some("\"e\""));
+    assert_eq!(r.method, "PUT");
+    assert!(r.url.ends_with("/api/v1/files/content?path=%2Fa+b.txt&overwrite=false"), "{}", r.url);
+    for h in [("Authorization", "Bearer t1"), ("If-Match", "\"e\""), ("X-Hearth-App", "ios/7")] {
+        assert!(r.headers.contains(&(h.0.to_string(), h.1.to_string())), "{h:?}");
+    }
 }
