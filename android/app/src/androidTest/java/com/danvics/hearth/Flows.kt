@@ -3,6 +3,7 @@ package com.danvics.hearth
 import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.ComposeTestRule
@@ -32,7 +33,14 @@ object Flows {
      *  or the tablets' sidebar; both tag it nav:files). */
     fun ComposeTestRule.files() {
         until("nav:files")
-        onNodeWithTag("nav:files").performClick()
+        // A tap while the shell is still coming in after the sign-in can be
+        // lost: tapped again until Files' places show.
+        waitUntil(WAIT) {
+            if (onAllNodes(hasTestTag("places")).fetchSemanticsNodes().isNotEmpty()) return@waitUntil true
+            onNodeWithTag("nav:files").performClick()
+            waitForIdle()
+            onAllNodes(hasTestTag("places")).fetchSemanticsNodes().isNotEmpty()
+        }
     }
 
     /** Waits for the row named [name] of the list shown, scrolling the
@@ -102,6 +110,20 @@ object Flows {
         // on this row and not on the one that was there a frame before.
         waitForIdle()
         onNodeWithTag("row:$name").performScrollTo().performClick()
+    }
+
+    /** Waits for the web screen to show the page at [path] (its frame's
+     *  WebPath): each place's own page, never another's. */
+    fun ComposeTestRule.webPage(path: String) {
+        try {
+            waitUntil(WAIT) {
+                onAllNodes(hasTestTag("web-page") and SemanticsMatcher.expectValue(com.danvics.hearth.links.WebPath, path))
+                    .fetchSemanticsNodes().size == 1
+            }
+        } catch (e: ComposeTimeoutException) {
+            Device.shot("failed-web-$path".replace('/', '-'))
+            throw e
+        }
     }
 
     /** Waits for [text] anywhere. */

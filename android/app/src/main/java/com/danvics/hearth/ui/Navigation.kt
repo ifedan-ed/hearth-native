@@ -125,16 +125,14 @@ fun FloatingSearch(onClick: () -> Unit, modifier: Modifier = Modifier) {
 }
 
 /**
- * The tablets' sidebar: Hearth's name, [main] (Home, Files, Mail,
- * Calendar), then [apps] under their heading, [footer] (Settings) at the
- * foot. The open place has the accent's soft fill and a filled icon.
+ * The tablets' sidebar: Hearth's name, [main] (the places of the phones'
+ * pill), [footer] (Settings) at the foot. The open place has the accent's
+ * soft fill and a filled icon.
  */
 @Composable
 fun Sidebar(
     title: String,
     main: List<NavItem>,
-    apps: List<NavItem>,
-    appsLabel: String,
     footer: List<NavItem>,
     selected: String,
     onSelect: (NavItem) -> Unit,
@@ -143,13 +141,6 @@ fun Sidebar(
         Text(title, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(start = 12.dp, top = 16.dp, bottom = 12.dp))
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
             main.forEach { SideItem(it, it.key == selected, onSelect) }
-            if (apps.isNotEmpty()) {
-                Text(
-                    appsLabel, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 12.dp, top = 20.dp, bottom = 6.dp),
-                )
-                apps.forEach { SideItem(it, it.key == selected, onSelect) }
-            }
         }
         footer.forEach { SideItem(it, it.key == selected, onSelect) }
         Spacer(Modifier.height(12.dp))

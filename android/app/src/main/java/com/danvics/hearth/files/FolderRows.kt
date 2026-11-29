@@ -19,11 +19,12 @@ interface FolderReader {
     fun page(path: String, offset: Int, limit: Int): List<FileEntry>
 }
 
-/** [FolderReader] over the core. */
+/** [FolderReader] over the core; an ended session reads as an empty
+ *  folder (CoreListReader, [ended]). */
 class CoreFolderReader(private val core: HearthInterface) : FolderReader {
-    override fun count(path: String) = core.folderCount(path).toInt()
-    override fun listed(path: String) = core.folderListed(path)
-    override fun page(path: String, offset: Int, limit: Int) = core.folderPage(path, offset.toULong(), limit.toULong())
+    override fun count(path: String) = ended(0) { core.folderCount(path).toInt() }
+    override fun listed(path: String) = ended(false) { core.folderListed(path) }
+    override fun page(path: String, offset: Int, limit: Int) = ended(emptyList()) { core.folderPage(path, offset.toULong(), limit.toULong()) }
 }
 
 /**

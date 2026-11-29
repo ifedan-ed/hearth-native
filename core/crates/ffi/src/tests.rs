@@ -29,6 +29,9 @@ impl CoreObserver for Seen {
     fn signed_out(&self) {
         self.0.lock().unwrap().push("signed out".into());
     }
+    fn wiped(&self) {
+        self.0.lock().unwrap().push("wiped".into());
+    }
     fn transfers_changed(&self) {}
     fn transfer_progress(&self, _: i64, _: i64, _: i64) {}
 }
@@ -100,4 +103,107 @@ async fn sign_in_list_and_lose_the_session() {
     assert_eq!(*seen.0.lock().unwrap(), ["/", "signed out"]);
     assert!(!dir.path().join("account-7.sqlite").exists(), "the cache goes with the session");
     assert!(h.account().is_none());
+}
+
+/// A 401 `device_wiped` (Hearth's remote wipe): the session, the store
+/// and the account's folder go, the app hears `wiped` (not `signed out`),
+/// and a start after it finds nothing.
+#[tokio::test]
+async fn a_wiped_device_keeps_nothing() {
+    let s = MockServer::start().await;
+    Mock::given(path("/api/v1/auth/signin"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+        "signedIn": true, "apps": [], "unread": 0, "mailUnread": 0, "confirmed": false, "copilot": false,
+        "token": "t", "user": {"id": 7, "username": "ada"}})))
+        .mount(&s)
+        .await;
+    Mock::given(path("/api/v1/files/list"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+        "folder": item("/", true), "children": [item("/a.txt", false)], "quota": {"used": 0, "limit": 0}})))
+        .up_to_n_times(1)
+        .mount(&s)
+        .await;
+    let dir = tempfile::tempdir().unwrap();
+    let seen = Arc::new(Seen::default());
+    let config = || CoreConfig {
+        origin: s.uri(),
+        data_dir: dir.path().display().to_string(),
+        platform: "android".into(),
+        build: 1,
+        version: "0.1.0".into(),
+        device_name: "Test".into(),
+    };
+    let secrets = Arc::new(Mem::default());
+    let h = Hearth::new(config(), secrets.clone(), seen.clone()).unwrap();
+    h.sign_in("ada".into(), "pw".into()).await.unwrap();
+    assert!(h.refresh_folder("/".into()).await.unwrap());
+    assert!(dir.path().join("account-7.sqlite").exists());
+
+    Mock::given(path("/api/v1/files/list"))
+        .respond_with(
+            ResponseTemplate::new(401)
+                .set_body_json(serde_json::json!({"status": 401, "code": "device_wiped", "message": "wiped"})),
+        )
+        .mount(&s)
+        .await;
+    assert!(matches!(h.refresh_folder("/".into()).await, Err(CoreError::Wiped)));
+    assert_eq!(seen.0.lock().unwrap().last().map(String::as_str), Some("wiped"));
+    assert!(!seen.0.lock().unwrap().iter().any(|e| e == "signed out"));
+    assert!(
+        std::fs::read_dir(dir.path())
+            .unwrap()
+            .flatten()
+            .all(|f| !f.file_name().to_string_lossy().starts_with("account-"))
+    );
+    assert!(h.account().is_none());
+    assert!(!secrets.0.lock().unwrap().contains_key("session"), "the session goes");
+    assert!(!secrets.0.lock().unwrap().contains_key("account"), "the kept account goes");
+
+    // A start after the wipe: nothing kept, signed out.
+    let h2 = Hearth::new(config(), secrets.clone(), Arc::new(Seen::default())).unwrap();
+    assert!(h2.restore_kept().unwrap().is_none());
+}
+
+/// Wiped while the app was closed: the start's check with Hearth answers
+/// `device_wiped`, and the core deletes the kept cache and tells the app.
+#[tokio::test]
+async fn a_start_after_a_wipe_deletes_the_cache() {
+    let s = MockServer::start().await;
+    Mock::given(path("/api/v1/auth/signin"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+        "signedIn": true, "apps": [], "unread": 0, "mailUnread": 0, "confirmed": false, "copilot": false,
+        "token": "t", "user": {"id": 7, "username": "ada"}})))
+        .mount(&s)
+        .await;
+    Mock::given(path("/api/v1/auth/me"))
+        .respond_with(
+            ResponseTemplate::new(401)
+                .set_body_json(serde_json::json!({"status": 401, "code": "device_wiped", "message": "wiped"})),
+        )
+        .mount(&s)
+        .await;
+    let dir = tempfile::tempdir().unwrap();
+    let config = || CoreConfig {
+        origin: s.uri(),
+        data_dir: dir.path().display().to_string(),
+        platform: "android".into(),
+        build: 1,
+        version: "0.1.0".into(),
+        device_name: "Test".into(),
+    };
+    let secrets = Arc::new(Mem::default());
+    let h = Hearth::new(config(), secrets.clone(), Arc::new(Seen::default())).unwrap();
+    h.sign_in("ada".into(), "pw".into()).await.unwrap();
+    drop(h);
+    let seen = Arc::new(Seen::default());
+    let h2 = Hearth::new(config(), secrets.clone(), seen.clone()).unwrap();
+    assert!(matches!(h2.restore().await.unwrap(), Restored { account: None, .. }));
+    assert_eq!(*seen.0.lock().unwrap(), ["wiped"]);
+    assert!(
+        std::fs::read_dir(dir.path())
+            .unwrap()
+            .flatten()
+            .all(|f| !f.file_name().to_string_lossy().starts_with("account-"))
+    );
+    assert!(!secrets.0.lock().unwrap().contains_key("session"));
 }
