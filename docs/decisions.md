@@ -21,9 +21,9 @@ silently.
   the file. A failed check is just no update.
 - Ed25519 through ring, which rustls already links: no second crypto
   library in the apps.
-- Asked at start and then at most once a day (the core keeps the last
-  answer for the process); the apps call it whenever they come to the
-  front.
+- Asked at start and then at most once a day (each start of the app's
+  screen makes one Updater, which keeps its last answer for a day); the
+  apps call it whenever they come to the front.
 - Android: the core downloads, the app hands the checked APK to
   PackageInstaller (a session, REQUEST_INSTALL_PACKAGES, user action
   required). The system's confirmation always shows and Android installs

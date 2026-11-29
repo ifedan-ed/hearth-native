@@ -41,7 +41,8 @@ struct Checked {
     offered: Option<Manifest>,
 }
 
-/// The updater, one per app process.
+/// The updater: one per start of the app (each asks Hearth at its first
+/// check, then at most once a day).
 #[derive(uniffi::Object)]
 pub struct Updater {
     core: Arc<Hearth>,

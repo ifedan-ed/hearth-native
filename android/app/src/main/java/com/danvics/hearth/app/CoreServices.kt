@@ -7,20 +7,15 @@ import com.danvics.hearth.core.UpdaterInterface
 import com.danvics.hearth.platform.CoreEvents
 
 /** The process's core, what it reports, and the Hearth it talks to.
- *  [makeUpdater] makes the in-app updater for a release key. */
+ *  [updater] makes an in-app updater trusting a release key: one per start
+ *  of the app's screen (its model's), which asks Hearth at that start and
+ *  then at most once a day. */
 class CoreServices(
     val hearth: HearthInterface,
     val events: CoreEvents,
     val origin: String,
-    private val makeUpdater: (String) -> UpdaterInterface,
+    val updater: (releaseKey: String) -> UpdaterInterface,
 ) {
-    private var updater: UpdaterInterface? = null
-
-    /** The process's one updater (it remembers when it last asked Hearth,
-     *  so a day's checks are one), trusting [releaseKey]. */
-    @Synchronized
-    fun updater(releaseKey: String): UpdaterInterface = updater ?: makeUpdater(releaseKey).also { updater = it }
-
     /**
      * Whether an account is signed in, opening the kept one from the device
      * when no screen has yet (a worker, the documents provider or the share
