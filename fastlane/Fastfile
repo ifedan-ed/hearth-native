@@ -6,7 +6,7 @@
 # A mirror's checkout says hearth.example where Hearth's address goes (the
 # export's filter). A release build writes the real address in first,
 # from HEARTH_RELEASE_HOST (a secret, masked in the log), in exactly the two
-# places that hold it, android/app/build.gradle.kts and
+# settings that hold it, in android/app/build.gradle.kts and
 # apple/Config/Hearth.xcconfig (AGENTS.md: written once per platform).
 #
 # The version is the app's own: hearthVersion and hearthBuild in
@@ -42,16 +42,28 @@ def hearth_version
   [version, Integer(build)]
 end
 
-# Writes Hearth's real host over the placeholder in one file, and fails
-# unless it was there exactly `count` times: a moved or renamed setting is
-# a failed release, never an app built for hearth.example.
-def write_host(path, count)
+# Writes Hearth's real host over the placeholder on the lines that set
+# it (`settings`: patterns whose group 1 precedes the host and group 2
+# follows it), each of which must match exactly once. A moved or renamed
+# setting fails the release, never an app built for hearth.example;
+# comments that mention the placeholder are left alone.
+def write_host(path, settings)
   host = required_env("HEARTH_RELEASE_HOST")
   text = File.read(path)
-  found = text.scan(PLACEHOLDER).size
-  UI.user_error!("#{path}: #{found} times #{PLACEHOLDER}, expected #{count}") unless found == count
-  File.write(path, text.gsub(PLACEHOLDER, host))
+  settings.each do |pattern|
+    found = text.scan(pattern).size
+    UI.user_error!("#{path}: #{found} lines match #{pattern.source}, expected 1") unless found == 1
+    text = text.sub(pattern) { "#{Regexp.last_match(1)}#{host}#{Regexp.last_match(2)}" }
+  end
+  File.write(path, text)
 end
+
+# The lines that hold Hearth's address, per platform.
+ANDROID_HOST = [/^(val hearthOrigin = "https:\/\/)#{Regexp.escape(PLACEHOLDER)}(")$/].freeze
+APPLE_HOST = [
+  /^(HEARTH_ORIGIN = https:\/\$\(\)\/)#{Regexp.escape(PLACEHOLDER)}()$/,
+  /^(HEARTH_HOST = )#{Regexp.escape(PLACEHOLDER)}()$/
+].freeze
 
 def out_dir(platform)
   dir = File.join(ROOT, "out", platform)
@@ -69,7 +81,7 @@ platform :android do
   # checked against the expected signer.
   lane :release do
     version, build = hearth_version
-    write_host(GRADLE_FILE, 1)
+    write_host(GRADLE_FILE, ANDROID_HOST)
     apk = signed_build(
       project_dir: File.join(ROOT, "android"),
       module: "app",
@@ -88,7 +100,7 @@ platform :android do
   # a draft. Needs the Play app entry for com.danvics.hearth.
   lane :play_internal do
     version, build = hearth_version
-    write_host(GRADLE_FILE, 1)
+    write_host(GRADLE_FILE, ANDROID_HOST)
     aab = signed_build(
       project_dir: File.join(ROOT, "android"),
       module: "app",
@@ -112,7 +124,7 @@ platform :ios do
   lane :release do |options|
     type = options.fetch(:type)
     version, build = hearth_version
-    write_host(XCCONFIG, 2)
+    write_host(XCCONFIG, APPLE_HOST)
     profiles = signing(bundle_ids: APPLE_TARGETS.values, type: type, renew: options[:renew].to_s == "true")
     dir = out_dir("ios")
     name = "hearth-#{version}-#{build}"
