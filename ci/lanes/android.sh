@@ -36,6 +36,13 @@ out=${HN_OUT:-$root/.work/out}
 mkdir -p "$out"
 export CARGO_BUILD_JOBS=${HN_JOBS:-$(nproc)}
 step() { echo "== $* ($(date +%H:%M:%S))"; }
+
+# The core's own crates as changed now: a build machine's cargo target is
+# shared by every checkout that runs there, and the copy of a checkout
+# keeps its files' times, so a crate built later from another branch
+# would otherwise pass for up to date (the workspace's crates rebuild,
+# about a minute; their dependencies do not).
+find core/crates -type f -exec touch {} +
 target=${CARGO_TARGET_DIR:-$root/core/target}
 apks=android/app/build/outputs/apk
 
