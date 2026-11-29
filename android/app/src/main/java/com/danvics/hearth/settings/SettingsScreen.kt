@@ -50,11 +50,19 @@ import com.danvics.hearth.BuildConfig
 import com.danvics.hearth.R
 import com.danvics.hearth.core.Account
 
-/** Settings: the account, Hearth in the system's Files app, connecting
- *  the device for sync, signing out. [onBack] is null where Settings is
+/** Settings: the account, Hearth in the system's Files app, Hearth's
+ *  contacts and calendars on the device ([contactsCalendar]'s row),
+ *  connecting the device for sync, signing out. [onBack] is null where Settings is
  *  a place of its own (the tablets' sidebar). */
 @Composable
-fun SettingsScreen(account: Account, connect: ConnectModel, onSignOut: () -> Unit, onFilesApp: () -> Unit, onBack: (() -> Unit)?) {
+fun SettingsScreen(
+    account: Account,
+    connect: ConnectModel,
+    onSignOut: () -> Unit,
+    onFilesApp: () -> Unit,
+    onBack: (() -> Unit)?,
+    contactsCalendar: @Composable () -> Unit,
+) {
     if (onBack != null) BackHandler(onBack = onBack)
     var confirm by rememberSaveable { mutableStateOf(false) }
     Scaffold(
@@ -74,6 +82,7 @@ fun SettingsScreen(account: Account, connect: ConnectModel, onSignOut: () -> Uni
                 }
                 Section(R.string.files)
                 NavRow(R.drawable.ic_app_files, stringResource(R.string.in_files_app), "files-app", trailing = { Chevron() }, onClick = onFilesApp)
+                contactsCalendar()
                 Section(R.string.sync)
                 SyncItem(connect)
                 ListItem(overlineContent = { Text(stringResource(R.string.version)) }, headlineContent = { Text("${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})") })

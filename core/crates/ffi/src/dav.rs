@@ -2,7 +2,7 @@
 //!
 //! - On [`Hearth`] (the app's session): the app password of the system
 //!   account or of an Apple configuration profile, its state and its
-//!   revoking; and the app's own Tasks screen.
+//!   revoking.
 //! - [`DavSync`]: what Android's contacts and calendar sync adapters call,
 //!   made from the system account's stored credentials, so a sync runs in
 //!   the background with or without the app's screens. The logic is
@@ -78,78 +78,6 @@ impl From<hearth_core_session::DavAccountState> for DavAccountState {
     }
 }
 
-/// A task list.
-#[derive(Debug, Clone, uniffi::Record)]
-pub struct TaskListInfo {
-    /// Hearth's id.
-    pub id: i64,
-    /// Name.
-    pub name: String,
-    /// `#rrggbb` or empty.
-    pub color: String,
-    /// One may change it.
-    pub writable: bool,
-}
-
-/// A task of the app's Tasks screen.
-#[derive(Debug, Clone, uniffi::Record)]
-pub struct TaskInfo {
-    /// Its list.
-    pub list: i64,
-    /// Its name in the list.
-    pub uri: String,
-    /// Its version.
-    pub etag: String,
-    /// Title.
-    pub summary: String,
-    /// Notes.
-    pub description: String,
-    /// `2026-11-30` or an RFC 3339 time; empty for none.
-    pub due: String,
-    /// Done.
-    pub done: bool,
-    /// 0 none, 1 highest to 9.
-    pub priority: i64,
-    /// The parent task's UID, empty at the top.
-    pub parent: String,
-    /// Its UID.
-    pub uid: String,
-}
-
-impl From<hearth_core_tasks::Task> for TaskInfo {
-    fn from(t: hearth_core_tasks::Task) -> Self {
-        TaskInfo {
-            list: t.list,
-            uri: t.uri,
-            etag: t.etag,
-            summary: t.summary,
-            description: t.description,
-            due: t.due,
-            done: t.done,
-            priority: t.priority,
-            parent: t.parent,
-            uid: t.uid,
-        }
-    }
-}
-
-impl From<TaskInfo> for hearth_core_tasks::Task {
-    fn from(t: TaskInfo) -> Self {
-        hearth_core_tasks::Task {
-            list: t.list,
-            uri: t.uri,
-            etag: t.etag,
-            summary: t.summary,
-            description: t.description,
-            due: t.due,
-            done: t.done,
-            priority: t.priority,
-            parent: t.parent,
-            uid: t.uid,
-        }
-    }
-}
-
 #[uniffi::export(async_runtime = "tokio")]
 impl Hearth {
     /// Makes the app password for the device's system account
@@ -184,53 +112,6 @@ impl Hearth {
     /// Revokes an app password (one already gone is fine).
     pub async fn dav_account_revoke(&self, id: i64) -> Result<(), CoreError> {
         let r = self.session.dav_account_revoke(id).await;
-        self.signed_out_check(r)
-    }
-
-    /// The task lists.
-    pub async fn task_lists(&self) -> Result<Vec<TaskListInfo>, CoreError> {
-        let r = hearth_core_tasks::lists(self.session.api()).await;
-        Ok(self
-            .signed_out_check(r)?
-            .into_iter()
-            .map(|l| TaskListInfo { id: l.id, name: l.name, color: l.color, writable: l.writable })
-            .collect())
-    }
-
-    /// The tasks of these lists (none: all).
-    pub async fn tasks(&self, lists: Vec<i64>) -> Result<Vec<TaskInfo>, CoreError> {
-        let r = hearth_core_tasks::tasks(self.session.api(), &lists).await;
-        Ok(self.signed_out_check(r)?.into_iter().map(Into::into).collect())
-    }
-
-    /// Adds a task (`due`: `2026-11-30`, or empty).
-    pub async fn task_create(&self, list: i64, summary: String, due: String) -> Result<TaskInfo, CoreError> {
-        let r = hearth_core_tasks::create(self.session.api(), list, &summary, &due).await;
-        Ok(self.signed_out_check(r)?.into())
-    }
-
-    /// Changes a task's title, notes and due date. A task changed
-    /// elsewhere since it was read is refused (412): read it again.
-    pub async fn task_update(
-        &self,
-        task: TaskInfo,
-        summary: String,
-        description: String,
-        due: String,
-    ) -> Result<TaskInfo, CoreError> {
-        let r = hearth_core_tasks::update(self.session.api(), &task.into(), &summary, &description, &due).await;
-        Ok(self.signed_out_check(r)?.into())
-    }
-
-    /// Marks a task done or open; answers the tasks that changed.
-    pub async fn task_set_done(&self, task: TaskInfo, done: bool) -> Result<Vec<TaskInfo>, CoreError> {
-        let r = hearth_core_tasks::set_done(self.session.api(), &task.into(), done).await;
-        Ok(self.signed_out_check(r)?.into_iter().map(Into::into).collect())
-    }
-
-    /// Removes a task and its subtasks.
-    pub async fn task_delete(&self, task: TaskInfo) -> Result<(), CoreError> {
-        let r = hearth_core_tasks::delete(self.session.api(), &task.into()).await;
         self.signed_out_check(r)
     }
 }
@@ -690,14 +571,16 @@ impl DavSync {
         Ok(self.sync.collections().await?.into_iter().map(Into::into).collect())
     }
 
-    /// The collections synced before.
-    pub fn known_collections(&self) -> Result<Vec<String>, CoreError> {
-        Ok(self.sync.known()?)
+    /// Forgets what was synced of a collection for one kind (a system
+    /// account added again starts from nothing).
+    pub fn forget_collection(&self, href: String, want: DavWant) -> Result<(), CoreError> {
+        Ok(self.sync.forget(&href, want.into())?)
     }
 
-    /// Forgets a collection gone from Hearth or from the device.
-    pub fn forget_collection(&self, href: String) -> Result<(), CoreError> {
-        Ok(self.sync.forget(&href)?)
+    /// A resource's item as last agreed (none if unknown), for the
+    /// platform to start a changed row's item from.
+    pub fn base(&self, href: String, want: DavWant) -> Result<Option<DavItem>, CoreError> {
+        Ok(self.sync.base(&href, want.into())?.map(Into::into))
     }
 
     /// Syncs one collection both ways.

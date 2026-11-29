@@ -162,4 +162,25 @@
     <string name="dismiss">Dismiss</string>
     <string name="reload">Reload</string>
     <string name="compose">New</string>
+
+    <!-- Contacts, Calendar and Tasks in the system -->
+    <!-- The system account's type: the authenticator and both sync
+         adapters name it (res/xml), and accounts.SystemAccount reads it. -->
+    <string name="account_type" translatable="false">com.danvics.hearth</string>
+    <string name="contacts_calendar">Contacts and Calendar</string>
+    <string name="add">Add</string>
+    <string name="remove">Remove</string>
+    <string name="not_now">Not now</string>
+    <string name="added">Added</string>
+    <string name="not_added">Not added</string>
+    <string name="sync_now">Sync now</string>
+    <string name="last_synced">Last synced</string>
+    <string name="never">Never</string>
+    <string name="just_now">Just now</string>
+    <string name="permission_needed">Allow access</string>
+    <string name="allow">Allow</string>
+    <string name="open_app_settings">Open settings</string>
+    <string name="contacts">Contacts</string>
+    <string name="calendar">Calendar</string>
+    <string name="tasks">Tasks</string>
 </resources>

@@ -453,11 +453,74 @@ device_tests() {
   fi
   for m in light dark large; do
     mode $m
-    instrument "$name-$m" -e notClass com.danvics.hearth.StartupPrepare,com.danvics.hearth.MailedCodeStart,com.danvics.hearth.LiveFlow,com.danvics.hearth.LiveSignOut,com.danvics.hearth.LiveFiles,com.danvics.hearth.TransferBudget
+    instrument "$name-$m" -e notClass com.danvics.hearth.StartupPrepare,com.danvics.hearth.MailedCodeStart,com.danvics.hearth.LiveFlow,com.danvics.hearth.LiveSignOut,com.danvics.hearth.LiveFiles,com.danvics.hearth.TransferBudget,com.danvics.hearth.DavSyncTest,com.danvics.hearth.DavShowcase,com.danvics.hearth.LiveDav
   done
   mode light
   [ "$name" = phone ] && cold_start && speed && files_app_check && links_check && transfer_budgets
+  [ "$name" = phone ] && dav_check
   pull_shots
+}
+
+# Hearth's contacts and calendars in the system's own stores (no DAVx5):
+# the system account's adapters both ways (DavSyncTest), then the account
+# left synced (DavShowcase) and the system's Contacts and Calendar apps
+# opened on Hearth's data, their screens kept.
+# past_intro: taps through a system app's first-start screens (Google
+# Calendar's welcome pages), up to six steps.
+past_intro() {
+  for _ in 1 2 3 4 5 6; do
+    sleep 2
+    adb shell uiautomator dump /data/local/tmp/ui.xml >/dev/null 2>&1 || true
+    local b; b=$(adb shell cat /data/local/tmp/ui.xml | grep -o -E '(text|content-desc)="(Got it|Skip|Next|next page|Continue|Allow|OK|Close|Dismiss)"[^>]*bounds="[^"]*"' | sed 's/.*bounds="\[\([0-9]*\),\([0-9]*\)\]\[\([0-9]*\),\([0-9]*\)\]"/\1 \2 \3 \4/' | head -1 || true)
+    [ -n "$b" ] || return 0
+    read -r x1 y1 x2 y2 <<<"$b"
+    adb shell input tap $(((x1 + x2) / 2)) $(((y1 + y2) / 2))
+  done
+}
+
+# system_apps NAME CONTACT EVENT AT: the system's Contacts app (its list,
+# then CONTACT opened) and Calendar app (at AT, Unix ms) showing Hearth's
+# data; screenshots NAME-system-*.png.
+system_apps() {
+  local name=$1 contact=$2 event=$3 at=$4
+  adb shell "am start -W -a android.intent.action.VIEW -d content://com.android.contacts/contacts" >/dev/null
+  past_intro
+  on_screen "$name-system-contacts" "$contact"
+  # The apps' nodes may carry more than the name ("Planning, 9 – 10 AM"):
+  # matched as part of the text.
+  tap "$contact" && past_intro && on_screen "$name-system-contact" "[^\"]*$contact[^\"]*"
+  adb shell input keyevent KEYCODE_HOME
+  adb shell "am start -W -a android.intent.action.VIEW -d content://com.android.calendar/time/$at" >/dev/null
+  past_intro
+  # The welcome pages may have dropped the day asked for: asked again.
+  adb shell "am start -W -a android.intent.action.VIEW -d content://com.android.calendar/time/$at" >/dev/null
+  on_screen "$name-system-calendar" "[^\"]*$event[^\"]*"
+  adb shell input keyevent KEYCODE_HOME
+}
+
+# OpenTasks from F-Droid (pinned by version and digest), the task store
+# Hearth's tasks go into on Android.
+opentasks() {
+  local apk=$root/.work/opentasks-82200.apk
+  [ -f "$apk" ] || curl -fsSL -o "$apk" https://f-droid.org/repo/org.dmfs.tasks_82200.apk
+  echo "$OPENTASKS_SHA256  $apk" | sha256sum -c - >/dev/null || { echo "OpenTasks' digest differs" >&2; rm -f "$apk"; return 1; }
+  adb install -r "$apk" >/dev/null
+}
+OPENTASKS_SHA256=7f3a1528142c8a8a0ab1ecf6b83f0620eb31cd8daa94b299149c21982e3c2f14
+
+dav_check() {
+  step contacts and calendars
+  opentasks
+  instrument dav-sync -e class com.danvics.hearth.DavSyncTest
+  instrument dav-showcase -e class com.danvics.hearth.DavShowcase
+  # The stand-in's event: 2026-12-01 09:00 London.
+  system_apps phone "Ada Lovelace" "Planning" 1796115600000
+  adb shell monkey -p org.dmfs.tasks -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
+  past_intro
+  # OpenTasks lists its lists folded: Hearth's Personal opened.
+  tap Personal
+  on_screen phone-system-tasks "[^\"]*Buy stamps[^\"]*"
+  adb shell input keyevent KEYCODE_HOME
 }
 
 # Before the devices: the APKs, the stand-in, adb; after: the results.
@@ -479,6 +542,20 @@ emulator_end() {
 
 emulator_() {
   emulator_begin
+  # HN_ONLY=dav: the phone, the contacts and calendar flow in light, and
+  # the system account's check (dav_check) alone.
+  if [ "${HN_ONLY:-}" = dav ]; then
+    boot phone pixel_7
+    adb install -r -t "$apks/debug/app-debug.apk" >/dev/null
+    adb install -r -t "$apks/androidTest/debug/app-debug-androidTest.apk" >/dev/null
+    mode light
+    instrument phone-light -e class com.danvics.hearth.ContactsCalendarFlowTest
+    dav_check
+    pull_shots
+    halt
+    emulator_end
+    return
+  fi
   # HN_ONLY=transfer-budgets: the phone and the transfer budgets alone.
   if [ "${HN_ONLY:-}" = transfer-budgets ]; then
     boot phone pixel_7
@@ -519,6 +596,7 @@ attached() {
 # APK (a path in the checkout), what Android says of its App Links.
 live() {
   : "${HN_LIVE_ORIGIN:?}" "${HN_LIVE_USER:?}" "${HN_LIVE_PASSWORD:?}"
+  [ "${HN_ONLY:-}" = dav ] && { live_dav; return; }
   build
   rm -rf "$out/shots" "$out/budgets.txt"
   adb start-server >/dev/null
@@ -556,6 +634,30 @@ live() {
   done
   cat "$out/shots"/budgets-*.txt >> "$out/budgets.txt" 2>/dev/null || true
   cat "$out/budgets.txt" 2>/dev/null || true
+  if [ ${#failed[@]} -gt 0 ]; then echo "failed: ${failed[*]}" >&2; return 1; fi
+}
+
+# live, HN_ONLY=dav: Hearth's contacts and calendars on a phone against
+# the real Hearth (LiveDav): what the account holds on Hearth reaches the
+# system's stores, what the phone makes reaches Hearth (the caller checks
+# Hearth's side); the system's Contacts and Calendar apps' screens kept.
+live_dav() {
+  build
+  rm -rf "$out/shots"
+  adb start-server >/dev/null
+  local secret=$root/.work/hearth-live
+  boot phone pixel_7
+  adb install -r -t "$apks/debug/app-debug.apk" >/dev/null
+  adb install -r -t "$apks/androidTest/debug/app-debug-androidTest.apk" >/dev/null
+  ( umask 077; printf '%s\n%s\n' "$HN_LIVE_USER" "$HN_LIVE_PASSWORD" > "$secret" )
+  adb push "$secret" /data/local/tmp/hearth-live >/dev/null
+  rm -f "$secret"
+  mode light
+  origin=$HN_LIVE_ORIGIN instrument live-dav -e class com.danvics.hearth.LiveDav
+  adb shell rm -f /data/local/tmp/hearth-live
+  system_apps live "Live Hearth Contact" "Live Phone Event" 1796223600000
+  pull_shots
+  halt
   if [ ${#failed[@]} -gt 0 ]; then echo "failed: ${failed[*]}" >&2; return 1; fi
 }
 

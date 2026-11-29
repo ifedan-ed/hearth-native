@@ -186,14 +186,6 @@ final class FakeCore: HearthProtocol, @unchecked Sendable {
         calls.append("dav revoke \(id)")
         davStates[id] = .gone
     }
-    func taskLists() async throws -> [TaskListInfo] { [] }
-    func tasks(lists: [Int64]) async throws -> [TaskInfo] { [] }
-    func taskCreate(list: Int64, summary: String, due: String) async throws -> TaskInfo { throw CoreError.Offline }
-    func taskUpdate(task: TaskInfo, summary: String, description: String, due: String) async throws -> TaskInfo {
-        throw CoreError.Offline
-    }
-    func taskSetDone(task: TaskInfo, done: Bool) async throws -> [TaskInfo] { [] }
-    func taskDelete(task: TaskInfo) async throws {}
 }
 
 /// The app's per-account settings in memory.

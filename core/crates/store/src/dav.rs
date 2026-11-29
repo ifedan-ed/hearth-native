@@ -100,14 +100,6 @@ impl Store {
         tx.commit()?;
         Ok(())
     }
-
-    /// The collections synced so far.
-    pub fn dav_collections(&self) -> Result<Vec<String>, Error> {
-        let conn = self.conn();
-        let mut st = conn.prepare_cached("SELECT href FROM dav_collections ORDER BY href")?;
-        let rows = st.query_map([], |r| r.get(0))?;
-        Ok(rows.collect::<Result<_, _>>()?)
-    }
 }
 
 #[cfg(test)]
@@ -136,9 +128,8 @@ mod tests {
         assert_eq!(s.dav_state("/c/").unwrap().token, "t2");
         assert_eq!(s.dav_etags("/c/").unwrap(), vec![("/c/a.vcf".to_string(), "3".to_string())]);
         assert_eq!(s.dav_item("/c/a.vcf").unwrap().unwrap().raw, "raw 3");
-        assert_eq!(s.dav_collections().unwrap(), vec!["/c/".to_string()]);
         s.dav_forget("/c/").unwrap();
         assert!(s.dav_item("/c/a.vcf").unwrap().is_none());
-        assert!(s.dav_collections().unwrap().is_empty());
+        assert_eq!(s.dav_state("/c/").unwrap(), DavState::default());
     }
 }

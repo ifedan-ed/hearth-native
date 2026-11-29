@@ -42,6 +42,18 @@ impl Want {
         }
     }
 
+    /// The store's key of a collection or resource for this kind: one
+    /// calendar is synced twice, as events and as tasks, each with its own
+    /// token and versions, so neither run takes the other's changes.
+    fn key(self, href: &str) -> String {
+        let tag = match self {
+            Want::Contacts => "contacts",
+            Want::Events => "events",
+            Want::Tasks => "tasks",
+        };
+        format!("{tag}|{href}")
+    }
+
     fn suffix(self) -> &'static str {
         match self {
             Want::Contacts => ".vcf",
@@ -202,19 +214,22 @@ impl Sync {
         self.client.collections().await
     }
 
-    /// Forgets a collection the platform no longer shows.
-    pub fn forget(&self, href: &str) -> Result<(), hearth_core_store::Error> {
-        self.store.dav_forget(href)
+    /// Forgets what was synced of a collection for one kind (a new
+    /// system account starts from nothing).
+    pub fn forget(&self, href: &str, want: Want) -> Result<(), hearth_core_store::Error> {
+        self.store.dav_forget(&want.key(href))
     }
 
-    /// The collections synced before (to find ones gone from Hearth).
-    pub fn known(&self) -> Result<Vec<String>, hearth_core_store::Error> {
-        self.store.dav_collections()
+    /// A resource's item as both sides last agreed. The platform starts a
+    /// changed row's item from it, so what its store has no column for
+    /// (a contact's groups, an event's link) is sent back unchanged.
+    pub fn base(&self, href: &str, want: Want) -> Result<Option<Item>, hearth_core_store::Error> {
+        Ok(self.store.dav_item(&want.key(href))?.and_then(|i| Item::read(want, &i.raw)))
     }
 
     /// Runs one collection's sync (the module's three steps, the first two).
     pub async fn run(&self, col: &Collection, want: Want, local: Vec<LocalChange>) -> Result<Outcome, Error> {
-        let state = self.store.dav_state(&col.href).map_err(store_err)?;
+        let state = self.store.dav_state(&want.key(&col.href)).map_err(store_err)?;
         let mut out = Outcome::default();
         // href -> what is now on both sides, after this run's writes.
         let mut settled: HashMap<String, DavItem> = HashMap::new();
@@ -234,6 +249,10 @@ impl Sync {
                 out.saved.items.push((href, item));
             }
         }
+        // The store's keys for this kind (see Want::key).
+        out.saved.collection = want.key(&out.saved.collection);
+        out.saved.items.iter_mut().for_each(|(h, _)| *h = want.key(h));
+        out.saved.removed.iter_mut().for_each(|h| *h = want.key(h));
         Ok(out)
     }
 
@@ -252,7 +271,7 @@ impl Sync {
         settled: &mut HashMap<String, DavItem>,
     ) -> Result<(), Error> {
         let base = match &change.href {
-            Some(h) => self.store.dav_item(h).map_err(store_err)?,
+            Some(h) => self.store.dav_item(&want.key(h)).map_err(store_err)?,
             None => None,
         };
         let etag = base.as_ref().map(|b| b.etag.clone()).or(change.etag.clone());
@@ -368,7 +387,14 @@ impl Sync {
         out: &mut Outcome,
         settled: &HashMap<String, DavItem>,
     ) -> Result<String, Error> {
-        let known: HashMap<String, String> = self.store.dav_etags(&col.href).map_err(store_err)?.into_iter().collect();
+        let prefix = want.key("");
+        let known: HashMap<String, String> = self
+            .store
+            .dav_etags(&want.key(&col.href))
+            .map_err(store_err)?
+            .into_iter()
+            .map(|(k, e)| (k.strip_prefix(&prefix).unwrap_or(&k).to_string(), e))
+            .collect();
         // An empty or expired token: everything from the start, and what
         // the store knows that is no longer listed was removed.
         let (changes, full) = match self.client.changes(&col.href, token).await {

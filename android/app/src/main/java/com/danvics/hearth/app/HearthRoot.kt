@@ -69,6 +69,11 @@ import com.danvics.hearth.platform.PasskeyPrompt
 import com.danvics.hearth.provider.SystemFiles
 import com.danvics.hearth.settings.ConnectModel
 import com.danvics.hearth.settings.SettingsScreen
+import com.danvics.hearth.accounts.ContactsCalendarCard
+import com.danvics.hearth.accounts.ContactsCalendarRow
+import com.danvics.hearth.accounts.ContactsCalendarScreen
+import com.danvics.hearth.accounts.SystemAccount
+import com.danvics.hearth.accounts.SystemAccountModel
 import com.danvics.hearth.signin.SignInModel
 import com.danvics.hearth.signin.SignInScreen
 import com.danvics.hearth.ui.Avatar
@@ -113,6 +118,9 @@ fun HearthRoot(services: CoreServices, passkeys: PasskeyPrompt, links: LinkModel
                 LaunchedEffect(Unit) {
                     forgetWebSession()
                     SystemFiles.announce(app)
+                    // Signed out (by the person, or by Hearth): Hearth's
+                    // contacts and calendars leave the device too.
+                    SystemAccount.find(app)?.let { SystemAccount.remove(app, it) }
                 }
                 SignInScreen(model, passkeys)
             }
@@ -133,6 +141,8 @@ private object Places {
     const val FILES = "files"
     const val MORE = "more"
     const val SETTINGS = "settings"
+    /** Settings, Contacts and Calendar. */
+    const val CONTACTS_CALENDAR = "contacts-calendar"
     fun app(id: String) = "app:$id"
 }
 
@@ -155,6 +165,11 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
         com.danvics.hearth.files.TransfersModel(services.hearth, services.events) { com.danvics.hearth.transfers.Work.transfers(app) }
     }
     val connect: ConnectModel = viewModel(key = "connect-${s.epoch}") { ConnectModel(services.hearth) }
+    val accounts: SystemAccountModel = viewModel(key = "accounts-${s.epoch}") {
+        SystemAccountModel(app as android.app.Application, services.hearth, s.account, services.origin)
+    }
+    // Home's one-time offer of Hearth's contacts and calendars on the device.
+    var contactsCard by remember(s.epoch) { mutableStateOf(accounts.offerDue()) }
     val views = remember(s.epoch) { WebViews(context, URI(services.origin).host) }
     DisposableEffect(views) { onDispose { views.forget() } }
     val snackbar = remember { SnackbarHostState() }
@@ -224,6 +239,8 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
     }
 
     val openSettings = { if (wide) place = Places.SETTINGS else pushed = Places.SETTINGS }
+    // A place below Settings: in the detail on tablets, over the shell on phones.
+    val open = { key: String -> if (wide) place = key else pushed = key }
     val accountButton = @Composable {
         IconButton(onClick = openSettings, modifier = Modifier.testTag("account")) {
             Avatar(s.account.displayName.ifEmpty { s.account.username })
@@ -252,6 +269,9 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
                 onOpen = openEntry,
                 onSeeAll = { place = Places.FILES; files.show(Place.Recent) },
                 headActions = accountButton,
+                offer = if (contactsCard) ({
+                    ContactsCalendarCard(accounts, onDone = { contactsCard = false }, onDenied = { open(Places.CONTACTS_CALENDAR) })
+                }) else null,
             )
             key == Places.FILES -> FilesScreen(files, transfers, wide, snackbar, newActions, accountButton)
             key == Places.MORE -> MoreScreen(
@@ -259,7 +279,16 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
                 onOpen = { a -> pushed = Places.app(a.id) },
                 onSettings = openSettings,
             )
-            key == Places.SETTINGS -> SettingsScreen(s.account, connect, onSignOut = session::signOut, onFilesApp = openFilesApp, onBack = onBack)
+            key == Places.SETTINGS -> SettingsScreen(
+                s.account, connect,
+                onSignOut = { scope.launch { accounts.leave(); session.signOut() } },
+                onFilesApp = openFilesApp, onBack = onBack,
+            ) { ContactsCalendarRow(accounts) { open(Places.CONTACTS_CALENDAR) } }
+            key == Places.CONTACTS_CALENDAR -> ContactsCalendarScreen(
+                accounts,
+                // Back is Settings, where it lives (also when Home's offer opened it).
+                onBack = { open(Places.SETTINGS) },
+            )
             else -> {
                 val a = apps.firstOrNull { Places.app(it.id) == key }
                 if (a == null) {

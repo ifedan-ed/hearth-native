@@ -62,8 +62,9 @@ class HearthApplication : Application() {
     }
 
     /** The device's name as the person set it (Settings, About), for
-     *  conflict copies' names; the model when there is none. */
-    private fun deviceName(): String =
+     *  conflict copies' names and Hearth's list of app passwords; the
+     *  model when there is none. */
+    fun deviceName(): String =
         Settings.Global.getString(contentResolver, Settings.Global.DEVICE_NAME)?.takeIf { it.isNotBlank() } ?: Build.MODEL
 
     private fun create(origin: String): CoreServices {
