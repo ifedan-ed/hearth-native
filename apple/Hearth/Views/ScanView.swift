@@ -41,8 +41,10 @@ struct DocumentCamera: UIViewControllerRepresentable {
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
+    // VisionKit calls its delegate on the main thread, where the
+    // coordinator lives; it does not say so in its declarations yet.
     @MainActor
-    final class Coordinator: NSObject, VNDocumentCameraViewControllerDelegate {
+    final class Coordinator: NSObject, @preconcurrency VNDocumentCameraViewControllerDelegate {
         let parent: DocumentCamera
         init(_ parent: DocumentCamera) { self.parent = parent }
 
