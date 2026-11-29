@@ -15,6 +15,9 @@
 //!   - the mailed code for demo@example.org (123456) with its state, web
 //!     tickets and their exchange, and a plain page for any web address
 //!     (what a web screen shows);
+//!   - contacts, calendars and tasks over CardDAV and CalDAV with the
+//!     app-session operations that make a device's app password and the
+//!     Apple configuration profile (dav.rs);
 //!   - Files as the apps use it (files.rs): listing with a validator,
 //!     changes, content with ranges, one-PUT and chunked uploads with
 //!     their conditions, thumbnails, favourites, recent, search and
@@ -29,6 +32,7 @@ use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 use tiny_http::{Header, Method, Request, Response, Server};
 
+mod dav;
 mod files;
 mod png;
 mod shares;
@@ -107,11 +111,16 @@ struct State {
     state: String,
     /// Web tickets not used yet.
     tickets: HashSet<String>,
+    /// Contacts, calendars and tasks over DAV, and the app passwords.
+    dav: dav::Dav,
 }
 
 impl State {
     fn answer(&mut self, m: &Method, url: &url::Url, headers: &[(String, String)], raw: Vec<u8>) -> Answer {
         let text = String::from_utf8_lossy(&raw).to_string();
+        if let Some(res) = self.dav.route(m, url.path(), headers, &text) {
+            return res;
+        }
         // The web side a web view sees: the ticket's exchange (a form,
         // answered with a redirect) and a plain page for any web address.
         if let Some(res) = self.web(m, url.path(), &text) {
@@ -119,6 +128,7 @@ impl State {
         }
         if *m == Method::Post && url.path() == "/standin/reset" {
             self.tree = files::Tree::fixed();
+            self.dav.reset();
             return json_answer(204, &Value::Null);
         }
         let bearer = headers
@@ -127,10 +137,15 @@ impl State {
             .map(|(_, v)| v.trim_start_matches("Bearer ").to_string())
             .unwrap_or_default();
         let signed_in = self.sessions.contains(&bearer);
+        let body: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
+        let host = headers.iter().find(|(k, _)| k == "host").map(|(_, v)| v.as_str()).unwrap_or("127.0.0.1");
+        let user = signed_in.then(|| bearer.trim_start_matches("s-"));
+        if let Some(res) = self.dav.api(m, url, host, user, &body) {
+            return res;
+        }
         if signed_in && let Some(res) = self.tree.route(m, url, headers, raw) {
             return res;
         }
-        let body: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
         let (status, answer) = self.route(m, url.path(), &body, &bearer);
         json_answer(status, &answer)
     }

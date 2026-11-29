@@ -1,0 +1,76 @@
+//! The system's own accounts for Hearth's contacts, calendars and tasks.
+//!
+//! Each is reached with an app password made for this device from the
+//! app's session (never the person's password), so it can be revoked on
+//! its own: Android's sync adapters keep it in the system account
+//! (DavAccount), Apple's platforms receive it inside a configuration
+//! profile that Safari or System Settings installs (DavProfile).
+
+use super::Session;
+use hearth_core_api::{Error, types};
+
+/// An app password for the device's CardDAV and CalDAV account.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DavAccount {
+    /// The app password's id (to check and revoke it).
+    pub id: i64,
+    /// The DAV root (`https://hearth.example/remote.php/dav/`).
+    pub dav_url: String,
+    /// The login name.
+    pub username: String,
+    /// The app password, shown once.
+    pub password: String,
+}
+
+/// An Apple configuration profile waiting to be downloaded.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DavProfile {
+    /// The app password inside it.
+    pub id: i64,
+    /// The one-time download address, opened in Safari (iOS) or fetched
+    /// and opened by the Mac app.
+    pub url: String,
+    /// Seconds it waits to be opened.
+    pub expires_in: u64,
+}
+
+impl Session {
+    /// Makes the app password of the device's system account.
+    pub async fn dav_account(&self, device: &str) -> Result<DavAccount, Error> {
+        let r = self.api.native_dav_account_create(&types::DavDeviceInputBody { device: device_name(device) }).await;
+        let a = self.guard(r)?;
+        Ok(DavAccount { id: a.id, dav_url: a.dav_url, username: a.login_name, password: a.password })
+    }
+
+    /// Makes the app password of a configuration profile and the
+    /// profile's one-time address.
+    pub async fn dav_profile(&self, device: &str) -> Result<DavProfile, Error> {
+        let r = self.api.native_dav_profile(&types::DavDeviceInputBody { device: device_name(device) }).await;
+        let p = self.guard(r)?;
+        Ok(DavProfile { id: p.id, url: p.url, expires_in: p.expires_in.max(0) as u64 })
+    }
+
+    /// Whether the app password still works (it may have been revoked on
+    /// the web).
+    pub async fn dav_account_exists(&self, id: i64) -> Result<bool, Error> {
+        match self.api.native_dav_account(id).await {
+            Ok(_) => Ok(true),
+            Err(Error::Api { status: 404, .. }) => Ok(false),
+            Err(e) => self.guard(Err(e)),
+        }
+    }
+
+    /// Revokes the app password; one already gone is fine.
+    pub async fn dav_account_revoke(&self, id: i64) -> Result<(), Error> {
+        match self.api.native_dav_account_revoke(id).await {
+            Ok(_) | Err(Error::Api { status: 404, .. }) => Ok(()),
+            Err(e) => self.guard(Err(e)),
+        }
+    }
+}
+
+/// The device's name as Hearth takes it (1 to 40 characters).
+fn device_name(d: &str) -> String {
+    let t: String = d.trim().chars().take(40).collect();
+    if t.is_empty() { "device".into() } else { t }
+}

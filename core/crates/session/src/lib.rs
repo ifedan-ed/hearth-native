@@ -1,5 +1,5 @@
 //! hearth-core-session: signing in, staying signed in, connecting the
-//! device for sync.
+//! device for sync and the system's contacts and calendars accounts.
 //!
 //! Signing in is Hearth's own, as on the web: a password, then a second
 //! factor when the account has one (an authenticator code, a backup code
@@ -17,10 +17,12 @@
 //! (Hearth's docs/sync-api.md, section 3), approved by the person in the
 //! system browser. The sync engine uses it; browsing uses the app session.
 
+mod accounts;
 mod email;
 mod grant;
 mod web;
 
+pub use accounts::{DavAccount, DavProfile};
 pub use email::{LinkOutcome, SignInLink, parse_link};
 pub use grant::{DeviceGrant, GrantState};
 pub use web::{NativeInfo, WebTicket};

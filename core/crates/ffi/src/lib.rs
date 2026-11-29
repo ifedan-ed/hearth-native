@@ -17,7 +17,9 @@ use hearth_core_transfers::Transfers;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
+mod dav;
 mod files;
+pub use dav::*;
 pub use files::*;
 
 uniffi::setup_scaffolding!();

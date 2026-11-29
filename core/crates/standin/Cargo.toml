@@ -19,6 +19,8 @@ url.workspace = true
 [dev-dependencies]
 # The end-to-end test of the core against this binary (tests/files.rs).
 hearth-core-ffi.workspace = true
+# Another client's edits on the stand-in's DAV tree (tests/dav.rs).
+hearth-core-dav.workspace = true
 tokio.workspace = true
 tempfile = "3"
 
