@@ -91,8 +91,12 @@ final class HearthUITests: XCTestCase {
             shot("demo", "06-\(id)")
         }
         // An office document opens in Hearth Office, full screen with its
-        // name in the bar; Done returns to Files.
+        // name in the bar; Done returns to Files (its top: on iOS the stack
+        // is still in /Big from above).
         toFiles()
+        #if os(iOS)
+        if !element("file.Budget 2026.xlsx").waitForExistence(timeout: 3) { goBack(from: "Big") }
+        #endif
         tap("file.Budget 2026.xlsx")
         wait("web.done")
         Thread.sleep(forTimeInterval: 2)
