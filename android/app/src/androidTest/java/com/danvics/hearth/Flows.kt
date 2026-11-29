@@ -32,7 +32,14 @@ object Flows {
      *  or the tablets' sidebar; both tag it nav:files). */
     fun ComposeTestRule.files() {
         until("nav:files")
-        onNodeWithTag("nav:files").performClick()
+        // A tap while the shell is still coming in after the sign-in can be
+        // lost: tapped again until Files' places show.
+        waitUntil(WAIT) {
+            if (onAllNodes(hasTestTag("places")).fetchSemanticsNodes().isNotEmpty()) return@waitUntil true
+            onNodeWithTag("nav:files").performClick()
+            waitForIdle()
+            onAllNodes(hasTestTag("places")).fetchSemanticsNodes().isNotEmpty()
+        }
     }
 
     /** Waits for the row named [name] of the list shown, scrolling the
