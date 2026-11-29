@@ -37,3 +37,11 @@ class CalendarSyncService : Service() {
 
     override fun onBind(intent: Intent): IBinder = adapter.syncAdapterBinder
 }
+
+/** The tasks sync adapter's service (res/xml/sync_tasks.xml), for
+ *  OpenTasks' provider. */
+class TasksSyncService : Service() {
+    private val adapter by lazy { DavAdapter(applicationContext) { p, a -> TasksStore(p, a) } }
+
+    override fun onBind(intent: Intent): IBinder = adapter.syncAdapterBinder
+}

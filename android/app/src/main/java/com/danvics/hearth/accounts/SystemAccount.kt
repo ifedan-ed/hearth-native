@@ -1,6 +1,7 @@
 package com.danvics.hearth.accounts
 
 import android.accounts.Account
+import android.Manifest
 import android.accounts.AccountManager
 import android.content.ContentResolver
 import android.content.Context
@@ -25,8 +26,31 @@ import java.io.File
  * Remove revokes it on Hearth and takes the account off the device.
  */
 object SystemAccount {
-    /** The two stores the account syncs. */
-    val AUTHORITIES = listOf(ContactsContract.AUTHORITY, CalendarContract.AUTHORITY)
+    /** The system's two stores the account always syncs. */
+    private val SYSTEM = listOf(ContactsContract.AUTHORITY, CalendarContract.AUTHORITY)
+
+    /** The stores the account syncs on this device: contacts, calendars,
+     *  and tasks when OpenTasks is installed. */
+    fun authorities(context: Context): List<String> =
+        SYSTEM + listOfNotNull(OpenTasks.AUTHORITY.takeIf { context.packageManager.resolveContentProvider(it, 0) != null })
+
+    /** The permissions the account's stores need on this device. */
+    fun permissions(context: Context): Array<String> = buildList {
+        addAll(listOf(Manifest.permission.READ_CONTACTS, Manifest.permission.WRITE_CONTACTS, Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR))
+        if (OpenTasks.AUTHORITY in authorities(context)) addAll(listOf(OpenTasks.READ, OpenTasks.WRITE))
+    }.toTypedArray()
+
+    /** Turns syncing on for every store of [authorities]: automatic
+     *  (edits upload at once) and periodic. Run when the account is added
+     *  and when the app starts (OpenTasks installed since). */
+    fun enable(context: Context, account: Account) {
+        for (a in authorities(context)) {
+            if (ContentResolver.getIsSyncable(account, a) > 0) continue
+            ContentResolver.setIsSyncable(account, a, 1)
+            ContentResolver.setSyncAutomatically(account, a, true)
+            ContentResolver.addPeriodicSync(account, a, Bundle.EMPTY, PERIODIC_SECONDS)
+        }
+    }
 
     /** How often a sync runs on its own, in seconds. Each run asks Hearth
      *  for what changed since the last (a ctag compare when nothing did:
@@ -38,6 +62,7 @@ object SystemAccount {
     private const val DAV_URL = "dav_url"
     private const val APP_PASSWORD_ID = "app_password_id"
     private const val FRESH = "fresh:"
+    private const val LAST = "last:"
 
     /** The account type (res/values/strings.xml, also in res/xml). */
     fun type(context: Context): String = context.getString(R.string.account_type)
@@ -62,15 +87,11 @@ object SystemAccount {
             putString(APP_PASSWORD_ID, info.id.toString())
             // Each store starts from nothing: what the core kept from an
             // account added before is forgotten at its first sync.
-            for (a in AUTHORITIES) putString(FRESH + a, "1")
+            for (a in SYSTEM + OpenTasks.AUTHORITY) putString(FRESH + a, "1")
         }
         check(AccountManager.get(context).addAccountExplicitly(account, info.password, data)) { "the account was not added" }
-        for (a in AUTHORITIES) {
-            ContentResolver.setIsSyncable(account, a, 1)
-            ContentResolver.setSyncAutomatically(account, a, true)
-            ContentResolver.addPeriodicSync(account, a, Bundle.EMPTY, PERIODIC_SECONDS)
-        }
-        syncNow(account)
+        enable(context, account)
+        syncNow(context, account)
         return account
     }
 
@@ -94,17 +115,27 @@ object SystemAccount {
     fun filled(context: Context, account: Account, authority: String) =
         AccountManager.get(context).setUserData(account, FRESH + authority, null)
 
+    /** Records the end of a sync of [authority]: when, and whether it
+     *  went through ([lastSync]). */
+    fun synced(context: Context, account: Account, authority: String, ok: Boolean) =
+        AccountManager.get(context).setUserData(account, LAST + authority, "${System.currentTimeMillis()} ${if (ok) "ok" else "failed"}")
+
+    /** The end of the last sync of [authority]: Unix milliseconds and
+     *  whether it went through; null before the first. */
+    fun lastSync(context: Context, account: Account, authority: String): Pair<Long, Boolean>? =
+        AccountManager.get(context).getUserData(account, LAST + authority)?.split(' ')?.let { it[0].toLong() to (it[1] == "ok") }
+
     /** Asks for a sync of both stores now. */
-    fun syncNow(account: Account) {
+    fun syncNow(context: Context, account: Account) {
         val extras = Bundle().apply {
             putBoolean(ContentResolver.SYNC_EXTRAS_MANUAL, true)
             putBoolean(ContentResolver.SYNC_EXTRAS_EXPEDITED, true)
         }
-        for (a in AUTHORITIES) ContentResolver.requestSync(account, a, extras)
+        for (a in authorities(context)) ContentResolver.requestSync(account, a, extras)
     }
 
-    /** Whether either store is syncing now. */
-    fun syncing(account: Account): Boolean = AUTHORITIES.any { ContentResolver.isSyncActive(account, it) }
+    /** Whether any store is syncing now. */
+    fun syncing(context: Context, account: Account): Boolean = authorities(context).any { ContentResolver.isSyncActive(account, it) }
 
     /** What the core's DAV sync is made from: the account's credentials
      *  and the app's data folder (the same as the core's, so the sync's

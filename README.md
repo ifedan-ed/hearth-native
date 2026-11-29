@@ -26,7 +26,6 @@ Hearth, the offline database, sync and transfers.
 | hearth-core-transfers | Uploads and downloads that go on when the app is closed: each step committed before the next; one PUT up to 10 MiB, Hearth's chunked upload above; sent by the core itself or handed to the platform's background transfer as complete requests; every write carries the condition the person's view had (If-Match, or no overwrite for a new name), and a file changed on Hearth meanwhile becomes a conflict to settle (keep both, replace, discard) |
 | hearth-core-files | Files on the device: folders from the cache, listed again with Hearth's validator (a 304 when unchanged); make, rename, move, delete and favourite, queued while offline and sent in order; favourites, recent, shared with and by one, links, search on the device (names) and on Hearth; sharing with Hearth's roles; opening, keeping files and folders offline and catching up; thumbnails; the cache's change numbers for the system's file browsers |
 | hearth-core-dav | Contacts, calendars and tasks over CardDAV and CalDAV for the system's own stores: the client (address books and calendars, changes since a sync token, multiget, writes conditioned on the ETag), vCard and iCalendar read into the fields an address book or calendar holds and written back without losing what they do not hold, and the two-way sync of a collection (the device's changes up, a refused write merged three ways and sent again, Hearth's changes down, kept in one transaction once the platform has stored them) |
-| hearth-core-tasks | Task lists and tasks for the app's own Tasks screen, through Hearth's Tasks API, each change conditioned on the task's ETag |
 | hearth-core-theme | The accent colours of an instance's primary colour, derived as the web derives them |
 | hearth-core-ffi | The UniFFI interface the apps call (Swift, Kotlin; C# through uniffi-bindgen-cs) |
 | hearth-core-standin | A stand-in server with fixed data for the apps' UI tests and speed budgets |
@@ -75,8 +74,8 @@ changes, content with ranges, uploads with their conditions, thumbnails,
 favourites, recent, search, sharing, two shares from others). Contacts,
 calendars and tasks over CardDAV and CalDAV at Hearth's addresses
 (`/remote.php/dav/`, with ETags, conditions, sync tokens and multiget)
-for app passwords it makes for the app session, its Apple configuration
-profile, and the Tasks API over the same tasks: the contact Ada Lovelace,
+for app passwords it makes for the app session, and its Apple
+configuration profile: the contact Ada Lovelace,
 the event Planning (2026-12-01 09:00, Europe/London) and the task Buy
 stamps in the calendar Personal, and Renew passport in the task list
 Tasks. `POST /standin/reset` puts the tree and the DAV data back as they
@@ -130,9 +129,9 @@ Files:
 Contacts and Calendar, with no other app needed:
 - Offered once on Home after sign-in, and in Settings, Contacts and
   Calendar (Add, Sync now, Remove). Add asks for the contacts and
-  calendar permissions, makes an app password for this device on Hearth
+  calendar permissions (and OpenTasks' when it is installed), makes an app password for this device on Hearth
   and adds a Hearth account to Android (Settings, Passwords and accounts)
-  with two sync adapters.
+  with its sync adapters (contacts, calendars, tasks).
 - Hearth's address books and calendars then appear in the system's own
   stores, so Google Contacts, the Samsung or Google calendar and any
   contacts or calendar app show them and edit them. Changes go both ways:
@@ -148,10 +147,14 @@ Contacts and Calendar, with no other app needed:
 - Remove revokes the app password on Hearth and takes the account, and
   the contacts and calendars it brought, off the phone; so does signing
   out. An app password revoked on the web takes the account off too.
-- Tasks: Android has no system store for tasks, so Hearth's task lists
-  are the app's own Tasks screen (lists, new task, due date, notes, done,
-  delete), opened from Contacts and Calendar or as the account's Tasks
-  app. Task lists for OpenTasks or jtx Board are not written.
+- Tasks: Android has no tasks store of its own. With OpenTasks installed,
+  Hearth's task lists sync both ways into its provider (and so into
+  OpenTasks and the apps that read it: done, due dates, subtasks,
+  priority). Without it, tasks stay on Hearth. jtx Board's own provider
+  is not written.
+- The app has no Contacts, Calendar or Tasks screens: they are the
+  system's apps. Settings, Contacts and Calendar shows the state, the
+  last sync, Sync now, Remove, and opens the system's apps.
 
 It needs JDK 21, Gradle 8.14.3, the Android SDK (platform 36, NDK r28c),
 Rust with the Android targets and cargo-ndk; the native image

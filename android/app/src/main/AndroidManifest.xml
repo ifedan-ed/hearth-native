@@ -16,6 +16,9 @@
     <uses-permission android:name="android.permission.WRITE_CONTACTS" />
     <uses-permission android:name="android.permission.READ_CALENDAR" />
     <uses-permission android:name="android.permission.WRITE_CALENDAR" />
+    <!-- Tasks into OpenTasks, when it is installed (its own permissions). -->
+    <uses-permission android:name="org.dmfs.permission.READ_TASKS" />
+    <uses-permission android:name="org.dmfs.permission.WRITE_TASKS" />
     <uses-permission android:name="android.permission.READ_SYNC_SETTINGS" />
     <uses-permission android:name="android.permission.WRITE_SYNC_SETTINGS" />
     <uses-permission android:name="android.permission.READ_SYNC_STATS" />
@@ -99,7 +102,8 @@
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/camera_paths" />
         </provider>
 
-        <!-- The system account and its two sync adapters (accounts/). -->
+        <!-- The system account and its sync adapters (accounts/): contacts,
+             calendars, and tasks when OpenTasks is installed. -->
         <service
             android:name=".accounts.AuthenticatorService"
             android:exported="true">
@@ -125,6 +129,15 @@
             <meta-data android:name="android.content.SyncAdapter" android:resource="@xml/sync_calendar" />
         </service>
 
+        <service
+            android:name=".accounts.TasksSyncService"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.content.SyncAdapter" />
+            </intent-filter>
+            <meta-data android:name="android.content.SyncAdapter" android:resource="@xml/sync_tasks" />
+        </service>
+
         <!-- WorkManager's foreground service, as a data sync (Android 14). -->
         <service
             android:name="androidx.work.impl.foreground.SystemForegroundService"
@@ -132,8 +145,10 @@
             tools:node="merge" />
     </application>
 
-    <!-- Custom Tabs: the browser that opens the device grant's page. -->
+    <!-- Custom Tabs: the browser that opens the device grant's page; and
+         OpenTasks' provider, which takes Hearth's tasks when installed. -->
     <queries>
+        <provider android:authorities="org.dmfs.tasks" />
         <intent>
             <action android:name="android.support.customtabs.action.CustomTabsService" />
         </intent>

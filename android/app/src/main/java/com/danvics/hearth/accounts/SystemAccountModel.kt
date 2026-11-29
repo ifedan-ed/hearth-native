@@ -1,6 +1,5 @@
 package com.danvics.hearth.accounts
 
-import android.Manifest
 import android.app.Application
 import android.content.ContentResolver
 import android.content.Context
@@ -25,8 +24,10 @@ sealed interface SystemAccountState {
     /** Not on the device. */
     data object Off : SystemAccountState
 
-    /** On the device; [syncing] while a sync runs. */
-    data class On(val name: String, val syncing: Boolean) : SystemAccountState
+    /** On the device; [syncing] while a sync runs; [last] when the last
+     *  sync of both stores ended (null before one), [failed] if either of
+     *  them did not go through. */
+    data class On(val name: String, val syncing: Boolean, val last: Long?, val failed: Boolean) : SystemAccountState
 
     /** Being added or removed. */
     data object Working : SystemAccountState
@@ -126,13 +127,14 @@ class SystemAccountModel(
 
     /** Asks for a sync now. */
     fun syncNow() {
-        SystemAccount.find(context)?.let(SystemAccount::syncNow)
+        SystemAccount.find(context)?.let { SystemAccount.syncNow(context, it) }
     }
 
     /** Takes the account off when its app password is gone from Hearth
      *  (revoked on the web); Hearth not reachable changes nothing. */
     fun check() {
         val a = SystemAccount.find(context) ?: return
+        SystemAccount.enable(context, a)
         val id = SystemAccount.appPasswordId(context, a) ?: return
         viewModelScope.launch {
             try {
@@ -146,20 +148,18 @@ class SystemAccountModel(
         }
     }
 
-    private fun current(): SystemAccountState =
-        SystemAccount.find(context)?.let { SystemAccountState.On(it.name, SystemAccount.syncing(it)) } ?: SystemAccountState.Off
+    private fun current(): SystemAccountState {
+        val a = SystemAccount.find(context) ?: return SystemAccountState.Off
+        val ends = SystemAccount.authorities(context).map { SystemAccount.lastSync(context, a, it) }
+        val last = if (ends.all { it != null }) ends.minOf { it!!.first } else null
+        return SystemAccountState.On(a.name, SystemAccount.syncing(context, a), last, ends.any { it?.second == false })
+    }
 
     private fun prefs() = context.getSharedPreferences("accounts", Context.MODE_PRIVATE)
 
     private fun offerKey() = "offer-seen:${account.userId}"
 
     companion object {
-        /** What the account needs the person to allow. */
-        val PERMISSIONS = arrayOf(
-            Manifest.permission.READ_CONTACTS, Manifest.permission.WRITE_CONTACTS,
-            Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR,
-        )
-
         private const val TAG = "hearth.accounts"
     }
 }

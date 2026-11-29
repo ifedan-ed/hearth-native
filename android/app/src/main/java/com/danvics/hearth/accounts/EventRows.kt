@@ -5,7 +5,6 @@ import android.provider.CalendarContract.Events
 import com.danvics.hearth.core.DavAttendee
 import com.danvics.hearth.core.DavEvent
 import com.danvics.hearth.core.DavWhen
-import java.time.DateTimeException
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -25,6 +24,11 @@ import java.time.format.DateTimeFormatter
  * is the zone a floating time is read in (the device's own).
  */
 class EventRows(private val device: ZoneId) {
+    private val times = WallTimes(device)
+
+    /** The instant of [w] (Android's form). */
+    fun instant(w: DavWhen): Long = times.instant(w)
+
     /** An Events row read back, with its reminders and attendees. */
     data class Read(val values: Map<String, Any?>, val reminders: List<Int>, val attendees: List<DavAttendee>)
 
@@ -35,15 +39,17 @@ class EventRows(private val device: ZoneId) {
         val out = HashMap<String, Any?>()
         out[Events.DTSTART] = start
         out[Events.ALL_DAY] = if (allDay) 1 else 0
-        out[Events.EVENT_TIMEZONE] = zoneId(e.start)
+        out[Events.EVENT_TIMEZONE] = times.zoneId(e.start)
         out[Events.TITLE] = e.summary
         out[Events.EVENT_LOCATION] = e.location
         out[Events.DESCRIPTION] = e.description
+        // Never null: the calendar provider reads STATUS as a number when
+        // the column is given (a null crashes it). An event with no STATUS
+        // is written as confirmed and read back as having none ([eventOf]).
         out[Events.STATUS] = when (e.status) {
             "TENTATIVE" -> Events.STATUS_TENTATIVE
-            "CONFIRMED" -> Events.STATUS_CONFIRMED
             "CANCELLED" -> Events.STATUS_CANCELED
-            else -> null
+            else -> Events.STATUS_CONFIRMED
         }
         out[Events.AVAILABILITY] = if (e.transparent) Events.AVAILABILITY_FREE else Events.AVAILABILITY_BUSY
         out[Events.HAS_ALARM] = if (e.alarms.isEmpty()) 0 else 1
@@ -59,7 +65,7 @@ class EventRows(private val device: ZoneId) {
             out[Events.DTEND] = null
         } else {
             out[Events.DTEND] = start + seconds * 1000
-            out[Events.EVENT_END_TIMEZONE] = e.end?.let(::zoneId) ?: zoneId(e.start)
+            out[Events.EVENT_END_TIMEZONE] = e.end?.let(times::zoneId) ?: times.zoneId(e.start)
             out[Events.DURATION] = null
             out[Events.RRULE] = null
         }
@@ -96,12 +102,12 @@ class EventRows(private val device: ZoneId) {
         val allDay = (v[Events.ALL_DAY] as? Number)?.toInt() == 1
         val startMs = (v[Events.DTSTART] as Number).toLong()
         val tz = v[Events.EVENT_TIMEZONE] as String?
-        val start = base?.start?.takeIf { instant(it) == startMs && it.isDay() == allDay } ?: whenOf(startMs, tz, allDay)
+        val start = times.keep(base?.start, startMs, tz, allDay)
         val endMs = (v[Events.DTEND] as? Number)?.toLong()
         val rowSeconds = if (endMs != null) (endMs - startMs) / 1000 else parseDuration(v[Events.DURATION] as String?)
         val (end, duration) = when {
             base != null && instant(base.start) == instant(start) && durationSeconds(base) == rowSeconds -> base.end to base.duration
-            endMs != null -> whenOf(endMs, (v[Events.EVENT_END_TIMEZONE] as String?) ?: tz, allDay) to ""
+            endMs != null -> times.whenOf(endMs, (v[Events.EVENT_END_TIMEZONE] as String?) ?: tz, allDay) to ""
             // Android writes P3600S; iCalendar wants PT3600S.
             else -> null to icalDuration(rowSeconds, allDay)
         }
@@ -118,11 +124,11 @@ class EventRows(private val device: ZoneId) {
             end = end,
             duration = duration,
             rrule = (v[Events.RRULE] as String?).orEmpty(),
-            exdates = if (base != null && base.exdates.map(::instant).toSet() == exdates.toSet()) base.exdates else exdates.map { whenOf(it, "UTC", allDay) },
-            rdates = if (base != null && base.rdates.map(::instant).toSet() == rdates.toSet()) base.rdates else rdates.map { whenOf(it, "UTC", allDay) },
+            exdates = if (base != null && base.exdates.map(::instant).toSet() == exdates.toSet()) base.exdates else exdates.map { times.whenOf(it, "UTC", allDay) },
+            rdates = if (base != null && base.rdates.map(::instant).toSet() == rdates.toSet()) base.rdates else rdates.map { times.whenOf(it, "UTC", allDay) },
             status = when ((v[Events.STATUS] as? Number)?.toInt()) {
                 Events.STATUS_TENTATIVE -> "TENTATIVE"
-                Events.STATUS_CONFIRMED -> if (base?.status == "") "" else "CONFIRMED"
+                Events.STATUS_CONFIRMED -> if (base == null || base.status == "") "" else "CONFIRMED"
                 Events.STATUS_CANCELED -> "CANCELLED"
                 else -> ""
             },
@@ -149,42 +155,6 @@ class EventRows(private val device: ZoneId) {
         },
         role = if ((row[Attendees.ATTENDEE_TYPE] as? Number)?.toInt() == Attendees.TYPE_OPTIONAL) "opt-participant" else "req-participant",
     )
-
-    /** The instant of [w], milliseconds: a day at midnight UTC (Android's
-     *  rule for all-day events), a time in its zone. */
-    fun instant(w: DavWhen): Long {
-        if (w.isDay()) return LocalDate.parse(w.local).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
-        return LocalDateTime.parse(w.local).atZone(zone(w)).toInstant().toEpochMilli()
-    }
-
-    /** The zone of [w]: UTC, an IANA zone, the resource's own offset for a
-     *  name the zone database does not know, or (a floating time) the
-     *  device's. */
-    private fun zone(w: DavWhen): ZoneId = when {
-        w.zone == "UTC" -> ZoneOffset.UTC
-        w.zone.isEmpty() -> device
-        else -> try {
-            ZoneId.of(w.zone)
-        } catch (e: DateTimeException) {
-            w.zoneOffsetS?.let { ZoneOffset.ofTotalSeconds(it) } ?: device
-        }
-    }
-
-    /** The zone id Android stores for [w]. */
-    private fun zoneId(w: DavWhen): String = if (w.isDay()) "UTC" else when (val z = zone(w)) {
-        is ZoneOffset -> if (z == ZoneOffset.UTC) "UTC" else "GMT${z.id}"
-        else -> z.id
-    }
-
-    /** A time from Android's instant and zone id. */
-    private fun whenOf(ms: Long, tz: String?, allDay: Boolean): DavWhen {
-        val i = Instant.ofEpochMilli(ms)
-        if (allDay) return DavWhen(i.atZone(ZoneOffset.UTC).toLocalDate().toString(), "", null)
-        val z = tz?.let { runCatching { ZoneId.of(it) }.getOrNull() } ?: device
-        val local = i.atZone(z).toLocalDateTime().format(LOCAL)
-        val name = if (z == ZoneOffset.UTC || z.id == "UTC" || z.id == "Etc/UTC") "UTC" else z.id
-        return DavWhen(local, name, null)
-    }
 
     /** Seconds from start to end of [e] (its DTEND, else its DURATION). */
     private fun durationSeconds(e: DavEvent): Long =
@@ -216,7 +186,6 @@ class EventRows(private val device: ZoneId) {
     }
 
     companion object {
-        private val LOCAL = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss")
         private val COMPACT = DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss")
 
         /** An iCalendar or Android DURATION (`P1D`, `PT1H30M`, `P3600S`) in
@@ -234,5 +203,3 @@ class EventRows(private val device: ZoneId) {
     }
 }
 
-/** A day, not a time. */
-fun DavWhen.isDay(): Boolean = local.length == 10

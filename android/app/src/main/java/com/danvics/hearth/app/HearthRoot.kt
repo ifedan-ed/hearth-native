@@ -74,8 +74,6 @@ import com.danvics.hearth.accounts.ContactsCalendarRow
 import com.danvics.hearth.accounts.ContactsCalendarScreen
 import com.danvics.hearth.accounts.SystemAccount
 import com.danvics.hearth.accounts.SystemAccountModel
-import com.danvics.hearth.tasks.TasksModel
-import com.danvics.hearth.tasks.TasksScreen
 import com.danvics.hearth.signin.SignInModel
 import com.danvics.hearth.signin.SignInScreen
 import com.danvics.hearth.ui.Avatar
@@ -145,8 +143,6 @@ private object Places {
     const val SETTINGS = "settings"
     /** Settings, Contacts and Calendar. */
     const val CONTACTS_CALENDAR = "contacts-calendar"
-    /** The Tasks screen (also the account's Tasks app, "app:tasks"). */
-    const val TASKS = "tasks"
     fun app(id: String) = "app:$id"
 }
 
@@ -290,16 +286,9 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
             ) { ContactsCalendarRow(accounts) { open(Places.CONTACTS_CALENDAR) } }
             key == Places.CONTACTS_CALENDAR -> ContactsCalendarScreen(
                 accounts,
-                onTasks = { open(Places.TASKS) },
                 // Back is Settings, where it lives (also when Home's offer opened it).
                 onBack = { open(Places.SETTINGS) },
             )
-            key == Places.TASKS || key == Places.app("tasks") -> {
-                val tasks: TasksModel = viewModel(key = "tasks-${s.epoch}") { TasksModel(services.hearth) }
-                // Opened from Contacts and Calendar, back goes there; as the
-                // account's Tasks app, as any app.
-                TasksScreen(tasks, onBack = if (key == Places.TASKS) ({ open(Places.CONTACTS_CALENDAR) }) else onBack)
-            }
             else -> {
                 val a = apps.firstOrNull { Places.app(it.id) == key }
                 if (a == null) {

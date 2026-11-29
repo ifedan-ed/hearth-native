@@ -10,8 +10,7 @@
 //! Fixed data for `demo`: the address book `contacts` (Ada Lovelace),
 //! the calendar `personal` (VEVENT and VTODO: the event "Planning" on
 //! 2026-12-01 09:00 Europe/London and the task "Buy stamps") and the task
-//! list `tasks` (VTODO only: "Renew passport"); and Hearth's Tasks API
-//! over the same VTODO resources, for the app's Tasks screen.
+//! list `tasks` (VTODO only: "Renew passport").
 
 use super::{Answer, json_answer};
 use serde_json::{Value, json};
@@ -134,12 +133,6 @@ impl Dav {
         body: &Value,
     ) -> Option<Answer> {
         let path = url.path();
-        if path.starts_with("/api/v1/tasks") {
-            let Some(user) = user else {
-                return Some(json_answer(401, &json!({"status": 401, "code": "unauthorized", "message": "Sign in"})));
-            };
-            return Some(self.tasks_api(m, url, user, body));
-        }
         if !path.starts_with("/api/v1/native/dav-") {
             return None;
         }
@@ -191,126 +184,6 @@ impl Dav {
         let secret = format!("app-pw-{id}");
         self.passwords.insert(id, (user.to_string(), secret.clone()));
         (id, secret)
-    }
-
-    /// Hearth's Tasks API over the same VTODO resources the DAV tree
-    /// serves, so an edit on the Tasks screen shows over CalDAV and back.
-    /// The list ids are the collections' places (1 the address book).
-    fn tasks_api(&mut self, m: &Method, url: &url::Url, user: &str, body: &Value) -> Answer {
-        let path = url.path().trim_start_matches("/api/v1/tasks");
-        let task_cols: Vec<(i64, String)> = self
-            .cols
-            .iter()
-            .enumerate()
-            .filter(|(_, c)| c.comps.contains(&"VTODO"))
-            .map(|(i, c)| (i as i64 + 1, c.href.clone()))
-            .collect();
-        let href_of =
-            |list: i64, uri: &str| task_cols.iter().find(|(id, _)| *id == list).map(|(_, h)| format!("{h}{uri}"));
-        let not_found = || json_answer(404, &json!({"status": 404, "code": "not_found", "message": "Not here"}));
-        let stale =
-            || json_answer(412, &json!({"status": 412, "code": "precondition_failed", "message": "Changed meanwhile"}));
-        match (m, path) {
-            (Method::Get, "/lists") => {
-                let lists: Vec<Value> = task_cols
-                    .iter()
-                    .map(|(id, href)| {
-                        let c = self.cols.iter().find(|c| &c.href == href).expect("listed");
-                        json!({"id": id, "ownerId": 1, "owner": user, "kind": "calendar", "uri": href.trim_end_matches('/').rsplit('/').next(),
-                            "name": c.name, "description": "", "color": c.color, "order": id, "timeZone": "", "components": c.comps,
-                            "syncToken": self.ctag(c), "writable": true, "owned": true, "hidden": false, "published": false,
-                            "updatedAt": "2026-11-29T10:00:00Z"})
-                    })
-                    .collect();
-                json_answer(200, &json!({ "lists": lists }))
-            }
-            (Method::Get, "") => {
-                let wanted: Vec<i64> = url
-                    .query_pairs()
-                    .find(|(k, _)| k == "lists")
-                    .map(|(_, v)| v.split(',').filter_map(|x| x.parse().ok()).collect())
-                    .unwrap_or_default();
-                let mut out = Vec::new();
-                for (id, href) in &task_cols {
-                    if !wanted.is_empty() && !wanted.contains(id) {
-                        continue;
-                    }
-                    for (h, r) in self.items.range(href.clone()..).take_while(|(h, _)| h.starts_with(href.as_str())) {
-                        if let Some(t) = task_json(*id, &h[href.len()..], r) {
-                            out.push(t);
-                        }
-                    }
-                }
-                json_answer(200, &json!({ "tasks": out }))
-            }
-            (Method::Post, "") => {
-                let list = body["list"].as_i64().unwrap_or(0);
-                self.seq += 1;
-                let uri = format!("t{}.ics", self.seq);
-                let Some(href) = href_of(list, &uri) else { return not_found() };
-                let t = &body["task"];
-                let data = vtodo(&uri, t["summary"].as_str().unwrap_or(""), "", t["due"].as_str().unwrap_or(""), false);
-                self.store(&href, data);
-                let r = self.items[&href].clone();
-                json_answer(201, &task_json(list, &uri, &r).expect("made"))
-            }
-            (m, rest) => {
-                let mut parts = rest.trim_start_matches('/').split('/');
-                let (Some(list), Some(uri)) = (parts.next().and_then(|l| l.parse::<i64>().ok()), parts.next()) else {
-                    return not_found();
-                };
-                let complete = parts.next() == Some("complete");
-                let Some(href) = href_of(list, uri) else { return not_found() };
-                let Some(r) = self.items.get(&href).cloned() else { return not_found() };
-                let etag = if *m == Method::Delete {
-                    url.query_pairs().find(|(k, _)| k == "etag").map(|(_, v)| v.into_owned())
-                } else {
-                    body["etag"].as_str().map(str::to_string)
-                };
-                if etag.as_ref().is_some_and(|e| !e.is_empty() && *e != r.etag) {
-                    return stale();
-                }
-                let cur = task_json(list, uri, &r).expect("a task");
-                match m {
-                    Method::Delete => {
-                        self.remove(&href);
-                        json_answer(204, &Value::Null)
-                    }
-                    Method::Post if complete => {
-                        let done = body["done"].as_bool().unwrap_or(false);
-                        let data = vtodo(
-                            uri,
-                            cur["summary"].as_str().unwrap_or(""),
-                            cur["description"].as_str().unwrap_or(""),
-                            cur["due"].as_str().unwrap_or(""),
-                            done,
-                        );
-                        self.store(&href, data);
-                        let r = self.items[&href].clone();
-                        json_answer(200, &json!({"tasks": [task_json(list, uri, &r)]}))
-                    }
-                    Method::Patch => {
-                        let t = &body["task"];
-                        let pick = |k: &str| {
-                            t[k].as_str()
-                                .map(str::to_string)
-                                .unwrap_or_else(|| cur[k].as_str().unwrap_or("").to_string())
-                        };
-                        let data = vtodo(
-                            uri,
-                            &pick("summary"),
-                            &pick("description"),
-                            &pick("due"),
-                            cur["status"] == "COMPLETED",
-                        );
-                        self.store(&href, data);
-                        let r = self.items[&href].clone();
-                        json_answer(200, &task_json(list, uri, &r).expect("a task"))
-                    }
-                    _ => not_found(),
-                }
-            }
-        }
     }
 
     /// The configuration profile behind a one-time token, as Hearth's.
@@ -538,43 +411,6 @@ impl Dav {
         }
         multistatus(&out)
     }
-}
-
-/// A VTODO resource's fields as Hearth's Tasks API answers them.
-fn task_json(list: i64, uri: &str, r: &Res) -> Option<Value> {
-    if !r.data.contains("BEGIN:VTODO") {
-        return None;
-    }
-    let field = |name: &str| {
-        r.data.lines().find_map(|l| {
-            let (head, v) = l.split_once(':')?;
-            (head.split(';').next() == Some(name)).then(|| v.trim().to_string())
-        })
-    };
-    let due = field("DUE").map(|d| format!("{}-{}-{}", &d[0..4], &d[4..6], &d[6..8])).unwrap_or_default();
-    Some(json!({
-        "list": list, "uri": uri, "etag": r.etag, "uid": field("UID").unwrap_or_default(),
-        "summary": field("SUMMARY").unwrap_or_default(), "description": field("DESCRIPTION").unwrap_or_default(),
-        "due": due, "priority": field("PRIORITY").and_then(|p| p.parse::<i64>().ok()).unwrap_or(0), "percent": 0,
-        "status": field("STATUS").unwrap_or_else(|| "NEEDS-ACTION".into()), "categories": []
-    }))
-}
-
-/// A VTODO resource (the stand-in writes its fields plainly).
-fn vtodo(uri: &str, summary: &str, description: &str, due: &str, done: bool) -> String {
-    let uid = uri.trim_end_matches(".ics");
-    let mut s = format!(
-        "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Hearth//EN\r\nBEGIN:VTODO\r\nUID:{uid}\r\nDTSTAMP:20261129T100000Z\r\nSUMMARY:{summary}\r\n"
-    );
-    if !description.is_empty() {
-        s.push_str(&format!("DESCRIPTION:{description}\r\n"));
-    }
-    if due.len() >= 10 {
-        s.push_str(&format!("DUE;VALUE=DATE:{}\r\n", due[..10].replace('-', "")));
-    }
-    s.push_str(if done { "STATUS:COMPLETED\r\nCOMPLETED:20261129T100000Z\r\n" } else { "STATUS:NEEDS-ACTION\r\n" });
-    s.push_str("END:VTODO\r\nEND:VCALENDAR\r\n");
-    s
 }
 
 fn response(href: &str, props: &str) -> String {

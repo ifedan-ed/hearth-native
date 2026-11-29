@@ -328,24 +328,3 @@ async fn the_apple_profile_downloads_once() {
     assert!(fetch(p.url).await.ends_with("404 application/json"), "one use");
     h.dav_account_revoke(p.id).await.unwrap();
 }
-
-#[tokio::test(flavor = "multi_thread")]
-async fn tasks_for_the_tasks_screen() {
-    let s = standin();
-    let dir = tempfile::tempdir().unwrap();
-    let h = signed_in(&s.1, dir.path()).await;
-    let lists = h.task_lists().await.unwrap();
-    assert_eq!(lists.iter().map(|l| l.name.as_str()).collect::<Vec<_>>(), vec!["Personal", "Tasks"]);
-    let all = h.tasks(vec![]).await.unwrap();
-    assert!(all.iter().any(|t| t.summary == "Buy stamps" && t.due == "2026-12-02"));
-    let made = h.task_create(lists[1].id, "Call the bank".into(), "2026-12-04".into()).await.unwrap();
-    let done = h.task_set_done(made.clone(), true).await.unwrap();
-    assert!(done.iter().any(|t| t.uri == made.uri && t.done));
-    let stale = h.task_update(made.clone(), "Call the bank today".into(), String::new(), String::new()).await;
-    assert!(matches!(stale, Err(CoreError::Refused { status: 412, .. })), "an edit on an old version is refused");
-    let fresh = h.tasks(vec![lists[1].id]).await.unwrap().into_iter().find(|t| t.uri == made.uri).unwrap();
-    let renamed = h.task_update(fresh, "Call the bank today".into(), String::new(), String::new()).await.unwrap();
-    assert_eq!(renamed.summary, "Call the bank today");
-    h.task_delete(renamed).await.unwrap();
-    assert!(!h.tasks(vec![]).await.unwrap().iter().any(|t| t.uri == made.uri));
-}
