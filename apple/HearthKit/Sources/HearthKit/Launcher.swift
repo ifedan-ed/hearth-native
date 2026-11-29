@@ -33,7 +33,7 @@ public struct WebScreen: Identifiable, Equatable, Sendable {
     /// The page it lands on (a path of Hearth's web app).
     public let next: String
 
-    init(_ ticket: WebTicket) throws {
+    public init(_ ticket: WebTicket) throws {
         guard let url = URL(string: ticket.exchangeUrl) else { throw PasskeyError.malformed("exchangeUrl") }
         exchange = url
         next = ticket.next

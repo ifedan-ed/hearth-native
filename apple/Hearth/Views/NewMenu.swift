@@ -81,8 +81,10 @@ struct NewPresentations: ViewModifier {
     let files: FilesModel
     @Bindable var presenter: Presenter
     @State private var photos: [PhotosPickerItem] = []
-    /// Where the photos picked go (the picker's binding clears the ask).
+    /// Where the photos and files picked go: kept apart from the ask,
+    /// which the picker's binding clears before its result arrives.
     @State private var photosDir = "/"
+    @State private var filesDir = "/"
 
     func body(content: Content) -> some View {
         content
@@ -95,8 +97,9 @@ struct NewPresentations: ViewModifier {
                 photos = []
                 Task { await upload(picked, into: dir) }
             }
+            .onChange(of: presenter.filesInto) { if let d = presenter.filesInto { filesDir = d } }
             .fileImporter(isPresented: shown(\.filesInto), allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
-                let dir = presenter.filesInto ?? "/"
+                let dir = filesDir
                 guard case .success(let urls) = result else { return }
                 for url in urls {
                     let scoped = url.startAccessingSecurityScopedResource()

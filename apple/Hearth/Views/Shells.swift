@@ -43,7 +43,6 @@ struct PhoneShell: View {
                     .modifier(ItemPresentations(files: files, presenter: homePresenter))
                     .environment(homePresenter)
                 } label: { TabLabel(title: "Home", icon: "ic_app_home") }
-                .accessibilityIdentifier("tab.home")
                 Tab(value: PhoneTab.files) {
                     FilesStack(files: files, place: place, root: "/", settingsShown: $settingsShown, account: account,
                                switcher: $place, presenter: presenter, presents: true)
