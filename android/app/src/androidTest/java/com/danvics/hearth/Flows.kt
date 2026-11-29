@@ -33,9 +33,14 @@ object Flows {
      *  screen, and a lazy list has not made them). */
     fun ComposeTestRule.row(name: String) {
         val tag = "row:$name"
+        // Most rows are on screen as soon as the list is: scrolling is only
+        // tried once the list has had a few seconds to draw them (a scroll
+        // through a list still loading could leave it far from its top).
+        val scrollFrom = System.currentTimeMillis() + 4_000
         try {
             waitUntil(WAIT) {
                 if (onAllNodes(hasTestTag(tag)).fetchSemanticsNodes().size == 1) return@waitUntil true
+                if (System.currentTimeMillis() < scrollFrom) return@waitUntil false
                 for (list in listOf("folder-list", "list", "search-results")) {
                     if (onAllNodes(hasTestTag(list)).fetchSemanticsNodes().size != 1) continue
                     try {
