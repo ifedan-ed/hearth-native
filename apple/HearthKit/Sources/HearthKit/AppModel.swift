@@ -43,6 +43,10 @@ public final class AppModel {
     /// own pieces follow (the system Files app's domain, the background
     /// transfers).
     @ObservationIgnored public var sessionChanged: @MainActor (_ signedIn: Bool) -> Void = { _ in }
+    /// Told when Hearth wiped this device (O9, 401 `device_wiped`), before
+    /// the sign-in shows: the platform deletes everything the app holds
+    /// for the account that the core does not (DeviceWipe).
+    @ObservationIgnored public var wipe: @MainActor () -> Void = {}
 
     /// Opens signed in at once when a session is kept on the device, with
     /// the Files list read from the cache: the first frame needs no network.
@@ -161,6 +165,9 @@ public final class AppModel {
         for await event in events {
             switch event {
             case .signedOut: signedOut()
+            case .wiped:
+                wipe()
+                signedOut()
             case .folderChanged(let path): files?.folderChanged(path)
             case .transfersChanged:
                 // A finished download changes a row's mark (on the device).

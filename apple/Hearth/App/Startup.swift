@@ -41,6 +41,8 @@ enum Startup {
                     runner.stop()
                 }
             }
+            // A wiped device: the app deletes its own data (DeviceWipe).
+            app.wipe = { DeviceWipe.run() }
             if app.account != nil { FilesDomain.signedIn() }
             let resumed = ContinuousClock.now
             // Where the start's own time goes (settings and the core; the

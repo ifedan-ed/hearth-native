@@ -159,7 +159,7 @@ struct LaunchSettings {
         #endif
     }
 
-    private static func value(_ key: String) throws -> String {
+    static func value(_ key: String) throws -> String {
         guard let v = Bundle.main.object(forInfoDictionaryKey: key) as? String, !v.isEmpty else {
             throw Failure.missing(key)
         }

@@ -49,6 +49,18 @@ final class KeychainStore: SecretStore {
         }
     }
 
+    /// A wiped device: every item of the app's service in the shared group.
+    func deleteAll() {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: Self.service,
+            kSecAttrAccessGroup as String: group,
+            kSecUseDataProtectionKeychain as String: true,
+        ]
+        let status = SecItemDelete(query as CFDictionary)
+        if status != errSecSuccess && status != errSecItemNotFound { Self.log.error("delete all: \(status)") }
+    }
+
     private func base(_ key: String) -> [String: Any] {
         [
             kSecClass as String: kSecClassGenericPassword,

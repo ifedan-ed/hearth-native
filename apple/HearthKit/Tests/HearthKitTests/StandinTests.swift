@@ -20,6 +20,12 @@ final class MemorySecrets: SecretStore, @unchecked Sendable {
 
 let standin = ProcessInfo.processInfo.environment["HN_STANDIN_ORIGIN"]
 
+/// Something a main-actor closure sets, for a test to read.
+@MainActor
+final class Flag {
+    var on = false
+}
+
 /// A core of its own: a fresh data folder, the secrets given.
 func makeCore(_ secrets: MemorySecrets, events: CoreEvents = CoreEvents(), dir: URL? = nil) throws -> (Hearth, URL) {
     let dir = dir ?? FileManager.default.temporaryDirectory.appendingPathComponent("hearthkit-\(UUID().uuidString)")
@@ -47,6 +53,35 @@ struct StandinTests {
         try await until { root.count == 7 }
         #expect((0..<4).allSatisfy { root.entry(at: $0)?.isDir == true })
         #expect(root.entry(at: 4)?.name == "Budget 2026.xlsx")
+    }
+
+    /// Hearth's remote wipe: a 401 `device_wiped` (the stand-in's account
+    /// `wipe`, after POST /standin/wipe) runs the app's wipe, then shows
+    /// sign-in; the core's account data is gone from its folder.
+    @Test func aWipedDeviceRunsTheWipeAndSignsOut() async throws {
+        let events = CoreEvents()
+        let (core, dir) = try makeCore(MemorySecrets(), events: events)
+        let app = AppModel(core: core, events: events.stream, budgets: budgets(), links: links)
+        let wiped = Flag()
+        app.wipe = { wiped.on = true }
+        let run = Task { await app.run() }
+        defer { run.cancel() }
+        app.signIn.login = "wipe"
+        app.signIn.password = "wipe"
+        await app.signIn.submitCredentials()
+        #expect(app.account?.username == "wipe")
+        await app.files!.root.refresh()
+        var r = URLRequest(url: URL(string: standin! + "/standin/wipe")!)
+        r.httpMethod = "POST"
+        _ = try await URLSession.shared.data(for: r)
+        await app.files?.root.refresh()
+        try await until { app.account == nil }
+        #expect(wiped.on)
+        let left = (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []
+        #expect(!left.contains { $0.hasPrefix("account-") })
+        var reset = URLRequest(url: URL(string: standin! + "/standin/reset")!)
+        reset.httpMethod = "POST"
+        _ = try await URLSession.shared.data(for: reset)
     }
 
     @Test func twoFactorWithACode() async throws {
