@@ -181,6 +181,7 @@ private fun FilesBody(
                 Timings.start(Timings.OPEN_FILE)
                 model.openFile(e)
             }
+            Action.Details -> model.details(e)
             Action.Send -> model.sendFile(e)
             Action.Sharing -> onSharing(e)
             Action.Favourite -> model.favourite(e, true)
@@ -430,7 +431,11 @@ private fun NewItem(label: Int, icon: Int, tag: String, onClick: () -> Unit) {
 @Composable
 private fun Item(model: FilesModel, e: FileEntry, selected: Boolean, act: (FileEntry, Action) -> Unit, sub: String? = null) {
     var menu by remember { mutableStateOf(false) }
-    EntryRow(model.core, e, selected, model::open, sub) {
+    val open = { x: FileEntry ->
+        if (!x.isDir) Timings.start(Timings.OPEN_FILE)
+        model.open(x)
+    }
+    EntryRow(model.core, e, selected, open, sub) {
         if (Action.of(e).isNotEmpty()) {
             Box {
                 MenuButton(e) { menu = true }
@@ -596,7 +601,8 @@ fun EntryDetails(model: FilesModel, e: FileEntry, act: (FileEntry, Action) -> Un
             }
         }
         item {
-            val actions = Action.of(live)
+            // The details' own buttons: everything but Details itself.
+            val actions = Action.of(live) - Action.Details
             if (actions.isEmpty() && e.path.isEmpty()) {
                 // Shared with one, not in one's files yet.
                 val shareId = model.listRows(com.danvics.hearth.core.FileList.SHARED_WITH_ME).let { rows ->
