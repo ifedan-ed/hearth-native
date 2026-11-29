@@ -81,7 +81,7 @@ final class HearthUITests: XCTestCase {
         // Mail, a main place not native yet: its web place in the app's
         // frame; the other apps in More (phones) or the sidebar.
         if split {
-            tap("nav.mail")
+            sidebar("nav.mail")
         } else {
             app.tabBars.buttons["Mail"].tap()
         }
@@ -89,7 +89,7 @@ final class HearthUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 2)
         shot("demo", "06-mail")
         if split {
-            tap("nav.calendar")
+            sidebar("nav.calendar")
         } else {
             app.tabBars.buttons["More"].tap()
             wait("more")
@@ -409,7 +409,7 @@ final class HearthUITests: XCTestCase {
         wait("file.Shopping.txt", timeout: 30)
         shot("live", "02-notes")
         if split {
-            tap("nav.mail")
+            sidebar("nav.mail")
         } else {
             app.tabBars.buttons["Mail"].tap()
         }
@@ -568,40 +568,36 @@ final class HearthUITests: XCTestCase {
         #endif
     }
 
+    /// A sidebar item by its identifier (a place, Home, an app). iOS: the
+    /// sidebar's row holding it (the label's icon carries the same
+    /// identifier and at the largest text sizes has no point to touch); the
+    /// sidebar scrolls on its own, so it is dragged there (a swipe in the
+    /// middle of the screen moves the folder instead), and the row is
+    /// touched where it is drawn. The Mac: pressed.
+    private func sidebar(_ id: String) {
+        #if os(iOS)
+        let row = app.cells.containing(.any, identifier: id).firstMatch
+        let text = row.waitForExistence(timeout: 10) ? row : element(id)
+        XCTAssertTrue(text.exists, "\(id) did not appear")
+        let screen = app.frame
+        func drag(_ from: CGFloat, _ to: CGFloat) {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: from))
+                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: to)))
+        }
+        for _ in 0..<5 where text.frame.maxY > screen.maxY - 60 { drag(0.75, 0.35) }
+        for _ in 0..<5 where text.frame.minY < 120 { drag(0.35, 0.75) }
+        text.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        #else
+        let e = element(id)
+        XCTAssertTrue(e.waitForExistence(timeout: 10), "\(id) did not appear")
+        press(id)
+        #endif
+    }
+
     /// Opens a place: the sidebar on iPad and Mac, the switcher on phones.
     private func goTo(_ place: String) {
         if split {
-            #if os(iOS)
-            // The sidebar's row holding the place: the label's icon carries
-            // the same identifier and at the largest text sizes has no point
-            // to touch. The sidebar scrolls on its own, so it is dragged there
-            // (a swipe in the middle of the screen moves the folder instead),
-            // and the place is touched where it is drawn.
-            let id = "place.\(place)"
-            let row = app.cells.containing(.any, identifier: id).firstMatch
-            // The sidebar makes only the rows in view: one scrolled above
-            // the top (My files after Offline) is dragged back first.
-            if !row.waitForExistence(timeout: 3) {
-                for _ in 0..<4 where !row.exists {
-                    app.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.35))
-                        .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.75)))
-                }
-            }
-            let text = row.waitForExistence(timeout: 5) ? row : element(id)
-            XCTAssertTrue(text.exists, "\(id) did not appear")
-            let screen = app.frame
-            func drag(_ from: CGFloat, _ to: CGFloat) {
-                app.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: from))
-                    .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: to)))
-            }
-            for _ in 0..<5 where text.frame.maxY > screen.maxY - 60 { drag(0.75, 0.35) }
-            for _ in 0..<5 where text.frame.minY < 120 { drag(0.35, 0.75) }
-            text.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-            #else
-            let e = element("place.\(place)")
-            XCTAssertTrue(e.waitForExistence(timeout: 10), "place.\(place) did not appear")
-            press("place.\(place)")
-            #endif
+            sidebar("place.\(place)")
         } else {
             tap("place.switcher")
             let titles = ["myFiles": "My files", "recent": "Recent", "favourites": "Favourites",
@@ -730,7 +726,7 @@ final class HearthUITests: XCTestCase {
     /// To Files: its tab on a phone, My files in the sidebar.
     private func toFiles() {
         if split {
-            tap("place.myFiles")
+            goTo("myFiles")
         } else {
             app.tabBars.buttons["Files"].tap()
         }
@@ -739,7 +735,7 @@ final class HearthUITests: XCTestCase {
     /// To Home: its tab on a phone, the sidebar's first item.
     private func home() {
         if split {
-            tap("nav.home")
+            sidebar("nav.home")
         } else {
             app.tabBars.buttons["Home"].tap()
         }
