@@ -69,6 +69,100 @@ final class FakeCore: HearthProtocol, @unchecked Sendable {
     }
     func webTicket(next: String) async throws -> WebTicket { ticket }
     func nativeInfo() async throws -> NativeInfo { NativeInfo(api: 1, minIos: 0, minMacos: 0, minAndroid: 0) }
+
+    // Files beyond folders: lists, changes, transfers, sharing. The tests
+    // set what they read and read `calls` for what was asked.
+    var lists: [FileList: [ListEntry]] = [:]
+    var keptEntries: [FileEntry] = []
+    var found: [FileEntry] = []
+    var transferList: [TransferInfo] = []
+    var pendingList: [PendingChange] = []
+    var steps: [TransferStep] = []
+    var stepsOut: [String] = []
+    var stepsDone: [(String, UInt16)] = []
+    var lost: [String] = []
+    var shares: [ShareEntry] = []
+    var recipients: [ShareRecipient] = []
+    var changeAnswer: Result<Void, CoreError> = .success(())
+    func addToMyFiles(shareId: Int64) async throws -> FileEntry { calls.append("place \(shareId)"); return entry("/x") }
+    func cancelTransfer(id: Int64) throws { calls.append("cancel \(id)") }
+    func catchUp(budgetMs: UInt64) async throws -> TransfersRun { calls.append("catch up"); return TransfersRun(finished: 0, offline: false, more: false) }
+    func changeSeq() throws -> Int64 { 0 }
+    func changesSince(seq: Int64, limit: UInt64) throws -> ChangesPage { ChangesPage(updated: [], gone: [], seq: seq, more: false) }
+    func copiesSize() throws -> [Int64] { [0, 0] }
+    func delete(path: String) async throws { calls.append("delete \(path)"); try changeAnswer.get() }
+    func downloadTo(path: String, dest: String) throws -> Int64 { 1 }
+    func dropPending(n: Int64) async throws { calls.append("drop \(n)") }
+    func fileEntry(path: String) throws -> FileEntry? { rows.values.flatMap { $0 }.first { $0.path == path } }
+    func fileEntryById(id: Int64) throws -> FileEntry? { rows.values.flatMap { $0 }.first { $0.id == id } }
+    func folderId(path: String) throws -> Int64? { try fileEntry(path: path)?.id }
+    func folderPath(id: Int64) throws -> String? { try fileEntryById(id: id)?.path }
+    func keepOffline(path: String, on: Bool) throws { calls.append("keep \(path) \(on)") }
+    func keptBy(path: String) throws -> String? { nil }
+    func keptItems() throws -> [FileEntry] { keptEntries }
+    func listCount(list: FileList) throws -> UInt64 { UInt64(lists[list]?.count ?? 0) }
+    func listKnown(list: FileList) throws -> Bool { lists[list] != nil }
+    func listPage(list: FileList, offset: UInt64, limit: UInt64) throws -> [ListEntry] {
+        let all = lists[list] ?? []
+        let start = min(Int(offset), all.count)
+        return Array(all[start..<min(start + Int(limit), all.count)])
+    }
+    func makeFolder(dir: String, name: String) async throws -> FileEntry {
+        calls.append("mkdir \(dir) \(name)")
+        try changeAnswer.get()
+        return entry("\(dir)/\(name)", dir: true)
+    }
+    func moveInto(path: String, dir: String) async throws { calls.append("move \(path) \(dir)") }
+    func nextTransferSteps(max: UInt32) throws -> [TransferStep] {
+        let out = Array(steps.prefix(Int(max)))
+        steps.removeFirst(out.count)
+        stepsOut += out.map(\.step)
+        return out
+    }
+    func openFile(path: String) async throws -> OpenedFile { OpenedFile(local: "/tmp\(path)", etag: "e", stale: false) }
+    func pendingChanges() throws -> [PendingChange] { pendingList }
+    func refreshList(list: FileList) async throws -> Bool { calls.append("list \(list)"); return false }
+    func rename(path: String, name: String) async throws { calls.append("rename \(path) \(name)") }
+    func resolveConflict(id: Int64, how: Resolution) throws { calls.append("resolve \(id) \(how)") }
+    func retryTransfer(id: Int64) throws { calls.append("retry \(id)") }
+    func runTransfers(budgetMs: UInt64, only: [Int64]?) async throws -> TransfersRun { TransfersRun(finished: 0, offline: false, more: false) }
+    func saveEdit(path: String, local: String) throws -> Int64 { 1 }
+    func searchHearth(q: String) async throws -> Bool { calls.append("search \(q)"); return true }
+    func searchHere(q: String, limit: UInt64) throws -> [FileEntry] { found }
+    func setFavourite(path: String, on: Bool) async throws { calls.append("favourite \(path) \(on)") }
+    func setLinkOptions(share: ShareEntry, password: String?, expires: String?) async throws -> ShareEntry {
+        calls.append("link \(password ?? "-") \(expires ?? "-")")
+        return share
+    }
+    func setShareReshare(share: ShareEntry, on: Bool) async throws -> ShareEntry { share }
+    func setShareRole(path: String, share: ShareEntry, role: ShareRole) async throws -> ShareEntry {
+        var s = share
+        s.role = role
+        return s
+    }
+    func shareLink(path: String, role: ShareRole) async throws -> ShareEntry { share(9, "link", role) }
+    func shareRecipients(q: String) async throws -> [ShareRecipient] { recipients }
+    func shareWith(path: String, to: ShareRecipient, role: ShareRole) async throws -> ShareEntry { share(10, "user", role, to.name) }
+    func sharesOf(path: String) async throws -> [ShareEntry] { shares }
+    func stagingDir() throws -> String { FileManager.default.temporaryDirectory.appendingPathComponent("fake-staging").path }
+    func thumbnail(path: String, px: UInt32) async throws -> String? { nil }
+    func transferStepDone(step: String, status: UInt16, headers: [Header], body: Data) throws {
+        stepsDone.append((step, status))
+        stepsOut.removeAll { $0 == step }
+    }
+    func transferStepsLost(steps: [String]) throws { lost += steps; stepsOut.removeAll { steps.contains($0) } }
+    func transferStepsOut() throws -> [String] { stepsOut }
+    func transfers() throws -> [TransferInfo] { transferList }
+    func unshare(share: ShareEntry) async throws { calls.append("unshare \(share.id)") }
+    func upload(local: String, owned: Bool, dir: String, name: String, replace: Bool) throws -> Int64 {
+        calls.append("upload \(name) \(dir) \(owned)")
+        return 1
+    }
+}
+
+func share(_ id: Int64, _ kind: String, _ role: ShareRole, _ with: String = "") -> ShareEntry {
+    ShareEntry(id: id, kind: kind, withName: with, role: role, perms: 1, reshare: false,
+               url: kind == "link" ? "https://hearth.test/s/t\(id)" : "", hasPassword: false, expiresMs: 0, downloads: 0, mine: true)
 }
 
 extension Optional {
@@ -84,9 +178,11 @@ func account(_ id: Int64 = 1, apps: [String] = ["files", "mail"]) -> Account {
             instanceName: "Hearth", primary: "#0f6cbd")
 }
 
-func entry(_ path: String, dir: Bool = false) -> FileEntry {
-    FileEntry(id: 1, path: path, name: String(path.split(separator: "/").last ?? ""), isDir: dir, size: 10,
-              mtimeMs: 0, mime: "", favourite: false, shared: "", hasPreview: false)
+func entry(_ path: String, dir: Bool = false, id: Int64 = 1) -> FileEntry {
+    let parent = path.split(separator: "/").dropLast().joined(separator: "/")
+    return FileEntry(id: id, path: path, parent: "/" + parent, name: String(path.split(separator: "/").last ?? ""),
+                     isDir: dir, size: 10, mtimeMs: 0, etag: "e", mime: "", favourite: false, shared: "",
+                     hasPreview: false, perms: 31, onDevice: .no)
 }
 
 @MainActor

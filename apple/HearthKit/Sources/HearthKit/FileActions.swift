@@ -1,0 +1,153 @@
+// What the person does to a file or folder: open, make, rename, move,
+// delete, favourite, keep offline, save a copy, upload. Each goes through
+// the core, which applies it to the cache at once and sends it to Hearth
+// (queued while Hearth cannot be reached).
+
+import Foundation
+import HearthCore
+
+/// How a file opens.
+public enum Opening: Equatable, Sendable {
+    /// The platform's viewer (Quick Look) on the file's bytes on the device.
+    case preview(URL, stale: Bool)
+    /// A screen of Hearth's, signed in (books, in the reader).
+    case web(path: String)
+}
+
+extension FileEntry {
+    /// A book: EPUB, read in Hearth's reader until N3 makes it native.
+    public var isBook: Bool { mime == "application/epub+zip" || name.lowercased().hasSuffix(".epub") }
+
+    /// Rights (FileItem.permissions).
+    public var mayChange: Bool { perms & 2 != 0 }
+    public var mayDelete: Bool { perms & 8 != 0 }
+    public var mayShare: Bool { perms & 16 != 0 }
+    /// A folder one may add to.
+    public var mayCreate: Bool { isDir && perms & 4 != 0 }
+}
+
+extension FilesModel {
+    /// Opens a file: books in the reader, anything else in the platform's
+    /// viewer from its bytes (fetched now unless a current copy is on the
+    /// device; offline, an older copy is shown as it is).
+    public func open(_ entry: FileEntry) async -> Opening? {
+        if entry.isBook { return .web(path: "/reader/\(entry.id)") }
+        do {
+            let o = try await core.openFile(path: entry.path)
+            return .preview(URL(fileURLWithPath: o.local), stale: o.stale)
+        } catch {
+            tell(error)
+            return nil
+        }
+    }
+
+    /// Makes a folder `name` in `dir`.
+    public func makeFolder(in dir: String, name: String) async {
+        await perform { _ = try await self.core.makeFolder(dir: dir, name: Self.cleaned(name)) }
+    }
+
+    public func rename(_ entry: FileEntry, to name: String) async {
+        let name = Self.cleaned(name)
+        guard !name.isEmpty, name != entry.name else { return }
+        await perform { try await self.core.rename(path: entry.path, name: name) }
+    }
+
+    /// Moves into the folder `dir`, keeping the name.
+    public func move(_ entry: FileEntry, into dir: String) async {
+        guard dir != entry.parent, dir != entry.path, !dir.hasPrefix(entry.path + "/") else { return }
+        await perform { try await self.core.moveInto(path: entry.path, dir: dir) }
+    }
+
+    /// Deletes to Hearth's trash.
+    public func delete(_ entry: FileEntry) async {
+        await perform { try await self.core.delete(path: entry.path) }
+    }
+
+    public func setFavourite(_ entry: FileEntry, _ on: Bool) async {
+        await perform { try await self.core.setFavourite(path: entry.path, on: on) }
+    }
+
+    /// Keeps a file or folder offline, or lets it go; fetching starts at
+    /// once.
+    public func keepOffline(_ entry: FileEntry, _ on: Bool) async {
+        do {
+            try core.keepOffline(path: entry.path, on: on)
+        } catch {
+            tell(error)
+            return
+        }
+        if on { await perform { _ = try await self.core.catchUp(budgetMs: 0) } }
+    }
+
+    /// The bytes of a file on the device for a copy elsewhere (Save to
+    /// Files, a share sheet): fetched as for opening.
+    public func localCopy(_ entry: FileEntry) async -> URL? {
+        do {
+            return URL(fileURLWithPath: try await core.openFile(path: entry.path).local)
+        } catch {
+            tell(error)
+            return nil
+        }
+    }
+
+    /// Queues an upload of a file the app made in the staging folder
+    /// (``stagingFile(named:)``): handed over, removed when done.
+    public func upload(staged file: URL, into dir: String, name: String? = nil) {
+        do {
+            _ = try core.upload(local: file.path, owned: true, dir: dir, name: name ?? file.lastPathComponent, replace: false)
+        } catch {
+            tell(error)
+        }
+    }
+
+    /// A new file's place in the core's staging folder (same volume as the
+    /// core's files), under a folder of its own so the name stays.
+    public func stagingFile(named name: String) throws -> URL {
+        let dir = URL(fileURLWithPath: try core.stagingDir()).appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir.appendingPathComponent(Self.cleaned(name).isEmpty ? "File" : Self.cleaned(name))
+    }
+
+    /// Copies a file the person picked into the staging folder and uploads
+    /// it (the picked file stays where it was).
+    public func upload(copyOf picked: URL, into dir: String) {
+        do {
+            let staged = try stagingFile(named: picked.lastPathComponent)
+            try FileManager.default.copyItem(at: picked, to: staged)
+            upload(staged: staged, into: dir)
+        } catch {
+            tell(error)
+        }
+    }
+
+    /// Whether one may add to the folder at `path` (from its row in the
+    /// folder above; the top is one's own).
+    public func mayCreate(in path: String) -> Bool {
+        guard path != "/" else { return true }
+        return ((try? core.fileEntry(path: path)) ?? nil)?.mayCreate ?? true
+    }
+
+    /// A thumbnail of `entry` at `px` on the device, fetched once.
+    public func thumbnail(_ entry: FileEntry, px: UInt32) async throws -> String? {
+        try await core.thumbnail(path: entry.path, px: px)
+    }
+
+    /// A name as Hearth takes it: no slashes, no space at either end.
+    static func cleaned(_ name: String) -> String {
+        name.replacingOccurrences(of: "/", with: "-").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Runs a change; a refusal is shown as a notice.
+    func perform(_ work: @escaping @MainActor () async throws -> Void) async {
+        do {
+            try await work()
+        } catch {
+            tell(error)
+        }
+    }
+
+    func tell(_ error: any Error) {
+        if case CoreError.SignedOut = error { return }
+        notice = CoreErrors.message(error)
+    }
+}

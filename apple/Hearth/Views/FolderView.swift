@@ -4,6 +4,11 @@
 import HearthCore
 import HearthKit
 import SwiftUI
+#if os(iOS)
+import UIKit
+#else
+import AppKit
+#endif
 
 /// The rows are a lazy stack in a scroll view, not a List: SwiftUI's
 /// List built every row of a folder before drawing its first (measured on
@@ -12,6 +17,9 @@ import SwiftUI
 /// screen only.
 struct FolderView: View {
     let folder: FolderModel
+    let files: FilesModel
+    /// Handed in, for the toolbar's New menu (see TransfersButton).
+    let presenter: Presenter
     @Environment(AppModel.self) private var app
     @Environment(\.colours) private var colours
     /// One for the app: its format styles are made once.
@@ -22,7 +30,7 @@ struct FolderView: View {
         ScrollView {
             LazyVStack(spacing: 0) {
                 ForEach(0..<folder.count, id: \.self) { index in
-                    FileRow(entry: folder.entry(at: index), formats: formats)
+                    FileRow(entry: folder.entry(at: index), formats: formats, files: files, presenter: presenter, app: app)
                         .onAppear { folder.rowAppeared(at: index) }
                 }
             }
@@ -46,6 +54,9 @@ struct FolderView: View {
         }
         .navigationTitle(folder.name ?? "Files")
         .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                NewMenu(dir: folder.path, files: files, presenter: presenter, mayCreate: folder.path == "/" || files.mayCreate(in: folder.path))
+            }
             if folder.status == .offline {
                 ToolbarItem(placement: Self.offlinePlacement) {
                     Label("Offline", systemImage: "wifi.slash")
@@ -90,6 +101,15 @@ extension FolderView {
 struct FileRow: View {
     let entry: FileEntry?
     let formats: Formats
+    let files: FilesModel
+    /// Handed in, not read from the environment: a folder pushed on the
+    /// Mac's stack did not carry the stack's presenter (the app stopped).
+    let presenter: Presenter
+    let app: AppModel
+    /// A second line instead of size and date (a share's who and role).
+    var detail: String? = nil
+    /// Draw the folder's chevron (a List on iOS draws its own).
+    var chevron = true
     @Environment(\.colours) private var colours
     @Environment(\.dynamicTypeSize) private var typeSize
     @ScaledMetric(relativeTo: .title3) private var iconWidth: CGFloat = 28
@@ -97,15 +117,37 @@ struct FileRow: View {
 
     var body: some View {
         if let entry {
-            if entry.isDir {
-                NavigationLink(value: entry.path) { row(entry, chevron: true) }
-                    .buttonStyle(RowStyle())
-                    .accessibilityIdentifier("file.\(entry.name)")
-            } else {
-                row(entry, chevron: false)
-                    .accessibilityElement(children: .combine)
-                    .accessibilityIdentifier("file.\(entry.name)")
+            HStack(spacing: 0) {
+                Group {
+                    if entry.isDir {
+                        NavigationLink(value: entry.path) { row(entry, chevron: chevron) }
+                    } else {
+                        Button { Task { await openEntry(entry, files: files, presenter: presenter, app: app) } } label: {
+                            row(entry, chevron: false)
+                        }
+                    }
+                }
+                .buttonStyle(RowStyle())
+                .accessibilityIdentifier("file.\(entry.name)")
+                #if os(iOS)
+                // The same items as a menu beside the row, a tap away (the
+                // Mac has the right click, its own way, and no extra control
+                // per row: a folder of 10,000 draws its first rows faster).
+                Menu { ItemMenu(entry: entry, files: files, presenter: presenter, app: app) } label: {
+                    Image(systemName: "ellipsis")
+                        .frame(minWidth: 32, minHeight: 32)
+                        .contentShape(Rectangle())
+                }
+                .menuStyle(.button)
+                .buttonStyle(.borderless)
+                .menuIndicator(.hidden)
+                .foregroundStyle(Color(colours.muted))
+                .accessibilityLabel("More")
+                .accessibilityIdentifier("file.\(entry.name).menu")
+                .padding(.trailing, 8)
+                #endif
             }
+            .contextMenu { ItemMenu(entry: entry, files: files, presenter: presenter, app: app) }
         } else {
             Text(verbatim: "—").foregroundStyle(Color(colours.muted)).redacted(reason: .placeholder)
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
@@ -142,16 +184,13 @@ struct FileRow: View {
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
             : AnyLayout(HStackLayout(spacing: 12))
         return layout {
-            Image(systemName: Self.symbol(entry))
-                .font(.title3)
-                .foregroundStyle(entry.isDir ? AnyShapeStyle(.tint) : AnyShapeStyle(Color(colours.muted)))
-                .frame(width: iconWidth, alignment: .leading)
+            Thumbnail(entry: entry, files: files, width: iconWidth)
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(entry.name)
                         .foregroundStyle(Color(colours.text))
                         .lineLimit(2)
-                    Text("\(formats.size(entry.size)) · \(formats.date(ms: entry.mtimeMs))")
+                    Text(detail ?? "\(formats.size(entry.size)) · \(formats.date(ms: entry.mtimeMs))")
                         .font(.footnote)
                         .foregroundStyle(Color(colours.muted))
                 }
@@ -161,6 +200,20 @@ struct FileRow: View {
                         .font(.footnote)
                         .foregroundStyle(Color(colours.favourite))
                         .accessibilityLabel("Favourite")
+                }
+                if !entry.shared.isEmpty {
+                    Image(systemName: entry.shared == "public" ? "link" : "person.2.fill")
+                        .font(.footnote)
+                        .foregroundStyle(Color(colours.muted))
+                        .accessibilityLabel("Shared")
+                }
+                switch entry.onDevice {
+                case .kept:
+                    Image(systemName: "arrow.down.circle.fill")
+                        .font(.footnote)
+                        .foregroundStyle(.tint)
+                        .accessibilityLabel("Offline")
+                case .opened, .no: EmptyView()
                 }
             }
         }
@@ -176,5 +229,48 @@ struct FileRow: View {
         if mime == "application/pdf" { return "doc.richtext" }
         if mime.hasPrefix("text/") { return "doc.text" }
         return "doc"
+    }
+}
+
+/// A file's thumbnail from the core (its own size on the device), or its
+/// type's symbol.
+struct Thumbnail: View {
+    let entry: FileEntry
+    let files: FilesModel
+    let width: CGFloat
+    @Environment(\.displayScale) private var scale
+    @Environment(\.colours) private var colours
+    @State private var image: Image?
+
+    var body: some View {
+        Group {
+            if let image {
+                image.resizable().scaledToFill()
+                    .frame(width: width, height: width)
+                    .clipShape(RoundedRectangle(cornerRadius: 4))
+            } else {
+                Image(systemName: FileRow.symbol(entry))
+                    .font(.title3)
+                    .foregroundStyle(entry.isDir ? AnyShapeStyle(.tint) : AnyShapeStyle(Color(colours.muted)))
+            }
+        }
+        .frame(width: width, alignment: .leading)
+        // A lazy list reuses a row's view for another entry: the picture
+        // is the entry's own (by id and etag), never the last one's.
+        .task(id: "\(entry.id)-\(entry.etag)") {
+            image = nil
+            guard entry.hasPreview, !entry.isDir else { return }
+            let px = UInt32((width * scale).rounded(.up))
+            guard let path = try? await files.thumbnail(entry, px: px) else { return }
+            image = Self.load(path)
+        }
+    }
+
+    static func load(_ path: String) -> Image? {
+        #if os(iOS)
+        UIImage(contentsOfFile: path).map { Image(uiImage: $0) }
+        #else
+        NSImage(contentsOfFile: path).map { Image(nsImage: $0) }
+        #endif
     }
 }

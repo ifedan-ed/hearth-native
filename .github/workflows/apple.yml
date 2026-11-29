@@ -112,6 +112,26 @@ jobs:
           path: .work/build-*.log
           retention-days: 14
 
+  # The File Provider extension's memory (budget 15 MB): its work in a
+  # process of its own (provider-probe), beside the other lanes.
+  provider:
+    needs: core
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: apple-core
+          path: .work/apple-core
+      - name: File Provider memory
+        run: |
+          sudo xcode-select -s "$XCODE"
+          ci/apple/use-core.sh
+          chmod +x .work/apple-core/hearth-standin
+          .work/apple-core/hearth-standin --listen 127.0.0.1:18991 &
+          cd apple/HearthKit
+          HN_STANDIN_ORIGIN=http://127.0.0.1:18991 swift run -c release provider-probe
+
   full:
     needs: quick
     runs-on: macos-26

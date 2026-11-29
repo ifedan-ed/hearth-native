@@ -9,27 +9,44 @@ public enum CoreEvent: Sendable, Equatable {
     case folderChanged(path: String)
     /// Hearth ended the session (it answered 401 `unauthorized`).
     case signedOut
+    /// A transfer was added, finished, failed or met a conflict.
+    case transfersChanged
+    /// A transfer's bytes so far.
+    case transferProgress(id: Int64, done: Int64, size: Int64)
 }
 
 /// The app's `CoreObserver`. The core calls it from any thread; it only
 /// passes each call on, in order, to ``stream``, so nothing here touches
-/// the UI's state off the main actor.
-public final class CoreEvents: CoreObserver {
+/// the UI's state off the main actor. `onFolderChanged` is also told at
+/// once, on the core's thread: the File Provider's signal (the system's
+/// Files app learns that a folder changed) needs no main actor.
+public final class CoreEvents: CoreObserver, @unchecked Sendable {
     /// The events, read once, by ``AppModel/run()``.
     public let stream: AsyncStream<CoreEvent>
     private let continuation: AsyncStream<CoreEvent>.Continuation
+    private let onFolderChanged: @Sendable (String) -> Void
 
-    public init() {
+    public init(onFolderChanged: @escaping @Sendable (String) -> Void = { _ in }) {
         let (stream, continuation) = AsyncStream.makeStream(of: CoreEvent.self)
         self.stream = stream
         self.continuation = continuation
+        self.onFolderChanged = onFolderChanged
     }
 
     public func folderChanged(path: String) {
+        onFolderChanged(path)
         continuation.yield(.folderChanged(path: path))
     }
 
     public func signedOut() {
         continuation.yield(.signedOut)
+    }
+
+    public func transfersChanged() {
+        continuation.yield(.transfersChanged)
+    }
+
+    public func transferProgress(id: Int64, done: Int64, size: Int64) {
+        continuation.yield(.transferProgress(id: id, done: done, size: size))
     }
 }

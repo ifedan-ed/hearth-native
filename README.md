@@ -160,11 +160,19 @@ iOS 26 and macOS 26, Swift 6 with strict concurrency.
     apple/project.yml         the Xcode project, for XcodeGen
     apple/Config/             Hearth.xcconfig (Hearth's address, the app's
                               groups), CI.xcconfig (ad hoc test builds)
-    apple/Hearth/             the app: views, the Keychain, passkeys, the
-                              system browser for connecting the device
+    apple/Hearth/             the app: views, passkeys, the system browser
+                              for connecting the device, the transfers'
+                              runner, the Files app's domain
+    apple/Shared/             compiled into the app and its extensions: the
+                              core's settings, the Keychain, the background
+                              URLSession
+    apple/FileProvider/       the Files app's provider (iPhone and iPad)
+    apple/ShareExtension/     Send to Hearth from the share sheet
     apple/HearthKit/          the logic below the views (Foundation and
                               Observation only, so it builds on Linux):
-                              sign-in, the Files list, the launcher,
+                              sign-in, Files (folders, places, search,
+                              actions, transfers, sharing), the background
+                              steps, the Files app's catalog, the launcher,
                               sync connect, formatting, colours
     apple/HearthUITests/      the UI flows, screenshots and speed budgets
 
@@ -175,8 +183,34 @@ iOS 26 and macOS 26, Swift 6 with strict concurrency.
   a backup code or a passkey; a passkey alone; or a code mailed to the
   address, typed or opened from the mail's link (a link asked for on
   another device shows its code and signs in here only on request).
-- Files: folders first, with size and date; drawn from the device's cache
-  at once (also offline), then refreshed from Hearth; pull to refresh.
+- Files: folders first, with thumbnails, size and date, and marks for
+  favourites, shared and kept offline; drawn from the device's cache at
+  once (also offline), then refreshed from Hearth; pull to refresh.
+- Places: My files, Recent, Favourites, Shared with you (Add to My
+  files), Shared by you, Links and Offline: the sidebar on iPad and Mac,
+  a switcher in the Files tab on phones.
+- Search: names on the device as you type, then Hearth's results.
+- Each item's menu (beside the row and on a long press or right click):
+  open in Quick Look (books in Hearth's reader), share, favourite, keep
+  offline, save to Files (Download on the Mac), rename, move, delete.
+  New: a folder, or uploads from Photos, the camera (iPhone and iPad) or
+  files.
+- Sharing: a link with its access (Can view, Can edit, Upload only), a
+  password and an end date; people, groups and addresses with Can view or
+  Can edit and "May share on"; a copy sent through the share sheet.
+- Transfers: progress, conflicts (Keep both, Replace, Discard), retry
+  and cancel; changes made offline that Hearth refused. In front the core
+  sends transfers itself; in the background a background URLSession
+  sends them, also when the app is closed, and a background refresh
+  catches up kept files.
+- Changes made offline are applied at once and sent when Hearth answers.
+- The Files app (iPhone and iPad): Hearth is a location there, read from
+  the app's store and kept current; opening, adding, editing, renaming,
+  moving and deleting go through the same core (an edit of a file that
+  changed on Hearth meanwhile becomes a conflict in the app). The Mac app
+  has no Finder integration yet.
+- Send to Hearth: the share sheet of any app uploads to a chosen folder;
+  the upload goes on after the sheet closes.
 - Settings: the account, connecting the device for sync (Hearth's device
   grant, approved in the system browser), signing out.
 - Links: Hearth's links open in the app (Associated Domains, the host from
@@ -207,7 +241,9 @@ hash), a quick lane (the app built for iOS and macOS, HearthKit's tests
 on macOS) and a full lane: the UI tests on an iPhone and an iPad simulator
 and on the Mac, in light and dark and, on the simulators, the largest
 text size, with the speed budgets (cold start to the Files list from the
-cache, first rows of a folder of 10,000 entries). Its screenshots, from a
+cache, first rows of a folder of 10,000 entries, a 64 MiB download and
+upload through the background session: 40 and 25 MB/s; HearthKit's tests
+hold the Files app's 1,000 items in 50 ms and the extension's memory). Its screenshots, from a
 Linux machine:
 
     ci/apple-shots.sh <run id or branch>   into .work/shots/apple/<run>/
@@ -217,8 +253,13 @@ read the UI tests' settings from the launch
 environment: `HEARTH_TEST_ORIGIN` (the stand-in's address),
 `HEARTH_TEST_RESET=1` (start signed out), `HEARTH_TEST_STORAGE=1` (the
 session in a file, for the Mac's ad hoc test build) and
-`HEARTH_TEST_OPEN=<path>` (open a folder at start, for its budget) and
-`HEARTH_TEST_LINK=<url>` (a link handed to the app at start).
+`HEARTH_TEST_OPEN=<path>` (open a folder at start, for its budget),
+`HEARTH_TEST_LINK=<url>` (a link handed to the app at start),
+`HEARTH_TEST_UPLOAD=1` (New offers a test file, as a picked one),
+`HEARTH_TEST_TRANSFERS=background` (every transfer through the
+background session) and `HEARTH_TEST_TRANSFER_BUDGET=1` (the transfer
+budgets at start). The app keeps the stand-in's address in the App
+Group in test builds, so its extensions use it too.
 
 ## Licence
 
