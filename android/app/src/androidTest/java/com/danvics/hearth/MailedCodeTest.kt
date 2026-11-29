@@ -9,6 +9,7 @@ import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.danvics.hearth.Flows.files
 import com.danvics.hearth.Flows.row
 import com.danvics.hearth.Flows.until
 import org.junit.Before
@@ -31,6 +32,7 @@ class MailedCodeTest {
             Device.shot("mailed-code")
             compose.onNodeWithTag("code").performScrollTo().performTextInput("123456")
             compose.onNodeWithTag("code").performImeAction()
+            compose.files()
             compose.row("Documents")
             Device.screencap("mailed-code")
         }
@@ -44,6 +46,7 @@ class MailedCodeTest {
             compose.until("other-device-code")
             Device.shot("other-device")
             compose.onNodeWithTag("sign-in-here").performScrollTo().performClick()
+            compose.files()
             compose.row("Documents")
             Device.screencap("other-device")
         }

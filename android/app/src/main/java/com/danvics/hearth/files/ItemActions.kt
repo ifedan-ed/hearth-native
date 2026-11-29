@@ -1,16 +1,25 @@
 package com.danvics.hearth.files
 
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.Alignment
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -78,37 +87,61 @@ enum class Action(val label: Int, val tag: String) {
     }
 }
 
-/** An item's menu, anchored to its button. */
+/**
+ * An item's actions as a bottom sheet (docs/design.md, "Sheets"): the
+ * item's picture and name at the top, then one row per action; Delete in
+ * the danger colour, last. A sheet rather than a menu by the row: big
+ * targets at the thumb, as OneDrive and Dropbox offer them.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ItemMenu(e: FileEntry, open: Boolean, onDismiss: () -> Unit, onAction: (Action) -> Unit) {
-    DropdownMenu(expanded = open, onDismissRequest = onDismiss) {
-        for (a in Action.of(e)) {
-            DropdownMenuItem(
-                text = { Text(stringResource(a.label)) },
-                onClick = {
-                    onDismiss()
-                    onAction(a)
-                },
-                leadingIcon = { ActionIcon(a) },
-                modifier = Modifier.testTag("action:${a.tag}"),
-            )
+fun ItemMenu(core: HearthInterface, e: FileEntry, open: Boolean, onDismiss: () -> Unit, onAction: (Action) -> Unit) {
+    if (!open) return
+    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet, containerColor = MaterialTheme.colorScheme.surfaceContainer) {
+        Column(Modifier.navigationBarsPadding().padding(bottom = 8.dp).testTag("item-sheet")) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Picture(core, e)
+                Spacer(Modifier.width(16.dp))
+                Text(e.name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.MiddleEllipsis)
+            }
+            HorizontalDivider(Modifier.padding(vertical = 4.dp), color = MaterialTheme.colorScheme.outlineVariant)
+            for (a in Action.of(e)) {
+                val danger = a == Action.Delete
+                val colour = if (danger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 52.dp)
+                        .clickable { onDismiss(); onAction(a) }
+                        .padding(horizontal = 16.dp)
+                        .testTag("action:${a.tag}"),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    CompositionLocalProvider(LocalContentColor provides if (danger) colour else MaterialTheme.colorScheme.onSurfaceVariant) { ActionIcon(a) }
+                    Spacer(Modifier.width(20.dp))
+                    Text(stringResource(a.label), style = MaterialTheme.typography.bodyLarge, color = colour)
+                }
+            }
         }
     }
 }
 
 @Composable
 fun ActionIcon(a: Action) {
-    when (a) {
-        Action.Open -> Icon(painterResource(R.drawable.ic_file), null)
-        Action.Send -> Icon(Icons.Filled.Share, null)
-        Action.Sharing -> Icon(painterResource(R.drawable.ic_people), null)
-        Action.Favourite, Action.Unfavourite -> Icon(painterResource(R.drawable.ic_star), null)
-        Action.Keep, Action.Unkeep -> Icon(painterResource(R.drawable.ic_on_device), null)
-        Action.Download -> Icon(painterResource(R.drawable.ic_download), null)
-        Action.Rename -> Icon(Icons.Filled.Edit, null)
-        Action.Move -> Icon(painterResource(R.drawable.ic_folder), null)
-        Action.Delete -> Icon(Icons.Filled.Delete, null)
+    val icon = when (a) {
+        Action.Open -> R.drawable.ic_file
+        Action.Send -> R.drawable.ic_share
+        Action.Sharing -> R.drawable.ic_people
+        Action.Favourite -> R.drawable.ic_star_outline
+        Action.Unfavourite -> R.drawable.ic_star
+        Action.Keep, Action.Unkeep -> R.drawable.ic_on_device
+        Action.Download -> R.drawable.ic_download
+        Action.Rename -> R.drawable.ic_edit
+        Action.Move -> R.drawable.ic_app_files
+        Action.Delete -> R.drawable.ic_delete
     }
+    Icon(painterResource(icon), null, Modifier.size(22.dp))
 }
 
 /** A name to type: a new folder's, or a new name (the part before the
@@ -177,7 +210,7 @@ fun FolderPicker(core: HearthInterface, title: Int, confirm: Int, exclude: Strin
                         leadingContent = {
                             if (stack.size > 1) {
                                 IconButton(onClick = { stack.removeAt(stack.lastIndex) }, modifier = Modifier.testTag("picker-up")) {
-                                    Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back))
+                                    Icon(painterResource(R.drawable.ic_arrow_back), stringResource(R.string.back))
                                 }
                             }
                         },

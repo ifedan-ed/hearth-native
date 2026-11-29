@@ -80,10 +80,14 @@ with `--release` its transfer budgets fail under their floor.
 
 Jetpack Compose and Material 3, Android 10 (API 29) and later. Sign-in
 (password, authenticator code, backup code, passkey through Credential
-Manager), Files, the launcher of the account's apps, and Settings
-(account, connecting the device for sync, signing out). A navigation bar
-on phones; a navigation rail, Files' places in a column and the file's
-details beside the list on tablets. The session is kept in a file sealed
+Manager), Home (quick actions, recent files), Files, the account's other
+apps in the app's own frame, and Settings (account, Hearth in the Files
+app, connecting the device for sync, signing out). On phones a floating
+bar with Home, Files, Mail and More, the round New button and the search
+field; on tablets a sidebar with every place, Files' places in a column
+and the file's details beside the list. Hearth appears in the system's
+Files app and pickers as soon as one signs in. docs/design.md has the
+look. The session is kept in a file sealed
 with an AES-GCM key held by the Android Keystore.
 
 Files:
@@ -172,13 +176,17 @@ iOS 26 and macOS 26, Swift 6 with strict concurrency.
                               Observation only, so it builds on Linux):
                               sign-in, Files (folders, places, search,
                               actions, transfers, sharing), the background
-                              steps, the Files app's catalog, the launcher,
+                              steps, the Files app's catalog, the navigation,
                               sync connect, formatting, colours
     apple/HearthUITests/      the UI flows, screenshots and speed budgets
 
-- Phones: tabs for Files and Apps (the launcher). iPad and Mac: a sidebar
-  of Files' places, the launcher in the toolbar, Settings (on the Mac,
-  its Settings window).
+- Opens on Home: round quick actions (upload photos, upload files, take a
+  photo, new folder), Hearth in the Files app, recent files.
+- Phones: tabs for Home, Files, Mail and More (the other apps as a list,
+  Settings). iPad and Mac: a sidebar with Home, Files' places, the apps,
+  Settings (on the Mac, its Settings window).
+- Screens not native yet are Hearth's web pages in the app's own bar
+  (the page leaves out its header), kept loaded for the session.
 - Sign-in: username or email and password, then an authenticator code,
   a backup code or a passkey; a passkey alone; or a code mailed to the
   address, typed or opened from the mail's link (a link asked for on
@@ -218,7 +226,7 @@ iOS 26 and macOS 26, Swift 6 with strict concurrency.
   `/s/<token>` shows the public link's page in a web view, the mailed
   sign-in link signs in, and screens not native yet (`/mail`, `/talk`,
   `/calendar`, `/reader`, `/files/library`, and those apps in the
-  launcher) open in a web view signed in with a one-time web ticket. The
+  navigation) open in a web view signed in with a one-time web ticket. The
   app's own scheme takes the same paths (`hearth:///files/all/Documents`).
 
 Build on a Mac:

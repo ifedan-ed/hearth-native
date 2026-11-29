@@ -1,81 +1,79 @@
 package com.danvics.hearth.links
 
-import android.annotation.SuppressLint
-import android.content.ActivityNotFoundException
-import android.content.Intent
-import android.webkit.CookieManager
-import android.webkit.WebResourceRequest
-import android.webkit.WebView
-import android.webkit.WebViewClient
+import android.view.ViewGroup
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import com.danvics.hearth.R
+import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
+import com.danvics.hearth.ui.HearthTopBar
 
 /**
- * One of Hearth's web pages in the app: a bar with [title] and Close, and
- * a web view that [start] loads. Pages of [host] (this Hearth) stay in it;
- * a link elsewhere opens in the browser. Back goes back in the page, then
- * closes it. Used by share pages and by the areas not native yet.
+ * One of Hearth's web pages in the app's own frame (docs/design.md, "Web
+ * screens"): the native bar with [title] (and back when [onBack] is
+ * given), the page under it on the theme's ground, pull to refresh, and
+ * back walking the page's history before leaving. The page itself is
+ * Hearth's web app in app mode (no header of its own), so the screen
+ * reads as the app's, not as a browser.
+ *
+ * [place]'s view is kept by [WebViews] across visits, its first page
+ * started by whoever opened the place (openPlace, a share's screen).
  */
-@SuppressLint("SetJavaScriptEnabled") // Hearth's pages are a web app, of the app's own Hearth.
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun WebPage(title: String, host: String, onClose: () -> Unit, tag: String, start: (WebView) -> Unit) {
-    val holder = remember { arrayOfNulls<WebView>(1) }
-    BackHandler {
-        val w = holder[0]
-        if (w != null && w.canGoBack()) w.goBack() else onClose()
+fun WebPage(
+    title: String,
+    views: WebViews,
+    place: WebPlace,
+    onBack: (() -> Unit)?,
+    tag: String,
+    actions: @Composable RowScope.() -> Unit = {},
+) {
+    views.attach(place)
+    // The page's own history first; then the screen's back, if it has one.
+    BackHandler(enabled = place.canGoBack || onBack != null) {
+        if (place.view.canGoBack()) place.view.goBack() else onBack?.invoke()
     }
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text(title) },
-                navigationIcon = { IconButton(onClick = onClose) { Icon(Icons.Filled.Close, stringResource(R.string.close)) } },
-            )
-        },
-    ) { padding ->
+    val ground = MaterialTheme.colorScheme.background
+    val accent = MaterialTheme.colorScheme.primary
+    Column(Modifier.fillMaxSize().background(ground)) {
+        HearthTopBar(title, onBack = onBack, actions = actions)
+        Box(Modifier.fillMaxWidth().height(2.dp)) {
+            if (place.loading) LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp), color = accent, trackColor = ground)
+        }
         AndroidView(
-            modifier = Modifier.padding(padding).fillMaxSize().testTag(tag),
+            modifier = Modifier.fillMaxSize().testTag(tag),
             factory = { context ->
-                WebView(context).apply {
-                    settings.javaScriptEnabled = true
-                    settings.domStorageEnabled = true
-                    webViewClient = object : WebViewClient() {
-                        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-                            if (request.url.host.equals(host, ignoreCase = true)) return false
-                            try {
-                                context.startActivity(Intent(Intent.ACTION_VIEW, request.url))
-                            } catch (e: ActivityNotFoundException) {
-                                // Nothing on the device opens it; the page stays.
-                            }
-                            return true
-                        }
+                SwipeRefreshLayout(context).apply {
+                    // A view kept from an earlier visit leaves its old frame first.
+                    (place.view.parent as? ViewGroup)?.removeView(place.view)
+                    addView(place.view)
+                    setOnChildScrollUpCallback { _, _ -> !place.scroll.atTop }
+                    setOnRefreshListener {
+                        place.view.reload()
+                        isRefreshing = false
                     }
-                    holder[0] = this
-                    start(this)
                 }
+            },
+            update = { layout ->
+                // The theme's ground behind the page: no white before the
+                // first paint, none between pages.
+                place.view.setBackgroundColor(ground.toArgb())
+                place.view.alpha = if (place.painted) 1f else 0f
+                layout.setColorSchemeColors(accent.toArgb())
+                layout.setProgressBackgroundColorSchemeColor(ground.toArgb())
             },
         )
     }
-}
-
-/** Forgets the web screens' Hearth session (at sign-out: the web view's
- *  cookies are the signed-in person's). */
-fun forgetWebSession() {
-    CookieManager.getInstance().removeAllCookies(null)
 }

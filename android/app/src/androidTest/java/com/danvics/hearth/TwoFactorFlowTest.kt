@@ -9,6 +9,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.danvics.hearth.Flows.password
+import com.danvics.hearth.Flows.files
 import com.danvics.hearth.Flows.row
 import com.danvics.hearth.Flows.text
 import com.danvics.hearth.Flows.until
@@ -37,6 +38,7 @@ class TwoFactorFlowTest {
             Device.shot("second-factor-error")
             compose.onNodeWithTag("code").performScrollTo().performTextReplacement("123456")
             compose.onNodeWithTag("code").performImeAction()
+            compose.files()
             compose.row("Documents")
             Device.screencap("twofa")
         }
@@ -51,6 +53,7 @@ class TwoFactorFlowTest {
             compose.onNodeWithTag("code").performScrollTo().performTextReplacement("backupcode")
             Device.shot("backup-code")
             compose.onNodeWithTag("code").performImeAction()
+            compose.files()
             compose.row("Documents")
             Device.screencap("backup")
         }

@@ -1,16 +1,14 @@
 package com.danvics.hearth.links
 
 import android.net.Uri
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -19,48 +17,81 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 import com.danvics.hearth.R
 import com.danvics.hearth.app.words
 import com.danvics.hearth.core.CoreException
 import com.danvics.hearth.core.HearthInterface
 import com.danvics.hearth.core.WebTicket
-import java.net.URI
+import com.danvics.hearth.ui.EmptyState
+import com.danvics.hearth.ui.HearthTopBar
 
 /**
- * An area not native yet, at [next] (a path of Hearth's web app): a
- * one-time web ticket from the core, posted as a form to its exchange in
- * a web view, which signs the web view in and lands on [next]. The bar
- * names the area ([title]).
+ * An area not native yet, at [next] (a path of Hearth's web app), as the
+ * web place [key] of [views]: the first visit asks the core for a
+ * one-time web ticket and posts it to Hearth's exchange, which signs the
+ * view in and lands on [next]; later visits show the page as it was left.
+ * The bar names the area ([title]).
  */
 @Composable
-fun WebScreen(core: HearthInterface, origin: String, next: String, title: String, onClose: () -> Unit) {
-    var ticket by remember(next) { mutableStateOf<WebTicket?>(null) }
-    var problem by remember(next) { mutableStateOf<String?>(null) }
-    LaunchedEffect(next) {
+fun WebScreen(
+    core: HearthInterface,
+    views: WebViews,
+    key: String,
+    next: String,
+    title: String,
+    onBack: (() -> Unit)?,
+    actions: @Composable RowScope.() -> Unit = {},
+) {
+    val place = views.place(key)
+    // The first visit's wait for a page (none when it was loaded ahead).
+    LaunchedEffect(key) {
+        if (!place.painted && place.paintSpan.isEmpty()) {
+            place.paintSpan = com.danvics.hearth.app.Timings.webPaint(key)
+            com.danvics.hearth.app.Timings.start(place.paintSpan)
+        }
+    }
+    var problem by remember(key) { mutableStateOf<String?>(null) }
+    var attempt by remember(key) { mutableStateOf(0) }
+    LaunchedEffect(key, attempt) {
         try {
-            ticket = core.webTicket(next)
+            openPlace(core, views, key, next)
         } catch (e: CoreException.Offline) {
             problem = ""
         } catch (e: CoreException) {
             problem = e.words()
         }
     }
-    val t = ticket
     when {
-        t != null -> WebPage(title, URI(origin).host, onClose, tag = "web-page") { web ->
-            val form = "ticket=" + Uri.encode(t.ticket) + "&next=" + Uri.encode(t.next)
-            web.postUrl(t.exchangeUrl, form.toByteArray())
+        place.started -> WebPage(title, views, place, onBack, tag = "web-page", actions = actions)
+        problem != null -> Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+            HearthTopBar(title, onBack = onBack, actions = actions)
+            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+                EmptyState(R.drawable.ic_offline, problem.orEmpty().ifEmpty { stringResource(R.string.error_offline) }, modifier = Modifier)
+                TextButton(onClick = { problem = null; attempt++ }, modifier = Modifier.testTag("web-retry")) { Text(stringResource(R.string.retry)) }
+            }
         }
-        problem != null -> Column(
-            Modifier.fillMaxSize().safeDrawingPadding().padding(24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
-        ) {
-            Text(problem.orEmpty().ifEmpty { stringResource(R.string.error_offline) }, color = MaterialTheme.colorScheme.error)
-            TextButton(onClick = onClose) { Text(stringResource(R.string.close)) }
+        // The ticket is one quick request: the bar and the ground show
+        // meanwhile, never a spinner on a blank screen.
+        else -> Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+            HearthTopBar(title, onBack = onBack, actions = actions)
         }
-        else -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
     }
+}
+
+/**
+ * Starts the web place [key] at [next] if it has not started: a one-time
+ * web ticket from the core, posted to Hearth's exchange in the place's
+ * view, which signs it in and lands on [next]. Also used ahead of time,
+ * so a main place's page is ready before it is first opened.
+ */
+suspend fun openPlace(core: HearthInterface, views: WebViews, key: String, next: String) {
+    val place = views.place(key)
+    if (place.started) return
+    val t: WebTicket = core.webTicket(next)
+    if (place.started) return
+    views.attach(place)
+    val form = "ticket=" + Uri.encode(t.ticket) + "&next=" + Uri.encode(t.next)
+    place.start { it.postUrl(t.exchangeUrl, form.toByteArray()) }
 }

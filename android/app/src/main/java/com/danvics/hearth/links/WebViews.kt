@@ -1,0 +1,177 @@
+package com.danvics.hearth.links
+
+import android.annotation.SuppressLint
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.view.ViewGroup
+import android.webkit.CookieManager
+import android.webkit.JavascriptInterface
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.danvics.hearth.BuildConfig
+
+/**
+ * The web screens' web views, one per place, kept for the life of the
+ * signed-in shell (docs/design.md, "Web screens"): a place opened again
+ * shows its page as it was left, at once, with no second load; switching
+ * tabs never shows a blank view. [forget] drops them all (sign-out, or
+ * the system asking for memory back).
+ *
+ * Every view tells Hearth's page it is inside the app (the user agent's
+ * "HearthApp/<version>"), so the page leaves out its own header and the
+ * app's bar stands in its place (Hearth's web/src/lib/inApp.ts).
+ */
+class WebViews(private val context: Context, private val host: String) {
+    private val views = HashMap<String, WebPlace>()
+
+    /** The place [key]'s view, made on first use. */
+    fun place(key: String): WebPlace = views.getOrPut(key) { WebPlace(make()) }
+
+    /** Whether [key] has a view already (loaded or loading). */
+    fun has(key: String): Boolean = key in views
+
+    /** Drops [key]'s view (a page opened once, such as a share's). */
+    fun drop(key: String) {
+        views.remove(key)?.view?.destroy()
+    }
+
+    /** Drops every view. */
+    fun forget() {
+        views.values.forEach { it.view.destroy() }
+        views.clear()
+    }
+
+    @SuppressLint("SetJavaScriptEnabled", "JavascriptInterface") // Hearth's pages are a web app, of the app's own Hearth.
+    private fun make(): WebView = WebView(context).apply {
+        settings.javaScriptEnabled = true
+        settings.domStorageEnabled = true
+        settings.userAgentString = settings.userAgentString + " HearthApp/" + BuildConfig.VERSION_NAME
+        // No scrollbars of the view's own: the page draws its own, as in a browser tab.
+        isVerticalScrollBarEnabled = false
+        layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+    }
+
+    /** Wires [place]'s view to its screen's state; links off this Hearth
+     *  open in the browser. */
+    internal fun attach(place: WebPlace) {
+        if (place.wired) return
+        place.wired = true
+        val view = place.view
+        view.addJavascriptInterface(place.scroll, "HearthApp")
+        view.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                if (request.url.host.equals(host, ignoreCase = true)) return false
+                try {
+                    view.context.startActivity(Intent(Intent.ACTION_VIEW, request.url))
+                } catch (e: ActivityNotFoundException) {
+                    // Nothing on the device opens it; the page stays.
+                }
+                return true
+            }
+
+            override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
+                place.loading = true
+            }
+
+            // The first paint of the new page: the view shows from here on,
+            // so the theme's ground, never a white page, is what shows before.
+            override fun onPageCommitVisible(view: WebView, url: String?) {
+                place.painted = true
+                com.danvics.hearth.app.Timings.end(place.paintSpan)
+            }
+
+            override fun onPageFinished(view: WebView, url: String?) {
+                place.loading = false
+                place.painted = true
+                view.evaluateJavascript(TOUCH_WATCH, null)
+            }
+
+            override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
+                place.canGoBack = view.canGoBack()
+            }
+        }
+    }
+
+    companion object {
+        /**
+         * Tells the app, at each touch, whether what is under the finger
+         * is scrolled down: the page scrolls inside its own panes, so the
+         * view's own scroll position is always 0, and pull to refresh
+         * must not start while a pane is scrolled. Installed once a page.
+         */
+        private const val TOUCH_WATCH = """
+(function () {
+  if (window.__hearthTouchWatch) return;
+  window.__hearthTouchWatch = true;
+  document.addEventListener('touchstart', function (e) {
+    var top = true;
+    for (var n = e.target; n && n.nodeType === 1; n = n.parentElement) {
+      if (n.scrollTop > 0) { top = false; break; }
+    }
+    var s = document.scrollingElement;
+    if (s && s.scrollTop > 0) top = false;
+    HearthApp.atTop(top);
+  }, { passive: true, capture: true });
+})();
+"""
+    }
+}
+
+/** One web place: its view and what its screen draws from. */
+class WebPlace internal constructor(val view: WebView) {
+    internal var wired = false
+
+    /** Whether its first page was asked for (the ticket's exchange). */
+    var started by mutableStateOf(false)
+        private set
+
+    /** A page is loading (the bar's thin progress line). */
+    var loading by mutableStateOf(false)
+        internal set
+
+    /** Some page has painted: until then the view stays hidden on the
+     *  theme's ground. */
+    var painted by mutableStateOf(false)
+        internal set
+
+    /** The page has somewhere to go back to. */
+    var canGoBack by mutableStateOf(false)
+        internal set
+
+    /** The speed span of this place's first paint (Timings.webPaint). */
+    internal var paintSpan = ""
+
+    /** Pull to refresh's question: is the touched pane at its top? */
+    internal val scroll = ScrollWatch()
+
+    /** Loads [start] once. */
+    fun start(start: (WebView) -> Unit) {
+        if (started) return
+        started = true
+        start(view)
+    }
+}
+
+/** What the page's touch watch reports (from the web view's thread). */
+internal class ScrollWatch {
+    @Volatile
+    var atTop = true
+        private set
+
+    @JavascriptInterface
+    fun atTop(top: Boolean) {
+        atTop = top
+    }
+}
+
+/** Forgets the web screens' Hearth session (at sign-out: the web view's
+ *  cookies are the signed-in person's). */
+fun forgetWebSession() {
+    CookieManager.getInstance().removeAllCookies(null)
+}

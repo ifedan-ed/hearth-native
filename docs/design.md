@@ -1,0 +1,214 @@
+# The apps' design
+
+How Hearth's native apps look and are laid out, on Android (Jetpack
+Compose, Material 3) and Apple (SwiftUI). The apps share Hearth's
+identity with the web (its colours, type ramp, corners and the accent's
+derivation: Hearth's docs/design-system.md, Fluent 2) and otherwise feel
+native on each platform. The bar for polish: Microsoft's OneDrive and
+Outlook, Dropbox, Google's own apps. Calm: neutral surfaces, the accent
+only where it marks something, no gradients, no heavy shadows, generous
+whitespace, 16 dp gutters. Label and control only: no sentences telling
+anyone what to do.
+
+Where this page and a screen disagree, the screen is wrong.
+
+## Tokens
+
+The colours, corners and type sizes come from design/tokens.json (the
+web's web/src/styles.css, written by design/tokens.py into
+android/.../design/Tokens.kt and the Apple app's HearthDesign). The
+accent comes from the account's primary colour through the core's
+`paletteOf` (the web's own derivation), so a pale or dark organisation
+colour still gives readable buttons and links. Dynamic colour (Material
+You) is off on Android: the wallpaper never repaints Hearth.
+
+| Role | Light | Dark | Compose | SwiftUI |
+| --- | --- | --- | --- | --- |
+| Page, bars, lists | #ffffff (--surface) | #141414 (--page-bg) | background, surface | Color(.systemBackground) mapped to the token |
+| Fill: cards, round actions, search, chips | #f5f5f5 (--surface-2) | #1f1f1f (Fluent colorNeutralBackground2) | hearthColours.fill | Hearth.fill |
+| Fill, selected (the open tab's pill) | #ebebeb (--surface-3) | #292929 (--surface) | hearthColours.fillStrong | Hearth.fillStrong |
+| Menus, sheets, dialogs | #ffffff | #292929 (--surface) | surfaceContainer* | .regularMaterial is not used: solid surface |
+| Hairline edge (floating bars) | #e0e0e0 (--border-dark) | #3d3d3d (--border) | hearthColours.edge | Hearth.edge |
+| Divider | #f0f0f0 (--border) | #3d3d3d | outlineVariant | Hearth.divider |
+| Text | #242424 | #ffffff | onSurface | .primary |
+| Secondary text, icons beside text | #616161 | #adadad | onSurfaceVariant | .secondary |
+| Accent (primary buttons, links, the New button, selection) | paletteOf accent (#006da9 for Hearth's blue) | dark accent (#2e99d3) | primary | Hearth.accent (also .tint) |
+| Accent soft (the open sidebar item, chips selected, avatar) | brand160 #e6f3fa | brand20 #002a40 | primaryContainer | Hearth.accentSoft |
+| Folder icon | #3da0d6 (brand100) | #5cafdc (brand110) | hearthColours.folder | Hearth.folder |
+| Danger | #b10e1c | #e37d80 | error | Hearth.danger |
+
+The dark fill departs from the web's --surface: on a phone a card resting
+on the page reads as raised at #292929; Fluent's Background2 (#1f1f1f) is
+one quiet step up, as Outlook's dark lists are.
+
+File kinds take their own colour on the row's icon (as OneDrive shows
+them): documents #185abd, sheets #107c41, slides #c43e1c, PDFs #c50f1f,
+pictures and videos #8764b8 (lighter in dark: FileKind.colour). Every
+other icon is the text or the muted colour.
+
+## Type
+
+Fluent 2's ramp on the system font (Roboto, San Francisco). Phones read a
+step larger than the web: names in lists and fields are 16.
+
+| Use | Size / line | Weight | Compose | SwiftUI |
+| --- | --- | --- | --- | --- |
+| A main screen's large title (Home, More) | 32 / 40 | semibold | displaySmall | .largeTitle (34, the system's) |
+| Sign-in's title | 28 / 36 | semibold | headlineLarge | .title |
+| A bar's title | 20 / 28 | semibold | titleLarge | .headline in the navigation bar (inline) |
+| A section's or card's title | 16 / 22 | semibold | titleMedium | .headline |
+| Names in lists, fields, body | 16 / 22 | regular | bodyLarge | .body (17) |
+| Secondary lines, round actions' labels | 14 / 20 | regular | bodyMedium | .subheadline |
+| Captions | 12 / 16 | regular | bodySmall | .caption |
+| Buttons | 14 / 20 | semibold | labelLarge | .body.weight(.semibold) |
+| The pill's labels | 12 / 16 | medium | labelMedium | .caption2.weight(.medium) |
+
+Apple keeps Dynamic Type's own sizes (each style above follows the
+person's text size); Android's sp scale with the font size the same way.
+
+## Spacing and corners
+
+- Gutter: 16 dp from the screen's edges, on every screen.
+- Rows: 56 dp for one line, 64 to 72 dp for two (a file with its size and
+  date). Icons 24 dp; a file's picture 40 dp.
+- Between cards: 8 dp; inside a card: 16 dp.
+- Corners: 4 (fields' inner parts), 8 (menu items, the sidebar's items,
+  thumbnails), 12 (fields, small cards), 20 (Home's cards), 28 (sheets'
+  tops), full (the pill, the search field, chips, buttons, avatars, the
+  round New button).
+- Elevation: none for anything resting on the page. The pill and the
+  search field float with a hairline edge only; the round New button
+  alone has a light 2 dp shadow. Sheets and menus their platform's own.
+
+## Icons
+
+Fluent System Icons (Microsoft, MIT; @fluentui/svg-icons), 24 px,
+outline, the filled one for the open place in the navigation and for a
+state (a favourite's star, a kept file's check, a folder). The list is
+design/icons.json; tools/icons/generate.py writes Android's vector
+drawables and the Apple app's asset catalogue from it. Never Material
+Icons on Android nor SF Symbols for Hearth's own things on Apple: one set
+in both apps, so a place looks the same on both. The system's own
+controls (the keyboard, share sheets, pickers) keep theirs.
+
+The web uses Material Design Icons; the apps use Fluent's because they
+stand beside Microsoft's and Google's apps on the same phone, and
+Fluent's outline set is drawn for 24 px on a touch screen. The places'
+icons match the web's meaning one to one (AppDestinations).
+
+## Navigation
+
+The app opens on Home, never on a grid of apps.
+
+- Phones: at the foot, a white pill with the main places (Home, Files,
+  Mail, More), the open one in a grey pill of its own with its icon
+  filled; beside it the round New button (accent, 64 dp); above them,
+  where there is something to search (Home, Files), the search field.
+  They float with a hairline edge (the New button with a light shadow)
+  and hide while the keyboard is up. The New button makes things where one is: in Files
+  into the folder shown, on Home into one's top folder, in Mail a new
+  mail.
+- More lists the account's other apps (Calendar first, then the rest in
+  the account's order) as rows with their icons, and Settings; the
+  account itself heads it. An app from More opens over the shell with
+  its own bar and back; the pill is not shown under it.
+- Tablets (600 dp and wider): a sidebar (264 dp) with Hearth's name, the
+  main places (Home, Files, Mail, Calendar), then the other apps under
+  "Apps", Settings at the foot. The open place has the accent's soft
+  fill and a filled icon. Files keeps its places column and details pane
+  beside its list.
+- Back: walks the open screen (a folder, a web page's history) first;
+  from another main place it goes to Home; from Home it leaves the app.
+- Apple: a TabView with the same places (Home, Files, Mail, More) on
+  iPhone; a NavigationSplitView sidebar on iPad and Mac. The system's
+  tab bar (Liquid Glass) is accepted (decision D5); the New button is a
+  toolbar button on Apple, where a floating round button is not the
+  platform's way.
+
+## Home
+
+Dropbox's Home is the model: calm, roomy, large type.
+
+1. The large title "Home", the account's avatar (Settings) in a pill at
+   the right.
+2. Four round quick actions: Upload photos, Upload files, Take photo,
+   New folder (64 dp soft circles, the label under each).
+3. Once, until dismissed: a card for Hearth in the system's Files app,
+   with Open (Android opens the Files app on Hearth's root; Apple
+   registers the File Provider domain at sign-in so Hearth is under
+   Locations).
+4. Recent: a soft card with the recent files (eight), "See all" opening
+   Files' Recent. Drawn from the device's cache first; Hearth's answer
+   follows behind. No spinner: the card keeps its height until the first
+   answer.
+
+## Lists
+
+- A row: the picture (a thumbnail with 8 dp corners, or the kind's icon
+  in its colour; folders filled in the folder blue), the name (16,
+  ellipsised in the middle so the extension shows), the second line
+  (muted: size and date, or who shared it) with the marks (kept offline,
+  favourite) before it, and the menu button (muted).
+- Rows stand on whatever is behind them (clear, never white boxes on a
+  grey page).
+- Places in Files: soft pill chips under the bar (phones), no outline,
+  the open one in the accent's soft fill; a column of them on tablets.
+
+## Sheets
+
+An item's actions, the New button's choices: a bottom sheet from the
+platform (Material's ModalBottomSheet; SwiftUI's .sheet with detents or
+a confirmation dialog), never a small menu at the row's edge on a phone.
+The sheet starts with the item (picture and name), then one 52 dp row per
+action, icon at the gutter in the muted colour, the label in body text;
+Delete last, in the danger colour.
+
+## Bars
+
+- Inner screens: the platform's bar, the page's own colour (no fill, no
+  tint while scrolled, no shadow), back at the start, the title in 20
+  semibold, a few icon actions at the end.
+- Main screens (Home, More): the large title instead, in the content.
+
+## Web screens
+
+Areas not native yet (Mail, Calendar, the others) are Hearth's web app
+inside the app's frame, and must not read as a browser:
+
+- The app's own bar with the area's name (and back where the screen was
+  pushed); the web page leaves out its own header in app mode (Hearth's
+  web/src/lib/inApp.ts: the web view's user agent ends with
+  "HearthApp/<version>").
+- The page follows the device's light or dark, as the app does.
+- No white flash: the view stands on the theme's ground and shows from
+  the page's first paint; a 2 dp line in the accent under the bar while a
+  page loads, never a spinner on a blank screen.
+- One view per place, kept for the session: going back to Mail shows it
+  as it was, at once. The main places (Mail, Calendar) start loading a
+  moment after the first screen is up.
+- Pull to refresh (only when the touched pane is at its top), and the
+  back gesture walks the page's history before leaving.
+- Links off this Hearth open in the browser.
+
+The web screens today: Mail, Calendar, Contacts, Tasks, Notes, Photos,
+Deck, Teams, Spaces, Appointments, Tables, PDF, References, Passwords,
+Copilot, Talk, Office, and share links. Native: sign-in, Home, Files
+(with its sheets, sharing and transfers), More, Settings.
+
+## Empty states
+
+A 48 dp icon in the muted colour and one short label ("Nothing here",
+"Empty folder"), centred. Never advice, never an illustration.
+
+## Motion
+
+The platform's own: Compose's and SwiftUI's default transitions, sheets'
+and the keyboard's. Nothing animates for decoration. With reduced motion
+asked for, the system's setting rules.
+
+## Speed
+
+Looks never cost speed (AGENTS.md, Standards 3; the plan's budgets).
+Every native screen draws from the device's cache in its first frame,
+then refreshes behind; a tap answers within 100 ms; web places are kept
+warm. docs/progress.md records each round's measurements.

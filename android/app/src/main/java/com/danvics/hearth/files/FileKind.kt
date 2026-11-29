@@ -6,7 +6,8 @@ import com.danvics.hearth.core.FileEntry
 
 /**
  * A row's icon, by its type: the web's groups (web/src/screens/files/
- * paths.ts) and its Material Design Icons.
+ * paths.ts), drawn with Fluent's icons (design/icons.json), each kind in
+ * its own colour as OneDrive's lists show them (docs/design.md, "Lists").
  */
 object FileKind {
     @DrawableRes
@@ -24,5 +25,23 @@ object FileKind {
             m == "application/zip" || m.contains("compressed") || m.contains("tar") -> R.drawable.ic_file_archive
             else -> R.drawable.ic_file
         }
+    }
+
+    /**
+     * The kind's colour as 0xAARRGGBB, light and dark (the dark one
+     * lightened to read on #141414): documents blue, sheets green, slides
+     * orange, PDFs red, pictures and videos purple, the rest null (the
+     * muted text colour). Folders take the theme's folder blue.
+     */
+    fun colour(e: FileEntry, dark: Boolean): Long? {
+        val pair = when (icon(e)) {
+            R.drawable.ic_file_pdf -> 0xFFC50F1FL to 0xFFE37D80L
+            R.drawable.ic_file_document -> 0xFF185ABDL to 0xFF6CA0F0L
+            R.drawable.ic_file_sheet -> 0xFF107C41L to 0xFF54B054L
+            R.drawable.ic_file_slides -> 0xFFC43E1CL to 0xFFF0906CL
+            R.drawable.ic_file_image, R.drawable.ic_file_video -> 0xFF8764B8L to 0xFFB9A3DCL
+            else -> return null
+        }
+        return if (dark) pair.second else pair.first
     }
 }

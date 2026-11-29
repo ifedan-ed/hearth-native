@@ -120,6 +120,17 @@ class FilesModel(
         refreshPlace()
     }
 
+    /** Reads Recent from Hearth (Home's card), whatever place Files shows. */
+    fun refreshRecent() = refreshList(FileList.RECENT)
+
+    /** Files shows one's folders at [path] (Home's folder rows, the
+     *  search's), the place switched to My files. */
+    fun showFolder(path: String) {
+        place = Place.MyFiles
+        search(null)
+        openPath(path)
+    }
+
     /** Reads the place shown from Hearth (a list) or the device (Offline). */
     fun refreshPlace() {
         when {
@@ -192,8 +203,12 @@ class FilesModel(
     private fun fetch(e: FileEntry, then: (String) -> Opening) {
         if (fetching != null) return
         fetching = e.path
+        Timings.start(Timings.OPEN_FILE)
         viewModelScope.launch {
-            call { withContext(Dispatchers.Default) { core.openFile(e.path) } }?.let { opening.tryEmit(then(it.local)) }
+            call { withContext(Dispatchers.Default) { core.openFile(e.path) } }?.let {
+                Timings.end(Timings.OPEN_FILE)
+                opening.tryEmit(then(it.local))
+            }
             fetching = null
         }
     }
@@ -223,21 +238,23 @@ class FilesModel(
     /** Saves a copy in the device's Downloads. */
     fun download(e: FileEntry) = platform.saveToDownloads(e)
 
-    /** Makes a folder [name] in the folder shown. */
-    fun newFolder(name: String) = act { core.makeFolder(current, name) }
+    /** Makes a folder [name] in [into] (the folder shown, unless Home or
+     *  the New button names another). */
+    fun newFolder(name: String, into: String = current) = act { core.makeFolder(into, name) }
 
     /** Adds a share given to one to one's files. */
     fun addToMyFiles(shareId: Long) = act { core.addToMyFiles(shareId) }
 
-    /** Uploads files the pickers handed (copied into staging first). */
-    fun upload(uris: List<android.net.Uri>) {
-        val dir = current
+    /** Uploads files the pickers handed (copied into staging first) into
+     *  [into]. */
+    fun upload(uris: List<android.net.Uri>, into: String = current) {
+        val dir = into
         viewModelScope.launch { call { withContext(Dispatchers.IO) { platform.upload(uris, dir) } } }
     }
 
     /** Uploads a file already in staging (the camera's picture). */
-    fun uploadStaged(file: java.io.File, name: String) {
-        call { platform.uploadStaged(file, current, name) }
+    fun uploadStaged(file: java.io.File, name: String, into: String = current) {
+        call { platform.uploadStaged(file, into, name) }
     }
 
     /** Runs [block] on the core, its refusals to the snackbar. */

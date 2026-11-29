@@ -6,7 +6,6 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -17,6 +16,7 @@ import com.danvics.hearth.Flows.WAIT
 import com.danvics.hearth.Flows.backIfShown
 import com.danvics.hearth.Flows.password
 import com.danvics.hearth.Flows.openRow
+import com.danvics.hearth.Flows.files
 import com.danvics.hearth.Flows.row
 import com.danvics.hearth.Flows.until
 import com.danvics.hearth.app.MainActivity
@@ -41,6 +41,10 @@ class FilesFlowTest {
             compose.until("login")
             Device.shot("signin")
             compose.password("demo", "demo")
+            // Signed in, the app opens on Home: the round actions, the recent files.
+            compose.until("home")
+            Device.shot("home")
+            compose.files()
             compose.row("Documents")
             compose.row("Welcome.txt")
             Device.shot("files")
@@ -67,16 +71,39 @@ class FilesFlowTest {
             Device.shot("details")
             compose.backIfShown()
 
-            compose.onNodeWithTag("nav:apps").performClick()
-            compose.waitUntilExactlyOneExists(hasTestTag("app:mail"), WAIT)
-            Device.shot("apps")
-            // An app not native yet: its web screen, through a ticket.
-            compose.onNodeWithTag("app:mail").performClick()
+            // Mail, a main place not native yet: its web screen in the
+            // app's frame, through a ticket.
+            compose.until("nav:mail")
+            compose.onNodeWithTag("nav:mail").performClick()
             compose.until("web-page")
-            Device.shot("apps-web")
-            compose.onNodeWithContentDescription(InstrumentationRegistry.getInstrumentation().targetContext.getString(R.string.close)).performClick()
-            compose.until("app:files")
-            compose.onNodeWithTag("app:files").performClick()
+            Device.shot("mail-web")
+            // The other apps: More's list on phones, the sidebar on tablets;
+            // one of them opens as a screen with its own bar.
+            if (compose.onAllNodes(hasTestTag("nav:more")).fetchSemanticsNodes().isNotEmpty()) {
+                compose.onNodeWithTag("nav:more").performClick()
+                compose.until("more")
+                Device.shot("more")
+                compose.onNodeWithTag("app:calendar").performClick()
+                compose.until("web-page")
+                Device.shot("calendar-web")
+                compose.backIfShown()
+                compose.until("more")
+            } else {
+                compose.onNodeWithTag("nav:calendar").performClick()
+                compose.until("web-page")
+                Device.shot("calendar-web")
+            }
+            // The New button's sheet (phones), from Home.
+            compose.onNodeWithTag("nav:home").performClick()
+            compose.until("home")
+            if (compose.onAllNodes(hasTestTag("plus")).fetchSemanticsNodes().isNotEmpty()) {
+                compose.onNodeWithTag("plus").performClick()
+                compose.until("new-sheet")
+                Device.shot("new-sheet")
+                InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+                compose.until("home")
+            }
+            compose.files()
             compose.row("Documents")
 
             compose.onNodeWithTag("account").performClick()
