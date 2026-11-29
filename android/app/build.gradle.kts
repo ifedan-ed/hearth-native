@@ -24,8 +24,8 @@ val hearthOrigin = "https://hearth.example"
 // The version. versionCode stays above the Expo builds' (their last
 // Android build was 1, appVersionSource remote) so this APK installs over
 // them under the same key (D8).
-val hearthVersion = "1.2.0"
-val hearthBuild = 6
+val hearthVersion = "1.3.0"
+val hearthBuild = 8
 
 val deviceAbis: List<String> = (providers.gradleProperty("hearth.abis").orNull ?: error("set -Phearth.abis (arm64-v8a, x86_64, or both)"))
     .split(",").map { it.trim() }.filter { it.isNotEmpty() }
