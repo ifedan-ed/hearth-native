@@ -108,6 +108,8 @@ struct FileRow: View {
     let app: AppModel
     /// A second line instead of size and date (a share's who and role).
     var detail: String? = nil
+    /// Draw the folder's chevron (a List on iOS draws its own).
+    var chevron = true
     @Environment(\.colours) private var colours
     @Environment(\.dynamicTypeSize) private var typeSize
     @ScaledMetric(relativeTo: .title3) private var iconWidth: CGFloat = 28
@@ -118,7 +120,7 @@ struct FileRow: View {
             HStack(spacing: 0) {
                 Group {
                     if entry.isDir {
-                        NavigationLink(value: entry.path) { row(entry, chevron: true) }
+                        NavigationLink(value: entry.path) { row(entry, chevron: chevron) }
                     } else {
                         Button { Task { await openEntry(entry, files: files, presenter: presenter, app: app) } } label: {
                             row(entry, chevron: false)

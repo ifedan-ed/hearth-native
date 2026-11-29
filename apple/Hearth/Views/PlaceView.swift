@@ -51,18 +51,31 @@ struct PlaceView: View {
     private func rowView(_ row: PlaceRow) -> some View {
         if row.notPlaced {
             // Shared with one, not in one's files yet: Add to My files.
-            HStack {
-                FileRow(entry: row.entry, formats: Self.formats, files: files, presenter: presenter, app: app, detail: row.detail)
-                    .disabled(true)
+            // Nothing to open or act on yet: its name, who shares it, and
+            // Add to My files.
+            HStack(spacing: 12) {
+                Image(systemName: FileRow.symbol(row.entry))
+                    .font(.title3)
+                    .foregroundStyle(Color(colours.muted))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(row.entry.name).foregroundStyle(Color(colours.text))
+                    if let d = row.detail {
+                        Text(d).font(.footnote).foregroundStyle(Color(colours.muted))
+                    }
+                }
+                Spacer(minLength: 8)
                 Button("Add to My files") { Task { await files.addToMyFiles(row) } }
                     .buttonStyle(.bordered)
                     .padding(.trailing)
                     .accessibilityIdentifier("place.add.\(row.entry.name)")
             }
+            .padding(.leading)
+            .padding(.vertical, 8)
             .listRowInsets(EdgeInsets())
             .listRowBackground(Color.clear)
         } else {
-            FileRow(entry: row.entry, formats: Self.formats, files: files, presenter: presenter, app: app, detail: row.detail)
+            FileRow(entry: row.entry, formats: Self.formats, files: files, presenter: presenter, app: app, detail: row.detail,
+                    chevron: Self.ownChevron)
                 .listRowInsets(EdgeInsets())
                 .listRowSeparator(.hidden)
                 .listRowBackground(Color.clear)
@@ -82,6 +95,15 @@ struct PlaceView: View {
                     .tint(.accentColor)
                 }
         }
+    }
+
+    /// A List on iOS draws a folder's chevron itself; the Mac's does not.
+    static var ownChevron: Bool {
+        #if os(iOS)
+        false
+        #else
+        true
+        #endif
     }
 
     static func emptyWords(_ place: Place) -> String {
@@ -133,7 +155,8 @@ struct SearchResults: View {
 
     /// A result, with the folder it is in as its second line.
     private func row(_ e: FileEntry) -> some View {
-        FileRow(entry: e, formats: Self.formats, files: files, presenter: presenter, app: app, detail: e.parent)
+        FileRow(entry: e, formats: Self.formats, files: files, presenter: presenter, app: app, detail: e.parent,
+                chevron: PlaceView.ownChevron)
             .listRowInsets(EdgeInsets())
             .listRowBackground(Color.clear)
     }
