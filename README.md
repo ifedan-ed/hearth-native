@@ -88,12 +88,13 @@ with `--release` its transfer budgets fail under their floor.
 
 Jetpack Compose and Material 3, Android 10 (API 29) and later. Sign-in
 (password, authenticator code, backup code, passkey through Credential
-Manager), Home (quick actions, recent files), Files, the account's other
-apps in the app's own frame, and Settings (account, Hearth in the Files
-app, connecting the device for sync, signing out). On phones a floating
-bar with Home, Files, Mail and More, the round New button and the search
-field; on tablets a sidebar with every place, Files' places in a column
-and the file's details beside the list. Hearth appears in the system's
+Manager), Home (quick actions, recent files), Files, the reader's
+Library, Talk and Mail in the app's own frame, office documents (edited in
+Hearth Office), PDFs and books opened full screen, and Settings (account,
+Hearth in the Files app, connecting the device for sync, signing out). On
+phones a floating bar with Home, Files, Library, Talk and Mail, the round
+New button and the search field; on tablets a sidebar with the same
+places, Files' places in a column and the file's details beside the list. Hearth appears in the system's
 Files app and pickers as soon as one signs in. docs/design.md has the
 look. The session is kept in a file sealed
 with an AES-GCM key held by the Android Keystore.

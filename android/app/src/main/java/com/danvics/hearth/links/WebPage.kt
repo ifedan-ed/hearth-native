@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.testTag
@@ -52,7 +53,9 @@ fun WebPage(
         Box(Modifier.fillMaxWidth().height(2.dp)) {
             if (place.loading) LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp), color = accent, trackColor = ground)
         }
-        AndroidView(
+        // One node per place: switching tabs from one web place to another
+        // must not reuse the frame holding the other place's view.
+        key(place) { AndroidView(
             modifier = Modifier.fillMaxSize().testTag(tag),
             factory = { context ->
                 SwipeRefreshLayout(context).apply {
@@ -74,6 +77,6 @@ fun WebPage(
                 layout.setColorSchemeColors(accent.toArgb())
                 layout.setProgressBackgroundColorSchemeColor(ground.toArgb())
             },
-        )
+        ) }
     }
 }

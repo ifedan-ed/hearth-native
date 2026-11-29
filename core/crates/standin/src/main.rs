@@ -22,7 +22,12 @@
 //!     changes, content with ranges, one-PUT and chunked uploads with
 //!     their conditions, thumbnails, favourites, recent, search and
 //!     sharing (shares.rs); `POST /standin/reset` puts the tree back as it
-//!     started, for tests that change it.
+//!     started, for tests that change it;
+//!   - remote wipe: the account `wipe` (password `wipe`) sees demo's
+//!     files; after `POST /standin/wipe` its calls answer 401
+//!     `device_wiped`, as Hearth does for a wiped device, until the next
+//!     reset (an account of its own, so tests running beside it are not
+//!     wiped).
 //!
 //! It is a test tool: a thread per request over one locked state, tokens
 //! kept in memory, no TLS.
@@ -107,6 +112,9 @@ struct State {
     starts: u32,
     /// Web tickets made, for unique values.
     tickets_made: u32,
+    /// `POST /standin/wipe` was called: the account `wipe`'s calls answer
+    /// 401 `device_wiped`.
+    wiped: bool,
     /// The last mailed-code start's state.
     state: String,
     /// Web tickets not used yet.
@@ -129,6 +137,11 @@ impl State {
         if *m == Method::Post && url.path() == "/standin/reset" {
             self.tree = files::Tree::fixed();
             self.dav.reset();
+            self.wiped = false;
+            return json_answer(204, &Value::Null);
+        }
+        if *m == Method::Post && url.path() == "/standin/wipe" {
+            self.wiped = true;
             return json_answer(204, &Value::Null);
         }
         let bearer = headers
@@ -137,6 +150,10 @@ impl State {
             .map(|(_, v)| v.trim_start_matches("Bearer ").to_string())
             .unwrap_or_default();
         let signed_in = self.sessions.contains(&bearer);
+        if self.wiped && bearer == "s-wipe" && url.path().starts_with("/api/v1/") {
+            let (status, answer) = problem(401, "device_wiped", "This device was wiped");
+            return json_answer(status, &answer);
+        }
         let body: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
         let host = headers.iter().find(|(k, _)| k == "host").map(|(_, v)| v.as_str()).unwrap_or("127.0.0.1");
         let user = signed_in.then(|| bearer.trim_start_matches("s-"));
@@ -182,6 +199,7 @@ impl State {
                 let (login, pw) = (body["login"].as_str().unwrap_or(""), body["password"].as_str().unwrap_or(""));
                 match (login, pw) {
                     ("demo", "demo") => self.signed_in("demo"),
+                    ("wipe", "wipe") => self.signed_in("wipe"),
                     ("twofa", "twofa") => (200, boot("p-twofa", None, &["totp", "backup_code"])),
                     _ => problem(401, "bad_credentials", "Wrong username or password"),
                 }
@@ -273,16 +291,31 @@ fn problem(status: u16, code: &str, message: &str) -> (u16, Value) {
 }
 
 fn boot(token: &str, user: Option<&str>, pending: &[&str]) -> Value {
-    let apps = ["Files", "Photos", "Mail", "Calendar", "Contacts", "Notes", "Office"]
-        .map(|n| json!({"id": n.to_lowercase(), "name": n, "path": format!("/{}", n.to_lowercase())}));
+    // Hearth's ids and names; the reader's launcher name is Library.
+    let apps = [
+        ("files", "Files"),
+        ("photos", "Photos"),
+        ("mail", "Mail"),
+        ("calendar", "Calendar"),
+        ("contacts", "Contacts"),
+        ("notes", "Notes"),
+        ("office", "Office"),
+        ("talk", "Talk"),
+        ("reader", "Library"),
+    ]
+    .map(|(id, n)| json!({"id": id, "name": n, "path": format!("/{id}")}));
     let mut b = json!({
         "signedIn": user.is_some(), "apps": apps, "unread": 0, "mailUnread": 0, "confirmed": false,
         "copilot": false, "token": token, "pending": pending,
         "theming": {"name": "Hearth", "primary": "#0f6cbd", "slogan": ""}
     });
     if let Some(u) = user {
-        let display = if u == "demo" { "Demo Person" } else { "Two Factor" };
-        b["user"] = json!({"id": if u == "demo" { 1 } else { 2 }, "username": u, "displayName": display});
+        let (id, display) = match u {
+            "demo" => (1, "Demo Person"),
+            "wipe" => (3, "Wiped Device"),
+            _ => (2, "Two Factor"),
+        };
+        b["user"] = json!({"id": id, "username": u, "displayName": display});
     }
     b
 }

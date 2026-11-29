@@ -258,8 +258,8 @@ cold_start() {
 
 # What a person feels after the start (docs/design.md, "Speed"), on the
 # benchmark build signed in with StartupPrepare's cache: each tab's tap
-# to its first frame (the app's "tab <place>" spans; target 100 ms), Mail's
-# web page to its first paint (or none: loaded ahead), a folder opened,
+# to its first frame (the app's "tab <place>" spans; target 100 ms), the
+# web places' pages to their first paint (or none: loaded ahead), a folder opened,
 # a file opened, the thumbnails of a folder of pictures; then, after the
 # app's data is cleared, the sign-in to Home's recent files. Recorded in
 # budgets.txt as speed-*; the spans' every value in speed.txt.
@@ -271,13 +271,12 @@ speed() {
   adb logcat -c
   adb shell am start -W -n $pkg/.app.MainActivity --es hearth.origin "$origin" >/dev/null
   sleep 4
-  for t in Files Mail More Home Files Mail More Home; do tap "$t" || true; sleep 2; done
+  for t in Files Library Talk Mail Home Files Library Talk Mail Home; do tap "$t" || true; sleep 2; done
   sleep 3
   tap Files || true; sleep 1
   tap Photos || true; sleep 4
   adb shell input keyevent KEYCODE_BACK; sleep 1
-  tap Welcome.txt || true; sleep 1
-  tap Open || true; sleep 3
+  tap Welcome.txt || true; sleep 3
   adb shell input keyevent KEYCODE_BACK; sleep 1
   adb logcat -d -s hearth.timing:I | sed -n 's/.*hearth.timing: //p' > "$out/speed.txt"
   # Signing in from nothing: the app's data cleared, the fields typed
@@ -695,8 +694,8 @@ release_links() {
 }
 
 # The signed release APK used as a person would, against live Hearth: the
-# temporary account typed into sign-in, then Home, Files, a folder, Mail,
-# More and Calendar, light and dark, each screen kept as
+# temporary account typed into sign-in, then Home, Files, a folder,
+# Library, Talk and Mail, light and dark, each screen kept as
 # phone-release-<theme>-<screen>.png; then cold starts from the app's own
 # cache (median of five, "Fully drawn").
 release_walk() {
@@ -714,10 +713,9 @@ release_walk() {
     tap Files || true; sleep 3; adb exec-out screencap -p > "$p-files.png"
     tap Notes || true; sleep 3; adb exec-out screencap -p > "$p-folder.png"
     adb shell input keyevent KEYCODE_BACK; sleep 1
+    tap Library || true; sleep 8; adb exec-out screencap -p > "$p-library.png"
+    tap Talk || true; sleep 8; adb exec-out screencap -p > "$p-talk.png"
     tap Mail || true; sleep 8; adb exec-out screencap -p > "$p-mail.png"
-    tap More || true; sleep 2; adb exec-out screencap -p > "$p-more.png"
-    tap Calendar || true; sleep 8; adb exec-out screencap -p > "$p-calendar.png"
-    adb shell input keyevent KEYCODE_BACK; sleep 1
     tap Home || true; sleep 1
   done
   mode light
