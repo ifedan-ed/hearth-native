@@ -129,7 +129,8 @@ Files:
 Contacts and Calendar, with no other app needed:
 - Offered once on Home after sign-in, and in Settings, Contacts and
   Calendar (Add, Sync now, Remove). Add asks for the contacts and
-  calendar permissions (and OpenTasks' when it is installed), makes an app password for this device on Hearth
+  calendar permissions (and OpenTasks' when it is installed), makes an
+  app password for this device on Hearth
   and adds a Hearth account to Android (Settings, Passwords and accounts)
   with its sync adapters (contacts, calendars, tasks).
 - Hearth's address books and calendars then appear in the system's own
