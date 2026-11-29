@@ -397,7 +397,7 @@ impl Dav {
         // addressbook-multiget and calendar-multiget.
         let data = if c.book { "card:address-data" } else { "cal:calendar-data" };
         let mut out = String::new();
-        for h in all_between(body, "href>", "</").into_iter().map(|h| percent_decode(&h)) {
+        for h in hrefs(body).into_iter().map(|h| percent_decode(&h)) {
             match self.items.get(&h) {
                 Some(r) => out.push_str(&response(
                     &h,
@@ -448,14 +448,20 @@ fn between(s: &str, start: &str, end: &str) -> Option<String> {
     Some(s[a..b].trim().to_string())
 }
 
-fn all_between(s: &str, start: &str, end: &str) -> Vec<String> {
+/// The text of every `href` element (any prefix) in a request body.
+fn hrefs(s: &str) -> Vec<String> {
     let mut out = Vec::new();
-    let mut rest = s;
-    while let Some(a) = rest.find(start) {
-        let from = &rest[a + start.len()..];
-        let Some(b) = from.find(end) else { break };
-        out.push(from[..b].trim().to_string());
-        rest = &from[b..];
+    let mut at = 0;
+    while let Some(i) = s[at..].find("href>") {
+        let end = at + i + "href>".len();
+        // The tag's start: an opening tag, not the closing `</d:href>`.
+        let open = s[..at + i].rfind('<').is_some_and(|lt| !s[lt..].starts_with("</"));
+        if open && let Some(close) = s[end..].find("</") {
+            out.push(s[end..end + close].trim().to_string());
+            at = end + close;
+        } else {
+            at = end;
+        }
     }
     out
 }

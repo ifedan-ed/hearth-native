@@ -471,7 +471,7 @@ past_intro() {
   for _ in 1 2 3 4 5 6; do
     sleep 2
     adb shell uiautomator dump /data/local/tmp/ui.xml >/dev/null 2>&1 || true
-    local b; b=$(adb shell cat /data/local/tmp/ui.xml | grep -o -E '(text|content-desc)="(Got it|Skip|Next|next page|Continue|Allow|OK)"[^>]*bounds="[^"]*"' | sed 's/.*bounds="\[\([0-9]*\),\([0-9]*\)\]\[\([0-9]*\),\([0-9]*\)\]"/\1 \2 \3 \4/' | head -1 || true)
+    local b; b=$(adb shell cat /data/local/tmp/ui.xml | grep -o -E '(text|content-desc)="(Got it|Skip|Next|next page|Continue|Allow|OK|Close|Dismiss)"[^>]*bounds="[^"]*"' | sed 's/.*bounds="\[\([0-9]*\),\([0-9]*\)\]\[\([0-9]*\),\([0-9]*\)\]"/\1 \2 \3 \4/' | head -1 || true)
     [ -n "$b" ] || return 0
     read -r x1 y1 x2 y2 <<<"$b"
     adb shell input tap $(((x1 + x2) / 2)) $(((y1 + y2) / 2))
@@ -486,13 +486,15 @@ system_apps() {
   adb shell "am start -W -a android.intent.action.VIEW -d content://com.android.contacts/contacts" >/dev/null
   past_intro
   on_screen "$name-system-contacts" "$contact"
-  tap "$contact" && on_screen "$name-system-contact" "$contact"
+  # The apps' nodes may carry more than the name ("Planning, 9 – 10 AM"):
+  # matched as part of the text.
+  tap "$contact" && past_intro && on_screen "$name-system-contact" "[^\"]*$contact[^\"]*"
   adb shell input keyevent KEYCODE_HOME
   adb shell "am start -W -a android.intent.action.VIEW -d content://com.android.calendar/time/$at" >/dev/null
   past_intro
   # The welcome pages may have dropped the day asked for: asked again.
   adb shell "am start -W -a android.intent.action.VIEW -d content://com.android.calendar/time/$at" >/dev/null
-  on_screen "$name-system-calendar" "$event"
+  on_screen "$name-system-calendar" "[^\"]*$event[^\"]*"
   adb shell input keyevent KEYCODE_HOME
 }
 
@@ -515,7 +517,9 @@ dav_check() {
   system_apps phone "Ada Lovelace" "Planning" 1796115600000
   adb shell monkey -p org.dmfs.tasks -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
   past_intro
-  on_screen phone-system-tasks "Renew passport"
+  # OpenTasks lists its lists folded: Hearth's Personal opened.
+  tap Personal
+  on_screen phone-system-tasks "[^\"]*Buy stamps[^\"]*"
   adb shell input keyevent KEYCODE_HOME
 }
 

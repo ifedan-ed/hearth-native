@@ -82,7 +82,6 @@ fun SettingsScreen(
                 }
                 Section(R.string.files)
                 NavRow(R.drawable.ic_app_files, stringResource(R.string.in_files_app), "files-app", trailing = { Chevron() }, onClick = onFilesApp)
-                Section(R.string.contacts_calendar)
                 contactsCalendar()
                 Section(R.string.sync)
                 SyncItem(connect)

@@ -111,7 +111,11 @@ fun ContactsCalendarScreen(model: SystemAccountModel, onBack: (() -> Unit)?) {
                     headlineContent = { Text(stringResource(if (s is SystemAccountState.On) R.string.added else R.string.not_added)) },
                     supportingContent = when (s) {
                         is SystemAccountState.On -> ({
-                            val last = s.last?.let { android.text.format.DateUtils.getRelativeTimeSpanString(it).toString() } ?: stringResource(R.string.never)
+                            val last = when {
+                                s.last == null -> stringResource(R.string.never)
+                                System.currentTimeMillis() - s.last < 60_000 -> stringResource(R.string.just_now)
+                                else -> android.text.format.DateUtils.getRelativeTimeSpanString(s.last).toString()
+                            }
                             Column {
                                 Text(s.name)
                                 Text(
