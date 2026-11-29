@@ -3,6 +3,9 @@
 // Apple quick lane) at HN_STANDIN_ORIGIN.
 
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 import HearthCore
 import Testing
 @testable import HearthKit
