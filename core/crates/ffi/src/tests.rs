@@ -117,9 +117,12 @@ async fn a_wiped_device_keeps_nothing() {
         "token": "t", "user": {"id": 7, "username": "ada"}})))
         .mount(&s)
         .await;
-    Mock::given(path("/api/v1/files/list")).respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+    Mock::given(path("/api/v1/files/list"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
         "folder": item("/", true), "children": [item("/a.txt", false)], "quota": {"used": 0, "limit": 0}})))
-        .up_to_n_times(1).mount(&s).await;
+        .up_to_n_times(1)
+        .mount(&s)
+        .await;
     let dir = tempfile::tempdir().unwrap();
     let seen = Arc::new(Seen::default());
     let config = || CoreConfig {
@@ -146,7 +149,12 @@ async fn a_wiped_device_keeps_nothing() {
     assert!(matches!(h.refresh_folder("/".into()).await, Err(CoreError::Wiped)));
     assert_eq!(seen.0.lock().unwrap().last().map(String::as_str), Some("wiped"));
     assert!(!seen.0.lock().unwrap().iter().any(|e| e == "signed out"));
-    assert!(std::fs::read_dir(dir.path()).unwrap().flatten().all(|f| !f.file_name().to_string_lossy().starts_with("account-")));
+    assert!(
+        std::fs::read_dir(dir.path())
+            .unwrap()
+            .flatten()
+            .all(|f| !f.file_name().to_string_lossy().starts_with("account-"))
+    );
     assert!(h.account().is_none());
     assert!(!secrets.0.lock().unwrap().contains_key("session"), "the session goes");
     assert!(!secrets.0.lock().unwrap().contains_key("account"), "the kept account goes");
@@ -191,6 +199,11 @@ async fn a_start_after_a_wipe_deletes_the_cache() {
     let h2 = Hearth::new(config(), secrets.clone(), seen.clone()).unwrap();
     assert!(matches!(h2.restore().await.unwrap(), Restored { account: None, .. }));
     assert_eq!(*seen.0.lock().unwrap(), ["wiped"]);
-    assert!(std::fs::read_dir(dir.path()).unwrap().flatten().all(|f| !f.file_name().to_string_lossy().starts_with("account-")));
+    assert!(
+        std::fs::read_dir(dir.path())
+            .unwrap()
+            .flatten()
+            .all(|f| !f.file_name().to_string_lossy().starts_with("account-"))
+    );
     assert!(!secrets.0.lock().unwrap().contains_key("session"));
 }
