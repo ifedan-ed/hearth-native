@@ -328,3 +328,39 @@ async fn the_apple_profile_downloads_once() {
     assert!(fetch(p.url).await.ends_with("404 application/json"), "one use");
     h.dav_account_revoke(p.id).await.unwrap();
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn tasks_from_every_list_and_events_apart() {
+    let s = standin();
+    let dir = tempfile::tempdir().unwrap();
+    let h = signed_in(&s.1, dir.path()).await;
+    let acct = h.dav_account_create("Test phone".into()).await.unwrap();
+    let sync = DavSync::new(DavConfig {
+        data_dir: dir.path().display().to_string(),
+        user_id: 1,
+        dav_url: acct.dav_url,
+        username: acct.username,
+        password: acct.password,
+        platform: "android".into(),
+        build: 1,
+    })
+    .unwrap();
+    let cols = sync.collections().await.unwrap();
+    let mut titles = Vec::new();
+    // As the platform runs them: the calendar adapter first, then tasks.
+    for want in [DavWant::Events, DavWant::Tasks] {
+        for c in cols.iter().filter(|c| !c.address_book) {
+            let out = sync.sync(c.clone(), want, vec![]).await.unwrap();
+            for r in &out.changed {
+                match &r.item {
+                    DavItem::Task { task } => titles.push(task.summary.clone()),
+                    DavItem::Events { events } => titles.push(events[0].summary.clone()),
+                    DavItem::Contact { .. } => unreachable!(),
+                }
+            }
+            sync.confirm(out.id).unwrap();
+        }
+    }
+    titles.sort();
+    assert_eq!(titles, vec!["Buy stamps", "Planning", "Renew passport"]);
+}
