@@ -427,8 +427,7 @@ final class HearthUITests: XCTestCase {
     /// The profile through the system, as a person installs it (iOS
     /// simulators, light and default text only: one install a device),
     /// in two parts that each fit a test's time: Safari's download,
-    /// Settings' Profile Downloaded and Install, and Added in the app once
-    /// the device's accounts signed in with the app password.
+    /// Settings' Profile Downloaded and Install.
     func testContactsSystem1Install() throws {
         try requireSystemApps()
         #if os(iOS)
@@ -464,18 +463,12 @@ final class HearthUITests: XCTestCase {
         XCTAssertTrue(alertButton("Install", in: [settings, springboard], timeout: 15, shotAs: "06-install-confirm"),
                       "no Install Profile question")
         systemButton(settings, ["Done"], timeout: 30, shotAs: "07-installed")
-
-        app.activate()
-        let added = NSPredicate(format: "label CONTAINS 'Added' OR value == 'Added'")
-        let ok = XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: added, object: element("contacts.state"))],
-                                timeout: 90)
-        shot("system", "08-app-added")
-        XCTAssertEqual(ok, .completed, "the app never saw the accounts sign in")
         #endif
     }
 
     /// The installed profile's contact, event and tasks in Contacts,
-    /// Calendar and Reminders; then Remove in the app.
+    /// Calendar and Reminders; Added in the app once the accounts signed
+    /// in with the app password; then Remove.
     func testContactsSystem2Apps() throws {
         try requireSystemApps()
         #if os(iOS)
@@ -500,21 +493,28 @@ final class HearthUITests: XCTestCase {
         for (list, task, step) in [("Personal", "Buy stamps", "12-reminders-personal"),
                                    ("Tasks", "Renew passport", "13-reminders-tasks")] {
             let row = reminders.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", list)).firstMatch
-            if !row.waitForExistence(timeout: 60) { shot("system", "failed-\(list)") }
+            if !row.waitForExistence(timeout: 20) { shot("system", "failed-\(list)") }
             row.tap()
             expectText(reminders, task, shotAs: step)
             let back = reminders.navigationBars.buttons.firstMatch
             if back.exists { back.tap() }
         }
 
+        // The accounts sync when their apps open: by now the app sees
+        // them signed in (Hearth's lastUsedAt).
         launch(reset: false)
         wait("file.Documents")
         openContactsSetup()
         tap("settings.contacts")
+        let added = NSPredicate(format: "label CONTAINS 'Added' OR value == 'Added'")
+        let ok = XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: added, object: element("contacts.state"))],
+                                timeout: 60)
+        shot("system", "14-app-added")
+        XCTAssertEqual(ok, .completed, "the app never saw the accounts sign in")
         reveal("contacts.remove")
         tap("contacts.remove")
         wait("contacts.steps.remove")
-        shot("system", "14-app-removed")
+        shot("system", "15-app-removed")
         #endif
     }
 
@@ -949,9 +949,9 @@ final class HearthUITests: XCTestCase {
     /// pictures it; pulls to refresh once halfway.
     private func expectText(_ other: XCUIApplication, _ text: String, shotAs step: String) {
         let e = other.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
-        if !e.waitForExistence(timeout: 45) {
+        if !e.waitForExistence(timeout: 30) {
             other.swipeDown()
-            _ = e.waitForExistence(timeout: 45)
+            _ = e.waitForExistence(timeout: 30)
         }
         shot("system", step)
         XCTAssertTrue(e.exists, "\(text) did not appear")
