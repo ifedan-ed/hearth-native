@@ -67,8 +67,8 @@ APPLE_HOST = [
 
 # The Gradle on PATH, put there by the workflow's setup-gradle step.
 def gradle_on_path
-  path = `command -v gradle`.strip
-  UI.user_error!("no gradle on PATH") if path.empty?
+  path = ENV.fetch("PATH").split(File::PATH_SEPARATOR).map { |d| File.join(d, "gradle") }.find { |f| File.executable?(f) }
+  UI.user_error!("no gradle on PATH") unless path
   path
 end
 
