@@ -58,7 +58,9 @@ class MailedCodeTest {
             until("email-code")
             onNodeWithTag("email-code").performScrollTo().performClick()
             onNodeWithTag("address").performScrollTo().performTextInput("demo@example.org")
-            onNodeWithTag("send-code").performScrollTo().performClick()
+            // Sent from the keyboard (its Send key), as the password is: a
+            // tap on the button can land while the keyboard still moves it.
+            onNodeWithTag("address").performImeAction()
             until("code")
         }
     }
