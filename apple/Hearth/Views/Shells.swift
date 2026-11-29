@@ -219,11 +219,11 @@ struct FilesStack: View {
     @ViewBuilder private var top: some View {
         Group {
             if !query.trimmingCharacters(in: .whitespaces).isEmpty {
-                SearchResults(search: files.search, files: files)
+                SearchResults(search: files.search, files: files, presenter: presenter)
             } else if place == .myFiles {
                 FolderView(folder: files.folder(root), files: files, presenter: presenter)
             } else {
-                PlaceView(model: files.place(place), files: files)
+                PlaceView(model: files.place(place), files: files, presenter: presenter)
             }
         }
         .toolbar {

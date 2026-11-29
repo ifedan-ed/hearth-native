@@ -30,7 +30,7 @@ struct FolderView: View {
         ScrollView {
             LazyVStack(spacing: 0) {
                 ForEach(0..<folder.count, id: \.self) { index in
-                    FileRow(entry: folder.entry(at: index), formats: formats, files: files)
+                    FileRow(entry: folder.entry(at: index), formats: formats, files: files, presenter: presenter, app: app)
                         .onAppear { folder.rowAppeared(at: index) }
                 }
             }
@@ -102,12 +102,14 @@ struct FileRow: View {
     let entry: FileEntry?
     let formats: Formats
     let files: FilesModel
+    /// Handed in, not read from the environment: a folder pushed on the
+    /// Mac's stack did not carry the stack's presenter (the app stopped).
+    let presenter: Presenter
+    let app: AppModel
     /// A second line instead of size and date (a share's who and role).
     var detail: String? = nil
     @Environment(\.colours) private var colours
     @Environment(\.dynamicTypeSize) private var typeSize
-    @Environment(Presenter.self) private var presenter
-    @Environment(AppModel.self) private var app
     @ScaledMetric(relativeTo: .title3) private var iconWidth: CGFloat = 28
     @Environment(\.displayScale) private var displayScale
 
