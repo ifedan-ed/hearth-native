@@ -141,7 +141,12 @@ public final class ContactsSetupModel {
     public func refresh() async {
         guard let id = passwordId, state != .working else { return }
         do {
-            switch try await core.davAccountState(id: id) {
+            let answer = try await core.davAccountState(id: id)
+            // Add or Remove may have run while Hearth answered: an answer
+            // about a password no longer kept, or given while they work,
+            // is stale (it would turn Remove's steps into Not added).
+            guard passwordId == id, state != .working else { return }
+            switch answer {
             case .used:
                 store.set("1", keys.added)
                 state = .added

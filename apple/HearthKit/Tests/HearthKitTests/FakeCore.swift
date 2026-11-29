@@ -177,8 +177,11 @@ final class FakeCore: HearthProtocol, @unchecked Sendable {
         return DavProfileInfo(id: id, url: "https://hearth.test/api/v1/native/dav-profile/pt-\(id)", expiresIn: 600)
     }
     func davAccountExists(id: Int64) async throws -> Bool { (davStates[id] ?? .gone) != .gone }
+    /// Runs while a state check waits for Hearth (to change things meanwhile).
+    var whileCheckingState: (@Sendable () async -> Void)?
     func davAccountState(id: Int64) async throws -> DavAccountState {
         try davAnswer.get()
+        await whileCheckingState?()
         return davStates[id] ?? .gone
     }
     func davAccountRevoke(id: Int64) async throws {

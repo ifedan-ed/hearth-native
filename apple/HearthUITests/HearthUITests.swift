@@ -476,6 +476,13 @@ final class HearthUITests: XCTestCase {
         contacts.launch()
         dismissWelcome(contacts)
         expectText(contacts, "Ada Lovelace", shotAs: "09-contacts")
+        // Contacts' lists: whether the profile's account is there at all.
+        let lists = contacts.navigationBars.buttons.firstMatch
+        if lists.exists {
+            lists.tap()
+            Thread.sleep(forTimeInterval: 2)
+            shot("system", "09-contacts-lists")
+        }
 
         // Calendar on the event's day (calshow: seconds since 2001).
         let calendar = XCUIApplication(bundleIdentifier: "com.apple.mobilecal")

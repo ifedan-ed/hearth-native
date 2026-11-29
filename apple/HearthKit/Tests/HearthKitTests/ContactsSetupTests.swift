@@ -84,6 +84,14 @@ struct ContactsSetupTests {
         #expect(setup.state == .notAdded && model().state == .notAdded)
     }
 
+    @Test func aCheckAnsweredDuringRemoveKeepsTheRemoveSteps() async {
+        let setup = model()
+        await setup.add(deviceName: "iPad", opener: RecordingOpener())
+        core.whileCheckingState = { await setup.remove() }
+        await setup.refresh()
+        #expect(setup.state == .removed, "the check's gone answer replaced the steps")
+    }
+
     @Test func revokedOnTheWebReadsAsNotAdded() async {
         let setup = model()
         await setup.add(deviceName: "iPad", opener: RecordingOpener())
