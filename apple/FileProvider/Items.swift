@@ -51,6 +51,11 @@ final class RootItem: NSObject, NSFileProviderItem {
     var filename: String { "Hearth" }
     var contentType: UTType { .folder }
     var capabilities: NSFileProviderItemCapabilities { [.allowsReading, .allowsContentEnumerating, .allowsAddingSubItems] }
+    /// A replicated provider's items all carry a version; the root's never
+    /// changes (its contents are its children's).
+    var itemVersion: NSFileProviderItemVersion {
+        NSFileProviderItemVersion(contentVersion: Data("root".utf8), metadataVersion: Data("root".utf8))
+    }
 }
 
 /// A folder's items in pages, from the store (listed again from Hearth

@@ -113,6 +113,17 @@ else
   shots=$HOME/Library/Containers/com.danvics.hearth.uitests.xctrunner/Data/tmp/HearthShots
 fi
 [ "$part" = budgets ] && configs=
+# The File Provider's side of testFilesApp: the extension's own log lines,
+# what fileproviderd said of Hearth's domain, and any crash report of the
+# extension (a simulator's crashes are written on the host).
+provider_logs() {
+  [ -n "$sim" ] || return 0
+  xcrun simctl spawn "$udid" log show --last 90m --style compact --predicate \
+    'process == "HearthFiles" OR (process == "fileproviderd" AND eventMessage CONTAINS[c] "com.danvics.hearth")' \
+    >"$out/logs/fileprovider-$device.log" 2>&1
+  cp "$HOME"/Library/Logs/DiagnosticReports/HearthFiles* "$out/logs/" 2>/dev/null
+  echo "  File Provider log: $(wc -l <"$out/logs/fileprovider-$device.log") lines; crash reports: $(ls "$out/logs" | grep -c '^HearthFiles')"
+}
 for c in $configs; do
   theme=${c%%:*} text=${c##*:}
   if [ -n "$sim" ]; then
@@ -139,6 +150,7 @@ done
 # then five counted to the Files list and
 # five with /Big opened at start (HEARTH_TEST_OPEN).
 if [ "$part" = ui ]; then
+  provider_logs
   ls "$out/shots" | sed 's/^/  /'
   exit $rc
 fi
