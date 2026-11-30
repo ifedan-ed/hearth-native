@@ -90,9 +90,36 @@ fun WebScreen(
 suspend fun openPlace(core: HearthInterface, views: WebViews, key: String, next: String) {
     val place = views.place(key)
     if (place.started) return
-    val t: WebTicket = core.webTicket(next)
-    if (place.started) return
+    // One exchange signs every view in (WebViews.session): the first
+    // place makes it; the others wait for it and load their page.
+    val signing = views.session
+    if (signing != null && kotlinx.coroutines.withTimeoutOrNull(SIGN_IN_WAIT_MS) { signing.await() } == true) {
+        if (place.started) return
+        views.attach(place)
+        place.start { it.loadUrl(views.base + next) }
+        return
+    }
+    val done = kotlinx.coroutines.CompletableDeferred<Boolean>()
+    views.session = done
+    val t: WebTicket = try {
+        core.webTicket(next)
+    } catch (e: CoreException) {
+        done.complete(false)
+        if (views.session === done) views.session = null
+        throw e
+    }
+    if (place.started) {
+        done.complete(false)
+        if (views.session === done) views.session = null
+        return
+    }
+    views.base = Uri.parse(t.exchangeUrl).let { "${it.scheme}://${it.encodedAuthority}" }
     views.attach(place)
+    place.finished = { done.complete(true) }
     val form = "ticket=" + Uri.encode(t.ticket) + "&next=" + Uri.encode(t.next)
     place.start { it.postUrl(t.exchangeUrl, form.toByteArray()) }
 }
+
+/** How long a place waits for the first place's sign-in before making
+ *  its own (a slow network; the first place's page never loading). */
+private const val SIGN_IN_WAIT_MS = 20_000L
