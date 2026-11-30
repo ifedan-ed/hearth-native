@@ -1,0 +1,1 @@
+Files, mail and talk from your own Hearth server, with files kept on the device for use offline.

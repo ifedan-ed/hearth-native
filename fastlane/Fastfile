@@ -159,4 +159,49 @@ platform :ios do
     write_version(dir, version, build)
     testflight_upload(ipa: final) if type == "appstore"
   end
+
+  # The App Store listing: the text (fastlane/metadata), the screenshots
+  # (fastlane/screenshots), the age rating (fastlane/rating_config.json)
+  # and App Review's details, uploaded to the version hearthVersion names.
+  # Never a binary and never a submission: Maintainer sends it for review in
+  # App Store Connect. Runs on the maintainer's machine, not in the
+  # mirror's CI, because App Review's demo account and contact are private:
+  # they come from the environment (REVIEW_DEMO_USER, REVIEW_DEMO_PASSWORD,
+  # REVIEW_FIRST_NAME, REVIEW_LAST_NAME, REVIEW_PHONE, REVIEW_EMAIL; the
+  # contact may be left empty until it is known). The notes are public
+  # (fastlane/review_notes.txt).
+  #
+  # Options: screenshots ("true" uploads them too, replacing those there).
+  lane :listing do |options|
+    version, = hearth_version
+    shots = options[:screenshots].to_s == "true"
+    review = {
+      demo_user: required_env("REVIEW_DEMO_USER"),
+      demo_password: required_env("REVIEW_DEMO_PASSWORD"),
+      notes: File.read(File.join(__dir__, "review_notes.txt")).strip
+    }
+    { first_name: "REVIEW_FIRST_NAME", last_name: "REVIEW_LAST_NAME",
+      phone_number: "REVIEW_PHONE", email_address: "REVIEW_EMAIL" }.each do |key, name|
+      review[key] = ENV[name] unless ENV[name].to_s.empty?
+    end
+    deliver(
+      api_key: asc_api_key,
+      app_identifier: APPLE_TARGETS.fetch("Hearth"),
+      platform: "ios",
+      app_version: version,
+      languages: ["en-US"],
+      metadata_path: File.join(__dir__, "metadata"),
+      screenshots_path: File.join(__dir__, "screenshots"),
+      app_rating_config_path: File.join(__dir__, "rating_config.json"),
+      app_review_information: review,
+      skip_binary_upload: true,
+      skip_screenshots: !shots,
+      overwrite_screenshots: shots,
+      submit_for_review: false,
+      automatic_release: false,
+      run_precheck_before_submit: false,
+      # No HTML preview to confirm: the text is reviewed in git.
+      force: true
+    )
+  end
 end
