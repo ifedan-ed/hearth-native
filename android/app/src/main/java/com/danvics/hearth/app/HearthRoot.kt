@@ -296,12 +296,12 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
     web?.let { next ->
         if (webKept && views.has(KeptOffice.KEY)) {
             val close = { kept.close(); web = null; webName = null; webKept = false }
-            WebScreen(services.hearth, views, KeptOffice.KEY, KeptOffice.IDLE, webName ?: webTitle(s.account, next), onBack = close, pageHistory = false)
+            WebScreen(services.hearth, views, KeptOffice.KEY, KeptOffice.IDLE, webName ?: webTitle(s.account, next), onBack = close, pageHistory = false, followsPage = true)
             return
         }
         val key = "open:$next"
         val close = { views.drop(key); web = null; webName = null }
-        WebScreen(services.hearth, views, key, next, webName ?: webTitle(s.account, next), onBack = close)
+        WebScreen(services.hearth, views, key, next, webName ?: webTitle(s.account, next), onBack = close, followsPage = true)
         return
     }
 
