@@ -746,12 +746,14 @@ final class HearthUITests: XCTestCase {
         }
         // The sidebar keeps only the rows in view: one out of view (Mail
         // below the folders, My files above them) is brought in first.
-        let row = app.cells.containing(.any, identifier: id).firstMatch
-        if !row.waitForExistence(timeout: 5) {
-            for _ in 0..<6 where !row.exists { drag(0.75, 0.35) }
-            for _ in 0..<12 where !row.exists { drag(0.35, 0.75) }
+        // The row's own element, not "the cell containing it": a cell
+        // query matched another row's cell once the sidebar listed more
+        // (the tap landed on a folder, run 13 on iPad).
+        let text = element(id)
+        if !text.waitForExistence(timeout: 5) {
+            for _ in 0..<6 where !text.exists { drag(0.75, 0.35) }
+            for _ in 0..<12 where !text.exists { drag(0.35, 0.75) }
         }
-        let text = row.exists ? row : element(id)
         XCTAssertTrue(text.waitForExistence(timeout: 5), "\(id) did not appear")
         let screen = app.frame
         for _ in 0..<5 where text.frame.maxY > screen.maxY - 60 { drag(0.75, 0.35) }
