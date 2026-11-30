@@ -21,7 +21,15 @@ import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.semantics.SemanticsPropertyReceiver
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.navigationBars
+import kotlin.math.roundToInt
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import com.danvics.hearth.ui.HearthTopBar
 
@@ -36,6 +44,7 @@ import com.danvics.hearth.ui.HearthTopBar
  * [place]'s view is kept by [WebViews] across visits, its first page
  * started by whoever opened the place (openPlace, a share's screen).
  */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun WebPage(
     title: String,
@@ -86,15 +95,31 @@ fun WebPage(
     }
     val ground = MaterialTheme.colorScheme.background
     val accent = MaterialTheme.colorScheme.primary
+    // Back in the bar whenever the page has somewhere to go back to (a
+    // book opened from Library, a mail from its list), as the system's
+    // back gesture does; else the screen's own back, if any.
+    val back: (() -> Unit)? = if (pageHistory && place.canGoBack) ({ place.view.goBack() }) else onBack
+    // The covered foot: how far the view reaches into the system's bars
+    // at the screen's foot (none with the phones' foot below it; the
+    // gesture bar on a screen opened over it, and on tablets). With the
+    // keyboard up the page's own keyboard handling takes over.
+    val density = LocalDensity.current
+    val navBottom = WindowInsets.navigationBars.getBottom(density)
+    val imeUp = WindowInsets.isImeVisible
+    val root = LocalView.current.rootView
     Column(Modifier.fillMaxSize().background(ground)) {
-        HearthTopBar(title, onBack = onBack, actions = actions)
+        HearthTopBar(title, onBack = back, actions = actions)
         Box(Modifier.fillMaxWidth().height(2.dp)) {
             if (place.loading) LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp), color = accent, trackColor = ground)
         }
         // One node per place: switching tabs from one web place to another
         // must not reuse the frame holding the other place's view.
         key(place) { AndroidView(
-            modifier = Modifier.fillMaxSize().testTag(tag).semantics { webPath = place.path },
+            modifier = Modifier.fillMaxSize().testTag(tag).semantics { webPath = place.path }.onGloballyPositioned { c ->
+                val bottom = c.boundsInRoot().bottom
+                val covered = if (imeUp) 0f else (bottom - (root.height - navBottom)).coerceAtLeast(0f)
+                place.setBottomInset(with(density) { covered.toDp().value.roundToInt() })
+            },
             factory = { context ->
                 PinchAwareRefresh(context).apply {
                     // A view kept from an earlier visit leaves its old frame first.

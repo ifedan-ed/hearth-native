@@ -13,6 +13,8 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.danvics.hearth.Flows.WAIT
+import androidx.compose.ui.test.hasContentDescription
+import org.junit.Assert.assertTrue
 import com.danvics.hearth.Flows.backIfShown
 import com.danvics.hearth.Flows.password
 import com.danvics.hearth.Flows.openRow
@@ -87,6 +89,19 @@ class FilesFlowTest {
             compose.onNodeWithTag("nav:talk").performClick()
             compose.webPage("/talk")
             Device.shot("talk-web")
+            // The page is told how much of its foot the app covers: none on
+            // a phone, whose pill sits below the page, the gesture or button
+            // bar on a tablet, where the page reaches the screen's foot.
+            val inset = Flows.inPage(scenario, "/talk", "getComputedStyle(document.documentElement).getPropertyValue('--app-bottom-inset').trim()").trim('"')
+            assertTrue("covered foot: $inset", Regex("\\d+px").matches(inset))
+            // Back in the bar walks the page's own history.
+            val back = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext.getString(R.string.back)
+            Flows.inPage(scenario, "/talk", "document.querySelector('a').click()")
+            compose.webPage("/further/talk")
+            compose.waitUntilAtLeastOneExists(hasContentDescription(back), WAIT)
+            Device.shot("talk-further")
+            compose.onNode(hasContentDescription(back)).performClick()
+            compose.webPage("/talk")
             // An office document opens in Hearth Office, full screen, with
             // its name in the bar; back returns to Files.
             compose.files()
