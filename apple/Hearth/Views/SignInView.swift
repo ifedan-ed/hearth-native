@@ -9,8 +9,15 @@ struct SignInView: View {
     @State private var passkeys = PlatformPasskeys()
     @Environment(\.colours) private var colours
     @FocusState private var focus: Field?
+    @Environment(\.restart) private var restart
+    @Environment(AppModel.self) private var app
+    /// The Server field, offering the server in use (the last one typed).
+    @State private var field = ServerField()
 
-    private enum Field { case login, password, code }
+    private enum Field { case server, login, password, code }
+
+    /// The server the core was made with (the field's starting value).
+    private var current: String? { ServerAddress.origin(app.links.origin.absoluteString) }
 
     var body: some View {
         NavigationStack {
@@ -41,6 +48,23 @@ struct SignInView: View {
     }
 
     @ViewBuilder private var credentials: some View {
+        // The server in use; another Hearth can be typed, checked and
+        // kept (the app then starts again over it).
+        Section {
+            field.textField
+                .focused($focus, equals: .server)
+                .submitLabel(.next)
+                .onSubmit { useServer(); focus = .login }
+                .onChange(of: focus) { old, _ in if old == .server { useServer() } }
+            if let problem = field.problem {
+                Text(problem)
+                    .foregroundStyle(Color(colours.danger))
+                    .accessibilityIdentifier("signin.server.error")
+            }
+        } header: {
+            Text("Server")
+        }
+        .onAppear { if field.text.isEmpty { field.text = current.map(ServerAddress.shown) ?? "" } }
         Section {
             TextField("Username or email", text: $model.login)
                 .textContentType(.username)
@@ -64,10 +88,14 @@ struct SignInView: View {
                 .disabled(!model.canSubmitCredentials)
                 .keyboardShortcut(.defaultAction)
                 .accessibilityIdentifier("signin.submit")
-            Button("Sign in with a passkey", systemImage: "person.badge.key") {
-                Task { await model.passkey(using: passkeys) }
+            // Passkeys work for the Hearth whose domain the app's
+            // associated domains name (where they were registered) alone.
+            if current == LaunchSettings.builtInServer {
+                Button("Sign in with a passkey", systemImage: "person.badge.key") {
+                    Task { await model.passkey(using: passkeys) }
+                }
+                .accessibilityIdentifier("signin.passkey")
             }
-            .accessibilityIdentifier("signin.passkey")
             Button("Email me a code", systemImage: "envelope") {
                 Task { await model.mailCode() }
             }
@@ -176,6 +204,17 @@ extension SignInModel.SecondFactor {
         case .totp: "Authenticator code"
         case .backupCode: "Backup code"
         case .passkey: "Passkey"
+        }
+    }
+}
+
+extension SignInView {
+    /// Keeps the Server field's address when it names another Hearth than
+    /// the one in use (checked first), and starts the app again over it.
+    fileprivate func useServer() {
+        let field = field
+        Task {
+            if await field.keep(current: current) { restart.run() }
         }
     }
 }

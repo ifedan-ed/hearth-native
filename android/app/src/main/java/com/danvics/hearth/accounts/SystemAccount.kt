@@ -163,7 +163,7 @@ object SystemAccount {
     fun config(context: Context, account: Account): DavConfig {
         val am = AccountManager.get(context)
         return DavConfig(
-            dataDir = File(context.noBackupFilesDir, "core").path,
+            dataDir = File(context.noBackupFilesDir, coreFolder(context)).path,
             userId = am.getUserData(account, USER_ID).toLong(),
             davUrl = am.getUserData(account, DAV_URL),
             username = account.name.substringBeforeLast('@'),
@@ -171,5 +171,12 @@ object SystemAccount {
             platform = "android",
             build = BuildConfig.VERSION_CODE.toUInt(),
         )
+    }
+
+    /** The core's folder for the server in use (one per server). */
+    private fun coreFolder(context: Context): String {
+        // A synced account exists only once signed in, so a server is known.
+        val origin = com.danvics.hearth.app.HearthApplication.origin(context) ?: BuildConfig.HEARTH_ORIGIN
+        return com.danvics.hearth.signin.ServerAddress.folder(origin, BuildConfig.HEARTH_ORIGIN, "core")
     }
 }
