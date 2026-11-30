@@ -98,8 +98,8 @@ class SystemAccountModel(
         viewModelScope.launch {
             state.value = try {
                 SystemAccount.appPasswordId(context, a)?.let { core.davAccountRevoke(it) }
-                withContext(Dispatchers.IO) { SystemAccount.remove(context, a) }
-                SystemAccountState.Off
+                // The screen says what the device holds, not what was asked.
+                if (withContext(Dispatchers.IO) { SystemAccount.remove(context, a) }) current() else SystemAccountState.Failed("")
             } catch (e: CoreException.Offline) {
                 SystemAccountState.Failed("")
             } catch (e: CoreException) {

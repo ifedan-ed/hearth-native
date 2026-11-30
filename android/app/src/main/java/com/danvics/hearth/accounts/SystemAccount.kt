@@ -6,6 +6,7 @@ import android.accounts.AccountManager
 import android.content.ContentResolver
 import android.content.Context
 import android.os.Bundle
+import android.util.Log
 import android.provider.CalendarContract
 import android.provider.ContactsContract
 import com.danvics.hearth.BuildConfig
@@ -58,6 +59,12 @@ object SystemAccount {
      *  Push from Hearth (decision D6) will take the place of the wait. */
     const val PERIODIC_SECONDS = 60L * 60
 
+    /** Removing the account: tries, and the wait between them while a
+     *  cancelled sync lets go of it. */
+    private const val REMOVE_TRIES = 5
+    private const val REMOVE_WAIT_MS = 400L
+    private const val TAG = "hearth.accounts"
+
     private const val USER_ID = "user_id"
     private const val DAV_URL = "dav_url"
     private const val APP_PASSWORD_ID = "app_password_id"
@@ -98,8 +105,19 @@ object SystemAccount {
     /** Takes the account off the device: Android removes its contacts and
      *  calendars with it (the core's sync state is forgotten when an
      *  account is added again: see [fresh]). */
-    fun remove(context: Context, account: Account) {
-        AccountManager.get(context).removeAccountExplicitly(account)
+    fun remove(context: Context, account: Account): Boolean {
+        // A sync under way holds the account: stopped first, so the
+        // removal does not race it (seen on a tablet: the removal answered
+        // false while the first fill was still running).
+        for (a in authorities(context)) ContentResolver.cancelSync(account, a)
+        val am = AccountManager.get(context)
+        repeat(REMOVE_TRIES) { i ->
+            if (am.removeAccountExplicitly(account)) return true
+            if (am.getAccountsByType(account.type).none { it == account }) return true
+            Log.w(TAG, "the account was not removed (try ${i + 1})")
+            Thread.sleep(REMOVE_WAIT_MS)
+        }
+        return false
     }
 
     /** The app password's id on Hearth (to revoke it). */
