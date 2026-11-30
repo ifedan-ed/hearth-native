@@ -1,6 +1,7 @@
 // The store's entries as the Files app's items, and the enumerators that
 // page through a folder and through what changed.
 
+import CryptoKit
 import FileProvider
 import HearthCore
 import HearthKit
@@ -37,10 +38,16 @@ final class Item: NSObject, NSFileProviderItem {
     }
     /// The content's version is Hearth's etag; the metadata's changes with
     /// anything the Files app shows.
+    /// Each is a SHA-256 of its parts (32 bytes): the system takes versions
+    /// of at most 128 bytes, and the metadata's parts hold the folder's
+    /// path and the name, which together can be longer; an empty etag (a
+    /// folder's) still gives a version.
     var itemVersion: NSFileProviderItemVersion {
-        NSFileProviderItemVersion(contentVersion: Data(entry.etag.utf8),
-                                  metadataVersion: Data("\(entry.name)|\(entry.parent)|\(entry.favourite)|\(entry.mtimeMs)".utf8))
+        NSFileProviderItemVersion(contentVersion: Self.digest("\(entry.etag)|\(entry.size)"),
+                                  metadataVersion: Self.digest("\(entry.name)|\(entry.parent)|\(entry.favourite)|\(entry.mtimeMs)"))
     }
+
+    static func digest(_ text: String) -> Data { Data(SHA256.hash(data: Data(text.utf8))) }
     var favoriteRank: NSNumber? { entry.favourite ? NSNumber(value: 1) : nil }
 }
 
@@ -88,6 +95,12 @@ final class Enumerator: NSObject, NSFileProviderEnumerator, @unchecked Sendable 
             if offset == 0 { try? await catalog.refresh(container) }
             do {
                 let p = try catalog.page(container, from: offset)
+                // The first page of a listing, kept with its size: the
+                // Files app's "Content Unavailable" with this line before
+                // it was the system refusing what it was handed.
+                if offset == 0 {
+                    Diagnostics.record("files", "enumerate", detail: "\(container == ProviderCatalog.root ? "top" : "folder"): \(p.items.count) items, \(Diagnostics.memoryLeft())")
+                }
                 observer.didEnumerate(p.items.map { Item($0, parent: catalog.parentIdentifier($0)) })
                 observer.finishEnumerating(upTo: p.next.map { NSFileProviderPage(ProviderCatalog.data(Int64($0))) })
             } catch {
@@ -112,6 +125,12 @@ final class Enumerator: NSObject, NSFileProviderEnumerator, @unchecked Sendable 
     }
 
     func currentSyncAnchor(completionHandler: @escaping (NSFileProviderSyncAnchor?) -> Void) {
-        completionHandler((try? catalog.anchor()).map { NSFileProviderSyncAnchor(ProviderCatalog.data($0)) })
+        do {
+            completionHandler(NSFileProviderSyncAnchor(ProviderCatalog.data(try catalog.anchor())))
+        } catch {
+            // No anchor: the system cannot ask for changes. Kept for Problems.
+            Diagnostics.record("files", "anchor", error)
+            completionHandler(nil)
+        }
     }
 }
