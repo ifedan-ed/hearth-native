@@ -50,7 +50,23 @@ class WebViews(private val context: Context, private val host: String) {
     fun forget() {
         views.values.forEach { it.view.destroy() }
         views.clear()
+        session = null
+        base = ""
     }
+
+    /**
+     * The web session's sign-in: the first place's ticket exchange, done
+     * when its page has loaded (true) or failed (false). The views share
+     * one cookie jar, so that one exchange signs every view in; a second
+     * exchange would end the first one's session on Hearth and leave the
+     * pages already loaded with a stale CSRF token (Talk's first open
+     * then failed: "Something went wrong"). Later places wait for it and
+     * load their page directly (openPlace).
+     */
+    internal var session: kotlinx.coroutines.CompletableDeferred<Boolean>? = null
+
+    /** Hearth's origin, from the first exchange's address. */
+    internal var base = ""
 
     @SuppressLint("SetJavaScriptEnabled", "JavascriptInterface") // Hearth's pages are a web app, of the app's own Hearth.
     private fun make(): WebView = WebView(context).apply {
@@ -114,6 +130,8 @@ class WebViews(private val context: Context, private val host: String) {
             override fun onPageFinished(view: WebView, url: String?) {
                 place.loading = false
                 place.painted = true
+                place.finished?.invoke()
+                place.finished = null
                 place.path = url?.let(Uri::parse)?.path.orEmpty()
                 view.evaluateJavascript(TOUCH_WATCH, null)
             }
@@ -227,6 +245,10 @@ class WebPlace internal constructor(val view: WebView) {
     /** Opens the system's picker for the page's file input (set by the
      *  screen showing the place); answers through the callback. */
     internal var chooser: ((ValueCallback<Array<Uri>>, WebChromeClient.FileChooserParams) -> Unit)? = null
+
+    /** Told once when the first page finishes loading (the session's
+     *  sign-in, WebViews.session). */
+    internal var finished: (() -> Unit)? = null
 
     /** Pull to refresh's question: is the touched pane at its top? */
     internal val scroll = ScrollWatch()
