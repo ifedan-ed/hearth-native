@@ -139,6 +139,7 @@ class WebViews(private val context: Context, private val host: String) {
             override fun onPageCommitVisible(view: WebView, url: String?) {
                 // Every new page learns the bar's height before it is seen.
                 place.applyInset()
+                place.canGoBack = view.canGoBack()
                 place.painted = true
                 com.danvics.hearth.app.Timings.end(place.paintSpan)
             }
@@ -149,12 +150,16 @@ class WebViews(private val context: Context, private val host: String) {
                 place.finished?.invoke(true)
                 place.finished = null
                 place.path = url?.let(Uri::parse)?.path.orEmpty()
+                place.canGoBack = view.canGoBack()
                 place.applyInset()
                 view.evaluateJavascript(TOUCH_WATCH, null)
             }
 
             override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
                 place.canGoBack = view.canGoBack()
+                // The history may be updated just after this is told (a
+                // page's own move, pushState): read again once it has.
+                view.post { place.canGoBack = view.canGoBack() }
                 // A move inside the page (Hearth's own navigation) too.
                 url?.let(Uri::parse)?.path?.let { place.path = it }
             }
