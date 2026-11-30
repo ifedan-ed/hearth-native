@@ -744,6 +744,9 @@ release_walk() {
     fi
     local p=$out/shots/phone-release-$m
     tap Home || true; sleep 3; adb exec-out screencap -p > "$p-home.png"
+    # Scan: Google's scanner opens (it is Play services' own screen; what
+    # it saves is ScanTest's), pictured, then closed.
+    [ $m = light ] && tap Scan && { sleep 8; adb exec-out screencap -p > "$p-scan.png"; adb shell input keyevent KEYCODE_BACK; sleep 2; }
     tap Files || true; sleep 3; adb exec-out screencap -p > "$p-files.png"
     tap Notes || true; sleep 3; adb exec-out screencap -p > "$p-folder.png"
     adb shell input keyevent KEYCODE_BACK; sleep 1
