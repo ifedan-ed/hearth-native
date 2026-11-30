@@ -17,6 +17,9 @@ struct SettingsView: View {
     @State private var browser = SystemBrowser()
     @State private var confirmSignOut = false
 
+    /// Failures kept by the app and its extensions (Diagnostics).
+    @State private var problems: [Diagnostics.Entry] = []
+
     init(account: Account, core: any HearthProtocol) {
         self.account = account
         _sync = State(initialValue: SyncConnectModel(core: core))
@@ -58,6 +61,21 @@ struct SettingsView: View {
                     .accessibilityIdentifier("settings.contacts")
                 }
             }
+            // What failed in the app and the Files app's Hearth, to send
+            // (Diagnostics): shown only when something did.
+            if !problems.isEmpty {
+                Section("Problems") {
+                    ForEach(Array(problems.enumerated()), id: \.offset) { _, entry in
+                        Text(entry.line).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+                    }
+                    ShareLink("Send report", item: Diagnostics.report())
+                        .accessibilityIdentifier("settings.problems.send")
+                    Button("Clear") {
+                        Diagnostics.clear()
+                        problems = []
+                    }
+                }
+            }
             Section {
                 Button("Sign out", role: .destructive) { confirmSignOut = true }
                     .accessibilityIdentifier("settings.signout")
@@ -65,6 +83,7 @@ struct SettingsView: View {
         }
         .formStyle(.grouped)
         .navigationTitle("Settings")
+        .onAppear { problems = Diagnostics.entries() }
         .confirmationDialog("Sign out", isPresented: $confirmSignOut) {
             Button("Sign out", role: .destructive) {
                 Task {

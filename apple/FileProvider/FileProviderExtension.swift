@@ -19,15 +19,25 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension, 
 
     required init(domain: NSFileProviderDomain) {
         self.domain = domain
-        let core = try? LaunchSettings.read().makeExtensionCore(observer: ExtensionObserver(domain: domain))
-        // Only the kept session: the extension never signs anyone in.
-        if let core, (try? core.restoreKept()) != nil {
-            self.core = core
-            catalog = ProviderCatalog(core: core)
-        } else {
-            self.core = nil
-            catalog = nil
+        // Only the kept session: the extension never signs anyone in. Each
+        // way this can fail is kept for Settings' Problems (Diagnostics).
+        var made: Hearth?
+        do {
+            let core = try LaunchSettings.read().makeExtensionCore(observer: ExtensionObserver(domain: domain))
+            do {
+                if try core.restoreKept() != nil {
+                    made = core
+                } else {
+                    Diagnostics.record("files", "start", detail: "no kept session (signed out)")
+                }
+            } catch {
+                Diagnostics.record("files", "restore", error)
+            }
+        } catch {
+            Diagnostics.record("files", "core", error)
         }
+        core = made
+        catalog = made.map { ProviderCatalog(core: $0) }
         super.init()
     }
 
@@ -78,7 +88,7 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension, 
                 progress.completedUnitCount = 1
                 completionHandler(tmp, Item(now, parent: catalog.parentIdentifier(now)), nil)
             } catch {
-                completionHandler(nil, nil, Self.error(error))
+                completionHandler(nil, nil, Self.error(error, "fetch"))
             }
         }
         return progress
@@ -111,7 +121,7 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension, 
                 guard let e = try core.fileEntry(path: path) else { throw NSFileProviderError(.serverUnreachable) }
                 completionHandler(Item(e, parent: catalog.parentIdentifier(e)), [], false, nil)
             } catch {
-                completionHandler(nil, [], false, Self.error(error))
+                completionHandler(nil, [], false, Self.error(error, "create"))
             }
         }
         return Progress()
@@ -151,7 +161,7 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension, 
                 }
                 completionHandler(Item(e, parent: catalog.parentIdentifier(e)), [], false, nil)
             } catch {
-                completionHandler(nil, [], false, Self.error(error))
+                completionHandler(nil, [], false, Self.error(error, "modify"))
             }
         }
         return Progress()
@@ -170,7 +180,7 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension, 
                 try await core.delete(path: e.path)
                 completionHandler(nil)
             } catch {
-                completionHandler(Self.error(error))
+                completionHandler(Self.error(error, "delete"))
             }
         }
         return Progress()
@@ -192,7 +202,8 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension, 
         return to
     }
 
-    static func error(_ e: Error) -> Error {
+    static func error(_ e: Error, _ operation: String = "call") -> Error {
+        Diagnostics.record("files", operation, e)
         switch e as? CoreError {
         case .Offline: return NSFileProviderError(.serverUnreachable)
         case .SignedOut, .Wiped: return NSFileProviderError(.notAuthenticated)
