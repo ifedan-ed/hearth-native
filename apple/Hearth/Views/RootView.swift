@@ -131,14 +131,15 @@ struct SignedInView: View {
             .sheet(isPresented: $offerShown) {
                 if let setup = app.contactsSetup { ContactsOfferSheet(setup: setup) }
             }
-            // The kept Office page: made once the app has settled, when the
-            // account has Office.
+            // The kept Office page: made once the app has settled. Office,
+            // the PDF app and the reader open from Files, so it comes with
+            // Files (Hearth lists none of them as apps).
             .task {
                 let k = KeptOffice(places: places, core: app.core)
                 kept = k
                 KeptOffice.current = k
                 try? await Task.sleep(for: .seconds(3))
-                if account.apps.contains(where: { $0.id == "office" }) { await k.warm() }
+                if account.apps.contains(where: { $0.id == "files" }) { await k.warm() }
             }
             #if os(iOS)
             .fullScreenCover(item: keptOpen) { open in
