@@ -327,7 +327,21 @@ async fn the_apple_profile_downloads_once() {
     assert!(body.contains("com.apple.carddav.account") && body.contains("com.apple.caldav.account"), "{body}");
     assert!(body.ends_with("200 application/x-apple-aspen-config"));
     assert!(fetch(p.url).await.ends_with("404 application/json"), "one use");
+    // Downloaded is not installed: the password is unused until the
+    // device's Contacts or Calendar signs in with it.
+    assert_eq!(h.dav_account_state(p.id).await.unwrap(), DavAccountState::Unused);
+    let secret = body.split("Password</key><string>").nth(1).and_then(|r| r.split('<').next()).unwrap();
+    let dav = format!("{}/remote.php/dav/principals/users/demo/", s.1);
+    let used = Command::new("curl")
+        .args(["-s", "-o", "/dev/null", "-w", "%{http_code}", "-X", "PROPFIND", "-H", "Depth: 0", "-u"])
+        .arg(format!("demo:{secret}"))
+        .arg(&dav)
+        .output()
+        .unwrap();
+    assert_eq!(String::from_utf8_lossy(&used.stdout), "207");
+    assert_eq!(h.dav_account_state(p.id).await.unwrap(), DavAccountState::Used);
     h.dav_account_revoke(p.id).await.unwrap();
+    assert_eq!(h.dav_account_state(p.id).await.unwrap(), DavAccountState::Gone);
 }
 
 #[tokio::test(flavor = "multi_thread")]

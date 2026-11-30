@@ -12,7 +12,7 @@ struct AppModelTests {
         core.kept = account()
         core.rows["/"] = [entry("/Docs", dir: true), entry("/a.txt")]
         let seen = Box<[BudgetMeasurement]>([])
-        let app = AppModel(core: core, events: CoreEvents().stream, budgets: budgets(seen), links: links)
+        let app = AppModel(core: core, events: CoreEvents().stream, budgets: budgets(seen), links: links, store: MemoryStore())
         #expect(app.phase == .signedIn(account()))
         let root = app.files!.root
         #expect(root.count == 2 && root.entry(at: 0)?.name == "Docs")
@@ -30,7 +30,7 @@ struct AppModelTests {
         core.kept = account()
         core.restored = Restored(account: account(), offline: true)
         let events = CoreEvents()
-        let app = AppModel(core: core, events: events.stream, budgets: budgets(), links: links)
+        let app = AppModel(core: core, events: events.stream, budgets: budgets(), links: links, store: MemoryStore())
         let run = Task { await app.run() }
         // Offline at start: still signed in.
         try? await Task.sleep(for: .milliseconds(50))
@@ -47,7 +47,7 @@ struct AppModelTests {
         core.rows["/"] = (0..<250).map { entry("/f\($0)") }
         core.restored = Restored(account: account(), offline: false)
         let events = CoreEvents()
-        let app = AppModel(core: core, events: events.stream, budgets: budgets(), links: links)
+        let app = AppModel(core: core, events: events.stream, budgets: budgets(), links: links, store: MemoryStore())
         let run = Task { await app.run() }
         let root = app.files!.root
         _ = root.entry(at: 220)
@@ -65,7 +65,7 @@ struct AppModelTests {
 @MainActor
 struct LinkOpeningTests {
     @Test func aLinkWaitsUntilOpened() {
-        let app = AppModel(core: FakeCore(), events: CoreEvents().stream, budgets: budgets(), links: links)
+        let app = AppModel(core: FakeCore(), events: CoreEvents().stream, budgets: budgets(), links: links, store: MemoryStore())
         #expect(app.phase == .signedOut)
         #expect(!app.open(URL(string: "https://elsewhere.test/files")!) && app.route == nil)
         #expect(app.open(URL(string: "https://hearth.test/files/all/Docs")!))
@@ -107,7 +107,7 @@ struct MailedCodeTests {
 
     @Test func webScreensWaitForSignInAndPostTheirTicket() async throws {
         let core = FakeCore()
-        let app = AppModel(core: core, events: CoreEvents().stream, budgets: budgets(), links: links)
+        let app = AppModel(core: core, events: CoreEvents().stream, budgets: budgets(), links: links, store: MemoryStore())
         #expect(app.open(URL(string: "https://hearth.test/mail?open=1:a")!))
         #expect(app.route == .webScreen("/mail?open=1:a") && app.webScreen == nil)
         core.signInAnswer = .success(.signedIn(account: account()))
@@ -211,6 +211,18 @@ struct LauncherAndSyncTests {
     @Test func appsNotNativeAreWebScreens() {
         let items = Launcher.items(for: account(apps: ["files", "mail"]))
         #expect(items.map(\.destination) == [.files, .web(path: "/mail")])
+    }
+
+    @Test func navigationHoldsLibraryTalkAndMail() {
+        let a = account(apps: ["home", "files", "talk", "calendar", "mail", "notes"])
+        // Library, Talk, Mail, whatever the account's order; nothing else.
+        // The Library comes with Files (Hearth lists no app for it).
+        let places = Navigation.webPlaces(a)
+        #expect(places.map(\.id) == ["reader", "talk", "mail"])
+        #expect(places.first?.destination == .web(path: "/files/library"))
+        #expect(places.first?.name == "Library")
+        #expect(Navigation.webPlaces(account(apps: ["files", "notes"])).map(\.id) == ["reader"])
+        #expect(Navigation.webPlaces(account(apps: ["notes"])).isEmpty)
     }
 
     final class Browser: BrowserPresenter {

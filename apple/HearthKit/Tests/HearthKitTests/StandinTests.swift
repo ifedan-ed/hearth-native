@@ -3,6 +3,9 @@
 // Apple quick lane) at HN_STANDIN_ORIGIN.
 
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 import HearthCore
 import Testing
 @testable import HearthKit
@@ -20,6 +23,12 @@ final class MemorySecrets: SecretStore, @unchecked Sendable {
 
 let standin = ProcessInfo.processInfo.environment["HN_STANDIN_ORIGIN"]
 
+/// Something a main-actor closure sets, for a test to read.
+@MainActor
+final class Flag {
+    var on = false
+}
+
 /// A core of its own: a fresh data folder, the secrets given.
 func makeCore(_ secrets: MemorySecrets, events: CoreEvents = CoreEvents(), dir: URL? = nil) throws -> (Hearth, URL) {
     let dir = dir ?? FileManager.default.temporaryDirectory.appendingPathComponent("hearthkit-\(UUID().uuidString)")
@@ -34,7 +43,7 @@ struct StandinTests {
     @Test func demoSignsInAndListsFoldersFirst() async throws {
         let events = CoreEvents()
         let (core, _) = try makeCore(MemorySecrets(), events: events)
-        let app = AppModel(core: core, events: events.stream, budgets: budgets(), links: links)
+        let app = AppModel(core: core, events: events.stream, budgets: budgets(), links: links, store: MemoryStore())
         let run = Task { await app.run() }
         defer { run.cancel() }
         app.signIn.login = "demo"
@@ -49,9 +58,38 @@ struct StandinTests {
         #expect(root.entry(at: 4)?.name == "Budget 2026.xlsx")
     }
 
+    /// Hearth's remote wipe: a 401 `device_wiped` (the stand-in's account
+    /// `wipe`, after POST /standin/wipe) runs the app's wipe, then shows
+    /// sign-in; the core's account data is gone from its folder.
+    @Test func aWipedDeviceRunsTheWipeAndSignsOut() async throws {
+        let events = CoreEvents()
+        let (core, dir) = try makeCore(MemorySecrets(), events: events)
+        let app = AppModel(core: core, events: events.stream, budgets: budgets(), links: links)
+        let wiped = Flag()
+        app.wipe = { wiped.on = true }
+        let run = Task { await app.run() }
+        defer { run.cancel() }
+        app.signIn.login = "wipe"
+        app.signIn.password = "wipe"
+        await app.signIn.submitCredentials()
+        #expect(app.account?.username == "wipe")
+        await app.files!.root.refresh()
+        var r = URLRequest(url: URL(string: standin! + "/standin/wipe")!)
+        r.httpMethod = "POST"
+        _ = try await URLSession.shared.data(for: r)
+        await app.files?.root.refresh()
+        try await until { app.account == nil }
+        #expect(wiped.on)
+        let left = (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []
+        #expect(!left.contains { $0.hasPrefix("account-") })
+        var reset = URLRequest(url: URL(string: standin! + "/standin/reset")!)
+        reset.httpMethod = "POST"
+        _ = try await URLSession.shared.data(for: reset)
+    }
+
     @Test func twoFactorWithACode() async throws {
         let (core, _) = try makeCore(MemorySecrets())
-        let app = AppModel(core: core, events: CoreEvents().stream, budgets: budgets(), links: links)
+        let app = AppModel(core: core, events: CoreEvents().stream, budgets: budgets(), links: links, store: MemoryStore())
         app.signIn.login = "twofa"
         app.signIn.password = "twofa"
         await app.signIn.submitCredentials()
@@ -76,7 +114,7 @@ struct StandinTests {
         _ = try await core.refreshFolder(path: "/Big")
         // A new process over the same device: resume, then open /Big.
         let (again, _) = try makeCore(secrets, dir: dir)
-        let app = AppModel(core: again, events: CoreEvents().stream, budgets: budgets(), links: links)
+        let app = AppModel(core: again, events: CoreEvents().stream, budgets: budgets(), links: links, store: MemoryStore())
         var best = Duration.seconds(1)
         for _ in 0..<5 {
             let files = FilesModel(core: again, budgets: budgets())
@@ -96,7 +134,7 @@ struct StandinTests {
     @Test func mailedCodeAndItsLink() async throws {
         let secrets = MemorySecrets()
         let (core, _) = try makeCore(secrets)
-        let app = AppModel(core: core, events: CoreEvents().stream, budgets: budgets(), links: links)
+        let app = AppModel(core: core, events: CoreEvents().stream, budgets: budgets(), links: links, store: MemoryStore())
         app.signIn.login = "demo@example.org"
         await app.signIn.mailCode()
         #expect(app.signIn.stage == .emailCode(address: "demo@example.org"))
@@ -108,7 +146,7 @@ struct StandinTests {
         #expect(app.account?.username == "demo")
 
         let (other, _) = try makeCore(MemorySecrets())
-        let elsewhere = AppModel(core: other, events: CoreEvents().stream, budgets: budgets(), links: links)
+        let elsewhere = AppModel(core: other, events: CoreEvents().stream, budgets: budgets(), links: links, store: MemoryStore())
         await elsewhere.signIn.openLink(link)
         #expect(elsewhere.signIn.stage == .otherDevice(address: "demo@example.org", code: "123456"))
         #expect(elsewhere.account == nil)

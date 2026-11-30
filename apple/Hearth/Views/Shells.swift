@@ -1,6 +1,9 @@
-// The signed-in frame. Phones: a tab bar with Files and Apps (the
-// launcher). iPad and Mac: a sidebar of Files' places, the launcher in the
-// toolbar (plan 5.2: no app's navigation lists the other apps).
+// The signed-in frame (docs/design.md, "Navigation"). Phones: a tab bar
+// with Home, Files, Library, Talk and Mail; Settings from the account's
+// button. iPad and Mac: a sidebar with Home, Files' places, Library, Talk,
+// Mail and Settings. The app opens on Home, never on a grid of apps; the
+// web places are Hearth's pages in the app's own frame (WebPage.swift),
+// kept warm for the session.
 
 import HearthCore
 import HearthKit
@@ -8,36 +11,49 @@ import SwiftUI
 
 /// The tabs of a phone.
 enum PhoneTab: Hashable {
-    case files, apps
+    case home, files
+    case app(String)
 }
 
 struct PhoneShell: View {
     let account: Account
+    let places: WebPlaces
     @Environment(AppModel.self) private var app
-    @Environment(\.colours) private var colours
-    @State private var tab = PhoneTab.files
+    /// Home, except in the budgets' test builds that open a folder at
+    /// start (Files is where that folder opens).
+    @State private var tab = LaunchSettings.testOpenPath == nil ? PhoneTab.home : PhoneTab.files
     @State private var settingsShown = false
     @State private var place = Place.myFiles
     @State private var presenter = Presenter()
+    @State private var homePresenter = Presenter()
 
     var body: some View {
         if let files = app.files {
+            let main = Navigation.webPlaces(account)
             TabView(selection: $tab) {
-                Tab("Files", systemImage: "folder", value: .files) {
-                    FilesStack(files: files, place: place, root: "/", settingsShown: $settingsShown, launcher: nil,
+                Tab(value: PhoneTab.home) {
+                    NavigationStack {
+                        HomeView(account: account, files: files, presenter: homePresenter) {
+                            place = .recent
+                            tab = .files
+                        }
+                        .toolbar { SettingsButton(shown: $settingsShown, account: account) }
+                        .navigationDestination(for: String.self) {
+                            FolderView(folder: files.folder($0), files: files, presenter: homePresenter)
+                        }
+                    }
+                    .modifier(ItemPresentations(files: files, presenter: homePresenter))
+                    .environment(homePresenter)
+                } label: { TabLabel(title: "Home", icon: "ic_app_home") }
+                Tab(value: PhoneTab.files) {
+                    FilesStack(files: files, place: place, root: "/", settingsShown: $settingsShown, account: account,
                                switcher: $place, presenter: presenter, presents: true)
                         .id(place)
-                }
-                Tab("Apps", systemImage: "square.grid.2x2", value: .apps) {
-                    NavigationStack {
-                        ScrollView {
-                            LauncherGrid(account: account) { opened($0) }
-                                .padding()
-                        }
-                        .background(Color(colours.pageBackground))
-                        .navigationTitle("Apps")
-                        .toolbar { SettingsButton(shown: $settingsShown) }
-                    }
+                } label: { TabLabel(title: "Files", icon: "ic_app_files") }
+                ForEach(main) { item in
+                    Tab(value: PhoneTab.app(item.id)) {
+                        NavigationStack { appScreen(item) }
+                    } label: { TabLabel(title: item.name, icon: AppIcon.name(item.id)) }
                 }
             }
             .sheet(isPresented: $settingsShown) {
@@ -50,60 +66,126 @@ struct PhoneShell: View {
                     place = .myFiles
                 }
             }
+            .task { await prewarm(places, account: account, core: app.core) }
         }
     }
 
-    private func opened(_ destination: AppDestination) {
-        if destination == .files { tab = .files }
+    /// A web place, with Mail's New and the account's button in its bar.
+    @ViewBuilder private func appScreen(_ item: LauncherItem) -> some View {
+        if case .web(let path) = item.destination {
+            AppWebScreen(key: "app.\(item.id)", path: path, title: item.name, places: places)
+                .toolbar {
+                    ComposeButton(item: item, places: places, origin: app.links.origin)
+                    SettingsButton(shown: $settingsShown, account: account)
+                }
+        }
     }
 }
 
-/// The sidebar's selection: a place, or a top folder.
+/// A tab's label: Hearth's icon (Fluent) and the name.
+struct TabLabel: View {
+    let title: String
+    let icon: String
+
+    var body: some View {
+        Label { Text(title) } icon: { Image(icon) }
+    }
+}
+
+/// Mail's New: its web place goes to Hearth's composer.
+struct ComposeButton: ToolbarContent {
+    let item: LauncherItem
+    let places: WebPlaces
+    let origin: URL
+
+    var body: some ToolbarContent {
+        if item.id == "mail" {
+            ToolbarItem(placement: .primaryAction) {
+                Button {
+                    places.place("app.mail").view.load(URLRequest(url: origin.appending(path: "mail/compose")))
+                } label: {
+                    Label { Text("New mail") } icon: { Image("ic_edit") }
+                }
+                .accessibilityIdentifier("mail.compose")
+            }
+        }
+    }
+}
+
+/// The web places start loading a moment after the first screen is up, so
+/// their first visit shows a page, not a loading one.
+@MainActor
+func prewarm(_ places: WebPlaces, account: Account, core: any HearthProtocol) async {
+    try? await Task.sleep(for: .milliseconds(1500))
+    for item in Navigation.webPlaces(account) {
+        if case .web(let path) = item.destination {
+            try? await places.open("app.\(item.id)", path: path, core: core)
+        }
+    }
+}
+
+/// The sidebar's selection.
 enum SidebarItem: Hashable {
+    case home
     case place(Place)
     case folder(String)
+    case app(String)
+    case settings
 }
 
 struct SplitShell: View {
     let account: Account
+    let places: WebPlaces
     @Environment(AppModel.self) private var app
-    @State private var place: SidebarItem? = .place(.myFiles)
+    @Environment(\.colours) private var colours
+    @State private var selection: SidebarItem? = LaunchSettings.testOpenPath == nil ? .home : .place(.myFiles)
     @State private var presenter = Presenter()
-    @State private var launcherShown = false
     @State private var settingsShown = false
 
     var body: some View {
         if let files = app.files {
+            let main = Navigation.webPlaces(account)
             NavigationSplitView {
-                List(selection: $place) {
-                    Section {
+                List(selection: $selection) {
+                    Label { Text("Home") } icon: { Image(selection == .home ? "ic_app_home_on" : "ic_app_home") }
+                        .tag(SidebarItem.home)
+                        .accessibilityIdentifier("nav.home")
+                    Section("Files") {
                         ForEach(Place.allCases, id: \.self) { p in
                             Label(p.title, systemImage: p.symbol).tag(SidebarItem.place(p))
                                 .accessibilityIdentifier("place.\(p.rawValue)")
                         }
-                    }
-                    Section("Folders") {
                         ForEach(files.places, id: \.path) { entry in
-                            Label(entry.name, systemImage: "folder").tag(SidebarItem.folder(entry.path))
+                            Label { Text(entry.name) } icon: { Image("ic_app_files") }.tag(SidebarItem.folder(entry.path))
                                 .accessibilityIdentifier("place.\(entry.path)")
                         }
                     }
+                    Section {
+                        ForEach(main) { item in
+                            Label { Text(item.name) } icon: { Image(AppIcon.name(item.id, on: selection == .app(item.id))) }
+                                .tag(SidebarItem.app(item.id))
+                                .accessibilityIdentifier("nav.\(item.id)")
+                        }
+                    }
+                    #if os(iOS)
+                    Label { Text("Settings") } icon: { Image("ic_settings") }
+                        .tag(SidebarItem.settings)
+                        .accessibilityIdentifier("nav.settings")
+                    #endif
                 }
-                .navigationTitle("Files")
+                .navigationTitle(account.instanceName)
                 #if os(macOS)
-                .navigationSplitViewColumnWidth(min: 180, ideal: 220)
+                .navigationSplitViewColumnWidth(min: 200, ideal: 240)
                 #endif
             } detail: {
-                FilesStack(files: files, place: sidebarPlace, root: sidebarRoot, settingsShown: $settingsShown,
-                           launcher: Launch(account: account, shown: $launcherShown), switcher: nil,
-                           presenter: presenter, presents: false)
-                    .id(place)
+                detail(files)
+                    .id(selection)
             }
             .modifier(ItemPresentations(files: files, presenter: presenter))
             .environment(presenter)
             // A link to a folder: from the top of Files (its stack opens it).
             .onChange(of: app.route, initial: true) {
-                if case .folder = app.route { place = .place(.myFiles) }
+                if case .folder = app.route { selection = .place(.myFiles) }
             }
             .sheet(isPresented: $settingsShown) {
                 NavigationStack { SettingsView(account: account, core: app.core) }
@@ -111,24 +193,39 @@ struct SplitShell: View {
                     .frame(minWidth: 420, minHeight: 360)
                 #endif
             }
+            .task { await prewarm(places, account: account, core: app.core) }
         }
     }
-}
 
-extension SplitShell {
-    private var sidebarPlace: Place {
-        if case .place(let p) = place { p } else { .myFiles }
+    @ViewBuilder private func detail(_ files: FilesModel) -> some View {
+        switch selection ?? .home {
+        case .home:
+            NavigationStack {
+                HomeView(account: account, files: files, presenter: presenter) { selection = .place(.recent) }
+                    #if os(iOS)
+                    .toolbar { SettingsButton(shown: $settingsShown, account: account) }
+                    #endif
+                    .navigationDestination(for: String.self) {
+                        FolderView(folder: files.folder($0), files: files, presenter: presenter)
+                    }
+            }
+        case .place(let p):
+            FilesStack(files: files, place: p, root: "/", settingsShown: $settingsShown, account: account,
+                       switcher: nil, presenter: presenter, presents: false)
+        case .folder(let path):
+            FilesStack(files: files, place: .myFiles, root: path, settingsShown: $settingsShown, account: account,
+                       switcher: nil, presenter: presenter, presents: false)
+        case .app(let id):
+            if let item = Navigation.webPlaces(account).first(where: { $0.id == id }), case .web(let path) = item.destination {
+                NavigationStack {
+                    AppWebScreen(key: "app.\(id)", path: path, title: item.name, places: places)
+                        .toolbar { ComposeButton(item: item, places: places, origin: app.links.origin) }
+                }
+            }
+        case .settings:
+            NavigationStack { SettingsView(account: account, core: app.core) }
+        }
     }
-
-    private var sidebarRoot: String {
-        if case .folder(let path) = place { path } else { "/" }
-    }
-}
-
-/// The launcher in a folder's toolbar (iPad and Mac; phones have a tab).
-struct Launch {
-    let account: Account
-    let shown: Binding<Bool>
 }
 
 /// A folder and the folders opened from it.
@@ -140,7 +237,8 @@ struct FilesStack: View {
     let place: Place
     let root: String
     @Binding var settingsShown: Bool
-    let launcher: Launch?
+    /// Whose avatar the Settings button shows (phones).
+    let account: Account
     /// Phones: the places switched in the top folder's bar.
     let switcher: Binding<Place>?
     @State private var opened: [String]
@@ -153,14 +251,14 @@ struct FilesStack: View {
     let presents: Bool
     @State private var query = ""
 
-    init(files: FilesModel, place: Place, root: String, settingsShown: Binding<Bool>, launcher: Launch?,
+    init(files: FilesModel, place: Place, root: String, settingsShown: Binding<Bool>, account: Account,
          switcher: Binding<Place>?, presenter: Presenter, presents: Bool) {
         self.files = files
         self.presenter = presenter
         self.presents = presents
         self.place = place
         self.root = root
-        self.launcher = launcher
+        self.account = account
         self.switcher = switcher
         _settingsShown = settingsShown
         _opened = State(initialValue: [])
@@ -189,9 +287,6 @@ struct FilesStack: View {
                     }
             }
         }
-        #if os(macOS)
-        .toolbar { launcherButton }
-        #endif
         // A link to a folder opens it here, with the folders above it.
         .onChange(of: app.route, initial: true) {
             guard root == "/", case .folder(let path) = app.route else { return }
@@ -204,25 +299,6 @@ struct FilesStack: View {
             guard root == "/", let path = LaunchSettings.testOpenPath else { return }
             try? await Task.sleep(for: .seconds(1))
             opened = [path]
-        }
-        // One sheet for the stack (each folder's toolbar has the button).
-        .sheet(isPresented: launcher?.shown ?? .constant(false)) {
-            if let launcher {
-                NavigationStack {
-                    ScrollView {
-                        LauncherGrid(account: launcher.account) { _ in launcher.shown.wrappedValue = false }
-                            .padding()
-                    }
-                    .navigationTitle("Apps")
-                    .toolbar {
-                        ToolbarItem(placement: .cancellationAction) {
-                            Button("Done") { launcher.shown.wrappedValue = false }
-                                .accessibilityIdentifier("launcher.done")
-                        }
-                    }
-                }
-                .frame(minWidth: 360, minHeight: 300)
-            }
         }
     }
 
@@ -255,8 +331,7 @@ struct FilesStack: View {
                 }
             }
             #if os(iOS)
-            launcherButton
-            SettingsButton(shown: $settingsShown)
+            SettingsButton(shown: $settingsShown, account: account)
             #endif
         }
     }
@@ -268,15 +343,14 @@ struct FilesStack: View {
             .overlay {
                 if !query.trimmingCharacters(in: .whitespaces).isEmpty {
                     SearchResults(search: files.search, files: files, presenter: presenter)
-                        .background(Color(colours.surface))
+                        .background(Color(colours.page))
                 }
             }
             .modifier(Searching(query: $query, files: files))
             .toolbar {
                 TransfersButton(model: files.transfers, presenter: presenter)
                 #if os(iOS)
-                launcherButton
-                SettingsButton(shown: $settingsShown)
+                SettingsButton(shown: $settingsShown, account: account)
                 #endif
             }
     }
@@ -288,28 +362,20 @@ struct FilesStack: View {
         .navigation
         #endif
     }
-
-    /// The launcher's button. On iOS each folder's bar carries it; on the
-    /// Mac the stack carries it once, so opening a folder does not rebuild
-    /// the window's toolbar (part of the folder budget, plan 5.4).
-    @ToolbarContentBuilder private var launcherButton: some ToolbarContent {
-        if let launcher {
-            ToolbarItem(placement: .primaryAction) {
-                Button("Apps", systemImage: "square.grid.2x2") { launcher.shown.wrappedValue = true }
-                    .accessibilityIdentifier("launcher.open")
-            }
-        }
-    }
 }
 
 /// Settings on a phone or iPad (the Mac has its own Settings window).
 struct SettingsButton: ToolbarContent {
     @Binding var shown: Bool
+    let account: Account
 
     var body: some ToolbarContent {
         ToolbarItem(placement: .primaryAction) {
-            Button("Settings", systemImage: "person.crop.circle") { shown = true }
-                .accessibilityIdentifier("settings.open")
+            Button { shown = true } label: {
+                Avatar(name: account.displayName.isEmpty ? account.username : account.displayName, size: 30)
+            }
+            .accessibilityLabel("Settings")
+            .accessibilityIdentifier("settings.open")
         }
     }
 }

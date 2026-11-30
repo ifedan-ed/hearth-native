@@ -1,6 +1,7 @@
-// Files' New menu: a folder, and uploads from Photos, the camera (iPhone
-// and iPad) or files. Every upload is copied into the core's staging
-// folder and handed over (owned), so it goes on in the background.
+// Files' New menu and Home's round actions: a folder, and uploads from
+// Photos, the camera (iPhone and iPad) or files. Every upload is copied
+// into the core's staging folder and handed over (owned), so it goes on
+// in the background.
 
 import HearthCore
 import HearthKit
@@ -17,73 +18,56 @@ struct NewMenu: View {
     /// Handed in: toolbar items are outside the stack's environment on the Mac.
     let presenter: Presenter
     let mayCreate: Bool
-    @State private var photosShown = false
-    @State private var photos: [PhotosPickerItem] = []
-    @State private var importerShown = false
-    @State private var cameraShown = false
 
     var body: some View {
         Menu {
-            Button("New folder", systemImage: "folder.badge.plus") {
-                presenter.newName = ""
-                presenter.newFolderIn = dir
-            }
-            .accessibilityIdentifier("new.folder")
-            Button("Photos", systemImage: "photo.on.rectangle") { photosShown = true }
-                .accessibilityIdentifier("new.photos")
-            #if os(iOS)
-            if UIImagePickerController.isSourceTypeAvailable(.camera) {
-                Button("Camera", systemImage: "camera") { cameraShown = true }
-                    .accessibilityIdentifier("new.camera")
-            }
-            #endif
-            Button("Files", systemImage: "doc.badge.plus") { importerShown = true }
-                .accessibilityIdentifier("new.files")
-            #if HEARTH_TEST_SEAMS
-            // The UI tests' stand-in for a picker (which a test cannot
-            // drive): a small file made here, uploaded as a picked one is.
-            if ProcessInfo.processInfo.environment["HEARTH_TEST_UPLOAD"] == "1" {
-                Button("Test file") { uploadTestFile() }
-                    .accessibilityIdentifier("new.testfile")
-            }
-            #endif
+            NewChoices(dir: dir, files: files, presenter: presenter)
         } label: {
-            Label("New", systemImage: "plus")
+            Label { Text("New") } icon: { Image("ic_add") }
         }
         .disabled(!mayCreate)
         .accessibilityIdentifier("new.menu")
-        .photosPicker(isPresented: $photosShown, selection: $photos, maxSelectionCount: 50, matching: .any(of: [.images, .videos]))
-        .onChange(of: photos) {
-            let picked = photos
-            photos = []
-            Task { await upload(picked) }
-        }
-        .fileImporter(isPresented: $importerShown, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
-            guard case .success(let urls) = result else { return }
-            for url in urls {
-                let scoped = url.startAccessingSecurityScopedResource()
-                files.upload(copyOf: url, into: dir)
-                if scoped { url.stopAccessingSecurityScopedResource() }
-            }
-        }
+    }
+}
+
+/// The things one can make or add into `dir`: a folder, photos, a photo
+/// taken now (iPhone and iPad), files. Each choice only says what it is
+/// for; the pickers belong to the Presenter's presentations
+/// (NewPresentations), so Home's round actions start the same ones.
+struct NewChoices: View {
+    let dir: String
+    let files: FilesModel
+    let presenter: Presenter
+
+    var body: some View {
         #if os(iOS)
-        .fullScreenCover(isPresented: $cameraShown) {
-            CameraPicker { file in
-                files.upload(copyOf: file, into: dir)
-                try? FileManager.default.removeItem(at: file.deletingLastPathComponent())
-            }
-            .ignoresSafeArea()
+        if DocumentCamera.supported {
+            Button { presenter.scanInto = dir } label: { Label { Text("Scan") } icon: { Image("ic_scan") } }
+                .accessibilityIdentifier("new.scan")
         }
         #endif
-    }
-
-    /// Each picked photo or video, as its original file.
-    private func upload(_ items: [PhotosPickerItem]) async {
-        for item in items {
-            guard let picked = try? await item.loadTransferable(type: PickedFile.self) else { continue }
-            files.upload(copyOf: picked.url, into: dir)
-            try? FileManager.default.removeItem(at: picked.url.deletingLastPathComponent())
+        Button { presenter.newName = ""; presenter.newFolderIn = dir } label: {
+            Label { Text("New folder") } icon: { Image("ic_folder_plus") }
         }
+        .accessibilityIdentifier("new.folder")
+        Button { presenter.photosInto = dir } label: { Label { Text("Upload photos") } icon: { Image("ic_image_add") } }
+            .accessibilityIdentifier("new.photos")
+        #if os(iOS)
+        if UIImagePickerController.isSourceTypeAvailable(.camera) {
+            Button { presenter.cameraInto = dir } label: { Label { Text("Take photo") } icon: { Image("ic_camera") } }
+                .accessibilityIdentifier("new.camera")
+        }
+        #endif
+        Button { presenter.filesInto = dir } label: { Label { Text("Upload files") } icon: { Image("ic_upload") } }
+            .accessibilityIdentifier("new.files")
+        #if HEARTH_TEST_SEAMS
+        // The UI tests' stand-in for a picker (which a test cannot
+        // drive): a small file made here, uploaded as a picked one is.
+        if ProcessInfo.processInfo.environment["HEARTH_TEST_UPLOAD"] == "1" {
+            Button("Test file") { uploadTestFile() }
+                .accessibilityIdentifier("new.testfile")
+        }
+        #endif
     }
 
     #if HEARTH_TEST_SEAMS
@@ -93,6 +77,82 @@ struct NewMenu: View {
         files.upload(staged: file, into: dir)
     }
     #endif
+}
+
+/// The pickers the Presenter asks for (photos, files, the camera), each
+/// uploading into the folder it was asked for. Every upload is copied into
+/// the core's staging folder and handed over, so it goes on in the
+/// background.
+struct NewPresentations: ViewModifier {
+    let files: FilesModel
+    @Bindable var presenter: Presenter
+    @State private var photos: [PhotosPickerItem] = []
+    /// Where the photos and files picked go: kept apart from the ask,
+    /// which the picker's binding clears before its result arrives.
+    @State private var photosDir = "/"
+    @State private var filesDir = "/"
+
+    func body(content: Content) -> some View {
+        content
+            .photosPicker(isPresented: shown(\.photosInto), selection: $photos, maxSelectionCount: 50,
+                          matching: .any(of: [.images, .videos]))
+            .onChange(of: presenter.photosInto) { if let d = presenter.photosInto { photosDir = d } }
+            .onChange(of: photos) {
+                let picked = photos
+                let dir = photosDir
+                photos = []
+                Task { await upload(picked, into: dir) }
+            }
+            .onChange(of: presenter.filesInto) { if let d = presenter.filesInto { filesDir = d } }
+            .fileImporter(isPresented: shown(\.filesInto), allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
+                let dir = filesDir
+                guard case .success(let urls) = result else { return }
+                for url in urls {
+                    let scoped = url.startAccessingSecurityScopedResource()
+                    files.upload(copyOf: url, into: dir)
+                    if scoped { url.stopAccessingSecurityScopedResource() }
+                }
+            }
+            .sheet(item: $presenter.scanned) { scan in
+                ScanSaveView(scan: scan, files: files) { presenter.scanned = nil }
+            }
+            #if os(iOS)
+            .fullScreenCover(isPresented: shown(\.scanInto)) {
+                let dir = presenter.scanInto ?? "/"
+                DocumentCamera { pages in
+                    // The save sheet comes once the camera's cover has gone
+                    // (one presentation at a time on a view).
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .milliseconds(500))
+                        presenter.scanned = ScannedPages(pages: pages, into: dir)
+                    }
+                }
+                .ignoresSafeArea()
+            }
+            .fullScreenCover(isPresented: shown(\.cameraInto)) {
+                let dir = presenter.cameraInto ?? "/"
+                CameraPicker { file in
+                    files.upload(copyOf: file, into: dir)
+                    try? FileManager.default.removeItem(at: file.deletingLastPathComponent())
+                }
+                .ignoresSafeArea()
+            }
+            #endif
+    }
+
+    /// A picker's shown state: whether the presenter names a folder for it.
+    private func shown(_ key: ReferenceWritableKeyPath<Presenter, String?>) -> Binding<Bool> {
+        Binding(get: { presenter[keyPath: key] != nil }, set: { if !$0 { presenter[keyPath: key] = nil } })
+    }
+
+    /// Each picked photo or video, as its original file.
+    private func upload(_ items: [PhotosPickerItem], into dir: String) async {
+        for item in items {
+            guard let picked = try? await item.loadTransferable(type: PickedFile.self) else { continue }
+            files.upload(copyOf: picked.url, into: dir)
+            try? FileManager.default.removeItem(at: picked.url.deletingLastPathComponent())
+        }
+    }
 }
 
 /// A photo or video from Photos as its original file (copied out of the

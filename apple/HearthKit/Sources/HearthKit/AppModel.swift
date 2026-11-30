@@ -20,6 +20,9 @@ public final class AppModel {
     public private(set) var signIn: SignInModel
     /// The signed-in account's folders; nil while signed out.
     public private(set) var files: FilesModel?
+    /// The signed-in account's Contacts and Calendar setup; nil while
+    /// signed out.
+    public private(set) var contactsSetup: ContactsSetupModel?
     /// Hearth needs a newer build of the app.
     public private(set) var updateRequired = false
     /// The device's store could not be opened (a bug or a full disk).
@@ -39,18 +42,27 @@ public final class AppModel {
     @ObservationIgnored public let budgets: Budgets
     /// Reads the links given to the app against Hearth's address.
     @ObservationIgnored public let links: LinkRouter
+    /// What the app remembers per account (the Contacts and Calendar
+    /// setup's offer and app password id).
+    @ObservationIgnored private let store: any SettingsStore
     /// Told when an account signs in or the session ends: the platform's
     /// own pieces follow (the system Files app's domain, the background
     /// transfers).
     @ObservationIgnored public var sessionChanged: @MainActor (_ signedIn: Bool) -> Void = { _ in }
+    /// Told when Hearth wiped this device (O9, 401 `device_wiped`), before
+    /// the sign-in shows: the platform deletes everything the app holds
+    /// for the account that the core does not (DeviceWipe).
+    @ObservationIgnored public var wipe: @MainActor () -> Void = {}
 
     /// Opens signed in at once when a session is kept on the device, with
     /// the Files list read from the cache: the first frame needs no network.
-    public init(core: any HearthProtocol, events: AsyncStream<CoreEvent>, budgets: Budgets, links: LinkRouter) {
+    public init(core: any HearthProtocol, events: AsyncStream<CoreEvent>, budgets: Budgets, links: LinkRouter,
+                store: any SettingsStore) {
         self.core = core
         self.events = events
         self.budgets = budgets
         self.links = links
+        self.store = store
         var kept: Account?
         do {
             kept = try core.restoreKept()
@@ -63,8 +75,9 @@ public final class AppModel {
         // moment.
         signIn = SignInModel(core: core) { _ in }
         signIn = makeSignIn()
-        if kept != nil {
+        if let kept {
             files = FilesModel(core: core, budgets: budgets)
+            contactsSetup = ContactsSetupModel(core: core, store: store, userId: kept.userId)
             budgets.coldStartBegan()
         }
     }
@@ -104,9 +117,9 @@ public final class AppModel {
     }
 
     /// Opens a screen of Hearth's that is not native yet, signed in.
-    public func openWeb(_ path: String) async {
+    public func openWeb(_ path: String, title: String? = nil) async {
         do {
-            webScreen = try WebScreen(try await core.webTicket(next: path))
+            webScreen = try WebScreen(try await core.webTicket(next: path), title: title)
         } catch {
             notice = CoreErrors.message(error)
         }
@@ -161,6 +174,10 @@ public final class AppModel {
         for await event in events {
             switch event {
             case .signedOut: signedOut()
+            case .wiped:
+                // The app's own (DeviceWipe), then what the model keeps.
+                wipe()
+                wiped()
             case .folderChanged(let path): files?.folderChanged(path)
             case .transfersChanged:
                 // A finished download changes a row's mark (on the device).
@@ -181,6 +198,7 @@ public final class AppModel {
             return
         }
         files = FilesModel(core: core, budgets: budgets)
+        contactsSetup = ContactsSetupModel(core: core, store: store, userId: account.userId)
         phase = .signedIn(account)
         sessionChanged(true)
         if case .webScreen(let path) = route {
@@ -189,9 +207,18 @@ public final class AppModel {
         }
     }
 
+    /// Hearth wiped this device: what the app keeps per account (the
+    /// Contacts and Calendar setup's values) goes too, then sign-in. The
+    /// system's file roots go with the session (sessionChanged).
+    private func wiped() {
+        store.removeAll(prefix: ContactsSetupModel.storePrefix)
+        signedOut()
+    }
+
     private func signedOut() {
         budgets.coldStartAbandoned()
         files = nil
+        contactsSetup = nil
         signIn = makeSignIn()
         phase = .signedOut
         sessionChanged(false)

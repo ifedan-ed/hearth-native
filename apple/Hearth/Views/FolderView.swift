@@ -31,15 +31,19 @@ struct FolderView: View {
             LazyVStack(spacing: 0) {
                 ForEach(0..<folder.count, id: \.self) { index in
                     FileRow(entry: folder.entry(at: index), formats: formats, files: files, presenter: presenter, app: app)
-                        .onAppear { folder.rowAppeared(at: index) }
+                        .onAppear {
+                            folder.rowAppeared(at: index)
+                            // The kept Office page readies the editor for what shows.
+                            if let e = folder.entry(at: index), e.isOffice { KeptOffice.current?.prepare(e.name) }
+                        }
                 }
             }
         }
-        .background(Color(colours.surface))
+        .background(Color(colours.page))
         .accessibilityIdentifier("files.list")
         .overlay {
             if folder.isEmpty {
-                ContentUnavailableView("No files", systemImage: "folder")
+                ContentUnavailableView { Label { Text("No files") } icon: { HearthIcon(name: "ic_app_files", size: 48) } }
             } else if !folder.listed && folder.status == .refreshing {
                 ProgressView()
             }
@@ -112,7 +116,7 @@ struct FileRow: View {
     var chevron = true
     @Environment(\.colours) private var colours
     @Environment(\.dynamicTypeSize) private var typeSize
-    @ScaledMetric(relativeTo: .title3) private var iconWidth: CGFloat = 28
+    @ScaledMetric(relativeTo: .title3) private var iconWidth: CGFloat = 36
     @Environment(\.displayScale) private var displayScale
 
     var body: some View {
@@ -134,8 +138,10 @@ struct FileRow: View {
                 // Mac has the right click, its own way, and no extra control
                 // per row: a folder of 10,000 draws its first rows faster).
                 Menu { ItemMenu(entry: entry, files: files, presenter: presenter, app: app) } label: {
-                    Image(systemName: "ellipsis")
-                        .frame(minWidth: 32, minHeight: 32)
+                    // A plain image, not HearthIcon: the menu's label must stay
+                    // in the accessibility tree (HearthIcon hides itself).
+                    Image("ic_more").renderingMode(.template).resizable().frame(width: 22, height: 22)
+                        .frame(minWidth: 44, minHeight: 44)
                         .contentShape(Rectangle())
                 }
                 .menuStyle(.button)
@@ -167,7 +173,8 @@ struct FileRow: View {
             }
         }
         .padding(.horizontal)
-        .padding(.vertical, 8)
+        .padding(.vertical, 10)
+        .frame(minHeight: 64)
         .contentShape(Rectangle())
         .overlay(alignment: .bottom) {
             Rectangle()
@@ -190,8 +197,9 @@ struct FileRow: View {
                     Text(entry.name)
                         .foregroundStyle(Color(colours.text))
                         .lineLimit(2)
-                    Text(detail ?? "\(formats.size(entry.size)) · \(formats.date(ms: entry.mtimeMs))")
-                        .font(.footnote)
+                        .truncationMode(.middle)
+                    Text(detail ?? (entry.isDir ? formats.date(ms: entry.mtimeMs) : "\(formats.size(entry.size)) · \(formats.date(ms: entry.mtimeMs))"))
+                        .font(.subheadline)
                         .foregroundStyle(Color(colours.muted))
                 }
                 Spacer(minLength: 0)
@@ -247,11 +255,11 @@ struct Thumbnail: View {
             if let image {
                 image.resizable().scaledToFill()
                     .frame(width: width, height: width)
-                    .clipShape(RoundedRectangle(cornerRadius: 4))
+                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
             } else {
-                Image(systemName: FileRow.symbol(entry))
-                    .font(.title3)
-                    .foregroundStyle(entry.isDir ? AnyShapeStyle(.tint) : AnyShapeStyle(Color(colours.muted)))
+                // Fluent's icon for the kind, in the kind's colour (Design.swift).
+                HearthIcon(name: FileKind.icon(entry), size: entry.isDir ? width : width * 0.85)
+                    .foregroundStyle(FileKind.colour(entry, colours) ?? Color(colours.muted))
             }
         }
         .frame(width: width, alignment: .leading)
