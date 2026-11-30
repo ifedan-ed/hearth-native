@@ -55,6 +55,15 @@ targets:
         # The Expo app's icon, so the native app replaces it unchanged.
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.productivity
+        # Export compliance, answered here instead of at every upload. The
+        # core makes its own TLS connections (rustls with ring: AES-GCM,
+        # ChaCha20-Poly1305, ECDHE, SHA-2): standard, published algorithms
+        # besides the system's, no proprietary ones. Apple asks documents
+        # for that only in France (the French declaration), and the app is
+        # not offered there, so it is exempt from the documentation: NO.
+        # Offering it in France needs ANSSI's declaration first, then YES
+        # with ITSEncryptionExportComplianceCode (release/README.md).
+        INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight

@@ -719,6 +719,72 @@ final class HearthUITests: XCTestCase {
         wait("web.page", timeout: 30)
     }
 
+    /// The App Store's screenshots (ci/apple/store-shots.sh), light mode,
+    /// default text, written as store-NN-name. Against the stand-in, the
+    /// native screens: Home, Files, Shared with you, sharing a folder, an
+    /// item's menu. With HN_STORE_LIVE=1 (and HN_LIVE_*), Hearth's own
+    /// pages, for which the stand-in has only a placeholder: a spreadsheet
+    /// in Office, and Talk, from the review account's made-up content.
+    func testStoreShots() throws {
+        try XCTSkipIf(env["HN_STORE"] != "1", "HN_STORE=1: only ci/apple/store-shots.sh takes these")
+        if env["HN_STORE_LIVE"] == "1" {
+            guard let origin = env["HN_LIVE_ORIGIN"], let user = env["HN_LIVE_USER"],
+                  let password = env["HN_LIVE_PASSWORD"] else {
+                throw XCTSkip("HN_LIVE_* name the review account")
+            }
+            launch(reset: true, origin: origin)
+            signIn(user, password)
+            files(timeout: 30)
+            tap("file.Community fair")
+            wait("file.Fair budget.xlsx", timeout: 30)
+            tap("file.Fair budget.xlsx")
+            wait("web.done", timeout: 30)
+            // Office's editor draws a while after its page has loaded.
+            Thread.sleep(forTimeInterval: 15)
+            shot("store", "06-office")
+            tap("web.done")
+            if split {
+                sidebar("nav.talk")
+            } else {
+                app.tabBars.buttons["Talk"].tap()
+            }
+            wait("web.page", timeout: 30)
+            Thread.sleep(forTimeInterval: 8)
+            shot("store", "07-talk")
+            return
+        }
+        try requireStandin()
+        launch(reset: true)
+        signIn("demo", "demo")
+        wait("home")
+        // Recent's thumbnails arrive after its rows.
+        Thread.sleep(forTimeInterval: 3)
+        shot("store", "01-home")
+        files()
+        Thread.sleep(forTimeInterval: 2)
+        shot("store", "02-files")
+        goTo("sharedWithMe")
+        Thread.sleep(forTimeInterval: 2)
+        shot("store", "03-shared")
+        goTo("myFiles")
+        files()
+        openMenu("Documents")
+        choose("action.share", "Share")
+        wait("sharing.createlink")
+        tap("sharing.createlink")
+        wait("sharing.link")
+        Thread.sleep(forTimeInterval: 1)
+        shot("store", "04-sharing")
+        tap("sharing.done")
+        files()
+        tap("file.Documents")
+        wait("file.Contract.pdf")
+        // The menu last: the flow ends with it open.
+        openMenu("Contract.pdf")
+        Thread.sleep(forTimeInterval: 1)
+        shot("store", "05-menu")
+    }
+
     // MARK: Steps
 
     /// On the Mac, a link opened by the test starts a second copy of the

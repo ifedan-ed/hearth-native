@@ -378,6 +378,26 @@ Release builds run on GitHub's runners with fastlane
   kept out of it. The results leave the runner only encrypted with
   [age](https://age-encryption.org) to the publishing server's key.
 
+The App Store listing:
+
+- `fastlane/metadata` holds the listing's text (en-US), its categories
+  and copyright; `fastlane/rating_config.json` the age rating answers;
+  `fastlane/review_notes.txt` the notes for App Review;
+  `fastlane/screenshots` the screenshots.
+- `.github/workflows/store-shots.yml` (`ci/apple/store-shots.sh`) makes
+  the screenshots at the three sizes App Store Connect asks for (6.9" and
+  6.5" iPhone, 13" iPad), in light mode, against the stand-in server's
+  example data, and checks their pixel sizes.
+- `fastlane ios listing [screenshots:true]` uploads the text, the age
+  rating, App Review's details and, on request, the screenshots to the
+  version `hearthVersion` names. It never uploads a build and never
+  submits for review. App Review's demo account and contact come from
+  the environment (`REVIEW_*`), never from this repository.
+- Export compliance is answered in the app's Info.plist
+  (`ITSAppUsesNonExemptEncryption`, set in `apple/project.yml`): the
+  core's TLS uses standard, published algorithms; the app is not offered
+  in France, the one place that asks for documents for that.
+
 Every push to this copy also runs `public-check`: gitleaks and a private
 denylist over the whole history. A hit fails the run.
 
