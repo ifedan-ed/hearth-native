@@ -128,7 +128,7 @@ fun HearthRoot(services: CoreServices, passkeys: PasskeyPrompt, links: LinkModel
                     // Off the main thread: a removal may wait for a sync to let go.
                     withContext(Dispatchers.IO) { SystemAccount.find(app)?.let { SystemAccount.remove(app, it) } }
                 }
-                val activity = LocalContext.current as? android.app.Activity
+                val activity = androidx.activity.compose.LocalActivity.current
                 SignInScreen(
                     model, passkeys,
                     server = services.origin,
