@@ -80,14 +80,24 @@ final class WebPlace: NSObject, WKNavigationDelegate {
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         loading = false
         painted = true
+        finished?(true)
+        finished = nil
     }
+
+    /// Told once when the first page has loaded, or failed to (the web
+    /// session's sign-in, WebPlaces.open).
+    @ObservationIgnored var finished: ((Bool) -> Void)?
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
         loading = false
+        finished?(false)
+        finished = nil
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
         loading = false
+        finished?(false)
+        finished = nil
     }
 
     /// Pages of this Hearth stay in the view; a link elsewhere opens in
@@ -133,19 +143,51 @@ final class WebPlaces {
         places[key] = nil
     }
 
-    /// Starts `key` at Hearth's `path` if it has not started: the core's
-    /// one-time web ticket posted to its exchange, which signs the view in
-    /// and lands on the page. Also used ahead of time for the main places.
+    /// The web session's sign-in: nil before it, false while the first
+    /// place's exchange runs, true once its page has loaded. The views
+    /// share one cookie store, so that one exchange signs every view in;
+    /// a second would end the first one's session on Hearth and leave the
+    /// pages already loaded with a stale CSRF token (Talk's first open
+    /// then failed).
+    @ObservationIgnored private var signedIn: Bool?
+    /// Hearth's origin, from the first exchange's address.
+    @ObservationIgnored private var base: URL?
+
+    /// Starts `key` at Hearth's `path` if it has not started. The first
+    /// place posts the core's one-time web ticket to Hearth's exchange,
+    /// which signs the views in and lands on the page; the others wait
+    /// for that and load their page. Also used ahead of time for the main
+    /// places.
     func open(_ key: String, path: String, core: any HearthProtocol) async throws {
         let p = place(key)
         guard !p.started else { return }
-        let screen = try WebScreen(try await core.webTicket(next: path))
-        p.start(screen.request)
+        if signedIn != nil {
+            // Another place is signing in: its result, 20 s at most.
+            for _ in 0..<200 where signedIn == false { try? await Task.sleep(for: .milliseconds(100)) }
+            if signedIn == true, let base, let url = URL(string: path, relativeTo: base) {
+                guard !p.started else { return }
+                p.start(URLRequest(url: url))
+                return
+            }
+        }
+        signedIn = false
+        do {
+            let screen = try WebScreen(try await core.webTicket(next: path))
+            guard !p.started else { signedIn = nil; return }
+            base = URL(string: "/", relativeTo: screen.exchange)?.absoluteURL
+            p.finished = { [weak self] ok in self?.signedIn = ok ? true : nil }
+            p.start(screen.request)
+        } catch {
+            signedIn = nil
+            throw error
+        }
     }
 
     /// Signed out: every place and the web session go.
     func forget() {
         places = [:]
+        signedIn = nil
+        base = nil
         WKWebsiteDataStore.default().removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast) {}
     }
 }
