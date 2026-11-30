@@ -100,22 +100,28 @@ icons match the web's meaning one to one (AppDestinations).
 
 The app opens on Home, never on a grid of apps. It holds what people need
 on a phone (Maintainer, 2026-11-29: "App must not have everything. Just things
-people need to be on mobile", "Talk in mobile too"): Home, Files, the
-reader's Library, Talk and Mail, each when the account has the app. Office
+people need to be on mobile", "Talk in mobile too"; 2026-11-30: "No
+notes? It's important."): Home, Files, the reader's Library, Notes, Talk
+and Mail, each when the account has the app. Office
 documents (to edit), PDFs and books open from Files and Home full screen.
 Contacts, calendars and tasks sync into the phone's own apps (Settings
 turns it on); everything else of Hearth stays in the browser.
 
-- Phones: at the foot, a white pill with Home, Files, Library, Talk and
-  Mail, the open one in a grey pill of its own with its icon filled;
+- Phones: at the foot, a white pill with Home, Files, Notes, Talk and
+  Mail (five: a sixth does not fit the narrowest phone, and iOS would put
+  the last two under More), the open one in a grey pill of its own with
+  its icon filled; the Library is a card on Home, below the round
+  actions;
   beside it the round New button (accent, 64 dp); above them, where there
   is something to search (Home, Files), the search field. They float with
   a hairline edge (the New button with a light shadow) and hide while the
   keyboard is up. The New button makes things where one is: in Files into
-  the folder shown, on Home into one's top folder, in Mail a new mail.
+  the folder shown, on Home into one's top folder, in Notes a new note,
+  in Mail a new mail; its sheet (and Files' New menu on tablets and
+  Apple) starts with New note when the account has Notes.
   Settings opens from the account's button in the bars.
 - Tablets (600 dp and wider): a sidebar (264 dp) with Hearth's name, the
-  same places and Settings at the foot. Files keeps its places column and
+  same places with the Library, and Settings at the foot. Files keeps its places column and
   details pane beside its list.
 - A file opened in Office, the PDF app or the reader covers the screen
   with the app's bar (back, the file's name).
@@ -198,13 +204,13 @@ inside the app's frame, and must not read as a browser:
   the page's first paint; a 2 dp line in the accent under the bar while a
   page loads, never a spinner on a blank screen.
 - One view per place, kept for the session: going back to Mail shows it
-  as it was, at once. Library, Talk and Mail start loading a moment after
+  as it was, at once. Library, Notes, Talk and Mail start loading a moment after
   the first screen is up.
 - Pull to refresh (only when the touched pane is at its top), and the
   back gesture walks the page's history before leaving.
 - Links off this Hearth open in the browser.
 
-The web screens today: Library, Talk, Mail, and files opened in Office,
+The web screens today: Library, Notes, Talk, Mail, and files opened in Office,
 the PDF app and the reader, and share links. Native: sign-in, Home, Files
 (with its sheets, sharing and transfers), Settings. Talk's native screen
 and calls (CallKit, ConnectionService) and an unread badge on its tab are

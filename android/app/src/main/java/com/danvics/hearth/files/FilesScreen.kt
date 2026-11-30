@@ -414,6 +414,7 @@ private fun NewButton(actions: NewActions) {
             modifier = Modifier.testTag("new"),
         )
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            actions.note?.let { note -> NewItem(R.string.new_note, R.drawable.ic_app_notes, "new-note") { open = false; note() } }
             NewItem(R.string.new_folder, R.drawable.ic_folder_plus, "new-folder") { open = false; actions.folder() }
             NewItem(R.string.scan, R.drawable.ic_scan, "new-scan") { open = false; actions.scan() }
             NewItem(R.string.take_photo, R.drawable.ic_camera, "new-photo") { open = false; actions.photo() }

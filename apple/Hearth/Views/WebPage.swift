@@ -183,6 +183,18 @@ final class WebPlaces {
         }
     }
 
+    /// Shows Hearth's `path` in the place `key` (New note: Notes' new
+    /// page): loaded in its view when the place has started, else as its
+    /// first page.
+    func go(_ key: String, path: String, core: any HearthProtocol) async throws {
+        let p = place(key)
+        if p.started, let base, let url = URL(string: path, relativeTo: base) {
+            p.view.load(URLRequest(url: url))
+        } else {
+            try await open(key, path: path, core: core)
+        }
+    }
+
     /// Signed out: every place and the web session go.
     func forget() {
         places = [:]

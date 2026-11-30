@@ -1,7 +1,7 @@
 // The signed-in frame (docs/design.md, "Navigation"). Phones: a tab bar
-// with Home, Files, Library, Talk and Mail; Settings from the account's
-// button. iPad and Mac: a sidebar with Home, Files' places, Library, Talk,
-// Mail and Settings. The app opens on Home, never on a grid of apps; the
+// with Home, Files, Notes, Talk and Mail, the Library one tap from Home;
+// Settings from the account's button. iPad and Mac: a sidebar with Home,
+// Files' places, Library, Notes, Talk, Mail and Settings. The app opens on Home, never on a grid of apps; the
 // web places are Hearth's pages in the app's own frame (WebPage.swift),
 // kept warm for the session.
 
@@ -13,6 +13,11 @@ import SwiftUI
 enum PhoneTab: Hashable {
     case home, files
     case app(String)
+}
+
+/// A web place pushed in a stack (the phones' Library, from Home).
+struct WebPlaceRoute: Hashable {
+    let id: String
 }
 
 struct PhoneShell: View {
@@ -29,17 +34,21 @@ struct PhoneShell: View {
 
     var body: some View {
         if let files = app.files {
-            let main = Navigation.webPlaces(account)
+            let main = Navigation.phoneTabs(account)
+            let library = Navigation.libraryPlace(account)
             TabView(selection: $tab) {
                 Tab(value: PhoneTab.home) {
                     NavigationStack {
-                        HomeView(account: account, files: files, presenter: homePresenter) {
+                        HomeView(account: account, files: files, presenter: homePresenter, library: library) {
                             place = .recent
                             tab = .files
                         }
                         .toolbar { SettingsButton(shown: $settingsShown, account: account) }
                         .navigationDestination(for: String.self) {
                             FolderView(folder: files.folder($0), files: files, presenter: homePresenter)
+                        }
+                        .navigationDestination(for: WebPlaceRoute.self) { route in
+                            if let item = Navigation.webPlaces(account).first(where: { $0.id == route.id }) { appScreen(item) }
                         }
                     }
                     .modifier(ItemPresentations(files: files, presenter: homePresenter))
@@ -66,7 +75,14 @@ struct PhoneShell: View {
                     place = .myFiles
                 }
             }
-            .task { await prewarm(places, account: account, core: app.core) }
+            .task {
+                if Navigation.hasNotes(account) {
+                    let newNote = { tab = .app("notes"); openNewNote(places, core: app.core) }
+                    presenter.newNote = newNote
+                    homePresenter.newNote = newNote
+                }
+                await prewarm(places, account: account, core: app.core)
+            }
         }
     }
 
@@ -110,6 +126,12 @@ struct ComposeButton: ToolbarContent {
             }
         }
     }
+}
+
+/// New note: Notes' new page in its place (the shell shows the place).
+@MainActor
+func openNewNote(_ places: WebPlaces, core: any HearthProtocol) {
+    Task { try? await places.go("app.notes", path: Navigation.newNotePath, core: core) }
 }
 
 /// The web places start loading a moment after the first screen is up, so
@@ -193,7 +215,12 @@ struct SplitShell: View {
                     .frame(minWidth: 420, minHeight: 360)
                 #endif
             }
-            .task { await prewarm(places, account: account, core: app.core) }
+            .task {
+                if Navigation.hasNotes(account) {
+                    presenter.newNote = { selection = .app("notes"); openNewNote(places, core: app.core) }
+                }
+                await prewarm(places, account: account, core: app.core)
+            }
         }
     }
 
@@ -201,7 +228,8 @@ struct SplitShell: View {
         switch selection ?? .home {
         case .home:
             NavigationStack {
-                HomeView(account: account, files: files, presenter: presenter) { selection = .place(.recent) }
+                // The Library is in the sidebar: Home has no way of its own to it.
+                HomeView(account: account, files: files, presenter: presenter, library: nil) { selection = .place(.recent) }
                     #if os(iOS)
                     .toolbar { SettingsButton(shown: $settingsShown, account: account) }
                     #endif

@@ -124,6 +124,16 @@ suspend fun openPlace(core: HearthInterface, views: WebViews, key: String, next:
     place.start { it.postUrl(t.exchangeUrl, form.toByteArray()) }
 }
 
+/**
+ * Shows Hearth's [next] in the web place [key] (New note: Notes' new
+ * page): loaded in its view when the place has started, else as its
+ * first page through [openPlace].
+ */
+suspend fun goToPage(core: HearthInterface, views: WebViews, key: String, next: String) {
+    val place = views.place(key)
+    if (place.started && views.base.isNotEmpty()) place.view.loadUrl(views.base + next) else openPlace(core, views, key, next)
+}
+
 /** How long a place waits for the first place's sign-in before making
  *  its own (a slow network; the first place's page never loading). */
 private const val SIGN_IN_WAIT_MS = 20_000L

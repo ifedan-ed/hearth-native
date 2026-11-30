@@ -213,16 +213,29 @@ struct LauncherAndSyncTests {
         #expect(items.map(\.destination) == [.files, .web(path: "/mail")])
     }
 
-    @Test func navigationHoldsLibraryTalkAndMail() {
+    @Test func navigationHoldsLibraryNotesTalkAndMail() {
         let a = account(apps: ["home", "files", "talk", "calendar", "mail", "notes"])
-        // Library, Talk, Mail, whatever the account's order; nothing else.
-        // The Library comes with Files (Hearth lists no app for it).
+        // Library, Notes, Talk, Mail, whatever the account's order; nothing
+        // else. The Library comes with Files (Hearth lists no app for it).
         let places = Navigation.webPlaces(a)
-        #expect(places.map(\.id) == ["reader", "talk", "mail"])
+        #expect(places.map(\.id) == ["reader", "notes", "talk", "mail"])
         #expect(places.first?.destination == .web(path: "/files/library"))
         #expect(places.first?.name == "Library")
-        #expect(Navigation.webPlaces(account(apps: ["files", "notes"])).map(\.id) == ["reader"])
-        #expect(Navigation.webPlaces(account(apps: ["notes"])).isEmpty)
+        #expect(places[1].destination == .web(path: "/notes"))
+        #expect(Navigation.webPlaces(account(apps: ["files", "notes"])).map(\.id) == ["reader", "notes"])
+        #expect(Navigation.webPlaces(account(apps: ["calendar"])).isEmpty)
+    }
+
+    @Test func phonesHaveFiveTabsWithTheLibraryFromHomeAndFiles() {
+        let a = account(apps: ["home", "files", "talk", "calendar", "mail", "notes"])
+        // Home and Files, then these three: five in all.
+        #expect(Navigation.phoneTabs(a).map(\.id) == ["notes", "talk", "mail"])
+        #expect(Navigation.libraryPlace(a)?.id == "reader")
+        #expect(Navigation.hasNotes(a))
+        let plain = account(apps: ["files"])
+        #expect(Navigation.phoneTabs(plain).isEmpty)
+        #expect(!Navigation.hasNotes(plain))
+        #expect(Navigation.libraryPlace(account(apps: ["mail"])) == nil)
     }
 
     final class Browser: BrowserPresenter {
