@@ -242,6 +242,9 @@ iOS 26 and macOS 26, Swift 6 with strict concurrency.
   page, named "Scan YYYY-MM-DD HH.MM", into the folder scans last went to.
 - Remote wipe: when Hearth wipes the device, the app deletes the
   account's files, keys and cache and returns to sign-in.
+- Problems: what failed in the app and in Hearth's place in the Files app
+  (when, where, the error's kind and code; never a file's name or
+  content) is listed in Settings, with Send report.
 - Sign-in: username or email and password, then an authenticator code,
   a backup code or a passkey; a passkey alone; or a code mailed to the
   address, typed or opened from the mail's link (a link asked for on

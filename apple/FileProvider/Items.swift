@@ -86,7 +86,7 @@ final class Enumerator: NSObject, NSFileProviderEnumerator, @unchecked Sendable 
                 observer.didEnumerate(p.items.map { Item($0, parent: catalog.parentIdentifier($0)) })
                 observer.finishEnumerating(upTo: p.next.map { NSFileProviderPage(ProviderCatalog.data(Int64($0))) })
             } catch {
-                observer.finishEnumeratingWithError(FileProviderExtension.error(error))
+                observer.finishEnumeratingWithError(FileProviderExtension.error(error, "enumerate"))
             }
         }
     }
@@ -102,7 +102,7 @@ final class Enumerator: NSObject, NSFileProviderEnumerator, @unchecked Sendable 
             observer.didDeleteItems(withIdentifiers: c.gone.map { NSFileProviderItemIdentifier($0) })
             observer.finishEnumeratingChanges(upTo: NSFileProviderSyncAnchor(ProviderCatalog.data(c.anchor)), moreComing: c.more)
         } catch {
-            observer.finishEnumeratingWithError(FileProviderExtension.error(error))
+            observer.finishEnumeratingWithError(FileProviderExtension.error(error, "changes"))
         }
     }
 
