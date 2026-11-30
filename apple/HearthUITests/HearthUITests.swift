@@ -547,6 +547,72 @@ final class HearthUITests: XCTestCase {
         #endif
     }
 
+    /// Hearth in Apple's Files app (iOS simulators, light and default text):
+    /// signed in, Hearth is a location there; its top folder lists
+    /// Documents, a folder opens, a file's contents arrive (Quick Look).
+    /// Then the app's Problems: whatever the File Provider recorded on the
+    /// way is printed into the test's log and pictured.
+    func testFilesApp() throws {
+        try requireSystemApps()
+        #if os(iOS)
+        launch(reset: true)
+        signIn("demo", "demo")
+        wait("file.Documents")
+
+        let filesApp = XCUIApplication(bundleIdentifier: "com.apple.DocumentsApp")
+        filesApp.launch()
+        dismissWelcome(filesApp)
+        // iPhone: the Browse tab's Locations (a second tap goes back to
+        // its top from a location shown last); iPad: the sidebar's.
+        let browse = filesApp.tabBars.buttons["Browse"].firstMatch
+        if browse.waitForExistence(timeout: 5) {
+            browse.tap()
+            browse.tap()
+        }
+        let hearth = filesApp.descendants(matching: .any)
+            .matching(NSPredicate(format: "label == 'Hearth' AND elementType != %d",
+                                  XCUIElement.ElementType.navigationBar.rawValue)).firstMatch
+        if !hearth.waitForExistence(timeout: 30) { shot("filesapp", "failed-no-location") }
+        XCTAssertTrue(hearth.exists, "the Files app shows no Hearth location")
+        shot("filesapp", "01-locations")
+        hearth.tap()
+        let reached = labelled(filesApp, "Documents").waitForExistence(timeout: 30)
+        shot("filesapp", "02-hearth")
+        if !reached {
+            printProblems()
+            XCTFail("Hearth's top folder did not list in the Files app")
+            return
+        }
+        labelled(filesApp, "Documents").tap()
+        XCTAssertTrue(labelled(filesApp, "Contract").waitForExistence(timeout: 30), "Documents did not list")
+        shot("filesapp", "03-documents")
+        labelled(filesApp, "Contract").tap()
+        // Quick Look shows the fetched PDF.
+        Thread.sleep(forTimeInterval: 5)
+        shot("filesapp", "04-contract")
+        printProblems()
+        #endif
+    }
+
+    #if os(iOS)
+    /// The first element of another app whose label starts with `text`.
+    private func labelled(_ other: XCUIApplication, _ text: String) -> XCUIElement {
+        other.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", text)).firstMatch
+    }
+
+    /// The app's Problems (Settings), printed into the test's log, so a
+    /// run shows what the File Provider recorded.
+    private func printProblems() {
+        app.activate()
+        openSettings()
+        let entries = app.descendants(matching: .any).matching(identifier: "settings.problems.entry")
+        _ = entries.firstMatch.waitForExistence(timeout: 3)
+        print("problems: \(entries.count)")
+        for i in 0..<entries.count { print("problem: \(entries.element(boundBy: i).label)") }
+        if entries.count > 0 { shot("filesapp", "problems") }
+    }
+    #endif
+
     /// The live check (workflow_dispatch `live`): sign in to a real Hearth
     /// with a temporary account and see the Files list. No screenshots:
     /// the account's names stay out of the public artifacts.

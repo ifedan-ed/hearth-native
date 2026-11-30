@@ -67,6 +67,7 @@ struct SettingsView: View {
                 Section("Problems") {
                     ForEach(Array(problems.enumerated()), id: \.offset) { _, entry in
                         Text(entry.line).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+                            .accessibilityIdentifier("settings.problems.entry")
                     }
                     ShareLink("Send report", item: Diagnostics.report())
                         .accessibilityIdentifier("settings.problems.send")

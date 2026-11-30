@@ -22,14 +22,20 @@ enum FilesDomain {
     /// Signed in: the Files app shows Hearth.
     static func signedIn() {
         #if os(iOS)
-        NSFileProviderManager.add(domain) { _ in }
+        // A refusal here leaves the Files app without Hearth (or with a
+        // place it cannot open): kept for Problems.
+        NSFileProviderManager.add(domain) { error in
+            if let error { Diagnostics.record("app", "files-domain-add", error) }
+        }
         #endif
     }
 
     /// Signed out: Hearth and its items leave the Files app.
     static func signedOut() {
         #if os(iOS)
-        NSFileProviderManager.remove(domain) { _ in }
+        NSFileProviderManager.remove(domain) { error in
+            if let error { Diagnostics.record("app", "files-domain-remove", error) }
+        }
         #endif
     }
 

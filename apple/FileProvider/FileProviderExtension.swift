@@ -202,15 +202,20 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension, 
         return to
     }
 
+    /// The Files app's own error for a failure (ProviderFailure: anything
+    /// else shows there as "unknown error"), recorded for Problems first.
     static func error(_ e: Error, _ operation: String = "call") -> Error {
         Diagnostics.record("files", operation, e)
-        switch e as? CoreError {
-        case .Offline: return NSFileProviderError(.serverUnreachable)
-        case .SignedOut, .Wiped: return NSFileProviderError(.notAuthenticated)
-        case .Refused(let status, _, _) where status == 404: return NSFileProviderError(.noSuchItem)
-        case .Refused(let status, _, _) where status == 409: return NSFileProviderError(.filenameCollision)
-        default: return e
+        if (e as NSError).domain == NSFileProviderErrorDomain { return e }
+        let code: NSFileProviderError.Code = switch ProviderFailure.of(e) {
+        case .serverUnreachable: .serverUnreachable
+        case .notAuthenticated: .notAuthenticated
+        case .noSuchItem: .noSuchItem
+        case .filenameCollision: .filenameCollision
+        case .insufficientQuota: .insufficientQuota
+        case .cannotSynchronize: .cannotSynchronize
         }
+        return NSFileProviderError(code)
     }
 }
 
