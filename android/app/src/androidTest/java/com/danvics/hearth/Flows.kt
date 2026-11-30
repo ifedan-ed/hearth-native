@@ -34,13 +34,36 @@ object Flows {
     fun ComposeTestRule.files() {
         until("nav:files")
         // A tap while the shell is still coming in after the sign-in can be
-        // lost: tapped again until Files' places show.
-        waitUntil(WAIT) {
-            if (onAllNodes(hasTestTag("places")).fetchSemanticsNodes().isNotEmpty()) return@waitUntil true
-            onNodeWithTag("nav:files").performClick()
-            waitForIdle()
-            onAllNodes(hasTestTag("places")).fetchSemanticsNodes().isNotEmpty()
+        // lost: tapped again until Files' places show. The pill hides while
+        // a keyboard is up, and the emulator's keyboard, once opened by the
+        // lane's typed sign-in (adb input), stayed up over the next test's
+        // shell (startup-prepare-again failed on that): it is closed (Back
+        // closes only the keyboard while it is shown), and each tap is made
+        // only while the pill is there.
+        try {
+            waitUntil(WAIT) {
+                if (onAllNodes(hasTestTag("places")).fetchSemanticsNodes().isNotEmpty()) return@waitUntil true
+                if (onAllNodes(hasTestTag("nav:files")).fetchSemanticsNodes().size == 1) {
+                    onNodeWithTag("nav:files").performClick()
+                } else if (keyboardShown()) {
+                    shell("input keyevent 4")
+                }
+                waitForIdle()
+                onAllNodes(hasTestTag("places")).fetchSemanticsNodes().isNotEmpty()
+            }
+        } catch (e: ComposeTimeoutException) {
+            Device.shot("failed-files")
+            throw e
         }
+    }
+
+    /** Whether the system's keyboard is shown (the input method service's own state). */
+    private fun keyboardShown(): Boolean = shell("dumpsys input_method").contains("mInputShown=true")
+
+    /** A shell command through the instrumentation; its output. */
+    private fun shell(command: String): String {
+        val fd = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(command)
+        return android.os.ParcelFileDescriptor.AutoCloseInputStream(fd).use { it.readBytes().decodeToString() }
     }
 
     /** Waits for the row named [name] of the list shown, scrolling the

@@ -273,7 +273,7 @@ speed() {
   adb logcat -c
   adb shell am start -W -n $pkg/.app.MainActivity --es hearth.origin "$origin" >/dev/null
   sleep 4
-  for t in Files Library Talk Mail Home Files Library Talk Mail Home; do tap "$t" || true; sleep 2; done
+  for t in Files Notes Talk Mail Home Files Notes Talk Mail Home; do tap "$t" last || true; sleep 2; done
   sleep 3
   tap Files || true; sleep 1
   tap Photos || true; sleep 4
@@ -342,10 +342,14 @@ open_() {
   adb shell "am start -W -a android.intent.action.VIEW -d '$1' -n $pkg/.app.MainActivity --es hearth.origin $origin" >/dev/null
 }
 
-# tap TEXT: taps the middle of what shows TEXT (uiautomator's dump).
+# tap TEXT [last]: taps the middle of what shows TEXT (uiautomator's
+# dump): the first such node, or with "last" the last one (the phones'
+# pill is drawn after the screen, so a tab named like a folder, Notes, is
+# the last node showing that text).
 tap() {
   adb shell uiautomator dump /data/local/tmp/ui.xml >/dev/null 2>&1 || true
-  local b; b=$(adb shell cat /data/local/tmp/ui.xml | grep -o "text=\"$1\"[^>]*bounds=\"[^\"]*\"" | sed 's/.*bounds="\[\([0-9]*\),\([0-9]*\)\]\[\([0-9]*\),\([0-9]*\)\]"/\1 \2 \3 \4/' | head -1 || true)
+  local pick=head; [ "${2:-}" = last ] && pick=tail
+  local b; b=$(adb shell cat /data/local/tmp/ui.xml | grep -o "text=\"$1\"[^>]*bounds=\"[^\"]*\"" | sed 's/.*bounds="\[\([0-9]*\),\([0-9]*\)\]\[\([0-9]*\),\([0-9]*\)\]"/\1 \2 \3 \4/' | $pick -1 || true)
   [ -n "$b" ] || { echo "nothing shows \"$1\"" >&2; return 1; }
   read -r x1 y1 x2 y2 <<<"$b"
   adb shell input tap $(((x1 + x2) / 2)) $(((y1 + y2) / 2))
@@ -718,7 +722,7 @@ release_links() {
 
 # The signed release APK used as a person would, against live Hearth: the
 # temporary account typed into sign-in, then Home, Files, a folder, an
-# office document and a PDF, Library, Talk and Mail, light and dark, each screen kept as
+# office document and a PDF, Library, Notes, Talk and Mail, light and dark, each screen kept as
 # phone-release-<theme>-<screen>.png; then cold starts from the app's own
 # cache (median of five, "Fully drawn").
 release_walk() {
@@ -773,7 +777,10 @@ release_walk() {
         | awk -v t="$tapped" '{printf "%d\n", $1 * 1000 - t}' >> "$out/office-opens.txt" || true
       sleep 1; adb exec-out screencap -p > "$p-office.png"; adb shell input keyevent KEYCODE_BACK; sleep 2; }
     tap Reading.pdf && { sleep 10; adb exec-out screencap -p > "$p-pdf.png"; adb shell input keyevent KEYCODE_BACK; sleep 2; }
-    tap Library || true; sleep 8; adb exec-out screencap -p > "$p-library.png"
+    # The Library from Home's card (phones have no Library tab).
+    tap Home || true; sleep 1
+    tap Library || true; sleep 8; adb exec-out screencap -p > "$p-library.png"; adb shell input keyevent KEYCODE_BACK; sleep 1
+    tap Notes last || true; sleep 8; adb exec-out screencap -p > "$p-notes.png"
     tap Talk || true; sleep 8; adb exec-out screencap -p > "$p-talk.png"
     tap Mail || true; sleep 8; adb exec-out screencap -p > "$p-mail.png"
     tap Home || true; sleep 1
