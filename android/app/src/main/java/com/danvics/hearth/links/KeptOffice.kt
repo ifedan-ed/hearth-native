@@ -66,6 +66,9 @@ class KeptOffice(private val context: Context, private val core: HearthInterface
      *  shows [KEY]), false when there is no kept page or no bridge. */
     suspend fun open(path: String): Boolean {
         val p = page() ?: return false
+        // The waiting page's title is not this file's: the bar shows the
+        // file's name until the opened page names itself.
+        p.forgetTitle()
         val js = "(function(){if(!window.hearthApp)return false;window.hearthApp.open(${JSONObject.quote(path)});return true})()"
         return suspendCancellableCoroutine { c -> p.view.evaluateJavascript(js) { c.resume(it == "true") } }
     }
