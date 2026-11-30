@@ -6,6 +6,10 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
+import android.util.Log
+import android.webkit.ConsoleMessage
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
@@ -65,6 +69,25 @@ class WebViews(private val context: Context, private val host: String) {
         place.wired = true
         val view = place.view
         view.addJavascriptInterface(place.scroll, "HearthApp")
+        view.webChromeClient = object : WebChromeClient() {
+            // The page's errors in the device's log (hearth.web), where a
+            // web screen that fails on a phone can be read.
+            override fun onConsoleMessage(m: ConsoleMessage): Boolean {
+                if (m.messageLevel() == ConsoleMessage.MessageLevel.ERROR || m.messageLevel() == ConsoleMessage.MessageLevel.WARNING) {
+                    Log.w("hearth.web", "${m.message()} (${m.sourceId()}:${m.lineNumber()})")
+                }
+                return true
+            }
+
+            // An <input type=file> (a mail's attachment, an upload on a
+            // web screen): the system's picker, through the screen showing
+            // the place (WebPage); none shown, the page gets nothing.
+            override fun onShowFileChooser(view: WebView, callback: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean {
+                val chooser = place.chooser ?: return false
+                chooser(callback, params)
+                return true
+            }
+        }
         view.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 if (request.url.host.equals(host, ignoreCase = true)) return false
@@ -78,6 +101,7 @@ class WebViews(private val context: Context, private val host: String) {
 
             override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
                 place.loading = true
+                view.evaluateJavascript(ERROR_WATCH, null)
             }
 
             // The first paint of the new page: the view shows from here on,
@@ -96,11 +120,55 @@ class WebViews(private val context: Context, private val host: String) {
 
             override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
                 place.canGoBack = view.canGoBack()
+                // A move inside the page (Hearth's own navigation) too.
+                url?.let(Uri::parse)?.path?.let { place.path = it }
             }
         }
     }
 
     companion object {
+        /**
+         * The page's failures that a web view keeps to itself, into its
+         * console (and so the device's log, hearth.web): a worker that does
+         * not start or fails (the console of a worker is not the page's),
+         * and a promise rejected with nobody to catch it; and Hearth's own
+         * timing marks (performance.mark "hearth-…", such as Office's
+         * hearth-office-loaded), with their time from the page's start, so
+         * a release build's screens can be timed from the log. Installed as
+         * each page starts, before the page's own scripts run.
+         */
+        private const val ERROR_WATCH = """
+(function () {
+  if (window.__hearthErrorWatch) return;
+  window.__hearthErrorWatch = true;
+  var W = window.Worker;
+  if (W) {
+    var Watched = function (url, options) {
+      var w = new W(url, options);
+      var name = (options && options.name) || String(url);
+      w.addEventListener('error', function (e) { console.error('worker ' + name + ': ' + (e.message || 'failed') + ' ' + (e.filename || '') + ':' + (e.lineno || 0)); });
+      w.addEventListener('messageerror', function () { console.error('worker ' + name + ': message could not be read'); });
+      return w;
+    };
+    Watched.prototype = W.prototype;
+    window.Worker = Watched;
+  }
+  if (window.PerformanceObserver) {
+    try {
+      new PerformanceObserver(function (list) {
+        list.getEntries().forEach(function (m) {
+          if (m.name.indexOf('hearth-') === 0) console.warn('mark ' + m.name + ' ' + Math.round(m.startTime));
+        });
+      }).observe({ type: 'mark', buffered: true });
+    } catch (e) {}
+  }
+  window.addEventListener('unhandledrejection', function (e) {
+    var r = e.reason;
+    console.error('unhandled: ' + (r && (r.stack || r.message) || String(r)));
+  });
+})();
+"""
+
         /**
          * Tells the app, at each touch, whether what is under the finger
          * is scrolled down: the page scrolls inside its own panes, so the
@@ -155,6 +223,10 @@ class WebPlace internal constructor(val view: WebView) {
 
     /** The speed span of this place's first paint (Timings.webPaint). */
     internal var paintSpan = ""
+
+    /** Opens the system's picker for the page's file input (set by the
+     *  screen showing the place); answers through the callback. */
+    internal var chooser: ((ValueCallback<Array<Uri>>, WebChromeClient.FileChooserParams) -> Unit)? = null
 
     /** Pull to refresh's question: is the touched pane at its top? */
     internal val scroll = ScrollWatch()

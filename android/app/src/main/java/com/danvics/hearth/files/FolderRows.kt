@@ -38,7 +38,13 @@ class CoreFolderReader(private val core: HearthInterface) : FolderReader {
  * rows). [reload] drops the pages and bumps [generation], which every
  * [row] read observes, so the list redraws from the store.
  */
-class FolderRows(private val reader: FolderReader, val path: String, private val chunk: Int = CHUNK) {
+class FolderRows(
+    private val reader: FolderReader,
+    val path: String,
+    private val chunk: Int = CHUNK,
+    /** Each page as it is read (what the list is about to show). */
+    private val onPage: (List<FileEntry>) -> Unit = {},
+) {
     private val pages = HashMap<Int, List<FileEntry>>()
 
     /** Rows in the folder. */
@@ -73,7 +79,7 @@ class FolderRows(private val reader: FolderReader, val path: String, private val
         @Suppress("UNUSED_VARIABLE")
         val g = generation
         val page = index / chunk
-        val rows = pages.getOrPut(page) { reader.page(path, page * chunk, chunk) }
+        val rows = pages.getOrPut(page) { reader.page(path, page * chunk, chunk).also(onPage) }
         return rows.getOrNull(index % chunk)
     }
 

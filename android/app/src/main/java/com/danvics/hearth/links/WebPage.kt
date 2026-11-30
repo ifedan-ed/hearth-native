@@ -13,6 +13,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.testTag
@@ -42,12 +43,46 @@ fun WebPage(
     place: WebPlace,
     onBack: (() -> Unit)?,
     tag: String,
+    /** Back goes through the page's own history first (false: back is
+     *  the screen's at once, as for the kept Office page, whose history
+     *  holds where it waits). */
+    pageHistory: Boolean = true,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
     views.attach(place)
+    // The page's file inputs open the system's picker; a picker closed
+    // without a choice answers with nothing, as the page expects.
+    val pending = remember { arrayOfNulls<android.webkit.ValueCallback<Array<android.net.Uri>>>(1) }
+    val picker = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult(),
+    ) { r ->
+        pending[0]?.onReceiveValue(chosenFiles(r.resultCode, r.data))
+        pending[0] = null
+    }
+    androidx.compose.runtime.DisposableEffect(place) {
+        place.chooser = { callback, params ->
+            pending[0]?.onReceiveValue(null)
+            pending[0] = null
+            // A UI test's files in place of the system's picker.
+            val seam = com.danvics.hearth.files.TestSeams.pickFiles
+            if (seam != null) {
+                callback.onReceiveValue(seam().toTypedArray())
+            } else {
+                pending[0] = callback
+                val intent = params.createIntent().putExtra(android.content.Intent.EXTRA_ALLOW_MULTIPLE, params.mode == android.webkit.WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE)
+                try {
+                    picker.launch(intent)
+                } catch (e: android.content.ActivityNotFoundException) {
+                    callback.onReceiveValue(null)
+                    pending[0] = null
+                }
+            }
+        }
+        onDispose { place.chooser = null }
+    }
     // The page's own history first; then the screen's back, if it has one.
-    BackHandler(enabled = place.canGoBack || onBack != null) {
-        if (place.view.canGoBack()) place.view.goBack() else onBack?.invoke()
+    BackHandler(enabled = (pageHistory && place.canGoBack) || onBack != null) {
+        if (pageHistory && place.view.canGoBack()) place.view.goBack() else onBack?.invoke()
     }
     val ground = MaterialTheme.colorScheme.background
     val accent = MaterialTheme.colorScheme.primary

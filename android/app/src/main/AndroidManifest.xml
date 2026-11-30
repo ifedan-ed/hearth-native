@@ -5,6 +5,8 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Office kept ready only on an unmetered network (links/KeptOffice.kt). -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Transfers that go on with the app closed: WorkManager's
          data-sync foreground service and its notification. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
@@ -143,6 +145,13 @@
             android:name="androidx.work.impl.foreground.SystemForegroundService"
             android:foregroundServiceType="dataSync"
             tools:node="merge" />
+        <!-- ML Kit's start-up provider ran its set-up (and its usage
+             reporting's) at every launch for a scanner most launches never
+             open: it starts at the first scan instead (files/Scan.kt). -->
+        <provider
+            android:name="com.google.mlkit.common.internal.MlKitInitProvider"
+            android:authorities="${applicationId}.mlkitinitprovider"
+            tools:node="remove" />
     </application>
 
     <!-- Custom Tabs: the browser that opens the device grant's page; and

@@ -24,8 +24,8 @@ val hearthOrigin = "https://hearth.example"
 // The version. versionCode stays above the Expo builds' (their last
 // Android build was 1, appVersionSource remote) so this APK installs over
 // them under the same key (D8).
-val hearthVersion = "1.3.0"
-val hearthBuild = 9
+val hearthVersion = "1.4.0"
+val hearthBuild = 10
 
 val deviceAbis: List<String> = (providers.gradleProperty("hearth.abis").orNull ?: error("set -Phearth.abis (arm64-v8a, x86_64, or both)"))
     .split(",").map { it.trim() }.filter { it.isNotEmpty() }
@@ -216,6 +216,10 @@ dependencies {
     implementation(libs.androidx.browser)
     // The web screens' pull to refresh around the web view.
     implementation(libs.androidx.swiperefreshlayout)
+    // Scan: Google's document scanner (edges, crop, perspective, filters,
+    // several pages; on the device, through Play services, no camera
+    // permission of the app's own).
+    implementation(libs.mlkit.document.scanner)
     implementation(libs.androidx.work)
     implementation(libs.kotlinx.coroutines.android)
     implementation(platform(libs.compose.bom))

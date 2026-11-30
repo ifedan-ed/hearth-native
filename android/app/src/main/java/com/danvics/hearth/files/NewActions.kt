@@ -34,6 +34,7 @@ import java.time.format.DateTimeFormatter
  * folder [into] answers when it is started.
  */
 class NewActions internal constructor(
+    val scan: () -> Unit,
     val photo: () -> Unit,
     val media: () -> Unit,
     val files: () -> Unit,
@@ -41,13 +42,20 @@ class NewActions internal constructor(
 )
 
 /**
- * [NewActions] for [model]: the system's own pickers and camera, their
- * results uploaded into [into]'s answer at the time each was started.
- * [onFolder] asks for the new folder's name (its dialog belongs to the
- * screen) with the folder it goes into.
+ * [NewActions] for [model]: the document scanner, the system's own
+ * pickers and camera, their results uploaded into [into]'s answer at the
+ * time each was started. [onFolder] asks for the new folder's name and
+ * [onScan] for a scan's name and place (their dialogs belong to the
+ * screen), each with the folder it goes into.
  */
 @Composable
-fun rememberNewActions(model: FilesModel, into: () -> String, onFolder: (String) -> Unit): NewActions {
+fun rememberNewActions(
+    model: FilesModel,
+    into: () -> String,
+    onFolder: (String) -> Unit,
+    onScan: (Scan, String) -> Unit,
+    onScanFailed: (String) -> Unit,
+): NewActions {
     val context = LocalContext.current
     // Where the picker's or camera's result goes: fixed when it was started.
     var target by remember { mutableStateOf(FilesModel.ROOT) }
@@ -65,8 +73,13 @@ fun rememberNewActions(model: FilesModel, into: () -> String, onFolder: (String)
     }
     val photos = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { model.upload(it, target) }
     val files = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { model.upload(it, target) }
+    val scanner = rememberScanner(onScanned = { onScan(it, target) }, onFailed = onScanFailed)
     return remember(model) {
         NewActions(
+            scan = {
+                target = into()
+                scanner()
+            },
             photo = {
                 target = into()
                 val dir = File(context.cacheDir, "camera").apply { mkdirs() }
@@ -94,6 +107,7 @@ fun NewSheet(actions: NewActions, onDismiss: () -> Unit) {
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet, containerColor = MaterialTheme.colorScheme.surfaceContainer) {
         Column(Modifier.navigationBarsPadding().padding(bottom = 8.dp).testTag("new-sheet")) {
+            NavRow(R.drawable.ic_scan, stringResource(R.string.scan), "new-scan") { onDismiss(); actions.scan() }
             NavRow(R.drawable.ic_image_add, stringResource(R.string.upload_photos), "new-media") { onDismiss(); actions.media() }
             NavRow(R.drawable.ic_upload, stringResource(R.string.upload_files), "new-files") { onDismiss(); actions.files() }
             NavRow(R.drawable.ic_camera, stringResource(R.string.take_photo), "new-photo") { onDismiss(); actions.photo() }

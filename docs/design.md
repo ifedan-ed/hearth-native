@@ -132,8 +132,9 @@ Dropbox's Home is the model: calm, roomy, large type.
 
 1. The large title "Home", the account's avatar (Settings) in a pill at
    the right.
-2. Four round quick actions: Upload photos, Upload files, Take photo,
-   New folder (64 dp soft circles, the label under each).
+2. Four round quick actions: Upload photos, Upload files, Scan, New
+   folder (64 dp soft circles, the label under each). Take photo is in the
+   New button's sheet.
 3. Once, until dismissed: a card for Hearth in the system's Files app,
    with Open (Android opens the Files app on Hearth's root; Apple
    registers the File Provider domain at sign-in so Hearth is under

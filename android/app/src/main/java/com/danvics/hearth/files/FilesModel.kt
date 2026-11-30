@@ -108,10 +108,19 @@ class FilesModel(
     }
 
     /** [path]'s rows, read from the store on first use. */
-    fun rows(path: String): FolderRows = folders.getOrPut(path) { FolderRows(reader, path) }
+    fun rows(path: String): FolderRows = folders.getOrPut(path) { FolderRows(reader, path, onPage = ::shown) }
 
     /** [list]'s rows, read from the store on first use. */
-    fun listRows(list: FileList): ListRows = lists.getOrPut(list) { ListRows(listReader, list) }
+    fun listRows(list: FileList): ListRows = lists.getOrPut(list) { ListRows(listReader, list, onPage = { page -> shown(page.map { it.entry }) }) }
+
+    /** Told the names of the office documents a list is about to show (the
+     *  shell readies Hearth Office for them: KeptOffice.prepare). */
+    var officeShown: (List<String>) -> Unit = {}
+
+    private fun shown(page: List<FileEntry>) {
+        val names = page.filter { WebKind.of(it) == WebKind.Office }.map { it.name }
+        if (names.isNotEmpty()) officeShown(names)
+    }
 
     /** Shows [p], read again from Hearth. */
     fun show(p: Place) {
@@ -252,6 +261,19 @@ class FilesModel(
     /** Uploads a file already in staging (the camera's picture). */
     fun uploadStaged(file: java.io.File, name: String, into: String = current) {
         call { platform.uploadStaged(file, into, name) }
+    }
+
+    /** Runs [block] for the session's life, not a screen's (a scan saved
+     *  after its dialog has closed); a refusal or a file that cannot be
+     *  read goes to the snackbar. */
+    fun background(block: suspend () -> Unit) {
+        viewModelScope.launch {
+            try {
+                call { block() }
+            } catch (e: java.io.IOException) {
+                problems.tryEmit(e.message.orEmpty())
+            }
+        }
     }
 
     /** Runs [block] on the core, its refusals to the snackbar. */
