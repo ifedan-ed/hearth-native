@@ -64,7 +64,7 @@ struct StandinTests {
     @Test func aWipedDeviceRunsTheWipeAndSignsOut() async throws {
         let events = CoreEvents()
         let (core, dir) = try makeCore(MemorySecrets(), events: events)
-        let app = AppModel(core: core, events: events.stream, budgets: budgets(), links: links)
+        let app = AppModel(core: core, events: events.stream, budgets: budgets(), links: links, store: MemoryStore())
         let wiped = Flag()
         app.wipe = { wiped.on = true }
         let run = Task { await app.run() }
