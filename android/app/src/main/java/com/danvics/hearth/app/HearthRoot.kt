@@ -87,6 +87,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.danvics.hearth.BuildConfig
+import com.danvics.hearth.signin.ServerChoice
 
 /** Width from which the app uses the sidebar and list-detail panes. */
 private val WIDE = 600.dp
@@ -94,7 +96,9 @@ private val WIDE = 600.dp
 /** The app: sign-in, the update screen, or the signed-in shell. */
 @Composable
 fun HearthRoot(services: CoreServices, passkeys: PasskeyPrompt, links: LinkModel) {
-    val session: SessionModel = viewModel { SessionModel(services.hearth, services.events) }
+    // Keyed by the server: another chosen at sign-in recreates the
+    // activity over a new core, and kept models would hold the old one.
+    val session: SessionModel = viewModel(key = "session-${services.origin}") { SessionModel(services.hearth, services.events) }
     val state by session.session.collectAsState()
     val link by links.route.collectAsState()
     val signedIn = state as? SessionState.SignedIn
@@ -106,7 +110,7 @@ fun HearthRoot(services: CoreServices, passkeys: PasskeyPrompt, links: LinkModel
         }
         when (val s = state) {
             SessionState.SignedOut -> {
-                val model: SignInModel = viewModel { SignInModel(services.hearth, session) }
+                val model: SignInModel = viewModel(key = "signin-${services.origin}") { SignInModel(services.hearth, session) }
                 // A mailed sign-in link is followed here.
                 LaunchedEffect(link) {
                     val l = link as? LinkRoute.SignIn ?: return@LaunchedEffect
@@ -124,7 +128,18 @@ fun HearthRoot(services: CoreServices, passkeys: PasskeyPrompt, links: LinkModel
                     // Off the main thread: a removal may wait for a sync to let go.
                     withContext(Dispatchers.IO) { SystemAccount.find(app)?.let { SystemAccount.remove(app, it) } }
                 }
-                SignInScreen(model, passkeys)
+                val activity = LocalContext.current as? android.app.Activity
+                SignInScreen(
+                    model, passkeys,
+                    server = services.origin,
+                    // Another server: kept, then the activity is made again
+                    // over a core for it (HearthApplication.services).
+                    onServer = { origin ->
+                        ServerChoice.choose(app, origin, BuildConfig.HEARTH_ORIGIN)
+                        activity?.recreate()
+                    },
+                    passkeysOffered = ServerChoice.chosen(app) == null,
+                )
             }
             SessionState.UpdateRequired -> UpdateRequired()
             is SessionState.SignedIn -> {
@@ -182,14 +197,14 @@ private val webAreas = listOf(
 private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: SessionModel, links: LinkModel) {
     val context = LocalContext.current
     val app = context.applicationContext
-    val files: FilesModel = viewModel(key = "files-${s.epoch}") {
+    val files: FilesModel = viewModel(key = "files-${services.origin}-${s.epoch}") {
         FilesModel(services.hearth, services.events, platform = com.danvics.hearth.files.AndroidFilesPlatform(app, services.hearth))
     }
-    val transfers: com.danvics.hearth.files.TransfersModel = viewModel(key = "transfers-${s.epoch}") {
+    val transfers: com.danvics.hearth.files.TransfersModel = viewModel(key = "transfers-${services.origin}-${s.epoch}") {
         com.danvics.hearth.files.TransfersModel(services.hearth, services.events) { com.danvics.hearth.transfers.Work.transfers(app) }
     }
-    val connect: ConnectModel = viewModel(key = "connect-${s.epoch}") { ConnectModel(services.hearth) }
-    val accounts: SystemAccountModel = viewModel(key = "accounts-${s.epoch}") {
+    val connect: ConnectModel = viewModel(key = "connect-${services.origin}-${s.epoch}") { ConnectModel(services.hearth) }
+    val accounts: SystemAccountModel = viewModel(key = "accounts-${services.origin}-${s.epoch}") {
         SystemAccountModel(app as android.app.Application, services.hearth, s.account, services.origin)
     }
     // Home's one-time offer of Hearth's contacts and calendars on the device.

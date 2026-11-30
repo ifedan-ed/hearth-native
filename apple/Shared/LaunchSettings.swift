@@ -5,12 +5,15 @@
 
 import Foundation
 import HearthCore
+import HearthKit
 #if os(macOS)
 import AppKit
 #endif
 
 /// What the core is made with. Each comes from one place: Info.plist
-/// (Config/Hearth.xcconfig). Test builds alone (Debug, and CI's builds with
+/// (Config/Hearth.xcconfig), except the server: the one chosen in the
+/// sign-in's Server field (kept in the App Group, so the extensions use
+/// it too), else the built-in Hearth. Test builds alone (Debug, and CI's builds with
 /// Config/CI.xcconfig: HEARTH_TEST_SEAMS) also read the UI tests' settings
 /// from the launch environment:
 ///   HEARTH_TEST_ORIGIN   the stand-in Hearth's address
@@ -79,18 +82,39 @@ struct LaunchSettings {
     static func read() throws -> LaunchSettings {
         #if HEARTH_TEST_SEAMS
         let env = ProcessInfo.processInfo.environment
-        let origin = try env["HEARTH_TEST_ORIGIN"] ?? testOriginOfApp() ?? value("HearthOrigin")
+        let origin = try env["HEARTH_TEST_ORIGIN"] ?? testOriginOfApp() ?? chosenServer ?? value("HearthOrigin")
         rememberTestOrigin(origin)
-        let storage = try env["HEARTH_TEST_STORAGE"] == "1" ? Storage.testFile : Storage.device
+        let storage = try env["HEARTH_TEST_STORAGE"] == "1" ? Storage.testFile : Storage.device(origin)
         if env["HEARTH_TEST_RESET"] == "1" {
             for key in ["session", "account", "sync-token", "sync-device"] { storage.secrets.delete(key: key) }
             try? FileManager.default.removeItem(at: storage.dataDir)
         }
         #else
-        let origin = try value("HearthOrigin")
-        let storage = try Storage.device
+        let origin = try chosenServer ?? value("HearthOrigin")
+        let storage = try Storage.device(origin)
         #endif
         return LaunchSettings(origin: origin, dataDir: storage.dataDir, secrets: storage.secrets)
+    }
+
+    /// The built-in Hearth (Info.plist), which the Server field starts with.
+    static var builtInServer: String? { try? value("HearthOrigin") }
+
+    /// The server chosen in the sign-in's Server field; nil: the built-in.
+    static var chosenServer: String? {
+        guard let group = try? value("HearthAppGroup") else { return nil }
+        return UserDefaults(suiteName: group)?.string(forKey: "server-origin")
+    }
+
+    /// Keeps `origin` as the server (the built-in one is kept as none).
+    /// The app then starts again over it (HearthApp).
+    static func choose(server origin: String) throws {
+        let group = try value("HearthAppGroup")
+        let defaults = UserDefaults(suiteName: group)
+        if origin == builtInServer {
+            defaults?.removeObject(forKey: "server-origin")
+        } else {
+            defaults?.set(origin, forKey: "server-origin")
+        }
     }
 
     #if HEARTH_TEST_SEAMS
@@ -114,16 +138,16 @@ struct LaunchSettings {
         let secrets: SecretStore
 
         /// The Keychain group and the App Group container, shared with the
-        /// extensions (N1).
-        static var device: Storage {
-            get throws {
-                let group = try LaunchSettings.value("HearthAppGroup")
-                guard let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) else {
-                    throw Failure.appGroup(group)
-                }
-                return Storage(dataDir: container.appending(path: "Library/Application Support/Hearth", directoryHint: .isDirectory),
-                               secrets: KeychainStore(group: try LaunchSettings.value("HearthKeychainGroup")))
+        /// extensions (N1): a data folder for each server (the built-in
+        /// Hearth's is the one it always had).
+        static func device(_ origin: String) throws -> Storage {
+            let group = try LaunchSettings.value("HearthAppGroup")
+            guard let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) else {
+                throw Failure.appGroup(group)
             }
+            let folder = ServerAddress.folder(for: origin, builtIn: try LaunchSettings.value("HearthOrigin"), base: "Hearth")
+            return Storage(dataDir: container.appending(path: "Library/Application Support/\(folder)", directoryHint: .isDirectory),
+                           secrets: KeychainStore(group: try LaunchSettings.value("HearthKeychainGroup")))
         }
 
         #if HEARTH_TEST_SEAMS

@@ -16,6 +16,9 @@ struct HearthApp: App {
             switch startup {
             case .ready(let app):
                 RootView().environment(app)
+                    // Another server chosen at sign-in: the app starts
+                    // again over it (a new core, its own data folder).
+                    .environment(\.restart, Restart { startup = Startup.start() })
                     .onAppear(perform: LaunchSettings.applyTestAppearance)
                     // A link goes to the open window (on the Mac a window
                     // group would otherwise open a new window for each).
@@ -50,6 +53,16 @@ struct HearthApp: App {
         }
         #endif
     }
+}
+
+/// Starts the app again (the sign-in's Server field, once another server
+/// is kept).
+struct Restart {
+    let run: @MainActor () -> Void
+}
+
+extension EnvironmentValues {
+    @Entry var restart = Restart {}
 }
 
 /// The settings or the device's storage cannot be read: a bug in the build.

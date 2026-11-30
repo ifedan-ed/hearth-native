@@ -9,8 +9,21 @@ struct SignInView: View {
     @State private var passkeys = PlatformPasskeys()
     @Environment(\.colours) private var colours
     @FocusState private var focus: Field?
+    @Environment(\.restart) private var restart
+    @Environment(AppModel.self) private var app
+    /// The Server field's text; nil until it shows the server in use.
+    @State private var server: String?
+    @State private var serverRefused = false
 
-    private enum Field { case login, password, code }
+    private enum Field { case server, login, password, code }
+
+    /// The server the core was made with (the field's starting value).
+    private var current: String? { ServerAddress.origin(app.links.origin.absoluteString) }
+
+    /// The field's text, starting from the server in use.
+    private var serverText: Binding<String> {
+        Binding(get: { server ?? current.map(ServerAddress.shown) ?? "" }, set: { server = $0 })
+    }
 
     var body: some View {
         NavigationStack {
@@ -41,6 +54,29 @@ struct SignInView: View {
     }
 
     @ViewBuilder private var credentials: some View {
+        // Hearth's own server filled in; any other Hearth can be typed
+        // (the App Store app serves everyone who hosts one).
+        Section {
+            TextField("Server", text: serverText)
+                .textContentType(.URL)
+                .autocorrectionDisabled()
+                #if os(iOS)
+                .keyboardType(.URL)
+                .textInputAutocapitalization(.never)
+                #endif
+                .focused($focus, equals: .server)
+                .submitLabel(.next)
+                .onSubmit { useServer(); focus = .login }
+                .onChange(of: focus) { old, _ in if old == .server { useServer() } }
+                .accessibilityIdentifier("signin.server")
+            if serverRefused {
+                Text("Not a web address")
+                    .foregroundStyle(Color(colours.danger))
+                    .accessibilityIdentifier("signin.server.error")
+            }
+        } header: {
+            Text("Server")
+        }
         Section {
             TextField("Username or email", text: $model.login)
                 .textContentType(.username)
@@ -64,10 +100,14 @@ struct SignInView: View {
                 .disabled(!model.canSubmitCredentials)
                 .keyboardShortcut(.defaultAction)
                 .accessibilityIdentifier("signin.submit")
-            Button("Sign in with a passkey", systemImage: "person.badge.key") {
-                Task { await model.passkey(using: passkeys) }
+            // Passkeys belong to the built-in Hearth's domain (the app's
+            // associated domain): not offered for a server chosen here.
+            if LaunchSettings.chosenServer == nil {
+                Button("Sign in with a passkey", systemImage: "person.badge.key") {
+                    Task { await model.passkey(using: passkeys) }
+                }
+                .accessibilityIdentifier("signin.passkey")
             }
-            .accessibilityIdentifier("signin.passkey")
             Button("Email me a code", systemImage: "envelope") {
                 Task { await model.mailCode() }
             }
@@ -176,6 +216,27 @@ extension SignInModel.SecondFactor {
         case .totp: "Authenticator code"
         case .backupCode: "Backup code"
         case .passkey: "Passkey"
+        }
+    }
+}
+
+extension SignInView {
+    /// Keeps the Server field's address when it names another server than
+    /// the one in use, and starts the app again over it; refuses what is
+    /// no web address.
+    fileprivate func useServer() {
+        guard let origin = ServerAddress.origin(serverText.wrappedValue) else {
+            serverRefused = true
+            return
+        }
+        serverRefused = false
+        server = ServerAddress.shown(origin)
+        guard origin != current else { return }
+        do {
+            try LaunchSettings.choose(server: origin)
+            restart.run()
+        } catch {
+            serverRefused = true
         }
     }
 }
