@@ -11,6 +11,9 @@ import Observation
 /// Opens a configuration profile's one-time address the way the platform
 /// installs profiles: Safari on iPhone and iPad (it downloads the profile
 /// into Settings), the profile's file opened in System Settings on the Mac.
+/// Throws only when the profile certainly did not reach the device: the
+/// system's own answer to an open is not reliable (iOS answered false while
+/// Safari downloaded the profile).
 @MainActor
 public protocol ProfileOpener {
     func open(_ url: URL) async throws
@@ -108,7 +111,9 @@ public final class ContactsSetupModel {
             do {
                 try await opener.open(url)
             } catch {
-                // Never opened: its password is of no use to anyone.
+                // The profile never reached the device (the opener throws
+                // only then, e.g. the Mac's download failed): its password
+                // is of no use to anyone.
                 try? await core.davAccountRevoke(id: profile.id)
                 forget()
                 state = .failed(CoreErrors.message(error))

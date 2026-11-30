@@ -5,6 +5,7 @@
 
 import Foundation
 import HearthKit
+import os
 #if os(iOS)
 import UIKit
 #else
@@ -19,12 +20,11 @@ import AppKit
 /// Device Management.
 @MainActor
 struct SystemProfileOpener: ProfileOpener {
+    /// The Mac's download of the profile failed.
     enum Failure: Error, CustomStringConvertible {
-        case notOpened
         case badAnswer(Int)
         var description: String {
             switch self {
-            case .notOpened: "The profile could not be opened"
             case .badAnswer(let status): "Hearth answered \(status) for the profile"
             }
         }
@@ -32,13 +32,25 @@ struct SystemProfileOpener: ProfileOpener {
 
     func open(_ url: URL) async throws {
         #if os(iOS)
-        guard await UIApplication.shared.open(url) else { throw Failure.notOpened }
+        // UIApplication.open's answer is not evidence about the profile: on
+        // an iPhone (1.3.0 build 9, live Hearth) it answered false while
+        // Safari downloaded the profile and Settings offered to install it.
+        // Taking false for a failure revoked the password of the profile
+        // the person then installed. What follows the open (Downloaded,
+        // then Added once the accounts sign in) is read from Hearth, so
+        // the answer is only logged.
+        let opened = await UIApplication.shared.open(url)
+        if !opened { Self.log.notice("the system answered false to opening the profile's address") }
         #else
+        // Only a download that failed is a failure (the bytes never reached
+        // the device); NSWorkspace's answer is logged, as iOS's is.
         let file = try await Self.download(url)
-        guard NSWorkspace.shared.open(file) else { throw Failure.notOpened }
+        if !NSWorkspace.shared.open(file) { Self.log.notice("the system answered false to opening the profile") }
         Self.removeLater(file)
         #endif
     }
+
+    private static let log = Logger(subsystem: "com.danvics.hearth", category: "contacts")
 
     #if os(macOS)
     /// The profile's bytes into the app's temporary folder (URLSession
