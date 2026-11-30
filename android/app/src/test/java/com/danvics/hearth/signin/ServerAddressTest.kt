@@ -33,3 +33,18 @@ class ServerAddressTest {
         assertEquals("core-http---10.0.0.2-8080", ServerAddress.folder("http://10.0.0.2:8080", builtIn, "core"))
     }
 }
+
+/** Whether an address is a Hearth, asked of the stand-in. */
+class ServerCheckTest {
+    @Test fun theStandinIsAHearth() {
+        com.danvics.hearth.StandIn().use { s ->
+            assertEquals(ServerCheck.Answer.HEARTH, ServerCheck.check(s.origin))
+            // Its plain page for any other path: something answers, not a Hearth.
+            assertEquals(ServerCheck.Answer.NOT_HEARTH, ServerCheck.check(s.origin + "/somewhere"))
+        }
+    }
+
+    @Test fun nothingListeningIsUnreachable() {
+        assertEquals(ServerCheck.Answer.UNREACHABLE, ServerCheck.check("http://127.0.0.1:1"))
+    }
+}

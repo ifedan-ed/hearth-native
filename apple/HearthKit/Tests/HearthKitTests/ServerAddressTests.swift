@@ -32,3 +32,19 @@ struct ServerAddressTests {
         #expect(ServerAddress.folder(for: "http://10.0.0.2:8080", builtIn: builtIn, base: "Hearth") == "Hearth-http---10.0.0.2-8080")
     }
 }
+
+struct ServerCheckTests {
+    @Test(.enabled(if: standin != nil)) func theStandinIsAHearth() async {
+        #expect(await ServerCheck.check(standin!) == .hearth)
+    }
+
+    @Test(.enabled(if: standin != nil)) func aPlainWebPageIsNoHearth() async {
+        // The stand-in answers any other path with a plain page (the check
+        // is given an origin; a path stands in for another web server here).
+        #expect(await ServerCheck.check(standin! + "/somewhere") == .notHearth)
+    }
+
+    @Test func nothingListeningIsUnreachable() async {
+        #expect(await ServerCheck.check("http://127.0.0.1:1") == .unreachable)
+    }
+}

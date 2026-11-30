@@ -1,10 +1,15 @@
 // The Hearth server the app talks to, as the sign-in's Server field takes
-// it (Maintainer, 2026-11-30, "C": the App Store app serves anyone who hosts
-// Hearth, with his own Hearth filled in). What is typed becomes an
-// origin (scheme, host, port; https unless http is typed); each server
-// keeps its own data folder, so two servers' caches never mix.
+// it (Maintainer, 2026-11-30: "C", the App Store app serves anyone who hosts
+// Hearth; then "No address in Hearth, empty. Let me and they input.").
+// The field starts empty; the last server used is offered after. What is
+// typed becomes an origin (scheme, host, port; https unless http is
+// typed), is checked to be a Hearth, and keeps its own data folder, so
+// two servers' caches never mix.
 
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 
 public enum ServerAddress {
     /// The origin for what was typed ("hearth.example.org",
@@ -33,5 +38,45 @@ public enum ServerAddress {
         guard origin != builtIn else { return base }
         let host = shown(origin).map { $0.isLetter || $0.isNumber || $0 == "." || $0 == "-" ? $0 : "-" }
         return base + "-" + String(host)
+    }
+}
+
+/// Whether an address is a Hearth: its native apps' information
+/// (GET /api/v1/apps/native, which every Hearth answers without signing
+/// in with the API version and the builds it takes), asked before the
+/// address is kept.
+public enum ServerCheck {
+    public enum Answer: Equatable, Sendable {
+        case hearth
+        /// Something answered, but not as Hearth does.
+        case notHearth
+        /// Nothing answered (no network, a wrong name, a server down).
+        case unreachable
+    }
+
+    public static func check(_ origin: String, session: URLSession = .shared) async -> Answer {
+        guard let url = URL(string: origin + "/api/v1/apps/native") else { return .notHearth }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 15
+        do {
+            let (data, response) = try await session.data(for: request)
+            guard (response as? HTTPURLResponse)?.statusCode == 200,
+                  let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  object["api"] is NSNumber, object["minBuild"] is [String: Any] else {
+                return .notHearth
+            }
+            return .hearth
+        } catch {
+            return .unreachable
+        }
+    }
+
+    /// The words the Server field shows for an answer (nil: a Hearth).
+    public static func words(_ answer: Answer) -> String? {
+        switch answer {
+        case .hearth: nil
+        case .notHearth: "No Hearth at this address"
+        case .unreachable: "This address cannot be reached"
+        }
     }
 }

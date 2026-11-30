@@ -38,6 +38,8 @@ struct HearthApp: App {
                         }
                     }
                     .task { await TransferBudget.runIfAsked(app) }
+            case .server:
+                ServerView { startup = Startup.start() }
             case .failed(let message): StartupFailedView(message: message)
             }
         }

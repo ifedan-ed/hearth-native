@@ -88,7 +88,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.danvics.hearth.BuildConfig
-import com.danvics.hearth.signin.ServerChoice
 
 /** Width from which the app uses the sidebar and list-detail panes. */
 private val WIDE = 600.dp
@@ -132,13 +131,11 @@ fun HearthRoot(services: CoreServices, passkeys: PasskeyPrompt, links: LinkModel
                 SignInScreen(
                     model, passkeys,
                     server = services.origin,
-                    // Another server: kept, then the activity is made again
-                    // over a core for it (HearthApplication.services).
-                    onServer = { origin ->
-                        ServerChoice.choose(app, origin, BuildConfig.HEARTH_ORIGIN)
-                        activity?.recreate()
-                    },
-                    passkeysOffered = ServerChoice.chosen(app) == null,
+                    // Another Hearth kept: the activity is made again over
+                    // a core for it (HearthApplication.services).
+                    onServerKept = { activity?.recreate() },
+                    // Passkeys work for the Hearth the app's assetlinks name.
+                    passkeysOffered = services.origin == BuildConfig.HEARTH_ORIGIN,
                 )
             }
             SessionState.UpdateRequired -> UpdateRequired()

@@ -37,7 +37,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
@@ -52,18 +51,18 @@ import com.danvics.hearth.R
 import com.danvics.hearth.platform.PasskeyPrompt
 
 /**
- * Sign-in: the server ([server], Hearth's own filled in; another kept
- * through [onServer], which starts the app again over it), username or
- * email and password, or a passkey (offered for the built-in Hearth
- * alone: [passkeysOffered]); then the second factor the account has.
- * Labels and controls only.
+ * Sign-in: the server ([server], the one in use; another Hearth typed
+ * there is checked and kept, then [onServerKept] starts the app again
+ * over it), username or email and password, or a passkey (offered only
+ * for the Hearth they were registered with: [passkeysOffered]); then the
+ * second factor the account has. Labels and controls only.
  */
 @Composable
 fun SignInScreen(
     model: SignInModel,
     passkeys: PasskeyPrompt,
     server: String,
-    onServer: (String) -> Unit,
+    onServerKept: () -> Unit,
     passkeysOffered: Boolean,
 ) {
     val ui by model.ui.collectAsState()
@@ -87,7 +86,7 @@ fun SignInScreen(
                     other != null -> OtherDeviceStep(ui, other, model)
                     ui.secondStep -> SecondStep(ui, model, passkeys)
                     email != null -> EmailCodeStep(ui, email, model)
-                    else -> FirstStep(ui, model, passkeys, server, onServer, passkeysOffered)
+                    else -> FirstStep(ui, model, passkeys, server, onServerKept, passkeysOffered)
                 }
             }
         }
@@ -100,7 +99,7 @@ private fun FirstStep(
     model: SignInModel,
     passkeys: PasskeyPrompt,
     server: String,
-    onServer: (String) -> Unit,
+    onServerKept: () -> Unit,
     passkeysOffered: Boolean,
 ) {
     var shown by rememberSaveable { mutableStateOf(false) }
@@ -115,7 +114,7 @@ private fun FirstStep(
         model.submitPassword()
     }
     Title(R.string.sign_in)
-    ServerField(server, onServer, enabled = !ui.busy)
+    ServerField(current = server, onKept = onServerKept, enabled = !ui.busy)
     OutlinedTextField(
         shape = MaterialTheme.shapes.medium,
         value = ui.login, onValueChange = model::setLogin,
@@ -144,8 +143,8 @@ private fun FirstStep(
     Button(onClick = submit, enabled = !ui.busy, modifier = Modifier.fillMaxWidth().height(52.dp).testTag("sign-in")) {
         Text(stringResource(R.string.sign_in))
     }
-    // Passkeys belong to the built-in Hearth's domain (the app's
-    // assetlinks): not offered for a server chosen here.
+    // Passkeys work for the Hearth whose domain the app's assetlinks name
+    // (where they were registered) alone.
     if (passkeysOffered) {
         OutlinedButton(onClick = { model.passkeyAlone(passkeys) }, enabled = !ui.busy, modifier = Modifier.fillMaxWidth().height(52.dp).testTag("passkey")) {
             Icon(painterResource(R.drawable.ic_fingerprint), null)
@@ -156,39 +155,6 @@ private fun FirstStep(
         Icon(painterResource(R.drawable.ic_app_mail), null)
         Text(stringResource(R.string.email_code), Modifier.padding(start = 8.dp))
     }
-}
-
-/**
- * The Server field: [origin] shown (https:// left out); what is typed is
- * kept when the field is left or Next is pressed, if it names another
- * server ([onServer]); what is no web address is refused in place.
- */
-@Composable
-private fun ServerField(origin: String, onServer: (String) -> Unit, enabled: Boolean) {
-    var text by rememberSaveable(origin) { mutableStateOf(ServerAddress.shown(origin)) }
-    var refused by rememberSaveable { mutableStateOf(false) }
-    var focused by remember { mutableStateOf(false) }
-    val use = {
-        val typed = ServerAddress.origin(text)
-        refused = typed == null
-        if (typed != null) {
-            text = ServerAddress.shown(typed)
-            if (typed != origin) onServer(typed)
-        }
-    }
-    OutlinedTextField(
-        shape = MaterialTheme.shapes.medium,
-        value = text, onValueChange = { text = it; refused = false },
-        label = { Text(stringResource(R.string.server)) }, singleLine = true, enabled = enabled,
-        isError = refused,
-        supportingText = if (refused) ({ Text(stringResource(R.string.not_an_address)) }) else null,
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next, autoCorrectEnabled = false),
-        keyboardActions = KeyboardActions(onNext = { use() }),
-        modifier = Modifier.fillMaxWidth().testTag("server").onFocusChanged {
-            if (focused && !it.isFocused) use()
-            focused = it.isFocused
-        },
-    )
 }
 
 /** The mailed code: the address, then the code from the mail (or its

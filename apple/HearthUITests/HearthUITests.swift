@@ -613,6 +613,39 @@ final class HearthUITests: XCTestCase {
     }
     #endif
 
+    /// No server yet: the Server screen, empty; an address where nothing
+    /// answers refused in place; the stand-in's address kept; sign-in then
+    /// offers it in its Server field.
+    func testServerScreen() throws {
+        try requireStandin()
+        try XCTSkipUnless(env["HN_TEXT"] == "default", "the Server screen at the default text size")
+        app = XCUIApplication()
+        app.launchEnvironment["HEARTH_TEST_NO_OFFER"] = "1"
+        app.launchEnvironment["HEARTH_TEST_SERVER"] = "ask"
+        app.launchEnvironment["HEARTH_TEST_RESET"] = "1"
+        #if os(macOS)
+        app.launchEnvironment["HEARTH_TEST_STORAGE"] = "1"
+        if env["HN_THEME"] == "dark" { app.launchEnvironment["HEARTH_TEST_APPEARANCE"] = "dark" }
+        #endif
+        app.launch()
+        wait("signin.server")
+        XCTAssertEqual(shownValue("signin.server"), "", "the Server field is not empty")
+        shot("server", "01-empty")
+        let standinOrigin = env["HN_STANDIN_ORIGIN"]!
+        // Nothing listens there: refused in place.
+        type("signin.server", "http://127.0.0.1:1")
+        tap("signin.server.continue")
+        wait("signin.server.error", timeout: 30)
+        shot("server", "02-unreachable")
+        replace("signin.server", standinOrigin)
+        tap("signin.server.continue")
+        wait("signin.login", timeout: 20)
+        XCTAssertTrue(shownValue("signin.server").contains("127.0.0.1"), shownValue("signin.server"))
+        shot("server", "03-signin")
+        signIn("demo", "demo")
+        wait("home", timeout: 30)
+    }
+
     /// The live check (workflow_dispatch `live`): sign in to a real Hearth
     /// with a temporary account and see the Files list. No screenshots:
     /// the account's names stay out of the public artifacts.
@@ -676,6 +709,13 @@ final class HearthUITests: XCTestCase {
         }
         #endif
         app.launch()
+    }
+
+    /// A text field's text (its value).
+    private func shownValue(_ id: String) -> String {
+        let v = element(id).value as? String ?? ""
+        // An empty field reports its prompt as its value.
+        return v == "hearth.example.org" ? "" : v
     }
 
     private func signIn(_ user: String, _ password: String) {

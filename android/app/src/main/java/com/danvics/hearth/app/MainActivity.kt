@@ -25,7 +25,12 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         Timings.mark("start-activity")
-        val origin = LaunchOrigin.of(this, intent)
+        // No server typed yet: the Server screen; the activity is made
+        // again once one is kept.
+        val origin = LaunchOrigin.of(this, intent) ?: run {
+            setContent { com.danvics.hearth.signin.ServerScreen(onKept = ::recreate) }
+            return
+        }
         LaunchOrigin.remember(this, origin)
         val services = (application as HearthApplication).services(origin)
         // Changes made offline, kept folders and transfers: brought up to

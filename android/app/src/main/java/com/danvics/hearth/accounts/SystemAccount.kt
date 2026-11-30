@@ -175,7 +175,8 @@ object SystemAccount {
 
     /** The core's folder for the server in use (one per server). */
     private fun coreFolder(context: Context): String {
-        val origin = com.danvics.hearth.app.HearthApplication.origin(context)
+        // A synced account exists only once signed in, so a server is known.
+        val origin = com.danvics.hearth.app.HearthApplication.origin(context) ?: BuildConfig.HEARTH_ORIGIN
         return com.danvics.hearth.signin.ServerAddress.folder(origin, BuildConfig.HEARTH_ORIGIN, "core")
     }
 }
