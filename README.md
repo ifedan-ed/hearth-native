@@ -244,7 +244,9 @@ iOS 26 and macOS 26, Swift 6 with strict concurrency.
   account's files, keys and cache and returns to sign-in.
 - Problems: what failed in the app and in Hearth's place in the Files app
   (when, where, the error's kind and code; never a file's name or
-  content) is listed in Settings, with Send report.
+  content), with the Files app's own starts and first listings and their
+  memory, is listed in Settings, always with Send report.
+- Web pages in the app have no form bar over the keyboard.
 - Sign-in: username or email and password, then an authenticator code,
   a backup code or a passkey; a passkey alone; or a code mailed to the
   address, typed or opened from the mail's link (a link asked for on
@@ -318,7 +320,8 @@ On Linux, HearthKit's tests (against the stand-in server):
 hash), a quick lane (the app built for iOS and macOS, HearthKit's tests
 on macOS) and a full lane: the UI tests on an iPhone and an iPad simulator
 and on the Mac, in light and dark and, on the simulators, the largest
-text size, with the speed budgets (cold start to the Files list from the
+text size (with Hearth opened in Apple's own Files app, the extension's
+log and crash reports kept), with the speed budgets (cold start to the Files list from the
 cache, first rows of a folder of 10,000 entries, a 64 MiB download and
 upload through the background session: 40 and 25 MB/s; HearthKit's tests
 hold the Files app's 1,000 items in 50 ms and the extension's memory). Its screenshots, from a

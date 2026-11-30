@@ -61,16 +61,17 @@ struct SettingsView: View {
                     .accessibilityIdentifier("settings.contacts")
                 }
             }
-            // What failed in the app and the Files app's Hearth, to send
-            // (Diagnostics): shown only when something did.
-            if !problems.isEmpty {
-                Section("Problems") {
-                    ForEach(Array(problems.enumerated()), id: \.offset) { _, entry in
-                        Text(entry.line).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
-                            .accessibilityIdentifier("settings.problems.entry")
-                    }
-                    ShareLink("Send report", item: Diagnostics.report())
-                        .accessibilityIdentifier("settings.problems.send")
+            // What the app and the Files app's Hearth met, to send
+            // (Diagnostics). Always there, so a report can be sent when
+            // something looks wrong and nothing was kept.
+            Section("Problems") {
+                ForEach(Array(problems.enumerated()), id: \.offset) { _, entry in
+                    Text(entry.line).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+                        .accessibilityIdentifier("settings.problems.entry")
+                }
+                ShareLink("Send report", item: Diagnostics.report())
+                    .accessibilityIdentifier("settings.problems.send")
+                if !problems.isEmpty {
                     Button("Clear") {
                         Diagnostics.clear()
                         problems = []

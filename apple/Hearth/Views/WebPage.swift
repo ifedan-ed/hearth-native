@@ -53,6 +53,7 @@ final class WebPlace: NSObject, WKNavigationDelegate {
             (action.sender as? UIRefreshControl)?.endRefreshing()
         }, for: .valueChanged)
         view.scrollView.refreshControl = refresh
+        FormBar.hide(in: view)
         #endif
     }
 
@@ -311,3 +312,37 @@ struct WebSheet: View {
         #endif
     }
 }
+
+#if os(iOS)
+/// iOS's bar over the keyboard in a web page's fields (previous, next,
+/// Done): Hearth's pages have their own send and close, and the bar only
+/// took room above Talk's composer. The page's content view (WebKit's
+/// WKContentView, which answers inputAccessoryView) is given a subclass of
+/// its own class, made once, that answers nil; the view is otherwise
+/// untouched. A WebKit without that view keeps its bar.
+@MainActor
+enum FormBar {
+    static func hide(in webView: WKWebView) {
+        guard let content = webView.scrollView.subviews.first(where: { NSStringFromClass(type(of: $0)).hasPrefix("WKContent") }) else {
+            return
+        }
+        let base: AnyClass = type(of: content)
+        let name = "HearthNoFormBar_" + NSStringFromClass(base)
+        if let made = NSClassFromString(name) ?? makeClass(name, base: base) {
+            object_setClass(content, made)
+        }
+    }
+
+    private static func makeClass(_ name: String, base: AnyClass) -> AnyClass? {
+        guard let made = objc_allocateClassPair(base, name, 0),
+              let method = class_getInstanceMethod(UIResponder.self, #selector(getter: UIResponder.inputAccessoryView)) else {
+            return nil
+        }
+        let none: @convention(block) (AnyObject) -> UIView? = { _ in nil }
+        class_addMethod(made, #selector(getter: UIResponder.inputAccessoryView), imp_implementationWithBlock(none),
+                        method_getTypeEncoding(method))
+        objc_registerClassPair(made)
+        return made
+    }
+}
+#endif

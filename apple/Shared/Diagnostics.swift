@@ -9,6 +9,9 @@
 
 import Foundation
 import HearthCore
+#if os(iOS)
+import os
+#endif
 
 enum Diagnostics {
     /// One recorded failure.
@@ -87,6 +90,18 @@ enum Diagnostics {
         }
         let text = String(describing: error)
         return line + ": " + scrub(text)
+    }
+
+    /// The memory this process may still take before the system ends it
+    /// (iOS counts an extension's use against a small limit), for the File
+    /// Provider's own lines: a start with no line after it, little memory
+    /// left, was the system ending the process.
+    static func memoryLeft() -> String {
+        #if os(iOS)
+        String(format: "%.1f MB left", Double(os_proc_available_memory()) / 1_048_576)
+        #else
+        "-"
+        #endif
     }
 
     /// A message with every path cut to its first segment ("/var/…").

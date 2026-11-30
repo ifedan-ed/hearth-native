@@ -19,6 +19,9 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension, 
 
     required init(domain: NSFileProviderDomain) {
         self.domain = domain
+        // Its start and its end are kept too (with the memory used), so a
+        // start the system cut short shows as a start with nothing after.
+        Diagnostics.record("files", "start", detail: "began, \(Diagnostics.memoryLeft())")
         // Only the kept session: the extension never signs anyone in. Each
         // way this can fail is kept for Settings' Problems (Diagnostics).
         var made: Hearth?
@@ -39,6 +42,7 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension, 
         core = made
         catalog = made.map { ProviderCatalog(core: $0) }
         super.init()
+        if made != nil { Diagnostics.record("files", "start", detail: "ready, \(Diagnostics.memoryLeft())") }
     }
 
     func invalidate() {}
@@ -47,7 +51,10 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension, 
 
     func item(for identifier: NSFileProviderItemIdentifier, request: NSFileProviderRequest,
               completionHandler: @escaping (NSFileProviderItem?, Error?) -> Void) -> Progress {
-        guard let catalog else { completionHandler(nil, NSFileProviderError(.notAuthenticated)); return Progress() }
+        guard let catalog else {
+            completionHandler(nil, Self.error(NSFileProviderError(.notAuthenticated), "item"))
+            return Progress()
+        }
         if identifier == .rootContainer {
             completionHandler(RootItem(), nil)
         } else if let e = catalog.item(identifier.rawValue) {
@@ -59,7 +66,7 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension, 
     }
 
     func enumerator(for container: NSFileProviderItemIdentifier, request: NSFileProviderRequest) throws -> NSFileProviderEnumerator {
-        guard let catalog else { throw NSFileProviderError(.notAuthenticated) }
+        guard let catalog else { throw Self.error(NSFileProviderError(.notAuthenticated), "enumerator") }
         if container == .trashContainer { throw NSFileProviderError(.noSuchItem) }
         let id = container == .rootContainer || container == .workingSet ? ProviderCatalog.root : container.rawValue
         return Enumerator(catalog: catalog, container: id, workingSet: container == .workingSet)

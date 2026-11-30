@@ -25,7 +25,11 @@ enum FilesDomain {
         // A refusal here leaves the Files app without Hearth (or with a
         // place it cannot open): kept for Problems.
         NSFileProviderManager.add(domain) { error in
-            if let error { Diagnostics.record("app", "files-domain-add", error) }
+            if let error {
+                Diagnostics.record("app", "files-domain-add", error)
+            } else {
+                Diagnostics.record("app", "files-domain-add", detail: "added")
+            }
         }
         #endif
     }
