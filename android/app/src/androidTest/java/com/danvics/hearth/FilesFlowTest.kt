@@ -75,15 +75,38 @@ class FilesFlowTest {
             Device.shot("details")
             compose.backIfShown()
 
-            // Mail and Talk: Hearth's web screens in the app's frame,
+            // Notes, Mail and Talk: Hearth's web screens in the app's frame,
             // through a ticket (the stand-in's plain page).
             compose.until("nav:mail")
             // Each place shows its own page, through switches back and forth.
-            for ((tab, path) in listOf("mail" to "/mail", "talk" to "/talk", "library" to "/files/library", "mail" to "/mail")) {
+            for ((tab, path) in listOf("mail" to "/mail", "notes" to "/notes", "talk" to "/talk", "mail" to "/mail")) {
                 compose.onNodeWithTag("nav:$tab").performClick()
                 compose.webPage(path)
             }
             Device.shot("mail-web")
+            // The Library: the sidebar's on tablets, Home's card on phones
+            // (five places fit the phones' pill; the Library is not one).
+            val tablet = compose.onAllNodes(hasTestTag("nav:library")).fetchSemanticsNodes().isNotEmpty()
+            if (tablet) {
+                compose.onNodeWithTag("nav:library").performClick()
+            } else {
+                compose.onNodeWithTag("nav:home").performClick()
+                compose.until("home-library")
+                compose.onNodeWithTag("home-library").performClick()
+            }
+            compose.webPage("/files/library")
+            Device.shot("library-web")
+            if (!tablet) compose.backIfShown()
+            // New note: Notes with its new page (the New button's sheet on
+            // phones, Files' New menu on tablets).
+            compose.files()
+            compose.row("Documents")
+            val newTag = if (tablet) "new" else "plus"
+            compose.onNodeWithTag(newTag, useUnmergedTree = true).performClick()
+            compose.until("new-note")
+            compose.onNodeWithTag("new-note", useUnmergedTree = true).performClick()
+            compose.webPage("/notes/new")
+            Device.shot("new-note")
             compose.onNodeWithTag("nav:talk").performClick()
             compose.webPage("/talk")
             Device.shot("talk-web")

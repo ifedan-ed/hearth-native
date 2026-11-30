@@ -30,8 +30,9 @@ struct NewMenu: View {
     }
 }
 
-/// The things one can make or add into `dir`: a folder, photos, a photo
-/// taken now (iPhone and iPad), files. Each choice only says what it is
+/// The things one can make or add into `dir`: a note (in Notes, when the
+/// account has it), a scan, a folder, photos, a photo taken now (iPhone
+/// and iPad), files. Each choice only says what it is
 /// for; the pickers belong to the Presenter's presentations
 /// (NewPresentations), so Home's round actions start the same ones.
 struct NewChoices: View {
@@ -40,6 +41,10 @@ struct NewChoices: View {
     let presenter: Presenter
 
     var body: some View {
+        if let newNote = presenter.newNote {
+            Button(action: newNote) { Label { Text("New note") } icon: { Image("ic_app_notes") } }
+                .accessibilityIdentifier("new.note")
+        }
         #if os(iOS)
         if DocumentCamera.supported {
             Button { presenter.scanInto = dir } label: { Label { Text("Scan") } icon: { Image("ic_scan") } }

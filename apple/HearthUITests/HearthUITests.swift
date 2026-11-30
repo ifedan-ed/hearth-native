@@ -78,9 +78,9 @@ final class HearthUITests: XCTestCase {
         shot("demo", "05-big-scrolled")
         #endif
 
-        // Mail and Talk: Hearth's pages in the app's frame (the stand-in's
-        // plain page).
-        for (name, id) in [("Mail", "mail"), ("Talk", "talk")] {
+        // Notes, Mail and Talk: Hearth's pages in the app's frame (the
+        // stand-in's plain page, which shows its path).
+        for (name, id) in [("Notes", "notes"), ("Mail", "mail"), ("Talk", "talk")] {
             if split {
                 sidebar("nav.\(id)")
             } else {
@@ -90,6 +90,25 @@ final class HearthUITests: XCTestCase {
             Thread.sleep(forTimeInterval: 2)
             shot("demo", "06-\(id)")
         }
+        // New's New note: Notes with its new page.
+        toFiles()
+        #if os(iOS)
+        if !element("file.Budget 2026.xlsx").waitForExistence(timeout: 3) { goBack(from: "Big") }
+        #endif
+        tap("new.menu")
+        tap("new.note")
+        XCTAssertTrue(app.webViews.staticTexts["/notes/new"].waitForExistence(timeout: 15), "New note did not open Notes' new page")
+        shot("demo", "06-new-note")
+        #if os(iOS)
+        // Phones: the Library from Home (it has no tab of its own).
+        if !split {
+            home()
+            tap("home.library")
+            XCTAssertTrue(app.webViews.staticTexts["/files/library"].waitForExistence(timeout: 15), "Home's Library did not open")
+            shot("demo", "06-library")
+            goBack(from: "Library")
+        }
+        #endif
         // An office document opens in Hearth Office, full screen with its
         // name in the bar; Done returns to Files (its top: on iOS the stack
         // is still in /Big from above).
