@@ -77,9 +77,8 @@ struct PhoneShell: View {
             }
             .task {
                 if Navigation.hasNotes(account) {
-                    let newNote = { tab = .app("notes"); openNewNote(places, core: app.core) }
-                    presenter.newNote = newNote
-                    homePresenter.newNote = newNote
+                    presenter.newNote = { tab = .app("notes"); openNewNote(places, core: app.core) }
+                    homePresenter.newNote = { tab = .app("notes"); openNewNote(places, core: app.core) }
                 }
                 await prewarm(places, account: account, core: app.core)
             }
