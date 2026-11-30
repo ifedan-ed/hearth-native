@@ -82,8 +82,10 @@ import com.danvics.hearth.ui.PillBar
 import com.danvics.hearth.ui.PlusButton
 import com.danvics.hearth.ui.Sidebar
 import java.net.URI
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Width from which the app uses the sidebar and list-detail panes. */
 private val WIDE = 600.dp
@@ -118,7 +120,8 @@ fun HearthRoot(services: CoreServices, passkeys: PasskeyPrompt, links: LinkModel
                     SystemFiles.announce(app)
                     // Signed out (by the person, or by Hearth): Hearth's
                     // contacts and calendars leave the device too.
-                    SystemAccount.find(app)?.let { SystemAccount.remove(app, it) }
+                    // Off the main thread: a removal may wait for a sync to let go.
+                    withContext(Dispatchers.IO) { SystemAccount.find(app)?.let { SystemAccount.remove(app, it) } }
                 }
                 SignInScreen(model, passkeys)
             }
