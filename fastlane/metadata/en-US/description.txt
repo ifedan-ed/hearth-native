@@ -1,0 +1,27 @@
+Hearth is a self-hosted cloud for files, mail, calendars, contacts, notes, office documents and talk. This app connects to your own Hearth server: enter its address and sign in with your account there.
+
+Files
+- Browse your folders, with thumbnails, favourites, recent files and what others shared with you.
+- Search by name on the device as you type, then on Hearth.
+- Upload photos and videos, take them with the camera, or scan paper into a PDF.
+- Keep files and folders on the device to use them without a connection.
+- Share with people and groups, or by link with a password and an end date.
+- Rename, move, delete and favourite, also offline; the changes are sent when you are back online.
+- Hearth appears in the Files app and in the share sheet.
+
+Documents
+- Open and edit documents, spreadsheets and presentations in Hearth Office.
+- Read PDFs and books.
+
+Mail, Talk and Library
+- Read and write mail, chat in Talk, and read from your Library, all inside the app.
+
+Contacts and Calendar
+- Add your Hearth contacts, calendars and tasks to the iPhone's own Contacts, Calendar and Reminders.
+
+Sign-in and security
+- Sign in with a password and an authenticator code, a passkey, or a code sent by mail.
+- The app stays signed in until you sign out.
+- If your device is lost, Hearth can wipe the app's data from it.
+
+The app talks only to your Hearth server. It has no ads, no tracking and no analytics.
