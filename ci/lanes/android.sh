@@ -651,13 +651,19 @@ live() {
 # live, HN_ONLY=walk: only the signed release APK walked against live
 # Hearth on a phone (release_links), for a web screen's fix tried again
 # without the instrumented flows first.
+# HN_ATTACHED=1: on an emulator someone else booted (release.yml's walk
+# after the signed build, GitHub's android-emulator-runner).
 live_walk() {
   : "${HN_LIVE_RELEASE_APK:?}"
   rm -rf "$out/shots" "$out/budgets.txt"
   adb start-server >/dev/null
-  boot phone pixel_7
-  release_links
-  halt
+  if [ -n "${HN_ATTACHED:-}" ]; then
+    release_links
+  else
+    boot phone pixel_7
+    release_links
+    halt
+  fi
   cat "$out/budgets.txt" 2>/dev/null || true
 }
 

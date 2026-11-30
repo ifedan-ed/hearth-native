@@ -114,6 +114,31 @@ jobs:
           script: |
             adb install -r out/android/hearth-*.apk
             maestro test flows/maestro/release-smoke.yaml --test-output-dir out/android/maestro --format junit --output out/android/maestro/report.xml
+      # The signed APK used as a person would, against live Hearth with a
+      # temporary account (the release environment's HN_LIVE_*): sign-in,
+      # Home, Files, a folder, Scan, an office document, a PDF, Library,
+      # Talk and Mail, light and dark, with Office's open times and the
+      # web screens' console (ci/lanes/android.sh, live_walk). Its pictures
+      # are sealed with the rest of out/android.
+      - name: Live walk on the signed APK
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          HN_LIVE_ORIGIN: ${{ secrets.HN_LIVE_ORIGIN }}
+          HN_LIVE_USER: ${{ secrets.HN_LIVE_USER }}
+          HN_LIVE_PASSWORD: ${{ secrets.HN_LIVE_PASSWORD }}
+          HN_OUT: ${{ github.workspace }}/out/android/walk
+          HN_ONLY: walk
+          HN_ATTACHED: "1"
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          profile: pixel_7
+          ram-size: 3072M
+          disable-animations: true
+          # swangle: the default renderer went down in Office's pages.
+          emulator-options: -no-window -gpu swangle_indirect -noaudio -no-boot-anim -no-snapshot
+          script: HN_LIVE_RELEASE_APK=$(ls "$PWD"/out/android/hearth-*.apk | head -1) ci/lanes/android.sh live
       - if: always()
         uses: ifedan-ed/app-release/actions/seal@c0d6c1b0c9fb50b68ddaea68d2c4d3ed257bb06f
         with:
