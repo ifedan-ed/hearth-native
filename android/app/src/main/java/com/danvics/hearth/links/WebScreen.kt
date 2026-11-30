@@ -32,7 +32,9 @@ import com.danvics.hearth.ui.HearthTopBar
  * web place [key] of [views]: the first visit asks the core for a
  * one-time web ticket and posts it to Hearth's exchange, which signs the
  * view in and lands on [next]; later visits show the page as it was left.
- * The bar names the area ([title]).
+ * The bar names the area ([title]); with [followsPage] (a file's page,
+ * which can move to another file by itself: the kept Office page, a
+ * link) it follows the page's own title once the page sets one.
  */
 @Composable
 fun WebScreen(
@@ -43,9 +45,11 @@ fun WebScreen(
     title: String,
     onBack: (() -> Unit)?,
     pageHistory: Boolean = true,
+    followsPage: Boolean = false,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
     val place = views.place(key)
+    val shown = if (followsPage) PageTitle.shown(place.pageTitle) ?: title else title
     // The first visit's wait for a page (none when it was loaded ahead).
     LaunchedEffect(key) {
         if (!place.painted && place.paintSpan.isEmpty()) {
@@ -65,7 +69,7 @@ fun WebScreen(
         }
     }
     when {
-        place.started -> WebPage(title, views, place, onBack, tag = "web-page", actions = actions, pageHistory = pageHistory)
+        place.started -> WebPage(shown, views, place, onBack, tag = "web-page", actions = actions, pageHistory = pageHistory)
         problem != null -> Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
             HearthTopBar(title, onBack = onBack, actions = actions)
             Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {

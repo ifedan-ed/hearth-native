@@ -29,6 +29,10 @@ final class WebPlace: NSObject, WKNavigationDelegate {
     /// Some page has painted: until then the view stays hidden on the
     /// theme's ground (no white page before the first paint).
     private(set) var painted = false
+    /// The page's own title (WKWebView.title, observed): what the bar
+    /// shows over a page that moves by itself (WebScreenView followsPage).
+    private(set) var pageTitle: String?
+    @ObservationIgnored private var titleWatch: NSKeyValueObservation?
     @ObservationIgnored private let host: String?
 
     init(host: String?) {
@@ -43,6 +47,10 @@ final class WebPlace: NSObject, WKNavigationDelegate {
         super.init()
         view.navigationDelegate = self
         view.allowsBackForwardNavigationGestures = true
+        titleWatch = view.observe(\.title, options: [.new]) { [weak self] view, _ in
+            let title = view.title
+            Task { @MainActor in self?.pageTitle = title }
+        }
         #if os(iOS)
         view.isOpaque = false
         view.backgroundColor = .clear
@@ -56,6 +64,10 @@ final class WebPlace: NSObject, WKNavigationDelegate {
         FormBar.hide(in: view)
         #endif
     }
+
+    /// The page's title is no longer the one to show (the kept page,
+    /// about to move to another file); the next title the page sets is.
+    func forgetTitle() { pageTitle = nil }
 
     /// Loads `request` once.
     func start(_ request: URLRequest) {
@@ -238,6 +250,10 @@ struct WebPlaceView: NSViewRepresentable {
 struct WebScreenView: View {
     let place: WebPlace
     let title: String
+    /// The bar follows the page's own title (a file's page that can move
+    /// to another file by itself: the kept Office page, a web sheet);
+    /// `title` until the page names something.
+    var followsPage = false
     @Environment(\.colours) private var colours
 
     var body: some View {
@@ -250,7 +266,7 @@ struct WebScreenView: View {
                 ProgressView().progressViewStyle(.linear).tint(Color(colours.accent)).frame(height: 2)
             }
         }
-        .navigationTitle(title)
+        .navigationTitle(followsPage ? PageTitle.shown(place.pageTitle) ?? title : title)
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
@@ -310,7 +326,7 @@ struct WebSheet: View {
 
     var body: some View {
         NavigationStack {
-            WebScreenView(place: place, title: title)
+            WebScreenView(place: place, title: title, followsPage: true)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
                         Button("Done", action: done)

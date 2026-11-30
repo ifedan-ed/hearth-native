@@ -100,6 +100,9 @@ final class KeptOffice {
     func open(_ path: String, title: String) async -> Bool {
         guard let page, let json = try? JSONEncoder().encode([path]), let arg = String(data: json, encoding: .utf8) else { return false }
         let js = "(function(p){if(!window.hearthApp)return false;window.hearthApp.open(p[0]);return true})(\(arg))"
+        // The waiting page's title is not this file's: the bar shows
+        // `title` until the opened page names itself.
+        page.forgetTitle()
         guard (try? await page.view.evaluateJavaScript(js)) as? Bool == true else { return false }
         showing = KeptOpen(title: title)
         return true
@@ -145,7 +148,7 @@ struct KeptSheet: View {
 
     var body: some View {
         NavigationStack {
-            WebScreenView(place: kept.place, title: open.title)
+            WebScreenView(place: kept.place, title: open.title, followsPage: true)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
                         Button("Done") { kept.close() }

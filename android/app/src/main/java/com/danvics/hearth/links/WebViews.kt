@@ -100,6 +100,12 @@ class WebViews(private val context: Context, private val host: String) {
                 return true
             }
 
+            // The page's own title: the bar over a page that moves by
+            // itself follows it (WebScreen's followsPage).
+            override fun onReceivedTitle(view: WebView, title: String?) {
+                place.pageTitle = title
+            }
+
             // An <input type=file> (a mail's attachment, an upload on a
             // web screen): the system's picker, through the screen showing
             // the place (WebPage); none shown, the page gets nothing.
@@ -252,6 +258,16 @@ class WebPlace internal constructor(val view: WebView) {
     /** The page has somewhere to go back to. */
     var canGoBack by mutableStateOf(false)
         internal set
+
+    /** The page's own title (WebChromeClient.onReceivedTitle). */
+    var pageTitle by mutableStateOf<String?>(null)
+        internal set
+
+    /** The page's title is no longer the one to show (the kept page,
+     *  about to move to another file); the next title it sets is. */
+    fun forgetTitle() {
+        pageTitle = null
+    }
 
     /** The speed span of this place's first paint (Timings.webPaint). */
     internal var paintSpan = ""
