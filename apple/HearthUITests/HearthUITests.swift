@@ -721,8 +721,8 @@ final class HearthUITests: XCTestCase {
 
     /// The App Store's screenshots (ci/apple/store-shots.sh), light mode,
     /// default text, written as store-NN-name. Against the stand-in, the
-    /// native screens: Home, Files, Shared with you, sharing a folder, an
-    /// item's menu. With HN_STORE_LIVE=1 (and HN_LIVE_*), Hearth's own
+    /// native screens: sign-in (its Server field, where the app has one),
+    /// Home, Files, Shared with you, sharing a folder, an item's menu. With HN_STORE_LIVE=1 (and HN_LIVE_*), Hearth's own
     /// pages, for which the stand-in has only a placeholder: a spreadsheet
     /// in Office, and Talk, from the review account's made-up content.
     func testStoreShots() throws {
@@ -755,6 +755,21 @@ final class HearthUITests: XCTestCase {
         }
         try requireStandin()
         launch(reset: true)
+        wait("signin.login")
+        // Sign-in with the Server field showing an example address in place
+        // of the stand-in's (typed, never submitted: leaving the field
+        // would switch servers), then the app started again.
+        let server = element("signin.server")
+        if server.exists {
+            server.tap()
+            let old = (server.value as? String) ?? ""
+            server.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: old.count + 2))
+            server.typeText("cloud.example.org")
+            Thread.sleep(forTimeInterval: 1)
+            shot("store", "00-signin")
+            app.terminate()
+            launch(reset: true)
+        }
         signIn("demo", "demo")
         wait("home")
         // Recent's thumbnails arrive after its rows.
