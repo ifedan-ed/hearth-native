@@ -125,7 +125,8 @@ struct UpdateRow: View {
             }
         } label: {
             Text(failed ? "Update failed" : "Update available").accessibilityIdentifier("update")
-            Text("\(update.version) (\(update.build))")
+            // Verbatim: a build number is not a quantity (no "100,000").
+            Text(verbatim: "\(update.version) (\(update.build))")
         }
     }
 }
