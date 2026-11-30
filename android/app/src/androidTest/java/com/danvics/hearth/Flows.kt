@@ -126,6 +126,23 @@ object Flows {
         }
     }
 
+    /** Runs [script] in the web view showing [path] and returns its
+     *  answer as evaluateJavascript gives it (JSON: a string is quoted). */
+    fun inPage(scenario: androidx.test.core.app.ActivityScenario<*>, path: String, script: String): String {
+        val answer = java.util.concurrent.LinkedBlockingQueue<String>()
+        scenario.onActivity { a ->
+            val view = webViews(a.window.decorView).first { android.net.Uri.parse(it.url ?: "").path == path }
+            view.evaluateJavascript(script) { answer.put(it ?: "") }
+        }
+        return answer.poll(10, java.util.concurrent.TimeUnit.SECONDS) ?: error("no answer from the page at $path")
+    }
+
+    private fun webViews(v: android.view.View): List<android.webkit.WebView> = when (v) {
+        is android.webkit.WebView -> listOf(v)
+        is android.view.ViewGroup -> (0 until v.childCount).flatMap { webViews(v.getChildAt(it)) }
+        else -> emptyList()
+    }
+
     /** Waits for [text] anywhere. */
     fun ComposeTestRule.text(text: String) {
         waitUntilAtLeastOneExists(hasText(text), WAIT)
