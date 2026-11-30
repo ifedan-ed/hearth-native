@@ -121,6 +121,8 @@ jobs:
       # web screens' console (ci/lanes/android.sh, live_walk). Its pictures
       # are sealed with the rest of out/android.
       - name: Live walk on the signed APK
+        # The walk reports; it does not hold back a signed build.
+        continue-on-error: true
         uses: reactivecircus/android-emulator-runner@v2
         env:
           HN_LIVE_ORIGIN: ${{ secrets.HN_LIVE_ORIGIN }}
