@@ -161,6 +161,8 @@
     <string name="as_pdf">PDF</string>
     <string name="as_pictures">Pictures</string>
     <string name="change">Change</string>
+    <string name="server">Server</string>
+    <string name="not_an_address">Not a web address</string>
     <string name="library">Library</string>
     <string name="talk">Talk</string>
     <string name="mail">Mail</string>

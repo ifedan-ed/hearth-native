@@ -32,10 +32,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
@@ -50,11 +52,20 @@ import com.danvics.hearth.R
 import com.danvics.hearth.platform.PasskeyPrompt
 
 /**
- * Sign-in: username or email and password, or a passkey; then the
- * second factor the account has. Labels and controls only.
+ * Sign-in: the server ([server], Hearth's own filled in; another kept
+ * through [onServer], which starts the app again over it), username or
+ * email and password, or a passkey (offered for the built-in Hearth
+ * alone: [passkeysOffered]); then the second factor the account has.
+ * Labels and controls only.
  */
 @Composable
-fun SignInScreen(model: SignInModel, passkeys: PasskeyPrompt) {
+fun SignInScreen(
+    model: SignInModel,
+    passkeys: PasskeyPrompt,
+    server: String,
+    onServer: (String) -> Unit,
+    passkeysOffered: Boolean,
+) {
     val ui by model.ui.collectAsState()
     ReportDrawn()
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -76,7 +87,7 @@ fun SignInScreen(model: SignInModel, passkeys: PasskeyPrompt) {
                     other != null -> OtherDeviceStep(ui, other, model)
                     ui.secondStep -> SecondStep(ui, model, passkeys)
                     email != null -> EmailCodeStep(ui, email, model)
-                    else -> FirstStep(ui, model, passkeys)
+                    else -> FirstStep(ui, model, passkeys, server, onServer, passkeysOffered)
                 }
             }
         }
@@ -84,7 +95,14 @@ fun SignInScreen(model: SignInModel, passkeys: PasskeyPrompt) {
 }
 
 @Composable
-private fun FirstStep(ui: SignInUi, model: SignInModel, passkeys: PasskeyPrompt) {
+private fun FirstStep(
+    ui: SignInUi,
+    model: SignInModel,
+    passkeys: PasskeyPrompt,
+    server: String,
+    onServer: (String) -> Unit,
+    passkeysOffered: Boolean,
+) {
     var shown by rememberSaveable { mutableStateOf(false) }
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
@@ -97,6 +115,7 @@ private fun FirstStep(ui: SignInUi, model: SignInModel, passkeys: PasskeyPrompt)
         model.submitPassword()
     }
     Title(R.string.sign_in)
+    ServerField(server, onServer, enabled = !ui.busy)
     OutlinedTextField(
         shape = MaterialTheme.shapes.medium,
         value = ui.login, onValueChange = model::setLogin,
@@ -125,14 +144,51 @@ private fun FirstStep(ui: SignInUi, model: SignInModel, passkeys: PasskeyPrompt)
     Button(onClick = submit, enabled = !ui.busy, modifier = Modifier.fillMaxWidth().height(52.dp).testTag("sign-in")) {
         Text(stringResource(R.string.sign_in))
     }
-    OutlinedButton(onClick = { model.passkeyAlone(passkeys) }, enabled = !ui.busy, modifier = Modifier.fillMaxWidth().height(52.dp).testTag("passkey")) {
-        Icon(painterResource(R.drawable.ic_fingerprint), null)
-        Text(stringResource(R.string.sign_in_passkey), Modifier.padding(start = 8.dp))
+    // Passkeys belong to the built-in Hearth's domain (the app's
+    // assetlinks): not offered for a server chosen here.
+    if (passkeysOffered) {
+        OutlinedButton(onClick = { model.passkeyAlone(passkeys) }, enabled = !ui.busy, modifier = Modifier.fillMaxWidth().height(52.dp).testTag("passkey")) {
+            Icon(painterResource(R.drawable.ic_fingerprint), null)
+            Text(stringResource(R.string.sign_in_passkey), Modifier.padding(start = 8.dp))
+        }
     }
     OutlinedButton(onClick = model::useEmail, enabled = !ui.busy, modifier = Modifier.fillMaxWidth().height(52.dp).testTag("email-code")) {
         Icon(painterResource(R.drawable.ic_app_mail), null)
         Text(stringResource(R.string.email_code), Modifier.padding(start = 8.dp))
     }
+}
+
+/**
+ * The Server field: [origin] shown (https:// left out); what is typed is
+ * kept when the field is left or Next is pressed, if it names another
+ * server ([onServer]); what is no web address is refused in place.
+ */
+@Composable
+private fun ServerField(origin: String, onServer: (String) -> Unit, enabled: Boolean) {
+    var text by rememberSaveable(origin) { mutableStateOf(ServerAddress.shown(origin)) }
+    var refused by rememberSaveable { mutableStateOf(false) }
+    var focused by remember { mutableStateOf(false) }
+    val use = {
+        val typed = ServerAddress.origin(text)
+        refused = typed == null
+        if (typed != null) {
+            text = ServerAddress.shown(typed)
+            if (typed != origin) onServer(typed)
+        }
+    }
+    OutlinedTextField(
+        shape = MaterialTheme.shapes.medium,
+        value = text, onValueChange = { text = it; refused = false },
+        label = { Text(stringResource(R.string.server)) }, singleLine = true, enabled = enabled,
+        isError = refused,
+        supportingText = if (refused) ({ Text(stringResource(R.string.not_an_address)) }) else null,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next, autoCorrectEnabled = false),
+        keyboardActions = KeyboardActions(onNext = { use() }),
+        modifier = Modifier.fillMaxWidth().testTag("server").onFocusChanged {
+            if (focused && !it.isFocused) use()
+            focused = it.isFocused
+        },
+    )
 }
 
 /** The mailed code: the address, then the code from the mail (or its

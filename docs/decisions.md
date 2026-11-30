@@ -2,6 +2,27 @@
 
 Choices with lasting effect, and why. Newest first.
 
+## A Server field at sign-in (2026-11-30)
+
+Asked how the App Store listing should treat a self-hosted product,
+Maintainer chose "C": a server field at sign-in, as Nextcloud's app has,
+with his Hearth filled in, so anyone who hosts Hearth can use the same
+store app. This is an exception, for Hearth's apps alone, to his rule
+that apps carry their address built in.
+
+- The built-in address stays the default and fills the field; nothing
+  else asks for an address. Typed text becomes an origin (https unless
+  http is typed; path dropped); what is no web address is refused in
+  place.
+- A chosen server is kept on the device (Apple: the App Group, so the
+  File Provider and share extensions use it; Android: preferences read
+  by everything that makes the core) and the app starts again over a
+  new core. Each server has its own data folder; the built-in Hearth's
+  keeps the folder it always had.
+- Passkeys are offered for the built-in Hearth only: the apps' associated
+  domains and assetlinks name its host. Universal links and App Links
+  likewise open only the built-in Hearth's addresses.
+
 ## Contacts, calendars and tasks in the system (2026-11-29)
 
 Maintainer: "Remember the contacts setup, like Nextcloud does automatically

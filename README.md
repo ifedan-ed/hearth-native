@@ -199,9 +199,10 @@ folder, or the file in its folder; `/s/<token>` shows the share's page;
 those areas; `/app/signin/...` is the emailed sign-in link. Sign-in,
 connect and API pages stay in the browser.
 
-Debug and benchmark builds take another Hearth from the launch intent's
-`hearth.origin` extra (the stand-in, for tests); a release build talks
-only to the address in `android/app/build.gradle.kts`.
+The address in `android/app/build.gradle.kts` fills the sign-in's Server
+field; another Hearth can be typed there and is kept on the device, with
+its own data folder. Debug and benchmark builds also take a Hearth from
+the launch intent's `hearth.origin` extra (the stand-in, for tests).
 
 ## The Apple app
 
@@ -247,7 +248,9 @@ iOS 26 and macOS 26, Swift 6 with strict concurrency.
   content), with the Files app's own starts and first listings and their
   memory, is listed in Settings, always with Send report.
 - Web pages in the app have no form bar over the keyboard.
-- Sign-in: username or email and password, then an authenticator code,
+- Sign-in: the server (Hearth's own filled in; any other Hearth can be
+  typed, kept with its own data folder, and the extensions follow it),
+  username or email and password, then an authenticator code,
   a backup code or a passkey; a passkey alone; or a code mailed to the
   address, typed or opened from the mail's link (a link asked for on
   another device shows its code and signs in here only on request).
