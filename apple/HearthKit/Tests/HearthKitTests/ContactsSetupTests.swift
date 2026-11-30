@@ -22,6 +22,19 @@ final class RecordingOpener: ProfileOpener {
 
 struct OpenFailed: Error {}
 
+/// Opens as iOS does when Safari takes the address: the app goes to the
+/// background and comes back while the open is still answering (the
+/// screen's checks run then), and the open itself returns normally.
+@MainActor
+final class BackgroundingOpener: ProfileOpener {
+    var whileOpen: (@MainActor () async -> Void)?
+    var opened: [URL] = []
+    func open(_ url: URL) async throws {
+        await whileOpen?()
+        opened.append(url)
+    }
+}
+
 @MainActor
 struct ContactsSetupTests {
     let core = FakeCore()
@@ -109,6 +122,34 @@ struct ContactsSetupTests {
         await setup.add(deviceName: "iPad", opener: opener)
         #expect(core.calls == ["dav profile iPad 41", "dav revoke 41", "dav profile iPad 42"])
         #expect(store.values["contacts-setup.1.password-id"] == "42" && opener.opened.count == 2)
+    }
+
+    /// Nothing revokes the link's password before Safari has fetched it:
+    /// not the checks that run when the app goes to the background and
+    /// comes back during the open, not a second Add tapped meanwhile, not
+    /// the install watch. Maintainer's build 10 showed Safari a dead link.
+    @Test func nothingRevokesTheLinkWhileSafariOpensIt() async {
+        let setup = model()
+        let opener = BackgroundingOpener()
+        opener.whileOpen = {
+            await setup.refresh()
+            await setup.add(deviceName: "iPhone", opener: RecordingOpener())
+            await setup.remove()
+        }
+        await setup.add(deviceName: "iPhone", opener: opener)
+        #expect(opener.opened.count == 1)
+        #expect(!core.calls.contains { $0.hasPrefix("dav revoke") }, "\(core.calls)")
+        #expect(core.calls == ["dav profile iPhone 41"], "one profile, made once")
+        #expect(setup.state == .downloaded && core.davStates[41] == .unused)
+        #expect(store.values["contacts-setup.1.password-id"] == "41")
+        // Back in front: the checks keep it, unused, until the accounts use it.
+        await setup.refresh()
+        var checks = 0
+        await setup.watchInstall(every: .zero) { _ in
+            checks += 1
+            if checks == 3 { core.davStates[41] = .used }
+        }
+        #expect(setup.state == .added && !core.calls.contains { $0.hasPrefix("dav revoke") })
     }
 
     @Test func aProfileThatCouldNotOpenIsRevoked() async {
