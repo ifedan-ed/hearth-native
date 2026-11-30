@@ -1,6 +1,7 @@
 package com.danvics.hearth.home
 
 import androidx.activity.compose.ReportDrawnWhen
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -36,6 +37,7 @@ import com.danvics.hearth.core.FileList
 import com.danvics.hearth.files.EntryRow
 import com.danvics.hearth.files.FilesModel
 import com.danvics.hearth.files.NewActions
+import com.danvics.hearth.ui.Chevron
 import com.danvics.hearth.ui.EmptyState
 import com.danvics.hearth.ui.Gutter
 import com.danvics.hearth.ui.LargeTitle
@@ -49,7 +51,9 @@ private const val RECENT_ON_HOME = 8
 /**
  * Home, where the app opens (docs/design.md, "Home"): the round quick
  * actions (Upload photos, Upload files, Scan, New folder; into
- * one's top folder), the one-time card that points to Hearth in the
+ * one's top folder), the Library (phones, where it has no tab:
+ * [onLibrary]; null on tablets and for accounts without Files), the
+ * one-time card that points to Hearth in the
  * system's Files app, and the recent files in a soft card. Everything is
  * drawn from the device's cache first; Hearth's answer follows.
  *
@@ -71,6 +75,7 @@ fun HomeScreen(
     onSeeAll: () -> Unit,
     headActions: @Composable () -> Unit,
     offer: (@Composable () -> Unit)? = null,
+    onLibrary: (() -> Unit)? = null,
 ) {
     val recent = model.listRows(FileList.RECENT)
     LaunchedEffect(model) { model.refreshRecent() }
@@ -81,6 +86,7 @@ fun HomeScreen(
     LazyColumn(Modifier.widthIn(max = 840.dp).fillMaxSize().testTag("home")) {
         item { LargeTitle(stringResource(R.string.home)) { headActions() } }
         item { QuickActions(actions) }
+        if (onLibrary != null) item { LibraryCard(onLibrary) }
         if (filesAppCard) item { FilesAppCard(onFilesApp, onDismissFilesApp) }
         if (offer != null) item { offer() }
         item {
@@ -132,6 +138,22 @@ private fun QuickActions(actions: NewActions) {
         RoundAction(R.drawable.ic_upload, stringResource(R.string.upload_files), "quick-files", m, actions.files)
         RoundAction(R.drawable.ic_scan, stringResource(R.string.scan), "quick-scan", m, actions.scan)
         RoundAction(R.drawable.ic_folder_plus, stringResource(R.string.new_folder), "quick-folder", m, actions.folder)
+    }
+}
+
+/** The Library, one tap away on phones (its books and reading). */
+@Composable
+private fun LibraryCard(onOpen: () -> Unit) {
+    SoftCard(Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 8.dp)) {
+        Row(
+            Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(horizontal = Gutter).heightIn(min = 64.dp).testTag("home-library"),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(painterResource(R.drawable.ic_app_library), null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.primary)
+            Spacer(Modifier.width(16.dp))
+            Text(stringResource(R.string.library), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+            Chevron()
+        }
     }
 }
 

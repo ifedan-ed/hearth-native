@@ -89,13 +89,13 @@ with `--release` its transfer budgets fail under their floor.
 
 Jetpack Compose and Material 3, Android 10 (API 29) and later. Sign-in
 (password, authenticator code, backup code, passkey through Credential
-Manager), Home (quick actions, recent files), Files, the reader's
-Library, Talk and Mail in the app's own frame, office documents (edited in
+Manager), Home (quick actions, the Library, recent files), Files, the
+reader's Library, Notes, Talk and Mail in the app's own frame, office documents (edited in
 Hearth Office), PDFs and books opened full screen, and Settings (account,
 Hearth in the Files app, connecting the device for sync, signing out). On
-phones a floating bar with Home, Files, Library, Talk and Mail, the round
-New button and the search field; on tablets a sidebar with the same
-places, Files' places in a column and the file's details beside the list. Hearth appears in the system's
+phones a floating bar with Home, Files, Notes, Talk and Mail, the round
+New button (New note among its choices) and the search field; on tablets
+a sidebar with the same places and the Library, Files' places in a column and the file's details beside the list. Hearth appears in the system's
 Files app and pickers as soon as one signs in. docs/design.md has the
 look. The session is kept in a file sealed
 with an AES-GCM key held by the Android Keystore.
@@ -229,12 +229,13 @@ iOS 26 and macOS 26, Swift 6 with strict concurrency.
     apple/HearthUITests/      the UI flows, screenshots and speed budgets
 
 - Opens on Home: round quick actions (upload photos, upload files, scan,
-  new folder), Hearth in the Files app, recent files.
-- Phones: tabs for Home, Files, Library, Talk and Mail; Settings from the
-  account button. iPad and Mac: a sidebar with the same places, Files'
-  places and Settings (on the Mac, its Settings window). The rest of
-  Hearth stays in the browser.
-- Library, Talk and Mail are Hearth's web pages in the app's own bar (the
+  new folder), the Library (iPhone), Hearth in the Files app, recent
+  files.
+- iPhone: tabs for Home, Files, Notes, Talk and Mail; Settings from the
+  account button; New note in Files' New menu. iPad and Mac: a sidebar
+  with the same places, the Library, Files' places and Settings (on the
+  Mac, its Settings window). The rest of Hearth stays in the browser.
+- Library, Notes, Talk and Mail are Hearth's web pages in the app's own bar (the
   page leaves out its header), kept loaded for the session. Office
   documents, PDFs and books open full screen in one Hearth page the app
   keeps ready on Wi-Fi, readied for the documents Files shows.

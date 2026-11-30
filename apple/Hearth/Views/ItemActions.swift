@@ -35,6 +35,9 @@ final class Presenter {
     var scanInto: String?
     /// A scan made, waiting for its name and folder (ScanSaveView).
     var scanned: ScannedPages?
+    /// New's "New note": set by the shell when the account has Notes (it
+    /// shows Notes with a new page); nil hides the choice.
+    @ObservationIgnored var newNote: (@MainActor () -> Void)?
 }
 
 /// A copy handed to the system's file mover.
