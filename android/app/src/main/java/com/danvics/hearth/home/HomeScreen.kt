@@ -48,7 +48,7 @@ private const val RECENT_ON_HOME = 8
 
 /**
  * Home, where the app opens (docs/design.md, "Home"): the round quick
- * actions (Upload photos, Upload files, Take photo, New folder; into
+ * actions (Upload photos, Upload files, Scan, New folder; into
  * one's top folder), the one-time card that points to Hearth in the
  * system's Files app, and the recent files in a soft card. Everything is
  * drawn from the device's cache first; Hearth's answer follows.
@@ -130,7 +130,7 @@ private fun QuickActions(actions: NewActions) {
         val m = Modifier.weight(1f)
         RoundAction(R.drawable.ic_image_add, stringResource(R.string.upload_photos), "quick-media", m, actions.media)
         RoundAction(R.drawable.ic_upload, stringResource(R.string.upload_files), "quick-files", m, actions.files)
-        RoundAction(R.drawable.ic_camera, stringResource(R.string.take_photo), "quick-photo", m, actions.photo)
+        RoundAction(R.drawable.ic_scan, stringResource(R.string.scan), "quick-scan", m, actions.scan)
         RoundAction(R.drawable.ic_folder_plus, stringResource(R.string.new_folder), "quick-folder", m, actions.folder)
     }
 }

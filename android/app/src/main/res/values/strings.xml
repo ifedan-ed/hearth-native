@@ -156,6 +156,11 @@
     <string name="version">Version</string>
     <!-- The shell (docs/design.md, "Navigation"). -->
     <string name="home">Home</string>
+    <string name="scan">Scan</string>
+    <string name="save_scan">Save scan</string>
+    <string name="as_pdf">PDF</string>
+    <string name="as_pictures">Pictures</string>
+    <string name="change">Change</string>
     <string name="library">Library</string>
     <string name="talk">Talk</string>
     <string name="mail">Mail</string>

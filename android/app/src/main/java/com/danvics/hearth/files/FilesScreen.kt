@@ -130,7 +130,7 @@ fun FilesScreen(
  * for the whole signed-in shell, so a file opened from Home opens too.
  */
 @Composable
-fun CollectOpenings(model: FilesModel, snackbar: SnackbarHostState, onWeb: (next: String, title: String) -> Unit) {
+fun CollectOpenings(model: FilesModel, snackbar: SnackbarHostState, onWeb: suspend (next: String, title: String) -> Unit) {
     val context = LocalContext.current
     val noApp = stringResource(R.string.no_app)
     LaunchedEffect(model) {
@@ -415,6 +415,7 @@ private fun NewButton(actions: NewActions) {
         )
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             NewItem(R.string.new_folder, R.drawable.ic_folder_plus, "new-folder") { open = false; actions.folder() }
+            NewItem(R.string.scan, R.drawable.ic_scan, "new-scan") { open = false; actions.scan() }
             NewItem(R.string.take_photo, R.drawable.ic_camera, "new-photo") { open = false; actions.photo() }
             NewItem(R.string.photos_videos, R.drawable.ic_image_add, "new-media") { open = false; actions.media() }
             NewItem(R.string.upload_files, R.drawable.ic_upload, "new-files") { open = false; actions.files() }

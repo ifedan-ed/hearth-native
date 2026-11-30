@@ -19,3 +19,4 @@ core.[0-9]*
 # Written by ci/apple/build-core.sh and ci/lanes/swift.sh from the core.
 /apple/HearthKit/Sources/HearthCore/
 /apple/HearthKit/Frameworks/
+release-live.apk

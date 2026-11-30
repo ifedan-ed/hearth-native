@@ -62,6 +62,7 @@ import com.danvics.hearth.links.ShareScreen
 import com.danvics.hearth.links.WebScreen
 import com.danvics.hearth.links.WebViews
 import com.danvics.hearth.links.forgetWebSession
+import com.danvics.hearth.links.KeptOffice
 import com.danvics.hearth.links.openPlace
 import com.danvics.hearth.platform.PasskeyPrompt
 import com.danvics.hearth.provider.SystemFiles
@@ -151,13 +152,16 @@ private class WebArea(val app: String, val place: String, val path: String, val 
 /**
  * What a phone is for (Maintainer, 2026-11-29: "App must not have everything.
  * Just things people need to be on mobile", "Talk in mobile too"): files,
- * the reader's Library, Talk and mail, each when the account has the app.
+ * the reader's Library (with Files), Talk and mail, each when the account
+ * has the app.
  * Office documents, PDFs and books open from Files full screen; contacts,
  * calendars and tasks sync into the phone's own apps. The rest of Hearth
  * stays in the browser.
  */
 private val webAreas = listOf(
-    WebArea("reader", Places.LIBRARY, "/files/library", R.string.library, R.drawable.ic_app_library, R.drawable.ic_app_library_on),
+    // The Library comes with Files: everyone with files has it, and
+    // Hearth lists no app of its own for it.
+    WebArea("files", Places.LIBRARY, "/files/library", R.string.library, R.drawable.ic_app_library, R.drawable.ic_app_library_on),
     WebArea("talk", Places.TALK, "/talk", R.string.talk, R.drawable.ic_app_talk, R.drawable.ic_app_talk_on),
     WebArea("mail", Places.MAIL, "/mail", R.string.mail, R.drawable.ic_app_mail, R.drawable.ic_app_mail_on),
 )
@@ -189,6 +193,17 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
     var contactsCard by remember(s.epoch) { mutableStateOf(accounts.offerDue()) }
     val views = remember(s.epoch) { WebViews(context, URI(services.origin).host) }
     DisposableEffect(views) { onDispose { views.forget() } }
+    // The page kept for opening office documents (and PDFs and books):
+    // readied for what Files shows, dropped when Android wants memory.
+    val kept = remember(views) { KeptOffice(app, services.hearth, views) }
+    DisposableEffect(kept) {
+        files.officeShown = kept::prepare
+        app.registerComponentCallbacks(kept.memory)
+        onDispose {
+            files.officeShown = {}
+            app.unregisterComponentCallbacks(kept.memory)
+        }
+    }
     val snackbar = remember { SnackbarHostState() }
     val prefs = remember { app.getSharedPreferences("shell", Context.MODE_PRIVATE) }
     var filesAppCard by remember { mutableStateOf(!prefs.getBoolean(FILES_APP_SEEN, false)) }
@@ -213,19 +228,34 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
     // from outside: its web path and its title, shown over everything.
     var web by rememberSaveable { mutableStateOf<String?>(null) }
     var webName by rememberSaveable { mutableStateOf<String?>(null) }
+    // The open went to the kept page (KeptOffice), not a page of its own.
+    var webKept by rememberSaveable { mutableStateOf(false) }
     var newSheet by remember { mutableStateOf(false) }
     var newFolderIn by remember { mutableStateOf<String?>(null) }
+    // A scan made, waiting for its name and folder (the save dialog).
+    var scanned by remember { mutableStateOf<Pair<com.danvics.hearth.files.Scan, String>?>(null) }
     val newActions = rememberNewActions(
         files,
         // In Files' own folder when it shows one (and may add there), else the top.
         into = { if (place == Places.FILES && files.place == Place.MyFiles && files.query == null) files.current else FilesModel.ROOT },
         onFolder = { newFolderIn = it },
+        onScan = { scan, into -> scanned = scan to into },
+        onScanFailed = { m -> if (m.isNotEmpty()) scope.launch { snackbar.showSnackbar(m) } },
     )
-    CollectOpenings(files, snackbar, onWeb = { next, name -> web = next; webName = name })
+    CollectOpenings(files, snackbar, onWeb = { next, name ->
+        webKept = kept.open(next)
+        web = next
+        webName = name
+    })
 
     // A link, opened now or before signing in, is followed here.
     val link by links.route.collectAsState()
     LaunchedEffect(link) {
+        // A link leaves an open in the kept page: it goes back to waiting.
+        if (link is LinkRoute.Files || link is LinkRoute.Web) {
+            if (webKept) kept.close()
+            webKept = false
+        }
         when (val l = link) {
             is LinkRoute.Files -> {
                 pushed = null
@@ -255,9 +285,17 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
     LaunchedEffect(views) {
         delay(PREWARM_AFTER_MS)
         for (a in areas) runCatching { openPlace(services.hearth, views, a.place, a.path) }
+        // Office, the PDF app and the reader open from Files, so the kept
+        // page comes with Files (Hearth lists none of them as apps).
+        if (s.account.apps.any { it.id == "files" }) runCatching { kept.warm() }
     }
 
     web?.let { next ->
+        if (webKept && views.has(KeptOffice.KEY)) {
+            val close = { kept.close(); web = null; webName = null; webKept = false }
+            WebScreen(services.hearth, views, KeptOffice.KEY, KeptOffice.IDLE, webName ?: webTitle(s.account, next), onBack = close, pageHistory = false)
+            return
+        }
         val key = "open:$next"
         val close = { views.drop(key); web = null; webName = null }
         WebScreen(services.hearth, views, key, next, webName ?: webTitle(s.account, next), onBack = close)
@@ -380,6 +418,9 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
     } }
 
     if (newSheet) NewSheet(newActions, onDismiss = { newSheet = false })
+    scanned?.let { (scan, into) ->
+        com.danvics.hearth.files.ScanSaveDialog(files, scan, into, onDone = { scanned = null })
+    }
     newFolderIn?.let { into ->
         NameDialog(R.string.new_folder, R.string.create, "", onDone = { files.newFolder(it, into); newFolderIn = null }, onDismiss = { newFolderIn = null })
     }

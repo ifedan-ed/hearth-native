@@ -42,6 +42,16 @@ class FolderRowsTest {
         assertNull(rows.row(2))
         assertEquals(listOf(0, 0), f.pages)
     }
+
+    /** Each page read is told once, as it is read (Files tells the kept
+     *  Office page the office documents about to show). */
+    @Test
+    fun eachPageReadIsToldOnce() {
+        val told = mutableListOf<Int>()
+        val rows = FolderRows(Fake(250), "/", chunk = 100, onPage = { told += it.size })
+        rows.row(0); rows.row(5); rows.row(120); rows.row(0)
+        assertEquals(listOf(100, 100), told)
+    }
 }
 
 private fun entry(i: Int) = FileEntry(

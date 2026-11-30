@@ -140,3 +140,17 @@ host names: its filter writes hearth.example. Builds from the mirror are
 test builds (the stand-in server); a release build takes the real address
 from its own settings (Xcode Cloud's environment, the Dell's Android
 build from the Forgejo checkout).
+
+## One kept page for Office opens (2026-11-29)
+
+Each office document opened as a new web view: a web ticket, Hearth's
+exchange, Hearth's code and the person's data, then the engine, about
+12 s on a phone, and the head starts Hearth's web Files gives (the
+editor's code fetched ahead, an editor kept ready) never ran, as the
+app's Files is native. The app keeps one Hearth page hidden for opens
+instead and asks of it through Hearth's window.hearthApp bridge. Chosen
+over a native call to Hearth's prime and standby endpoints: the editor
+kept ready is a frame inside a Hearth page and can only be handed over
+inside that page. It is made only on an unmetered network and dropped at
+Android's memory signals (running low, or in the background), as one
+web view holding an editor is the app's largest single use of memory.

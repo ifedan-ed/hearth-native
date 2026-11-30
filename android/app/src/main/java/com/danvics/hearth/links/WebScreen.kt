@@ -42,6 +42,7 @@ fun WebScreen(
     next: String,
     title: String,
     onBack: (() -> Unit)?,
+    pageHistory: Boolean = true,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
     val place = views.place(key)
@@ -64,7 +65,7 @@ fun WebScreen(
         }
     }
     when {
-        place.started -> WebPage(title, views, place, onBack, tag = "web-page", actions = actions)
+        place.started -> WebPage(title, views, place, onBack, tag = "web-page", actions = actions, pageHistory = pageHistory)
         problem != null -> Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
             HearthTopBar(title, onBack = onBack, actions = actions)
             Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
