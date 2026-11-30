@@ -11,19 +11,13 @@ struct SignInView: View {
     @FocusState private var focus: Field?
     @Environment(\.restart) private var restart
     @Environment(AppModel.self) private var app
-    /// The Server field's text; nil until it shows the server in use.
-    @State private var server: String?
-    @State private var serverRefused = false
+    /// The Server field, offering the server in use (the last one typed).
+    @State private var field = ServerField()
 
     private enum Field { case server, login, password, code }
 
     /// The server the core was made with (the field's starting value).
     private var current: String? { ServerAddress.origin(app.links.origin.absoluteString) }
-
-    /// The field's text, starting from the server in use.
-    private var serverText: Binding<String> {
-        Binding(get: { server ?? current.map(ServerAddress.shown) ?? "" }, set: { server = $0 })
-    }
 
     var body: some View {
         NavigationStack {
@@ -54,29 +48,23 @@ struct SignInView: View {
     }
 
     @ViewBuilder private var credentials: some View {
-        // Hearth's own server filled in; any other Hearth can be typed
-        // (the App Store app serves everyone who hosts one).
+        // The server in use; another Hearth can be typed, checked and
+        // kept (the app then starts again over it).
         Section {
-            TextField("Server", text: serverText)
-                .textContentType(.URL)
-                .autocorrectionDisabled()
-                #if os(iOS)
-                .keyboardType(.URL)
-                .textInputAutocapitalization(.never)
-                #endif
+            field.textField
                 .focused($focus, equals: .server)
                 .submitLabel(.next)
                 .onSubmit { useServer(); focus = .login }
                 .onChange(of: focus) { old, _ in if old == .server { useServer() } }
-                .accessibilityIdentifier("signin.server")
-            if serverRefused {
-                Text("Not a web address")
+            if let problem = field.problem {
+                Text(problem)
                     .foregroundStyle(Color(colours.danger))
                     .accessibilityIdentifier("signin.server.error")
             }
         } header: {
             Text("Server")
         }
+        .onAppear { if field.text.isEmpty { field.text = current.map(ServerAddress.shown) ?? "" } }
         Section {
             TextField("Username or email", text: $model.login)
                 .textContentType(.username)
@@ -100,9 +88,9 @@ struct SignInView: View {
                 .disabled(!model.canSubmitCredentials)
                 .keyboardShortcut(.defaultAction)
                 .accessibilityIdentifier("signin.submit")
-            // Passkeys belong to the built-in Hearth's domain (the app's
-            // associated domain): not offered for a server chosen here.
-            if LaunchSettings.chosenServer == nil {
+            // Passkeys work for the Hearth whose domain the app's
+            // associated domains name (where they were registered) alone.
+            if current == LaunchSettings.builtInServer {
                 Button("Sign in with a passkey", systemImage: "person.badge.key") {
                     Task { await model.passkey(using: passkeys) }
                 }
@@ -221,22 +209,12 @@ extension SignInModel.SecondFactor {
 }
 
 extension SignInView {
-    /// Keeps the Server field's address when it names another server than
-    /// the one in use, and starts the app again over it; refuses what is
-    /// no web address.
+    /// Keeps the Server field's address when it names another Hearth than
+    /// the one in use (checked first), and starts the app again over it.
     fileprivate func useServer() {
-        guard let origin = ServerAddress.origin(serverText.wrappedValue) else {
-            serverRefused = true
-            return
-        }
-        serverRefused = false
-        server = ServerAddress.shown(origin)
-        guard origin != current else { return }
-        do {
-            try LaunchSettings.choose(server: origin)
-            restart.run()
-        } catch {
-            serverRefused = true
+        let field = field
+        Task {
+            if await field.keep(current: current) { restart.run() }
         }
     }
 }

@@ -18,6 +18,9 @@ import AppKit
 /// from the launch environment:
 ///   HEARTH_TEST_ORIGIN   the stand-in Hearth's address
 ///   HEARTH_TEST_RESET=1  start signed out with an empty data folder
+///                        (once per process)
+///   HEARTH_TEST_SERVER=ask the Server screen first (the runner's address
+///                        is not used; with a reset, no server is kept)
 ///   HEARTH_TEST_STORAGE=1 keep the session in a file in the app's
 ///                        temporary folder (the Mac's ad hoc test build
 ///                        has no Keychain group: Config/CI.xcconfig)
@@ -70,11 +73,14 @@ struct LaunchSettings {
         case missing(String)
         case badOrigin(String)
         case appGroup(String)
+        /// No server typed yet: the app asks for one first (ServerView).
+        case noServer
         var description: String {
             switch self {
             case .missing(let key): "Info.plist has no \(key)"
             case .badOrigin(let origin): "Hearth's address cannot be read: \(origin)"
             case .appGroup(let id): "No App Group container for \(id)"
+            case .noServer: "No server chosen"
             }
         }
     }
@@ -82,42 +88,65 @@ struct LaunchSettings {
     static func read() throws -> LaunchSettings {
         #if HEARTH_TEST_SEAMS
         let env = ProcessInfo.processInfo.environment
-        let origin = try env["HEARTH_TEST_ORIGIN"] ?? testOriginOfApp() ?? chosenServer ?? value("HearthOrigin")
+        // HEARTH_TEST_SERVER=ask: the Server screen's flow (no address
+        // from the runner; the one typed is used, as in a release).
+        let asks = env["HEARTH_TEST_SERVER"] == "ask"
+        // A reset once per process: the app starts again after a server
+        // is typed, and that start must not undo the first one's work.
+        let resets = env["HEARTH_TEST_RESET"] == "1" && !resetDone
+        resetDone = true
+        if resets && asks, let group = try? value("HearthAppGroup") {
+            UserDefaults(suiteName: group)?.removeObject(forKey: "server-origin")
+        }
+        guard let origin = (asks ? nil : env["HEARTH_TEST_ORIGIN"]) ?? testOriginOfApp() ?? chosenServer else {
+            throw Failure.noServer
+        }
         rememberTestOrigin(origin)
         let storage = try env["HEARTH_TEST_STORAGE"] == "1" ? Storage.testFile : Storage.device(origin)
-        if env["HEARTH_TEST_RESET"] == "1" {
+        if resets {
             for key in ["session", "account", "sync-token", "sync-device"] { storage.secrets.delete(key: key) }
             try? FileManager.default.removeItem(at: storage.dataDir)
         }
         #else
-        let origin = try chosenServer ?? value("HearthOrigin")
+        guard let origin = chosenServer else { throw Failure.noServer }
         let storage = try Storage.device(origin)
         #endif
         return LaunchSettings(origin: origin, dataDir: storage.dataDir, secrets: storage.secrets)
     }
 
-    /// The built-in Hearth (Info.plist), which the Server field starts with.
+    /// The Hearth the app's associated domains name (Info.plist): its
+    /// passkeys and universal links work in the app, and its data folder
+    /// is the one the apps used before the Server field. Never a default.
     static var builtInServer: String? { try? value("HearthOrigin") }
 
-    /// The server chosen in the sign-in's Server field; nil: the built-in.
+    /// The server typed in the Server field, the last one used (kept in
+    /// the App Group for the extensions); nil until one is typed.
     static var chosenServer: String? {
         guard let group = try? value("HearthAppGroup") else { return nil }
         return UserDefaults(suiteName: group)?.string(forKey: "server-origin")
     }
 
-    /// Keeps `origin` as the server (the built-in one is kept as none).
-    /// The app then starts again over it (HearthApp).
+    /// Keeps `origin` as the server. The app then starts again over it
+    /// (HearthApp's Restart).
     static func choose(server origin: String) throws {
-        let group = try value("HearthAppGroup")
-        let defaults = UserDefaults(suiteName: group)
-        if origin == builtInServer {
-            defaults?.removeObject(forKey: "server-origin")
-        } else {
-            defaults?.set(origin, forKey: "server-origin")
-        }
+        UserDefaults(suiteName: try value("HearthAppGroup"))?.set(origin, forKey: "server-origin")
+    }
+
+    /// An app from before the Server field, signed in to the built-in
+    /// Hearth (its session kept): that server is the one it uses, kept
+    /// once, so an update never signs anyone out or asks for an address.
+    static func keepServerOfEarlierInstall() {
+        #if !HEARTH_TEST_SEAMS
+        guard chosenServer == nil, let builtIn = builtInServer, let group = try? value("HearthKeychainGroup"),
+              KeychainStore(group: group).get(key: "account") != nil else { return }
+        try? choose(server: builtIn)
+        #endif
     }
 
     #if HEARTH_TEST_SEAMS
+    /// The test reset was applied in this process.
+    nonisolated(unsafe) private static var resetDone = false
+
     /// Test builds: the app keeps the address it was started with in the
     /// App Group, so its extensions (started by the system, with no test
     /// environment) talk to the same stand-in.

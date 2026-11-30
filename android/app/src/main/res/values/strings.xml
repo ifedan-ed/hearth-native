@@ -163,6 +163,9 @@
     <string name="change">Change</string>
     <string name="server">Server</string>
     <string name="not_an_address">Not a web address</string>
+    <string name="not_a_hearth">No Hearth at this address</string>
+    <string name="server_unreachable">This address cannot be reached</string>
+    <string name="continue_">Continue</string>
     <string name="library">Library</string>
     <string name="talk">Talk</string>
     <string name="mail">Mail</string>

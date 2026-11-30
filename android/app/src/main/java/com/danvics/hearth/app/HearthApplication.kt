@@ -62,12 +62,15 @@ class HearthApplication : Application() {
     }
 
     companion object {
-        /** The server the app talks to now (the core's, else the chosen
-         *  one, else the built-in Hearth). */
-        fun origin(context: Context): String =
-            (context.applicationContext as HearthApplication).services?.origin
-                ?: LaunchOrigin.remembered(context) ?: BuildConfig.HEARTH_ORIGIN
+        /** The server the app talks to now (the core's, else the one
+         *  typed); null before any was typed. */
+        fun origin(context: Context): String? =
+            (context.applicationContext as HearthApplication).services?.origin ?: LaunchOrigin.remembered(context)
     }
+
+    /** A session is kept on the device (an install from before the
+     *  Server field, signed in). */
+    fun hasKeptSession(): Boolean = secrets.get("session") != null
 
     /** The device's name as the person set it (Settings, About), for
      *  conflict copies' names and Hearth's list of app passwords; the
