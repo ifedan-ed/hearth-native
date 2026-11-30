@@ -100,13 +100,15 @@ standin() {
 
 # boot NAME DEVICE: a fresh AVD of DEVICE (avdmanager's device id), booted
 # headless with KVM, animations off, the stand-in reachable at $origin.
+# HN_GPU: the emulator's renderer (swiftshader_indirect unless set; the
+# release walk's Office pages have taken that one down).
 boot() {
   local name=$1 device=$2
   export ANDROID_AVD_HOME=$HOME/.android/avd
   mkdir -p "$ANDROID_AVD_HOME"
   echo no | avdmanager create avd -f -n "$name" -k "$image" -d "$device" >/dev/null
   printf 'hw.ramSize=3072\nhw.keyboard=yes\ndisk.dataPartition.size=4G\n' >> "$ANDROID_AVD_HOME/$name.avd/config.ini"
-  emulator -avd "$name" -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect \
+  emulator -avd "$name" -no-window -no-audio -no-boot-anim -no-snapshot -gpu "${HN_GPU:-swiftshader_indirect}" \
     -accel on -cores 4 > "$out/emulator-$name.log" 2>&1 &
   emu_pid=$!
   timeout 120 adb wait-for-device
@@ -605,6 +607,7 @@ attached() {
 live() {
   : "${HN_LIVE_ORIGIN:?}" "${HN_LIVE_USER:?}" "${HN_LIVE_PASSWORD:?}"
   [ "${HN_ONLY:-}" = dav ] && { live_dav; return; }
+  [ "${HN_ONLY:-}" = walk ] && { live_walk; return; }
   build
   rm -rf "$out/shots" "$out/budgets.txt"
   adb start-server >/dev/null
@@ -643,6 +646,19 @@ live() {
   cat "$out/shots"/budgets-*.txt >> "$out/budgets.txt" 2>/dev/null || true
   cat "$out/budgets.txt" 2>/dev/null || true
   if [ ${#failed[@]} -gt 0 ]; then echo "failed: ${failed[*]}" >&2; return 1; fi
+}
+
+# live, HN_ONLY=walk: only the signed release APK walked against live
+# Hearth on a phone (release_links), for a web screen's fix tried again
+# without the instrumented flows first.
+live_walk() {
+  : "${HN_LIVE_RELEASE_APK:?}"
+  rm -rf "$out/shots" "$out/budgets.txt"
+  adb start-server >/dev/null
+  boot phone pixel_7
+  release_links
+  halt
+  cat "$out/budgets.txt" 2>/dev/null || true
 }
 
 # live, HN_ONLY=dav: Hearth's contacts and calendars on a phone against
@@ -700,14 +716,32 @@ release_links() {
 # cache (median of five, "Fully drawn").
 release_walk() {
   step "release APK: walked against live"
+  rm -f "$out/office-opens.txt"
+  # The web screens' console (WebPage's log, hearth.web) kept as it comes,
+  # so it survives an emulator that goes down mid-walk.
+  adb logcat -c
+  adb logcat -v epoch -s hearth.web:W > "$out/web-console.txt" 2>/dev/null &
+  local console=$!
   adb shell am force-stop $pkg
   adb shell am start -W -n $pkg/.app.MainActivity >/dev/null
   sleep 4
-  tap "Username or email" && adb shell input text "$HN_LIVE_USER"
-  tap Password && adb shell input text "$HN_LIVE_PASSWORD" && adb shell input keyevent KEYCODE_ENTER
+  # Typed once the keyboard is up (keys sent before it are lost).
+  tap "Username or email" && sleep 2 && adb shell input text "$HN_LIVE_USER"
+  tap Password && sleep 2 && adb shell input text "$HN_LIVE_PASSWORD" && adb shell input keyevent KEYCODE_ENTER
   sleep 8
   for m in light dark; do
     mode $m
+    # Dark from a fresh start of the app: the second pass's Office open is
+    # then the warm open of a later visit (the engine's files cached, the
+    # app new), and the emulator's renderer, which has gone down in a
+    # second Office open within one run, starts afresh.
+    if [ $m = dark ]; then
+      adb shell am force-stop $pkg
+      adb shell am start -W -n $pkg/.app.MainActivity >/dev/null
+      # A minute with the app open, as a person browses before opening a
+      # document: the kept page and the editor it keeps ready settle.
+      sleep "${HN_SETTLE:-60}"
+    fi
     local p=$out/shots/phone-release-$m
     tap Home || true; sleep 3; adb exec-out screencap -p > "$p-home.png"
     tap Files || true; sleep 3; adb exec-out screencap -p > "$p-files.png"
@@ -715,13 +749,29 @@ release_walk() {
     adb shell input keyevent KEYCODE_BACK; sleep 1
     # Office documents and PDFs open full screen (an account without
     # them skips these screens).
-    tap Report.docx && { sleep 12; adb exec-out screencap -p > "$p-office.png"; adb shell input keyevent KEYCODE_BACK; sleep 2; }
+    # Office: kept until the editor says it has loaded (its timing mark in
+    # the console), a minute at most.
+    tap Report.docx && {
+      local tapped; tapped=$(adb shell date +%s%3N | tr -d '\r')
+      local before; before=$(grep -c "mark hearth-office-loaded" "$out/web-console.txt" || true)
+      for _ in $(seq 60); do
+        [ "$(grep -c "mark hearth-office-loaded" "$out/web-console.txt" || true)" -gt "$before" ] && break
+        sleep 1
+      done
+      # From the tap to the editor loaded, by the device's clock.
+      grep "mark hearth-office-loaded" "$out/web-console.txt" | tail -n +$((before + 1)) | head -1 \
+        | awk -v t="$tapped" '{printf "%d\n", $1 * 1000 - t}' >> "$out/office-opens.txt" || true
+      sleep 1; adb exec-out screencap -p > "$p-office.png"; adb shell input keyevent KEYCODE_BACK; sleep 2; }
     tap Reading.pdf && { sleep 10; adb exec-out screencap -p > "$p-pdf.png"; adb shell input keyevent KEYCODE_BACK; sleep 2; }
     tap Library || true; sleep 8; adb exec-out screencap -p > "$p-library.png"
     tap Talk || true; sleep 8; adb exec-out screencap -p > "$p-talk.png"
     tap Mail || true; sleep 8; adb exec-out screencap -p > "$p-mail.png"
     tap Home || true; sleep 1
   done
+  # Hearth's own timing marks (WebPage's console log, kept above):
+  # Office's opens, cold then warm.
+  kill $console 2>/dev/null || true
+  echo "release-live-office-open-ms $(tr '\n' ' ' < "$out/office-opens.txt" 2>/dev/null)" | tee -a "$out/budgets.txt"
   mode light
   local drawn=()
   for i in 1 2 3 4 5; do

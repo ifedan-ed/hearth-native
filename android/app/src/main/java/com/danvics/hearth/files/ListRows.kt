@@ -39,7 +39,13 @@ internal inline fun <T> ended(empty: T, read: () -> T): T = try {
  * on Hearth): the count, then pages read when first drawn, as
  * [FolderRows] reads a folder.
  */
-class ListRows(private val reader: ListReader, val list: FileList, private val chunk: Int = FolderRows.CHUNK) {
+class ListRows(
+    private val reader: ListReader,
+    val list: FileList,
+    private val chunk: Int = FolderRows.CHUNK,
+    /** Each page as it is read (what the list is about to show). */
+    private val onPage: (List<ListEntry>) -> Unit = {},
+) {
     private val pages = HashMap<Int, List<ListEntry>>()
 
     var count by mutableIntStateOf(0)
@@ -69,6 +75,6 @@ class ListRows(private val reader: ListReader, val list: FileList, private val c
         @Suppress("UNUSED_VARIABLE")
         val g = generation
         val page = index / chunk
-        return pages.getOrPut(page) { reader.page(list, page * chunk, chunk) }.getOrNull(index % chunk)
+        return pages.getOrPut(page) { reader.page(list, page * chunk, chunk).also(onPage) }.getOrNull(index % chunk)
     }
 }

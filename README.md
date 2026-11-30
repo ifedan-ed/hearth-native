@@ -113,8 +113,14 @@ Files:
   addresses with Can view or Can edit, may share on, stop sharing),
   favourite, keep offline, download to Downloads, rename, move (a folder
   picker), delete.
-- New: a folder, a photo from the camera, photos and videos (the photo
-  picker), files (the document picker).
+- New: a folder, a scan, a photo from the camera, photos and videos (the
+  photo picker), files (the document picker).
+- Scan: Google's document scanner (edges, crop, filters, several pages),
+  saved as one PDF or a picture a page, named "Scan YYYY-MM-DD HH.MM", into
+  the folder scans last went to; queued like any upload, so it works
+  offline.
+- Office documents, PDFs and books open in one Hearth page the app keeps
+  ready on Wi-Fi, readied for the documents Files shows.
 - Transfers: progress, conflicts (Keep both, Replace, Discard), retry and
   cancel; changes made offline that Hearth refused, to drop.
 - In the background (WorkManager): uploads and downloads go on with the
