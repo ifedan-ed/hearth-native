@@ -547,6 +547,43 @@ final class HearthUITests: XCTestCase {
         #endif
     }
 
+    /// iPad: the sidebar tapped while Files' stack has folders open, the
+    /// row tapped being the folder shown and others (docs/todo.md: SwiftUI's
+    /// split view once crashed in NavigationColumnState.boundPathChange
+    /// here). Every switch must leave the app running on the right screen.
+    func testSidebarWhileFoldersOpen() throws {
+        try requireStandin()
+        #if os(iOS)
+        try XCTSkipUnless(device == "ipad" && env["HN_THEME"] == "light" && env["HN_TEXT"] == "default",
+                          "the iPad's split view, once a device")
+        launch(reset: true)
+        signIn("demo", "demo")
+        wait("home")
+        for round in 0..<3 {
+            goTo("myFiles")
+            tap("file.Big")
+            wait("file.folder 00000")
+            // The folder shown, as the sidebar's own row.
+            sidebar("place./Big")
+            wait("file.folder 00000")
+            XCTAssertEqual(app.state, .runningForeground, "round \(round): the app went down on /Big's row")
+            goTo("myFiles")
+            tap("file.Documents")
+            tap("file.Letters")
+            // Two deep, then another folder's row, a place, Home, a web place.
+            sidebar("place./Documents")
+            wait("file.Contract.pdf")
+            sidebar("place.recent")
+            sidebar("nav.home")
+            wait("home")
+            sidebar("nav.mail")
+            wait("web.page")
+            XCTAssertEqual(app.state, .runningForeground, "round \(round): the app went down")
+        }
+        shot("split", "01-after-switches")
+        #endif
+    }
+
     /// The live check (workflow_dispatch `live`): sign in to a real Hearth
     /// with a temporary account and see the Files list. No screenshots:
     /// the account's names stay out of the public artifacts.
