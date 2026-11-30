@@ -160,6 +160,10 @@ struct SplitShell: View {
     @Environment(AppModel.self) private var app
     @Environment(\.colours) private var colours
     @State private var selection: SidebarItem? = LaunchSettings.testOpenPath == nil ? .home : .place(.myFiles)
+    /// The detail column's one stack: what is pushed over the selection's
+    /// screen. Emptied in the same change as the selection, so the column
+    /// never holds a path of the screen it is leaving.
+    @State private var detailPath: [String] = []
     @State private var presenter = Presenter()
     @State private var settingsShown = false
 
@@ -167,7 +171,7 @@ struct SplitShell: View {
         if let files = app.files {
             let main = Navigation.webPlaces(account)
             NavigationSplitView {
-                List(selection: $selection) {
+                List(selection: select) {
                     Label { Text("Home") } icon: { Image(selection == .home ? "ic_app_home_on" : "ic_app_home") }
                         .tag(SidebarItem.home)
                         .accessibilityIdentifier("nav.home")
@@ -199,14 +203,16 @@ struct SplitShell: View {
                 .navigationSplitViewColumnWidth(min: 200, ideal: 240)
                 #endif
             } detail: {
-                detail(files)
-                    .id(selection)
+                NavigationStack(path: $detailPath) {
+                    detail(files)
+                        .id(selection)
+                }
             }
             .modifier(ItemPresentations(files: files, presenter: presenter))
             .environment(presenter)
             // A link to a folder: from the top of Files (its stack opens it).
             .onChange(of: app.route, initial: true) {
-                if case .folder = app.route { selection = .place(.myFiles) }
+                if case .folder = app.route { select.wrappedValue = .place(.myFiles) }
             }
             .sheet(isPresented: $settingsShown) {
                 NavigationStack { SettingsView(account: account, core: app.core) }
@@ -216,41 +222,47 @@ struct SplitShell: View {
             }
             .task {
                 if Navigation.hasNotes(account) {
-                    presenter.newNote = { selection = .app("notes"); openNewNote(places, core: app.core) }
+                    presenter.newNote = { select.wrappedValue = .app("notes"); openNewNote(places, core: app.core) }
                 }
                 await prewarm(places, account: account, core: app.core)
             }
         }
     }
 
+    /// The sidebar's selection, set with the detail's path emptied in the
+    /// same change.
+    private var select: Binding<SidebarItem?> {
+        Binding(get: { selection }, set: { item in
+            detailPath = []
+            selection = item
+        })
+    }
+
+    /// The selection's screen, the root of the detail column's stack.
     @ViewBuilder private func detail(_ files: FilesModel) -> some View {
         switch selection ?? .home {
         case .home:
-            NavigationStack {
-                // The Library is in the sidebar: Home has no way of its own to it.
-                HomeView(account: account, files: files, presenter: presenter, library: nil) { selection = .place(.recent) }
-                    #if os(iOS)
-                    .toolbar { SettingsButton(shown: $settingsShown, account: account) }
-                    #endif
-                    .navigationDestination(for: String.self) {
-                        FolderView(folder: files.folder($0), files: files, presenter: presenter)
-                    }
-            }
+            // The Library is in the sidebar: Home has no way of its own to it.
+            HomeView(account: account, files: files, presenter: presenter, library: nil) { select.wrappedValue = .place(.recent) }
+                #if os(iOS)
+                .toolbar { SettingsButton(shown: $settingsShown, account: account) }
+                #endif
+                .navigationDestination(for: String.self) {
+                    FolderView(folder: files.folder($0), files: files, presenter: presenter)
+                }
         case .place(let p):
             FilesStack(files: files, place: p, root: "/", settingsShown: $settingsShown, account: account,
-                       switcher: nil, presenter: presenter, presents: false)
+                       switcher: nil, presenter: presenter, presents: false, path: $detailPath)
         case .folder(let path):
             FilesStack(files: files, place: .myFiles, root: path, settingsShown: $settingsShown, account: account,
-                       switcher: nil, presenter: presenter, presents: false)
+                       switcher: nil, presenter: presenter, presents: false, path: $detailPath)
         case .app(let id):
             if let item = Navigation.webPlaces(account).first(where: { $0.id == id }), case .web(let path) = item.destination {
-                NavigationStack {
-                    AppWebScreen(key: "app.\(id)", path: path, title: item.name, places: places)
-                        .toolbar { ComposeButton(item: item, places: places, origin: app.links.origin) }
-                }
+                AppWebScreen(key: "app.\(id)", path: path, title: item.name, places: places)
+                    .toolbar { ComposeButton(item: item, places: places, origin: app.links.origin) }
             }
         case .settings:
-            NavigationStack { SettingsView(account: account, core: app.core) }
+            SettingsView(account: account, core: app.core)
         }
     }
 }
@@ -268,7 +280,13 @@ struct FilesStack: View {
     let account: Account
     /// Phones: the places switched in the top folder's bar.
     let switcher: Binding<Place>?
+    /// The folders open above the top: the stack's own on phones; in the
+    /// split view the shell's detail stack's (`path`), since one stack
+    /// lives in the detail column for every selection (a stack of its own
+    /// per selection, replaced while folders were open in it, crashed
+    /// SwiftUI's split view in NavigationColumnState.boundPathChange).
     @State private var opened: [String]
+    let path: Binding<[String]>?
     /// What the stack has open: the shell's, so a split view can present
     /// from above its columns.
     let presenter: Presenter
@@ -279,8 +297,9 @@ struct FilesStack: View {
     @State private var query = ""
 
     init(files: FilesModel, place: Place, root: String, settingsShown: Binding<Bool>, account: Account,
-         switcher: Binding<Place>?, presenter: Presenter, presents: Bool) {
+         switcher: Binding<Place>?, presenter: Presenter, presents: Bool, path: Binding<[String]>? = nil) {
         self.files = files
+        self.path = path
         self.presenter = presenter
         self.presents = presents
         self.place = place
@@ -291,11 +310,16 @@ struct FilesStack: View {
         _opened = State(initialValue: [])
     }
 
+    /// The open folders, wherever they are kept.
+    private var stackPath: Binding<[String]> { path ?? $opened }
+
     var body: some View {
-        NavigationStack(path: $opened) {
-            top
-                .modifier(Searching(query: $query, files: files))
-                .navigationDestination(for: String.self) { folder($0) }
+        Group {
+            if path != nil {
+                content
+            } else {
+                NavigationStack(path: $opened) { content }
+            }
         }
         // The sheets' contents see the presenter too: it is set outside
         // the modifier that presents them.
@@ -317,7 +341,7 @@ struct FilesStack: View {
         // A link to a folder opens it here, with the folders above it.
         .onChange(of: app.route, initial: true) {
             guard root == "/", case .folder(let path) = app.route else { return }
-            opened = LinkRoute.chain(path)
+            stackPath.wrappedValue = LinkRoute.chain(path)
             app.routeOpened()
         }
         .task {
@@ -325,8 +349,15 @@ struct FilesStack: View {
             // tap would (the budget of a folder's first rows).
             guard root == "/", let path = LaunchSettings.testOpenPath else { return }
             try? await Task.sleep(for: .seconds(1))
-            opened = [path]
+            stackPath.wrappedValue = [path]
         }
+    }
+
+    /// The top and the folders pushed over it.
+    private var content: some View {
+        top
+            .modifier(Searching(query: $query, files: files))
+            .navigationDestination(for: String.self) { folder($0) }
     }
 
     /// The stack's first screen: the search's results while searching,
