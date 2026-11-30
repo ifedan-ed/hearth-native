@@ -23,14 +23,8 @@ enum Diagnostics {
         let detail: String
 
         var line: String {
-            "\(Self.when.string(from: at)) \(component) \(operation): \(detail)"
+            "\(at.formatted(.iso8601)) \(component) \(operation): \(detail)"
         }
-
-        private static let when: ISO8601DateFormatter = {
-            let f = ISO8601DateFormatter()
-            f.formatOptions = [.withInternetDateTime]
-            return f
-        }()
     }
 
     private static let key = "diagnostics"
