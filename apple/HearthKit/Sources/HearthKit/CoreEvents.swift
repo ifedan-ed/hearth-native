@@ -9,6 +9,9 @@ public enum CoreEvent: Sendable, Equatable {
     case folderChanged(path: String)
     /// Hearth ended the session (it answered 401 `unauthorized`).
     case signedOut
+    /// Hearth wiped this device (401 `device_wiped`): the core deleted the
+    /// account's data; the app deletes its own (AppModel.wipe).
+    case wiped
     /// A transfer was added, finished, failed or met a conflict.
     case transfersChanged
     /// A transfer's bytes so far.
@@ -40,6 +43,10 @@ public final class CoreEvents: CoreObserver, @unchecked Sendable {
 
     public func signedOut() {
         continuation.yield(.signedOut)
+    }
+
+    public func wiped() {
+        continuation.yield(.wiped)
     }
 
     public func transfersChanged() {

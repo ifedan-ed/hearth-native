@@ -1,8 +1,12 @@
-// Settings: the account, connecting this device for sync, signing out.
+// Settings: the account, connecting this device for sync, Contacts and
+// Calendar, signing out.
 
 import HearthCore
 import HearthKit
 import SwiftUI
+#if os(iOS)
+import UIKit
+#endif
 
 struct SettingsView: View {
     let account: Account
@@ -20,12 +24,40 @@ struct SettingsView: View {
 
     var body: some View {
         Form {
-            Section("Account") {
-                LabeledContent("Name", value: account.displayName)
-                LabeledContent("Username", value: account.username)
-                LabeledContent("Hearth", value: account.instanceName)
+            Section {
+                HStack(spacing: 14) {
+                    Avatar(name: account.displayName.isEmpty ? account.username : account.displayName, size: 56)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(account.displayName.isEmpty ? account.username : account.displayName).font(.headline)
+                        Text("\(account.username) · \(account.instanceName)").font(.subheadline).foregroundStyle(.secondary)
+                    }
+                }
+                .padding(.vertical, 4)
+                .accessibilityIdentifier("settings.account")
             }
+            #if os(iOS)
+            Section("Files") {
+                // Hearth under Locations in the Files app (the File
+                // Provider domain added at sign-in).
+                Button {
+                    if let url = URL(string: "shareddocuments://") { UIApplication.shared.open(url) }
+                } label: {
+                    Label { Text("Hearth in the Files app") } icon: { Image("ic_app_files") }
+                }
+                .accessibilityIdentifier("settings.filesapp")
+            }
+            #endif
             Section("Sync") { syncRow }
+            if let setup = app.contactsSetup {
+                Section {
+                    NavigationLink {
+                        ContactsSetupView(setup: setup)
+                    } label: {
+                        LabeledContent("Contacts and Calendar", value: setup.state.label)
+                    }
+                    .accessibilityIdentifier("settings.contacts")
+                }
+            }
             Section {
                 Button("Sign out", role: .destructive) { confirmSignOut = true }
                     .accessibilityIdentifier("settings.signout")
@@ -92,12 +124,12 @@ struct MacSettingsView: View {
     var body: some View {
         Group {
             if let account = app.account {
-                SettingsView(account: account, core: app.core)
+                NavigationStack { SettingsView(account: account, core: app.core) }
             } else {
                 ContentUnavailableView("Signed out", systemImage: "person.crop.circle")
             }
         }
-        .frame(width: 460, height: 380)
+        .frame(width: 460, height: 460)
         .tint(Color(HearthColours(primary: app.account?.primary ?? "").accent))
     }
 }

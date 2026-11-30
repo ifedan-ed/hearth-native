@@ -12,7 +12,7 @@ struct RootView: View {
         Group {
             switch app.phase {
             case .signedOut: SignInView(model: app.signIn)
-            case .signedIn(let account): SignedInView(account: account)
+            case .signedIn(let account): SignedInView(account: account, host: app.links.origin.host())
             }
         }
         .tint(Color(colours.accent))
@@ -39,11 +39,20 @@ struct RootView: View {
         // both arrive here (SwiftUI hands universal links to onOpenURL).
         .onOpenURL { app.open($0) }
         .task { if let link = LaunchSettings.testLink { app.open(link) } }
-        .sheet(item: webScreen) { screen in
-            WebSheet(request: screen.request) { app.webScreenClosed() }
+        // A file opened in Office, the PDF app or the reader (or a Hearth
+        // page from a link) covers the screen on iPhone and iPad, under the
+        // app's bar with the file's name; on the Mac, a sheet.
+        #if os(iOS)
+        .fullScreenCover(item: webScreen) { screen in
+            WebSheet(request: screen.request, title: screen.title ?? webTitle(screen.next)) { app.webScreenClosed() }
         }
+        #else
+        .sheet(item: webScreen) { screen in
+            WebSheet(request: screen.request, title: screen.title ?? webTitle(screen.next)) { app.webScreenClosed() }
+        }
+        #endif
         .sheet(item: publicLink) { link in
-            WebSheet(request: URLRequest(url: link.url)) { app.routeOpened() }
+            WebSheet(request: URLRequest(url: link.url), title: "Shared link") { app.routeOpened() }
         }
         .onAppear { app.budgets.step("root") }
         .task { await app.run() }
@@ -60,6 +69,14 @@ extension RootView {
 }
 
 extension RootView {
+    /// A web screen's title: the name of the app whose path `next` is in,
+    /// else the instance's name.
+    private func webTitle(_ next: String) -> String {
+        let path = next.split(separator: "?").first.map(String.init) ?? next
+        let apps = app.account?.apps ?? []
+        return apps.first { path == $0.path || path.hasPrefix($0.path + "/") }?.name ?? app.account?.instanceName ?? "Hearth"
+    }
+
     /// The web screen open; closing the sheet ends it.
     private var webScreen: Binding<WebScreen?> {
         Binding(get: { app.webScreen }, set: { if $0 == nil { app.webScreenClosed() } })
@@ -84,22 +101,77 @@ struct PublicLink: Identifiable {
     var id: URL { url }
 }
 
-/// Phones: tabs. iPad (full width) and Mac: a sidebar.
+/// Phones: tabs. iPad (full width) and Mac: a sidebar. The session's web
+/// places live as long as it does.
 struct SignedInView: View {
     let account: Account
+    @State private var places: WebPlaces
+    /// The page kept for opening office documents (KeptOffice).
+    @State private var kept: KeptOffice?
+    @Environment(AppModel.self) private var app
+    @State private var offerShown = false
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var sizeClass
     #endif
 
+    /// `host`: Hearth's (the web places keep their pages to it).
+    init(account: Account, host: String?) {
+        self.account = account
+        _places = State(initialValue: WebPlaces(host: host))
+    }
+
     var body: some View {
+        shell
+            // Once per account, after sign-in: Contacts and Calendar.
+            .task(id: account.userId) {
+                guard let setup = app.contactsSetup else { return }
+                if LaunchSettings.testSkipsOffers { setup.offerSeen() }
+                offerShown = setup.offerDue
+            }
+            .sheet(isPresented: $offerShown) {
+                if let setup = app.contactsSetup { ContactsOfferSheet(setup: setup) }
+            }
+            // The kept Office page: made once the app has settled, when the
+            // account has Office.
+            .task {
+                let k = KeptOffice(places: places, core: app.core)
+                kept = k
+                KeptOffice.current = k
+                try? await Task.sleep(for: .seconds(3))
+                if account.apps.contains(where: { $0.id == "office" }) { await k.warm() }
+            }
+            #if os(iOS)
+            .fullScreenCover(item: keptOpen) { open in
+                if let kept { KeptSheet(kept: kept, open: open) }
+            }
+            #else
+            .sheet(item: keptOpen) { open in
+                if let kept { KeptSheet(kept: kept, open: open) }
+            }
+            #endif
+            // Signed out: the web session goes with the app's.
+            .onDisappear {
+                kept?.stop()
+                places.forget()
+            }
+    }
+
+    @ViewBuilder private var shell: some View {
         #if os(iOS)
         if sizeClass == .compact {
-            PhoneShell(account: account)
+            PhoneShell(account: account, places: places)
         } else {
-            SplitShell(account: account)
+            SplitShell(account: account, places: places)
         }
         #else
-        SplitShell(account: account)
+        SplitShell(account: account, places: places)
         #endif
+    }
+}
+
+extension SignedInView {
+    /// The open shown in the kept Office page; closing the cover closes it.
+    private var keptOpen: Binding<KeptOpen?> {
+        Binding(get: { kept?.showing }, set: { if $0 == nil { kept?.close() } })
     }
 }

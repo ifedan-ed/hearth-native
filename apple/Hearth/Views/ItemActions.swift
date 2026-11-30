@@ -26,6 +26,15 @@ final class Presenter {
     var transfersShown = false
     /// A new folder's name, while its alert is up.
     var newFolderIn: String?
+    /// The pickers of New (NewPresentations): the folder each uploads into
+    /// while it is up.
+    var photosInto: String?
+    var filesInto: String?
+    var cameraInto: String?
+    /// The document camera, scanning into this folder while it is up.
+    var scanInto: String?
+    /// A scan made, waiting for its name and folder (ScanSaveView).
+    var scanned: ScannedPages?
 }
 
 /// A copy handed to the system's file mover.
@@ -111,7 +120,10 @@ struct ItemMenu: View {
 func openEntry(_ entry: FileEntry, files: FilesModel, presenter: Presenter, app: AppModel) async {
     switch await files.open(entry) {
     case .preview(let url, _): presenter.previewing = url
-    case .web(let path): await app.openWeb(path)
+    case .web(let path, let title):
+        // In the page kept for opens when there is one; otherwise a page of its own.
+        if let kept = KeptOffice.current, await kept.open(path, title: title) { return }
+        await app.openWeb(path, title: title)
     case nil: break
     }
 }
@@ -123,6 +135,7 @@ struct ItemPresentations: ViewModifier {
 
     func body(content: Content) -> some View {
         content
+            .modifier(NewPresentations(files: files, presenter: presenter))
             .quickLookPreview($presenter.previewing)
             // One alert for the three questions: several alerts on one view
             // left the Mac's delete question unshown.

@@ -40,14 +40,19 @@ final class HearthUITests: XCTestCase {
 
     // MARK: Flows
 
-    /// Sign in as demo, browse, the launcher, Settings, connect, sign out.
+    /// Sign in as demo: Home, Files, /Big, Mail and Calendar in the app's
+    /// frame, Settings, connect, sign out.
     func testDemo() throws {
         try requireStandin()
         launch(reset: true)
         wait("signin.login")
         shot("demo", "01-signin")
         signIn("demo", "demo")
-        wait("file.Documents")
+        // Signed in, the app opens on Home: the round actions, Recent.
+        wait("home")
+        Thread.sleep(forTimeInterval: 1.5)
+        shot("demo", "02-home")
+        files()
         shot("demo", "02-files")
 
         tap("file.Documents")
@@ -62,7 +67,7 @@ final class HearthUITests: XCTestCase {
         shot("demo", "04-big", query: false)
         app.terminate()
         launch(reset: false)
-        wait("file.Documents")
+        files()
         #else
         goBack(from: "Documents")
         tap("file.Big")
@@ -73,14 +78,31 @@ final class HearthUITests: XCTestCase {
         shot("demo", "05-big-scrolled")
         #endif
 
-        if split {
-            tap("launcher.open")
-        } else {
-            app.tabBars.buttons["Apps"].tap()
+        // Mail and Talk: Hearth's pages in the app's frame (the stand-in's
+        // plain page).
+        for (name, id) in [("Mail", "mail"), ("Talk", "talk")] {
+            if split {
+                sidebar("nav.\(id)")
+            } else {
+                app.tabBars.buttons[name].tap()
+            }
+            wait("web.page")
+            Thread.sleep(forTimeInterval: 2)
+            shot("demo", "06-\(id)")
         }
-        wait("app.files")
-        shot("demo", "06-apps")
-        closeLauncher()
+        // An office document opens in Hearth Office, full screen with its
+        // name in the bar; Done returns to Files (its top: on iOS the stack
+        // is still in /Big from above).
+        toFiles()
+        #if os(iOS)
+        if !element("file.Budget 2026.xlsx").waitForExistence(timeout: 3) { goBack(from: "Big") }
+        #endif
+        tap("file.Budget 2026.xlsx")
+        wait("web.done")
+        Thread.sleep(forTimeInterval: 2)
+        shot("demo", "06-office")
+        tap("web.done")
+        home()
 
         openSettings()
         wait("sync.connect")
@@ -112,7 +134,7 @@ final class HearthUITests: XCTestCase {
         shot("twofa", "02-wrong-code")
         replace("signin.code", "123456")
         tap("signin.continue")
-        wait("file.Documents")
+        files()
         shot("twofa", "03-files")
     }
 
@@ -135,8 +157,8 @@ final class HearthUITests: XCTestCase {
         openLink(URL(string: "hearth:///app/signin/code#a=demo%40example.org&c=123456&s=st-1")!)
         // Signing in and the first listing take longer on a slow simulator,
         // and one look at the largest text sizes can itself take over a
-        // minute; a second look sees the list already shown.
-        if !element("file.Documents").waitForExistence(timeout: 30) { wait("file.Documents", timeout: 30) }
+        // minute; files() looks twice (Home first, then Files' list).
+        files(timeout: 30)
         shot("email", "02-signed-in")
 
         launch(reset: true)
@@ -144,7 +166,7 @@ final class HearthUITests: XCTestCase {
         wait("signin.othercode")
         shot("email", "03-other-device")
         tap("signin.here")
-        wait("file.Documents")
+        files()
     }
 
     /// Links: a folder (with the folders above it), a public link's page
@@ -155,7 +177,7 @@ final class HearthUITests: XCTestCase {
         try requireStandin()
         launch(reset: true)
         signIn("demo", "demo")
-        wait("file.Documents")
+        files()
         app.terminate()
 
         launch(reset: false, link: "hearth:///files/all/Documents/Letters")
@@ -178,7 +200,7 @@ final class HearthUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 2)
         shot("links", "03-web-screen")
         tap("web.done")
-        wait("file.Documents")
+        files()
     }
 
     /// Files' places and search: Recent, Favourites, Shared with you (and
@@ -188,7 +210,7 @@ final class HearthUITests: XCTestCase {
         try requireStandin()
         launch(reset: true)
         signIn("demo", "demo")
-        wait("file.Documents")
+        files()
         for place in ["recent", "favourites", "sharedWithMe", "sharedByMe", "links", "offline"] {
             goTo(place)
             Thread.sleep(forTimeInterval: 1.5)
@@ -200,7 +222,7 @@ final class HearthUITests: XCTestCase {
             }
         }
         goTo("myFiles")
-        wait("file.Documents")
+        files()
         tap("file.Documents")
         wait("file.Contract.pdf")
         openMenu("Contract.pdf")
@@ -223,7 +245,7 @@ final class HearthUITests: XCTestCase {
         try requireStandin()
         launch(reset: true)
         signIn("demo", "demo")
-        wait("file.Documents")
+        files()
         tap("new.menu")
         shot("changes", "01-new-menu")
         choose("new.folder", "New folder")
@@ -269,7 +291,7 @@ final class HearthUITests: XCTestCase {
         try requireStandin()
         launch(reset: true, upload: true)
         signIn("demo", "demo")
-        wait("file.Documents")
+        files()
         tap("new.menu")
         choose("new.testfile", "Test file")
         Thread.sleep(forTimeInterval: 3)
@@ -294,7 +316,7 @@ final class HearthUITests: XCTestCase {
         try requireStandin()
         launch(reset: true)
         signIn("demo", "demo")
-        wait("file.Documents")
+        files()
         openMenu("Documents")
         choose("action.share", "Share")
         wait("sharing.createlink")
@@ -336,7 +358,7 @@ final class HearthUITests: XCTestCase {
         reveal("sharing.person.Ada Lovelace")
         shot("sharing", "03-shared")
         tap("sharing.done")
-        wait("file.Documents")
+        files()
     }
 
     /// Hearth not reachable at start: signed in, the cache shown, "Offline".
@@ -344,10 +366,10 @@ final class HearthUITests: XCTestCase {
         try requireStandin()
         launch(reset: true)
         signIn("demo", "demo")
-        wait("file.Documents")
+        files()
         app.terminate()
         launch(reset: false, origin: "http://127.0.0.1:9")
-        wait("file.Documents")
+        files()
         wait("files.offline")
         XCTAssertTrue(element("files.offline").isHittable, "Offline is not on screen")
         shot("offline", "01-files")
@@ -364,8 +386,165 @@ final class HearthUITests: XCTestCase {
         try XCTSkipUnless(env["HN_BUDGETS"] == "1", "HN_BUDGETS=1 prepares the budgets")
         launch(reset: true)
         signIn("demo", "demo")
-        wait("file.Documents")
+        files()
         app.terminate()
+    }
+
+    /// Contacts and Calendar: the offer after sign-in, Settings' row and
+    /// screen, Add (the profile opened: Safari on iOS, where its question
+    /// is ignored here; System Settings on the Mac), the steps, Remove.
+    func testContactsSetup() throws {
+        try requireStandin()
+        launch(reset: true, offers: true)
+        signIn("demo", "demo")
+        wait("offer.add", timeout: 30)
+        shot("contacts", "01-offer")
+        tap("offer.notnow")
+        wait("file.Documents")
+        // Once per account: not offered again on the next start.
+        app.terminate()
+        launch(reset: false, offers: true)
+        wait("file.Documents")
+        XCTAssertFalse(element("offer.add").waitForExistence(timeout: 3), "offered twice")
+
+        openContactsSetup()
+        shot("contacts", "02-settings-row")
+        tap("settings.contacts")
+        wait("contacts.add")
+        XCTAssertTrue(shownText("contacts.state").hasSuffix("Not added"), shownText("contacts.state"))
+        shot("contacts", "03-not-added")
+        tap("contacts.add")
+        #if os(iOS)
+        // Safari asks whether to allow the profile's download.
+        let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
+        systemButton(safari, ["Ignore"], timeout: 20, shotAs: "04-safari-asks", flow: "contacts")
+        app.activate()
+        #endif
+        wait("contacts.steps.install", timeout: 30)
+        XCTAssertTrue(shownText("contacts.state").hasSuffix("Downloaded"), shownText("contacts.state"))
+        shot("contacts", "05-steps")
+        #if os(macOS)
+        // The Mac shows its own "Profile Downloaded" alert (OK) and brings
+        // System Settings forward: the alert is answered and the app's
+        // window brought back, or the click only raises it.
+        let notice = XCUIApplication(bundleIdentifier: "com.apple.UserNotificationCenter")
+        if notice.buttons["OK"].firstMatch.waitForExistence(timeout: 10) {
+            shot("contacts", "05-mac-profile-downloaded", query: false)
+            notice.buttons["OK"].firstMatch.tap()
+        }
+        app.activate()
+        #endif
+        reveal("contacts.remove")
+        tap("contacts.remove")
+        #if os(macOS)
+        if !element("contacts.steps.remove").waitForExistence(timeout: 5) {
+            app.activate()
+            tap("contacts.remove")
+        }
+        #endif
+        wait("contacts.steps.remove")
+        shot("contacts", "06-removed")
+    }
+
+    /// The profile through the system, as a person installs it (iOS
+    /// simulators, light and default text only: one install a device),
+    /// in two parts that each fit a test's time: Safari's download,
+    /// Settings' Profile Downloaded and Install.
+    func testContactsSystem1Install() throws {
+        try requireSystemApps()
+        #if os(iOS)
+        launch(reset: true)
+        signIn("demo", "demo")
+        wait("file.Documents")
+        openContactsSetup()
+        tap("settings.contacts")
+        tap("contacts.add")
+
+        let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
+        XCTAssertTrue(systemButton(safari, ["Allow"], timeout: 30, shotAs: "01-safari-allow", untilGone: true), "Safari did not ask")
+        // "Profile Downloaded" is the system's alert, over Safari.
+        systemButton(XCUIApplication(bundleIdentifier: "com.apple.springboard"), ["Close"], timeout: 15,
+                     shotAs: "02-profile-downloaded", untilGone: true)
+
+        let settings = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
+        settings.launch()
+        // A row of the list on iPhone, of the sidebar on iPad (where Settings
+        // may open on the page it showed last).
+        let downloaded = settings.descendants(matching: .any)
+            .matching(NSPredicate(format: "label == 'Profile Downloaded'")).firstMatch
+        if !downloaded.waitForExistence(timeout: 20) { shot("system", "failed-no-profile") }
+        XCTAssertTrue(downloaded.exists, "Settings shows no downloaded profile")
+        shot("system", "03-settings")
+        downloaded.tap()
+        // The profile's page, the warning page, the confirming sheet.
+        XCTAssertTrue(systemButton(settings, ["Install"], timeout: 15, shotAs: "04-install"), "no Install")
+        systemButton(settings, ["Install"], timeout: 10, shotAs: "05-install-warning")
+        // The confirming question is an alert, over the page's own Install
+        // (Settings' or SpringBoard's, as the system draws it).
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        XCTAssertTrue(alertButton("Install", in: [settings, springboard], timeout: 15, shotAs: "06-install-confirm"),
+                      "no Install Profile question")
+        systemButton(settings, ["Done"], timeout: 30, shotAs: "07-installed")
+        #endif
+    }
+
+    /// The installed profile's contact, event and tasks in Contacts,
+    /// Calendar and Reminders; Added in the app once the accounts signed
+    /// in with the app password; then Remove.
+    func testContactsSystem2Apps() throws {
+        try requireSystemApps()
+        #if os(iOS)
+        let contacts = XCUIApplication(bundleIdentifier: "com.apple.MobileAddressBook")
+        contacts.launch()
+        dismissWelcome(contacts)
+        expectText(contacts, "Ada Lovelace", shotAs: "09-contacts")
+        // Contacts' lists: whether the profile's account is there at all.
+        let lists = contacts.navigationBars.buttons.firstMatch
+        if lists.exists {
+            lists.tap()
+            Thread.sleep(forTimeInterval: 2)
+            shot("system", "09-contacts-lists")
+        }
+
+        // Calendar on the event's day (calshow: seconds since 2001).
+        let calendar = XCUIApplication(bundleIdentifier: "com.apple.mobilecal")
+        calendar.launch()
+        dismissWelcome(calendar)
+        let day = ISO8601DateFormatter().date(from: "2026-12-01T09:00:00Z")!.timeIntervalSinceReferenceDate
+        XCUIDevice.shared.system.open(URL(string: "calshow:\(Int(day))")!)
+        dismissWelcome(calendar)
+        expectText(calendar, "Planning", shotAs: "10-calendar")
+
+        let reminders = XCUIApplication(bundleIdentifier: "com.apple.reminders")
+        reminders.launch()
+        dismissWelcome(reminders)
+        shot("system", "11-reminders-lists")
+        for (list, task, step) in [("Personal", "Buy stamps", "12-reminders-personal"),
+                                   ("Tasks", "Renew passport", "13-reminders-tasks")] {
+            let row = reminders.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", list)).firstMatch
+            if !row.waitForExistence(timeout: 20) { shot("system", "failed-\(list)") }
+            row.tap()
+            expectText(reminders, task, shotAs: step)
+            let back = reminders.navigationBars.buttons.firstMatch
+            if back.exists { back.tap() }
+        }
+
+        // The accounts sync when their apps open: by now the app sees
+        // them signed in (Hearth's lastUsedAt).
+        launch(reset: false)
+        wait("file.Documents")
+        openContactsSetup()
+        tap("settings.contacts")
+        let added = NSPredicate(format: "label CONTAINS 'Added' OR value == 'Added'")
+        let ok = XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: added, object: element("contacts.state"))],
+                                timeout: 60)
+        shot("system", "14-app-added")
+        XCTAssertEqual(ok, .completed, "the app never saw the accounts sign in")
+        reveal("contacts.remove")
+        tap("contacts.remove")
+        wait("contacts.steps.remove")
+        shot("system", "15-app-removed")
+        #endif
     }
 
     /// The live check (workflow_dispatch `live`): sign in to a real Hearth
@@ -378,6 +557,8 @@ final class HearthUITests: XCTestCase {
         }
         launch(reset: true, origin: origin)
         signIn(user, password)
+        wait("home", timeout: 30)
+        toFiles()
         wait("files.list", timeout: 30)
         XCTAssertFalse(element("signin.error").exists)
         // The temporary account holds Documents, Notes, Photos and
@@ -388,12 +569,11 @@ final class HearthUITests: XCTestCase {
         wait("file.Shopping.txt", timeout: 30)
         shot("live", "02-notes")
         if split {
-            tap("launcher.open")
+            sidebar("nav.mail")
         } else {
-            app.tabBars.buttons["Apps"].tap()
+            app.tabBars.buttons["Mail"].tap()
         }
-        wait("app.files")
-        shot("live", "03-apps")
+        wait("web.page", timeout: 30)
     }
 
     // MARK: Steps
@@ -411,8 +591,12 @@ final class HearthUITests: XCTestCase {
         try XCTSkipIf(env["HN_STANDIN_ORIGIN"] == nil, "HN_STANDIN_ORIGIN names the stand-in")
     }
 
-    private func launch(reset: Bool, origin: String? = nil, link: String? = nil, upload: Bool = false) {
+    /// Starts the app; `offers` lets the offers after sign-in show (only
+    /// the flows about them ask for it).
+    private func launch(reset: Bool, origin: String? = nil, link: String? = nil, upload: Bool = false,
+                        offers: Bool = false) {
         app = XCUIApplication()
+        if !offers { app.launchEnvironment["HEARTH_TEST_NO_OFFER"] = "1" }
         if upload { app.launchEnvironment["HEARTH_TEST_UPLOAD"] = "1" }
         if let link { app.launchEnvironment["HEARTH_TEST_LINK"] = link }
         app.launchEnvironment["HEARTH_TEST_ORIGIN"] = origin ?? env["HN_STANDIN_ORIGIN"]
@@ -548,40 +732,42 @@ final class HearthUITests: XCTestCase {
         #endif
     }
 
+    /// A sidebar item by its identifier (a place, Home, an app). iOS: the
+    /// sidebar's row holding it (the label's icon carries the same
+    /// identifier and at the largest text sizes has no point to touch); the
+    /// sidebar scrolls on its own, so it is dragged there (a swipe in the
+    /// middle of the screen moves the folder instead), and the row is
+    /// touched where it is drawn. The Mac: pressed.
+    private func sidebar(_ id: String) {
+        #if os(iOS)
+        func drag(_ from: CGFloat, _ to: CGFloat) {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: from))
+                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: to)))
+        }
+        // The sidebar keeps only the rows in view: one out of view (Mail
+        // below the folders, My files above them) is brought in first.
+        let row = app.cells.containing(.any, identifier: id).firstMatch
+        if !row.waitForExistence(timeout: 5) {
+            for _ in 0..<6 where !row.exists { drag(0.75, 0.35) }
+            for _ in 0..<12 where !row.exists { drag(0.35, 0.75) }
+        }
+        let text = row.exists ? row : element(id)
+        XCTAssertTrue(text.waitForExistence(timeout: 5), "\(id) did not appear")
+        let screen = app.frame
+        for _ in 0..<5 where text.frame.maxY > screen.maxY - 60 { drag(0.75, 0.35) }
+        for _ in 0..<5 where text.frame.minY < 120 { drag(0.35, 0.75) }
+        text.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        #else
+        let e = element(id)
+        XCTAssertTrue(e.waitForExistence(timeout: 10), "\(id) did not appear")
+        press(id)
+        #endif
+    }
+
     /// Opens a place: the sidebar on iPad and Mac, the switcher on phones.
     private func goTo(_ place: String) {
         if split {
-            #if os(iOS)
-            // The sidebar's row holding the place: the label's icon carries
-            // the same identifier and at the largest text sizes has no point
-            // to touch. The sidebar scrolls on its own, so it is dragged there
-            // (a swipe in the middle of the screen moves the folder instead),
-            // and the place is touched where it is drawn.
-            let id = "place.\(place)"
-            let row = app.cells.containing(.any, identifier: id).firstMatch
-            // The sidebar makes only the rows in view: one scrolled above
-            // the top (My files after Offline) is dragged back first.
-            if !row.waitForExistence(timeout: 3) {
-                for _ in 0..<4 where !row.exists {
-                    app.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.35))
-                        .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.75)))
-                }
-            }
-            let text = row.waitForExistence(timeout: 5) ? row : element(id)
-            XCTAssertTrue(text.exists, "\(id) did not appear")
-            let screen = app.frame
-            func drag(_ from: CGFloat, _ to: CGFloat) {
-                app.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: from))
-                    .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: to)))
-            }
-            for _ in 0..<5 where text.frame.maxY > screen.maxY - 60 { drag(0.75, 0.35) }
-            for _ in 0..<5 where text.frame.minY < 120 { drag(0.35, 0.75) }
-            text.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-            #else
-            let e = element("place.\(place)")
-            XCTAssertTrue(e.waitForExistence(timeout: 10), "place.\(place) did not appear")
-            press("place.\(place)")
-            #endif
+            sidebar("place.\(place)")
         } else {
             tap("place.switcher")
             let titles = ["myFiles": "My files", "recent": "Recent", "favourites": "Favourites",
@@ -689,7 +875,7 @@ final class HearthUITests: XCTestCase {
         #if os(macOS)
         app.terminate()
         launch(reset: false)
-        wait("file.Documents")
+        files()
         tap("file.Documents")
         #else
         let done = app.buttons["Done"].firstMatch
@@ -697,13 +883,133 @@ final class HearthUITests: XCTestCase {
         #endif
     }
 
-    private func closeLauncher() {
+    /// Waits for Files' top folder: the app opens on Home after a start
+    /// or a sign-in, so Files is opened from there when Home shows.
+    private func files(timeout: TimeInterval = 15) {
+        let home = element("home"), documents = element("file.Documents")
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline && !home.exists && !documents.exists { Thread.sleep(forTimeInterval: 0.25) }
+        if !documents.exists && home.exists { toFiles() }
+        wait("file.Documents", timeout: timeout)
+    }
+
+    /// To Files: its tab on a phone, My files in the sidebar.
+    private func toFiles() {
         if split {
-            tap("launcher.done")
+            goTo("myFiles")
         } else {
             app.tabBars.buttons["Files"].tap()
         }
     }
+
+    /// To Home: its tab on a phone, the sidebar's first item.
+    private func home() {
+        if split {
+            sidebar("nav.home")
+        } else {
+            app.tabBars.buttons["Home"].tap()
+        }
+        wait("home")
+    }
+
+    /// A text's words: its label on iOS ("Status, Added": the row's
+    /// label and value read together), its value on the Mac.
+    private func shownText(_ id: String) -> String {
+        let e = element(id)
+        if !e.label.isEmpty { return e.label }
+        return (e.value as? String) ?? ""
+    }
+
+    /// Settings, scrolled to its Contacts and Calendar row.
+    private func openContactsSetup() {
+        openSettings()
+        // At the largest text sizes the row exists only once scrolled to.
+        find("settings.contacts")
+        reveal("settings.contacts")
+    }
+
+    /// The system-apps flow: iOS simulators, once a device (light, default
+    /// text). The Mac's profile install asks for an administrator.
+    private func requireSystemApps() throws {
+        try requireStandin()
+        #if os(macOS)
+        throw XCTSkip("the Mac's profile install asks for an administrator in System Settings")
+        #else
+        try XCTSkipUnless(env["HN_THEME"] == "light" && env["HN_TEXT"] == "default", "once a device")
+        #endif
+    }
+
+    #if os(iOS)
+    /// Taps the first of these buttons another app shows (Safari's
+    /// question, Settings' Install); answers whether one appeared. The
+    /// screen is pictured first when `shotAs` names the step.
+    @discardableResult
+    private func systemButton(_ other: XCUIApplication, _ labels: [String], timeout: TimeInterval,
+                              shotAs step: String? = nil, flow: String = "system", untilGone: Bool = false) -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        repeat {
+            for label in labels {
+                let b = other.buttons[label].firstMatch
+                if b.exists && b.isHittable {
+                    if let step { shot(flow, step) }
+                    // A tap while an alert is still animating in can be
+                    // lost: with `untilGone` (an alert whose button does
+                    // not come back on the next page) tapped again until
+                    // the button goes.
+                    for _ in 0..<(untilGone ? 3 : 1) where b.exists {
+                        b.tap()
+                        _ = XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: b)],
+                                           timeout: 3)
+                    }
+                    return true
+                }
+            }
+            Thread.sleep(forTimeInterval: 0.5)
+        } while Date() < deadline
+        if let step { shot(flow, "missed-\(step)") }
+        return false
+    }
+
+    /// Taps an alert's button in the first of these apps that shows it;
+    /// answers whether one did. Pictured first.
+    @discardableResult
+    private func alertButton(_ label: String, in apps: [XCUIApplication], timeout: TimeInterval,
+                             shotAs step: String) -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        repeat {
+            for other in apps {
+                let b = other.alerts.buttons[label].firstMatch
+                if b.exists {
+                    shot("system", step)
+                    b.tap()
+                    return true
+                }
+            }
+            Thread.sleep(forTimeInterval: 0.5)
+        } while Date() < deadline
+        shot("system", "missed-\(step)")
+        return false
+    }
+
+    /// The first-start pages and questions of Apple's apps.
+    private func dismissWelcome(_ other: XCUIApplication) {
+        for _ in 0..<4 {
+            if !systemButton(other, ["Continue", "Not Now", "Allow While Using App", "Don't Allow", "OK"], timeout: 3) { break }
+        }
+    }
+
+    /// Waits for a text in another app (a sync takes a moment) and
+    /// pictures it; pulls to refresh once halfway.
+    private func expectText(_ other: XCUIApplication, _ text: String, shotAs step: String) {
+        let e = other.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
+        if !e.waitForExistence(timeout: 30) {
+            other.swipeDown()
+            _ = e.waitForExistence(timeout: 30)
+        }
+        shot("system", step)
+        XCTAssertTrue(e.exists, "\(text) did not appear")
+    }
+    #endif
 
     private func openSettings() {
         #if os(macOS)

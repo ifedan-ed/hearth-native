@@ -36,7 +36,7 @@ struct SignInView: View {
             // A readable column on iPad and Mac (a phone is narrower).
             .frame(maxWidth: 520)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color(colours.pageBackground))
+            .background(Color(colours.page))
         }
     }
 

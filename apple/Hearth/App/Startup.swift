@@ -29,7 +29,8 @@ enum Startup {
             let core = try settings.makeCore(observer: events)
             let made = ContinuousClock.now
             guard let origin = URL(string: settings.origin) else { throw LaunchSettings.Failure.badOrigin(settings.origin) }
-            let app = AppModel(core: core, events: events.stream, budgets: budgets, links: LinkRouter(origin: origin))
+            let app = AppModel(core: core, events: events.stream, budgets: budgets, links: LinkRouter(origin: origin),
+                               store: DefaultsSettings.make())
             let runner = TransferRunner(core: core, group: settings.appGroup)
             TransferRunner.shared = runner
             app.sessionChanged = { signedIn in
@@ -41,6 +42,8 @@ enum Startup {
                     runner.stop()
                 }
             }
+            // A wiped device: the app deletes its own data (DeviceWipe).
+            app.wipe = { DeviceWipe.run() }
             if app.account != nil { FilesDomain.signedIn() }
             let resumed = ContinuousClock.now
             // Where the start's own time goes (settings and the core; the

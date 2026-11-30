@@ -26,6 +26,9 @@ import AppKit
 ///   HEARTH_TEST_OPEN=PATH open that folder at start (the budget of a
 ///                        folder's first rows, measured with no UI test
 ///                        attached: ci/apple/ui-tests.sh)
+///   HEARTH_TEST_NO_OFFER=1 the offers after sign-in (Contacts and
+///                        Calendar) count as answered, for the flows that
+///                        are not about them
 struct LaunchSettings {
     let origin: String
     let dataDir: URL
@@ -150,6 +153,26 @@ struct LaunchSettings {
         #endif
     }
 
+    /// Whether a fresh start was asked for (HEARTH_TEST_RESET), test builds
+    /// only: the app's own settings are emptied too.
+    static var testReset: Bool {
+        #if HEARTH_TEST_SEAMS
+        ProcessInfo.processInfo.environment["HEARTH_TEST_RESET"] == "1"
+        #else
+        false
+        #endif
+    }
+
+    /// Whether the offers after sign-in count as answered
+    /// (HEARTH_TEST_NO_OFFER), test builds only.
+    static var testSkipsOffers: Bool {
+        #if HEARTH_TEST_SEAMS
+        ProcessInfo.processInfo.environment["HEARTH_TEST_NO_OFFER"] == "1"
+        #else
+        false
+        #endif
+    }
+
     /// The folder to open at start (HEARTH_TEST_OPEN), test builds only.
     static var testOpenPath: String? {
         #if HEARTH_TEST_SEAMS
@@ -159,7 +182,7 @@ struct LaunchSettings {
         #endif
     }
 
-    private static func value(_ key: String) throws -> String {
+    static func value(_ key: String) throws -> String {
         guard let v = Bundle.main.object(forInfoDictionaryKey: key) as? String, !v.isEmpty else {
             throw Failure.missing(key)
         }

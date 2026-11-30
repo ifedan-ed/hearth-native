@@ -96,6 +96,14 @@ public final class Budgets {
         }
     }
 
+    /// Home drew its recent files from the cache: the app's first screen
+    /// with content, which ends the cold start (the app opens on Home).
+    public func homeShown() {
+        guard coldStartOpen else { return }
+        coldStartOpen = false
+        if let d = sinceProcessStart() { report(.coldStartToFiles(d, sinceMain: ContinuousClock.now - made)) }
+    }
+
     /// Something other than cached rows came first (sign-in, an empty
     /// cache): this start is not a cold start from the cache.
     func coldStartAbandoned() {

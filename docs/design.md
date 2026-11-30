@@ -143,6 +143,18 @@ Dropbox's Home is the model: calm, roomy, large type.
    follows behind. No spinner: the card keeps its height until the first
    answer.
 
+## Contacts and Calendar (Apple)
+
+Offered once per account after sign-in, as a sheet: the title "Contacts
+and Calendar", the three apps' symbols (Contacts, Calendar, Reminders) in
+the accent, Add and Not now. Settings has a row of the same name with the
+state (Added, Downloaded, Not added) at its end; its screen shows the
+state, then the steps in the system as numbered rows (an SF Symbol in the
+muted colour and a short label: "Settings", "Profile Downloaded",
+"Install"), Open Settings, Add or Remove (in the danger colour). These
+steps point at the system's own screens, so they take the system's
+symbols, not Fluent's.
+
 ## Lists
 
 - A row: the picture (a thumbnail with 8 dp corners, or the kind's icon

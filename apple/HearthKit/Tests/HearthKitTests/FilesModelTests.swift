@@ -63,7 +63,17 @@ struct FilesModelTests {
         #expect(files.notice == "Taken already exists")
         #expect(await files.open(FileEntry(id: 7, path: "/b.epub", parent: "/", name: "b.epub", isDir: false, size: 1,
                                            mtimeMs: 0, etag: "", mime: "application/epub+zip", favourite: false,
-                                           shared: "", hasPreview: false, perms: 31, onDevice: .no)) == .web(path: "/reader/7"))
+                                           shared: "", hasPreview: false, perms: 31, onDevice: .no)) == .web(path: "/reader/7", title: "b.epub"))
+        // Office documents open in Hearth Office, PDFs in the PDF app.
+        #expect(await files.open(FileEntry(id: 8, path: "/r.docx", parent: "/", name: "r.docx", isDir: false, size: 1,
+                                           mtimeMs: 0, etag: "", mime: "application/octet-stream", favourite: false,
+                                           shared: "", hasPreview: false, perms: 31, onDevice: .no)) == .web(path: "/office/8", title: "r.docx"))
+        #expect(await files.open(FileEntry(id: 9, path: "/p.pdf", parent: "/", name: "p.pdf", isDir: false, size: 1,
+                                           mtimeMs: 0, etag: "", mime: "application/pdf", favourite: false,
+                                           shared: "", hasPreview: false, perms: 31, onDevice: .no)) == .web(path: "/pdf/9", title: "p.pdf"))
+        // Which rows the kept Office page readies the editor for.
+        #expect(entry("/r.DOCX").isOffice && entry("/s.xlsx").isOffice)
+        #expect(!entry("/p.pdf").isOffice && !entry("/Docs.docx", dir: true).isOffice)
     }
 
     @Test func transfersSayWhatHappened() {
