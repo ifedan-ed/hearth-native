@@ -1,6 +1,7 @@
 package com.danvics.hearth.app
 
 import android.app.Application
+import android.content.Context
 import android.os.Build
 import android.os.Trace
 import android.provider.Settings
@@ -51,15 +52,25 @@ class HearthApplication : Application() {
      *  test build that was never launched. */
     fun current(): CoreServices? = LaunchOrigin.remembered(this)?.let(::services)
 
-    /** The core, made on first use for [origin]. */
+    /** The core, made on first use for [origin]; made again for another
+     *  server (chosen in the sign-in's Server field, which then recreates
+     *  the activity), the previous one let go. */
     @Synchronized
     fun services(origin: String): CoreServices {
-        services?.let {
-            check(it.origin == origin) { "the core talks to ${it.origin}, not $origin" }
-            return it
-        }
+        services?.let { if (it.origin == origin) return it }
         return create(origin).also { services = it }
     }
+
+    companion object {
+        /** The server the app talks to now (the core's, else the one
+         *  typed); null before any was typed. */
+        fun origin(context: Context): String? =
+            (context.applicationContext as HearthApplication).services?.origin ?: LaunchOrigin.remembered(context)
+    }
+
+    /** A session is kept on the device (an install from before the
+     *  Server field, signed in). */
+    fun hasKeptSession(): Boolean = secrets.get("session") != null
 
     /** The device's name as the person set it (Settings, About), for
      *  conflict copies' names and Hearth's list of app passwords; the
@@ -75,7 +86,8 @@ class HearthApplication : Application() {
             // key cannot travel (the manifest turns backups off too).
             val config = CoreConfig(
                 origin = origin,
-                dataDir = File(noBackupFilesDir, "core").path,
+                // A folder for each server: the built-in Hearth keeps "core".
+                dataDir = File(noBackupFilesDir, com.danvics.hearth.signin.ServerAddress.folder(origin, BuildConfig.HEARTH_ORIGIN, "core")).path,
                 platform = "android",
                 build = BuildConfig.VERSION_CODE.toUInt(),
                 version = BuildConfig.VERSION_NAME,

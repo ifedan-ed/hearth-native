@@ -12,6 +12,8 @@ import AppKit
 /// The app's start: the core and the app model, or why there is none.
 enum Startup {
     case ready(AppModel)
+    /// No server typed yet: the app asks for one (ServerView).
+    case server
     case failed(String)
 
     @MainActor
@@ -21,6 +23,7 @@ enum Startup {
         let budgets = Budgets(sinceProcessStart: ProcessClock.sinceStart) { measurement in
             log.notice("\(measurement.line, privacy: .public)")
         }
+        LaunchSettings.keepServerOfEarlierInstall()
         do {
             let began = ContinuousClock.now
             let settings = try LaunchSettings.read()
@@ -50,6 +53,8 @@ enum Startup {
             // kept session and the cache opened).
             log.notice("budget start core-ms=\(BudgetMeasurement.ms(made - began), privacy: .public) resume-ms=\(BudgetMeasurement.ms(resumed - made), privacy: .public)")
             return .ready(app)
+        } catch LaunchSettings.Failure.noServer {
+            return .server
         } catch {
             return .failed(CoreErrors.message(error))
         }

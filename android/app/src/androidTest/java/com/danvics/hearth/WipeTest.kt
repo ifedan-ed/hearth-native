@@ -35,7 +35,9 @@ class WipeTest {
     @Test
     fun aWipedDeviceKeepsNothing() {
         val ctx = InstrumentationRegistry.getInstrumentation().targetContext
-        val core = File(ctx.noBackupFilesDir, "core")
+        // The core's folder for the stand-in (one folder per server).
+        val folder = com.danvics.hearth.signin.ServerAddress.folder(Device.origin, BuildConfig.HEARTH_ORIGIN, "core")
+        val core = File(ctx.noBackupFilesDir, folder)
         val secrets = File(ctx.noBackupFilesDir, "secrets.bin")
         val marker = File(ctx.cacheDir, "camera/marker.jpg")
         Device.launch().use {

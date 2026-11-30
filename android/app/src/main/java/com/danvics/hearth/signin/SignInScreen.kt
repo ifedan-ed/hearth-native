@@ -32,6 +32,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -50,11 +51,20 @@ import com.danvics.hearth.R
 import com.danvics.hearth.platform.PasskeyPrompt
 
 /**
- * Sign-in: username or email and password, or a passkey; then the
+ * Sign-in: the server ([server], the one in use; another Hearth typed
+ * there is checked and kept, then [onServerKept] starts the app again
+ * over it), username or email and password, or a passkey (offered only
+ * for the Hearth they were registered with: [passkeysOffered]); then the
  * second factor the account has. Labels and controls only.
  */
 @Composable
-fun SignInScreen(model: SignInModel, passkeys: PasskeyPrompt) {
+fun SignInScreen(
+    model: SignInModel,
+    passkeys: PasskeyPrompt,
+    server: String,
+    onServerKept: () -> Unit,
+    passkeysOffered: Boolean,
+) {
     val ui by model.ui.collectAsState()
     ReportDrawn()
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -76,7 +86,7 @@ fun SignInScreen(model: SignInModel, passkeys: PasskeyPrompt) {
                     other != null -> OtherDeviceStep(ui, other, model)
                     ui.secondStep -> SecondStep(ui, model, passkeys)
                     email != null -> EmailCodeStep(ui, email, model)
-                    else -> FirstStep(ui, model, passkeys)
+                    else -> FirstStep(ui, model, passkeys, server, onServerKept, passkeysOffered)
                 }
             }
         }
@@ -84,7 +94,14 @@ fun SignInScreen(model: SignInModel, passkeys: PasskeyPrompt) {
 }
 
 @Composable
-private fun FirstStep(ui: SignInUi, model: SignInModel, passkeys: PasskeyPrompt) {
+private fun FirstStep(
+    ui: SignInUi,
+    model: SignInModel,
+    passkeys: PasskeyPrompt,
+    server: String,
+    onServerKept: () -> Unit,
+    passkeysOffered: Boolean,
+) {
     var shown by rememberSaveable { mutableStateOf(false) }
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
@@ -97,6 +114,7 @@ private fun FirstStep(ui: SignInUi, model: SignInModel, passkeys: PasskeyPrompt)
         model.submitPassword()
     }
     Title(R.string.sign_in)
+    ServerField(current = server, onKept = onServerKept, enabled = !ui.busy)
     OutlinedTextField(
         shape = MaterialTheme.shapes.medium,
         value = ui.login, onValueChange = model::setLogin,
@@ -125,9 +143,13 @@ private fun FirstStep(ui: SignInUi, model: SignInModel, passkeys: PasskeyPrompt)
     Button(onClick = submit, enabled = !ui.busy, modifier = Modifier.fillMaxWidth().height(52.dp).testTag("sign-in")) {
         Text(stringResource(R.string.sign_in))
     }
-    OutlinedButton(onClick = { model.passkeyAlone(passkeys) }, enabled = !ui.busy, modifier = Modifier.fillMaxWidth().height(52.dp).testTag("passkey")) {
-        Icon(painterResource(R.drawable.ic_fingerprint), null)
-        Text(stringResource(R.string.sign_in_passkey), Modifier.padding(start = 8.dp))
+    // Passkeys work for the Hearth whose domain the app's assetlinks name
+    // (where they were registered) alone.
+    if (passkeysOffered) {
+        OutlinedButton(onClick = { model.passkeyAlone(passkeys) }, enabled = !ui.busy, modifier = Modifier.fillMaxWidth().height(52.dp).testTag("passkey")) {
+            Icon(painterResource(R.drawable.ic_fingerprint), null)
+            Text(stringResource(R.string.sign_in_passkey), Modifier.padding(start = 8.dp))
+        }
     }
     OutlinedButton(onClick = model::useEmail, enabled = !ui.busy, modifier = Modifier.fillMaxWidth().height(52.dp).testTag("email-code")) {
         Icon(painterResource(R.drawable.ic_app_mail), null)
