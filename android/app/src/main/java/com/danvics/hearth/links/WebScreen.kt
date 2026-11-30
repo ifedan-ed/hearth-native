@@ -115,7 +115,11 @@ suspend fun openPlace(core: HearthInterface, views: WebViews, key: String, next:
     }
     views.base = Uri.parse(t.exchangeUrl).let { "${it.scheme}://${it.encodedAuthority}" }
     views.attach(place)
-    place.finished = { done.complete(true) }
+    place.finished = { ok ->
+        done.complete(ok)
+        // A sign-in that did not finish: the next place makes its own.
+        if (!ok && views.session === done) views.session = null
+    }
     val form = "ticket=" + Uri.encode(t.ticket) + "&next=" + Uri.encode(t.next)
     place.start { it.postUrl(t.exchangeUrl, form.toByteArray()) }
 }

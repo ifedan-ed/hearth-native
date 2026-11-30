@@ -43,7 +43,12 @@ class WebViews(private val context: Context, private val host: String) {
 
     /** Drops [key]'s view (a page opened once, such as a share's). */
     fun drop(key: String) {
-        views.remove(key)?.view?.destroy()
+        views.remove(key)?.let { place ->
+            // A sign-in still under way in this view will not finish.
+            place.finished?.invoke(false)
+            place.finished = null
+            place.view.destroy()
+        }
     }
 
     /** Drops every view. */
@@ -122,6 +127,15 @@ class WebViews(private val context: Context, private val host: String) {
 
             // The first paint of the new page: the view shows from here on,
             // so the theme's ground, never a white page, is what shows before.
+            // The sign-in's page did not load (no network, Hearth down):
+            // the places waiting for it make their own.
+            override fun onReceivedError(view: WebView, request: WebResourceRequest, error: android.webkit.WebResourceError) {
+                if (request.isForMainFrame) {
+                    place.finished?.invoke(false)
+                    place.finished = null
+                }
+            }
+
             override fun onPageCommitVisible(view: WebView, url: String?) {
                 place.painted = true
                 com.danvics.hearth.app.Timings.end(place.paintSpan)
@@ -130,7 +144,7 @@ class WebViews(private val context: Context, private val host: String) {
             override fun onPageFinished(view: WebView, url: String?) {
                 place.loading = false
                 place.painted = true
-                place.finished?.invoke()
+                place.finished?.invoke(true)
                 place.finished = null
                 place.path = url?.let(Uri::parse)?.path.orEmpty()
                 view.evaluateJavascript(TOUCH_WATCH, null)
@@ -248,7 +262,7 @@ class WebPlace internal constructor(val view: WebView) {
 
     /** Told once when the first page finishes loading (the session's
      *  sign-in, WebViews.session). */
-    internal var finished: (() -> Unit)? = null
+    internal var finished: ((Boolean) -> Unit)? = null
 
     /** Pull to refresh's question: is the touched pane at its top? */
     internal val scroll = ScrollWatch()

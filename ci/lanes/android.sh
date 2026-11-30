@@ -377,9 +377,10 @@ on_screen() {
   mkdir -p "$out/shots"
   adb exec-out screencap -p > "$out/shots/$name.png"
   # A web view's text may be a node's text or its description, and its
-  # first page can reach the accessibility tree a moment after it draws:
-  # read the screen up to three times.
-  for _ in 1 2 3; do
+  # first page can reach the accessibility tree a while after it draws
+  # (seen drawn but not yet in the tree on GitHub's emulator): read the
+  # screen up to six times.
+  for _ in 1 2 3 4 5 6; do
     adb shell uiautomator dump /data/local/tmp/ui.xml >/dev/null 2>&1 || true
     if adb shell cat /data/local/tmp/ui.xml | grep -q -E "(text|content-desc)=\"$text\""; then
       echo "$name: shows \"$text\""
