@@ -8,10 +8,10 @@
 #     and battery);
 #   - the app and its UI tests built once (Release with
 #     apple/Config/CI.xcconfig, as ci/apple/ui-tests.sh builds them);
-#   - testStoreShots against a fresh stand-in (the native screens), then,
-#     when HN_LIVE_ORIGIN, HN_LIVE_USER and HN_LIVE_PASSWORD are set, again
-#     against Hearth with HN_STORE_LIVE=1 (Office and Talk, which the
-#     stand-in has only a placeholder for);
+#   - testStoreShots against Hearth's review account when HN_LIVE_ORIGIN,
+#     HN_LIVE_USER and HN_LIVE_PASSWORD are set (HN_STORE_LIVE=1: the
+#     pictures for the listing), else against a fresh stand-in (a check of
+#     the flow);
 #   - each picture's pixel size checked against the size App Store Connect
 #     takes for SIZE; a wrong one fails the run.
 #
@@ -92,12 +92,13 @@ run() {
   grep -E "Test Case .*(passed|failed|skipped)|error:" "$out/logs/$name.log" | sed 's/^/  /'
   [ $r = 0 ] || { echo "  FAILED ($name)"; rc=1; }
 }
-run "$size-standin" TEST_RUNNER_HN_STANDIN_ORIGIN="$origin"
 if [ -n "${HN_LIVE_ORIGIN:-}" ]; then
   run "$size-live" TEST_RUNNER_HN_STORE_LIVE=1 TEST_RUNNER_HN_LIVE_ORIGIN="$HN_LIVE_ORIGIN" \
     TEST_RUNNER_HN_LIVE_USER="$HN_LIVE_USER" TEST_RUNNER_HN_LIVE_PASSWORD="$HN_LIVE_PASSWORD"
   # The live run's result bundle and log may carry the account's name.
   rm -rf "$out/logs/$size-live.xcresult" "$out/logs/$size-live.log"
+else
+  run "$size-standin" TEST_RUNNER_HN_STANDIN_ORIGIN="$origin"
 fi
 
 # store-NN-name-<kind>-light-default.png becomes SIZE-NN-name.png, at a

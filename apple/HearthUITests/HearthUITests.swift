@@ -720,84 +720,80 @@ final class HearthUITests: XCTestCase {
     }
 
     /// The App Store's screenshots (ci/apple/store-shots.sh), light mode,
-    /// default text, written as store-NN-name. Against the stand-in, the
-    /// native screens: sign-in (its Server field, where the app has one),
-    /// Home, Files, Shared with you, sharing a folder, an item's menu. With HN_STORE_LIVE=1 (and HN_LIVE_*), Hearth's own
-    /// pages, for which the stand-in has only a placeholder: a spreadsheet
-    /// in Office, and Talk, from the review account's made-up content.
+    /// default text, written as store-NN-name. With HN_STORE_LIVE=1 (and
+    /// HN_LIVE_*): Hearth's review account, whose content is made up, so
+    /// the pictures show real thumbnails and Office: sign-in, Home, Files,
+    /// Photos, a folder, a spreadsheet in Office, an item's menu. No screen
+    /// that shows the server's address (share links, Settings) and the
+    /// Server field only with an example address typed in. Without it, the
+    /// same native screens against the stand-in, as a check of the flow.
     func testStoreShots() throws {
         try XCTSkipIf(env["HN_STORE"] != "1", "HN_STORE=1: only ci/apple/store-shots.sh takes these")
-        if env["HN_STORE_LIVE"] == "1" {
-            guard let origin = env["HN_LIVE_ORIGIN"], let user = env["HN_LIVE_USER"],
-                  let password = env["HN_LIVE_PASSWORD"] else {
+        let live = env["HN_STORE_LIVE"] == "1"
+        let user: String, password: String
+        if live {
+            guard let origin = env["HN_LIVE_ORIGIN"], let u = env["HN_LIVE_USER"],
+                  let p = env["HN_LIVE_PASSWORD"] else {
                 throw XCTSkip("HN_LIVE_* name the review account")
             }
             launch(reset: true, origin: origin)
-            signIn(user, password)
-            files(timeout: 30)
-            tap("file.Community fair")
-            wait("file.Fair budget.xlsx", timeout: 30)
-            tap("file.Fair budget.xlsx")
+            (user, password) = (u, p)
+        } else {
+            try requireStandin()
+            launch(reset: true)
+            (user, password) = ("demo", "demo")
+        }
+        wait("signin.login", timeout: 30)
+        storeSignInShot(origin: live ? env["HN_LIVE_ORIGIN"] : nil)
+        signIn(user, password)
+        wait("home", timeout: 30)
+        // Recent's thumbnails arrive after its rows.
+        Thread.sleep(forTimeInterval: 4)
+        shot("store", "01-home")
+        files(timeout: 30)
+        Thread.sleep(forTimeInterval: 2)
+        shot("store", "02-files")
+        let (folder, file, photos) = live
+            ? ("Community fair", "Fair budget.xlsx", "Photos")
+            : ("Documents", "Contract.pdf", "Photos")
+        tap("file.\(photos)")
+        Thread.sleep(forTimeInterval: 4)
+        shot("store", "03-photos")
+        goBack(from: photos)
+        tap("file.\(folder)")
+        wait("file.\(file)", timeout: 30)
+        Thread.sleep(forTimeInterval: 2)
+        shot("store", "04-folder")
+        if live {
+            tap("file.\(file)")
             wait("web.done", timeout: 30)
             // Office's editor draws a while after its page has loaded.
             Thread.sleep(forTimeInterval: 15)
-            shot("store", "06-office")
+            shot("store", "05-office")
             tap("web.done")
-            if split {
-                sidebar("nav.talk")
-            } else {
-                app.tabBars.buttons["Talk"].tap()
-            }
-            wait("web.page", timeout: 30)
-            Thread.sleep(forTimeInterval: 8)
-            shot("store", "07-talk")
-            return
+            wait("file.\(file)", timeout: 30)
         }
-        try requireStandin()
-        launch(reset: true)
-        wait("signin.login")
-        // Sign-in with the Server field showing an example address in place
-        // of the stand-in's (typed, never submitted: leaving the field
-        // would switch servers), then the app started again.
-        let server = element("signin.server")
-        if server.exists {
-            server.tap()
-            let old = (server.value as? String) ?? ""
-            server.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: old.count + 2))
-            server.typeText("cloud.example.org")
-            Thread.sleep(forTimeInterval: 1)
-            shot("store", "00-signin")
-            app.terminate()
-            launch(reset: true)
-        }
-        signIn("demo", "demo")
-        wait("home")
-        // Recent's thumbnails arrive after its rows.
-        Thread.sleep(forTimeInterval: 3)
-        shot("store", "01-home")
-        files()
-        Thread.sleep(forTimeInterval: 2)
-        shot("store", "02-files")
-        goTo("sharedWithMe")
-        Thread.sleep(forTimeInterval: 2)
-        shot("store", "03-shared")
-        goTo("myFiles")
-        files()
-        openMenu("Documents")
-        choose("action.share", "Share")
-        wait("sharing.createlink")
-        tap("sharing.createlink")
-        wait("sharing.link")
-        Thread.sleep(forTimeInterval: 1)
-        shot("store", "04-sharing")
-        tap("sharing.done")
-        files()
-        tap("file.Documents")
-        wait("file.Contract.pdf")
         // The menu last: the flow ends with it open.
-        openMenu("Contract.pdf")
+        openMenu(file)
         Thread.sleep(forTimeInterval: 1)
-        shot("store", "05-menu")
+        shot("store", "06-menu")
+    }
+
+    /// Sign-in with an example address typed into the Server field (never
+    /// submitted: leaving the field would switch servers), then the app
+    /// started again as it was. Skipped where the app has no Server field.
+    private func storeSignInShot(origin: String?) {
+        let server = element("signin.server")
+        guard server.exists else { return }
+        server.tap()
+        let old = (server.value as? String) ?? ""
+        server.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: old.count + 2))
+        server.typeText("cloud.example.org")
+        Thread.sleep(forTimeInterval: 1)
+        shot("store", "00-signin")
+        app.terminate()
+        launch(reset: true, origin: origin)
+        wait("signin.login", timeout: 30)
     }
 
     // MARK: Steps
