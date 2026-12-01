@@ -2,6 +2,13 @@
 
 Work agreed but not started, newest first.
 
+- Quarantined Apple UI tests (skipped unless HN_QUARANTINED=1, so the
+  lane's result means something): testContactsSystem1Install (Safari's
+  and Settings' screens time out on GitHub's simulators),
+  testContactsSystem2Apps (Contacts shows no synced card there),
+  testFilesApp (the simulator's File Provider never starts; Hearth lists
+  in the Files app on Maintainer's iPhone). Each to be fixed and put back.
+
 - testFilesApp on the simulator: the extension's init never runs (the
   domain listed "disabled", -1000). Maintainer's iPhone on build 12 lists
   Hearth in the Files app (its records: start ready, top 45 items, a
