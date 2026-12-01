@@ -2,6 +2,7 @@ package com.danvics.hearth.app
 
 import android.content.Context
 import android.content.Intent
+import com.danvics.hearth.BuildConfig
 
 /**
  * The test builds' Hearth (debug and benchmark only; the release build has
