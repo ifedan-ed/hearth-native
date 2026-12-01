@@ -11,16 +11,13 @@ Files
 
 Documents
 - Open and edit documents, spreadsheets and presentations in Hearth Office.
-- Read PDFs and books.
-
-Mail, Talk and Library
-- Read and write mail, chat in Talk, and read from your Library, all inside the app.
+- Open PDFs.
 
 Contacts and Calendar
 - Add your Hearth contacts, calendars and tasks to the iPhone's own Contacts, Calendar and Reminders.
 
 Sign-in and security
-- Sign in with a password and an authenticator code, a passkey, or a code sent by mail.
+- Sign in with a password and an authenticator code, or with a code sent by mail.
 - The app stays signed in until you sign out.
 - If your device is lost, Hearth can wipe the app's data from it.
 

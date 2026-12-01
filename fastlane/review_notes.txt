@@ -1,5 +1,5 @@
-Hearth is a self-hosted cloud for files, mail, calendars, contacts, notes, office documents and talk. People run their own Hearth server, and the app connects to it. The sign-in screen's server address is filled in with a Hearth server that holds the demo account above; the account has made-up files and folders only.
+Hearth is a self-hosted cloud for files, mail, calendars, contacts, notes, office documents and talk. People run their own Hearth server, and the app connects to it. To sign in, type the server address given below into the Server field, then the demo account above; the account has made-up files and folders only.
 
-To try it: sign in, then use Home (recent files and quick actions), Files (folders, search, the menu on each item, sharing, keeping a file offline), and open a document or PDF. Library, Talk and Mail are Hearth's own pages shown inside the app. In Settings, "Contacts and Calendar" adds the account's contacts and calendars to the iPhone's own apps through a configuration profile, which iOS asks to install.
+To try it: sign in, then use Home (recent files and quick actions), Files (folders, search, the menu on each item, sharing, keeping a file offline), and open a document or PDF. In Settings, "Contacts and Calendar" adds the account's contacts and calendars to the iPhone's own apps through a configuration profile, which iOS asks to install.
 
 The app uses the camera only when you choose to take a photo or scan a document to upload. It has no ads, no tracking and no analytics, and no in-app purchases.

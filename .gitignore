@@ -20,3 +20,5 @@ core.[0-9]*
 /apple/HearthKit/Sources/HearthCore/
 /apple/HearthKit/Frameworks/
 release-live.apk
+fastlane/README.md
+fastlane/report.xml
