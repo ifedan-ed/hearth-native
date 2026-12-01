@@ -87,7 +87,7 @@ final class WebPlace: NSObject, WKNavigationDelegate {
     private func applyInset() {
         guard let bottomInset else { return }
         let px = keyboardUp ? 0 : Int(bottomInset)
-        view.evaluateJavascript("document.documentElement.style.setProperty('--app-bottom-inset','\(px)px')", completionHandler: nil)
+        view.evaluateJavaScript("document.documentElement.style.setProperty('--app-bottom-inset','\(px)px')", completionHandler: nil)
     }
 
     #if os(iOS)
