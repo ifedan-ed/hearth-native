@@ -108,8 +108,8 @@ struct MailedCodeTests {
     @Test func webScreensWaitForSignInAndPostTheirTicket() async throws {
         let core = FakeCore()
         let app = AppModel(core: core, events: CoreEvents().stream, budgets: budgets(), links: links, store: MemoryStore())
-        #expect(app.open(URL(string: "https://hearth.test/mail?open=1:a")!))
-        #expect(app.route == .webScreen("/mail?open=1:a") && app.webScreen == nil)
+        #expect(app.open(URL(string: "https://hearth.test/talk/r/1")!))
+        #expect(app.route == .webScreen("/talk/r/1") && app.webScreen == nil)
         core.signInAnswer = .success(.signedIn(account: account()))
         app.signIn.login = "ada"
         app.signIn.password = "pw"
