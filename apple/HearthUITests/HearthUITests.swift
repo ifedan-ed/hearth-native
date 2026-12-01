@@ -90,6 +90,21 @@ final class HearthUITests: XCTestCase {
             Thread.sleep(forTimeInterval: 2)
             shot("demo", "06-\(id)")
         }
+        #if os(iOS)
+        // The page is told the bar over its foot (the tab bar and the home
+        // indicator; the stand-in's page shows it), and the bar's back
+        // walks the page's own history.
+        let inset = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Inset '")).firstMatch
+        XCTAssertTrue(inset.waitForExistence(timeout: 10))
+        let shown = inset.label.dropFirst("Inset ".count).replacingOccurrences(of: "px", with: "")
+        XCTAssertGreaterThan(Int(shown) ?? 0, 0, "covered foot: \(inset.label)")
+        XCTAssertFalse(element("web.back").exists)
+        app.links["Further"].tap()
+        wait("web.back")
+        shot("demo", "06-talk-further")
+        tap("web.back")
+        XCTAssertTrue(element("web.back").waitForNonExistence(timeout: 10))
+        #endif
         // New's New note: Notes with its new page.
         toFiles()
         #if os(iOS)

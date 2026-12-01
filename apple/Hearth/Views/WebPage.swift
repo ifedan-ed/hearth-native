@@ -33,7 +33,19 @@ final class WebPlace: NSObject, WKNavigationDelegate {
     /// shows over a page that moves by itself (WebScreenView followsPage).
     private(set) var pageTitle: String?
     @ObservationIgnored private var titleWatch: NSKeyValueObservation?
+    /// The page has somewhere to go back to (a book opened from Library,
+    /// a mail from its list): the bar shows back (WebScreenView).
+    private(set) var canGoBack = false
     @ObservationIgnored private let host: String?
+    @ObservationIgnored private var backWatch: NSKeyValueObservation?
+    /// How much of the view's foot the app covers, in points (CSS
+    /// pixels): the tab bar and the home indicator. Hearth's page keeps
+    /// its last content and its foot bars above it (--app-bottom-inset,
+    /// web/src/lib/inApp.ts). Nil until the screen has measured it.
+    @ObservationIgnored private var bottomInset: CGFloat?
+    /// The keyboard is up: it covers the bar, and the page's own keyboard
+    /// handling keeps its fields clear of it.
+    @ObservationIgnored private var keyboardUp = false
 
     init(host: String?) {
         self.host = host
@@ -62,12 +74,41 @@ final class WebPlace: NSObject, WKNavigationDelegate {
         }, for: .valueChanged)
         view.scrollView.refreshControl = refresh
         FormBar.hide(in: view)
+        NotificationCenter.default.addObserver(self, selector: #selector(keyboard(_:)), name: UIResponder.keyboardWillShowNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(keyboard(_:)), name: UIResponder.keyboardWillHideNotification, object: nil)
         #endif
+        backWatch = view.observe(\.canGoBack, options: [.initial, .new]) { [weak self] view, _ in
+            MainActor.assumeIsolated { self?.canGoBack = view.canGoBack }
+        }
     }
 
     /// The page's title is no longer the one to show (the kept page,
     /// about to move to another file); the next title the page sets is.
     func forgetTitle() { pageTitle = nil }
+
+    /// Sets the covered foot (the screen measures it) and tells the page
+    /// when it changes.
+    func setBottomInset(_ points: CGFloat) {
+        let rounded = points.rounded(.up)
+        guard rounded != bottomInset else { return }
+        bottomInset = rounded
+        applyInset()
+    }
+
+    /// Tells the page shown the covered foot (again after each new page):
+    /// none while the keyboard is up.
+    private func applyInset() {
+        guard let bottomInset else { return }
+        let px = keyboardUp ? 0 : Int(bottomInset)
+        view.evaluateJavaScript("document.documentElement.style.setProperty('--app-bottom-inset','\(px)px')", completionHandler: nil)
+    }
+
+    #if os(iOS)
+    @objc private func keyboard(_ note: Notification) {
+        keyboardUp = note.name == UIResponder.keyboardWillShowNotification
+        applyInset()
+    }
+    #endif
 
     /// Loads `request` once.
     func start(_ request: URLRequest) {
@@ -87,6 +128,8 @@ final class WebPlace: NSObject, WKNavigationDelegate {
     }
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        // Every new page learns the bar's height before it is seen.
+        applyInset()
         painted = true
     }
 
@@ -266,10 +309,35 @@ struct WebScreenView: View {
                 ProgressView().progressViewStyle(.linear).tint(Color(colours.accent)).frame(height: 2)
             }
         }
+        // The page runs under the tab bar to the screen's foot; the safe
+        // area's foot (the tab bar and the home indicator, the keyboard
+        // left out) is what it must keep clear of.
+        .background {
+            GeometryReader { g in
+                Color.clear
+                    .onAppear { place.setBottomInset(g.safeAreaInsets.bottom) }
+                    .onChange(of: g.safeAreaInsets.bottom) { _, b in place.setBottomInset(b) }
+            }
+            .ignoresSafeArea(.keyboard)
+        }
         .navigationTitle(followsPage ? PageTitle.shown(place.pageTitle) ?? title : title)
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
+        .toolbar {
+            // Back through the page's own history (a book opened from
+            // Library goes back to Library), as the edge swipe does.
+            if place.canGoBack {
+                ToolbarItem(placement: .navigation) {
+                    Button {
+                        place.view.goBack()
+                    } label: {
+                        Label { Text("Back") } icon: { Image(systemName: "chevron.backward") }
+                    }
+                    .accessibilityIdentifier("web.back")
+                }
+            }
+        }
     }
 }
 

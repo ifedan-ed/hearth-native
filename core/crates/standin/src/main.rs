@@ -213,8 +213,14 @@ impl State {
             );
         }
         if *m == Method::Get && !path.starts_with("/api/") {
+            // Hearth's page as the app's tests need it: its path, a link one
+            // page further (the bar's back walks the page's history), and
+            // the covered foot the app told it (--app-bottom-inset), shown
+            // as text the tests read.
             let page = format!(
-                "<!doctype html><meta name=viewport content='width=device-width'><meta name=color-scheme content='light dark'><title>Hearth</title><h1>Hearth</h1><p>{path}</p>"
+                "<!doctype html><meta name=viewport content='width=device-width, viewport-fit=cover'><meta name=color-scheme content='light dark'><title>Hearth</title><h1>Hearth</h1><p>{path}</p>\
+                 <p><a href='/further{path}'>Further</a></p><p id=inset>Inset</p>\
+                 <script>setInterval(()=>{{document.getElementById('inset').textContent='Inset '+(getComputedStyle(document.documentElement).getPropertyValue('--app-bottom-inset').trim()||'none')}},200)</script>"
             );
             return Some(
                 Response::from_string(page)
