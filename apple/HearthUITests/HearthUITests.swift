@@ -742,7 +742,19 @@ final class HearthUITests: XCTestCase {
             (user, password) = ("demo", "demo")
         }
         storeSignInShot(origin: live ? env["HN_LIVE_ORIGIN"] : nil)
-        signIn(user, password)
+        // Each field touched until it has the keyboard: on the 6.9-inch
+        // phone the password field once missed its first touch while the
+        // keyboard was still settling, and typing then failed.
+        for (id, text) in [("signin.login", user), ("signin.password", password)] {
+            let field = element(id)
+            XCTAssertTrue(field.waitForExistence(timeout: 10), "\(id) did not appear")
+            for _ in 0..<4 where (field.value(forKey: "hasKeyboardFocus") as? Bool) != true {
+                field.tap()
+                Thread.sleep(forTimeInterval: 0.7)
+            }
+            field.typeText(text)
+        }
+        tap("signin.submit")
         wait("home", timeout: 30)
         // Recent's thumbnails arrive after its rows.
         Thread.sleep(forTimeInterval: 4)
