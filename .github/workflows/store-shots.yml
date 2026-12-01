@@ -32,11 +32,17 @@ env:
   XCODE: /Applications/Xcode_26.6.app
 
 jobs:
-  # The core for Apple, from apple.yml's cache when the core is unchanged.
-  core:
+  shots:
+    if: inputs.live != 'true'
     runs-on: macos-26
+    strategy:
+      fail-fast: false
+      matrix:
+        size: [iphone69, iphone65, ipad13]
     steps:
       - uses: actions/checkout@v4
+      # The core for Apple from apple.yml's cache (built only on a miss):
+      # in each job, so a job needs one macOS runner, not two in turn.
       - id: hash
         run: echo "hash=$(ci/apple/build-core.sh --hash)" >> "$GITHUB_OUTPUT"
       - id: cache
@@ -45,38 +51,10 @@ jobs:
           path: .work/apple-core
           key: apple-core-${{ steps.hash.outputs.hash }}
       - if: steps.cache.outputs.cache-hit != 'true'
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/registry
-            core/target
-          key: apple-core-target-${{ hashFiles('core/Cargo.lock', 'core/rust-toolchain.toml') }}
-          restore-keys: apple-core-target-
-      - name: Build the core
-        if: steps.cache.outputs.cache-hit != 'true'
+        name: Build the core
         run: |
           sudo xcode-select -s "$XCODE"
           ci/apple/build-core.sh
-      - uses: actions/upload-artifact@v4
-        with:
-          name: store-core
-          path: .work/apple-core
-          retention-days: 1
-
-  shots:
-    if: inputs.live != 'true'
-    needs: core
-    runs-on: macos-26
-    strategy:
-      fail-fast: false
-      matrix:
-        size: [iphone69, iphone65, ipad13]
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          name: store-core
-          path: .work/apple-core
       - name: Set up
         run: |
           sudo xcode-select -s "$XCODE"
@@ -98,7 +76,6 @@ jobs:
 
   live-shots:
     if: inputs.live == 'true' && github.ref == 'refs/heads/main'
-    needs: core
     runs-on: macos-26
     environment: release
     strategy:
@@ -110,10 +87,20 @@ jobs:
         with:
           words: ${{ secrets.MASK_WORDS }}
       - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      # The core for Apple from apple.yml's cache (built only on a miss):
+      # in each job, so a job needs one macOS runner, not two in turn.
+      - id: hash
+        run: echo "hash=$(ci/apple/build-core.sh --hash)" >> "$GITHUB_OUTPUT"
+      - id: cache
+        uses: actions/cache@v4
         with:
-          name: store-core
           path: .work/apple-core
+          key: apple-core-${{ steps.hash.outputs.hash }}
+      - if: steps.cache.outputs.cache-hit != 'true'
+        name: Build the core
+        run: |
+          sudo xcode-select -s "$XCODE"
+          ci/apple/build-core.sh
       - name: Set up
         run: |
           sudo xcode-select -s "$XCODE"
