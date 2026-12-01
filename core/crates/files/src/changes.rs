@@ -147,7 +147,9 @@ impl Files {
 /// One change, sent.
 async fn send(api: &Client, op: &PendingOp) -> Result<Option<types::FileItem>, ApiError> {
     match op {
-        PendingOp::Mkdir { path } => api.files_mkdir(&types::PathBodyBody { path: path.clone() }).await.map(Some),
+        PendingOp::Mkdir { path } => {
+            api.files_mkdir(&types::MkdirBodyBody { path: path.clone(), e2ee: None }).await.map(Some)
+        }
         PendingOp::Move { from, to } => api
             .files_move(&types::TransferInputBody { from: from.clone(), to: to.clone(), overwrite: Some(false) })
             .await

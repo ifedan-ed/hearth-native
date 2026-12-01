@@ -3,13 +3,18 @@ package com.danvics.hearth.app
 import android.util.Log
 import com.danvics.hearth.core.CoreException
 import com.danvics.hearth.core.HearthInterface
+import com.danvics.hearth.core.UpdaterInterface
 import com.danvics.hearth.platform.CoreEvents
 
-/** The process's core, what it reports, and the Hearth it talks to. */
+/** The process's core, what it reports, and the Hearth it talks to.
+ *  [updater] makes an in-app updater trusting a release key: one per start
+ *  of the app's screen (its model's), which asks Hearth at that start and
+ *  then at most once a day. */
 class CoreServices(
     val hearth: HearthInterface,
     val events: CoreEvents,
     val origin: String,
+    val updater: (releaseKey: String) -> UpdaterInterface,
 ) {
     /**
      * Whether an account is signed in, opening the kept one from the device

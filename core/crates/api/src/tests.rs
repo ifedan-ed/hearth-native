@@ -82,3 +82,10 @@ async fn a_validator_answers_not_modified_and_raw_requests_are_complete() {
         assert!(r.headers.contains(&(h.0.to_string(), h.1.to_string())), "{h:?}");
     }
 }
+
+#[test]
+fn a_wildcard_keeps_its_slashes() {
+    // `{path...}` (Go's rest of the path): each part encoded, the slashes kept.
+    assert_eq!(segments("android/hearth 1.3.0-9.apk"), "android/hearth%201.3.0-9.apk");
+    assert_eq!(segment("android/x"), "android%2Fx");
+}

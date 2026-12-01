@@ -154,6 +154,10 @@
     <string name="sign_out">Sign out</string>
     <string name="sign_out_confirm">Sign out of Hearth?</string>
     <string name="version">Version</string>
+    <!-- The in-app updater's row in Settings (updates/UpdateRow.kt). -->
+    <string name="update_available">Update available</string>
+    <string name="update_install">Update</string>
+    <string name="update_failed">Update failed</string>
     <!-- The shell (docs/design.md, "Navigation"). -->
     <string name="home">Home</string>
     <string name="scan">Scan</string>

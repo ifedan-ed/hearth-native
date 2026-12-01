@@ -6,7 +6,8 @@ import com.danvics.hearth.BuildConfig
 import com.danvics.hearth.signin.ServerChoice
 
 /** The release build's Hearth: the server typed in the Server field (the
- *  last one used), whatever started the app; none until one is typed. */
+ *  last one used), whatever started the app; none until one is typed.
+ *  The updater's release key is the built-in one. */
 internal object LaunchOrigin {
     @Suppress("UNUSED_PARAMETER")
     fun of(context: Context, intent: Intent): String? {
@@ -31,4 +32,12 @@ internal object LaunchOrigin {
             ServerChoice.choose(context, BuildConfig.HEARTH_ORIGIN)
         }
     }
+
+    /** Nothing to note: the key is built in. */
+    @Suppress("UNUSED_PARAMETER")
+    fun rememberKey(context: Context, intent: Intent) = Unit
+
+    /** The release key the updater trusts: the built-in one. */
+    @Suppress("UNUSED_PARAMETER")
+    fun releaseKey(context: Context): String = BuildConfig.HEARTH_RELEASE_KEY
 }

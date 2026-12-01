@@ -136,6 +136,11 @@ platform :ios do
   # a device was registered).
   lane :release do |options|
     type = options.fetch(:type)
+    # The in-app updater (docs/decisions.md, "In-app updates"): on for an
+    # ad hoc build installed from Hearth, off for the App Store's, which
+    # Apple updates. Written for each type here, never left to the
+    # xcconfig's default.
+    updater = { "adhoc" => "YES", "appstore" => "NO" }.fetch(type)
     version, build = hearth_version
     write_host(XCCONFIG, APPLE_HOST)
     profiles = signing(bundle_ids: APPLE_TARGETS.values, type: type, renew: options[:renew].to_s == "true")
@@ -151,7 +156,7 @@ platform :ios do
       type: type,
       output_directory: dir,
       # One version for both platforms: the Android file's.
-      xcargs: "MARKETING_VERSION=#{version} CURRENT_PROJECT_VERSION=#{build}"
+      xcargs: "MARKETING_VERSION=#{version} CURRENT_PROJECT_VERSION=#{build} HEARTH_UPDATER=#{updater}"
     )
     final = File.join(dir, "#{name}.ipa")
     FileUtils.mv(ipa, final)

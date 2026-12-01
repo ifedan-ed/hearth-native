@@ -658,6 +658,7 @@ dependencies = [
  "hearth-core-store",
  "hearth-core-theme",
  "hearth-core-transfers",
+ "hearth-core-updates",
  "serde_json",
  "tempfile",
  "thiserror",
@@ -701,9 +702,12 @@ dependencies = [
 name = "hearth-core-standin"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "hearth-core-dav",
  "hearth-core-ffi",
+ "ring",
  "serde_json",
+ "sha2",
  "tempfile",
  "tiny_http",
  "tokio",
@@ -735,6 +739,22 @@ dependencies = [
  "tempfile",
  "thiserror",
  "time",
+ "tokio",
+ "wiremock",
+]
+
+[[package]]
+name = "hearth-core-updates"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "hearth-core-api",
+ "ring",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "thiserror",
  "tokio",
  "wiremock",
 ]

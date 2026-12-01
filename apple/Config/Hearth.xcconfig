@@ -10,3 +10,15 @@ HEARTH_HOST = hearth.example
 // The Keychain group and App Group shared with the extensions (N1).
 HEARTH_KEYCHAIN_GROUP = $(AppIdentifierPrefix)com.danvics.hearth
 HEARTH_APP_GROUP = group.com.danvics.hearth
+
+// The public half of Hearth's release key (Ed25519, base64 of the raw 32
+// bytes), built in and written once like the address: the in-app updater
+// takes a build only when Hearth's manifest of it is signed by this key.
+// It reaches the app through Info.plist (HearthReleaseKey).
+HEARTH_RELEASE_KEY = 2tLc6jpqGAjwIy8IhxHVckK2M9/tKySN3Zc1o1xEPQI= // gitleaks:allow (a public key)
+// The in-app updater (docs/decisions.md, "In-app updates"): NO for every
+// build made from this file alone, which is what the App Store and
+// TestFlight get (Apple updates those). An ad hoc build installed from
+// Hearth is built with HEARTH_UPDATER=YES on xcodebuild's command line;
+// CI's test builds set it in CI.xcconfig. iPhone and iPad only.
+HEARTH_UPDATER = NO

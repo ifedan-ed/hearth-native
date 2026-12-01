@@ -57,6 +57,22 @@ object Device {
         c.disconnect()
     }
 
+    /** What the stand-in's releases offer next (releases.rs's cases). */
+    fun offerRelease(case: String, build: Long) {
+        val c = java.net.URL("$origin/standin/release").openConnection() as java.net.HttpURLConnection
+        c.requestMethod = "POST"
+        c.doOutput = true
+        c.outputStream.use { it.write("""{"case":"$case","build":$build}""".toByteArray()) }
+        check(c.responseCode == 204) { "release: ${c.responseCode}" }
+        c.disconnect()
+    }
+
+    /** The public half of the stand-in's test release key. */
+    fun releaseKey(): String {
+        val text = java.net.URL("$origin/standin/release-key").readText()
+        return Regex("\"key\":\"([^\"]+)\"").find(text)?.groupValues?.get(1) ?: error("no key in $text")
+    }
+
     /** Signed in as demo without the screens (tests of the provider, the
      *  share target, the workers). */
     fun signedInDemo(): com.danvics.hearth.core.HearthInterface {
@@ -76,10 +92,12 @@ object Device {
     }
 
     /** Starts the app on the stand-in; with [link], as that link opened
-     *  in the app does (a cold start by a link). */
-    fun launch(link: String? = null): ActivityScenario<MainActivity> {
+     *  in the app does (a cold start by a link); with [releaseKey], its
+     *  updater trusts that key (the stand-in's test key) for this launch. */
+    fun launch(link: String? = null, releaseKey: String? = null): ActivityScenario<MainActivity> {
         val ctx = instrumentation.targetContext
         val intent = Intent(ctx, MainActivity::class.java).putExtra(LaunchOrigin.EXTRA, origin)
+        if (releaseKey != null) intent.putExtra(LaunchOrigin.KEY_EXTRA, releaseKey)
         if (link != null) intent.setAction(Intent.ACTION_VIEW).setData(Uri.parse(link))
         return ActivityScenario.launch(intent)
     }
