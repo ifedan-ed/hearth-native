@@ -245,10 +245,10 @@ iOS 26 and macOS 26, Swift 6 with strict concurrency.
   page, named "Scan YYYY-MM-DD HH.MM", into the folder scans last went to.
 - Remote wipe: when Hearth wipes the device, the app deletes the
   account's files, keys and cache and returns to sign-in.
-- Problems: what failed in the app and in Hearth's place in the Files app
-  (when, where, the error's kind and code; never a file's name or
-  content), with the Files app's own starts and first listings and their
-  memory, is listed in Settings, always with Send report.
+- Report a problem (Settings): what the app and Hearth's place in the
+  Files app met (when, where, the error's kind and code; never a file's
+  name or content), sent from the share sheet; a short line shows only
+  when something really failed.
 - Web pages in the app have no form bar over the keyboard.
 - Sign-in: the server (typed on a first screen, empty; checked to be a
   Hearth, kept with its own data folder and offered again, the

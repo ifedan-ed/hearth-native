@@ -387,7 +387,8 @@ final class HearthUITests: XCTestCase {
         signIn("demo", "demo")
         files()
         app.terminate()
-        launch(reset: false, origin: "http://127.0.0.1:9")
+        // Hearth not answering: the stand-in's data folder, another address.
+        launch(reset: false, origin: "http://127.0.0.1:9", dataOf: env["HN_STANDIN_ORIGIN"])
         files()
         wait("files.offline")
         XCTAssertTrue(element("files.offline").isHittable, "Offline is not on screen")
@@ -419,11 +420,11 @@ final class HearthUITests: XCTestCase {
         wait("offer.add", timeout: 30)
         shot("contacts", "01-offer")
         tap("offer.notnow")
-        wait("file.Documents")
+        wait("home")
         // Once per account: not offered again on the next start.
         app.terminate()
         launch(reset: false, offers: true)
-        wait("file.Documents")
+        wait("home")
         XCTAssertFalse(element("offer.add").waitForExistence(timeout: 3), "offered twice")
 
         openContactsSetup()
@@ -474,7 +475,7 @@ final class HearthUITests: XCTestCase {
         #if os(iOS)
         launch(reset: true)
         signIn("demo", "demo")
-        wait("file.Documents")
+        wait("home")
         openContactsSetup()
         tap("settings.contacts")
         tap("contacts.add")
@@ -551,7 +552,7 @@ final class HearthUITests: XCTestCase {
         // The accounts sync when their apps open: by now the app sees
         // them signed in (Hearth's lastUsedAt).
         launch(reset: false)
-        wait("file.Documents")
+        wait("home")
         openContactsSetup()
         tap("settings.contacts")
         let added = NSPredicate(format: "label CONTAINS 'Added' OR value == 'Added'")
@@ -569,14 +570,13 @@ final class HearthUITests: XCTestCase {
     /// Hearth in Apple's Files app (iOS simulators, light and default text):
     /// signed in, Hearth is a location there; its top folder lists
     /// Documents, a folder opens, a file's contents arrive (Quick Look).
-    /// Then the app's Problems: whatever the File Provider recorded on the
-    /// way is printed into the test's log and pictured.
+    /// The extension's log and crash reports are kept by ui-tests.sh.
     func testFilesApp() throws {
         try requireSystemApps()
         #if os(iOS)
         launch(reset: true)
         signIn("demo", "demo")
-        wait("file.Documents")
+        wait("home")
 
         let filesApp = XCUIApplication(bundleIdentifier: "com.apple.DocumentsApp")
         filesApp.launch()
@@ -597,11 +597,8 @@ final class HearthUITests: XCTestCase {
         hearth.tap()
         let reached = labelled(filesApp, "Documents").waitForExistence(timeout: 30)
         shot("filesapp", "02-hearth")
-        if !reached {
-            printProblems()
-            XCTFail("Hearth's top folder did not list in the Files app")
-            return
-        }
+        // The extension's own log is kept with the run's logs (ui-tests.sh).
+        XCTAssertTrue(reached, "Hearth's top folder did not list in the Files app")
         labelled(filesApp, "Documents").tap()
         XCTAssertTrue(labelled(filesApp, "Contract").waitForExistence(timeout: 30), "Documents did not list")
         shot("filesapp", "03-documents")
@@ -609,7 +606,6 @@ final class HearthUITests: XCTestCase {
         // Quick Look shows the fetched PDF.
         Thread.sleep(forTimeInterval: 5)
         shot("filesapp", "04-contract")
-        printProblems()
         #endif
     }
 
@@ -617,18 +613,6 @@ final class HearthUITests: XCTestCase {
     /// The first element of another app whose label starts with `text`.
     private func labelled(_ other: XCUIApplication, _ text: String) -> XCUIElement {
         other.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", text)).firstMatch
-    }
-
-    /// The app's Problems (Settings), printed into the test's log, so a
-    /// run shows what the File Provider recorded.
-    private func printProblems() {
-        app.activate()
-        openSettings()
-        let entries = app.descendants(matching: .any).matching(identifier: "settings.problems.entry")
-        _ = entries.firstMatch.waitForExistence(timeout: 3)
-        print("problems: \(entries.count)")
-        for i in 0..<entries.count { print("problem: \(entries.element(boundBy: i).label)") }
-        if entries.count > 0 { shot("filesapp", "problems") }
     }
     #endif
 
@@ -638,6 +622,10 @@ final class HearthUITests: XCTestCase {
     func testServerScreen() throws {
         try requireStandin()
         try XCTSkipUnless(env["HN_TEXT"] == "default", "the Server screen at the default text size")
+        #if os(macOS)
+        // The Mac's test build has no App Group to keep a server in.
+        throw XCTSkip("the Server screen on iPhone and iPad")
+        #endif
         app = XCUIApplication()
         app.launchEnvironment["HEARTH_TEST_NO_OFFER"] = "1"
         app.launchEnvironment["HEARTH_TEST_SERVER"] = "ask"
@@ -749,8 +737,9 @@ final class HearthUITests: XCTestCase {
     /// Starts the app; `offers` lets the offers after sign-in show (only
     /// the flows about them ask for it).
     private func launch(reset: Bool, origin: String? = nil, link: String? = nil, upload: Bool = false,
-                        offers: Bool = false) {
+                        offers: Bool = false, dataOf: String? = nil) {
         app = XCUIApplication()
+        if let dataOf { app.launchEnvironment["HEARTH_TEST_DATA_OF"] = dataOf }
         if !offers { app.launchEnvironment["HEARTH_TEST_NO_OFFER"] = "1" }
         if upload { app.launchEnvironment["HEARTH_TEST_UPLOAD"] = "1" }
         if let link { app.launchEnvironment["HEARTH_TEST_LINK"] = link }

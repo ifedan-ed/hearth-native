@@ -21,7 +21,7 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension, 
         self.domain = domain
         // Its start and its end are kept too (with the memory used), so a
         // start the system cut short shows as a start with nothing after.
-        Diagnostics.record("files", "start", detail: "began, \(Diagnostics.memoryLeft())")
+        Diagnostics.record("files", "start", detail: "began, \(Diagnostics.memoryLeft())", note: true)
         // Only the kept session: the extension never signs anyone in. Each
         // way this can fail is kept for Settings' Problems (Diagnostics).
         var made: Hearth?
@@ -42,7 +42,7 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension, 
         core = made
         catalog = made.map { ProviderCatalog(core: $0) }
         super.init()
-        if made != nil { Diagnostics.record("files", "start", detail: "ready, \(Diagnostics.memoryLeft())") }
+        if made != nil { Diagnostics.record("files", "start", detail: "ready, \(Diagnostics.memoryLeft())", note: true) }
     }
 
     func invalidate() {}

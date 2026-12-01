@@ -19,6 +19,7 @@ import AppKit
 ///   HEARTH_TEST_ORIGIN   the stand-in Hearth's address
 ///   HEARTH_TEST_RESET=1  start signed out with an empty data folder
 ///                        (once per process)
+///   HEARTH_TEST_DATA_OF=ORIGIN that address's data folder (offline test)
 ///   HEARTH_TEST_SERVER=ask the Server screen first (the runner's address
 ///                        is not used; with a reset, no server is kept)
 ///   HEARTH_TEST_STORAGE=1 keep the session in a file in the app's
@@ -99,10 +100,21 @@ struct LaunchSettings {
             UserDefaults(suiteName: group)?.removeObject(forKey: "server-origin")
         }
         guard let origin = (asks ? nil : env["HEARTH_TEST_ORIGIN"]) ?? testOriginOfApp() ?? chosenServer else {
+            // The reset's secrets go now; its data folder once a server is
+            // typed (the next start, still counted as this one's reset).
+            if resets {
+                resetDone = false
+                for key in ["session", "account", "sync-token", "sync-device"] {
+                    KeychainStore(group: try value("HearthKeychainGroup")).delete(key: key)
+                }
+            }
             throw Failure.noServer
         }
         rememberTestOrigin(origin)
-        let storage = try env["HEARTH_TEST_STORAGE"] == "1" ? Storage.testFile : Storage.device(origin)
+        // HEARTH_TEST_DATA_OF: another address's data folder (the offline
+        // test: the stand-in's cache, an address where nothing answers).
+        let dataOrigin = env["HEARTH_TEST_DATA_OF"] ?? origin
+        let storage = try env["HEARTH_TEST_STORAGE"] == "1" ? Storage.testFile : Storage.device(dataOrigin)
         if resets {
             for key in ["session", "account", "sync-token", "sync-device"] { storage.secrets.delete(key: key) }
             try? FileManager.default.removeItem(at: storage.dataDir)

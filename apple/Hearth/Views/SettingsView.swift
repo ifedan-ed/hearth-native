@@ -18,7 +18,8 @@ struct SettingsView: View {
     @State private var confirmSignOut = false
 
     /// Failures kept by the app and its extensions (Diagnostics).
-    @State private var problems: [Diagnostics.Entry] = []
+    /// Something really failed (Diagnostics.failed), read on appearing.
+    @State private var failed = false
 
     init(account: Account, core: any HearthProtocol) {
         self.account = account
@@ -61,22 +62,19 @@ struct SettingsView: View {
                     .accessibilityIdentifier("settings.contacts")
                 }
             }
-            // What the app and the Files app's Hearth met, to send
-            // (Diagnostics). Always there, so a report can be sent when
-            // something looks wrong and nothing was kept.
-            Section("Problems") {
-                ForEach(Array(problems.enumerated()), id: \.offset) { _, entry in
-                    Text(entry.line).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
-                        .accessibilityIdentifier("settings.problems.entry")
+            // Maintainer (2026-12-01): no log on screen; one "Report a problem",
+            // and a short line only when something really failed. The
+            // report (Diagnostics: kinds and codes, never names or
+            // contents) goes through the share sheet until Hearth takes
+            // reports itself (docs/plans/native-everything.md).
+            Section {
+                if failed {
+                    Text("Something went wrong")
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("settings.problems.failed")
                 }
-                ShareLink("Send report", item: Diagnostics.report())
+                ShareLink("Report a problem", item: Diagnostics.report())
                     .accessibilityIdentifier("settings.problems.send")
-                if !problems.isEmpty {
-                    Button("Clear") {
-                        Diagnostics.clear()
-                        problems = []
-                    }
-                }
             }
             Section {
                 Button("Sign out", role: .destructive) { confirmSignOut = true }
@@ -85,7 +83,7 @@ struct SettingsView: View {
         }
         .formStyle(.grouped)
         .navigationTitle("Settings")
-        .onAppear { problems = Diagnostics.entries() }
+        .onAppear { failed = Diagnostics.failed }
         .confirmationDialog("Sign out", isPresented: $confirmSignOut) {
             Button("Sign out", role: .destructive) {
                 Task {
