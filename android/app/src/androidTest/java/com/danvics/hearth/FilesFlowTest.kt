@@ -9,6 +9,7 @@ import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -96,7 +97,11 @@ class FilesFlowTest {
             assertTrue("covered foot: $inset", Regex("\\d+px").matches(inset))
             // Back in the bar walks the page's own history.
             val back = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext.getString(R.string.back)
-            Flows.inPage(scenario, "/talk", "document.querySelector('a').click()")
+            // A tap of a finger (a script's click has no user gesture, and
+            // Chromium then leaves the page it left out of back's history).
+            val at = Flows.inPage(scenario, "/talk", "(()=>{const b=document.querySelector('a').getBoundingClientRect();return [(b.left+b.width/2)*devicePixelRatio,(b.top+b.height/2)*devicePixelRatio]})()")
+                .trim('[', ']').split(',').map { it.trim().toFloat() }
+            compose.onNode(hasTestTag("web-page")).performTouchInput { click(androidx.compose.ui.geometry.Offset(at[0], at[1])) }
             compose.webPage("/further/talk")
             compose.waitUntilAtLeastOneExists(hasContentDescription(back), WAIT)
             Device.shot("talk-further")
