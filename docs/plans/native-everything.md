@@ -18,26 +18,43 @@ Rules for every part:
   text on every screen, pictured and looked at; speed budgets as tests.
 - A failing test first for every bug Maintainer reports.
 
-## 0. The frame
+## 0. Two apps and the frame
 
-- Phones' bar: Home, Files, Notes, Talk, Library (Library a main tab
-  again: Maintainer "loves it"). Mail leaves the apps: the phone's own Mail
-  app over Hearth Mail's ActiveSync (the profile's Mail payload, the
-  Contacts and Calendar helper's work); Mail stays on the web.
-- Copilot: a button at the top of Home, Files, Notes and the Library
-  (the bar's leading side; the account's button stays trailing), opening
-  the native Copilot chat (section 7). Tablets: the same button in the
-  detail's bar; the sidebar lists Home, Files' places, Notes, Talk,
-  Library.
-- New (the round button): New note, Scan, folder, photos, files; in Talk
-  a new chat; in the Library, Add books.
+Maintainer (2026-12-01, approved; "build it!!" for the second app): two
+native apps.
 
-## 1. Talk (first)
+- Hearth: Home, Files, Notes, Library (with the PDF reader and editor),
+  Copilot. Phones' bar: Home, Files, Notes, Library; the Library stays a
+  main tab (Maintainer "loves it": keep it fast). Copilot is a button at the
+  top of Home, Files, Notes and the Library (the bar's leading side; the
+  account's button stays trailing), opening the native Copilot chat
+  (section 7). Tablets: the same button in the detail's bar; the
+  sidebar lists Home, Files' places, Notes, Library.
+- Hearth Talk (section 1): chats and calls in an app of its own, with
+  CallKit and ConnectionService, VoIP push (PushKit on Apple, a
+  high-priority FCM data message on Android, straight from Hearth as all
+  push is) and its own badge. Web Talk stays as it is.
+- One sign-in for both: the session and the server kept where both apps
+  read them (Apple: the shared keychain group and the App Group, which
+  Talk's app joins; Android: one system account of Hearth's type whose
+  token both apps read through AccountManager, both apps signed with the
+  same key). Signing out in one signs out both. Each app shows the
+  other's place as a button that opens it (or its store page).
+- Mail is not in either app: phones use their own Mail app over Hearth
+  Mail's ActiveSync (the profile's Mail payload); Mail stays on the web.
+- New (the round button): New note, Quick capture, Scan, folder,
+  photos, files; in the Library, Add books. In Hearth Talk: a new chat.
 
-Hearth's Talk is end-to-end encrypted with one key per person (Hearth's
-docs/plans/talk.md, internal/e2ee: X-Wing wrapping, Ed25519 signing, the
-person's key opened by their passkey or Hearth's sealed copy). The apps
-must do what the web's crypto does, in the core, once for both apps.
+## 1. Hearth Talk, an app of its own (first)
+
+A second app in this repository (apple/Talk, android/talk), over the same
+Rust core (the Talk crate below; Files' crates not linked into it), its
+own bundle identifiers (com.danvics.hearth.talk), icon, App Store and
+Play listings, push and call entitlements. Hearth's Talk is end-to-end
+encrypted with one key per person (Hearth's docs/plans/talk.md,
+internal/e2ee: X-Wing wrapping, Ed25519 signing, the person's key opened
+by their passkey or Hearth's sealed copy). The app must do what the
+web's crypto does, in the core, once for both platforms.
 
 Core (crates/talk, new):
 - The person's key: unlocked through talk-unlock / talk-prf-wrap /
@@ -83,7 +100,15 @@ place today: their native screens get tests from the start; the web
 place's crash is reproduced in the UI tests and fixed if the native
 screens are not shipped first).
 
-Budgets: chat list from cache 100 ms after the tab; a chat's last 50
+- Guest meeting links: a call can be shared as a link anyone opens in a
+  browser with no account (Hearth's side: a guest join page over the
+  LiveKit room, the link's lifetime, the host letting guests in); the
+  app makes and shares the link from the call button's menu.
+- Calls arrive as the system's own call screen (CallKit,
+  ConnectionService), ring when the app is closed (VoIP push), and show
+  in the phone's recent calls.
+
+Budgets: chat list from cache 100 ms after the app opens; a chat's last 50
 messages 100 ms; send to the bubble shown 16 ms (optimistic); scroll at
 the display's frame rate with 10,000 messages.
 
@@ -144,6 +169,13 @@ TextKit 2 (Apple) and Compose's text with spans (Android); checklists,
 headings, lists, images, links between pages; ink pages later. Cached,
 edited offline, synced (conflicts merged by steps). New note from New.
 
+Quick capture: an inbox notebook section the app files into later. One
+tap (New's Quick capture, a home-screen widget, the share sheet from
+any app) takes text, photos, links (with their title and picture) and
+voice (recorded, kept with the system's transcription); each lands as a
+page in the inbox at once (offline too) and is moved into a notebook
+later with one gesture.
+
 ## 5. Scan
 
 Scan, arrange (reorder, rotate, crop, delete pages: a grid), then save as
@@ -165,15 +197,36 @@ answers drawn as they come, sources as chips that open the file in the
 app, the conversation list, files attached from Files. The button at the
 top of the main screens (section 0).
 
+## 8. Send to Matrix
+
+From Files (a file's menu) and the share sheet: pick a Matrix room and
+send the file, or a share link to it. No bridge: Hearth keeps the
+person's Matrix homeserver and access token (Maintainer runs Tuwunel; set
+once in the web's settings), lists their joined rooms and posts through
+the homeserver's client API (media upload for a file, a message with the
+link for a share). The apps ask Hearth, never the homeserver directly.
+
+## 9. Admin manual: device profiles
+
+A short page in Hearth's admin manual: pushing the standard profiles
+Hearth already makes (Exchange ActiveSync for mail, CardDAV and CalDAV)
+through a device-management service. Nothing else of device management
+is planned (Maintainer, 2026-12-01: no managed app configuration, client
+certificates or managed distribution).
+
 ## Order and people
 
-1. Talk core and crypto (one builder, with a crypto review), then the
-   Talk screens on both platforms (one builder each).
+1. Hearth Talk: the Talk crate and its crypto (one builder, with a crypto
+   review), the second app's skeleton with the shared sign-in (one
+   builder), then the Talk screens and calls per platform (one builder
+   each).
 2. PDF engine in the core (one builder), then the reader and editor
    screens (one builder each).
-3. Library and reader (after the PDF reader), Notes, Copilot, Scan.
-4. Mail out of the apps once the Mail payload is in the profile.
+3. Library and reader (after the PDF reader), Notes with Quick capture,
+   Copilot, Scan, Send to Matrix.
+4. Mail out of the apps once the Mail payload is in the profile; Talk out
+   of Hearth's app once Hearth Talk ships.
 
-Each part lands on main behind its tab only when its screens, tests,
+Each part lands on main behind its place only when its screens, tests,
 budgets and pictures are done; the web place stays until then, so no
 build loses a place.
