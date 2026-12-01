@@ -50,9 +50,23 @@ class MainActivity : ComponentActivity() {
         take(intent)
     }
 
-    /** The link [intent] opens, if it is one of this Hearth's. */
+    /** The link [intent] opens, if it is one of this Hearth's; a link of
+     *  Hearth's with no place in the app (/mail) goes on to the browser. */
     private fun take(intent: Intent) {
         if (intent.action != Intent.ACTION_VIEW) return
-        intent.dataString?.let(router::route)?.let(links::offer)
+        val data = intent.data ?: return
+        val route = router.route(data.toString())
+        if (route != null) {
+            links.offer(route)
+        } else if (data.scheme == "https") {
+            val browser = Intent(Intent.ACTION_VIEW, data).addCategory(Intent.CATEGORY_BROWSABLE).setSelector(
+                Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://")).addCategory(Intent.CATEGORY_BROWSABLE),
+            )
+            try {
+                startActivity(browser)
+            } catch (e: android.content.ActivityNotFoundException) {
+                // No browser on the device: the link stays unopened.
+            }
+        }
     }
 }

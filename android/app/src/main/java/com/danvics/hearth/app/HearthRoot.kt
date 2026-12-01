@@ -162,7 +162,6 @@ private object Places {
     const val LIBRARY = "library"
     const val NOTES = "notes"
     const val TALK = "talk"
-    const val MAIL = "mail"
     const val SETTINGS = "settings"
     /** Settings, Contacts and Calendar. */
     const val CONTACTS_CALENDAR = "contacts-calendar"
@@ -174,8 +173,10 @@ private class WebArea(val app: String, val place: String, val path: String, val 
 /**
  * What a phone is for (Maintainer, 2026-11-29: "App must not have everything.
  * Just things people need to be on mobile", "Talk in mobile too";
- * 2026-11-30: "No notes? It's important."): files, the reader's Library
- * (with Files), Notes, Talk and mail, each when the account has the app.
+ * 2026-11-30: "No notes? It's important."; 2026-12-01: Mail is the
+ * phone's own app over ActiveSync, the Library a main place): files,
+ * Notes, Talk and the reader's Library (with Files), each when the
+ * account has the app.
  * Office documents, PDFs and books open from Files full screen; contacts,
  * calendars and tasks sync into the phone's own apps. The rest of Hearth
  * stays in the browser.
@@ -183,18 +184,17 @@ private class WebArea(val app: String, val place: String, val path: String, val 
 private val webAreas = listOf(
     // The Library comes with Files: everyone with files has it, and
     // Hearth lists no app of its own for it.
-    WebArea("files", Places.LIBRARY, "/files/library", R.string.library, R.drawable.ic_app_library, R.drawable.ic_app_library_on),
     WebArea("notes", Places.NOTES, "/notes", R.string.notes, R.drawable.ic_app_notes, R.drawable.ic_app_notes_on),
     WebArea("talk", Places.TALK, "/talk", R.string.talk, R.drawable.ic_app_talk, R.drawable.ic_app_talk_on),
-    WebArea("mail", Places.MAIL, "/mail", R.string.mail, R.drawable.ic_app_mail, R.drawable.ic_app_mail_on),
+    WebArea("files", Places.LIBRARY, "/files/library", R.string.library, R.drawable.ic_app_library, R.drawable.ic_app_library_on),
 )
 
 /**
  * The signed-in app (docs/design.md, "Navigation"). Phones: the place
  * shown, and at its foot the search field, the pill (Home, Files, Notes,
- * Talk, Mail: five fit the narrowest phone) and the round New button; the
- * Library opens over it from Home, Settings from the account's button.
- * Tablets: a sidebar with every place (the Library too) and Settings.
+ * Talk, Library: five fit the narrowest phone) and the round New button;
+ * Settings opens over it from the account's button. Tablets: a sidebar
+ * with the same places and Settings.
  * A file opened in Office, the PDF editor or the reader covers everything
  * with its own bar. Web places keep their views ([WebViews]) for the
  * session, so coming back to one is instant.
@@ -392,8 +392,6 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
                 offer = if (contactsCard) ({
                     ContactsCalendarCard(accounts, onDone = { contactsCard = false }, onDenied = { open(Places.CONTACTS_CALENDAR) })
                 }) else null,
-                // Phones: the Library over the shell (tablets list it in the sidebar).
-                onLibrary = if (!wide && areas.any { it.place == Places.LIBRARY }) ({ pushed = Places.LIBRARY }) else null,
             )
             Places.FILES -> FilesScreen(files, transfers, wide, snackbar, newActions, accountButton)
             Places.SETTINGS -> SettingsScreen(
@@ -415,22 +413,17 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
                     return
                 }
                 WebScreen(services.hearth, views, a.place, a.path, stringResource(a.label), onBack = onBack) {
-                    if (wide && a.place == Places.MAIL) {
-                        IconButton(onClick = { composeMail(views, services.origin, a.place) }, modifier = Modifier.testTag("compose")) {
-                            Icon(painterResource(R.drawable.ic_edit), stringResource(R.string.compose))
-                        }
-                    }
                     if (!wide) accountButton()
                 }
             }
         }
     }
 
-    // Phones' pill holds five; the Library is reached from Home there.
+    // Phones' pill holds five: Home, Files and the web places.
     val items = listOf(
         NavItem(Places.HOME, stringResource(R.string.home), R.drawable.ic_app_home, R.drawable.ic_app_home_on, "nav:home"),
         NavItem(Places.FILES, stringResource(R.string.files), R.drawable.ic_app_files, R.drawable.ic_app_files_on, "nav:files"),
-    ) + areas.filter { wide || it.place != Places.LIBRARY }.map { NavItem(it.place, stringResource(it.label), it.icon, it.iconOn, "nav:${it.place}") }
+    ) + areas.map { NavItem(it.place, stringResource(it.label), it.icon, it.iconOn, "nav:${it.place}") }
     val select: (NavItem) -> Unit = { Timings.start(Timings.tab(it.key)); place = it.key }
 
     // A Surface, not a plain box: it gives everything inside the theme's
@@ -466,7 +459,6 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
                         onSearch = { place = Places.FILES; files.search("") },
                         plus = when (place) {
                             Places.HOME, Places.FILES -> ({ newSheet = true })
-                            Places.MAIL -> ({ composeMail(views, services.origin, Places.MAIL) })
                             Places.NOTES -> newNote
                             else -> null
                         },
@@ -513,11 +505,6 @@ private fun PhoneFoot(
             }
         }
     }
-}
-
-/** Mail's New: its web place goes to Hearth's composer. */
-private fun composeMail(views: WebViews, origin: String, key: String) {
-    if (views.has(key)) views.place(key).view.loadUrl(origin.trimEnd('/') + "/mail/compose")
 }
 
 /** Home's card about the Files app was dismissed (SharedPreferences "shell"). */

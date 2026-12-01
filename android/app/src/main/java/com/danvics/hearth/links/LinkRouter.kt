@@ -41,8 +41,9 @@ sealed interface LinkRoute {
  *                             /files/library): its web screen
  *   /files, /files/<view>     Files at the root (Recent, Favourites and the
  *                             other views are not native yet)
- *   /talk..., /mail..., /calendar...   that area's web screen, path and
- *                             query kept (/talk/r/<id>, /mail?open=...)
+ *   /talk..., /calendar...    that area's web screen, path and
+ *                             query kept (/talk/r/<id>); /mail... is the
+ *                             browser's (Mail is the phone's own app)
  *   /s/<token>[/...]          the share's public page
  *   /app/signin/...           an emailed sign-in link
  *
@@ -65,7 +66,8 @@ class LinkRouter(origin: String) {
             "s" -> if (segments.size >= 2) LinkRoute.Share(link) else null
             "files" -> if (segments.getOrNull(1) == LIBRARY) LinkRoute.Web(webNext(uri)) else LinkRoute.Files(filesPath(segments.drop(1)))
             "reader" -> LinkRoute.Web("/files/$LIBRARY")
-            "talk", "mail", "calendar" -> LinkRoute.Web(webNext(uri))
+            // Mail is the phone's own app (2026-12-01): /mail is the browser's.
+            "talk", "calendar" -> LinkRoute.Web(webNext(uri))
             "app" -> if (segments.getOrNull(1) == "signin") LinkRoute.SignIn(link) else null
             else -> null
         }

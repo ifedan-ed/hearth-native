@@ -40,7 +40,7 @@ final class HearthUITests: XCTestCase {
 
     // MARK: Flows
 
-    /// Sign in as demo: Home, Files, /Big, Mail and Calendar in the app's
+    /// Sign in as demo: Home, Files, /Big, Notes, Talk and the Library in the app's
     /// frame, Settings, connect, sign out.
     func testDemo() throws {
         try requireStandin()
@@ -78,9 +78,9 @@ final class HearthUITests: XCTestCase {
         shot("demo", "05-big-scrolled")
         #endif
 
-        // Notes, Mail and Talk: Hearth's pages in the app's frame (the
-        // stand-in's plain page, which shows its path).
-        for (name, id) in [("Notes", "notes"), ("Mail", "mail"), ("Talk", "talk")] {
+        // Notes, Talk and the Library: Hearth's pages in the app's frame
+        // (the stand-in's plain page, which shows its path).
+        for (name, id) in [("Notes", "notes"), ("Talk", "talk"), ("Library", "reader")] {
             if split {
                 sidebar("nav.\(id)")
             } else {
@@ -99,16 +99,6 @@ final class HearthUITests: XCTestCase {
         tap("new.note")
         XCTAssertTrue(app.webViews.staticTexts["/notes/new"].waitForExistence(timeout: 15), "New note did not open Notes' new page")
         shot("demo", "06-new-note")
-        #if os(iOS)
-        // Phones: the Library from Home (it has no tab of its own).
-        if !split {
-            home()
-            tap("home.library")
-            XCTAssertTrue(app.webViews.staticTexts["/files/library"].waitForExistence(timeout: 15), "Home's Library did not open")
-            shot("demo", "06-library")
-            goBack(from: "Library")
-        }
-        #endif
         // An office document opens in Hearth Office, full screen with its
         // name in the bar; Done returns to Files (its top: on iOS the stack
         // is still in /Big from above).
@@ -214,7 +204,7 @@ final class HearthUITests: XCTestCase {
         tap("web.done")
         app.terminate()
 
-        launch(reset: false, link: "hearth:///mail")
+        launch(reset: false, link: "hearth:///talk")
         wait("web.done")
         Thread.sleep(forTimeInterval: 2)
         shot("links", "03-web-screen")
@@ -709,13 +699,13 @@ final class HearthUITests: XCTestCase {
             goTo("myFiles")
             tap("file.Documents")
             tap("file.Letters")
-            // Two deep, then another folder's row, a place, Home, a web place.
+            // Two deep, then another folder's row, a place, Home, a web place (Talk).
             sidebar("place./Documents")
             wait("file.Contract.pdf")
             sidebar("place.recent")
             sidebar("nav.home")
             wait("home")
-            sidebar("nav.mail")
+            sidebar("nav.talk")
             wait("web.page")
             XCTAssertEqual(app.state, .runningForeground, "round \(round): the app went down")
         }
@@ -745,9 +735,9 @@ final class HearthUITests: XCTestCase {
         wait("file.Shopping.txt", timeout: 30)
         shot("live", "02-notes")
         if split {
-            sidebar("nav.mail")
+            sidebar("nav.talk")
         } else {
-            app.tabBars.buttons["Mail"].tap()
+            app.tabBars.buttons["Talk"].tap()
         }
         wait("web.page", timeout: 30)
     }
@@ -1024,7 +1014,7 @@ final class HearthUITests: XCTestCase {
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: from))
                 .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: to)))
         }
-        // The sidebar keeps only the rows in view: one out of view (Mail
+        // The sidebar keeps only the rows in view: one out of view (Library
         // below the folders, My files above them) is brought in first.
         // The row's own element, not "the cell containing it": a cell
         // query matched another row's cell once the sidebar listed more
