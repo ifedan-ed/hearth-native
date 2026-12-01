@@ -1,1 +1,1 @@
-files,cloud,sync,storage,documents,office,mail,calendar,contacts,notes,talk,chat,share,scan,offline
+files,cloud,sync,storage,documents,office,spreadsheet,calendar,contacts,share,scan,offline,nas
