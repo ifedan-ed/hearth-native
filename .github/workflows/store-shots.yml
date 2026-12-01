@@ -1,10 +1,13 @@
-# The App Store's screenshots (run by hand): ci/apple/store-shots.sh on
-# the three display sizes App Store Connect asks for, light mode, the
-# stand-in's example data; with live set, also Office and Talk from
-# Hearth's review account (HN_LIVE_* repository secrets, set for the run
-# and deleted after, as for apple.yml's live job). The pictures are an
-# artifact kept one day (gh run download), looked at, and the chosen ones
-# copied into fastlane/screenshots for the listing (fastlane ios listing).
+# The App Store's screenshots: ci/apple/store-shots.sh on the three
+# display sizes App Store Connect asks for, light mode.
+#   shots       against the stand-in's example data (a check of the flow)
+#   live-shots  dispatched from main with live=true: Hearth's review
+#               account, whose content is made up, in the `release`
+#               environment (main only); its HN_STORE_* secrets are set for
+#               the run and deleted after (release/README.md), and the
+#               server's address is masked in the log
+# The pictures are an artifact kept one day (gh run download), looked at,
+# and the chosen ones copied into fastlane/screenshots for the listing.
 name: store-shots
 
 # A push to the branch store-shots runs it without the live part (a
@@ -15,7 +18,7 @@ on:
   workflow_dispatch:
     inputs:
       live:
-        description: also Office and Talk from the review account (HN_LIVE_* secrets)
+        description: the review account on Hearth instead of the stand-in (main only)
         required: true
         default: "false"
 
@@ -61,6 +64,7 @@ jobs:
           retention-days: 1
 
   shots:
+    if: inputs.live != 'true'
     needs: core
     runs-on: macos-26
     strategy:
@@ -81,10 +85,6 @@ jobs:
           brew install xcodegen
           (cd apple && xcodegen generate)
       - name: Screenshots
-        env:
-          HN_LIVE_ORIGIN: ${{ inputs.live == 'true' && secrets.HN_LIVE_ORIGIN || '' }}
-          HN_LIVE_USER: ${{ inputs.live == 'true' && secrets.HN_LIVE_USER || '' }}
-          HN_LIVE_PASSWORD: ${{ inputs.live == 'true' && secrets.HN_LIVE_PASSWORD || '' }}
         run: ci/apple/store-shots.sh ${{ matrix.size }}
       - if: always()
         uses: actions/upload-artifact@v4
@@ -94,4 +94,43 @@ jobs:
             .work/store-shots/${{ matrix.size }}
             .work/store-shots/logs/*.png
             .work/store-shots/logs/*.log
+          retention-days: 1
+
+  live-shots:
+    if: inputs.live == 'true' && github.ref == 'refs/heads/main'
+    needs: core
+    runs-on: macos-26
+    environment: release
+    strategy:
+      fail-fast: false
+      matrix:
+        size: [iphone69, iphone65, ipad13]
+    steps:
+      - uses: ifedan-ed/app-release/actions/mask@c0d6c1b0c9fb50b68ddaea68d2c4d3ed257bb06f
+        with:
+          words: ${{ secrets.MASK_WORDS }}
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: store-core
+          path: .work/apple-core
+      - name: Set up
+        run: |
+          sudo xcode-select -s "$XCODE"
+          chmod +x .work/apple-core/hearth-standin
+          ci/apple/use-core.sh
+          brew install xcodegen
+          (cd apple && xcodegen generate)
+      - name: Screenshots
+        env:
+          HN_LIVE_ORIGIN: ${{ secrets.HN_STORE_ORIGIN }}
+          HN_LIVE_USER: ${{ secrets.HN_STORE_USER }}
+          HN_LIVE_PASSWORD: ${{ secrets.HN_STORE_PASSWORD }}
+        run: ci/apple/store-shots.sh ${{ matrix.size }}
+      # The pictures alone: the logs could name the account or the server.
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: store-shots-${{ matrix.size }}
+          path: .work/store-shots/${{ matrix.size }}
           retention-days: 1
