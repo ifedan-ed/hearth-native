@@ -243,8 +243,14 @@ impl State {
             // page further (the bar's back walks the page's history), and
             // the covered foot the app told it (--app-bottom-inset), shown
             // as text the tests read.
+            // Notes' pages look like Hearth's Notes (a notebook's sections
+            // and pages, a page open), so the apps' pictures show the place
+            // as it is; every other path is a plain page.
+            let (title, body) = notes_page(path).unwrap_or_else(|| ("Hearth".into(), "<h1>Hearth</h1>".into()));
             let page = format!(
-                "<!doctype html><meta name=viewport content='width=device-width, viewport-fit=cover'><meta name=color-scheme content='light dark'><title>Hearth</title><h1>Hearth</h1><p>{path}</p>\
+                "<!doctype html><meta name=viewport content='width=device-width, viewport-fit=cover'><meta name=color-scheme content='light dark'><title>{title} - Hearth</title>\
+                 <style>body{{font:16px -apple-system,system-ui,sans-serif;margin:0;padding:12px 16px}}nav a{{display:block;padding:8px 0;color:inherit}}small{{opacity:.6}}</style>\
+                 {body}<p><small>{path}</small></p>\
                  <p><a href='/further{path}'>Further</a></p><p id=inset>Inset</p>\
                  <script>setInterval(()=>{{document.getElementById('inset').textContent='Inset '+(getComputedStyle(document.documentElement).getPropertyValue('--app-bottom-inset').trim()||'none')}},200)</script>"
             );
@@ -382,4 +388,24 @@ fn boot(token: &str, user: Option<&str>, pending: &[&str]) -> Value {
         b["user"] = json!({"id": id, "username": u, "displayName": display});
     }
     b
+}
+
+/// The stand-in's Notes: the page title and body for /notes and its pages
+/// (a notebook with two sections and their pages, as Hearth's Notes lists
+/// them; /notes/new a new, empty page), None for any other path.
+fn notes_page(path: &str) -> Option<(String, String)> {
+    let list = "<nav><b>Notebook</b><br><small>Home</small>\
+                <a href='/notes/p/1'>Shopping</a><a href='/notes/p/2'>Ideas</a>\
+                <small>Work</small><a href='/notes/p/3'>Meeting notes</a></nav>";
+    match path {
+        "/notes" => Some(("Notes".into(), format!("<h2>Notes</h2>{list}"))),
+        "/notes/new" => {
+            Some(("Untitled page - Notes".into(), "<h2>Untitled page</h2><p contenteditable>&nbsp;</p>".into()))
+        }
+        "/notes/p/1" => Some((
+            "Shopping - Notes".into(),
+            "<h2>Shopping</h2><ul><li>Bread</li><li>Milk</li><li>Apples</li></ul>".into(),
+        )),
+        _ => None,
+    }
 }
