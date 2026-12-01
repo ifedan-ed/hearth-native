@@ -59,9 +59,10 @@ class MainActivity : ComponentActivity() {
         if (route != null) {
             links.offer(route)
         } else if (data.scheme == "https") {
-            val browser = Intent(Intent.ACTION_VIEW, data).addCategory(Intent.CATEGORY_BROWSABLE).setSelector(
-                Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://")).addCategory(Intent.CATEGORY_BROWSABLE),
-            )
+            // The selector picks a browser (an app for any https address),
+            // so the link never comes back to this app.
+            val browser = Intent(Intent.ACTION_VIEW, data).addCategory(Intent.CATEGORY_BROWSABLE)
+            browser.selector = Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://")).addCategory(Intent.CATEGORY_BROWSABLE)
             try {
                 startActivity(browser)
             } catch (e: android.content.ActivityNotFoundException) {
