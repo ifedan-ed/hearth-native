@@ -101,7 +101,7 @@ class FilesFlowTest {
             // Chromium then leaves the page it left out of back's history).
             val at = Flows.inPage(scenario, "/talk", "(()=>{const b=document.querySelector('a').getBoundingClientRect();return [(b.left+b.width/2)*devicePixelRatio,(b.top+b.height/2)*devicePixelRatio]})()")
                 .trim('[', ']').split(',').map { it.trim().toFloat() }
-            compose.onNode(hasTestTag("web-page")).performTouchInput { click(androidx.compose.ui.geometry.Offset(at[0], at[1])) }
+            compose.onNode(hasTestTag("web-page") and androidx.compose.ui.test.SemanticsMatcher.expectValue(com.danvics.hearth.links.WebPath, "/talk")).performTouchInput { click(androidx.compose.ui.geometry.Offset(at[0], at[1])) }
             compose.webPage("/further/talk")
             compose.waitUntilAtLeastOneExists(hasContentDescription(back), WAIT)
             Device.shot("talk-further")
