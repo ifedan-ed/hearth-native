@@ -2,6 +2,46 @@
 
 Choices with lasting effect, and why. Newest first.
 
+## In-app updates (2026-12-01)
+
+Maintainer: native code cannot be replaced over the air, so the apps check
+Hearth for a newer signed build and offer it; they never install
+silently.
+
+- Trust is a signature, not the connection: Hearth signs a small JSON
+  manifest (platform, package, version, build, the file's path, size and
+  SHA-256) with an Ed25519 key whose private half stays on the server.
+  The apps carry the public half, built in and written once per platform
+  like Hearth's address (`hearthReleaseKey` in build.gradle.kts,
+  `HEARTH_RELEASE_KEY` in Hearth.xcconfig). The core
+  (hearth-core-updates) checks the signature over the manifest's exact
+  bytes before reading them, then the platform, the package and that the
+  build is higher than the running one (no downgrade, no same build);
+  after a download, the size and the SHA-256 before the platform sees
+  the file. A failed check is just no update.
+- Ed25519 through ring, which rustls already links: no second crypto
+  library in the apps.
+- Asked at start and then at most once a day (each start of the app's
+  screen makes one Updater, which keeps its last answer for a day); the
+  apps call it whenever they come to the front.
+- Android: the core downloads, the app hands the checked APK to
+  PackageInstaller (a session, REQUEST_INSTALL_PACKAGES, user action
+  required). The system's confirmation always shows and Android installs
+  only over the same signing key. iOS (ad hoc builds): Install opens
+  Hearth's short-lived itms-services link; iOS asks.
+- Store builds have no updater, one explicit rule per platform. Android:
+  the installer package name; an app Google Play installed
+  (`com.android.vending`) is Play's to update (its policy, its key); any
+  other install has the updater. Apple: a build setting, `HEARTH_UPDATER`,
+  `NO` in Hearth.xcconfig (what Xcode Cloud's App Store and TestFlight
+  archives read), and set for each type by the release lane
+  (fastlane/Fastfile: `YES` for adhoc, `NO` for appstore; CI.xcconfig
+  `YES` for the UI tests). The Mac has no updater.
+- Shown as one row in Settings ("Update available", the version, Update
+  or Install), label and control only, above the version.
+- Tests use a test key pair made in the tests or the stand-in's own fixed
+  test seed (core/crates/standin/src/releases.rs), never the real key.
+
 ## A Server field at sign-in (2026-11-30)
 
 Asked how the App Store listing should treat a self-hosted product,

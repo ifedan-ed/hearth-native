@@ -92,7 +92,11 @@ failed=()
 standin() {
   local bin=$target/debug/hearth-standin
   [ -x "$bin" ] || (cd core && cargo build -p hearth-core-standin --locked)
-  "$bin" --listen 127.0.0.1:18990 > "$out/standin.log" 2>&1 &
+  # The releases offer the app's own debug APK as the Android build, so
+  # the updater's flow (UpdateFlowTest) reaches the system's real
+  # confirmation of a package signed with the same key.
+  local apk=(); [ -f "$apks/debug/app-debug.apk" ] && apk=(--release-apk "$apks/debug/app-debug.apk")
+  "$bin" --listen 127.0.0.1:18990 "${apk[@]}" > "$out/standin.log" 2>&1 &
   standin_pid=$!
   for _ in $(seq 1 50); do (echo > /dev/tcp/127.0.0.1/18990) 2>/dev/null && return 0; sleep 0.2; done
   echo "the stand-in did not start" >&2; return 1

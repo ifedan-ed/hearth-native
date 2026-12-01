@@ -476,5 +476,11 @@ fn segment(s: &str) -> String {
     url::form_urlencoded::byte_serialize(s.as_bytes()).collect::<String>().replace('+', "%20")
 }
 
+/// A wildcard path parameter (`{path...}`): each part encoded as a
+/// segment, the slashes between them kept.
+fn segments(s: &str) -> String {
+    s.split('/').map(segment).collect::<Vec<_>>().join("/")
+}
+
 #[cfg(test)]
 mod tests;

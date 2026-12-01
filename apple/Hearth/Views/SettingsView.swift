@@ -1,5 +1,5 @@
 // Settings: the account, connecting this device for sync, Contacts and
-// Calendar, signing out.
+// Calendar, an update on offer (ad hoc builds), signing out.
 
 import HearthCore
 import HearthKit
@@ -52,6 +52,9 @@ struct SettingsView: View {
             }
             #endif
             Section("Sync") { syncRow }
+            if let updates = app.updates, let row = UpdateRow(model: updates) {
+                Section { row }
+            }
             if let setup = app.contactsSetup {
                 Section {
                     NavigationLink {
@@ -132,6 +135,39 @@ struct SettingsView: View {
     private var connectButton: some View {
         Button("Connect this device") { sync.connect(deviceName: Device.name, browser: browser) }
             .accessibilityIdentifier("sync.connect")
+    }
+}
+
+/// "Update available", the offered version and Install (label and control
+/// only); nothing when there is no update.
+struct UpdateRow: View {
+    let model: UpdateModel
+    private let update: Update
+    private let failed: Bool
+
+    init?(model: UpdateModel) {
+        self.model = model
+        switch model.state {
+        case .none: return nil
+        case .available(let u), .opening(let u): (update, failed) = (u, false)
+        case .failed(let u): (update, failed) = (u, true)
+        }
+    }
+
+    var body: some View {
+        LabeledContent {
+            if case .opening = model.state {
+                ProgressView()
+            } else {
+                Button("Install") { Task { await model.install() } }
+                    .buttonStyle(.borderedProminent)
+                    .accessibilityIdentifier("update.install")
+            }
+        } label: {
+            Text(failed ? "Update failed" : "Update available").accessibilityIdentifier("update")
+            // Verbatim: a build number is not a quantity (no "100,000").
+            Text(verbatim: "\(update.version) (\(update.build))")
+        }
     }
 }
 

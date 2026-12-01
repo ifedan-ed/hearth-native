@@ -10,6 +10,12 @@
 	<string>$(HEARTH_KEYCHAIN_GROUP)</string>
 	<key>HearthAppGroup</key>
 	<string>$(HEARTH_APP_GROUP)</string>
+	<!-- The in-app updater: the trusted release key, and whether this
+	     build has the updater (ad hoc builds only). -->
+	<key>HearthReleaseKey</key>
+	<string>$(HEARTH_RELEASE_KEY)</string>
+	<key>HearthUpdater</key>
+	<string>$(HEARTH_UPDATER)</string>
 	<!-- The background refresh that catches up (TransferRunner). -->
 	<key>BGTaskSchedulerPermittedIdentifiers</key>
 	<array>
