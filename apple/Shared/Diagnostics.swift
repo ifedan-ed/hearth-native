@@ -9,9 +9,7 @@
 
 import Foundation
 import HearthCore
-#if os(iOS)
 import os
-#endif
 
 enum Diagnostics {
     /// One recorded failure.
@@ -36,9 +34,9 @@ enum Diagnostics {
     private static let key = "diagnostics"
     private static let keep = 30
 
-    private static var defaults: UserDefaults? {
-        (Bundle.main.object(forInfoDictionaryKey: "HearthAppGroup") as? String).flatMap { UserDefaults(suiteName: $0) }
-    }
+    /// Each record also goes to the device's log (category diagnostics),
+    /// where a simulator's run and Console read it.
+    private static let log = Logger(subsystem: "com.danvics.hearth", category: "diagnostics")
 
     /// Records `error` met by `component` while doing `operation`.
     static func record(_ component: String, _ operation: String, _ error: any Error) {
@@ -48,18 +46,19 @@ enum Diagnostics {
     /// Records a failure described in words (no error value at hand), or
     /// with `note` a step reached.
     static func record(_ component: String, _ operation: String, detail: String, note: Bool = false) {
-        guard let d = defaults else { return }
+        let entry = Entry(at: Date(), component: component, operation: operation, detail: String(detail.prefix(300)),
+                          note: note ? true : nil)
+        log.notice("\(entry.line, privacy: .public)")
         var list = entries()
-        list.append(Entry(at: Date(), component: component, operation: operation, detail: String(detail.prefix(300)),
-                          note: note ? true : nil))
+        list.append(entry)
         if list.count > keep { list.removeFirst(list.count - keep) }
-        if let data = try? JSONEncoder().encode(list) { d.set(data, forKey: key) }
+        if let data = try? JSONEncoder().encode(list) { GroupStore.set(key, String(decoding: data, as: UTF8.self)) }
     }
 
     /// The failures kept, oldest first.
     static func entries() -> [Entry] {
-        guard let data = defaults?.data(forKey: key) else { return [] }
-        return (try? JSONDecoder().decode([Entry].self, from: data)) ?? []
+        guard let text = GroupStore.get(key) else { return [] }
+        return (try? JSONDecoder().decode([Entry].self, from: Data(text.utf8))) ?? []
     }
 
     /// Whether something really failed (notes aside): Settings then shows
@@ -68,7 +67,7 @@ enum Diagnostics {
 
     /// Forgets them (the person cleared the list).
     static func clear() {
-        defaults?.removeObject(forKey: key)
+        GroupStore.set(key, nil)
     }
 
     /// The report the person sends: the app's version and the failures.

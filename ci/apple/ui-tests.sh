@@ -119,7 +119,7 @@ fi
 provider_logs() {
   [ -n "$sim" ] || return 0
   xcrun simctl spawn "$udid" log show --last 90m --style compact --predicate \
-    'process == "HearthFiles" OR (process == "fileproviderd" AND eventMessage CONTAINS[c] "com.danvics.hearth")' \
+    'process == "HearthFiles" OR (subsystem == "com.danvics.hearth" AND category == "diagnostics") OR (process == "fileproviderd" AND eventMessage CONTAINS[c] "com.danvics.hearth")' \
     >"$out/logs/fileprovider-$device.log" 2>&1
   cp "$HOME"/Library/Logs/DiagnosticReports/HearthFiles* "$out/logs/" 2>/dev/null
   echo "  File Provider log: $(wc -l <"$out/logs/fileprovider-$device.log") lines; crash reports: $(ls "$out/logs" | grep -c '^HearthFiles')"
