@@ -29,6 +29,23 @@ class StandIn : AutoCloseable {
         }
     }
 
+    /** What its releases offer next (core/crates/standin/src/releases.rs's
+     *  cases: good, bad-signature, tampered, bad-hash, ...). */
+    fun offer(case: String, build: Long) {
+        val c = java.net.URL("$origin/standin/release").openConnection() as java.net.HttpURLConnection
+        c.requestMethod = "POST"
+        c.doOutput = true
+        c.outputStream.use { it.write("""{"case":"$case","build":$build}""".toByteArray()) }
+        check(c.responseCode == 204) { "offer: ${c.responseCode}" }
+        c.disconnect()
+    }
+
+    /** The public half of its test release key. */
+    fun releaseKey(): String {
+        val text = java.net.URL("$origin/standin/release-key").readText()
+        return Regex("\"key\":\"([^\"]+)\"").find(text)?.groupValues?.get(1) ?: error("no key in $text")
+    }
+
     private fun listening() = try {
         Socket().use { it.connect(InetSocketAddress("127.0.0.1", port), 200) }
         true

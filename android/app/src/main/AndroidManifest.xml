@@ -24,6 +24,10 @@
     <uses-permission android:name="android.permission.READ_SYNC_SETTINGS" />
     <uses-permission android:name="android.permission.WRITE_SYNC_SETTINGS" />
     <uses-permission android:name="android.permission.READ_SYNC_STATS" />
+    <!-- The in-app updater: a newer build from Hearth, checked against
+         its signed manifest, offered through the system's installer, which
+         always asks the person (updates/SystemInstaller.kt). -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <application
         android:name=".app.HearthApplication"
@@ -33,6 +37,11 @@
         android:label="@string/app_name"
         android:supportsRtl="true"
         android:theme="@style/Theme.Hearth">
+
+        <!-- The system's answers about an update's installation. -->
+        <receiver
+            android:name=".updates.InstallStatusReceiver"
+            android:exported="false" />
 
         <activity
             android:name=".app.MainActivity"

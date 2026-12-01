@@ -285,7 +285,13 @@ impl<'a> Gen<'a> {
             match p["in"].as_str() {
                 Some("path") => {
                     let _ = write!(args, ", {arg}: {pty}");
-                    let _ = write!(url, ".replace(\"{{{pname}}}\", &crate::segment(&{arg}.to_string()))");
+                    if path.contains(&format!("{{{pname}...}}")) {
+                        // A wildcard (`{path...}`, Go's rest of the path):
+                        // each part encoded, the slashes kept.
+                        let _ = write!(url, ".replace(\"{{{pname}...}}\", &crate::segments(&{arg}.to_string()))");
+                    } else {
+                        let _ = write!(url, ".replace(\"{{{pname}}}\", &crate::segment(&{arg}.to_string()))");
+                    }
                 }
                 Some("query") if required => {
                     let _ = write!(args, ", {arg}: {pty}");

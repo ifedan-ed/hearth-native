@@ -36,6 +36,15 @@ crate = "hearth-core-theme"
 [[licenses.exceptions]]
 allow = ["AGPL-3.0-or-later"]
 crate = "hearth-core-standin"
+[[licenses.exceptions]]
+allow = ["AGPL-3.0-or-later"]
+crate = "hearth-core-updates"
+[[licenses.exceptions]]
+allow = ["AGPL-3.0-or-later"]
+crate = "hearth-core-dav"
+[[licenses.exceptions]]
+allow = ["AGPL-3.0-or-later"]
+crate = "hearth-core-transfers"
 
 [bans]
 multiple-versions = "allow"
