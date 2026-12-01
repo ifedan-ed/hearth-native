@@ -1,7 +1,7 @@
 // The signed-in frame (docs/design.md, "Navigation"). Phones: a tab bar
-// with Home, Files, Notes, Talk and Mail, the Library one tap from Home;
-// Settings from the account's button. iPad and Mac: a sidebar with Home,
-// Files' places, Library, Notes, Talk, Mail and Settings. The app opens on Home, never on a grid of apps; the
+// with Home, Files, Notes, Talk and Library; Settings from the account's
+// button. iPad and Mac: a sidebar with Home, Files' places, Notes, Talk,
+// Library and Settings. Mail is the phone's own app. The app opens on Home, never on a grid of apps; the
 // web places are Hearth's pages in the app's own frame (WebPage.swift),
 // kept warm for the session.
 
@@ -13,11 +13,6 @@ import SwiftUI
 enum PhoneTab: Hashable {
     case home, files
     case app(String)
-}
-
-/// A web place pushed in a stack (the phones' Library, from Home).
-struct WebPlaceRoute: Hashable {
-    let id: String
 }
 
 struct PhoneShell: View {
@@ -34,21 +29,17 @@ struct PhoneShell: View {
 
     var body: some View {
         if let files = app.files {
-            let main = Navigation.phoneTabs(account)
-            let library = Navigation.libraryPlace(account)
+            let main = Navigation.webPlaces(account)
             TabView(selection: $tab) {
                 Tab(value: PhoneTab.home) {
                     NavigationStack {
-                        HomeView(account: account, files: files, presenter: homePresenter, library: library) {
+                        HomeView(account: account, files: files, presenter: homePresenter) {
                             place = .recent
                             tab = .files
                         }
                         .toolbar { SettingsButton(shown: $settingsShown, account: account) }
                         .navigationDestination(for: String.self) {
                             FolderView(folder: files.folder($0), files: files, presenter: homePresenter)
-                        }
-                        .navigationDestination(for: WebPlaceRoute.self) { route in
-                            if let item = Navigation.webPlaces(account).first(where: { $0.id == route.id }) { appScreen(item) }
                         }
                     }
                     .modifier(ItemPresentations(files: files, presenter: homePresenter))
@@ -85,12 +76,11 @@ struct PhoneShell: View {
         }
     }
 
-    /// A web place, with Mail's New and the account's button in its bar.
+    /// A web place, with the account's button in its bar.
     @ViewBuilder private func appScreen(_ item: LauncherItem) -> some View {
         if case .web(let path) = item.destination {
             AppWebScreen(key: "app.\(item.id)", path: path, title: item.name, places: places)
                 .toolbar {
-                    ComposeButton(item: item, places: places, origin: app.links.origin)
                     SettingsButton(shown: $settingsShown, account: account)
                 }
         }
@@ -104,26 +94,6 @@ struct TabLabel: View {
 
     var body: some View {
         Label { Text(title) } icon: { Image(icon) }
-    }
-}
-
-/// Mail's New: its web place goes to Hearth's composer.
-struct ComposeButton: ToolbarContent {
-    let item: LauncherItem
-    let places: WebPlaces
-    let origin: URL
-
-    var body: some ToolbarContent {
-        if item.id == "mail" {
-            ToolbarItem(placement: .primaryAction) {
-                Button {
-                    places.place("app.mail").view.load(URLRequest(url: origin.appending(path: "mail/compose")))
-                } label: {
-                    Label { Text("New mail") } icon: { Image("ic_edit") }
-                }
-                .accessibilityIdentifier("mail.compose")
-            }
-        }
     }
 }
 
@@ -242,8 +212,7 @@ struct SplitShell: View {
     @ViewBuilder private func detail(_ files: FilesModel) -> some View {
         switch selection ?? .home {
         case .home:
-            // The Library is in the sidebar: Home has no way of its own to it.
-            HomeView(account: account, files: files, presenter: presenter, library: nil) { select.wrappedValue = .place(.recent) }
+            HomeView(account: account, files: files, presenter: presenter) { select.wrappedValue = .place(.recent) }
                 #if os(iOS)
                 .toolbar { SettingsButton(shown: $settingsShown, account: account) }
                 #endif
@@ -259,7 +228,6 @@ struct SplitShell: View {
         case .app(let id):
             if let item = Navigation.webPlaces(account).first(where: { $0.id == id }), case .web(let path) = item.destination {
                 AppWebScreen(key: "app.\(id)", path: path, title: item.name, places: places)
-                    .toolbar { ComposeButton(item: item, places: places, origin: app.links.origin) }
             }
         case .settings:
             SettingsView(account: account, core: app.core)

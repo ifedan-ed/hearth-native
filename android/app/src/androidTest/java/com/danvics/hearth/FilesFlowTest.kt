@@ -75,41 +75,25 @@ class FilesFlowTest {
             Device.shot("details")
             compose.backIfShown()
 
-            // Notes, Mail and Talk: Hearth's web screens in the app's frame,
-            // through a ticket (the stand-in's plain page).
-            compose.until("nav:mail")
+            // Notes, Talk and the Library: Hearth's web screens in the
+            // app's frame, through a ticket (the stand-in's plain page).
+            compose.until("nav:talk")
             // Each place shows its own page, through switches back and forth.
-            for ((tab, path) in listOf("mail" to "/mail", "notes" to "/notes", "talk" to "/talk", "mail" to "/mail")) {
+            for ((tab, path) in listOf("talk" to "/talk", "notes" to "/notes", "library" to "/files/library", "talk" to "/talk")) {
                 compose.onNodeWithTag("nav:$tab").performClick()
                 compose.webPage(path)
             }
-            Device.shot("mail-web")
-            // The Library: the sidebar's on tablets, Home's card on phones
-            // (five places fit the phones' pill; the Library is not one).
-            val tablet = compose.onAllNodes(hasTestTag("nav:library")).fetchSemanticsNodes().isNotEmpty()
-            if (tablet) {
-                compose.onNodeWithTag("nav:library").performClick()
-            } else {
-                compose.onNodeWithTag("nav:home").performClick()
-                compose.until("home-library")
-                compose.onNodeWithTag("home-library").performClick()
-            }
-            compose.webPage("/files/library")
-            Device.shot("library-web")
-            if (!tablet) compose.backIfShown()
+            Device.shot("talk-web")
             // New note: Notes with its new page (the New button's sheet on
             // phones, Files' New menu on tablets).
             compose.files()
             compose.row("Documents")
-            val newTag = if (tablet) "new" else "plus"
+            val newTag = if (compose.onAllNodes(hasTestTag("new"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()) "new" else "plus"
             compose.onNodeWithTag(newTag, useUnmergedTree = true).performClick()
             compose.until("new-note")
             compose.onNodeWithTag("new-note", useUnmergedTree = true).performClick()
             compose.webPage("/notes/new")
             Device.shot("new-note")
-            compose.onNodeWithTag("nav:talk").performClick()
-            compose.webPage("/talk")
-            Device.shot("talk-web")
             // An office document opens in Hearth Office, full screen, with
             // its name in the bar; back returns to Files.
             compose.files()

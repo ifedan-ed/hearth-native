@@ -6,6 +6,7 @@ import SwiftUI
 
 struct RootView: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
         let colours = HearthColours(primary: app.account?.primary ?? "")
@@ -37,7 +38,11 @@ struct RootView: View {
         }
         // Universal links (https on Hearth's host) and the app's scheme
         // both arrive here (SwiftUI hands universal links to onOpenURL).
-        .onOpenURL { app.open($0) }
+        // A link of Hearth's the app has no place for (/mail: the phone's
+        // own Mail app and the web keep Mail) goes on to the browser.
+        .onOpenURL { url in
+            if !app.open(url), url.scheme == "https" { openURL(url) }
+        }
         .task { if let link = LaunchSettings.testLink { app.open(link) } }
         // A file opened in Office, the PDF app or the reader (or a Hearth
         // page from a link) covers the screen on iPhone and iPad, under the

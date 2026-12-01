@@ -1,7 +1,6 @@
 // Home, where the app opens (docs/design.md, "Home"): the round quick
 // actions (Upload photos, Upload files, Scan, New folder; into one's
-// top folder), the Library (phones, where it has no tab), the one-time
-// card pointing to Hearth in the Files app
+// top folder), the one-time card pointing to Hearth in the Files app
 // (iPhone and iPad), and the recent files in a soft card. Drawn from the
 // device's cache first; Hearth's answer follows behind.
 
@@ -16,9 +15,6 @@ struct HomeView: View {
     let account: Account
     let files: FilesModel
     let presenter: Presenter
-    /// Phones: the Library's place, pushed from its card (tablets have it
-    /// in the sidebar: nil).
-    let library: LauncherItem?
     /// Files' Recent, from "See all".
     let seeAll: () -> Void
     @Environment(AppModel.self) private var app
@@ -34,7 +30,6 @@ struct HomeView: View {
         ScrollView {
             VStack(spacing: 16) {
                 quickActions
-                if let library { libraryCard(library) }
                 #if os(iOS)
                 if !filesAppSeen { filesAppCard }
                 #endif
@@ -98,24 +93,6 @@ struct HomeView: View {
             }
         }
         .padding(.top, 8)
-    }
-
-    /// The Library, one tap away on phones (its books and reading).
-    private func libraryCard(_ item: LauncherItem) -> some View {
-        NavigationLink(value: WebPlaceRoute(id: item.id)) {
-            SoftCard {
-                HStack(spacing: 14) {
-                    HearthIcon(name: "ic_app_library").foregroundStyle(Color(colours.accent))
-                    Text(item.name).foregroundStyle(Color(colours.text))
-                    Spacer(minLength: 4)
-                    HearthIcon(name: "ic_chevron_right", size: 18).foregroundStyle(Color(colours.muted))
-                }
-                .padding(.horizontal, gutter)
-                .frame(minHeight: 60)
-            }
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("home.library")
     }
 
     #if os(iOS)

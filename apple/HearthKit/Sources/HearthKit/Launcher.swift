@@ -66,18 +66,20 @@ public enum Launcher {
 
 /// The app's places for an account (Maintainer, 2026-11-29: "App must not have
 /// everything. Just things people need to be on mobile", "Talk in mobile
-/// too"; 2026-11-30: "No notes? It's important."): Home and Files are
-/// native and always there; the reader's Library (everyone with Files has
-/// it; Hearth lists no app of its own for it), Notes, Talk and Mail are
-/// web places when the account has them.
+/// too"; 2026-11-30: "No notes? It's important."; 2026-12-01: Mail out of
+/// the app, the phone's own Mail app over ActiveSync; the Library a main
+/// place): Home and Files are native and always there; Notes, Talk and
+/// the reader's Library (everyone with Files has it; Hearth lists no app
+/// of its own for it) are web places when the account has them, until
+/// their native screens (docs/plans/native-everything.md).
 /// Office documents, PDFs and books open from Files; contacts, calendars
 /// and tasks sync into the system's apps; the rest stays on the web.
 public enum Navigation {
-    /// The web places, in this order: the place, the app of Hearth's that
-    /// brings it, its web path, and its name when not that app's.
+    /// The web places, in the bar's order: the place, the app of Hearth's
+    /// that brings it, its web path, and its name when not that app's.
     static let places: [(id: String, needs: String, path: String, name: String?)] = [
-        ("reader", "files", "/files/library", "Library"), ("notes", "notes", "/notes", nil),
-        ("talk", "talk", "/talk", nil), ("mail", "mail", "/mail", nil),
+        ("notes", "notes", "/notes", nil), ("talk", "talk", "/talk", nil),
+        ("reader", "files", "/files/library", "Library"),
     ]
 
     /// The Library's place id.
@@ -87,25 +89,12 @@ public enum Navigation {
     public static let newNotePath = "/notes/new"
 
     /// The account's web places, in that order: a name for each, and the
-    /// path the app opens. The tablets' sidebar lists them all.
+    /// path the app opens. Phones show them after Home and Files (five
+    /// tabs at most); tablets list them in the sidebar.
     public static func webPlaces(_ account: Account) -> [LauncherItem] {
         places.compactMap { p in
             account.apps.first { $0.id == p.needs }.map { LauncherItem(id: p.id, name: p.name ?? $0.name, destination: .web(path: p.path)) }
         }
-    }
-
-    /// The phones' tabs after Home and Files: every web place but the
-    /// Library. Five tabs fit the smallest iPhone; a sixth would put the
-    /// last two under the system's More, so the Library is one tap from
-    /// Home and from Files instead (libraryPlace).
-    public static func phoneTabs(_ account: Account) -> [LauncherItem] {
-        webPlaces(account).filter { $0.id != library }
-    }
-
-    /// The Library, when the account has it (phones: Home's and Files'
-    /// way to it).
-    public static func libraryPlace(_ account: Account) -> LauncherItem? {
-        webPlaces(account).first { $0.id == library }
     }
 
     /// Whether the account has Notes (New's "New note").

@@ -277,7 +277,7 @@ speed() {
   adb logcat -c
   adb shell am start -W -n $pkg/.app.MainActivity --es hearth.origin "$origin" >/dev/null
   sleep 4
-  for t in Files Notes Talk Mail Home Files Notes Talk Mail Home; do tap "$t" last || true; sleep 2; done
+  for t in Files Notes Talk Library Home Files Notes Talk Library Home; do tap "$t" last || true; sleep 2; done
   sleep 3
   tap Files || true; sleep 1
   tap Photos || true; sleep 4
@@ -726,7 +726,7 @@ release_links() {
 
 # The signed release APK used as a person would, against live Hearth: the
 # temporary account typed into sign-in, then Home, Files, a folder, an
-# office document and a PDF, Library, Notes, Talk and Mail, light and dark, each screen kept as
+# office document and a PDF, Notes, Talk and the Library, light and dark, each screen kept as
 # phone-release-<theme>-<screen>.png; then cold starts from the app's own
 # cache (median of five, "Fully drawn").
 release_walk() {
@@ -786,12 +786,9 @@ release_walk() {
         | awk -v t="$tapped" '{printf "%d\n", $1 * 1000 - t}' >> "$out/office-opens.txt" || true
       sleep 1; adb exec-out screencap -p > "$p-office.png"; adb shell input keyevent KEYCODE_BACK; sleep 2; }
     tap Reading.pdf && { sleep 10; adb exec-out screencap -p > "$p-pdf.png"; adb shell input keyevent KEYCODE_BACK; sleep 2; }
-    # The Library from Home's card (phones have no Library tab).
-    tap Home || true; sleep 1
-    tap Library || true; sleep 8; adb exec-out screencap -p > "$p-library.png"; adb shell input keyevent KEYCODE_BACK; sleep 1
     tap Notes last || true; sleep 8; adb exec-out screencap -p > "$p-notes.png"
-    tap Talk || true; sleep 8; adb exec-out screencap -p > "$p-talk.png"
-    tap Mail || true; sleep 8; adb exec-out screencap -p > "$p-mail.png"
+    tap Talk last || true; sleep 8; adb exec-out screencap -p > "$p-talk.png"
+    tap Library last || true; sleep 8; adb exec-out screencap -p > "$p-library.png"
     tap Home || true; sleep 1
   done
   # Hearth's own timing marks (WebPage's console log, kept above):
