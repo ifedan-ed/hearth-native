@@ -166,8 +166,8 @@ platform :ios do
   # Never a binary and never a submission: Maintainer sends it for review in
   # App Store Connect. Runs on the maintainer's machine, not in the
   # mirror's CI, because App Review's demo account and contact are private:
-  # they come from the environment (REVIEW_DEMO_USER, REVIEW_DEMO_PASSWORD,
-  # REVIEW_FIRST_NAME, REVIEW_LAST_NAME, REVIEW_PHONE, REVIEW_EMAIL; the
+  # they come from the environment (REVIEW_SERVER, REVIEW_DEMO_USER,
+  # REVIEW_DEMO_PASSWORD, REVIEW_FIRST_NAME, REVIEW_LAST_NAME, REVIEW_PHONE, REVIEW_EMAIL; the
   # contact may be left empty until it is known). The notes are public
   # (fastlane/review_notes.txt).
   #
@@ -178,7 +178,9 @@ platform :ios do
     review = {
       demo_user: required_env("REVIEW_DEMO_USER"),
       demo_password: required_env("REVIEW_DEMO_PASSWORD"),
-      notes: File.read(File.join(__dir__, "review_notes.txt")).strip
+      # The demo server's address is private: the public notes end with
+      # it, from the environment.
+      notes: "#{File.read(File.join(ROOT, "fastlane", 'review_notes.txt')).strip}\n\nServer: #{required_env('REVIEW_SERVER')}"
     }
     { first_name: "REVIEW_FIRST_NAME", last_name: "REVIEW_LAST_NAME",
       phone_number: "REVIEW_PHONE", email_address: "REVIEW_EMAIL" }.each do |key, name|
@@ -190,9 +192,9 @@ platform :ios do
       platform: "ios",
       app_version: version,
       languages: ["en-US"],
-      metadata_path: File.join(__dir__, "metadata"),
-      screenshots_path: File.join(__dir__, "screenshots"),
-      app_rating_config_path: File.join(__dir__, "rating_config.json"),
+      metadata_path: File.join(ROOT, "fastlane", "metadata"),
+      screenshots_path: File.join(ROOT, "fastlane", "screenshots"),
+      app_rating_config_path: File.join(ROOT, "fastlane", "rating_config.json"),
       app_review_information: review,
       skip_binary_upload: true,
       skip_screenshots: !shots,
