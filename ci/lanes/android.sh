@@ -740,6 +740,11 @@ release_walk() {
   adb shell am force-stop $pkg
   adb shell am start -W -n $pkg/.app.MainActivity >/dev/null
   sleep 4
+  # The Server screen first (a fresh install assumes no server): the
+  # built-in address's host, then Continue (the app checks it is Hearth).
+  local server; server=$(sed -n 's|^val hearthOrigin = "https://\([^"]*\)"|\1|p' android/app/build.gradle.kts)
+  tap Server && sleep 2 && adb shell input text "$server" && tap Continue
+  sleep 6
   # Typed once the keyboard is up (keys sent before it are lost).
   tap "Username or email" && sleep 2 && adb shell input text "$HN_LIVE_USER"
   tap Password && sleep 2 && adb shell input text "$HN_LIVE_PASSWORD" && adb shell input keyevent KEYCODE_ENTER
