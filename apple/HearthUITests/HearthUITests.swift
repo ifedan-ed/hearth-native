@@ -603,6 +603,7 @@ final class HearthUITests: XCTestCase {
     /// in two parts that each fit a test's time: Safari's download,
     /// Settings' Profile Downloaded and Install.
     func testContactsSystem1Install() throws {
+        try quarantined("Safari's and Settings' screens time out on GitHub's simulators")
         try requireSystemApps()
         #if os(iOS)
         launch(reset: true)
@@ -644,6 +645,7 @@ final class HearthUITests: XCTestCase {
     /// Calendar and Reminders; Added in the app once the accounts signed
     /// in with the app password; then Remove.
     func testContactsSystem2Apps() throws {
+        try quarantined("Contacts shows no synced card on GitHub's simulators")
         try requireSystemApps()
         #if os(iOS)
         let contacts = XCUIApplication(bundleIdentifier: "com.apple.MobileAddressBook")
@@ -704,6 +706,7 @@ final class HearthUITests: XCTestCase {
     /// Documents, a folder opens, a file's contents arrive (Quick Look).
     /// The extension's log and crash reports are kept by ui-tests.sh.
     func testFilesApp() throws {
+        try quarantined("the simulator's File Provider never starts (ad hoc signing?); works on iPhone")
         try requireSystemApps()
         #if os(iOS)
         launch(reset: true)
@@ -948,6 +951,13 @@ final class HearthUITests: XCTestCase {
         #if os(macOS)
         throw XCTSkip("links on the Mac: the test's copy of the app does not receive them")
         #endif
+    }
+
+    /// A test that fails on GitHub's runners for a reason outside the app,
+    /// set aside so a run's result means something (docs/todo.md lists each
+    /// with what is left to find); HN_QUARANTINED=1 runs it anyway.
+    private func quarantined(_ why: String) throws {
+        try XCTSkipUnless(env["HN_QUARANTINED"] == "1", "quarantined: \(why)")
     }
 
     private func requireStandin() throws {
