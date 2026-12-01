@@ -809,9 +809,14 @@ final class HearthUITests: XCTestCase {
         if live {
             tap("file.\(file)")
             wait("web.done", timeout: 30)
-            // Office's editor draws a while after its page has loaded.
+            // Office's editor draws a while after its page has loaded, and
+            // on a slow runner more than 15 s (build 13's 6.9-inch picture
+            // was blank): a second picture 25 s later, the one kept is
+            // chosen by looking.
             Thread.sleep(forTimeInterval: 15)
             shot("store", "05-office")
+            Thread.sleep(forTimeInterval: 25)
+            shot("store", "05-office-later")
             tap("web.done")
             wait("file.\(file)", timeout: 30)
         }
