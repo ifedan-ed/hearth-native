@@ -126,7 +126,7 @@ class FilesModelsTest {
             until { onMain { t.transfers.all { it.state == TransferState.DONE } } }
             core.refreshFolder("/")
             val n = core.folderCount("/").toInt()
-            assertTrue(core.folderPage("/", 0u, n.toULong()).any { it.name.startsWith("Welcome (conflict Test phone, ") })
+            assertTrue(core.folderPage("/", FolderRows.BY_NAME, 0u, n.toULong()).any { it.name.startsWith("Welcome (conflict Test phone, ") })
 
             // Sharing: roles offered, a link, a person, a role change, the end.
             val e = core.fileEntry("/Documents")!!

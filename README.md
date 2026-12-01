@@ -22,10 +22,10 @@ Hearth, the offline database, sync and transfers.
 | Crate | Job |
 | --- | --- |
 | hearth-core-api | Hearth's HTTP API. Its types and calls are generated at build time from Hearth's OpenAPI document (`core/api/openapi.json`, for the operations listed in `core/api/operations.txt`); unknown members and enum values in answers are read past, so an installed app keeps working with a newer server |
-| hearth-core-store | The offline database: one SQLite file per account, WAL mode, forward-only migrations; a cache of what is on the server |
+| hearth-core-store | The offline database: one SQLite file per account, WAL mode, forward-only migrations; a cache of what is on the server; folder pages, lists and searches in any of Files' sorts (name, date modified, size, kind; either way; folders first or mixed), each an index range; the person's settings on the device |
 | hearth-core-session | Signing in (password, authenticator code, backup code, passkey, a mailed code and its link), staying signed in, one-time tickets that sign a web screen in, connecting the device for sync with Hearth's device grant, and the app password of the system's contacts and calendars account (or of an Apple configuration profile), checked and revoked |
 | hearth-core-transfers | Uploads and downloads that go on when the app is closed: each step committed before the next; one PUT up to 10 MiB, Hearth's chunked upload above; sent by the core itself or handed to the platform's background transfer as complete requests; every write carries the condition the person's view had (If-Match, or no overwrite for a new name), and a file changed on Hearth meanwhile becomes a conflict to settle (keep both, replace, discard) |
-| hearth-core-files | Files on the device: folders from the cache, listed again with Hearth's validator (a 304 when unchanged); make, rename, move, delete and favourite, queued while offline and sent in order; favourites, recent, shared with and by one, links, search on the device (names) and on Hearth; sharing with Hearth's roles; opening, keeping files and folders offline and catching up; thumbnails; the cache's change numbers for the system's file browsers |
+| hearth-core-files | Files on the device: folders from the cache, listed again with Hearth's validator (a 304 when unchanged); make, rename, move, delete and favourite, queued while offline and sent in order; favourites, recent, shared with and by one, links, search on the device (names) and on Hearth; sharing with Hearth's roles; opening, keeping files and folders offline and catching up (on Wi-Fi only if chosen), removing every download; the sort kept per device (one for Recent, one for the rest); thumbnails; the cache's change numbers for the system's file browsers |
 | hearth-core-dav | Contacts, calendars and tasks over CardDAV and CalDAV for the system's own stores: the client (address books and calendars, changes since a sync token, multiget, writes conditioned on the ETag), vCard and iCalendar read into the fields an address book or calendar holds and written back without losing what they do not hold, and the two-way sync of a collection (the device's changes up, a refused write merged three ways and sent again, Hearth's changes down, kept in one transaction once the platform has stored them) |
 | hearth-core-theme | The accent colours of an instance's primary colour, derived as the web derives them |
 | hearth-core-ffi | The UniFFI interface the apps call (Swift, Kotlin; C# through uniffi-bindgen-cs) |
@@ -72,7 +72,10 @@ Users `demo` (password `demo`) and `twofa` (password `twofa`, code
 a folder `/Big` of 10,000 entries and `/Documents/Film.mp4` (64 MiB) for
 the transfer budgets. Files works as on Hearth (listing with a validator,
 changes, content with ranges, uploads with their conditions, thumbnails,
-favourites, recent, search, sharing, two shares from others). Contacts,
+favourites, recent, search, sharing, two shares from others).
+`POST /standin/network` with `{"up": false}` answers every other call
+with bytes that are no HTTP (the apps see Hearth unreachable, as with no
+network) until `{"up": true}` or a reset. Contacts,
 calendars and tasks over CardDAV and CalDAV at Hearth's addresses
 (`/remote.php/dav/`, with ETags, conditions, sync tokens and multiget)
 for app passwords it makes for the app session, and its Apple
@@ -89,10 +92,11 @@ with `--release` its transfer budgets fail under their floor.
 
 Jetpack Compose and Material 3, Android 10 (API 29) and later. Sign-in
 (password, authenticator code, backup code, passkey through Credential
-Manager), Home (quick actions, recent files), Files, the reader's
+Manager), Home (quick actions, recent files, favourites), Files, the reader's
 Library, Talk and Mail in the app's own frame, office documents (edited in
 Hearth Office), PDFs and books opened full screen, and Settings (account,
-Hearth in the Files app, connecting the device for sync, signing out). On
+Hearth in the Files app, offline files: storage used, only on Wi-Fi,
+remove all downloads; connecting the device for sync, signing out). On
 phones a floating bar with Home, Files, Library, Talk and Mail, the round
 New button and the search field; on tablets a sidebar with the same
 places, Files' places in a column and the file's details beside the list. Hearth appears in the system's
@@ -104,15 +108,24 @@ Files:
 - Places: My files, Recent, Favourites, Shared (With you, with Add to My
   files; By you; Links) and Offline; chips at the top on phones.
 - Folders and lists drawn from the core's offline store, then read again
-  from Hearth (a 304 when unchanged); thumbnails; marks for files kept
-  offline or on the device.
+  from Hearth (a 304 when unchanged); thumbnails; marks for favourites and
+  for files kept offline, downloading (a ring with its progress) or on the
+  device.
+- Sort: name, date modified, size or kind, ascending or descending,
+  folders first (on by default) or mixed; kept on the device, Recent with
+  its own (newest first). Search and the places follow it.
+- Swipes: towards the end, make available offline or remove the
+  download; towards the start, add to or remove from favourites.
 - Search: the names on the device at once, then Hearth's search.
 - Per item: open (Android's viewer for its type through the documents
   provider; PDFs and books as Hearth's web screens), send a copy, sharing
   (links with a role, password and end date; people, groups, teams and
   addresses with Can view or Can edit, may share on, stop sharing),
-  favourite, keep offline, download to Downloads, rename, move (a folder
-  picker), delete.
+  favourite, make available offline (a folder with everything in it),
+  download to Downloads, rename, move (a folder picker), delete.
+- Home: the recent files and the favourites.
+- Favourites are Hearth's own: a star made in the app shows on the web
+  and the other way round.
 - New: a folder, a scan, a photo from the camera, photos and videos (the
   photo picker), files (the document picker).
 - Scan: Google's document scanner (edges, crop, filters, several pages),
@@ -130,9 +143,10 @@ Files:
 - Send to Hearth from Android's share sheet (files or text, into a folder
   picked).
 - Hearth in Android's file picker and Files app (a DocumentsProvider):
-  browse, search, thumbnails, open, write (saved over Hearth's file only
-  if it is still the version it started from, a conflict otherwise),
-  create, rename, move, delete.
+  browse, search, thumbnails, open (files kept offline also with no
+  network), write (saved over Hearth's file only if it is still the
+  version it started from, a conflict otherwise), create, rename, move,
+  delete.
 
 Contacts and Calendar, with no other app needed:
 - Offered once on Home after sign-in, and in Settings, Contacts and
@@ -229,7 +243,7 @@ iOS 26 and macOS 26, Swift 6 with strict concurrency.
     apple/HearthUITests/      the UI flows, screenshots and speed budgets
 
 - Opens on Home: round quick actions (upload photos, upload files, scan,
-  new folder), Hearth in the Files app, recent files.
+  new folder), Hearth in the Files app, recent files, favourites.
 - Phones: tabs for Home, Files, Library, Talk and Mail; Settings from the
   account button. iPad and Mac: a sidebar with the same places, Files'
   places and Settings (on the Mac, its Settings window). The rest of
@@ -251,16 +265,25 @@ iOS 26 and macOS 26, Swift 6 with strict concurrency.
   a backup code or a passkey; a passkey alone; or a code mailed to the
   address, typed or opened from the mail's link (a link asked for on
   another device shows its code and signs in here only on request).
-- Files: folders first, with thumbnails, size and date, and marks for
-  favourites, shared and kept offline; drawn from the device's cache at
-  once (also offline), then refreshed from Hearth; pull to refresh.
+- Files: with thumbnails, size and date, and marks for favourites,
+  shared, kept offline and downloading (a ring with its progress); drawn
+  from the device's cache at once (also offline), then refreshed from
+  Hearth; pull to refresh.
+- Sort (the toolbar's menu): name, date modified, size or kind,
+  ascending or descending, folders first (on by default) or mixed; kept
+  on the device, Recent with its own (newest first). Search and the
+  places follow it.
+- Swipes on every row: towards the end, make available offline or remove
+  the download; towards the start, add to or remove from favourites.
 - Places: My files, Recent, Favourites, Shared with you (Add to My
   files), Shared by you, Links and Offline: the sidebar on iPad and Mac,
-  a switcher in the Files tab on phones.
+  chips under the bar in the Files tab on phones.
 - Search: names on the device as you type, then Hearth's results.
 - Each item's menu (beside the row and on a long press or right click):
-  open in Quick Look (books in Hearth's reader), share, favourite, keep
-  offline, save to Files (Download on the Mac), rename, move, delete.
+  open in Quick Look (books in Hearth's reader), share, favourite, make
+  available offline, save to Files (Download on the Mac), rename, move,
+  delete. Favourites are Hearth's own: a star made in the app shows on
+  the web and the other way round.
   New: a folder, or uploads from Photos, the camera (iPhone and iPad) or
   files.
 - Sharing: a link with its access (Can view, Can edit, Upload only), a
@@ -275,11 +298,16 @@ iOS 26 and macOS 26, Swift 6 with strict concurrency.
 - The Files app (iPhone and iPad): Hearth is a location there, read from
   the app's store and kept current; opening, adding, editing, renaming,
   moving and deleting go through the same core (an edit of a file that
-  changed on Hearth meanwhile becomes a conflict in the app). The Mac app
+  changed on Hearth meanwhile becomes a conflict in the app). Files kept
+  offline in the app open there with no network. Hearth's favourite
+  folders are under the Files app's Favorites, and a folder added or
+  removed there is a favourite on Hearth too. iOS gives third-party
+  providers no "keep downloaded", so that stays in the app. The Mac app
   has no Finder integration yet.
 - Send to Hearth: the share sheet of any app uploads to a chosen folder;
   the upload goes on after the sheet closes.
-- Settings: the account, connecting the device for sync (Hearth's device
+- Settings: the account, offline files (storage used, only on Wi-Fi,
+  remove all downloads), connecting the device for sync (Hearth's device
   grant, approved in the system browser), Contacts and Calendar, signing
   out.
 - Contacts and Calendar: offered once per account after sign-in, and in

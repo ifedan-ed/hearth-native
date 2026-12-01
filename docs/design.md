@@ -143,6 +143,8 @@ Dropbox's Home is the model: calm, roomy, large type.
    Files' Recent. Drawn from the device's cache first; Hearth's answer
    follows behind. No spinner: the card keeps its height until the first
    answer.
+5. Favourites: a soft card with the first five favourites and "See all"
+   (Files' Favourites), shown only when there are any; Hearth's order.
 
 ## Contacts and Calendar (Apple)
 
@@ -156,6 +158,13 @@ muted colour and a short label: "Settings", "Profile Downloaded",
 steps point at the system's own screens, so they take the system's
 symbols, not Fluent's.
 
+## Settings: Offline
+
+A section of its own between Files and Sync: Storage used (the bytes of
+kept and opened files, at the row's end), Only on Wi-Fi (a switch), and
+Remove all downloads (in the danger colour, asked once, disabled when
+nothing is on the device).
+
 ## Lists
 
 - A row: the picture (a thumbnail with 8 dp corners, or the kind's icon
@@ -165,8 +174,28 @@ symbols, not Fluent's.
   favourite) before it, and the menu button (muted).
 - Rows stand on whatever is behind them (clear, never white boxes on a
   grey page).
-- Places in Files: soft pill chips under the bar (phones), no outline,
-  the open one in the accent's soft fill; a column of them on tablets.
+- Places in Files: soft pill chips under the bar (phones, Android and
+  iPhone: My files, Recent, Favourites, Shared, Offline), no outline, the
+  open one in the accent's soft fill; Shared's three lists as tabs
+  (Android) or a segmented control (iPhone) under them; a column or the
+  sidebar on tablets.
+- Marks before the second line: kept offline (Fluent's filled check
+  circle in the accent; Apple: the filled arrow-down circle), a small
+  ring filling with the download while a kept file is on its way (empty
+  while it waits for a network or for Wi-Fi), opened (the check in the
+  muted colour), the favourite's star in the favourite colour.
+- Swipes on every row in one's files: towards the end, Make available
+  offline or Remove download (the accent behind, Fluent's arrow-down
+  circle or download-off icon, white); towards the start, Add to or
+  Remove from favourites (the favourite colour, the star or star-off).
+  Past the threshold the action runs and the row springs back with its
+  new mark; the same two are in the item's sheet or menu.
+- Sort: Android, a quiet head over the list (the sort icon, the key and
+  its arrow, "Name ↑", as the web's column heads) opening a menu: Name,
+  Date modified, Size, Kind (the one chosen again turns its direction),
+  Ascending, Descending, Folders first, each with a check when on. Apple,
+  the toolbar's Sort menu with the same choices (pickers and a toggle,
+  the system's own).
 
 ## Sheets
 

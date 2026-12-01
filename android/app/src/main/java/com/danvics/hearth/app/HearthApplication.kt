@@ -87,6 +87,9 @@ class HearthApplication : Application() {
             events.onFolderChanged = { path -> com.danvics.hearth.provider.DocumentsNotify.folder(this, path) }
             // A wiped device: the app deletes its own data (DeviceWipe).
             events.onWiped = { com.danvics.hearth.platform.DeviceWipe.run(this, secrets) }
+            // Only on Wi-Fi: the core hears whether the network is metered;
+            // kept files held back go once it is not.
+            com.danvics.hearth.platform.Metered.watch(this, hearth) { com.danvics.hearth.transfers.Work.transfers(this) }
             return services
         } finally {
             Trace.endSection()

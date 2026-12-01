@@ -18,6 +18,7 @@ import com.danvics.hearth.Flows.password
 import com.danvics.hearth.Flows.openRow
 import com.danvics.hearth.Flows.files
 import com.danvics.hearth.Flows.row
+import com.danvics.hearth.Flows.shownRow
 import com.danvics.hearth.Flows.until
 import com.danvics.hearth.Flows.webPage
 import com.danvics.hearth.app.MainActivity
@@ -68,7 +69,7 @@ class FilesFlowTest {
             compose.backIfShown()
 
             // A file's details: from its sheet (a tap opens the file).
-            compose.row("Welcome.txt")
+            compose.shownRow("Welcome.txt")
             compose.onNodeWithTag("menu:Welcome.txt", useUnmergedTree = true).performClick()
             compose.onNodeWithTag("action:details", useUnmergedTree = true).performClick()
             compose.waitUntilExactlyOneExists(hasTestTag("details"), WAIT)

@@ -143,12 +143,20 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension, 
             return Progress()
         }
         let (id, filename, parent) = (item.itemIdentifier.rawValue, item.filename, Self.id(item.parentItemIdentifier))
+        // A folder added to or taken from the Files app's Favorites: a rank
+        // (any, Unranked too) is a favourite, none is not.
+        let favourite = (item.favoriteRank ?? nil) != nil
         nonisolated(unsafe) let completionHandler = completionHandler
         Task {
             var e = start
             do {
                 if changedFields.contains(.parentItemIdentifier), let dir = catalog.path(of: parent), dir != e.parent {
                     try await core.moveInto(path: e.path, dir: dir)
+                    e = catalog.item(id) ?? e
+                }
+                if changedFields.contains(.favoriteRank), favourite != e.favourite {
+                    // Hearth's favourite, the web's and the app's star.
+                    try await core.setFavourite(path: e.path, on: favourite)
                     e = catalog.item(id) ?? e
                 }
                 if changedFields.contains(.filename), filename != e.name {

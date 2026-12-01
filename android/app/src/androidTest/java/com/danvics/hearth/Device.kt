@@ -48,6 +48,37 @@ object Device {
         c.disconnect()
     }
 
+    /** The stand-in's network: [up] false answers every call with bytes
+     *  that are no HTTP (the core's Offline), until set up again. The
+     *  emulator reaches the stand-in through adb's reverse tunnel, which
+     *  airplane mode does not cut; this is the network off for Hearth. */
+    fun network(up: Boolean) {
+        check(web("POST", "/standin/network", """{"up":$up}""").first == 204) { "network" }
+    }
+
+    /** Airplane mode on the device (the system's own "no network"), so
+     *  the app sees what a phone with its network off sees. */
+    fun airplane(on: Boolean) {
+        readShell("cmd connectivity airplane-mode ${if (on) "enable" else "disable"}")
+    }
+
+    /** A call to the stand-in as the web would make it for demo (another
+     *  device of the same person): (status, body). */
+    fun web(method: String, path: String, body: String? = null): Pair<Int, String> {
+        val c = java.net.URL("$origin$path").openConnection() as java.net.HttpURLConnection
+        c.requestMethod = method
+        c.setRequestProperty("Authorization", "Bearer s-demo")
+        if (body != null) {
+            c.doOutput = true
+            c.setRequestProperty("Content-Type", "application/json")
+            c.outputStream.use { it.write(body.toByteArray()) }
+        }
+        val status = c.responseCode
+        val text = (if (status < 400) c.inputStream else c.errorStream)?.use { it.readBytes().toString(Charsets.UTF_8) }.orEmpty()
+        c.disconnect()
+        return status to text
+    }
+
     /** The stand-in wipes the device signed in as `wipe`: its calls
      *  answer 401 `device_wiped` until the next reset. */
     fun wipeStandin() {

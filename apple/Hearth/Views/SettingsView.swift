@@ -1,5 +1,6 @@
-// Settings: the account, connecting this device for sync, Contacts and
-// Calendar, signing out.
+// Settings: the account, files kept offline (the room they take, Only on
+// Wi-Fi, Remove all downloads), connecting this device for sync, Contacts
+// and Calendar, signing out.
 
 import HearthCore
 import HearthKit
@@ -16,6 +17,8 @@ struct SettingsView: View {
     @State private var sync: SyncConnectModel
     @State private var browser = SystemBrowser()
     @State private var confirmSignOut = false
+    @State private var offline: OfflineSettings
+    @State private var confirmRemove = false
 
     /// Failures kept by the app and its extensions (Diagnostics).
     @State private var problems: [Diagnostics.Entry] = []
@@ -23,6 +26,7 @@ struct SettingsView: View {
     init(account: Account, core: any HearthProtocol) {
         self.account = account
         _sync = State(initialValue: SyncConnectModel(core: core))
+        _offline = State(initialValue: OfflineSettings(core: core))
     }
 
     var body: some View {
@@ -50,6 +54,15 @@ struct SettingsView: View {
                 .accessibilityIdentifier("settings.filesapp")
             }
             #endif
+            Section("Offline") {
+                LabeledContent("Storage used", value: offline.used.formatted(.byteCount(style: .file)))
+                    .accessibilityIdentifier("settings.offline.used")
+                Toggle("Only on Wi-Fi", isOn: Binding(get: { offline.wifiOnly }, set: { offline.setWifiOnly($0) }))
+                    .accessibilityIdentifier("settings.offline.wifi")
+                Button("Remove all downloads", role: .destructive) { confirmRemove = true }
+                    .disabled(offline.used == 0)
+                    .accessibilityIdentifier("settings.offline.remove")
+            }
             Section("Sync") { syncRow }
             if let setup = app.contactsSetup {
                 Section {
@@ -85,7 +98,14 @@ struct SettingsView: View {
         }
         .formStyle(.grouped)
         .navigationTitle("Settings")
-        .onAppear { problems = Diagnostics.entries() }
+        .confirmationDialog("Remove all downloads?", isPresented: $confirmRemove, titleVisibility: .visible) {
+            Button("Remove", role: .destructive) { offline.removeAll() }
+                .accessibilityIdentifier("settings.offline.remove.confirm")
+        }
+        .onAppear {
+            problems = Diagnostics.entries()
+            offline.reload()
+        }
         .confirmationDialog("Sign out", isPresented: $confirmSignOut) {
             Button("Sign out", role: .destructive) {
                 Task {

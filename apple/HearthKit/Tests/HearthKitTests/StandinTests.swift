@@ -30,9 +30,10 @@ final class Flag {
 }
 
 /// A core of its own: a fresh data folder, the secrets given.
-func makeCore(_ secrets: MemorySecrets, events: CoreEvents = CoreEvents(), dir: URL? = nil) throws -> (Hearth, URL) {
+func makeCore(_ secrets: MemorySecrets, events: CoreEvents = CoreEvents(), dir: URL? = nil,
+              origin: String? = nil) throws -> (Hearth, URL) {
     let dir = dir ?? FileManager.default.temporaryDirectory.appendingPathComponent("hearthkit-\(UUID().uuidString)")
-    let config = CoreConfig(origin: standin!, dataDir: dir.path, platform: "ios", build: 1, version: "0.1.0",
+    let config = CoreConfig(origin: origin ?? standin!, dataDir: dir.path, platform: "ios", build: 1, version: "0.1.0",
                             deviceName: "Test iPhone")
     return (try Hearth(config: config, secrets: secrets, observer: events), dir)
 }
@@ -82,9 +83,9 @@ struct StandinTests {
         #expect(wiped.on)
         let left = (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []
         #expect(!left.contains { $0.hasPrefix("account-") })
-        var reset = URLRequest(url: URL(string: standin! + "/standin/reset")!)
-        reset.httpMethod = "POST"
-        _ = try await URLSession.shared.data(for: reset)
+        // No reset after it: the suites run side by side on one stand-in,
+        // and a reset would undo what another test just changed (a
+        // favourite); the wipe touches the account `wipe` alone.
     }
 
     @Test func twoFactorWithACode() async throws {
