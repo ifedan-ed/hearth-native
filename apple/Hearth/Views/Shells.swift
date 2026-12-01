@@ -33,10 +33,9 @@ struct PhoneShell: View {
             TabView(selection: $tab) {
                 Tab(value: PhoneTab.home) {
                     NavigationStack {
-                        HomeView(account: account, files: files, presenter: homePresenter) {
-                            place = .recent
-                            tab = .files
-                        }
+                        HomeView(account: account, files: files, presenter: homePresenter,
+                                 seeAll: { place = .recent; tab = .files },
+                                 seeFavourites: { place = .favourites; tab = .files })
                         .toolbar { SettingsButton(shown: $settingsShown, account: account) }
                         .navigationDestination(for: String.self) {
                             FolderView(folder: files.folder($0), files: files, presenter: homePresenter)
@@ -212,7 +211,8 @@ struct SplitShell: View {
     @ViewBuilder private func detail(_ files: FilesModel) -> some View {
         switch selection ?? .home {
         case .home:
-            HomeView(account: account, files: files, presenter: presenter) { select.wrappedValue = .place(.recent) }
+            HomeView(account: account, files: files, presenter: presenter,
+                     seeAll: { select.wrappedValue = .place(.recent) }, seeFavourites: { select.wrappedValue = .place(.favourites) })
                 #if os(iOS)
                 .toolbar { SettingsButton(shown: $settingsShown, account: account) }
                 #endif
@@ -340,22 +340,13 @@ struct FilesStack: View {
                 PlaceView(model: files.place(place), files: files, presenter: presenter)
             }
         }
+        // Phones: the places as chips under the bar (and Shared's three
+        // as a segmented control), as Files on Android shows them.
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if let switcher, query.trimmingCharacters(in: .whitespaces).isEmpty { PlaceChips(selection: switcher) }
+        }
         .toolbar {
             TransfersButton(model: files.transfers, presenter: presenter)
-            if let switcher {
-                ToolbarItem(placement: Self.switcherPlacement) {
-                    Menu {
-                        Picker("Place", selection: switcher) {
-                            ForEach(Place.allCases, id: \.self) { p in
-                                Label(p.title, systemImage: p.symbol).tag(p)
-                            }
-                        }
-                    } label: {
-                        Label("Places", systemImage: "sidebar.left")
-                    }
-                    .accessibilityIdentifier("place.switcher")
-                }
-            }
             #if os(iOS)
             SettingsButton(shown: $settingsShown, account: account)
             #endif
@@ -381,12 +372,54 @@ struct FilesStack: View {
             }
     }
 
-    static var switcherPlacement: ToolbarItemPlacement {
-        #if os(iOS)
-        .topBarLeading
-        #else
-        .navigation
-        #endif
+}
+
+/// Phones' places under Files' bar: soft pill chips (docs/design.md,
+/// "Lists"), the open one in the accent's soft fill, in a row that scrolls
+/// sideways when they do not fit (the largest text sizes); Shared's three
+/// lists under them as a segmented control while one of them is open.
+struct PlaceChips: View {
+    @Binding var selection: Place
+    @Environment(\.colours) private var colours
+
+    /// The chips: Shared stands for its three lists.
+    static let top: [Place] = [.myFiles, .recent, .favourites, .sharedWithMe, .offline]
+
+    var body: some View {
+        VStack(spacing: 8) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(Self.top, id: \.self) { p in
+                        let on = p == selection || (p == .sharedWithMe && selection.isShared)
+                        Button { selection = p } label: {
+                            Text(p == .sharedWithMe ? "Shared" : p.title)
+                                .font(.subheadline)
+                                .padding(.horizontal, 14)
+                                .frame(minHeight: 36)
+                                .foregroundStyle(Color(on ? colours.accentSoftText : colours.text))
+                                .background(Color(on ? colours.accentSoft : colours.fill), in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(on ? .isSelected : [])
+                        .accessibilityIdentifier("place.chip.\(p.rawValue)")
+                    }
+                }
+                .padding(.horizontal, 16)
+            }
+            .accessibilityIdentifier("place.chips")
+            if selection.isShared {
+                Picker("Shared", selection: $selection) {
+                    Text("With you").tag(Place.sharedWithMe)
+                    Text("By you").tag(Place.sharedByMe)
+                    Text("Links").tag(Place.links)
+                }
+                .pickerStyle(.segmented)
+                .padding(.horizontal, 16)
+                .accessibilityIdentifier("place.shared")
+            }
+        }
+        .padding(.vertical, 8)
+        .background(Color(colours.page))
     }
 }
 

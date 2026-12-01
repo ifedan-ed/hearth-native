@@ -69,9 +69,11 @@ struct ItemMenu: View {
             Task { await files.setFavourite(entry, !entry.favourite) }
         }
         .accessibilityIdentifier("action.favourite")
-        Button(entry.onDevice == .kept ? "Remove offline copy" : "Keep offline",
-               systemImage: entry.onDevice == .kept ? "arrow.down.circle.dotted" : "arrow.down.circle") {
-            Task { await files.keepOffline(entry, entry.onDevice != .kept) }
+        // Kept, or on its way: either is undone by Remove download.
+        let kept = entry.onDevice == .kept || entry.onDevice == .fetching
+        Button(kept ? "Remove download" : "Make available offline",
+               systemImage: kept ? "icloud.slash" : "arrow.down.circle") {
+            Task { await files.keepOffline(entry, !kept) }
         }
         .accessibilityIdentifier("action.offline")
         if !entry.isDir {

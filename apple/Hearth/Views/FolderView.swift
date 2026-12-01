@@ -1,5 +1,7 @@
-// The Files list: folders first, then by name, each with its size and
-// date; rows from the cache at once, then Hearth's answer.
+// The Files list in the person's sort (folders first, by name, until
+// they pick another), each row with its size and date; rows from the
+// cache at once, then Hearth's answer. Rows swipe: towards the end, Make
+// available offline; towards the start, the star.
 
 import HearthCore
 import HearthKit
@@ -61,6 +63,7 @@ struct FolderView: View {
             ToolbarItem(placement: .primaryAction) {
                 NewMenu(dir: folder.path, files: files, presenter: presenter, mayCreate: folder.path == "/" || files.mayCreate(in: folder.path))
             }
+            ToolbarItem(placement: .primaryAction) { SortMenu(files: files, place: .myFiles) }
             if folder.status == .offline {
                 ToolbarItem(placement: Self.offlinePlacement) {
                     Label("Offline", systemImage: "wifi.slash")
@@ -119,8 +122,22 @@ struct FileRow: View {
     @ScaledMetric(relativeTo: .title3) private var iconWidth: CGFloat = 36
     @Environment(\.displayScale) private var displayScale
 
+    /// Swipes on the row (the lazy stack's own; a List draws its own).
+    var swipes = true
+
     var body: some View {
         if let entry {
+            rowWithMenu(entry)
+                .modifier(SwipeActions(entry: entry, files: files, on: swipes && !entry.path.isEmpty))
+        } else {
+            Text(verbatim: "—").foregroundStyle(Color(colours.muted)).redacted(reason: .placeholder)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .padding(.horizontal)
+        }
+    }
+
+    /// The row, its menu beside it (iOS) and on a long press or right click.
+    private func rowWithMenu(_ entry: FileEntry) -> some View {
             HStack(spacing: 0) {
                 Group {
                     if entry.isDir {
@@ -133,6 +150,10 @@ struct FileRow: View {
                 }
                 .buttonStyle(RowStyle())
                 .accessibilityIdentifier("file.\(entry.name)")
+                // The marks, read out with the row (a button's label folds
+                // its images into the button, so they carry no element of
+                // their own).
+                .accessibilityValue(Self.marks(entry))
                 #if os(iOS)
                 // The same items as a menu beside the row, a tap away (the
                 // Mac has the right click, its own way, and no extra control
@@ -154,11 +175,6 @@ struct FileRow: View {
                 #endif
             }
             .contextMenu { ItemMenu(entry: entry, files: files, presenter: presenter, app: app) }
-        } else {
-            Text(verbatim: "—").foregroundStyle(Color(colours.muted)).redacted(reason: .placeholder)
-                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                .padding(.horizontal)
-        }
     }
 
     /// A row as a plain list draws it: content, a chevron on folders, a
@@ -221,10 +237,32 @@ struct FileRow: View {
                         .font(.footnote)
                         .foregroundStyle(.tint)
                         .accessibilityLabel("Offline")
+                case .fetching:
+                    // On its way: a ring filling with the download, empty
+                    // while it waits (a network, or Wi-Fi).
+                    ProgressView(value: files.fetched(entry) ?? 0)
+                        .progressViewStyle(.circular)
+                        .controlSize(.mini)
+                        .tint(Color(colours.accent))
+                        .accessibilityLabel("Downloading")
                 case .opened, .no: EmptyView()
                 }
             }
         }
+    }
+
+    /// The row's marks in words: favourite, shared, kept offline or on its
+    /// way.
+    static func marks(_ entry: FileEntry) -> String {
+        var out: [String] = []
+        if entry.favourite { out.append("Favourite") }
+        if !entry.shared.isEmpty { out.append("Shared") }
+        switch entry.onDevice {
+        case .kept: out.append("Offline")
+        case .fetching: out.append("Downloading")
+        case .opened, .no: break
+        }
+        return out.joined(separator: ", ")
     }
 
     /// The type's symbol, by its MIME type.
@@ -237,6 +275,115 @@ struct FileRow: View {
         if mime == "application/pdf" { return "doc.richtext" }
         if mime.hasPrefix("text/") { return "doc.text" }
         return "doc"
+    }
+}
+
+/// A row's swipes in the lazy stack, as Mail's and Files' rows swipe:
+/// dragged towards the end, Make available offline (or Remove download);
+/// towards the start, Add to favourites (or Remove). Past a third of the
+/// row (or 96 points) the action runs and the row springs back; the colour
+/// and symbol behind say which. A horizontal drag only: a vertical one
+/// stays the scroll view's.
+struct SwipeActions: ViewModifier {
+    let entry: FileEntry
+    let files: FilesModel
+    let on: Bool
+    @Environment(\.colours) private var colours
+    @State private var offset: CGFloat = 0
+    /// The drag is the row's (horizontal), decided at its start.
+    @State private var mine: Bool?
+
+    func body(content: Content) -> some View {
+        if on {
+            content
+                .background(Color(colours.page))
+                .offset(x: offset)
+                .background(alignment: offset > 0 ? .leading : .trailing) { behind }
+                .simultaneousGesture(drag)
+                .accessibilityAction(named: kept ? "Remove download" : "Make available offline") { keep() }
+                .accessibilityAction(named: entry.favourite ? "Remove from favourites" : "Add to favourites") { star() }
+        } else {
+            content
+        }
+    }
+
+    private var kept: Bool { entry.onDevice == .kept || entry.onDevice == .fetching }
+
+    /// The colour and symbol the row uncovers.
+    @ViewBuilder private var behind: some View {
+        if offset > 0 {
+            Color(colours.accent).overlay(alignment: .leading) {
+                Image(kept ? "ic_remove_download" : "ic_make_offline").renderingMode(.template)
+                    .foregroundStyle(.white).padding(.leading, 24)
+            }
+        } else if offset < 0 {
+            Color(colours.favourite).overlay(alignment: .trailing) {
+                Image(entry.favourite ? "ic_star_off" : "ic_star").renderingMode(.template)
+                    .foregroundStyle(.white).padding(.trailing, 24)
+            }
+        }
+    }
+
+    private var drag: some Gesture {
+        DragGesture(minimumDistance: 16)
+            .onChanged { v in
+                if mine == nil { mine = abs(v.translation.width) > abs(v.translation.height) * 1.5 }
+                if mine == true { offset = v.translation.width }
+            }
+            .onEnded { v in
+                defer {
+                    mine = nil
+                    withAnimation(.snappy) { offset = 0 }
+                }
+                guard mine == true else { return }
+                let threshold: CGFloat = 96
+                if v.translation.width > threshold { keep() } else if v.translation.width < -threshold { star() }
+            }
+    }
+
+    private func keep() {
+        Task { await files.keepOffline(entry, !kept) }
+    }
+
+    private func star() {
+        Task { await files.setFavourite(entry, !entry.favourite) }
+    }
+}
+
+/// The sort menu (the toolbar's): Name, Date modified, Size, Kind, the
+/// direction, and Folders first; the place's own sort (Recent keeps its
+/// own), kept by the core on the device.
+struct SortMenu: View {
+    let files: FilesModel
+    let place: Place
+
+    var body: some View {
+        let sort = files.sort(for: place)
+        Menu {
+            Picker("Sort by", selection: Binding(get: { sort.key }, set: { set(key: $0) })) {
+                ForEach(Self.keys, id: \.0) { pair in Text(pair.1).tag(pair.0) }
+            }
+            Picker("Order", selection: Binding(get: { sort.descending }, set: { set(descending: $0) })) {
+                Text("Ascending").tag(false)
+                Text("Descending").tag(true)
+            }
+            Toggle("Folders first", isOn: Binding(get: { sort.foldersFirst }, set: { set(foldersFirst: $0) }))
+                .accessibilityIdentifier("sort.folders")
+        } label: {
+            Label { Text("Sort") } icon: { Image("ic_sort") }
+        }
+        .accessibilityIdentifier("sort.menu")
+    }
+
+    /// The keys, with the web's words (and Kind).
+    static var keys: [(SortKey, String)] { [(.name, "Name"), (.modified, "Date modified"), (.size, "Size"), (.kind, "Kind")] }
+
+    private func set(key: SortKey? = nil, descending: Bool? = nil, foldersFirst: Bool? = nil) {
+        var s = files.sort(for: place)
+        if let key { s.key = key }
+        if let descending { s.descending = descending }
+        if let foldersFirst { s.foldersFirst = foldersFirst }
+        files.setSort(s, for: place)
     }
 }
 

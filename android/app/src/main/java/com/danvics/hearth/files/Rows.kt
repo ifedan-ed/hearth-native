@@ -15,7 +15,10 @@ import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -45,10 +48,15 @@ private val THUMB = 40.dp
  *  draws from memory, the disk has the rest (the core's own cache). */
 private val decoded = LruCache<String, ImageBitmap>(200)
 
+/** A kept file's download, for its row's progress ring: the transfer's
+ *  id and size, and the core's bytes done per transfer. */
+class Fetch(val id: Long, val size: Long, val progress: kotlinx.coroutines.flow.StateFlow<Map<Long, Long>>)
+
 /**
  * One file or folder in a list: its picture (the thumbnail when Hearth has
  * one, else the type's icon), name, a second line ([sub], or size and
- * date), marks (on the device, favourite) and its menu.
+ * date), marks (kept offline, downloading with [fetch]'s progress, on the
+ * device, favourite) and its menu.
  */
 @Composable
 fun EntryRow(
@@ -57,6 +65,7 @@ fun EntryRow(
     selected: Boolean,
     onOpen: (FileEntry) -> Unit,
     sub: String? = null,
+    fetch: Fetch? = null,
     menu: (@Composable () -> Unit)? = null,
 ) {
     val detail = sub ?: if (e.isDir) EntryText.date(e.mtimeMs) else "${EntryText.size(e.size)} · ${EntryText.date(e.mtimeMs)}"
@@ -68,6 +77,7 @@ fun EntryRow(
                 when (e.onDevice) {
                     OnDevice.KEPT -> Mark(R.drawable.ic_on_device, R.string.kept_offline, MaterialTheme.colorScheme.primary, "kept:${e.name}")
                     OnDevice.OPENED -> Mark(R.drawable.ic_on_device, R.string.on_this_device, MaterialTheme.colorScheme.onSurfaceVariant, "opened:${e.name}")
+                    OnDevice.FETCHING -> FetchMark(fetch, e.name)
                     OnDevice.NO -> Unit
                 }
                 if (e.favourite) Mark(R.drawable.ic_star, R.string.favourite, favouriteColour(), "fav:${e.name}")
@@ -91,12 +101,33 @@ private fun Mark(icon: Int, label: Int, tint: androidx.compose.ui.graphics.Color
     androidx.compose.foundation.layout.Spacer(Modifier.size(4.dp))
 }
 
+/**
+ * A kept file on its way to the device: a small ring filling with its
+ * download, empty while it waits (for a network, or for Wi-Fi). Only these
+ * rows read the progress, so a download redraws its own row alone.
+ */
+@Composable
+private fun FetchMark(fetch: Fetch?, name: String) {
+    val done = fetch?.progress?.collectAsState()?.value?.get(fetch.id) ?: 0L
+    val share = if (fetch != null && fetch.size > 0) (done.toFloat() / fetch.size).coerceIn(0f, 1f) else 0f
+    androidx.compose.material3.CircularProgressIndicator(
+        progress = { share },
+        modifier = Modifier.size(14.dp).testTag("fetching:$name").semantics { contentDescription = "${(share * 100).toInt()}%" },
+        strokeWidth = 2.dp,
+        trackColor = MaterialTheme.colorScheme.outlineVariant,
+    )
+    androidx.compose.foundation.layout.Spacer(Modifier.size(4.dp))
+}
+
 /** The row's picture: a thumbnail, fetched off the main thread. */
 @Composable
 fun Picture(core: HearthInterface, e: FileEntry) {
     val px = with(LocalDensity.current) { THUMB.roundToPx() }
     val key = "${e.path}|${e.etag}|$px"
-    val thumb by produceState(decoded.get(key), key) {
+    // Keyed by the entry: a list without keys hands this slot another
+    // entry when its rows move (a new sort, a reload), and a state kept
+    // across that would show the last entry's picture.
+    val thumb by androidx.compose.runtime.key(key) { produceState(decoded.get(key), key) {
         if (value != null || !e.hasPreview || e.id < 0) return@produceState
         val span = com.danvics.hearth.app.Timings.THUMB + " " + e.path
         com.danvics.hearth.app.Timings.start(span)
@@ -110,7 +141,7 @@ fun Picture(core: HearthInterface, e: FileEntry) {
             decoded.put(key, it)
             com.danvics.hearth.app.Timings.end(span)
         }
-    }
+    } }
     Box(Modifier.size(THUMB), contentAlignment = Alignment.Center) {
         val t = thumb
         if (t != null) {

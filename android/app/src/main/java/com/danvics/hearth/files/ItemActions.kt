@@ -78,7 +78,8 @@ enum class Action(val label: Int, val tag: String) {
             }
             if (e.perms and 16L != 0L) add(Sharing)
             add(if (e.favourite) Unfavourite else Favourite)
-            add(if (e.onDevice == OnDevice.KEPT) Unkeep else Keep)
+            // Kept, or on its way: either is undone by Remove download.
+            add(if (e.onDevice == OnDevice.KEPT || e.onDevice == OnDevice.FETCHING) Unkeep else Keep)
             if (!e.isDir) add(Download)
             if (e.perms and 8L != 0L) {
                 add(Rename)
@@ -138,7 +139,8 @@ fun ActionIcon(a: Action) {
         Action.Sharing -> R.drawable.ic_people
         Action.Favourite -> R.drawable.ic_star_outline
         Action.Unfavourite -> R.drawable.ic_star
-        Action.Keep, Action.Unkeep -> R.drawable.ic_on_device
+        Action.Keep -> R.drawable.ic_make_offline
+        Action.Unkeep -> R.drawable.ic_remove_download
         Action.Download -> R.drawable.ic_download
         Action.Rename -> R.drawable.ic_edit
         Action.Move -> R.drawable.ic_app_files
@@ -252,7 +254,7 @@ internal fun folders(core: HearthInterface, dir: String): List<FileEntry> = try 
     val out = ArrayList<FileEntry>()
     var offset = 0uL
     while (offset < n) {
-        val page = core.folderPage(dir, offset, 200u)
+        val page = core.folderPage(dir, FolderRows.BY_NAME, offset, 200u)
         val dirs = page.takeWhile { it.isDir }
         out += dirs
         if (dirs.size < page.size) break

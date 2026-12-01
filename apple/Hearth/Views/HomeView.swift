@@ -1,7 +1,8 @@
 // Home, where the app opens (docs/design.md, "Home"): the round quick
 // actions (Upload photos, Upload files, Scan, New folder; into one's
 // top folder), the one-time card pointing to Hearth in the Files app
-// (iPhone and iPad), and the recent files in a soft card. Drawn from the
+// (iPhone and iPad), the recent files in a soft card, and the favourites
+// in another when there are any (both in Hearth's order). Drawn from the
 // device's cache first; Hearth's answer follows behind.
 
 import HearthCore
@@ -17,6 +18,8 @@ struct HomeView: View {
     let presenter: Presenter
     /// Files' Recent, from "See all".
     let seeAll: () -> Void
+    /// Files' Favourites, from the favourites' "See all".
+    let seeFavourites: () -> Void
     @Environment(AppModel.self) private var app
     @Environment(\.colours) private var colours
     /// Home's card about the Files app was dismissed.
@@ -24,9 +27,12 @@ struct HomeView: View {
     private static let formats = Formats()
     /// How many recent files the card lists before "See all".
     private static let shown = 8
+    /// How many favourites their card lists before "See all".
+    private static let favouritesShown = 5
 
     var body: some View {
-        let recent = files.place(.recent)
+        let recent = files.homePlace(.recent)
+        let favourites = files.homePlace(.favourites)
         ScrollView {
             VStack(spacing: 16) {
                 quickActions
@@ -48,7 +54,8 @@ struct HomeView: View {
                         if recent.count > 0 {
                             ForEach(0..<min(recent.count, Self.shown), id: \.self) { i in
                                 if let row = recent.row(at: i), !row.notPlaced {
-                                    FileRow(entry: row.entry, formats: Self.formats, files: files, presenter: presenter, app: app)
+                                    FileRow(entry: row.entry, formats: Self.formats, files: files, presenter: presenter, app: app,
+                                            swipes: false)
                                 }
                             }
                             // The cold start's end: Home's rows on screen.
@@ -65,6 +72,28 @@ struct HomeView: View {
                     .padding(.bottom, 8)
                 }
                 .accessibilityIdentifier("home.recent")
+                if favourites.count > 0 {
+                    SoftCard {
+                        VStack(alignment: .leading, spacing: 0) {
+                            HStack {
+                                Text("Favourites").font(.headline)
+                                Spacer()
+                                Button("See all", action: seeFavourites).accessibilityIdentifier("home.favourites.seeall")
+                            }
+                            .padding(.horizontal, gutter)
+                            .padding(.top, 14)
+                            .padding(.bottom, 4)
+                            ForEach(0..<min(favourites.count, Self.favouritesShown), id: \.self) { i in
+                                if let row = favourites.row(at: i) {
+                                    FileRow(entry: row.entry, formats: Self.formats, files: files, presenter: presenter, app: app,
+                                            swipes: false)
+                                }
+                            }
+                        }
+                        .padding(.bottom, 8)
+                    }
+                    .accessibilityIdentifier("home.favourites")
+                }
             }
             .padding(.horizontal, gutter)
             .padding(.bottom, gutter)
@@ -72,8 +101,14 @@ struct HomeView: View {
         .background(Color(colours.page))
         .accessibilityIdentifier("home")
         .navigationTitle("Home")
-        .refreshable { await recent.refresh() }
-        .task { await recent.refresh() }
+        .refreshable {
+            await recent.refresh()
+            await favourites.refresh()
+        }
+        .task {
+            await recent.refresh()
+            await favourites.refresh()
+        }
         .onAppear { app.budgets.step("home") }
     }
 

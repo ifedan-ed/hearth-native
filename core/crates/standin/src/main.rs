@@ -29,6 +29,12 @@
 //!     tests resetting the tree beside an updater test do not take it
 //!     away), signed with a test key (`GET /standin/release-key`);
 //!     `--release-apk PATH` is the Android build's file;
+//!   - no network: after `POST /standin/network` with `{"up": false}`
+//!     every call but the stand-in's own is answered with bytes that are
+//!     no HTTP, so a client fails as it does with no network (the core's
+//!     Offline) while the test runner can still bring it back with
+//!     `{"up": true}` (the emulator reaches the stand-in through adb's
+//!     reverse tunnel, which airplane mode leaves up);
 //!   - remote wipe: the account `wipe` (password `wipe`) sees demo's
 //!     files; after `POST /standin/wipe` its calls answer 401
 //!     `device_wiped`, as Hearth does for a wiped device, until the next
@@ -93,7 +99,19 @@ fn handle(state: &Mutex<State>, mut req: Request) {
         .iter()
         .map(|h| (h.field.as_str().as_str().to_ascii_lowercase(), h.value.as_str().to_string()))
         .collect();
-    let answer = state.lock().unwrap_or_else(|e| e.into_inner()).answer(req.method(), &url, &headers, body);
+    let mut state = state.lock().unwrap_or_else(|e| e.into_inner());
+    if state.down && !url.path().starts_with("/standin/") {
+        drop(state);
+        // No answer a client can read: hyper (the core's HTTP) fails on
+        // it at once and drops the connection, as with no network.
+        use std::io::Write;
+        let mut w = req.into_writer();
+        let _ = w.write_all(b"NO NETWORK\r\n\r\n");
+        let _ = w.flush();
+        return;
+    }
+    let answer = state.answer(req.method(), &url, &headers, body);
+    drop(state);
     let _ = req.respond(answer);
 }
 
@@ -134,6 +152,8 @@ struct State {
     /// `POST /standin/wipe` was called: the account `wipe`'s calls answer
     /// 401 `device_wiped`.
     wiped: bool,
+    /// `POST /standin/network` `{"up": false}`: no call is answered.
+    down: bool,
     /// The last mailed-code start's state.
     state: String,
     /// Web tickets not used yet.
@@ -167,6 +187,12 @@ impl State {
             self.tree = files::Tree::fixed();
             self.dav.reset();
             self.wiped = false;
+            self.down = false;
+            return json_answer(204, &Value::Null);
+        }
+        if *m == Method::Post && url.path() == "/standin/network" {
+            let up: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
+            self.down = !up["up"].as_bool().unwrap_or(true);
             return json_answer(204, &Value::Null);
         }
         if *m == Method::Post && url.path() == "/standin/wipe" {

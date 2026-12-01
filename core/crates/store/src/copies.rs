@@ -130,6 +130,20 @@ impl Store {
         Ok(())
     }
 
+    /// Every copy on the device, kept or opened (removing every download).
+    pub fn all_copies(&self) -> Result<Vec<Copy>, Error> {
+        let conn = self.conn();
+        let mut st = conn.prepare_cached("SELECT path, id, local, etag, size, kept, used_at FROM copies")?;
+        let rows = st.query_map([], copy_of)?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// Removes every pin.
+    pub fn unpin_all(&self) -> Result<(), Error> {
+        self.conn().execute("DELETE FROM pins", [])?;
+        Ok(())
+    }
+
     /// Every pin: (path, is a folder).
     pub fn pins(&self) -> Result<Vec<(String, bool)>, Error> {
         let conn = self.conn();

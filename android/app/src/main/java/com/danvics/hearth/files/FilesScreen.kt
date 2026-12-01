@@ -47,12 +47,16 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.foundation.background
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -274,6 +278,7 @@ private fun ListPane(
                 )
                 if (!searching && !wide && atTop) PlaceChips(model)
                 if (!searching && place.shared) SharedTabs(model)
+                if (!searching) SortBar(model)
                 if (model.fetching != null) LinearProgressIndicator(Modifier.fillMaxWidth().testTag("fetching"))
             }
         },
@@ -318,6 +323,59 @@ private fun title(model: FilesModel): String = when {
     model.place == Place.MyFiles -> model.current.substringAfterLast('/')
     model.place.shared -> stringResource(R.string.shared)
     else -> stringResource(model.place.label)
+}
+
+/**
+ * The sort head over a list, and its menu: Name, Date modified, Size, Kind (a second tap on the
+ * one chosen turns its direction, as the web's column heads do), the
+ * direction itself, and Folders first. The choice is the place's (Recent
+ * keeps its own) and the core keeps it on the device.
+ */
+@Composable
+private fun SortBar(model: FilesModel) {
+    var open by remember { mutableStateOf(false) }
+    val sort = model.sort
+    // The list's head, as Drive's and the web's: the key and its arrow.
+    Box(Modifier.fillMaxWidth().padding(start = 4.dp)) {
+        TextButton(onClick = { open = true }, modifier = Modifier.testTag("sort")) {
+            Icon(painterResource(R.drawable.ic_sort), null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.width(6.dp))
+            val key = SORT_KEYS.first { it.first == sort.key }.second
+            Text(stringResource(key) + if (sort.descending) " ↓" else " ↑", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }, modifier = Modifier.testTag("sort-menu")) {
+            for ((key, label) in SORT_KEYS) {
+                SortItem(label, sort.key == key, "sort:${key.name}") {
+                    model.setSort(if (sort.key == key) sort.copy(descending = !sort.descending) else sort.copy(key = key))
+                }
+            }
+            HorizontalDivider()
+            SortItem(R.string.ascending, !sort.descending, "sort:asc") { model.setSort(sort.copy(descending = false)) }
+            SortItem(R.string.descending, sort.descending, "sort:desc") { model.setSort(sort.copy(descending = true)) }
+            HorizontalDivider()
+            SortItem(R.string.folders_first, sort.foldersFirst, "sort:folders") { model.setSort(sort.copy(foldersFirst = !sort.foldersFirst)) }
+        }
+    }
+}
+
+/** The sort menu's keys and their labels, in the menu's order. */
+private val SORT_KEYS = listOf(
+    com.danvics.hearth.core.SortKey.NAME to R.string.sort_name,
+    com.danvics.hearth.core.SortKey.MODIFIED to R.string.sort_modified,
+    com.danvics.hearth.core.SortKey.SIZE to R.string.sort_size,
+    com.danvics.hearth.core.SortKey.KIND to R.string.sort_kind,
+)
+
+/** One of the sort menu's rows: its label, a check when it is on. The
+ *  menu stays open, so several choices are one visit. */
+@Composable
+private fun SortItem(label: Int, on: Boolean, tag: String, onClick: () -> Unit) {
+    DropdownMenuItem(
+        text = { Text(stringResource(label)) },
+        trailingIcon = { if (on) Icon(painterResource(R.drawable.ic_check), null, tint = MaterialTheme.colorScheme.primary) },
+        onClick = onClick,
+        modifier = Modifier.testTag(tag).semantics { selected = on },
+    )
 }
 
 /** Phones: the places as chips under the bar, in a row that scrolls
@@ -429,7 +487,8 @@ private fun NewItem(label: Int, icon: Int, tag: String, onClick: () -> Unit) {
     DropdownMenuItem(text = { Text(stringResource(label)) }, leadingIcon = { Icon(painterResource(icon), null) }, onClick = onClick, modifier = Modifier.testTag(tag))
 }
 
-/** A row with its menu. */
+/** A row with its menu and its swipes (the same actions as the sheet's
+ *  Make available offline and Add to favourites: [SwipeRow]). */
 @Composable
 private fun Item(model: FilesModel, e: FileEntry, selected: Boolean, act: (FileEntry, Action) -> Unit, sub: String? = null) {
     var menu by remember { mutableStateOf(false) }
@@ -437,13 +496,68 @@ private fun Item(model: FilesModel, e: FileEntry, selected: Boolean, act: (FileE
         if (!x.isDir) Timings.start(Timings.OPEN_FILE)
         model.open(x)
     }
-    EntryRow(model.core, e, selected, open, sub) {
-        if (Action.of(e).isNotEmpty()) {
-            Box {
-                MenuButton(e) { menu = true }
-                ItemMenu(model.core, e, menu, onDismiss = { menu = false }) { act(e, it) }
+    val fetch = model.fetchOf(e)
+    val row = @Composable {
+        EntryRow(model.core, e, selected, open, sub, fetch) {
+            if (Action.of(e).isNotEmpty()) {
+                Box {
+                    MenuButton(e) { menu = true }
+                    ItemMenu(model.core, e, menu, onDismiss = { menu = false }) { act(e, it) }
+                }
             }
         }
+    }
+    // Not in one's files yet (a share to add first): nothing to swipe.
+    if (e.path.isEmpty()) row() else SwipeRow(e, act, row)
+}
+
+/**
+ * A row's swipes, as Outlook's and Files by Google's: towards the end,
+ * Make available offline (or Remove download); towards the start, Add
+ * to favourites (or Remove). Past the threshold the action runs and the
+ * row springs back; the colour and icon behind say which it is.
+ */
+@Composable
+private fun SwipeRow(e: FileEntry, act: (FileEntry, Action) -> Unit, content: @Composable () -> Unit) {
+    val state = androidx.compose.material3.rememberSwipeToDismissBoxState()
+    val kept = Action.Unkeep in Action.of(e)
+    // The row as it is now (the lambda below outlives this composition).
+    val now by androidx.compose.runtime.rememberUpdatedState(e)
+    val run by androidx.compose.runtime.rememberUpdatedState(act)
+    // Once per swipe that went past the threshold: the action, then the
+    // row back in place with its new mark. (Not the box's onDismiss: that
+    // is called again on every recomposition while the box is dismissed.)
+    LaunchedEffect(state.settledValue) {
+        val x = now
+        val keptNow = Action.Unkeep in Action.of(x)
+        when (state.settledValue) {
+            androidx.compose.material3.SwipeToDismissBoxValue.StartToEnd -> run(x, if (keptNow) Action.Unkeep else Action.Keep)
+            androidx.compose.material3.SwipeToDismissBoxValue.EndToStart -> run(x, if (x.favourite) Action.Unfavourite else Action.Favourite)
+            androidx.compose.material3.SwipeToDismissBoxValue.Settled -> return@LaunchedEffect
+        }
+        state.snapTo(androidx.compose.material3.SwipeToDismissBoxValue.Settled)
+    }
+    androidx.compose.material3.SwipeToDismissBox(
+        state = state,
+        modifier = Modifier.testTag("swipe:${e.name}"),
+        backgroundContent = {
+            val toEnd = state.dismissDirection == androidx.compose.material3.SwipeToDismissBoxValue.StartToEnd
+            val (fill, icon, label) = if (toEnd) {
+                Triple(MaterialTheme.colorScheme.primary, if (kept) R.drawable.ic_remove_download else R.drawable.ic_make_offline, if (kept) R.string.remove_offline else R.string.keep_offline)
+            } else {
+                Triple(com.danvics.hearth.ui.favouriteColour(), if (e.favourite) R.drawable.ic_star_off else R.drawable.ic_star, if (e.favourite) R.string.remove_favourite else R.string.add_favourite)
+            }
+            Box(
+                Modifier.fillMaxSize().background(fill).padding(horizontal = 24.dp),
+                contentAlignment = if (toEnd) Alignment.CenterStart else Alignment.CenterEnd,
+            ) {
+                Icon(painterResource(icon), stringResource(label), tint = Color.White)
+            }
+        },
+    ) {
+        // The row's own ground while it moves, so the colour shows only
+        // in the gap it leaves.
+        Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background)) { content() }
     }
 }
 
@@ -455,6 +569,7 @@ private fun FolderList(model: FilesModel, rows: FolderRows, wide: Boolean, act: 
     val selected = model.selected?.takeIf { wide }
     LazyColumn(
         state = state,
+        contentPadding = underNewButton(wide),
         modifier = Modifier
             .fillMaxSize()
             .testTag("folder-list")
@@ -491,6 +606,11 @@ private fun FolderContent(model: FilesModel, rows: FolderRows, wide: Boolean, ac
     }
 }
 
+/** Room under a tablet's list for Files' own New button, so the last row
+ *  can be scrolled clear of it (its menu is not under the button). */
+private fun underNewButton(wide: Boolean) =
+    androidx.compose.foundation.layout.PaddingValues(bottom = if (wide) 88.dp else 0.dp)
+
 /** A list (favourites, recent, shared), its rows' second lines by kind. */
 @Composable
 private fun ListContent(model: FilesModel, rows: ListRows, wide: Boolean, act: (FileEntry, Action) -> Unit) {
@@ -499,7 +619,7 @@ private fun ListContent(model: FilesModel, rows: ListRows, wide: Boolean, act: (
         return
     }
     val selected = model.selected?.takeIf { wide }
-    LazyColumn(Modifier.fillMaxSize().testTag("list")) {
+    LazyColumn(Modifier.fillMaxSize().testTag("list"), contentPadding = underNewButton(wide)) {
         items(count = rows.count) { i ->
             val r = rows.row(i) ?: return@items
             Item(model, r.entry, r.entry.id == selected?.id, act, subOf(model.place, r))
@@ -523,7 +643,7 @@ private fun EntryList(model: FilesModel, rows: List<FileEntry>, wide: Boolean, a
         return
     }
     val selected = model.selected?.takeIf { wide }
-    LazyColumn(Modifier.fillMaxSize().testTag("list")) {
+    LazyColumn(Modifier.fillMaxSize().testTag("list"), contentPadding = underNewButton(wide)) {
         items(rows.size) { i -> Item(model, rows[i], rows[i].path == selected?.path, act) }
     }
 }

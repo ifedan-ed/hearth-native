@@ -2,7 +2,7 @@
 //! change numbers (for the system's file browsers) and the names index
 //! (search on the device).
 
-use super::{ENTRY_COLS, Entry, Error, Folder, Store, below, entry_of, next_seq, rebase};
+use super::{ENTRY_COLS, Entry, Error, Folder, Sort, Store, below, entry_of, next_seq, rebase};
 use rusqlite::{OptionalExtension, params};
 use std::collections::HashMap;
 
@@ -107,16 +107,47 @@ impl Store {
         Ok(st.query_row([parent], |r| r.get(0))?)
     }
 
-    /// A page of the cached folder in display order: folders first, then
-    /// by name.
-    pub fn page(&self, parent: &str, offset: u64, limit: u64) -> Result<Vec<Entry>, Error> {
+    /// A page of the cached folder in `sort`'s order.
+    ///
+    /// Folders first is read as two ranges of the sort's index (the
+    /// folders', then the files'), each walked forwards or backwards: a
+    /// single ORDER BY with folders first and a descending key would mix
+    /// directions, which no index serves, and SQLite would sort the whole
+    /// folder for every page. Folders among the files is one ORDER BY
+    /// (a sort of the folder; measured within the first-rows budget).
+    pub fn page(&self, parent: &str, sort: &Sort, offset: u64, limit: u64) -> Result<Vec<Entry>, Error> {
         let conn = self.conn();
+        if !sort.folders_first {
+            let mut st = conn.prepare_cached(&format!(
+                "SELECT {ENTRY_COLS} FROM entries WHERE parent = ?1 ORDER BY {} LIMIT ?2 OFFSET ?3",
+                sort.terms("")
+            ))?;
+            let rows = st.query_map(params![parent, limit as i64, offset as i64], entry_of)?;
+            return Ok(rows.collect::<Result<_, _>>()?);
+        }
+        let dirs: u64 = conn
+            .prepare_cached("SELECT count(*) FROM entries WHERE parent = ?1 AND is_dir = 1")?
+            .query_row([parent], |r| r.get(0))?;
         let mut st = conn.prepare_cached(&format!(
-            "SELECT {ENTRY_COLS} FROM entries WHERE parent = ?1
-             ORDER BY is_dir DESC, name COLLATE NOCASE, name LIMIT ?2 OFFSET ?3"
+            "SELECT {ENTRY_COLS} FROM entries WHERE parent = ?1 AND is_dir = ?2 ORDER BY {} LIMIT ?3 OFFSET ?4",
+            sort.terms("")
         ))?;
-        let rows = st.query_map(params![parent, limit as i64, offset as i64], entry_of)?;
-        Ok(rows.collect::<Result<_, _>>()?)
+        let mut out = Vec::with_capacity(limit.min(1_000) as usize);
+        if offset < dirs {
+            let rows = st.query_map(params![parent, true, limit.min(dirs - offset) as i64, offset as i64], entry_of)?;
+            for r in rows {
+                out.push(r?);
+            }
+        }
+        let left = limit - out.len() as u64;
+        if left > 0 {
+            let from = offset.saturating_sub(dirs);
+            let rows = st.query_map(params![parent, false, left as i64, from as i64], entry_of)?;
+            for r in rows {
+                out.push(r?);
+            }
+        }
+        Ok(out)
     }
 
     /// One cached entry by path.
@@ -264,17 +295,33 @@ impl Store {
         Ok(Changes { updated, gone, seq: last, more })
     }
 
-    /// Entries whose names have words starting with the words of `q`,
-    /// folders first, at most `limit`.
-    pub fn search(&self, q: &str, limit: u64) -> Result<Vec<Entry>, Error> {
+    /// Entries whose names have words starting with the words of `q`:
+    /// the `limit` best matches (folders first), in `sort`'s order.
+    pub fn search(&self, q: &str, sort: &Sort, limit: u64) -> Result<Vec<Entry>, Error> {
         let Some(m) = fts_query(q) else { return Ok(Vec::new()) };
         let conn = self.conn();
         let cols = ENTRY_COLS.split(", ").map(|c| format!("e.{c}")).collect::<Vec<_>>().join(", ");
         let mut st = conn.prepare_cached(&format!(
-            "SELECT {cols} FROM entries_names n JOIN entries e ON e.rowid = n.rowid
-             WHERE entries_names MATCH ?1 ORDER BY e.is_dir DESC, n.rank, e.name COLLATE NOCASE LIMIT ?2"
+            "SELECT {ENTRY_COLS} FROM (
+                 SELECT {cols} FROM entries_names n JOIN entries e ON e.rowid = n.rowid
+                 WHERE entries_names MATCH ?1 ORDER BY e.is_dir DESC, n.rank, e.name COLLATE NOCASE LIMIT ?2)
+             ORDER BY {}",
+            sort.order("")
         ))?;
         let rows = st.query_map(params![m, limit as i64], entry_of)?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// The entries the person pinned (each a file, or a folder kept with
+    /// everything below it) that are in the cache, in `sort`'s order.
+    pub fn pinned_entries(&self, sort: &Sort) -> Result<Vec<Entry>, Error> {
+        let conn = self.conn();
+        let cols = ENTRY_COLS.split(", ").map(|c| format!("e.{c}")).collect::<Vec<_>>().join(", ");
+        let mut st = conn.prepare_cached(&format!(
+            "SELECT {cols} FROM pins p JOIN entries e ON e.path = p.path ORDER BY {}",
+            sort.order("e.")
+        ))?;
+        let rows = st.query_map([], entry_of)?;
         Ok(rows.collect::<Result<_, _>>()?)
     }
 

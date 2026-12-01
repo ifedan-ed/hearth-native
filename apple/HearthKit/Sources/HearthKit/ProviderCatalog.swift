@@ -51,7 +51,7 @@ public struct ProviderCatalog: Sendable {
     /// page's offset (nil: the last page).
     public func page(_ container: String, from offset: UInt64) throws -> (items: [FileEntry], next: UInt64?) {
         guard let path = path(of: container) else { throw CoreError.Internal(message: "no such folder") }
-        let items = try core.folderPage(path: path, offset: offset, limit: Self.pageSize)
+        let items = try core.folderPage(path: path, sort: .byName, offset: offset, limit: Self.pageSize)
         let next = items.count == Int(Self.pageSize) ? offset + Self.pageSize : nil
         return (items, next)
     }

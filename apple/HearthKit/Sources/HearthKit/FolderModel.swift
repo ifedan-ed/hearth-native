@@ -39,15 +39,20 @@ public final class FolderModel {
     @ObservationIgnored private var pages: [Int: [FileEntry]] = [:]
     @ObservationIgnored private let core: any HearthProtocol
     @ObservationIgnored private let budgets: Budgets
+    /// The order rows are read in, asked at each page's read (the core
+    /// orders them from an index per sort); Files reloads every folder
+    /// when it changes.
+    @ObservationIgnored private let sort: @MainActor () -> FileSort
     /// When the model was made, until its first row is drawn from the cache.
     @ObservationIgnored private var openedAt: ContinuousClock.Instant?
     /// From the model being made to its view on screen.
     @ObservationIgnored private var viewAfter: Duration?
 
-    init(core: any HearthProtocol, path: String, budgets: Budgets) {
+    init(core: any HearthProtocol, path: String, budgets: Budgets, sort: @escaping @MainActor () -> FileSort = { .byName }) {
         self.core = core
         self.path = path
         self.budgets = budgets
+        self.sort = sort
         let opened = ContinuousClock.now
         reload()
         openedAt = count > 0 ? opened : nil
@@ -68,7 +73,7 @@ public final class FolderModel {
         let page = index / Self.pageSize
         if pages[page] == nil {
             let offset = UInt64(page * Self.pageSize)
-            pages[page] = try? core.folderPage(path: path, offset: offset, limit: UInt64(Self.pageSize))
+            pages[page] = try? core.folderPage(path: path, sort: sort(), offset: offset, limit: UInt64(Self.pageSize))
         }
         guard let rows = pages[page], index % Self.pageSize < rows.count else { return nil }
         return rows[index % Self.pageSize]
@@ -127,9 +132,19 @@ public final class FolderModel {
     }
 }
 
+extension FileSort {
+    /// By name, A to Z, folders first: the order Files opens with, and the
+    /// one the system's file browser and the pickers are given.
+    public static var byName: FileSort { FileSort(key: .name, descending: false, foldersFirst: true) }
+}
+
 /// The signed-in account's Files: one model per folder and place for the
 /// session (going back finds it as it was left), the search, the
-/// transfers, and the notice of a change Hearth refused.
+/// transfers, the sort, and the notice of a change Hearth refused.
+///
+/// The sort is the core's, kept in the account's store on this device:
+/// one for every list but Recent, which keeps its own (newest first until
+/// the person picks another). Changing it reads every list again.
 @MainActor
 @Observable
 public final class FilesModel {
@@ -137,32 +152,78 @@ public final class FilesModel {
     public var notice: String?
     public let search: SearchModel
     public let transfers: TransfersModel
+    /// The order of every list but Recent (folders, Favourites, Shared,
+    /// Offline, the search).
+    public private(set) var filesSort: FileSort
+    /// Recent's own order.
+    public private(set) var recentSort: FileSort
     @ObservationIgnored private var folders: [String: FolderModel] = [:]
     @ObservationIgnored private var placeModels: [Place: PlaceModel] = [:]
+    /// Home's lists, in Hearth's own order (the newest recent files).
+    @ObservationIgnored private var homeModels: [Place: PlaceModel] = [:]
     @ObservationIgnored let core: any HearthProtocol
     @ObservationIgnored private let budgets: Budgets
 
     init(core: any HearthProtocol, budgets: Budgets) {
         self.core = core
         self.budgets = budgets
+        filesSort = (try? core.filesSort(scope: .files)) ?? .byName
+        recentSort = (try? core.filesSort(scope: .recent)) ?? FileSort(key: .modified, descending: true, foldersFirst: true)
         search = SearchModel(core: core)
         transfers = TransfersModel(core: core)
+        search.sort = { [weak self] in self?.filesSort ?? .byName }
     }
 
     /// The folder at `path`, made on first use.
     public func folder(_ path: String) -> FolderModel {
         if let folder = folders[path] { return folder }
-        let folder = FolderModel(core: core, path: path, budgets: budgets)
+        let folder = FolderModel(core: core, path: path, budgets: budgets) { [weak self] in self?.filesSort ?? .byName }
         folders[path] = folder
         return folder
     }
 
-    /// A place other than My files, made on first use.
+    /// A place other than My files, made on first use, in its sort.
     public func place(_ place: Place) -> PlaceModel {
         if let m = placeModels[place] { return m }
-        let m = PlaceModel(core: core, place: place)
+        let m = PlaceModel(core: core, place: place) { [weak self] in self?.sort(for: place) }
         placeModels[place] = m
         return m
+    }
+
+    /// A place as Home shows it: in Hearth's order.
+    public func homePlace(_ place: Place) -> PlaceModel {
+        if let m = homeModels[place] { return m }
+        let m = PlaceModel(core: core, place: place) { nil }
+        homeModels[place] = m
+        return m
+    }
+
+    /// The sort `place` is shown in (Recent its own; My files and the
+    /// rest the Files sort).
+    public func sort(for place: Place) -> FileSort {
+        place == .recent ? recentSort : filesSort
+    }
+
+    /// Picks `place`'s sort: the core keeps it, every list is read again.
+    public func setSort(_ sort: FileSort, for place: Place) {
+        let scope: SortScope = place == .recent ? .recent : .files
+        if scope == .recent { recentSort = sort } else { filesSort = sort }
+        do {
+            try core.setFilesSort(scope: scope, sort: sort)
+        } catch {
+            tell(error)
+        }
+        for f in folders.values { f.reload() }
+        for m in placeModels.values { m.reload() }
+        search.reread()
+    }
+
+    /// A kept file's download under way or waiting: its share done, 0 to
+    /// 1 (nil when none is queued for `entry`).
+    public func fetched(_ entry: FileEntry) -> Double? {
+        guard entry.onDevice == .fetching else { return nil }
+        guard let t = transfers.items.first(where: { $0.kind == .download && $0.remote == entry.path && $0.state == .queued }) else { return 0 }
+        return transfers.fraction(t)
     }
 
     /// The top of the tree.
@@ -202,11 +263,13 @@ public final class FilesModel {
     func reloadShown() {
         for f in folders.values { f.reload() }
         for m in placeModels.values { m.reload() }
+        for m in homeModels.values { m.reload() }
     }
 
     func folderChanged(_ path: String) {
         folders[path]?.reload()
         // Favourites, shares and kept files may show rows of that folder.
         for m in placeModels.values { m.reload() }
+        for m in homeModels.values { m.reload() }
     }
 }
