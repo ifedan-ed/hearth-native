@@ -50,18 +50,15 @@ struct LaunchSettings {
     @MainActor
     func makeCore(observer: CoreObserver) throws -> Hearth {
         let (platform, name) = (Device.platform, Device.name)
-        if let group = try? Self.value("HearthAppGroup"), let d = UserDefaults(suiteName: group) {
-            d.set(platform, forKey: "device-platform")
-            d.set(name, forKey: "device-name")
-        }
+        GroupStore.set("device-platform", platform)
+        GroupStore.set("device-name", name)
         return try makeCore(observer: observer, platform: platform, deviceName: name)
     }
 
     /// The core in an extension: the platform and name the app kept.
     func makeExtensionCore(observer: CoreObserver) throws -> Hearth {
-        let d = (try? Self.value("HearthAppGroup")).flatMap { UserDefaults(suiteName: $0) }
-        return try makeCore(observer: observer, platform: d?.string(forKey: "device-platform") ?? "ios",
-                            deviceName: d?.string(forKey: "device-name") ?? "iPhone")
+        try makeCore(observer: observer, platform: GroupStore.get("device-platform") ?? "ios",
+                     deviceName: GroupStore.get("device-name") ?? "iPhone")
     }
 
     private func makeCore(observer: CoreObserver, platform: String, deviceName: String) throws -> Hearth {
@@ -96,9 +93,7 @@ struct LaunchSettings {
         // is typed, and that start must not undo the first one's work.
         let resets = env["HEARTH_TEST_RESET"] == "1" && !resetDone
         resetDone = true
-        if resets && asks, let group = try? value("HearthAppGroup") {
-            UserDefaults(suiteName: group)?.removeObject(forKey: "server-origin")
-        }
+        if resets && asks { GroupStore.set("server-origin", nil) }
         guard let origin = (asks ? nil : env["HEARTH_TEST_ORIGIN"]) ?? testOriginOfApp() ?? chosenServer else {
             // The reset's secrets go now; its data folder once a server is
             // typed (the next start, still counted as this one's reset).
@@ -134,14 +129,14 @@ struct LaunchSettings {
     /// The server typed in the Server field, the last one used (kept in
     /// the App Group for the extensions); nil until one is typed.
     static var chosenServer: String? {
-        guard let group = try? value("HearthAppGroup") else { return nil }
-        return UserDefaults(suiteName: group)?.string(forKey: "server-origin")
+        GroupStore.get("server-origin")
     }
 
     /// Keeps `origin` as the server. The app then starts again over it
     /// (HearthApp's Restart).
     static func choose(server origin: String) throws {
-        UserDefaults(suiteName: try value("HearthAppGroup"))?.set(origin, forKey: "server-origin")
+        _ = try value("HearthAppGroup")
+        GroupStore.set("server-origin", origin)
     }
 
     /// An app from before the Server field, signed in to the built-in
@@ -163,13 +158,13 @@ struct LaunchSettings {
     /// App Group, so its extensions (started by the system, with no test
     /// environment) talk to the same stand-in.
     private static func rememberTestOrigin(_ origin: String) {
-        guard Bundle.main.bundlePath.hasSuffix(".app"), let group = try? value("HearthAppGroup") else { return }
-        UserDefaults(suiteName: group)?.set(origin, forKey: "test-origin")
+        guard Bundle.main.bundlePath.hasSuffix(".app") else { return }
+        GroupStore.set("test-origin", origin)
     }
 
     private static func testOriginOfApp() -> String? {
-        guard !Bundle.main.bundlePath.hasSuffix(".app"), let group = try? value("HearthAppGroup") else { return nil }
-        return UserDefaults(suiteName: group)?.string(forKey: "test-origin")
+        guard !Bundle.main.bundlePath.hasSuffix(".app") else { return nil }
+        return GroupStore.get("test-origin")
     }
     #endif
 
