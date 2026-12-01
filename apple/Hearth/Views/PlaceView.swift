@@ -33,6 +33,7 @@ struct PlaceView: View {
         }
         .navigationTitle(model.place.title)
         .toolbar {
+            ToolbarItem(placement: .primaryAction) { SortMenu(files: files, place: model.place) }
             if model.status == .offline {
                 ToolbarItem(placement: FolderView.offlinePlacement) {
                     Label("Offline", systemImage: "wifi.slash")
@@ -75,25 +76,11 @@ struct PlaceView: View {
             .listRowBackground(Color.clear)
         } else {
             FileRow(entry: row.entry, formats: Self.formats, files: files, presenter: presenter, app: app, detail: row.detail,
-                    chevron: Self.ownChevron)
+                    chevron: Self.ownChevron, swipes: false)
                 .listRowInsets(EdgeInsets())
                 .listRowSeparator(.hidden)
                 .listRowBackground(Color.clear)
-                .swipeActions(edge: .trailing) {
-                    if row.entry.mayDelete {
-                        Button("Delete", systemImage: "trash", role: .destructive) { presenter.deleting = row.entry }
-                    }
-                    Button(row.entry.favourite ? "Unfavourite" : "Favourite", systemImage: row.entry.favourite ? "star.slash" : "star") {
-                        Task { await files.setFavourite(row.entry, !row.entry.favourite) }
-                    }
-                    .tint(Color(colours.favourite))
-                }
-                .swipeActions(edge: .leading) {
-                    Button(row.entry.onDevice == .kept ? "Online only" : "Offline", systemImage: "arrow.down.circle") {
-                        Task { await files.keepOffline(row.entry, row.entry.onDevice != .kept) }
-                    }
-                    .tint(.accentColor)
-                }
+                .modifier(ListSwipes(entry: row.entry, files: files, presenter: presenter))
         }
     }
 
@@ -156,8 +143,39 @@ struct SearchResults: View {
     /// A result, with the folder it is in as its second line.
     private func row(_ e: FileEntry) -> some View {
         FileRow(entry: e, formats: Self.formats, files: files, presenter: presenter, app: app, detail: e.parent,
-                chevron: PlaceView.ownChevron)
+                chevron: PlaceView.ownChevron, swipes: false)
             .listRowInsets(EdgeInsets())
             .listRowBackground(Color.clear)
+            .modifier(ListSwipes(entry: e, files: files, presenter: presenter))
+    }
+}
+
+/// A List row's swipes (the platform's own, in a List): the same as the
+/// lazy stack's SwipeActions, Make available offline towards the end and
+/// the star towards the start, with Delete beside the star.
+struct ListSwipes: ViewModifier {
+    let entry: FileEntry
+    let files: FilesModel
+    let presenter: Presenter
+    @Environment(\.colours) private var colours
+
+    func body(content: Content) -> some View {
+        let kept = entry.onDevice == .kept || entry.onDevice == .fetching
+        content
+            .swipeActions(edge: .trailing) {
+                Button(entry.favourite ? "Remove from favourites" : "Add to favourites", systemImage: entry.favourite ? "star.slash" : "star") {
+                    Task { await files.setFavourite(entry, !entry.favourite) }
+                }
+                .tint(Color(colours.favourite))
+                if entry.mayDelete {
+                    Button("Delete", systemImage: "trash", role: .destructive) { presenter.deleting = entry }
+                }
+            }
+            .swipeActions(edge: .leading) {
+                Button(kept ? "Remove download" : "Make available offline", systemImage: kept ? "icloud.slash" : "arrow.down.circle") {
+                    Task { await files.keepOffline(entry, !kept) }
+                }
+                .tint(Color(colours.accent))
+            }
     }
 }

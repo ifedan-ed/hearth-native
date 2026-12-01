@@ -126,6 +126,6 @@ struct FolderPickerList: View {
 
     private func read() {
         let n = (try? core.folderCount(path: dir)) ?? 0
-        folders = ((try? core.folderPage(path: dir, offset: 0, limit: n)) ?? []).filter(\.isDir)
+        folders = ((try? core.folderPage(path: dir, sort: .byName, offset: 0, limit: n)) ?? []).filter(\.isDir)
     }
 }

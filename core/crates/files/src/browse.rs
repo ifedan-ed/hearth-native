@@ -2,7 +2,7 @@
 
 use super::{Error, Files, entry, normal};
 use hearth_core_api::{Client, Conditional};
-use hearth_core_store::{Changes, Entry, Folder, now_ms};
+use hearth_core_store::{Changes, Entry, Folder, Sort, now_ms};
 
 impl Files {
     /// How many entries the cached folder has (0 if never listed).
@@ -10,9 +10,9 @@ impl Files {
         Ok(self.store.count(&normal(path))?)
     }
 
-    /// A page of the cached folder, folders first, then by name.
-    pub fn page(&self, path: &str, offset: u64, limit: u64) -> Result<Vec<Entry>, Error> {
-        Ok(self.store.page(&normal(path), offset, limit)?)
+    /// A page of the cached folder in `sort`'s order.
+    pub fn page(&self, path: &str, sort: &Sort, offset: u64, limit: u64) -> Result<Vec<Entry>, Error> {
+        Ok(self.store.page(&normal(path), sort, offset, limit)?)
     }
 
     /// Whether the folder was ever listed (an empty folder is not "not
@@ -61,9 +61,10 @@ impl Files {
         Ok(listing.changed)
     }
 
-    /// Cached entries whose names have words starting with those of `q`.
-    pub fn search_here(&self, q: &str, limit: u64) -> Result<Vec<Entry>, Error> {
-        Ok(self.store.search(q, limit)?)
+    /// Cached entries whose names have words starting with those of `q`
+    /// (the `limit` best), in `sort`'s order.
+    pub fn search_here(&self, q: &str, sort: &Sort, limit: u64) -> Result<Vec<Entry>, Error> {
+        Ok(self.store.search(q, sort, limit)?)
     }
 
     /// What changed in the cache since change number `seq`.

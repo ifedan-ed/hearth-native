@@ -13,6 +13,9 @@ import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
+import androidx.compose.ui.geometry.Offset
 
 /** Steps the flows share. */
 @OptIn(ExperimentalTestApi::class)
@@ -43,17 +46,17 @@ object Flows {
         }
     }
 
-    /** Waits for the row named [name] of the list shown, scrolling the
-     *  list to it (at the largest text a folder's last rows are below the
+    /** Waits up to [wait] ms for the row named [name] of the list shown
+     *  (longer for one an upload makes), scrolling the list to it (at the largest text a folder's last rows are below the
      *  screen, and a lazy list has not made them). */
-    fun ComposeTestRule.row(name: String) {
+    fun ComposeTestRule.row(name: String, wait: Long = WAIT) {
         val tag = "row:$name"
         // Most rows are on screen as soon as the list is: scrolling is only
         // tried once the list has had a few seconds to draw them (a scroll
         // through a list still loading could leave it far from its top).
         val scrollFrom = System.currentTimeMillis() + 4_000
         try {
-            waitUntil(WAIT) {
+            waitUntil(wait) {
                 if (onAllNodes(hasTestTag(tag)).fetchSemanticsNodes().size == 1) return@waitUntil true
                 if (System.currentTimeMillis() < scrollFrom) return@waitUntil false
                 for (list in listOf("folder-list", "list", "search-results")) {
@@ -100,6 +103,27 @@ object Flows {
         } catch (e: ComposeTimeoutException) {
             Device.shot("failed-" + tag.replace(':', '-'))
             throw e
+        }
+    }
+
+    /** Waits for the row named [name] and scrolls it wholly into view, so
+     *  a tap on its menu button lands on it (a row half under the list's
+     *  edge takes the tap on what covers it). */
+    fun ComposeTestRule.shownRow(name: String) {
+        row(name)
+        waitForIdle()
+        onNodeWithTag("row:$name").performScrollTo()
+        // A row at the list's very foot may lie under a tablet's New
+        // button: the list is drawn up a little (it has room for that).
+        for (list in listOf("folder-list", "list")) {
+            val lists = onAllNodes(hasTestTag(list)).fetchSemanticsNodes()
+            if (lists.size != 1) continue
+            val foot = lists[0].boundsInRoot.bottom
+            val rowFoot = onNodeWithTag("row:$name").fetchSemanticsNode().boundsInRoot.bottom
+            if (rowFoot > foot - 300f) {
+                onNode(hasTestTag(list)).performTouchInput { swipe(Offset(centerX, bottom - 20f), Offset(centerX, bottom - 320f), 400L) }
+                waitForIdle()
+            }
         }
     }
 

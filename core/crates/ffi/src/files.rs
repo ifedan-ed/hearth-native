@@ -18,6 +18,81 @@ pub enum OnDevice {
     Opened,
     /// Kept offline (pinned, or inside a pinned folder).
     Kept,
+    /// Kept offline, its bytes not on the device yet: downloading, or
+    /// waiting (for a network, or for Wi-Fi). How far a download is comes
+    /// from the observer's `transfer_progress`, by the transfer's id.
+    Fetching,
+}
+
+/// What rows are ordered by (hearth-core-store's SortKey).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum SortKey {
+    /// The name, without case.
+    Name,
+    /// The last change.
+    Modified,
+    /// Bytes.
+    Size,
+    /// The type (MIME), then the name.
+    Kind,
+}
+
+/// One order of rows: the key, its direction, and folders first or not.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+pub struct FileSort {
+    /// What is compared first.
+    pub key: SortKey,
+    /// Largest, newest or last first.
+    pub descending: bool,
+    /// Folders before files.
+    pub folders_first: bool,
+}
+
+/// Which lists a remembered sort is for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum SortScope {
+    /// Folders, Favourites, Shared, Offline and the search.
+    Files,
+    /// Recent (newest first until the person picks another).
+    Recent,
+}
+
+impl FileSort {
+    /// By name, A to Z, folders first (hearth-core-store's Sort::NAME).
+    pub const BY_NAME: FileSort = FileSort { key: SortKey::Name, descending: false, folders_first: true };
+}
+
+impl From<FileSort> for store::Sort {
+    fn from(s: FileSort) -> Self {
+        let key = match s.key {
+            SortKey::Name => store::SortKey::Name,
+            SortKey::Modified => store::SortKey::Modified,
+            SortKey::Size => store::SortKey::Size,
+            SortKey::Kind => store::SortKey::Kind,
+        };
+        store::Sort { key, descending: s.descending, folders_first: s.folders_first }
+    }
+}
+
+impl From<store::Sort> for FileSort {
+    fn from(s: store::Sort) -> Self {
+        let key = match s.key {
+            store::SortKey::Name => SortKey::Name,
+            store::SortKey::Modified => SortKey::Modified,
+            store::SortKey::Size => SortKey::Size,
+            store::SortKey::Kind => SortKey::Kind,
+        };
+        FileSort { key, descending: s.descending, folders_first: s.folders_first }
+    }
+}
+
+impl From<SortScope> for files::SortScope {
+    fn from(s: SortScope) -> Self {
+        match s {
+            SortScope::Files => files::SortScope::Files,
+            SortScope::Recent => files::SortScope::Recent,
+        }
+    }
 }
 
 /// One file or folder.
@@ -402,10 +477,17 @@ impl Hearth {
         Ok(self.files()?.listed(&path)?)
     }
 
-    /// A page of the cached folder: folders first, then by name.
-    pub fn folder_page(&self, path: String, offset: u64, limit: u64) -> Result<Vec<FileEntry>, CoreError> {
+    /// A page of the cached folder in `sort`'s order (the system's file
+    /// browsers, which sort for themselves, ask by name).
+    pub fn folder_page(
+        &self,
+        path: String,
+        sort: FileSort,
+        offset: u64,
+        limit: u64,
+    ) -> Result<Vec<FileEntry>, CoreError> {
         let f = self.files()?;
-        let rows = f.page(&path, offset, limit)?;
+        let rows = f.page(&path, &sort.into(), offset, limit)?;
         rows.into_iter().map(|e| row(&f, e)).collect()
     }
 
@@ -463,9 +545,9 @@ impl Hearth {
 
     /// Files and folders on the device whose names have words starting
     /// with those of `q`.
-    pub fn search_here(&self, q: String, limit: u64) -> Result<Vec<FileEntry>, CoreError> {
+    pub fn search_here(&self, q: String, sort: FileSort, limit: u64) -> Result<Vec<FileEntry>, CoreError> {
         let f = self.files()?;
-        f.search_here(&q, limit)?.into_iter().map(|e| row(&f, e)).collect()
+        f.search_here(&q, &sort.into(), limit)?.into_iter().map(|e| row(&f, e)).collect()
     }
 
     /// Finds by name on Hearth; the answer is the Search list.
@@ -485,10 +567,18 @@ impl Hearth {
         Ok(self.files()?.list_count(list.into())?)
     }
 
-    /// A page of a list.
-    pub fn list_page(&self, list: FileList, offset: u64, limit: u64) -> Result<Vec<ListEntry>, CoreError> {
+    /// A page of a list, in `sort`'s order (None: Hearth's order, as
+    /// Home's recent files are shown).
+    pub fn list_page(
+        &self,
+        list: FileList,
+        sort: Option<FileSort>,
+        offset: u64,
+        limit: u64,
+    ) -> Result<Vec<ListEntry>, CoreError> {
         let f = self.files()?;
-        f.list_page(list.into(), offset, limit)?
+        let sort = sort.map(store::Sort::from);
+        f.list_page(list.into(), sort.as_ref(), offset, limit)?
             .into_iter()
             .map(|r| {
                 Ok(ListEntry {
@@ -617,17 +707,59 @@ impl Hearth {
     }
 
     /// What the person keeps offline (each pin: a file, or a folder and
-    /// everything below it), by path; pins whose entry left the cache are
-    /// not listed.
-    pub fn kept_items(&self) -> Result<Vec<FileEntry>, CoreError> {
+    /// everything below it) in `sort`'s order; pins whose entry left the
+    /// cache are not listed.
+    pub fn kept_items(&self, sort: FileSort) -> Result<Vec<FileEntry>, CoreError> {
         let f = self.files()?;
-        let mut out = Vec::new();
-        for (path, _) in f.store().pins()? {
-            if let Some(e) = f.entry(&path)? {
-                out.push(row(&f, e)?);
-            }
+        f.kept_entries(&sort.into())?.into_iter().map(|e| row(&f, e)).collect()
+    }
+
+    /// The sort the person chose for `scope` on this device (its default
+    /// until then: by name, folders first; Recent newest first).
+    pub fn files_sort(&self, scope: SortScope) -> Result<FileSort, CoreError> {
+        Ok(self.files()?.sort(scope.into())?.into())
+    }
+
+    /// Keeps the person's sort for `scope`.
+    pub fn set_files_sort(&self, scope: SortScope, sort: FileSort) -> Result<(), CoreError> {
+        Ok(self.files()?.set_sort(scope.into(), &sort.into())?)
+    }
+
+    /// Files kept offline download on Wi-Fi only.
+    pub fn offline_wifi_only(&self) -> Result<bool, CoreError> {
+        Ok(self.files()?.wifi_only()?)
+    }
+
+    /// Sets [`Hearth::offline_wifi_only`]. The observer hears
+    /// `transfers_changed`, so the app runs the transfers it let go.
+    pub fn set_offline_wifi_only(&self, on: bool) -> Result<(), CoreError> {
+        self.files()?.set_wifi_only(on)?;
+        self.observer.transfers_changed();
+        Ok(())
+    }
+
+    /// The platform's word on the network: metered (mobile data, a
+    /// hotspot) or not. While metered, and files are kept on Wi-Fi only,
+    /// downloads keeping files offline wait; told again whenever it
+    /// changes. Unmetered until told.
+    pub fn set_metered(&self, metered: bool) {
+        self.metered.store(metered, std::sync::atomic::Ordering::Relaxed);
+        if let Ok(f) = self.files() {
+            f.transfers().set_metered(metered);
         }
-        Ok(out)
+    }
+
+    /// Removes every download from the device (kept and opened copies,
+    /// every pin, the downloads queued to keep files); an edit not sent
+    /// yet keeps its bytes until it is. The observer hears each folder
+    /// whose marks changed.
+    pub fn remove_all_downloads(&self) -> Result<(), CoreError> {
+        let f = self.files()?;
+        for dir in f.remove_all_downloads()? {
+            self.observer.folder_changed(dir);
+        }
+        self.observer.transfers_changed();
+        Ok(())
     }
 
     /// Bytes on the device: kept, then opened.
@@ -893,7 +1025,8 @@ impl Hearth {
     }
 }
 
-/// A cache row with whether its bytes are on the device.
+/// A cache row with whether its bytes are on the device. A kept file
+/// with no copy yet is fetching (its download queued or under way).
 fn row(f: &files::Files, e: Entry) -> Result<FileEntry, CoreError> {
     let on_device = if e.is_dir {
         if f.kept_by(&e.path)?.is_some() { OnDevice::Kept } else { OnDevice::No }
@@ -901,6 +1034,7 @@ fn row(f: &files::Files, e: Entry) -> Result<FileEntry, CoreError> {
         match f.copy(&e.path)? {
             Some(c) if c.kept => OnDevice::Kept,
             Some(_) => OnDevice::Opened,
+            None if f.kept_by(&e.path)?.is_some() => OnDevice::Fetching,
             None => OnDevice::No,
         }
     };

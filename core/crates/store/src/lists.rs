@@ -2,7 +2,7 @@
 //! one, a search on Hearth), each replaced whole when read again and
 //! paged like a folder.
 
-use super::{Entry, Error, Store, now_ms};
+use super::{Entry, Error, Sort, Store, now_ms};
 use rusqlite::{OptionalExtension, params};
 
 /// One row of a list: the entry, and for shares who shares it, the role
@@ -26,7 +26,7 @@ impl Store {
     pub fn replace_list(&self, list: &str, rows: &[ListRow]) -> Result<bool, Error> {
         let mut conn = self.conn();
         let tx = conn.transaction()?;
-        let before = read(&tx, list, 0, u64::MAX)?;
+        let before = read(&tx, list, None, 0, u64::MAX)?;
         let known: bool = tx.query_row("SELECT EXISTS (SELECT 1 FROM lists WHERE list = ?1)", [list], |r| r.get(0))?;
         tx.execute(
             "INSERT INTO lists (list, listed_at) VALUES (?1, ?2) ON CONFLICT (list) DO UPDATE SET listed_at = excluded.listed_at",
@@ -79,18 +79,28 @@ impl Store {
         Ok(self.conn().query_row("SELECT count(*) FROM list_rows WHERE list = ?1", [list], |r| r.get(0))?)
     }
 
-    /// A page of the list, in Hearth's order.
-    pub fn list_page(&self, list: &str, offset: u64, limit: u64) -> Result<Vec<ListRow>, Error> {
-        read(&self.conn(), list, offset, limit)
+    /// A page of the list: in `sort`'s order, or with None in Hearth's
+    /// (Home's recent files, newest first).
+    pub fn list_page(&self, list: &str, sort: Option<&Sort>, offset: u64, limit: u64) -> Result<Vec<ListRow>, Error> {
+        read(&self.conn(), list, sort, offset, limit)
     }
 }
 
-fn read(conn: &rusqlite::Connection, list: &str, offset: u64, limit: u64) -> Result<Vec<ListRow>, Error> {
-    let mut st = conn.prepare_cached(
+/// A page of a list's rows. Lists are short (a hundred recent files, a
+/// search's answer), so a sort other than Hearth's is a sort of the list.
+fn read(
+    conn: &rusqlite::Connection,
+    list: &str,
+    sort: Option<&Sort>,
+    offset: u64,
+    limit: u64,
+) -> Result<Vec<ListRow>, Error> {
+    let order = sort.map(|s| format!("{}, pos", s.order(""))).unwrap_or_else(|| "pos".into());
+    let mut st = conn.prepare_cached(&format!(
         "SELECT id, path, name, is_dir, size, mtime, etag, mime, favourite, shared, has_preview, perms,
                 owner, role, share_id, at
-         FROM list_rows WHERE list = ?1 ORDER BY pos LIMIT ?2 OFFSET ?3",
-    )?;
+         FROM list_rows WHERE list = ?1 ORDER BY {order} LIMIT ?2 OFFSET ?3"
+    ))?;
     let limit = i64::try_from(limit).unwrap_or(i64::MAX);
     let rows = st.query_map(params![list, limit, offset as i64], |r| {
         let path: String = r.get(1)?;

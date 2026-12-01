@@ -19,6 +19,8 @@
 //!   - offline: opening a file (its copy on the device when current),
 //!     keeping files and folders offline, catching up when online, and
 //!     what a finished transfer means for the cache;
+//!   - settings: the person's choices on the device (each list's sort,
+//!     keeping files offline on Wi-Fi only) and removing every download;
 //!   - thumbs: thumbnails in the size the app draws.
 //!
 //! N1 keeps folders current by listing them again (cheap with the
@@ -36,11 +38,13 @@ mod browse;
 mod changes;
 mod lists;
 mod offline;
+mod settings;
 mod sharing;
 mod thumbs;
 
 pub use lists::List;
 pub use offline::{OPENED_ROOM, Opened};
+pub use settings::SortScope;
 pub use sharing::{Recipient, RecipientKind, Role, SHARE, ShareInfo, perms_for, role_of};
 
 #[cfg(test)]

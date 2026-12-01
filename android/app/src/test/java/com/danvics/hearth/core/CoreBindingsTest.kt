@@ -2,6 +2,7 @@ package com.danvics.hearth.core
 
 import com.danvics.hearth.StandIn
 import com.danvics.hearth.testCore
+import com.danvics.hearth.files.FolderRows.Companion.BY_NAME
 import kotlinx.coroutines.runBlocking
 import org.junit.AfterClass
 import org.junit.Assert.assertEquals
@@ -34,14 +35,14 @@ class CoreBindingsTest {
         assertEquals(0uL, h.folderCount("/"))
         assertTrue(h.refreshFolder("/"))
         assertEquals(7uL, h.folderCount("/"))
-        val names = h.folderPage("/", 0u, 10u).map { it.name }
+        val names = h.folderPage("/", BY_NAME, 0u, 10u).map { it.name }
         assertEquals(listOf("Big", "Documents", "Notes", "Photos"), names.take(4))
 
         h.refreshFolder("/Big")
         assertEquals(10_000uL, h.folderCount("/Big"))
-        val page = h.folderPage("/Big", 9_990u, 100u)
+        val page = h.folderPage("/Big", BY_NAME, 9_990u, 100u)
         assertEquals(10, page.size)
-        assertTrue("folders first", h.folderPage("/Big", 0u, 1u)[0].isDir)
+        assertTrue("folders first", h.folderPage("/Big", BY_NAME, 0u, 1u)[0].isDir)
         h.close()
 
         // A new process opens the kept session from the device alone.
