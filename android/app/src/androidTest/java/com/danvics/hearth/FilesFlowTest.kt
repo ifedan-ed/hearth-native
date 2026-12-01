@@ -9,10 +9,14 @@ import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.danvics.hearth.Flows.WAIT
+import androidx.compose.ui.test.hasContentDescription
+import org.junit.Assert.assertTrue
 import com.danvics.hearth.Flows.backIfShown
 import com.danvics.hearth.Flows.password
 import com.danvics.hearth.Flows.openRow
@@ -84,6 +88,23 @@ class FilesFlowTest {
                 compose.webPage(path)
             }
             Device.shot("talk-web")
+            // The page is told how much of its foot the app covers: none on
+            // a phone, whose pill sits below the page, the gesture or button
+            // bar on a tablet, where the page reaches the screen's foot.
+            val inset = Flows.inPage(scenario, "/talk", "getComputedStyle(document.documentElement).getPropertyValue('--app-bottom-inset').trim()").trim('"')
+            assertTrue("covered foot: $inset", Regex("\\d+px").matches(inset))
+            // Back in the bar walks the page's own history.
+            val back = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext.getString(R.string.back)
+            // A tap of a finger (a script's click has no user gesture, and
+            // Chromium then leaves the page it left out of back's history).
+            val at = Flows.inPage(scenario, "/talk", "(()=>{const b=document.querySelector('a').getBoundingClientRect();return [(b.left+b.width/2)*devicePixelRatio,(b.top+b.height/2)*devicePixelRatio]})()")
+                .trim('[', ']').split(',').map { it.trim().toFloat() }
+            compose.onNode(hasTestTag("web-page") and androidx.compose.ui.test.SemanticsMatcher.expectValue(com.danvics.hearth.links.WebPath, "/talk")).performTouchInput { click(androidx.compose.ui.geometry.Offset(at[0], at[1])) }
+            compose.webPage("/further/talk")
+            compose.waitUntilAtLeastOneExists(hasContentDescription(back), WAIT)
+            Device.shot("talk-further")
+            compose.onNode(hasContentDescription(back)).performClick()
+            compose.webPage("/talk")
             // New note: Notes with its new page (the New button's sheet on
             // phones, Files' New menu on tablets).
             compose.files()

@@ -143,6 +143,9 @@ class WebViews(private val context: Context, private val host: String) {
             }
 
             override fun onPageCommitVisible(view: WebView, url: String?) {
+                // Every new page learns the bar's height before it is seen.
+                place.applyInset()
+                place.canGoBack = view.canGoBack()
                 place.painted = true
                 com.danvics.hearth.app.Timings.end(place.paintSpan)
             }
@@ -153,11 +156,16 @@ class WebViews(private val context: Context, private val host: String) {
                 place.finished?.invoke(true)
                 place.finished = null
                 place.path = url?.let(Uri::parse)?.path.orEmpty()
+                place.canGoBack = view.canGoBack()
+                place.applyInset()
                 view.evaluateJavascript(TOUCH_WATCH, null)
             }
 
             override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
                 place.canGoBack = view.canGoBack()
+                // The history may be updated just after this is told (a
+                // page's own move, pushState): read again once it has.
+                view.post { place.canGoBack = view.canGoBack() }
                 // A move inside the page (Hearth's own navigation) too.
                 url?.let(Uri::parse)?.path?.let { place.path = it }
             }
@@ -282,6 +290,26 @@ class WebPlace internal constructor(val view: WebView) {
 
     /** Pull to refresh's question: is the touched pane at its top? */
     internal val scroll = ScrollWatch()
+
+    /** How much of the view's foot the app covers, in CSS pixels (dp):
+     *  the gesture or button bar, where the view reaches the screen's
+     *  foot. Hearth's page keeps its last content and its foot bars above
+     *  it (--app-bottom-inset, web/src/lib/inApp.ts). */
+    private var bottomInset = -1
+
+    /** Sets the covered foot (WebPage measures it), and tells the page
+     *  when it changes. */
+    fun setBottomInset(dp: Int) {
+        if (dp == bottomInset) return
+        bottomInset = dp
+        applyInset()
+    }
+
+    /** Tells the page shown the covered foot (again after each new page). */
+    internal fun applyInset() {
+        if (bottomInset < 0) return
+        view.evaluateJavascript("document.documentElement.style.setProperty('--app-bottom-inset','${bottomInset}px')", null)
+    }
 
     /** Loads [start] once. */
     fun start(start: (WebView) -> Unit) {
