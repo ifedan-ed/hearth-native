@@ -24,6 +24,9 @@ enum Diagnostics {
         let operation: String
         /// What failed, in a line.
         let detail: String
+        /// A step reached, not a failure (the File Provider's starts and
+        /// listings): in the report, never the reason for Settings' line.
+        var note: Bool? = nil
 
         var line: String {
             "\(at.formatted(.iso8601)) \(component) \(operation): \(detail)"
@@ -42,11 +45,13 @@ enum Diagnostics {
         record(component, operation, detail: describe(error))
     }
 
-    /// Records a failure described in words (no error value at hand).
-    static func record(_ component: String, _ operation: String, detail: String) {
+    /// Records a failure described in words (no error value at hand), or
+    /// with `note` a step reached.
+    static func record(_ component: String, _ operation: String, detail: String, note: Bool = false) {
         guard let d = defaults else { return }
         var list = entries()
-        list.append(Entry(at: Date(), component: component, operation: operation, detail: String(detail.prefix(300))))
+        list.append(Entry(at: Date(), component: component, operation: operation, detail: String(detail.prefix(300)),
+                          note: note ? true : nil))
         if list.count > keep { list.removeFirst(list.count - keep) }
         if let data = try? JSONEncoder().encode(list) { d.set(data, forKey: key) }
     }
@@ -56,6 +61,10 @@ enum Diagnostics {
         guard let data = defaults?.data(forKey: key) else { return [] }
         return (try? JSONDecoder().decode([Entry].self, from: data)) ?? []
     }
+
+    /// Whether something really failed (notes aside): Settings then shows
+    /// its one short line.
+    static var failed: Bool { entries().contains { $0.note != true } }
 
     /// Forgets them (the person cleared the list).
     static func clear() {

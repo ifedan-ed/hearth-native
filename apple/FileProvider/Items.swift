@@ -99,7 +99,7 @@ final class Enumerator: NSObject, NSFileProviderEnumerator, @unchecked Sendable 
                 // Files app's "Content Unavailable" with this line before
                 // it was the system refusing what it was handed.
                 if offset == 0 {
-                    Diagnostics.record("files", "enumerate", detail: "\(container == ProviderCatalog.root ? "top" : "folder"): \(p.items.count) items, \(Diagnostics.memoryLeft())")
+                    Diagnostics.record("files", "enumerate", detail: "\(container == ProviderCatalog.root ? "top" : "folder"): \(p.items.count) items, \(Diagnostics.memoryLeft())", note: true)
                 }
                 observer.didEnumerate(p.items.map { Item($0, parent: catalog.parentIdentifier($0)) })
                 observer.finishEnumerating(upTo: p.next.map { NSFileProviderPage(ProviderCatalog.data(Int64($0))) })

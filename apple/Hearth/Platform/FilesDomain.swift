@@ -28,7 +28,7 @@ enum FilesDomain {
             if let error {
                 Diagnostics.record("app", "files-domain-add", error)
             } else {
-                Diagnostics.record("app", "files-domain-add", detail: "added")
+                Diagnostics.record("app", "files-domain-add", detail: "added", note: true)
             }
         }
         #endif
