@@ -19,6 +19,11 @@
 //!     going while the app is suspended or closed and wakes it with the
 //!     answers).
 //!
+//! Downloads that keep files offline wait while the network is metered
+//! when the person keeps files on Wi-Fi only ([`WIFI_ONLY`]): the platform
+//! says whether the network is metered ([`Transfers::set_metered`]); both
+//! senders then pass them over until it is not. Uploads and opens go on.
+//!
 //! Every step goes to Hearth with the condition the person's view had
 //! (If-Match for a replace, overwrite off for a new name), so a file that
 //! changed on Hearth meanwhile is never overwritten: the transfer stops
@@ -148,12 +153,33 @@ pub struct Transfers {
     device: String,
     /// Transfers this process is sending now.
     busy: Mutex<HashSet<i64>>,
+    /// The platform said the network is metered (mobile data, a hotspot).
+    metered: std::sync::atomic::AtomicBool,
 }
+
+/// The setting (the store's settings row) that holds downloads keeping
+/// files offline back from metered networks: `on` or `off`.
+pub const WIFI_ONLY: &str = "offline-wifi-only";
 
 impl Transfers {
     /// The transfers of the account whose folder is `dir`.
     pub fn new(store: Arc<Store>, dir: PathBuf, device: String) -> Self {
-        Transfers { store, dir, device, busy: Mutex::new(HashSet::new()) }
+        Transfers { store, dir, device, busy: Mutex::new(HashSet::new()), metered: Default::default() }
+    }
+
+    /// The platform's word on the network: metered or not. Kept for the
+    /// process; a new process starts unmetered until told.
+    pub fn set_metered(&self, metered: bool) {
+        self.metered.store(metered, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// Whether downloads keeping files offline wait now: the network is
+    /// metered and the person keeps files on Wi-Fi only.
+    pub fn holding_keeps(&self) -> Result<bool, Error> {
+        if !self.metered.load(std::sync::atomic::Ordering::Relaxed) {
+            return Ok(false);
+        }
+        Ok(self.store.setting(WIFI_ONLY)?.as_deref() == Some("on"))
     }
 
     /// The folder where an app puts a file it hands over to an upload
@@ -226,7 +252,7 @@ impl Transfers {
         loop {
             let due: Vec<Transfer> = self
                 .store
-                .due_transfers(64)?
+                .due_transfers(64, self.holding_keeps()?)?
                 .into_iter()
                 .filter(|t| only.is_none_or(|o| o.contains(&t.id)))
                 .take(PARALLEL)
@@ -353,7 +379,7 @@ impl Transfers {
     /// at most `max`. Their files are written before this answers.
     pub fn next_steps(&self, api: &Client, max: usize) -> Result<Vec<PlatformStep>, Error> {
         let mut out = Vec::new();
-        for t in self.store.due_transfers(max as u64)? {
+        for t in self.store.due_transfers(max as u64, self.holding_keeps()?)? {
             if !self.claim(t.id, PLATFORM_LEASE_MS)? {
                 continue;
             }

@@ -72,7 +72,7 @@ async fn sign_in_list_and_lose_the_session() {
     assert_eq!((account.user_id, account.display_name.as_str()), (7, "ada"));
     assert!(h.refresh_folder("/".into()).await.unwrap());
     assert_eq!(h.folder_count("/".into()).unwrap(), 2);
-    assert_eq!(h.folder_page("/".into(), 0, 1).unwrap()[0].name, "Notes");
+    assert_eq!(h.folder_page("/".into(), FileSort::BY_NAME, 0, 1).unwrap()[0].name, "Notes");
     assert!(dir.path().join("account-7.sqlite").exists());
 
     // A new process: the kept session opens the cache without Hearth.

@@ -17,6 +17,12 @@ final class FakeCore: HearthProtocol, @unchecked Sendable {
     var device: String?
     private(set) var calls: [String] = []
     private(set) var pageReads = 0
+    /// The sort of every folder page read, in order.
+    private(set) var sortsAsked: [FileSort] = []
+    /// What the core keeps: the sorts, Only on Wi-Fi, the copies' bytes.
+    var sorts: [SortScope: FileSort] = [:]
+    var wifiOnly = false
+    var copies: [Int64] = [0, 0]
 
     func restoreKept() throws -> Account? { kept }
     func account() -> Account? { kept }
@@ -31,7 +37,8 @@ final class FakeCore: HearthProtocol, @unchecked Sendable {
     }
     func folderCount(path: String) throws -> UInt64 { UInt64(rows[path]?.count ?? 0) }
     func folderListed(path: String) throws -> Bool { rows[path] != nil }
-    func folderPage(path: String, offset: UInt64, limit: UInt64) throws -> [FileEntry] {
+    func folderPage(path: String, sort: FileSort, offset: UInt64, limit: UInt64) throws -> [FileEntry] {
+        sortsAsked.append(sort)
         pageReads += 1
         let all = rows[path] ?? []
         let start = min(Int(offset), all.count)
@@ -89,7 +96,13 @@ final class FakeCore: HearthProtocol, @unchecked Sendable {
     func catchUp(budgetMs: UInt64) async throws -> TransfersRun { calls.append("catch up"); return TransfersRun(finished: 0, offline: false, more: false) }
     func changeSeq() throws -> Int64 { 0 }
     func changesSince(seq: Int64, limit: UInt64) throws -> ChangesPage { ChangesPage(updated: [], gone: [], seq: seq, more: false) }
-    func copiesSize() throws -> [Int64] { [0, 0] }
+    func copiesSize() throws -> [Int64] { copies }
+    func filesSort(scope: SortScope) throws -> FileSort { sorts[scope] ?? .byName }
+    func setFilesSort(scope: SortScope, sort: FileSort) throws { sorts[scope] = sort }
+    func offlineWifiOnly() throws -> Bool { wifiOnly }
+    func setOfflineWifiOnly(on: Bool) throws { wifiOnly = on }
+    func setMetered(metered: Bool) { calls.append("metered \(metered)") }
+    func removeAllDownloads() throws { calls.append("remove downloads"); copies = [0, 0] }
     func delete(path: String) async throws { calls.append("delete \(path)"); try changeAnswer.get() }
     func downloadTo(path: String, dest: String) throws -> Int64 { 1 }
     func dropPending(n: Int64) async throws { calls.append("drop \(n)") }
@@ -99,10 +112,10 @@ final class FakeCore: HearthProtocol, @unchecked Sendable {
     func folderPath(id: Int64) throws -> String? { try fileEntryById(id: id)?.path }
     func keepOffline(path: String, on: Bool) throws { calls.append("keep \(path) \(on)") }
     func keptBy(path: String) throws -> String? { nil }
-    func keptItems() throws -> [FileEntry] { keptEntries }
+    func keptItems(sort: FileSort) throws -> [FileEntry] { keptEntries }
     func listCount(list: FileList) throws -> UInt64 { UInt64(lists[list]?.count ?? 0) }
     func listKnown(list: FileList) throws -> Bool { lists[list] != nil }
-    func listPage(list: FileList, offset: UInt64, limit: UInt64) throws -> [ListEntry] {
+    func listPage(list: FileList, sort: FileSort?, offset: UInt64, limit: UInt64) throws -> [ListEntry] {
         let all = lists[list] ?? []
         let start = min(Int(offset), all.count)
         return Array(all[start..<min(start + Int(limit), all.count)])
@@ -128,7 +141,7 @@ final class FakeCore: HearthProtocol, @unchecked Sendable {
     func runTransfers(budgetMs: UInt64, only: [Int64]?) async throws -> TransfersRun { TransfersRun(finished: 0, offline: false, more: false) }
     func saveEdit(path: String, local: String) throws -> Int64 { 1 }
     func searchHearth(q: String) async throws -> Bool { calls.append("search \(q)"); return true }
-    func searchHere(q: String, limit: UInt64) throws -> [FileEntry] { found }
+    func searchHere(q: String, sort: FileSort, limit: UInt64) throws -> [FileEntry] { found }
     func setFavourite(path: String, on: Bool) async throws { calls.append("favourite \(path) \(on)") }
     func setLinkOptions(share: ShareEntry, password: String?, expires: String?) async throws -> ShareEntry {
         calls.append("link \(password ?? "-") \(expires ?? "-")")

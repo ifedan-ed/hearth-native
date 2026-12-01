@@ -156,7 +156,7 @@ impl Files {
                     Err(e) => return Err(e),
                 }
                 let n = self.store.count(&dir)?;
-                for e in self.store.page(&dir, 0, n)? {
+                for e in self.store.page(&dir, &hearth_core_store::Sort::NAME, 0, n)? {
                     if e.is_dir {
                         todo.push(e.path);
                     }

@@ -250,7 +250,7 @@ async fn no_hearth_means_wait_and_try_again() {
     let row = t.store.transfer(id).unwrap().unwrap();
     assert_eq!((row.state, row.tries), (TransferState::Queued, 1));
     assert!(row.not_before_ms > now_ms());
-    assert!(t.store.due_transfers(10).unwrap().is_empty(), "not before its wait");
+    assert!(t.store.due_transfers(10, false).unwrap().is_empty(), "not before its wait");
     t.wake().unwrap();
-    assert_eq!(t.store.due_transfers(10).unwrap().len(), 1);
+    assert_eq!(t.store.due_transfers(10, false).unwrap().len(), 1);
 }

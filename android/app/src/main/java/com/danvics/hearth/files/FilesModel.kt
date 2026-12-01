@@ -12,7 +12,12 @@ import com.danvics.hearth.app.words
 import com.danvics.hearth.core.CoreException
 import com.danvics.hearth.core.FileEntry
 import com.danvics.hearth.core.FileList
+import com.danvics.hearth.core.FileSort
 import com.danvics.hearth.core.HearthInterface
+import com.danvics.hearth.core.SortScope
+import com.danvics.hearth.core.TransferKind
+import com.danvics.hearth.core.TransferState
+import kotlinx.coroutines.flow.StateFlow
 import com.danvics.hearth.platform.CoreEvents
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -26,8 +31,10 @@ import kotlinx.coroutines.withContext
 /**
  * The Files area: the place shown (one's folders, Recent, Favourites,
  * Shared, Offline), where the person is in their folders (a stack), the
- * selected file, each folder's and list's rows, a search, and what the
- * person does to items. Every folder and list shows its cache at once and
+ * selected file, each folder's and list's rows, a search, the sort, and
+ * what the person does to items. The sort is the core's (kept in the
+ * account's store on this device): one for every list but Recent, which
+ * has its own, newest first; changing it reads every list again. Every folder and list shows its cache at once and
  * is read from Hearth each time it is opened, on pull to refresh, and
  * redrawn when the core reports its rows changed.
  *
@@ -44,6 +51,8 @@ class FilesModel(
 ) : ViewModel() {
     private val folders = HashMap<String, FolderRows>()
     private val lists = HashMap<FileList, ListRows>()
+    /** Home's lists, in Hearth's own order (the newest recent files). */
+    private val homeLists = HashMap<FileList, ListRows>()
     private val problems = MutableSharedFlow<String>(extraBufferCapacity = 4)
     private val opening = MutableSharedFlow<Opening>(extraBufferCapacity = 4)
     private var searching: Job? = null
@@ -51,6 +60,29 @@ class FilesModel(
     /** The place shown. */
     var place by mutableStateOf(Place.MyFiles)
         private set
+
+    /** The order of every list but Recent (folders, Favourites, Shared,
+     *  Offline, the search). */
+    var filesSort by mutableStateOf(ended(FolderRows.BY_NAME) { core.filesSort(SortScope.FILES) })
+        private set
+
+    /** Recent's order (newest first until the person picks another). */
+    var recentSort by mutableStateOf(ended(FolderRows.BY_NAME) { core.filesSort(SortScope.RECENT) })
+        private set
+
+    /** The sort the place shown uses: what the sort menu shows and sets. */
+    val sort: FileSort get() = if (place == Place.Recent && query == null) recentSort else filesSort
+
+    /** Kept files downloading or waiting: the transfer's id and size, by
+     *  path, for a row's progress (read again when the transfers change). */
+    var downloads by mutableStateOf<Map<String, Pair<Long, Long>>>(emptyMap())
+        private set
+
+    /** Bytes done of each transfer under way (the core's progress). */
+    val progress: StateFlow<Map<Long, Long>> = events.progress
+
+    /** [e]'s download when it is a kept file on its way, for its row. */
+    fun fetchOf(e: FileEntry): Fetch? = downloads[e.path]?.let { (id, size) -> Fetch(id, size, progress) }
 
     /** The search typed (null: no search open). */
     var query by mutableStateOf<String?>(null)
@@ -94,6 +126,7 @@ class FilesModel(
                 folders[it]?.reload()
                 // A change anywhere may show in a list (a favourite, a move).
                 lists.values.forEach(ListRows::reload)
+                homeLists.values.forEach(ListRows::reload)
                 if (place == Place.Offline) readKept()
                 query?.let(::searchHere)
             }
@@ -101,17 +134,44 @@ class FilesModel(
         // A finished download changes a row's on-device mark.
         viewModelScope.launch {
             events.transfersChanged.collect {
+                readDownloads()
                 folders[current]?.reload()
                 if (place == Place.Offline) readKept()
             }
         }
+        readDownloads()
+    }
+
+    /** Picks the sort of the place shown; every list is read again in it,
+     *  and the core keeps it for the next start. */
+    fun setSort(s: FileSort) {
+        val scope = if (place == Place.Recent && query == null) SortScope.RECENT else SortScope.FILES
+        if (scope == SortScope.RECENT) recentSort = s else filesSort = s
+        call { core.setFilesSort(scope, s) }
+        folders.values.forEach(FolderRows::reload)
+        lists.values.forEach(ListRows::reload)
+        if (place == Place.Offline) readKept()
+        query?.let(::searchHere)
+    }
+
+    private fun readDownloads() {
+        downloads = ended(emptyList()) { core.transfers() }
+            .filter { it.kind == TransferKind.DOWNLOAD && it.state == TransferState.QUEUED && it.purpose == "keep" }
+            .associate { it.remote to (it.id to it.size) }
     }
 
     /** [path]'s rows, read from the store on first use. */
-    fun rows(path: String): FolderRows = folders.getOrPut(path) { FolderRows(reader, path, onPage = ::shown) }
+    fun rows(path: String): FolderRows = folders.getOrPut(path) { FolderRows(reader, path, { filesSort }, onPage = ::shown) }
 
-    /** [list]'s rows, read from the store on first use. */
-    fun listRows(list: FileList): ListRows = lists.getOrPut(list) { ListRows(listReader, list, onPage = { page -> shown(page.map { it.entry }) }) }
+    /** [list]'s rows in Files (in the sort), read from the store on first use. */
+    fun listRows(list: FileList): ListRows = lists.getOrPut(list) {
+        ListRows(listReader, list, { if (list == FileList.RECENT) recentSort else filesSort }, onPage = { page -> shown(page.map { it.entry }) })
+    }
+
+    /** [list]'s rows for Home, in Hearth's order. */
+    fun homeRows(list: FileList): ListRows = homeLists.getOrPut(list) {
+        ListRows(listReader, list, { null }, onPage = { page -> shown(page.map { it.entry }) })
+    }
 
     /** Told the names of the office documents a list is about to show (the
      *  shell readies Hearth Office for them: KeptOffice.prepare). */
@@ -129,8 +189,12 @@ class FilesModel(
         refreshPlace()
     }
 
-    /** Reads Recent from Hearth (Home's card), whatever place Files shows. */
-    fun refreshRecent() = refreshList(FileList.RECENT)
+    /** Reads Home's lists (Recent, Favourites) from Hearth, whatever
+     *  place Files shows. */
+    fun refreshHome() {
+        refreshList(FileList.RECENT)
+        refreshList(FileList.FAVOURITES)
+    }
 
     /** Files shows one's folders at [path] (Home's folder rows, the
      *  search's), the place switched to My files. */
@@ -156,13 +220,14 @@ class FilesModel(
         viewModelScope.launch {
             call { withContext(Dispatchers.Default) { core.refreshList(list) } }
             rows.reload()
+            homeLists[list]?.reload()
             rows.refreshing = false
         }
     }
 
     private fun readKept() {
         kept = try {
-            core.keptItems()
+            core.keptItems(filesSort)
         } catch (e: CoreException) {
             emptyList()
         }
@@ -190,7 +255,7 @@ class FilesModel(
 
     private fun searchHere(q: String) {
         foundHere = if (q.isBlank()) emptyList() else try {
-            core.searchHere(q, SEARCH_HERE.toULong())
+            core.searchHere(q, filesSort, SEARCH_HERE.toULong())
         } catch (e: CoreException) {
             emptyList()
         }
@@ -367,7 +432,7 @@ class FilesModel(
         val n = reader.count(parent)
         var offset = 0
         while (offset < n) {
-            reader.page(parent, offset, FIND_PAGE).firstOrNull { it.path == path }?.let { return it }
+            reader.page(parent, FolderRows.BY_NAME, offset, FIND_PAGE).firstOrNull { it.path == path }?.let { return it }
             offset += FIND_PAGE
         }
         return null

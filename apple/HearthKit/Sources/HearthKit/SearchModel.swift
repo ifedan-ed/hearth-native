@@ -21,6 +21,8 @@ public final class SearchModel {
     public private(set) var status: FolderModel.Status = .idle
     @ObservationIgnored private let core: any HearthProtocol
     @ObservationIgnored private var asking: Task<Void, Never>?
+    /// The order results are shown in (Files' sort, set by FilesModel).
+    @ObservationIgnored var sort: @MainActor () -> FileSort = { .byName }
 
     init(core: any HearthProtocol) {
         self.core = core
@@ -37,12 +39,27 @@ public final class SearchModel {
             status = .idle
             return
         }
-        here = (try? core.searchHere(q: q, limit: 50)) ?? []
+        here = (try? core.searchHere(q: q, sort: sort(), limit: 50)) ?? []
         asking = Task { [weak self] in
             try? await Task.sleep(for: Self.pause)
             guard !Task.isCancelled else { return }
             await self?.askHearth(q)
         }
+    }
+
+    /// Reads both halves again from the device (the sort changed).
+    func reread() {
+        let q = query.trimmingCharacters(in: .whitespaces)
+        guard !q.isEmpty else { return }
+        here = (try? core.searchHere(q: q, sort: sort(), limit: 50)) ?? []
+        hearth = hearthRows(seen: Set(here.map(\.path)))
+    }
+
+    /// Hearth's last answer as the device keeps it, in the sort, without
+    /// what the device's half already shows.
+    private func hearthRows(seen: Set<String>) -> [FileEntry] {
+        let rows = (try? core.listPage(list: .search, sort: sort(), offset: 0, limit: 100)) ?? []
+        return rows.map(\.entry).filter { !seen.contains($0.path) }
     }
 
     /// Asks Hearth now (the field's submit).
@@ -52,8 +69,7 @@ public final class SearchModel {
             _ = try await core.searchHearth(q: q)
             guard q == query.trimmingCharacters(in: .whitespaces) else { return }
             let seen = Set(here.map(\.path))
-            let rows = (try? core.listPage(list: .search, offset: 0, limit: 100)) ?? []
-            hearth = rows.map(\.entry).filter { !seen.contains($0.path) }
+            hearth = hearthRows(seen: seen)
             status = .idle
         } catch CoreError.Offline {
             status = .offline

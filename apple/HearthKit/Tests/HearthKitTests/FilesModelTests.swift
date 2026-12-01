@@ -172,4 +172,32 @@ struct StepPumpTests {
         }
         #expect(ProviderCatalog.anchor(Data([1, 2])) == nil)
     }
+
+    /// A sort picked is kept by the core and every folder is read again
+    /// in it; Recent keeps its own; Home reads in Hearth's order.
+    @Test func aSortIsKeptAndReadsAgain() {
+        let core = FakeCore()
+        core.rows["/"] = [entry("/a"), entry("/b")]
+        let files = FilesModel(core: core, budgets: budgets())
+        _ = files.root.entry(at: 0)
+        let bySize = FileSort(key: .size, descending: true, foldersFirst: false)
+        files.setSort(bySize, for: .myFiles)
+        #expect(core.sorts[.files] == bySize && core.sorts[.recent] == nil)
+        #expect(core.sortsAsked == [.byName, bySize], "the page read again in the new sort")
+        files.setSort(FileSort(key: .name, descending: true, foldersFirst: true), for: .recent)
+        #expect(files.sort(for: .myFiles) == bySize && files.sort(for: .recent).descending)
+        #expect(files.sort(for: .favourites) == bySize, "every list but Recent")
+    }
+
+    /// Settings' Offline section: the bytes, Only on Wi-Fi, Remove all.
+    @Test func offlineSettingsReadAndChange() {
+        let core = FakeCore()
+        core.copies = [2_000, 500]
+        let offline = OfflineSettings(core: core)
+        #expect(offline.used == 2_500 && !offline.wifiOnly)
+        offline.setWifiOnly(true)
+        #expect(core.wifiOnly && offline.wifiOnly)
+        offline.removeAll()
+        #expect(core.calls.contains("remove downloads") && offline.used == 0)
+    }
 }

@@ -388,6 +388,9 @@ pub struct Hearth {
     observer: Arc<dyn CoreObserver>,
     /// The signed-in account's files; none while signed out.
     files: Mutex<Option<(i64, Arc<Files>)>>,
+    /// The platform's last word on the network (metered or not), handed
+    /// to each account's transfers as they open (`set_metered`).
+    metered: std::sync::atomic::AtomicBool,
 }
 
 #[uniffi::export(async_runtime = "tokio")]
@@ -403,7 +406,7 @@ impl Hearth {
         std::fs::create_dir_all(&config.data_dir)
             .map_err(|e| CoreError::Internal { message: format!("data folder: {e}") })?;
         let session = Session::new(api, Arc::new(Secrets(secrets)));
-        Ok(Arc::new(Hearth { config, session, observer, files: Mutex::new(None) }))
+        Ok(Arc::new(Hearth { config, session, observer, files: Mutex::new(None), metered: Default::default() }))
     }
 
     /// The stored session, checked with Hearth when it answers.
@@ -615,6 +618,7 @@ impl Hearth {
         let store = Arc::new(Store::open(&self.store_path(user_id))?);
         let dir = self.account_dir(user_id);
         let transfers = Arc::new(Transfers::new(store.clone(), dir.clone(), self.config.device_name.clone()));
+        transfers.set_metered(self.metered.load(std::sync::atomic::Ordering::Relaxed));
         *f = Some((user_id, Arc::new(Files::new(store, transfers, dir))));
         Ok(())
     }

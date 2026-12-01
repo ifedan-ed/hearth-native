@@ -388,6 +388,7 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
                 },
                 onOpen = openEntry,
                 onSeeAll = { place = Places.FILES; files.show(Place.Recent) },
+                onSeeFavourites = { place = Places.FILES; files.show(Place.Favourites) },
                 headActions = accountButton,
                 offer = if (contactsCard) ({
                     ContactsCalendarCard(accounts, onDone = { contactsCard = false }, onDenied = { open(Places.CONTACTS_CALENDAR) })
@@ -399,6 +400,7 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
                 onSignOut = { scope.launch { accounts.leave(); session.signOut() } },
                 onFilesApp = openFilesApp, onBack = onBack,
                 update = { updates?.let { UpdateRow(it) } },
+                offline = { com.danvics.hearth.settings.OfflineSection(services.hearth) { com.danvics.hearth.transfers.Work.transfers(app) } },
             ) { ContactsCalendarRow(accounts) { open(Places.CONTACTS_CALENDAR) } }
             Places.CONTACTS_CALENDAR -> ContactsCalendarScreen(
                 accounts,

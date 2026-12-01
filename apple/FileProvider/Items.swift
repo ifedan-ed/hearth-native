@@ -48,7 +48,19 @@ final class Item: NSObject, NSFileProviderItem {
     }
 
     static func digest(_ text: String) -> Data { Data(SHA256.hash(data: Data(text.utf8))) }
+
+    /// Hearth's favourites as the Files app's: a favourite folder shows
+    /// under Favorites in its sidebar, and one added or removed there is
+    /// sent back (modifyItem, .favoriteRank) as the app's star. Hearth keeps
+    /// no order of favourites, so every one has the same rank.
     var favoriteRank: NSNumber? { entry.favourite ? NSNumber(value: 1) : nil }
+    // No contentPolicy: on iOS the SDK offers only .inherited and
+    // .downloadLazilyAndEvictOnRemoteUpdate (.downloadEagerlyAndKeepDownloaded
+    // and requestDownloadForItem are macOS only, API_UNAVAILABLE(ios) in
+    // NSFileProviderItem.h and NSFileProviderManager.h), and no item field
+    // lets the Files app set one. Files kept offline in the app open in the
+    // Files app without a network all the same: fetchContents hands over the
+    // core's kept copy.
 }
 
 /// The top of Hearth in the Files app.

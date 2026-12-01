@@ -15,8 +15,10 @@
 //! One module per kind of row: entries (folders as listed, the change
 //! numbers and names found on the device), lists (favourites, recent,
 //! shares), copies (bytes on the device and pins), pending (changes made
-//! offline), transfers (uploads and downloads) and dav (the contacts',
-//! calendars' and tasks' last agreed versions, for the system adapters).
+//! offline), transfers (uploads and downloads), settings (the person's
+//! choices on the device), sort (the orders rows are read in) and dav
+//! (the contacts', calendars' and tasks' last agreed versions, for the
+//! system adapters).
 
 use rusqlite::Connection;
 use std::path::Path;
@@ -28,6 +30,8 @@ mod dav;
 mod entries;
 mod lists;
 mod pending;
+mod settings;
+mod sort;
 mod transfers;
 
 pub use copies::Copy;
@@ -35,6 +39,7 @@ pub use dav::{DavItem, DavSaved, DavState};
 pub use entries::{Changes, Listing};
 pub use lists::ListRow;
 pub use pending::{Pending, PendingOp};
+pub use sort::{Sort, SortKey};
 pub use transfers::{NewTransfer, Step, Transfer, TransferKind, TransferState};
 
 /// The migrations, in order. A new one is a new file and a new line.
@@ -42,6 +47,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0001_files.sql"),
     include_str!("../migrations/0002_files_n1.sql"),
     include_str!("../migrations/0003_dav.sql"),
+    include_str!("../migrations/0004_sort_settings.sql"),
 ];
 
 /// A store error: SQLite's, said plainly.
