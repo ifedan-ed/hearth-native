@@ -93,7 +93,12 @@ struct LaunchSettings {
         // is typed, and that start must not undo the first one's work.
         let resets = env["HEARTH_TEST_RESET"] == "1" && !resetDone
         resetDone = true
-        if resets && asks { GroupStore.set("server-origin", nil) }
+        // The kept server goes once per process (the start after one is
+        // typed must keep it).
+        if asks && env["HEARTH_TEST_RESET"] == "1" && !serverResetDone {
+            serverResetDone = true
+            GroupStore.set("server-origin", nil)
+        }
         guard let origin = (asks ? nil : env["HEARTH_TEST_ORIGIN"]) ?? testOriginOfApp() ?? chosenServer else {
             // The reset's secrets go now; its data folder once a server is
             // typed (the next start, still counted as this one's reset).
@@ -153,6 +158,8 @@ struct LaunchSettings {
     #if HEARTH_TEST_SEAMS
     /// The test reset was applied in this process.
     nonisolated(unsafe) private static var resetDone = false
+    /// The Server screen's test cleared the kept server in this process.
+    nonisolated(unsafe) private static var serverResetDone = false
 
     /// Test builds: the app keeps the address it was started with in the
     /// App Group, so its extensions (started by the system, with no test
