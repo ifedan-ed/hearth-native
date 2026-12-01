@@ -732,18 +732,15 @@ final class HearthUITests: XCTestCase {
         let live = env["HN_STORE_LIVE"] == "1"
         let user: String, password: String
         if live {
-            guard let origin = env["HN_LIVE_ORIGIN"], let u = env["HN_LIVE_USER"],
+            guard env["HN_LIVE_ORIGIN"] != nil, let u = env["HN_LIVE_USER"],
                   let p = env["HN_LIVE_PASSWORD"] else {
                 throw XCTSkip("HN_LIVE_* name the review account")
             }
-            launch(reset: true, origin: origin)
             (user, password) = (u, p)
         } else {
             try requireStandin()
-            launch(reset: true)
             (user, password) = ("demo", "demo")
         }
-        wait("signin.login", timeout: 30)
         storeSignInShot(origin: live ? env["HN_LIVE_ORIGIN"] : nil)
         signIn(user, password)
         wait("home", timeout: 30)
@@ -779,18 +776,20 @@ final class HearthUITests: XCTestCase {
         shot("store", "06-menu")
     }
 
-    /// Sign-in with an example address typed into the Server field (never
-    /// submitted: leaving the field would switch servers), then the app
-    /// started again as it was. Skipped where the app has no Server field.
+    /// The Server screen, the app's first, with an example address typed
+    /// in (never continued: the real address is never pictured), then the
+    /// app started again on the sign-in of `origin` (the stand-in's when
+    /// nil), as the rest of the flow needs it.
     private func storeSignInShot(origin: String?) {
-        let server = element("signin.server")
-        guard server.exists else { return }
-        server.tap()
-        let old = (server.value as? String) ?? ""
-        server.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: old.count + 2))
-        server.typeText("cloud.example.org")
+        app = XCUIApplication()
+        app.launchEnvironment["HEARTH_TEST_NO_OFFER"] = "1"
+        app.launchEnvironment["HEARTH_TEST_SERVER"] = "ask"
+        app.launchEnvironment["HEARTH_TEST_RESET"] = "1"
+        app.launch()
+        wait("signin.server", timeout: 30)
+        type("signin.server", "cloud.example.org")
         Thread.sleep(forTimeInterval: 1)
-        shot("store", "00-signin")
+        shot("store", "00-server")
         app.terminate()
         launch(reset: true, origin: origin)
         wait("signin.login", timeout: 30)
