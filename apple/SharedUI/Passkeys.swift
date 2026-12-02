@@ -1,8 +1,10 @@
-// The platform's passkey prompt (AuthenticationServices) for sign-in: the
+// The platform's passkey prompt (AuthenticationServices) for sign-in and
+// for unlocking Hearth Talk's key (the PRF extension): the
 // core hands WebAuthn's request options, this turns them into an assertion
 // request and the answer back into WebAuthn's values.
 
 import AuthenticationServices
+import CryptoKit
 import HearthKit
 #if os(iOS)
 import UIKit
@@ -21,6 +23,9 @@ final class PlatformPasskeys: NSObject, PasskeyAuthorizer {
         let request = provider.createCredentialAssertionRequest(challenge: challenge.challenge)
         request.allowedCredentials = challenge.allowedCredentials.map {
             ASAuthorizationPlatformPublicKeyCredentialDescriptor(credentialID: $0)
+        }
+        if let salt = challenge.prfSalt {
+            request.prf = .inputValues(.init(saltInput1: salt))
         }
         if let uv = challenge.userVerification {
             request.userVerificationPreference = ASAuthorizationPublicKeyCredentialUserVerificationPreference(rawValue: uv)
@@ -51,9 +56,10 @@ extension PlatformPasskeys: ASAuthorizationControllerDelegate {
                 finish(.failure(PasskeyError.malformed("credential")))
                 return
             }
+            let prf = c.prf?.first.withUnsafeBytes { Data($0) }
             finish(.success(PasskeyAssertion(credentialID: c.credentialID, clientDataJSON: c.rawClientDataJSON,
                                               authenticatorData: c.rawAuthenticatorData, signature: c.signature,
-                                              userHandle: c.userID)))
+                                              userHandle: c.userID, prfOutput: prf)))
         }
     }
 

@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Hearth Talk's settings (Config/Hearth.xcconfig, shared with Hearth:
+	     the same server, Keychain group and App Group, so one sign-in
+	     serves both apps); the standard keys are generated from the build
+	     settings (GENERATE_INFOPLIST_FILE). -->
+	<key>HearthOrigin</key>
+	<string>$(HEARTH_ORIGIN)</string>
+	<key>HearthKeychainGroup</key>
+	<string>$(HEARTH_KEYCHAIN_GROUP)</string>
+	<key>HearthAppGroup</key>
+	<string>$(HEARTH_APP_GROUP)</string>
+	<!-- Talk's own data folder in the App Group (Hearth's is "Hearth"). -->
+	<key>HearthDataFolder</key>
+	<string>Talk</string>
+	<!-- Hearth's App Store listing, opened from Settings when Hearth is
+	     not installed. -->
+	<key>HearthStoreId</key>
+	<string>$(HEARTH_STORE_ID)</string>
+	<!-- Calls: sound while the app is behind, VoIP push (PushKit), push. -->
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>audio</string>
+		<string>voip</string>
+		<string>remote-notification</string>
+	</array>
+	<key>NSCameraUsageDescription</key>
+	<string>Video calls and photos to send.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Calls and voice notes.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Photos to send.</string>
+	<!-- Hearth's scheme, to open Hearth from Settings. -->
+	<key>LSApplicationQueriesSchemes</key>
+	<array>
+		<string>hearth</string>
+	</array>
+</dict>
+</plist>

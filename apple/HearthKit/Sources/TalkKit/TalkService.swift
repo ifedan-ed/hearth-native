@@ -1,0 +1,110 @@
+// What Hearth Talk's screens ask of Talk: the core's Talk object
+// (docs/plans/talk-core.md, section 7) seen through the app's own types.
+// CoreTalk implements it over the core; FakeTalk over the sample chats
+// (test builds and the models' tests).
+
+import Foundation
+
+/// Talk for the signed-in account. Reads are synchronous, from the
+/// device's store (the screens draw from them in their first frame);
+/// anything that needs Hearth is async. Implementations are safe to call
+/// from any thread.
+public protocol TalkService: AnyObject, Sendable {
+    // MARK: Keys
+
+    func keyState() -> KeyState
+    /// Unlocks from what the device keeps, else Hearth's sealed copy, else
+    /// sets up; then syncs.
+    func open() async throws -> KeyState
+    /// The WebAuthn request (JSON, with the PRF input) for the platform's
+    /// passkey prompt, when ``KeyState/needsPasskey``.
+    func passkeyRequest() throws -> String
+    /// The passkey's answer: its id (base64url) and the PRF's output.
+    func unlockWithPasskey(credentialId: String, prfOutput: [UInt8]) async throws -> KeyState
+
+    // MARK: The live stream (in the foreground only)
+
+    func start()
+    func stop()
+
+    // MARK: Chats
+
+    /// Pinned first, then the newest.
+    func rooms() throws -> [Chat]
+    func room(id: Int64) throws -> Chat?
+    func searchRooms(query: String) throws -> [Chat]
+    func unreadTotal() -> UInt32
+    func syncRooms() async throws
+    /// The chat's picture as a file, or nil when it has none.
+    func picture(roomId: Int64) async -> URL?
+
+    // MARK: Messages
+
+    /// Newest last; messages still being sent after the newest.
+    func messages(roomId: Int64, beforeSeq: Int64?, limit: UInt32) throws -> [ChatMessage]
+    func syncRoom(roomId: Int64) async throws
+    /// Fetches an older page; false when there is none.
+    func loadOlder(roomId: Int64) async throws -> Bool
+    /// Returns the message as it will be shown, at once (optimistic); the
+    /// observer tells of its status after.
+    func sendText(roomId: Int64, text: String, replyTo: String?) throws -> ChatMessage
+    /// Photos, videos and files; the app measures a picture's size.
+    func sendFile(roomId: Int64, path: String, mime: String, name: String, width: UInt32, height: UInt32,
+                  caption: String, replyTo: String?) throws -> ChatMessage
+    func sendVoice(roomId: Int64, path: String, mime: String, durationMs: Int64, waveform: [UInt8]) throws -> ChatMessage
+    func edit(roomId: Int64, key: String, text: String) throws
+    /// Adds one's reaction, or takes it back when it is there.
+    func react(roomId: Int64, key: String, emoji: String) throws
+    func delete(roomId: Int64, key: String, forEveryone: Bool) throws
+    func retry(roomId: Int64, key: String) throws
+    func discard(roomId: Int64, key: String) throws
+    func forward(roomId: Int64, key: String, to: [Int64]) async throws
+    /// Marks the chat read up to its newest message.
+    func markRead(roomId: Int64) throws
+    func typing(roomId: Int64)
+    func setPinned(roomId: Int64, on: Bool) async throws
+    func setMuted(roomId: Int64, on: Bool) throws
+    /// An attachment's bytes as a file on the device.
+    func attachment(roomId: Int64, key: String) async throws -> URL
+
+    // MARK: People
+
+    func people(query: String) async throws -> [Person]
+    /// The direct chat with `userId` (made when there is none).
+    func openDirect(userId: Int64) async throws -> Int64
+
+    // MARK: Calls
+
+    func startCall(roomId: Int64, video: Bool) async throws -> CallTicket
+    func joinCall(roomId: Int64, callId: Int64) async throws -> CallTicket
+    func declineCall(roomId: Int64, callId: Int64) async throws
+}
+
+/// Something Talk reported, in order, on the main actor.
+public enum TalkEvent: Sendable, Equatable {
+    /// The list changed (a new message, a read mark, a pin).
+    case roomsChanged
+    /// A chat's messages changed (new, status, reactions, deleted).
+    case roomChanged(Int64)
+    case typing(roomId: Int64, names: [String])
+    case callIncoming(IncomingCall)
+    case callChanged(roomId: Int64, callId: Int64, active: Bool)
+    /// A call's media key changed (someone left: the key turns).
+    case callKey(callId: Int64, key: [UInt8], keyIndex: UInt32)
+    case keyState(KeyState)
+}
+
+/// Talk's reports as one stream: the service (or the core's observer)
+/// yields from any thread; the app model reads it on the main actor.
+public final class TalkEvents: Sendable {
+    public let stream: AsyncStream<TalkEvent>
+    private let continuation: AsyncStream<TalkEvent>.Continuation
+
+    public init() {
+        (stream, continuation) = AsyncStream.makeStream(of: TalkEvent.self)
+    }
+
+    public func yield(_ event: TalkEvent) {
+        continuation.yield(event)
+    }
+}
