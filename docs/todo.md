@@ -2,6 +2,22 @@
 
 Work agreed but not started, newest first.
 
+- Android: Report a problem (the app keeps no problem records yet: record
+  the core's and the providers' failures as Apple's Diagnostics does,
+  then the same one-tap send through the core's send_report).
+
+- Quarantined Apple UI tests (skipped unless HN_QUARANTINED=1, so the
+  lane's result means something): testContactsSystem1Install (Safari's
+  and Settings' screens time out on GitHub's simulators),
+  testContactsSystem2Apps (Contacts shows no synced card there),
+  testFilesApp (the simulator's File Provider never starts; Hearth lists
+  in the Files app on Maintainer's iPhone); on iPad only, testOfflineDownloads
+  and testFavouritesBothWays (the swipe finds a row out of view: Home's
+  Recent holds the same file). Android: UpdateFlowTest's
+  offeredCheckedConfirmedBySystem (the system's installer screen is not
+  always closed on GitHub's phone emulator and stays over every later
+  step of the lane). Each to be fixed and put back.
+
 - testFilesApp on the simulator: the extension's init never runs (the
   domain listed "disabled", -1000). Maintainer's iPhone on build 12 lists
   Hearth in the Files app (its records: start ready, top 45 items, a

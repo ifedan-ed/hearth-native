@@ -1,6 +1,8 @@
 package com.danvics.hearth.files
 
 import com.danvics.hearth.core.FileEntry
+import com.danvics.hearth.core.FileSort
+import com.danvics.hearth.core.SortKey
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -9,10 +11,12 @@ class FolderRowsTest {
     /** A folder of [n] rows that counts the pages read. */
     private class Fake(var n: Int) : FolderReader {
         val pages = mutableListOf<Int>()
+        val sorts = mutableListOf<FileSort>()
         override fun count(path: String) = n
         override fun listed(path: String) = true
-        override fun page(path: String, offset: Int, limit: Int): List<FileEntry> {
+        override fun page(path: String, sort: FileSort, offset: Int, limit: Int): List<FileEntry> {
             pages += offset
+            sorts += sort
             return (offset until minOf(n, offset + limit)).map { entry(it) }
         }
     }
@@ -41,6 +45,20 @@ class FolderRowsTest {
         assertEquals(g + 1, rows.generation)
         assertNull(rows.row(2))
         assertEquals(listOf(0, 0), f.pages)
+    }
+
+    /** Pages are read in the sort current when they are read: a new sort
+     *  and a reload read the folder again in it. */
+    @Test
+    fun pagesAreReadInTheCurrentSort() {
+        val f = Fake(3)
+        var sort = FolderRows.BY_NAME
+        val rows = FolderRows(f, "/", { sort }, chunk = 100)
+        rows.row(0)
+        sort = FileSort(SortKey.SIZE, descending = true, foldersFirst = false)
+        rows.reload()
+        rows.row(0)
+        assertEquals(listOf(FolderRows.BY_NAME, sort), f.sorts)
     }
 
     /** Each page read is told once, as it is read (Files tells the kept

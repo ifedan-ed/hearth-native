@@ -23,6 +23,7 @@ signin-guest-verify
 web-ticket
 # The server's API version and the oldest builds it serves
 apps-native
+apps-native-report
 
 # Connecting the device for sync (docs/sync-api.md in Hearth, section 3)
 sync-hello

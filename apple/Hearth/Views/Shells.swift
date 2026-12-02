@@ -1,7 +1,7 @@
 // The signed-in frame (docs/design.md, "Navigation"). Phones: a tab bar
-// with Home, Files, Notes, Talk and Mail, the Library one tap from Home;
-// Settings from the account's button. iPad and Mac: a sidebar with Home,
-// Files' places, Library, Notes, Talk, Mail and Settings. The app opens on Home, never on a grid of apps; the
+// with Home, Files, Notes, Talk and Library; Settings from the account's
+// button. iPad and Mac: a sidebar with Home, Files' places, Notes, Talk,
+// Library and Settings. Mail is the phone's own app. The app opens on Home, never on a grid of apps; the
 // web places are Hearth's pages in the app's own frame (WebPage.swift),
 // kept warm for the session.
 
@@ -13,11 +13,6 @@ import SwiftUI
 enum PhoneTab: Hashable {
     case home, files
     case app(String)
-}
-
-/// A web place pushed in a stack (the phones' Library, from Home).
-struct WebPlaceRoute: Hashable {
-    let id: String
 }
 
 struct PhoneShell: View {
@@ -34,21 +29,16 @@ struct PhoneShell: View {
 
     var body: some View {
         if let files = app.files {
-            let main = Navigation.phoneTabs(account)
-            let library = Navigation.libraryPlace(account)
+            let main = Navigation.webPlaces(account)
             TabView(selection: $tab) {
                 Tab(value: PhoneTab.home) {
                     NavigationStack {
-                        HomeView(account: account, files: files, presenter: homePresenter, library: library) {
-                            place = .recent
-                            tab = .files
-                        }
+                        HomeView(account: account, files: files, presenter: homePresenter,
+                                 seeAll: { place = .recent; tab = .files },
+                                 seeFavourites: { place = .favourites; tab = .files })
                         .toolbar { SettingsButton(shown: $settingsShown, account: account) }
                         .navigationDestination(for: String.self) {
                             FolderView(folder: files.folder($0), files: files, presenter: homePresenter)
-                        }
-                        .navigationDestination(for: WebPlaceRoute.self) { route in
-                            if let item = Navigation.webPlaces(account).first(where: { $0.id == route.id }) { appScreen(item) }
                         }
                     }
                     .modifier(ItemPresentations(files: files, presenter: homePresenter))
@@ -85,12 +75,11 @@ struct PhoneShell: View {
         }
     }
 
-    /// A web place, with Mail's New and the account's button in its bar.
+    /// A web place, with the account's button in its bar.
     @ViewBuilder private func appScreen(_ item: LauncherItem) -> some View {
         if case .web(let path) = item.destination {
             AppWebScreen(key: "app.\(item.id)", path: path, title: item.name, places: places)
                 .toolbar {
-                    ComposeButton(item: item, places: places, origin: app.links.origin)
                     SettingsButton(shown: $settingsShown, account: account)
                 }
         }
@@ -104,26 +93,6 @@ struct TabLabel: View {
 
     var body: some View {
         Label { Text(title) } icon: { Image(icon) }
-    }
-}
-
-/// Mail's New: its web place goes to Hearth's composer.
-struct ComposeButton: ToolbarContent {
-    let item: LauncherItem
-    let places: WebPlaces
-    let origin: URL
-
-    var body: some ToolbarContent {
-        if item.id == "mail" {
-            ToolbarItem(placement: .primaryAction) {
-                Button {
-                    places.place("app.mail").view.load(URLRequest(url: origin.appending(path: "mail/compose")))
-                } label: {
-                    Label { Text("New mail") } icon: { Image("ic_edit") }
-                }
-                .accessibilityIdentifier("mail.compose")
-            }
-        }
     }
 }
 
@@ -242,8 +211,8 @@ struct SplitShell: View {
     @ViewBuilder private func detail(_ files: FilesModel) -> some View {
         switch selection ?? .home {
         case .home:
-            // The Library is in the sidebar: Home has no way of its own to it.
-            HomeView(account: account, files: files, presenter: presenter, library: nil) { select.wrappedValue = .place(.recent) }
+            HomeView(account: account, files: files, presenter: presenter,
+                     seeAll: { select.wrappedValue = .place(.recent) }, seeFavourites: { select.wrappedValue = .place(.favourites) })
                 #if os(iOS)
                 .toolbar { SettingsButton(shown: $settingsShown, account: account) }
                 #endif
@@ -259,7 +228,6 @@ struct SplitShell: View {
         case .app(let id):
             if let item = Navigation.webPlaces(account).first(where: { $0.id == id }), case .web(let path) = item.destination {
                 AppWebScreen(key: "app.\(id)", path: path, title: item.name, places: places)
-                    .toolbar { ComposeButton(item: item, places: places, origin: app.links.origin) }
             }
         case .settings:
             SettingsView(account: account, core: app.core)
@@ -372,22 +340,13 @@ struct FilesStack: View {
                 PlaceView(model: files.place(place), files: files, presenter: presenter)
             }
         }
+        // Phones: the places as chips under the bar (and Shared's three
+        // as a segmented control), as Files on Android shows them.
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if let switcher, query.trimmingCharacters(in: .whitespaces).isEmpty { PlaceChips(selection: switcher) }
+        }
         .toolbar {
             TransfersButton(model: files.transfers, presenter: presenter)
-            if let switcher {
-                ToolbarItem(placement: Self.switcherPlacement) {
-                    Menu {
-                        Picker("Place", selection: switcher) {
-                            ForEach(Place.allCases, id: \.self) { p in
-                                Label(p.title, systemImage: p.symbol).tag(p)
-                            }
-                        }
-                    } label: {
-                        Label("Places", systemImage: "sidebar.left")
-                    }
-                    .accessibilityIdentifier("place.switcher")
-                }
-            }
             #if os(iOS)
             SettingsButton(shown: $settingsShown, account: account)
             #endif
@@ -413,12 +372,54 @@ struct FilesStack: View {
             }
     }
 
-    static var switcherPlacement: ToolbarItemPlacement {
-        #if os(iOS)
-        .topBarLeading
-        #else
-        .navigation
-        #endif
+}
+
+/// Phones' places under Files' bar: soft pill chips (docs/design.md,
+/// "Lists"), the open one in the accent's soft fill, in a row that scrolls
+/// sideways when they do not fit (the largest text sizes); Shared's three
+/// lists under them as a segmented control while one of them is open.
+struct PlaceChips: View {
+    @Binding var selection: Place
+    @Environment(\.colours) private var colours
+
+    /// The chips: Shared stands for its three lists.
+    static let top: [Place] = [.myFiles, .recent, .favourites, .sharedWithMe, .offline]
+
+    var body: some View {
+        VStack(spacing: 8) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(Self.top, id: \.self) { p in
+                        let on = p == selection || (p == .sharedWithMe && selection.isShared)
+                        Button { selection = p } label: {
+                            Text(p == .sharedWithMe ? "Shared" : p.title)
+                                .font(.subheadline)
+                                .padding(.horizontal, 14)
+                                .frame(minHeight: 36)
+                                .foregroundStyle(Color(on ? colours.accentSoftText : colours.text))
+                                .background(Color(on ? colours.accentSoft : colours.fill), in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(on ? .isSelected : [])
+                        .accessibilityIdentifier("place.chip.\(p.rawValue)")
+                    }
+                }
+                .padding(.horizontal, 16)
+            }
+            .accessibilityIdentifier("place.chips")
+            if selection.isShared {
+                Picker("Shared", selection: $selection) {
+                    Text("With you").tag(Place.sharedWithMe)
+                    Text("By you").tag(Place.sharedByMe)
+                    Text("Links").tag(Place.links)
+                }
+                .pickerStyle(.segmented)
+                .padding(.horizontal, 16)
+                .accessibilityIdentifier("place.shared")
+            }
+        }
+        .padding(.vertical, 8)
+        .background(Color(colours.page))
     }
 }
 

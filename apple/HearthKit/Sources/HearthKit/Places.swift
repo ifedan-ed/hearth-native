@@ -36,6 +36,10 @@ public enum Place: String, CaseIterable, Hashable, Sendable {
         }
     }
 
+    /// One of Shared's three lists (one chip and a segmented control on
+    /// phones).
+    public var isShared: Bool { self == .sharedWithMe || self == .sharedByMe || self == .links }
+
     /// The core's list behind it (My files is a folder; Offline is the
     /// pins).
     var list: FileList? {
@@ -87,10 +91,13 @@ public final class PlaceModel {
     @ObservationIgnored private let core: any HearthProtocol
     /// Offline's rows (a short list, read whole).
     @ObservationIgnored private var kept: [FileEntry] = []
+    /// The order rows are read in (nil: Hearth's, as Home shows Recent).
+    @ObservationIgnored private let sort: @MainActor () -> FileSort?
 
-    init(core: any HearthProtocol, place: Place) {
+    init(core: any HearthProtocol, place: Place, sort: @escaping @MainActor () -> FileSort? = { .byName }) {
         self.core = core
         self.place = place
+        self.sort = sort
         reload()
     }
 
@@ -105,7 +112,7 @@ public final class PlaceModel {
         guard let list = place.list else { return nil }
         let page = index / FolderModel.pageSize
         if rows[page] == nil {
-            let read = try? core.listPage(list: list, offset: UInt64(page * FolderModel.pageSize),
+            let read = try? core.listPage(list: list, sort: sort(), offset: UInt64(page * FolderModel.pageSize),
                                           limit: UInt64(FolderModel.pageSize))
             rows[page] = read?.map { r in
                 let detail: String? = switch place {
@@ -124,7 +131,7 @@ public final class PlaceModel {
     public func reload() {
         do {
             if place == .offline {
-                kept = try core.keptItems()
+                kept = try core.keptItems(sort: sort() ?? .byName)
                 count = kept.count
                 known = true
             } else if let list = place.list {

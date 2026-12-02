@@ -1,5 +1,7 @@
-// Settings: the account, connecting this device for sync, Contacts and
-// Calendar, an update on offer (ad hoc builds), signing out.
+// Settings: the account, files kept offline (the room they take, Only on
+// Wi-Fi, Remove all downloads), connecting this device for sync, Contacts
+// and Calendar, an update on offer (ad hoc builds), Report a problem,
+// signing out.
 
 import HearthCore
 import HearthKit
@@ -16,14 +18,20 @@ struct SettingsView: View {
     @State private var sync: SyncConnectModel
     @State private var browser = SystemBrowser()
     @State private var confirmSignOut = false
+    @State private var offline: OfflineSettings
+    @State private var confirmRemove = false
 
     /// Failures kept by the app and its extensions (Diagnostics).
     /// Something really failed (Diagnostics.failed), read on appearing.
     @State private var failed = false
+    /// Report a problem's sending.
+    @State private var reporter: ProblemReporter
 
     init(account: Account, core: any HearthProtocol) {
         self.account = account
+        _reporter = State(initialValue: ProblemReporter(core: core))
         _sync = State(initialValue: SyncConnectModel(core: core))
+        _offline = State(initialValue: OfflineSettings(core: core))
     }
 
     var body: some View {
@@ -51,6 +59,15 @@ struct SettingsView: View {
                 .accessibilityIdentifier("settings.filesapp")
             }
             #endif
+            Section("Offline") {
+                LabeledContent("Storage used", value: offline.used.formatted(.byteCount(style: .file)))
+                    .accessibilityIdentifier("settings.offline.used")
+                Toggle("Only on Wi-Fi", isOn: Binding(get: { offline.wifiOnly }, set: { offline.setWifiOnly($0) }))
+                    .accessibilityIdentifier("settings.offline.wifi")
+                Button("Remove all downloads", role: .destructive) { confirmRemove = true }
+                    .disabled(offline.used == 0)
+                    .accessibilityIdentifier("settings.offline.remove")
+            }
             Section("Sync") { syncRow }
             if let updates = app.updates, let row = UpdateRow(model: updates) {
                 Section { row }
@@ -65,19 +82,34 @@ struct SettingsView: View {
                     .accessibilityIdentifier("settings.contacts")
                 }
             }
-            // Maintainer (2026-12-01): no log on screen; one "Report a problem",
-            // and a short line only when something really failed. The
-            // report (Diagnostics: kinds and codes, never names or
-            // contents) goes through the share sheet until Hearth takes
-            // reports itself (docs/plans/native-everything.md).
+            // Maintainer (2026-12-01): no log on screen; one "Report a problem"
+            // that sends the report (Diagnostics: kinds and codes, never
+            // names or contents) to Hearth with one tap, and a short line
+            // only when something really failed. With no network, the
+            // share sheet instead.
             Section {
                 if failed {
                     Text("Something went wrong")
                         .foregroundStyle(.secondary)
                         .accessibilityIdentifier("settings.problems.failed")
                 }
-                ShareLink("Report a problem", item: Diagnostics.report())
+                switch reporter.state {
+                case .sent:
+                    Label("Sent", systemImage: "checkmark")
+                        .accessibilityIdentifier("settings.problems.sent")
+                case .offline:
+                    ShareLink("Report a problem", item: Diagnostics.report())
+                        .accessibilityIdentifier("settings.problems.share")
+                default:
+                    Button("Report a problem") {
+                        Task { await reporter.send(device: Self.deviceKind, text: Diagnostics.report()) }
+                    }
+                    .disabled(reporter.state == .sending)
                     .accessibilityIdentifier("settings.problems.send")
+                }
+                if case .failed(let words) = reporter.state {
+                    Text(words).foregroundStyle(Color(colours.danger))
+                }
             }
             Section {
                 Button("Sign out", role: .destructive) { confirmSignOut = true }
@@ -86,7 +118,14 @@ struct SettingsView: View {
         }
         .formStyle(.grouped)
         .navigationTitle("Settings")
-        .onAppear { failed = Diagnostics.failed }
+        .confirmationDialog("Remove all downloads?", isPresented: $confirmRemove, titleVisibility: .visible) {
+            Button("Remove", role: .destructive) { offline.removeAll() }
+                .accessibilityIdentifier("settings.offline.remove.confirm")
+        }
+        .onAppear {
+            failed = Diagnostics.failed
+            offline.reload()
+        }
         .confirmationDialog("Sign out", isPresented: $confirmSignOut) {
             Button("Sign out", role: .destructive) {
                 Task {
@@ -189,3 +228,14 @@ struct MacSettingsView: View {
     }
 }
 #endif
+
+extension SettingsView {
+    /// The device's kind for a report (never its name).
+    static var deviceKind: String {
+        #if os(iOS)
+        UIDevice.current.model
+        #else
+        "Mac"
+        #endif
+    }
+}

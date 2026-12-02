@@ -117,7 +117,12 @@ fi
 # what fileproviderd said of Hearth's domain, and any crash report of the
 # extension (a simulator's crashes are written on the host).
 provider_logs() {
-  [ -n "$sim" ] || return 0
+  # The Mac's app runs on the host: its crash reports, if any.
+  if [ -z "$sim" ]; then
+    cp "$HOME"/Library/Logs/DiagnosticReports/Hearth* "$out/logs/" 2>/dev/null
+    echo "  Mac crash reports: $(ls "$out/logs" | grep -c '^Hearth')"
+    return 0
+  fi
   xcrun simctl spawn "$udid" log show --last 90m --style compact --predicate \
     'process == "HearthFiles" OR (subsystem == "com.danvics.hearth" AND category == "diagnostics") OR (process == "fileproviderd" AND eventMessage CONTAINS[c] "com.danvics.hearth")' \
     >"$out/logs/fileprovider-$device.log" 2>&1

@@ -388,6 +388,9 @@ pub struct Hearth {
     observer: Arc<dyn CoreObserver>,
     /// The signed-in account's files; none while signed out.
     files: Mutex<Option<(i64, Arc<Files>)>>,
+    /// The platform's last word on the network (metered or not), handed
+    /// to each account's transfers as they open (`set_metered`).
+    metered: std::sync::atomic::AtomicBool,
 }
 
 #[uniffi::export(async_runtime = "tokio")]
@@ -403,7 +406,7 @@ impl Hearth {
         std::fs::create_dir_all(&config.data_dir)
             .map_err(|e| CoreError::Internal { message: format!("data folder: {e}") })?;
         let session = Session::new(api, Arc::new(Secrets(secrets)));
-        Ok(Arc::new(Hearth { config, session, observer, files: Mutex::new(None) }))
+        Ok(Arc::new(Hearth { config, session, observer, files: Mutex::new(None), metered: Default::default() }))
     }
 
     /// The stored session, checked with Hearth when it answers.
@@ -558,6 +561,23 @@ impl Hearth {
         Ok(WebTicket { exchange_url: t.exchange_url, ticket: t.ticket, next: t.next, expires_in: t.expires_in })
     }
 
+    /// Sends a problem report to the Hearth signed in to (Settings' Report a
+    /// problem), with this app's platform, version and build; `device` is
+    /// the device's kind, `text` what the app kept (Diagnostics). Answers
+    /// the report's id. Offline: CoreError::Offline (the app then offers
+    /// the share sheet).
+    pub async fn send_report(&self, device: String, text: String) -> Result<i64, CoreError> {
+        let platform = if self.config.platform == "ipados" { "ios".to_string() } else { self.config.platform.clone() };
+        let report = session::ProblemReport {
+            platform,
+            version: self.config.version.clone(),
+            build: self.config.build,
+            device,
+            text,
+        };
+        Ok(self.session.send_report(&report).await?)
+    }
+
     /// The server's API version and the oldest builds it serves.
     pub async fn native_info(&self) -> Result<NativeInfo, CoreError> {
         let i = self.session.native_info().await?;
@@ -615,6 +635,7 @@ impl Hearth {
         let store = Arc::new(Store::open(&self.store_path(user_id))?);
         let dir = self.account_dir(user_id);
         let transfers = Arc::new(Transfers::new(store.clone(), dir.clone(), self.config.device_name.clone()));
+        transfers.set_metered(self.metered.load(std::sync::atomic::Ordering::Relaxed));
         *f = Some((user_id, Arc::new(Files::new(store, transfers, dir))));
         Ok(())
     }

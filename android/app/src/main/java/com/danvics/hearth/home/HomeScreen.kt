@@ -1,7 +1,6 @@
 package com.danvics.hearth.home
 
 import androidx.activity.compose.ReportDrawnWhen
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -37,7 +36,6 @@ import com.danvics.hearth.core.FileList
 import com.danvics.hearth.files.EntryRow
 import com.danvics.hearth.files.FilesModel
 import com.danvics.hearth.files.NewActions
-import com.danvics.hearth.ui.Chevron
 import com.danvics.hearth.ui.EmptyState
 import com.danvics.hearth.ui.Gutter
 import com.danvics.hearth.ui.LargeTitle
@@ -48,20 +46,22 @@ import com.danvics.hearth.ui.SoftCard
 /** How many recent files Home's card lists before "See all". */
 private const val RECENT_ON_HOME = 8
 
+/** How many favourites Home's card lists before "See all". */
+private const val FAVOURITES_ON_HOME = 5
+
 /**
  * Home, where the app opens (docs/design.md, "Home"): the round quick
  * actions (Upload photos, Upload files, Scan, New folder; into
- * one's top folder), the Library (phones, where it has no tab:
- * [onLibrary]; null on tablets and for accounts without Files), the
- * one-time card that points to Hearth in the
- * system's Files app, and the recent files in a soft card. Everything is
+ * one's top folder), the one-time card that points to Hearth in the
+ * system's Files app, the recent files in a soft card, and the
+ * favourites in another (when there are any), both in Hearth's order. Everything is
  * drawn from the device's cache first; Hearth's answer follows.
  *
  * [offer] is a one-time card after sign-in (Hearth's contacts and
  * calendars on the device), shown under the Files app's.
  *
  * [onOpen] opens a recent item (a folder in Files, a file in its viewer);
- * [onSeeAll] shows Files' Recent. [headActions] are the head's buttons
+ * [onSeeAll] shows Files' Recent, [onSeeFavourites] its Favourites. [headActions] are the head's buttons
  * (transfers, account).
  */
 @Composable
@@ -73,12 +73,13 @@ fun HomeScreen(
     onDismissFilesApp: () -> Unit,
     onOpen: (FileEntry) -> Unit,
     onSeeAll: () -> Unit,
+    onSeeFavourites: () -> Unit,
     headActions: @Composable () -> Unit,
     offer: (@Composable () -> Unit)? = null,
-    onLibrary: (() -> Unit)? = null,
 ) {
-    val recent = model.listRows(FileList.RECENT)
-    LaunchedEffect(model) { model.refreshRecent() }
+    val recent = model.homeRows(FileList.RECENT)
+    val favourites = model.homeRows(FileList.FAVOURITES)
+    LaunchedEffect(model) { model.refreshHome() }
     // Plain memory, not state: written while drawing.
     val drawn = remember { booleanArrayOf(false) }
     // On a tablet Home keeps a readable width, in the middle.
@@ -86,7 +87,6 @@ fun HomeScreen(
     LazyColumn(Modifier.widthIn(max = 840.dp).fillMaxSize().testTag("home")) {
         item { LargeTitle(stringResource(R.string.home)) { headActions() } }
         item { QuickActions(actions) }
-        if (onLibrary != null) item { LibraryCard(onLibrary) }
         if (filesAppCard) item { FilesAppCard(onFilesApp, onDismissFilesApp) }
         if (offer != null) item { offer() }
         item {
@@ -108,12 +108,25 @@ fun HomeScreen(
                     when {
                         recent.count > 0 -> for (i in 0 until minOf(recent.count, RECENT_ON_HOME)) {
                             val r = recent.row(i) ?: continue
-                            EntryRow(model.core, r.entry, selected = false, onOpen = onOpen)
+                            EntryRow(model.core, r.entry, selected = false, onOpen = onOpen, fetch = model.fetchOf(r.entry))
                         }
                         recent.known -> EmptyState(R.drawable.ic_clock, stringResource(R.string.nothing_here), modifier = Modifier.fillMaxWidth().heightIn(min = 240.dp))
                         // Not read yet and nothing cached: the card's own
                         // height holds the place, no spinner.
                         else -> Spacer(Modifier.height(240.dp))
+                    }
+                }
+            }
+        }
+        if (favourites.count > 0) item {
+            SoftCard(Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 8.dp).testTag("favourites-card")) {
+                Column(Modifier.padding(bottom = 8.dp)) {
+                    SectionTitle(stringResource(R.string.favourites)) {
+                        TextButton(onClick = onSeeFavourites, modifier = Modifier.testTag("see-favourites")) { Text(stringResource(R.string.see_all)) }
+                    }
+                    for (i in 0 until minOf(favourites.count, FAVOURITES_ON_HOME)) {
+                        val r = favourites.row(i) ?: continue
+                        EntryRow(model.core, r.entry, selected = false, onOpen = onOpen, fetch = model.fetchOf(r.entry))
                     }
                 }
             }
@@ -138,22 +151,6 @@ private fun QuickActions(actions: NewActions) {
         RoundAction(R.drawable.ic_upload, stringResource(R.string.upload_files), "quick-files", m, actions.files)
         RoundAction(R.drawable.ic_scan, stringResource(R.string.scan), "quick-scan", m, actions.scan)
         RoundAction(R.drawable.ic_folder_plus, stringResource(R.string.new_folder), "quick-folder", m, actions.folder)
-    }
-}
-
-/** The Library, one tap away on phones (its books and reading). */
-@Composable
-private fun LibraryCard(onOpen: () -> Unit) {
-    SoftCard(Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 8.dp)) {
-        Row(
-            Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(horizontal = Gutter).heightIn(min = 64.dp).testTag("home-library"),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(painterResource(R.drawable.ic_app_library), null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.primary)
-            Spacer(Modifier.width(16.dp))
-            Text(stringResource(R.string.library), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-            Chevron()
-        }
     }
 }
 

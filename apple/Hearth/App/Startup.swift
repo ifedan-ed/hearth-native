@@ -30,6 +30,8 @@ enum Startup {
             // The system's Files app hears of every folder that changed.
             let events = CoreEvents(onFolderChanged: { _ in FilesDomain.changed() })
             let core = try settings.makeCore(observer: events)
+            // Only on Wi-Fi: the core hears whether the network is metered.
+            Metered.watch(core)
             let made = ContinuousClock.now
             guard let origin = URL(string: settings.origin) else { throw LaunchSettings.Failure.badOrigin(settings.origin) }
             let app = AppModel(core: core, events: events.stream, budgets: budgets, links: LinkRouter(origin: origin),

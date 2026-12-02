@@ -25,7 +25,7 @@ mod web;
 pub use accounts::{DavAccount, DavAccountState, DavProfile};
 pub use email::{LinkOutcome, SignInLink, parse_link};
 pub use grant::{DeviceGrant, GrantState};
-pub use web::{NativeInfo, WebTicket};
+pub use web::{NativeInfo, ProblemReport, WebTicket};
 
 use hearth_core_api::{Client, Error, types};
 use serde::{Deserialize, Serialize};

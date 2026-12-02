@@ -13,6 +13,9 @@ import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
+import androidx.compose.ui.geometry.Offset
 
 /** Steps the flows share. */
 @OptIn(ExperimentalTestApi::class)
@@ -32,7 +35,19 @@ object Flows {
     /** Signed in, the app opens on Home: goes to Files (the phones' pill
      *  or the tablets' sidebar; both tag it nav:files). */
     fun ComposeTestRule.files() {
-        until("nav:files")
+        // The pill hides while a keyboard is up (one left open by the
+        // lane's typed sign-in stayed over the next test's shell): closed
+        // first, then the pill is waited for.
+        try {
+            waitUntil(WAIT) {
+                if (onAllNodes(hasTestTag("nav:files")).fetchSemanticsNodes().size == 1) return@waitUntil true
+                if (keyboardShown()) shell("input keyevent 4")
+                false
+            }
+        } catch (e: ComposeTimeoutException) {
+            Device.shot("failed-nav-files")
+            throw e
+        }
         // A tap while the shell is still coming in after the sign-in can be
         // lost: tapped again until Files' places show. The pill hides while
         // a keyboard is up, and the emulator's keyboard, once opened by the
@@ -66,17 +81,17 @@ object Flows {
         return android.os.ParcelFileDescriptor.AutoCloseInputStream(fd).use { it.readBytes().decodeToString() }
     }
 
-    /** Waits for the row named [name] of the list shown, scrolling the
-     *  list to it (at the largest text a folder's last rows are below the
+    /** Waits up to [wait] ms for the row named [name] of the list shown
+     *  (longer for one an upload makes), scrolling the list to it (at the largest text a folder's last rows are below the
      *  screen, and a lazy list has not made them). */
-    fun ComposeTestRule.row(name: String) {
+    fun ComposeTestRule.row(name: String, wait: Long = WAIT) {
         val tag = "row:$name"
         // Most rows are on screen as soon as the list is: scrolling is only
         // tried once the list has had a few seconds to draw them (a scroll
         // through a list still loading could leave it far from its top).
         val scrollFrom = System.currentTimeMillis() + 4_000
         try {
-            waitUntil(WAIT) {
+            waitUntil(wait) {
                 if (onAllNodes(hasTestTag(tag)).fetchSemanticsNodes().size == 1) return@waitUntil true
                 if (System.currentTimeMillis() < scrollFrom) return@waitUntil false
                 for (list in listOf("folder-list", "list", "search-results")) {
@@ -126,6 +141,27 @@ object Flows {
         }
     }
 
+    /** Waits for the row named [name] and scrolls it wholly into view, so
+     *  a tap on its menu button lands on it (a row half under the list's
+     *  edge takes the tap on what covers it). */
+    fun ComposeTestRule.shownRow(name: String) {
+        row(name)
+        waitForIdle()
+        onNodeWithTag("row:$name").performScrollTo()
+        // A row at the list's very foot may lie under a tablet's New
+        // button: the list is drawn up a little (it has room for that).
+        for (list in listOf("folder-list", "list")) {
+            val lists = onAllNodes(hasTestTag(list)).fetchSemanticsNodes()
+            if (lists.size != 1) continue
+            val foot = lists[0].boundsInRoot.bottom
+            val rowFoot = onNodeWithTag("row:$name").fetchSemanticsNode().boundsInRoot.bottom
+            if (rowFoot > foot - 300f) {
+                onNode(hasTestTag(list)).performTouchInput { swipe(Offset(centerX, bottom - 20f), Offset(centerX, bottom - 320f), 400L) }
+                waitForIdle()
+            }
+        }
+    }
+
     /** Scrolls to the row named [name] and taps it. */
     fun ComposeTestRule.openRow(name: String) {
         row(name)
@@ -147,6 +183,23 @@ object Flows {
             Device.shot("failed-web-$path".replace('/', '-'))
             throw e
         }
+    }
+
+    /** Runs [script] in the web view showing [path] and returns its
+     *  answer as evaluateJavascript gives it (JSON: a string is quoted). */
+    fun inPage(scenario: androidx.test.core.app.ActivityScenario<*>, path: String, script: String): String {
+        val answer = java.util.concurrent.LinkedBlockingQueue<String>()
+        scenario.onActivity { a ->
+            val view = webViews(a.window.decorView).first { android.net.Uri.parse(it.url ?: "").path == path }
+            view.evaluateJavascript(script) { answer.put(it ?: "") }
+        }
+        return answer.poll(10, java.util.concurrent.TimeUnit.SECONDS) ?: error("no answer from the page at $path")
+    }
+
+    private fun webViews(v: android.view.View): List<android.webkit.WebView> = when (v) {
+        is android.webkit.WebView -> listOf(v)
+        is android.view.ViewGroup -> (0 until v.childCount).flatMap { webViews(v.getChildAt(it)) }
+        else -> emptyList()
     }
 
     /** Waits for [text] anywhere. */

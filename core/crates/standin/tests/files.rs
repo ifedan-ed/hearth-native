@@ -72,7 +72,7 @@ async fn signed_in(origin: &str, dir: &std::path::Path) -> (Arc<Hearth>, Arc<See
 }
 
 fn names(h: &Hearth, dir: &str) -> Vec<String> {
-    h.folder_page(dir.into(), 0, 100).unwrap().into_iter().map(|e| e.name).collect()
+    h.folder_page(dir.into(), FileSort::BY_NAME, 0, 100).unwrap().into_iter().map(|e| e.name).collect()
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -162,14 +162,14 @@ async fn files_end_to_end() {
         assert!(h.refresh_list(l).await.unwrap());
         assert!(h.list_count(l).unwrap() > 0);
     }
-    let incoming = h.list_page(FileList::SharedWithMe, 0, 10).unwrap();
+    let incoming = h.list_page(FileList::SharedWithMe, None, 0, 10).unwrap();
     assert_eq!(incoming[0].owner, "Ada Lovelace");
     assert!(incoming[0].entry.path.is_empty(), "not in one's files yet");
     let placed = h.add_to_my_files(incoming[0].share_id).await.unwrap();
     assert_eq!(placed.path, "/Trip plans");
     assert!(h.search_hearth("contract".into()).await.unwrap());
-    assert_eq!(h.list_page(FileList::Search, 0, 10).unwrap()[0].entry.name, "Contract.pdf");
-    assert_eq!(h.search_here("contr".into(), 10).unwrap()[0].name, "Contract.pdf");
+    assert_eq!(h.list_page(FileList::Search, None, 0, 10).unwrap()[0].entry.name, "Contract.pdf");
+    assert_eq!(h.search_here("contr".into(), FileSort::BY_NAME, 10).unwrap()[0].name, "Contract.pdf");
 
     // Sharing: a link, a person with Can edit, a role change, the end.
     let link = h.share_link("/Documents/Contract.pdf".into(), ShareRole::View).await.unwrap();
@@ -204,6 +204,146 @@ async fn files_end_to_end() {
             .to_string_lossy()
             .starts_with("account-"))
     );
+}
+
+/// What the web does on the stand-in as the same person (another device):
+/// one request with the session the stand-in gave the app (`s-demo`),
+/// answered with its status line and body.
+fn web(origin: &str, method: &str, path: &str, body: &str) -> String {
+    use std::io::{Read, Write};
+    let host = origin.trim_start_matches("http://");
+    let mut c = std::net::TcpStream::connect(host).unwrap();
+    write!(
+        c,
+        "{method} {path} HTTP/1.1\r\nHost: {host}\r\nAuthorization: Bearer s-demo\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    )
+    .unwrap();
+    let mut out = String::new();
+    c.read_to_string(&mut out).unwrap();
+    out
+}
+
+/// A favourite made in the app reaches Hearth (the web lists it), one
+/// made on the web reaches the app (its folder and Favourites), and the
+/// same both ways for unmarking.
+#[tokio::test(flavor = "multi_thread")]
+async fn favourites_both_ways() {
+    let s = standin();
+    let dir = tempfile::tempdir().unwrap();
+    let (h, _) = signed_in(&s.1, dir.path()).await;
+    h.refresh_folder("/".into()).await.unwrap();
+
+    // The app stars a file: the web's favourites list has it.
+    h.set_favourite("/Welcome.txt".into(), true).await.unwrap();
+    assert!(web(&s.1, "GET", "/api/v1/files/favourites", "").contains("\"/Welcome.txt\""));
+    // The web stars another: the app's folder and Favourites show it.
+    let put = web(&s.1, "PUT", "/api/v1/files/favourite", r#"{"path":"/Budget 2026.xlsx","on":true}"#);
+    assert!(put.starts_with("HTTP/1.1 204"), "{put}");
+    assert!(h.refresh_folder("/".into()).await.unwrap());
+    assert!(h.file_entry("/Budget 2026.xlsx".into()).unwrap().unwrap().favourite);
+    h.refresh_list(FileList::Favourites).await.unwrap();
+    let favs: Vec<String> = h
+        .list_page(FileList::Favourites, Some(FileSort::BY_NAME), 0, h.list_count(FileList::Favourites).unwrap())
+        .unwrap()
+        .into_iter()
+        .map(|r| r.entry.path)
+        .collect();
+    assert!(favs.contains(&"/Budget 2026.xlsx".to_string()) && favs.contains(&"/Welcome.txt".to_string()), "{favs:?}");
+    // Unmarked both ways.
+    h.set_favourite("/Budget 2026.xlsx".into(), false).await.unwrap();
+    web(&s.1, "PUT", "/api/v1/files/favourite", r#"{"path":"/Welcome.txt","on":false}"#);
+    let listed = web(&s.1, "GET", "/api/v1/files/favourites", "");
+    assert!(!listed.contains("\"/Budget 2026.xlsx\"") && !listed.contains("\"/Welcome.txt\""));
+    h.refresh_folder("/".into()).await.unwrap();
+    assert!(!h.file_entry("/Welcome.txt".into()).unwrap().unwrap().favourite);
+}
+
+/// The sort a person picks is kept in the account's store, so a new
+/// process (the app started again) reads it back; folder pages follow
+/// it; Recent has its own, newest first.
+#[tokio::test(flavor = "multi_thread")]
+async fn sort_kept_across_a_restart() {
+    let s = standin();
+    let dir = tempfile::tempdir().unwrap();
+    let config = || CoreConfig {
+        origin: s.1.clone(),
+        data_dir: dir.path().display().to_string(),
+        platform: "android".into(),
+        build: 1,
+        version: "0.1.0".into(),
+        device_name: "Test phone".into(),
+    };
+    let secrets = Arc::new(Mem::default());
+    let h = Hearth::new(config(), secrets.clone(), Arc::new(Seen::default())).unwrap();
+    let SignInStep::SignedIn { .. } = h.sign_in("demo".into(), "demo".into()).await.unwrap() else { panic!() };
+    assert_eq!(h.files_sort(SortScope::Files).unwrap(), FileSort::BY_NAME);
+    assert_eq!(h.files_sort(SortScope::Recent).unwrap().key, SortKey::Modified);
+    h.refresh_folder("/".into()).await.unwrap();
+    let by_size = FileSort { key: SortKey::Size, descending: true, folders_first: false };
+    h.set_files_sort(SortScope::Files, by_size).unwrap();
+    let first = h.folder_page("/".into(), by_size, 0, 1).unwrap().remove(0);
+    assert_eq!(first.name, "Photos", "the largest first, folders among the files");
+    drop(h);
+    // The app started again: the kept session opens the same store.
+    let h = Hearth::new(config(), secrets, Arc::new(Seen::default())).unwrap();
+    assert!(h.restore_kept().unwrap().is_some());
+    assert_eq!(h.files_sort(SortScope::Files).unwrap(), by_size);
+    assert_eq!(h.files_sort(SortScope::Recent).unwrap().key, SortKey::Modified, "Recent's own");
+}
+
+/// Wi-Fi only holds the downloads that keep files offline while the
+/// network is metered and lets them go when it is not; removing every
+/// download leaves nothing on the device and nothing pinned.
+#[tokio::test(flavor = "multi_thread")]
+async fn offline_on_wifi_only_and_remove_all() {
+    let s = standin();
+    let dir = tempfile::tempdir().unwrap();
+    let (h, _) = signed_in(&s.1, dir.path()).await;
+    h.refresh_folder("/Documents".into()).await.unwrap();
+    h.set_offline_wifi_only(true).unwrap();
+    assert!(h.offline_wifi_only().unwrap());
+    h.set_metered(true);
+    h.keep_offline("/Documents/Contract.pdf".into(), true).unwrap();
+    h.run_transfers(10_000, None).await.unwrap();
+    let e = h.file_entry("/Documents/Contract.pdf".into()).unwrap().unwrap();
+    assert_eq!(e.on_device, OnDevice::Fetching, "waits for Wi-Fi");
+    assert!(h.kept_items(FileSort::BY_NAME).unwrap().iter().any(|k| k.path == "/Documents/Contract.pdf"));
+    h.set_metered(false);
+    h.run_transfers(10_000, None).await.unwrap();
+    assert_eq!(h.file_entry("/Documents/Contract.pdf".into()).unwrap().unwrap().on_device, OnDevice::Kept);
+    assert!(h.copies_size().unwrap()[0] > 0);
+    // An opened copy beside the kept one; both go.
+    let kept = h.open_file("/Documents/Contract.pdf".into()).await.unwrap();
+    h.refresh_folder("/".into()).await.unwrap();
+    h.open_file("/Welcome.txt".into()).await.unwrap();
+    assert!(h.copies_size().unwrap()[1] > 0);
+    h.remove_all_downloads().unwrap();
+    assert_eq!(h.copies_size().unwrap(), vec![0, 0]);
+    assert!(h.kept_items(FileSort::BY_NAME).unwrap().is_empty());
+    assert!(!std::path::Path::new(&kept.local).exists());
+    assert_eq!(h.file_entry("/Documents/Contract.pdf".into()).unwrap().unwrap().on_device, OnDevice::No);
+}
+
+/// A file kept offline opens with Hearth unreachable: its copy, current.
+#[tokio::test(flavor = "multi_thread")]
+async fn kept_file_opens_offline() {
+    let s = standin();
+    let dir = tempfile::tempdir().unwrap();
+    let (h, _) = signed_in(&s.1, dir.path()).await;
+    h.refresh_folder("/Documents".into()).await.unwrap();
+    h.keep_offline("/Documents/Contract.pdf".into(), true).unwrap();
+    h.run_transfers(10_000, None).await.unwrap();
+    // No network: the stand-in answers nothing readable.
+    assert!(web(&s.1, "POST", "/standin/network", r#"{"up":false}"#).starts_with("HTTP/1.1 204"));
+    assert!(matches!(h.refresh_folder("/Documents".into()).await, Err(CoreError::Offline)));
+    let o = h.open_file("/Documents/Contract.pdf".into()).await.unwrap();
+    assert!(!o.stale);
+    assert_eq!(std::fs::metadata(&o.local).unwrap().len(), 230_114);
+    // A file not kept cannot be opened.
+    assert!(matches!(h.open_file("/Documents/Film.mp4".into()).await, Err(CoreError::Offline)));
+    web(&s.1, "POST", "/standin/network", r#"{"up":true}"#);
+    assert!(!h.refresh_folder("/Documents".into()).await.unwrap(), "back, and unchanged");
 }
 
 /// The transfer budgets on loopback (plan 5.4, added in N1): a 64 MiB

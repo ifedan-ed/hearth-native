@@ -54,7 +54,7 @@ async fn an_unchanged_folder_costs_a_304() {
     assert!(!f.listed("/Docs/").unwrap());
     assert!(f.refresh(&api(&s), "/Docs/").await.unwrap());
     assert!(!f.refresh(&api(&s), "Docs").await.unwrap(), "the validator answers 304");
-    let rows = f.page("/Docs", 0, 10).unwrap();
+    let rows = f.page("/Docs", &hearth_core_store::Sort::NAME, 0, 10).unwrap();
     assert_eq!(rows.iter().map(|e| e.name.as_str()).collect::<Vec<_>>(), ["A", "b.txt"]);
     assert_eq!(rows[1].mtime_ms, 1_795_856_400_500);
     assert_eq!(rows[1].parent, "/Docs");
@@ -104,7 +104,10 @@ async fn changes_made_offline_go_in_order_and_refusals_stay() {
     f.move_to(&offline, "/a.txt", "/New/a.txt").await.unwrap();
     f.favourite(&offline, "/New/a.txt", true).await.unwrap();
     f.rename(&offline, "/b.txt", "Taken").await.unwrap();
-    assert_eq!(f.page("/", 0, 10).unwrap().iter().map(|e| e.name.as_str()).collect::<Vec<_>>(), ["New", "Taken"]);
+    assert_eq!(
+        f.page("/", &hearth_core_store::Sort::NAME, 0, 10).unwrap().iter().map(|e| e.name.as_str()).collect::<Vec<_>>(),
+        ["New", "Taken"]
+    );
     assert!(f.entry("/New/a.txt").unwrap().unwrap().favourite);
     assert_eq!(f.pending().unwrap().len(), 4);
     // Online again: sent in order.
@@ -228,6 +231,9 @@ async fn a_listing_waits_for_the_changes_made_offline() {
     // listing shows it (it never comes back as a.txt).
     f.refresh(&api(&s), "/").await.unwrap();
     assert!(*moved.lock().unwrap());
-    assert_eq!(f.page("/", 0, 10).unwrap().iter().map(|e| e.name.as_str()).collect::<Vec<_>>(), ["b.txt"]);
+    assert_eq!(
+        f.page("/", &hearth_core_store::Sort::NAME, 0, 10).unwrap().iter().map(|e| e.name.as_str()).collect::<Vec<_>>(),
+        ["b.txt"]
+    );
     assert!(f.pending().unwrap().is_empty());
 }

@@ -9,15 +9,20 @@ import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.danvics.hearth.Flows.WAIT
+import androidx.compose.ui.test.hasContentDescription
+import org.junit.Assert.assertTrue
 import com.danvics.hearth.Flows.backIfShown
 import com.danvics.hearth.Flows.password
 import com.danvics.hearth.Flows.openRow
 import com.danvics.hearth.Flows.files
 import com.danvics.hearth.Flows.row
+import com.danvics.hearth.Flows.shownRow
 import com.danvics.hearth.Flows.until
 import com.danvics.hearth.Flows.webPage
 import com.danvics.hearth.app.MainActivity
@@ -68,48 +73,49 @@ class FilesFlowTest {
             compose.backIfShown()
 
             // A file's details: from its sheet (a tap opens the file).
-            compose.row("Welcome.txt")
+            compose.shownRow("Welcome.txt")
             compose.onNodeWithTag("menu:Welcome.txt", useUnmergedTree = true).performClick()
             compose.onNodeWithTag("action:details", useUnmergedTree = true).performClick()
             compose.waitUntilExactlyOneExists(hasTestTag("details"), WAIT)
             Device.shot("details")
             compose.backIfShown()
 
-            // Notes, Mail and Talk: Hearth's web screens in the app's frame,
-            // through a ticket (the stand-in's plain page).
-            compose.until("nav:mail")
+            // Notes, Talk and the Library: Hearth's web screens in the
+            // app's frame, through a ticket (the stand-in's plain page).
+            compose.until("nav:talk")
             // Each place shows its own page, through switches back and forth.
-            for ((tab, path) in listOf("mail" to "/mail", "notes" to "/notes", "talk" to "/talk", "mail" to "/mail")) {
+            for ((tab, path) in listOf("talk" to "/talk", "notes" to "/notes", "library" to "/files/library", "talk" to "/talk")) {
                 compose.onNodeWithTag("nav:$tab").performClick()
                 compose.webPage(path)
             }
-            Device.shot("mail-web")
-            // The Library: the sidebar's on tablets, Home's card on phones
-            // (five places fit the phones' pill; the Library is not one).
-            val tablet = compose.onAllNodes(hasTestTag("nav:library")).fetchSemanticsNodes().isNotEmpty()
-            if (tablet) {
-                compose.onNodeWithTag("nav:library").performClick()
-            } else {
-                compose.onNodeWithTag("nav:home").performClick()
-                compose.until("home-library")
-                compose.onNodeWithTag("home-library").performClick()
-            }
-            compose.webPage("/files/library")
-            Device.shot("library-web")
-            if (!tablet) compose.backIfShown()
+            Device.shot("talk-web")
+            // The page is told how much of its foot the app covers: none on
+            // a phone, whose pill sits below the page, the gesture or button
+            // bar on a tablet, where the page reaches the screen's foot.
+            val inset = Flows.inPage(scenario, "/talk", "getComputedStyle(document.documentElement).getPropertyValue('--app-bottom-inset').trim()").trim('"')
+            assertTrue("covered foot: $inset", Regex("\\d+px").matches(inset))
+            // Back in the bar walks the page's own history.
+            val back = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext.getString(R.string.back)
+            // A tap of a finger (a script's click has no user gesture, and
+            // Chromium then leaves the page it left out of back's history).
+            val at = Flows.inPage(scenario, "/talk", "(()=>{const b=document.querySelector('a').getBoundingClientRect();return [(b.left+b.width/2)*devicePixelRatio,(b.top+b.height/2)*devicePixelRatio]})()")
+                .trim('[', ']').split(',').map { it.trim().toFloat() }
+            compose.onNode(hasTestTag("web-page") and androidx.compose.ui.test.SemanticsMatcher.expectValue(com.danvics.hearth.links.WebPath, "/talk")).performTouchInput { click(androidx.compose.ui.geometry.Offset(at[0], at[1])) }
+            compose.webPage("/further/talk")
+            compose.waitUntilAtLeastOneExists(hasContentDescription(back), WAIT)
+            Device.shot("talk-further")
+            compose.onNode(hasContentDescription(back)).performClick()
+            compose.webPage("/talk")
             // New note: Notes with its new page (the New button's sheet on
             // phones, Files' New menu on tablets).
             compose.files()
             compose.row("Documents")
-            val newTag = if (tablet) "new" else "plus"
+            val newTag = if (compose.onAllNodes(hasTestTag("new"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()) "new" else "plus"
             compose.onNodeWithTag(newTag, useUnmergedTree = true).performClick()
             compose.until("new-note")
             compose.onNodeWithTag("new-note", useUnmergedTree = true).performClick()
             compose.webPage("/notes/new")
             Device.shot("new-note")
-            compose.onNodeWithTag("nav:talk").performClick()
-            compose.webPage("/talk")
-            Device.shot("talk-web")
             // An office document opens in Hearth Office, full screen, with
             // its name in the bar; back returns to Files.
             compose.files()
