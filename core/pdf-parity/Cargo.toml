@@ -33,8 +33,6 @@ hayro-syntax = { git = "https://github.com/storytold/craft-libs", rev = "0a6e42b
 hayro-jbig2 = { git = "https://github.com/storytold/craft-libs", rev = "0a6e42b80bfd586aee6ee1144aa98cf1ea37a844" }
 hayro-cmap = { git = "https://github.com/storytold/craft-libs", rev = "0a6e42b80bfd586aee6ee1144aa98cf1ea37a844" }
 hayro-postscript = { git = "https://github.com/storytold/craft-libs", rev = "0a6e42b80bfd586aee6ee1144aa98cf1ea37a844" }
-krilla = { git = "https://github.com/storytold/craft-libs", rev = "0a6e42b80bfd586aee6ee1144aa98cf1ea37a844" }
-linesweeper = { git = "https://github.com/storytold/craft-libs", rev = "0a6e42b80bfd586aee6ee1144aa98cf1ea37a844" }
 lopdf = { path = "../../.engine/pdfcraft/vendor/lopdf" }
 vello_common = { path = "../../.engine/pdfcraft/vendor/vello_common" }
 vello_cpu = { path = "../../.engine/pdfcraft/vendor/vello_cpu" }

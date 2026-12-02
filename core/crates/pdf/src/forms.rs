@@ -115,6 +115,15 @@ impl Pdf {
         if let Some(f) = fields.iter().find(|f| needs_scripts(f)) {
             return Err(PdfError::NeedsScripts(f.name.clone()));
         }
+        // In the order of the names, as the server fills them (Hearth sends
+        // the values as a JSON object, which reaches the engine sorted by
+        // name): the fields' new appearances are numbered in that order, so
+        // the same values give the same bytes whatever order they came in.
+        let mut values: Vec<&(String, FieldInput)> = values.iter().collect();
+        values.sort_by(|a, b| a.0.cmp(&b.0));
+        if let Some(w) = values.windows(2).find(|w| w[0].0 == w[1].0) {
+            return Err(PdfError::Invalid(format!("the field {:?} is filled twice", w[0].0)));
+        }
         let mut next = self.cos.clone();
         for (name, input) in values {
             let field = fields.iter().find(|f| &f.name == name).ok_or_else(|| PdfError::NoSuchField(name.clone()))?;

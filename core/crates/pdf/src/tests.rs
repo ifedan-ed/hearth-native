@@ -243,6 +243,8 @@ fn fills_refused_as_one() {
         Err(PdfError::BadValue { .. })
     ));
     assert!(matches!(pdf.fill(&[]), Err(PdfError::Invalid(_))));
+    let twice = [("name".into(), FieldInput::Text("a".into())), ("name".into(), FieldInput::Text("b".into()))];
+    assert!(matches!(pdf.fill(&twice), Err(PdfError::Invalid(_))));
 
     let mut scripted = open(corpus::scripted_form());
     assert!(scripted.form_fields()[0].needs_scripts);
