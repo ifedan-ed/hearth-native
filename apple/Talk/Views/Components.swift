@@ -5,6 +5,9 @@
 import HearthKit
 import SwiftUI
 import TalkKit
+#if os(iOS)
+import UIKit
+#endif
 
 /// A chat's round picture: its photo when it has one, else its initials on
 /// the tone its id picks.
@@ -168,7 +171,7 @@ struct UnreadBadge: View {
             .foregroundStyle(.white)
             .padding(.horizontal, 7)
             .frame(minWidth: height, minHeight: height)
-            .background(muted ? AnyShapeStyle(TalkTheme.mutedBadge) : AnyShapeStyle(.tint), in: Capsule())
+            .background(muted ? AnyShapeStyle(TalkTheme.mutedBadge) : AnyShapeStyle(TintShapeStyle.tint), in: Capsule())
             .overlay { if let ring { Capsule().stroke(ring, lineWidth: 3) } }
             .accessibilityLabel("\(count) unread")
     }

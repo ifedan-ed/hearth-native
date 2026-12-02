@@ -5,6 +5,7 @@ import HearthCore
 import HearthKit
 import SwiftUI
 import TalkKit
+import UIKit
 
 /// Forward: the chats, several chosen, then Send.
 struct ForwardSheet: View {
