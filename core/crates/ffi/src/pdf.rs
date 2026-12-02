@@ -412,8 +412,10 @@ pub enum PdfFieldInput {
     },
     /// A radio choice (an export value or on state), or none.
     Radio {
-        /// The choice.
-        choice: Option<String>,
+        /// The chosen button. Not called `choice`: C#'s record for this
+        /// variant would have a property named like the `Choice` variant
+        /// beside it, which does not compile (uniffi-bindgen-cs).
+        selected: Option<String>,
     },
     /// A combo's or list's chosen export values.
     Choice {
@@ -629,7 +631,7 @@ impl PdfDocument {
                 let input = match v.input {
                     PdfFieldInput::Text { text } => pdf::FieldInput::Text(text),
                     PdfFieldInput::Check { on } => pdf::FieldInput::Check(on),
-                    PdfFieldInput::Radio { choice } => pdf::FieldInput::Radio(choice),
+                    PdfFieldInput::Radio { selected } => pdf::FieldInput::Radio(selected),
                     PdfFieldInput::Choice { values } => pdf::FieldInput::Choice(values),
                 };
                 (v.name, input)
