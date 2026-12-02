@@ -13,7 +13,10 @@ Work agreed but not started, newest first.
   testFilesApp (the simulator's File Provider never starts; Hearth lists
   in the Files app on Maintainer's iPhone); on iPad only, testOfflineDownloads
   and testFavouritesBothWays (the swipe finds a row out of view: Home's
-  Recent holds the same file). Each to be fixed and put back.
+  Recent holds the same file). Android: UpdateFlowTest's
+  offeredCheckedConfirmedBySystem (the system's installer screen is not
+  always closed on GitHub's phone emulator and stays over every later
+  step of the lane). Each to be fixed and put back.
 
 - testFilesApp on the simulator: the extension's init never runs (the
   domain listed "disabled", -1000). Maintainer's iPhone on build 12 lists
