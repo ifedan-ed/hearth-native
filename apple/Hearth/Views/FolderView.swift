@@ -280,31 +280,38 @@ struct FileRow: View {
 
 /// A row's swipes in the lazy stack, as Mail's and Files' rows swipe:
 /// dragged towards the end, Make available offline (or Remove download);
-/// towards the start, Add to favourites (or Remove). Past a third of the
-/// row (or 96 points) the action runs and the row springs back; the colour
-/// and symbol behind say which. A horizontal drag only: a vertical one
-/// stays the scroll view's.
+/// towards the start, Add to favourites (or Remove). Past 96 points the
+/// action runs and the row springs back; the colour and symbol behind say
+/// which. iPhone and iPad only (the Mac has the row's menu).
+///
+/// The drag is UIKit's pan (HorizontalPan), not a SwiftUI DragGesture: a
+/// pan that starts sideways is recognised and cancels the row's own tap
+/// (a DragGesture beside the row's button let the button open the file at
+/// the end of a swipe), and one that starts upwards or downwards never
+/// begins, so the scroll view keeps it.
 struct SwipeActions: ViewModifier {
     let entry: FileEntry
     let files: FilesModel
     let on: Bool
     @Environment(\.colours) private var colours
     @State private var offset: CGFloat = 0
-    /// The drag is the row's (horizontal), decided at its start.
-    @State private var mine: Bool?
 
     func body(content: Content) -> some View {
+        #if os(iOS)
         if on {
             content
                 .background(Color(colours.page))
                 .offset(x: offset)
                 .background(alignment: offset > 0 ? .leading : .trailing) { behind }
-                .simultaneousGesture(drag)
+                .gesture(HorizontalPan(changed: { offset = $0 }, ended: swiped))
                 .accessibilityAction(named: kept ? "Remove download" : "Make available offline") { keep() }
                 .accessibilityAction(named: entry.favourite ? "Remove from favourites" : "Add to favourites") { star() }
         } else {
             content
         }
+        #else
+        content
+        #endif
     }
 
     private var kept: Bool { entry.onDevice == .kept || entry.onDevice == .fetching }
@@ -324,21 +331,11 @@ struct SwipeActions: ViewModifier {
         }
     }
 
-    private var drag: some Gesture {
-        DragGesture(minimumDistance: 16)
-            .onChanged { v in
-                if mine == nil { mine = abs(v.translation.width) > abs(v.translation.height) * 1.5 }
-                if mine == true { offset = v.translation.width }
-            }
-            .onEnded { v in
-                defer {
-                    mine = nil
-                    withAnimation(.snappy) { offset = 0 }
-                }
-                guard mine == true else { return }
-                let threshold: CGFloat = 96
-                if v.translation.width > threshold { keep() } else if v.translation.width < -threshold { star() }
-            }
+    /// The pan ended `x` points sideways: past the threshold, the action.
+    private func swiped(_ x: CGFloat) {
+        let threshold: CGFloat = 96
+        if x > threshold { keep() } else if x < -threshold { star() }
+        withAnimation(.snappy) { offset = 0 }
     }
 
     private func keep() {
@@ -349,6 +346,45 @@ struct SwipeActions: ViewModifier {
         Task { await files.setFavourite(entry, !entry.favourite) }
     }
 }
+
+#if os(iOS)
+/// A pan that begins only when it starts sideways (its velocity mostly
+/// horizontal), for a row's swipes: UIKit then cancels the touches of the
+/// views under it (the row's button), and a vertical pan is left to the
+/// scroll view. `changed` hears the sideways distance as it moves, `ended`
+/// the last one (also when the system cancels the pan).
+struct HorizontalPan: UIGestureRecognizerRepresentable {
+    let changed: (CGFloat) -> Void
+    let ended: (CGFloat) -> Void
+
+    func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
+        let pan = UIPanGestureRecognizer()
+        pan.delegate = context.coordinator
+        return pan
+    }
+
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Starts { Starts() }
+
+    func handleUIGestureRecognizerAction(_ pan: UIPanGestureRecognizer, context: Context) {
+        let x = pan.translation(in: pan.view).x
+        switch pan.state {
+        case .changed: changed(x)
+        case .ended, .cancelled, .failed: ended(x)
+        default: break
+        }
+    }
+
+    /// Lets the pan begin only sideways.
+    @MainActor
+    final class Starts: NSObject, UIGestureRecognizerDelegate {
+        func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
+            guard let pan = recognizer as? UIPanGestureRecognizer else { return false }
+            let v = pan.velocity(in: pan.view)
+            return abs(v.x) > abs(v.y) * 1.5
+        }
+    }
+}
+#endif
 
 /// The sort menu (the toolbar's): Name, Date modified, Size, Kind, the
 /// direction, and Folders first; the place's own sort (Recent keeps its
