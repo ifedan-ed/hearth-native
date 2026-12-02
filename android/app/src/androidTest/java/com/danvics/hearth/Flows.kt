@@ -35,7 +35,19 @@ object Flows {
     /** Signed in, the app opens on Home: goes to Files (the phones' pill
      *  or the tablets' sidebar; both tag it nav:files). */
     fun ComposeTestRule.files() {
-        until("nav:files")
+        // The pill hides while a keyboard is up (one left open by the
+        // lane's typed sign-in stayed over the next test's shell): closed
+        // first, then the pill is waited for.
+        try {
+            waitUntil(WAIT) {
+                if (onAllNodes(hasTestTag("nav:files")).fetchSemanticsNodes().size == 1) return@waitUntil true
+                if (keyboardShown()) shell("input keyevent 4")
+                false
+            }
+        } catch (e: ComposeTimeoutException) {
+            Device.shot("failed-nav-files")
+            throw e
+        }
         // A tap while the shell is still coming in after the sign-in can be
         // lost: tapped again until Files' places show. The pill hides while
         // a keyboard is up, and the emulator's keyboard, once opened by the
