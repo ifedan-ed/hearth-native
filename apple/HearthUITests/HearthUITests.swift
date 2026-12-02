@@ -108,7 +108,9 @@ final class HearthUITests: XCTestCase {
         // New's New note: Notes with its new page.
         toFiles()
         #if os(iOS)
-        if !element("file.Budget 2026.xlsx").waitForExistence(timeout: 3) { goBack(from: "Big") }
+        // The stack may still be in /Big from above (at the largest text
+        // Budget can be below the fold at the top, so the bar decides).
+        if app.navigationBars["Big"].waitForExistence(timeout: 3) { goBack(from: "Big") }
         #endif
         tap("new.menu")
         tap("new.note")
@@ -119,7 +121,9 @@ final class HearthUITests: XCTestCase {
         // is still in /Big from above).
         toFiles()
         #if os(iOS)
-        if !element("file.Budget 2026.xlsx").waitForExistence(timeout: 3) { goBack(from: "Big") }
+        // The stack may still be in /Big from above (at the largest text
+        // Budget can be below the fold at the top, so the bar decides).
+        if app.navigationBars["Big"].waitForExistence(timeout: 3) { goBack(from: "Big") }
         #endif
         find("file.Budget 2026.xlsx")
         scrollTo(element("file.Budget 2026.xlsx"))
@@ -767,6 +771,10 @@ final class HearthUITests: XCTestCase {
         app.launchEnvironment["HEARTH_TEST_RESET"] = "1"
         #if os(macOS)
         app.launchEnvironment["HEARTH_TEST_STORAGE"] = "1"
+        // Each start with a window of its own: macOS otherwise restores the
+        // last run's saved windows, and a run that ended with none open
+        // leaves every later start without a window.
+        app.launchArguments += ["-ApplePersistenceIgnoreState", "YES"]
         if env["HN_THEME"] == "dark" { app.launchEnvironment["HEARTH_TEST_APPEARANCE"] = "dark" }
         #endif
         app.launch()
@@ -932,6 +940,9 @@ final class HearthUITests: XCTestCase {
         app.launchEnvironment["HEARTH_TEST_NO_OFFER"] = "1"
         app.launchEnvironment["HEARTH_TEST_SERVER"] = "ask"
         app.launchEnvironment["HEARTH_TEST_RESET"] = "1"
+        #if os(macOS)
+        app.launchArguments += ["-ApplePersistenceIgnoreState", "YES"]
+        #endif
         app.launch()
         wait("signin.server", timeout: 30)
         type("signin.server", "cloud.example.org")
@@ -985,6 +996,10 @@ final class HearthUITests: XCTestCase {
         if reset { app.launchEnvironment["HEARTH_TEST_RESET"] = "1" }
         #if os(macOS)
         app.launchEnvironment["HEARTH_TEST_STORAGE"] = "1"
+        // Each start with a window of its own: macOS otherwise restores the
+        // last run's saved windows, and a run that ended with none open
+        // leaves every later start without a window.
+        app.launchArguments += ["-ApplePersistenceIgnoreState", "YES"]
         if env["HN_THEME"] == "dark" { app.launchEnvironment["HEARTH_TEST_APPEARANCE"] = "dark" }
         #else
         if env["HN_TEXT"] == "xxxl" {
@@ -1184,7 +1199,7 @@ final class HearthUITests: XCTestCase {
     private func swipe(_ name: String, toEnd: Bool, menu id: String, label: String) {
         #if os(iOS)
         find("file.\(name)")
-        let row = element("file.\(name)")
+        let row = onScreen("file.\(name)")
         scrollTo(row)
         // A swipe, not a press and drag: a press first is a tap that opens
         // the row.
@@ -1207,7 +1222,10 @@ final class HearthUITests: XCTestCase {
     /// Closes Settings (Done on iOS; the Mac's own window, closed).
     private func closeSettings() {
         #if os(macOS)
-        app.typeKey("w", modifierFlags: .command)
+        // Settings' own window, by its close button: a key press could
+        // close the main window instead (the one in front).
+        let settings = app.windows.containing(.any, identifier: "settings.offline.used").firstMatch
+        settings.buttons[XCUIIdentifierCloseWindow].click()
         #else
         tap("settings.done")
         #endif
@@ -1247,9 +1265,16 @@ final class HearthUITests: XCTestCase {
     /// A row's marks in words (its accessibility value: "Favourite,
     /// Offline"), found by scrolling to it.
     private func marks(_ name: String) -> String {
-        let row = element("file.\(name)")
-        if !row.exists { find("file.\(name)") }
-        return (row.value as? String) ?? ""
+        if !element("file.\(name)").exists { find("file.\(name)") }
+        return (onScreen("file.\(name)").value as? String) ?? ""
+    }
+
+    /// The element `id` that is on the screen: Home's recent files and a
+    /// place's list can both hold a row of the same file, and the first
+    /// match may be the one out of view.
+    private func onScreen(_ id: String) -> XCUIElement {
+        let all = app.descendants(matching: .any).matching(identifier: id).allElementsBoundByIndex
+        return all.first { $0.exists && !$0.frame.isEmpty && app.frame.intersects($0.frame) && $0.isHittable } ?? element(id)
     }
 
     /// Asks `check` again for up to `seconds`.
@@ -1269,8 +1294,9 @@ final class HearthUITests: XCTestCase {
         row.rightClick()
         #else
         find("file.\(name)")
-        scrollTo(element("file.\(name)"))
-        tap("file.\(name).menu")
+        scrollTo(onScreen("file.\(name)"))
+        wait("file.\(name).menu")
+        onScreen("file.\(name).menu").tap()
         #endif
     }
 
