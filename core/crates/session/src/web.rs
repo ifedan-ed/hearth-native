@@ -51,6 +51,22 @@ impl Session {
         })
     }
 
+    /// Sends a problem report to Hearth, which keeps it 30 days for its
+    /// administrators (Settings' Report a problem): the app's platform
+    /// (`ios`, `android` or `macos`), version and build, the device's kind
+    /// (never its name) and the text. Answers the report's id.
+    pub async fn send_report(&self, report: &ProblemReport) -> Result<i64, Error> {
+        let body = types::AppReportInputBody {
+            platform: report.platform.clone(),
+            version: report.version.clone(),
+            build: report.build.into(),
+            device: report.device.clone(),
+            text: report.text.clone(),
+        };
+        let r = self.api.apps_native_report(&body).await;
+        Ok(self.guard(r)?.id)
+    }
+
     /// What the server serves (asked at start, to show "Update Hearth"
     /// before any call fails).
     pub async fn native_info(&self) -> Result<NativeInfo, Error> {
@@ -62,4 +78,18 @@ impl Session {
             min_android: out.min_build.android,
         })
     }
+}
+
+/// A problem report as the app sends it (Session::send_report).
+pub struct ProblemReport {
+    /// `ios`, `android` or `macos`: Hearth's three, iPadOS sending `ios`.
+    pub platform: String,
+    /// The app's version (`1.5.1`).
+    pub version: String,
+    /// The app's build number.
+    pub build: u32,
+    /// The device's kind (iPhone, iPad, Mac, a phone's model).
+    pub device: String,
+    /// The person's words and the app's error kinds and codes, never names.
+    pub text: String,
 }

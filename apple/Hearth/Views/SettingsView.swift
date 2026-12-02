@@ -24,9 +24,12 @@ struct SettingsView: View {
     /// Failures kept by the app and its extensions (Diagnostics).
     /// Something really failed (Diagnostics.failed), read on appearing.
     @State private var failed = false
+    /// Report a problem's sending.
+    @State private var reporter: ProblemReporter
 
     init(account: Account, core: any HearthProtocol) {
         self.account = account
+        _reporter = State(initialValue: ProblemReporter(core: core))
         _sync = State(initialValue: SyncConnectModel(core: core))
         _offline = State(initialValue: OfflineSettings(core: core))
     }
@@ -79,19 +82,34 @@ struct SettingsView: View {
                     .accessibilityIdentifier("settings.contacts")
                 }
             }
-            // Maintainer (2026-12-01): no log on screen; one "Report a problem",
-            // and a short line only when something really failed. The
-            // report (Diagnostics: kinds and codes, never names or
-            // contents) goes through the share sheet until Hearth takes
-            // reports itself (docs/plans/native-everything.md).
+            // Maintainer (2026-12-01): no log on screen; one "Report a problem"
+            // that sends the report (Diagnostics: kinds and codes, never
+            // names or contents) to Hearth with one tap, and a short line
+            // only when something really failed. With no network, the
+            // share sheet instead.
             Section {
                 if failed {
                     Text("Something went wrong")
                         .foregroundStyle(.secondary)
                         .accessibilityIdentifier("settings.problems.failed")
                 }
-                ShareLink("Report a problem", item: Diagnostics.report())
+                switch reporter.state {
+                case .sent:
+                    Label("Sent", systemImage: "checkmark")
+                        .accessibilityIdentifier("settings.problems.sent")
+                case .offline:
+                    ShareLink("Report a problem", item: Diagnostics.report())
+                        .accessibilityIdentifier("settings.problems.share")
+                default:
+                    Button("Report a problem") {
+                        Task { await reporter.send(device: Self.deviceKind, text: Diagnostics.report()) }
+                    }
+                    .disabled(reporter.state == .sending)
                     .accessibilityIdentifier("settings.problems.send")
+                }
+                if case .failed(let words) = reporter.state {
+                    Text(words).foregroundStyle(Color(colours.danger))
+                }
             }
             Section {
                 Button("Sign out", role: .destructive) { confirmSignOut = true }
@@ -210,3 +228,14 @@ struct MacSettingsView: View {
     }
 }
 #endif
+
+extension SettingsView {
+    /// The device's kind for a report (never its name).
+    static var deviceKind: String {
+        #if os(iOS)
+        UIDevice.current.model
+        #else
+        "Mac"
+        #endif
+    }
+}

@@ -76,6 +76,12 @@ final class FakeCore: HearthProtocol, @unchecked Sendable {
     }
     func webTicket(next: String) async throws -> WebTicket { ticket }
     func nativeInfo() async throws -> NativeInfo { NativeInfo(api: 1, minIos: 0, minMacos: 0, minAndroid: 0) }
+    /// Report a problem: what the next send answers (an id or an error).
+    var reportAnswer: Result<Int64, CoreError> = .success(1)
+    func sendReport(device: String, text: String) async throws -> Int64 {
+        calls.append("report \(device) \(text)")
+        return try reportAnswer.get()
+    }
 
     // Files beyond folders: lists, changes, transfers, sharing. The tests
     // set what they read and read `calls` for what was asked.

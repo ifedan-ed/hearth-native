@@ -80,6 +80,7 @@ fn main() {
     let state = Arc::new(Mutex::new(State {
         tree: files::Tree::fixed(),
         releases: apk.map(releases::Releases::new).unwrap_or_default(),
+        reports: Vec::new(),
         ..State::default()
     }));
     for req in server.incoming_requests() {
@@ -162,6 +163,8 @@ struct State {
     dav: dav::Dav,
     /// The native builds offered to the in-app updater.
     releases: releases::Releases,
+    /// Problem reports the apps sent (`GET /standin/reports` lists them).
+    reports: Vec<Value>,
 }
 
 impl State {
@@ -315,6 +318,16 @@ impl State {
                 self.tickets.insert(t.clone());
                 (201, json!({"ticket": t, "expiresIn": 60}))
             }
+            // Report a problem: kept as sent, its id its place in the list.
+            (Method::Post, "/api/v1/apps/native/reports") if signed_in => {
+                if body["text"].as_str().is_none_or(str::is_empty) {
+                    problem(422, "invalid", "text is required")
+                } else {
+                    self.reports.push(body.clone());
+                    (201, json!({"id": self.reports.len()}))
+                }
+            }
+            (Method::Get, "/standin/reports") => (200, json!({"reports": self.reports})),
             (Method::Get, "/api/v1/apps/native") => {
                 (200, json!({"api": 1, "minBuild": {"ios": 0, "macos": 0, "android": 0}}))
             }
