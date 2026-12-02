@@ -197,6 +197,35 @@ answers drawn as they come, sources as chips that open the file in the
 app, the conversation list, files attached from Files. The button at the
 top of the main screens (section 0).
 
+The working display matches the web's (Hearth 7b875faa, copilot-parity;
+Hearth's decisions.md 2026-12-02, "No workings in the Copilot's chat";
+Maintainer: "same for copilot"):
+- While an answer is written: one line under the question, three small
+  dots (the moving one in the accent; still with reduced motion), the
+  running step's own words (the stream's step label; "Thinking" while
+  the model thinks), one line, a chevron; it changes in place. Tapping it
+  opens the Summary.
+- Summary: a sheet on phones, a dialog on tablets and the Mac, "Summary"
+  and Close; a timeline of the steps that did not fail (an icon by kind:
+  globe for web, PubMed, arXiv, preprints and papers; search; mail;
+  calendar for events, tasks, invites; picture for figures, charts, pages,
+  presentations, reports, infographics; file otherwise), each titled by
+  what it did ("Searched the web") and subtitled by its label (with its
+  note for steps without a view); each thought a dot row with its first
+  line, whole on tap; "Thinking…" last while live. It updates live.
+  Failed steps are never shown (Maintainer: "No need for errors").
+- Done: the answer replaces the line; "Summary" in the answer's actions
+  (when the turn had steps or thoughts) reopens the sheet.
+- Results (figures, data charts, pages, presentations, reports,
+  infographics) are one card each, no step line above. Pages
+  (make_page, edit_page; GET /api/v1/copilot/pages/{key}) and .html files
+  (files/content?page=true) are fetched with the session and shown as a
+  string in an isolated web view with scripts on and no network or
+  session; Show in Files, Open, Download. Figures show their path in
+  Files under the picture.
+- Model failures arrive as plain sentences ("error" event), shown as they
+  are. Settings' Show steps: Summary, Listed, Hidden.
+
 ## 8. Send to Matrix
 
 From Files (a file's menu) and the share sheet: pick a Matrix room and
