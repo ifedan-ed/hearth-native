@@ -226,6 +226,20 @@ Maintainer: "same for copilot"):
 - Model failures arrive as plain sentences ("error" event), shown as they
   are. Settings' Show steps: Summary, Listed, Hidden.
 
+## 7b. Hearth in the phone's own file picker
+
+Maintainer (2026-12-02): Hearth appears in the phone's own file picker and
+nowhere else for documents: the iOS File Provider extension (Hearth in
+the Files app and in every app's picker, WhatsApp's and Mail's
+included) and Android's DocumentsProvider. Edits made in other apps save
+back to Hearth (the providers' writes, as the core's conditional
+uploads). No "Open in Hearth" and no share target that imports new files
+into the app: the share extension (apple/ShareExtension) and Android's
+share target go. In Hearth Talk the attach sheet is Camera, Photo
+library and Files (Hearth reached through Files). Queued after the Talk
+design directions, with the native Files, Notes, Library, PDF and
+Copilot screens.
+
 ## 8. Send to Matrix
 
 From Files (a file's menu) and the share sheet: pick a Matrix room and
