@@ -1,0 +1,405 @@
+// The sample chats: Talk in memory, with the invented people and
+// conversation of the design's mockups (design/talk-samples; the
+// mockups' data.mjs), so the screens, their screenshots and the models'
+// tests run with no Hearth. Used by test builds (HEARTH_TEST_TALK=samples)
+// and the tests only; a release build has CoreTalk alone.
+
+import Foundation
+
+/// Talk over the sample chats. Every change is kept in memory and told
+/// through ``events`` as the core's observer would.
+public final class FakeTalk: TalkService, @unchecked Sendable {
+    /// The signed-in person (one's own messages).
+    public static let me = Person(userId: 1, name: "Me", username: "me")
+
+    public let events: TalkEvents
+    /// A sample's file by its name in design/talk-samples ("person_ada"),
+    /// from the app's bundle; nil where there are none (Linux tests).
+    private let sample: @Sendable (String) -> URL?
+    /// Sends settle (sending, then sent) after this long; nil leaves them
+    /// sending until ``settle(roomId:)`` (the tests).
+    private let settleAfter: Duration?
+    // Guards the rooms and messages: the screens call from the main actor,
+    // the settling sends from their own tasks.
+    private let lock = NSLock()
+    private var chats: [Int64: Chat]
+    private var log: [Int64: [ChatMessage]]
+    private var pictures: [Int64: String]
+    private var nextKey = 1000
+
+    /// The sample chats as of `now` (their times are set from it, so the
+    /// list reads "09:41", "Yesterday", a weekday and a date whatever the
+    /// day the screenshots are taken).
+    public init(now: Date = Date(), calendar: Calendar = .current, events: TalkEvents = TalkEvents(),
+                settleAfter: Duration? = .milliseconds(600), sample: @escaping @Sendable (String) -> URL? = { _ in nil }) {
+        self.events = events
+        self.sample = sample
+        self.settleAfter = settleAfter
+        let samples = Samples(now: now, calendar: calendar)
+        chats = Dictionary(uniqueKeysWithValues: samples.chats.map { ($0.id, $0) })
+        log = samples.messages
+        pictures = samples.pictures
+    }
+
+    /// A list of `count` chats with one message each, for the budgets.
+    public init(generated count: Int, messagesPerRoom: Int = 1, now: Date = Date()) {
+        events = TalkEvents()
+        sample = { _ in nil }
+        settleAfter = nil
+        let base = ChatTime.ms(now)
+        var chats: [Int64: Chat] = [:]
+        var log: [Int64: [ChatMessage]] = [:]
+        for i in 0..<count {
+            let id = Int64(i + 1)
+            let at = base - Int64(i) * 60_000
+            chats[id] = Chat(id: id, kind: .direct, name: "Person \(i)", picture: 0,
+                             last: Preview(kind: .text, text: "Message \(i)"), lastAtMs: at, unread: UInt32(i % 3))
+            log[id] = (0..<messagesPerRoom).map { n in
+                ChatMessage(key: "g\(id)-\(n)", seq: Int64(n + 1), roomId: id, senderId: n % 2 == 0 ? 1 : 2,
+                            senderName: n % 2 == 0 ? "Me" : "Person \(i)", own: n % 2 == 0,
+                            sentAtMs: at - Int64(messagesPerRoom - n) * 30_000, body: .text("Message \(n)"),
+                            reactions: n % 10 == 0 ? [Reaction(emoji: "👍", count: 1, mine: false)] : [])
+            }
+        }
+        self.chats = chats
+        self.log = log
+        pictures = [:]
+    }
+
+    // MARK: Keys
+
+    public func keyState() -> KeyState { .ready }
+    public func open() async throws -> KeyState { .ready }
+    public func passkeyRequest() throws -> String { throw FakeTalkError.unsupported }
+    public func unlockWithPasskey(credentialId: String, prfOutput: [UInt8]) async throws -> KeyState { .ready }
+    public func start() {}
+    public func stop() {}
+
+    // MARK: Chats
+
+    public func rooms() throws -> [Chat] {
+        lock.withLock { Self.ordered(Array(chats.values)) }
+    }
+
+    public func room(id: Int64) throws -> Chat? {
+        lock.withLock { chats[id] }
+    }
+
+    public func searchRooms(query: String) throws -> [Chat] {
+        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
+        guard !q.isEmpty else { return try rooms() }
+        return lock.withLock {
+            Self.ordered(chats.values.filter { $0.name.lowercased().contains(q) || ($0.last?.text.lowercased().contains(q) ?? false) })
+        }
+    }
+
+    public func unreadTotal() -> UInt32 {
+        lock.withLock { chats.values.filter { !$0.muted }.reduce(0) { $0 + $1.unread } }
+    }
+
+    public func syncRooms() async throws {}
+
+    public func picture(roomId: Int64) async -> URL? {
+        guard let name = lock.withLock({ pictures[roomId] }) else { return nil }
+        return sample(name)
+    }
+
+    // MARK: Messages
+
+    public func messages(roomId: Int64, beforeSeq: Int64?, limit: UInt32) throws -> [ChatMessage] {
+        lock.withLock {
+            let all = log[roomId] ?? []
+            let older = beforeSeq.map { seq in all.filter { $0.seq != 0 && $0.seq < seq } } ?? all
+            return Array(older.suffix(Int(limit)))
+        }
+    }
+
+    public func syncRoom(roomId: Int64) async throws {}
+    public func loadOlder(roomId: Int64) async throws -> Bool { false }
+
+    public func sendText(roomId: Int64, text: String, replyTo: String?) throws -> ChatMessage {
+        try add(roomId: roomId, body: .text(text), replyTo: replyTo)
+    }
+
+    public func sendFile(roomId: Int64, path: String, mime: String, name: String, width: UInt32, height: UInt32,
+                         caption: String, replyTo: String?) throws -> ChatMessage {
+        let media = Media(mime: mime, name: name, size: 0, width: width, height: height)
+        let body: MessageBody = mime.hasPrefix("image/") ? .photo(media, caption: caption)
+            : mime.hasPrefix("video/") ? .video(media, caption: caption) : .file(media, caption: caption)
+        return try add(roomId: roomId, body: body, replyTo: replyTo)
+    }
+
+    public func sendVoice(roomId: Int64, path: String, mime: String, durationMs: Int64, waveform: [UInt8]) throws -> ChatMessage {
+        let media = Media(mime: mime, name: "Voice note", size: 0)
+        return try add(roomId: roomId, body: .voice(media, durationMs: durationMs, waveform: waveform), replyTo: nil)
+    }
+
+    public func edit(roomId: Int64, key: String, text: String) throws {
+        change(roomId, key) { $0.with(body: .text(text)) }
+    }
+
+    public func react(roomId: Int64, key: String, emoji: String) throws {
+        change(roomId, key) { m in
+            var reactions = m.reactions
+            if let i = reactions.firstIndex(where: { $0.emoji == emoji }) {
+                let r = reactions[i]
+                let count = r.mine ? r.count - 1 : r.count + 1
+                if count == 0 { reactions.remove(at: i) } else { reactions[i] = Reaction(emoji: emoji, count: count, mine: !r.mine) }
+            } else {
+                reactions.append(Reaction(emoji: emoji, count: 1, mine: true))
+            }
+            return m.with(reactions: reactions)
+        }
+    }
+
+    public func delete(roomId: Int64, key: String, forEveryone: Bool) throws {
+        if forEveryone {
+            change(roomId, key) { $0.with(reactions: [], body: .deleted) }
+        } else {
+            lock.withLock { log[roomId]?.removeAll { $0.key == key } }
+            events.yield(.roomChanged(roomId))
+        }
+    }
+
+    public func retry(roomId: Int64, key: String) throws {
+        change(roomId, key) { $0.with(status: .sending) }
+        settleLater(roomId)
+    }
+
+    public func discard(roomId: Int64, key: String) throws {
+        lock.withLock { log[roomId]?.removeAll { $0.key == key } }
+        events.yield(.roomChanged(roomId))
+    }
+
+    public func forward(roomId: Int64, key: String, to: [Int64]) async throws {
+        guard let m = lock.withLock({ log[roomId]?.first { $0.key == key } }) else { throw FakeTalkError.noMessage }
+        for target in to { _ = try add(roomId: target, body: m.body, replyTo: nil) }
+    }
+
+    public func markRead(roomId: Int64) throws {
+        lock.withLock { chats[roomId] = chats[roomId]?.with(unread: 0) }
+        events.yield(.roomsChanged)
+    }
+
+    public func typing(roomId: Int64) {}
+
+    public func setPinned(roomId: Int64, on: Bool) async throws {
+        lock.withLock { chats[roomId] = chats[roomId]?.with(pinned: on) }
+        events.yield(.roomsChanged)
+    }
+
+    public func setMuted(roomId: Int64, on: Bool) throws {
+        lock.withLock { chats[roomId] = chats[roomId]?.with(muted: on) }
+        events.yield(.roomsChanged)
+    }
+
+    public func attachment(roomId: Int64, key: String) async throws -> URL {
+        guard let m = lock.withLock({ log[roomId]?.first { $0.key == key } }),
+              let name = Samples.mediaSample(m.body), let url = sample(name) else { throw FakeTalkError.noFile }
+        return url
+    }
+
+    // MARK: People and calls
+
+    public func people(query: String) async throws -> [Person] {
+        let q = query.lowercased()
+        return Samples.people.filter { q.isEmpty || $0.name.lowercased().contains(q) }
+    }
+
+    public func openDirect(userId: Int64) async throws -> Int64 {
+        guard let chat = lock.withLock({ chats.values.first { $0.peer?.userId == userId } }) else { throw FakeTalkError.noMessage }
+        return chat.id
+    }
+
+    public func startCall(roomId: Int64, video: Bool) async throws -> CallTicket {
+        CallTicket(callId: 900 + roomId, roomId: roomId, url: "sample://call", token: "", key: Array(repeating: 7, count: 32),
+                 keyIndex: 0, video: video)
+    }
+
+    public func joinCall(roomId: Int64, callId: Int64) async throws -> CallTicket {
+        CallTicket(callId: callId, roomId: roomId, url: "sample://call", token: "", key: Array(repeating: 7, count: 32),
+                 keyIndex: 0, video: false)
+    }
+
+    public func declineCall(roomId: Int64, callId: Int64) async throws {}
+
+    // MARK: Test controls
+
+    /// Settles every send of the room (sending becomes sent), as Hearth's
+    /// answer would.
+    public func settle(roomId: Int64) {
+        lock.withLock {
+            var seq = log[roomId]?.map(\.seq).max() ?? 0
+            log[roomId] = log[roomId]?.map { m in
+                guard m.status == .sending else { return m }
+                seq += 1
+                return m.with(status: .sent, seq: seq)
+            }
+        }
+        events.yield(.roomChanged(roomId))
+    }
+
+    // MARK: Internals
+
+    /// Pinned first, then the newest.
+    private static func ordered(_ chats: [Chat]) -> [Chat] {
+        chats.sorted { a, b in a.pinned != b.pinned ? a.pinned : (a.lastAtMs != b.lastAtMs ? a.lastAtMs > b.lastAtMs : a.id < b.id) }
+    }
+
+    private func add(roomId: Int64, body: MessageBody, replyTo: String?) throws -> ChatMessage {
+        let message: ChatMessage = try lock.withLock {
+            guard chats[roomId] != nil else { throw FakeTalkError.noRoom }
+            nextKey += 1
+            let quote = replyTo.flatMap { key in log[roomId]?.first { $0.key == key } }
+                .map { Quote(seq: $0.seq, senderName: $0.senderName, text: $0.summary) }
+            let now = ChatTime.ms(Date())
+            let m = ChatMessage(key: "local-\(nextKey)", seq: 0, roomId: roomId, senderId: Self.me.userId, senderName: Self.me.name,
+                                own: true, sentAtMs: now, body: body, replyTo: quote, status: .sending, canDeleteForEveryone: true)
+            log[roomId, default: []].append(m)
+            chats[roomId] = chats[roomId]?.with(last: Preview(own: true, kind: body.kind, text: m.summary, status: .sending),
+                                                lastAtMs: now)
+            return m
+        }
+        events.yield(.roomsChanged)
+        settleLater(roomId)
+        return message
+    }
+
+    private func settleLater(_ roomId: Int64) {
+        guard let settleAfter else { return }
+        Task { [weak self] in
+            try? await Task.sleep(for: settleAfter)
+            self?.settle(roomId: roomId)
+        }
+    }
+
+    private func change(_ roomId: Int64, _ key: String, _ edit: (ChatMessage) -> ChatMessage) {
+        lock.withLock {
+            guard let i = log[roomId]?.firstIndex(where: { $0.key == key }) else { return }
+            log[roomId]![i] = edit(log[roomId]![i])
+        }
+        events.yield(.roomChanged(roomId))
+    }
+}
+
+/// The sample service cannot do this.
+public enum FakeTalkError: Error {
+    case unsupported, noRoom, noMessage, noFile
+}
+
+/// The mockups' sample content (design/talk-samples; Maintainer compares the
+/// design, not the words). Room ids are chosen so the initials' tones
+/// match the mockups (Initials.tone).
+struct Samples {
+    static let ada = Person(userId: 11, name: "Ada Okafor", username: "ada")
+    static let people: [Person] = [
+        ada, Person(userId: 12, name: "Grace Bello", username: "grace"), Person(userId: 13, name: "Sam Adeyemi", username: "sam"),
+        Person(userId: 14, name: "Ngozi Eze", username: "ngozi"), Person(userId: 15, name: "Tunde Bakare", username: "tunde"),
+        Person(userId: 16, name: "Chidi Obi", username: "chidi"), Person(userId: 17, name: "Bisi Lawal", username: "bisi"),
+        Person(userId: 18, name: "Mum", username: "mum"),
+    ]
+    /// The open chat's id (Ada).
+    static let adaRoom: Int64 = 5
+
+    let chats: [Chat]
+    let messages: [Int64: [ChatMessage]]
+    let pictures: [Int64: String] = [1: "scene_park", 5: "person_ada", 9: "person_grace", 13: "person_ngozi",
+                                     17: "scene_football", 25: "person_tunde"]
+
+    init(now: Date, calendar: Calendar) {
+        let today = calendar.startOfDay(for: now)
+        func at(_ daysAgo: Int, _ h: Int, _ m: Int) -> Int64 {
+            let day = calendar.date(byAdding: .day, value: -daysAgo, to: today)!
+            return ChatTime.ms(calendar.date(bySettingHour: h, minute: m, second: 0, of: day)!)
+        }
+        func person(_ id: Int64) -> Person { Self.people.first { $0.userId == id }! }
+        chats = [
+            Chat(id: 1, kind: .group, name: "Family", picture: 1,
+                 last: Preview(senderName: "Mum", kind: .text, text: "Sunday lunch at ours, 1pm 🍲"), lastAtMs: at(0, 9, 41),
+                 unread: 3, pinned: true, members: 5),
+            Chat(id: Self.adaRoom, kind: .direct, name: "Ada Okafor", picture: 1, peer: Self.ada,
+                 last: Preview(own: true, kind: .text, text: "See you at 6 then", status: .sent), lastAtMs: at(0, 9, 38),
+                 pinned: true, online: true),
+            Chat(id: 2, kind: .group, name: "Design team", picture: 0,
+                 last: Preview(senderName: "Tunde", kind: .photo, text: "Photo"), lastAtMs: at(0, 9, 20), unread: 12,
+                 pinned: true, muted: true, members: 6),
+            Chat(id: 9, kind: .direct, name: "Grace Bello", picture: 1, peer: person(12),
+                 last: Preview(kind: .voice, text: "0:42", durationMs: 42_000), lastAtMs: at(0, 8, 55), unread: 1),
+            Chat(id: 4, kind: .direct, name: "Sam Adeyemi", picture: 0, peer: person(13),
+                 last: Preview(kind: .text, text: "Pitch is booked"), lastAtMs: at(0, 8, 31), typing: ["Sam"]),
+            Chat(id: 13, kind: .direct, name: "Ngozi Eze", picture: 1, peer: person(14),
+                 last: Preview(own: true, kind: .text, text: "Thanks, I'll bring the speaker", status: .read), lastAtMs: at(1, 19, 2)),
+            Chat(id: 17, kind: .group, name: "Five-a-side", picture: 1,
+                 last: Preview(senderName: "Sam", kind: .text, text: "Pitch booked for Thursday 7pm"), lastAtMs: at(1, 18, 40),
+                 muted: true, members: 10),
+            Chat(id: 21, kind: .direct, name: "Chidi Obi", picture: 0, peer: person(16),
+                 last: Preview(kind: .sticker, text: "Sticker"), lastAtMs: at(3, 12, 0)),
+            Chat(id: 7, kind: .direct, name: "Bisi Lawal", picture: 0, peer: person(17),
+                 last: Preview(kind: .file, text: "Holiday budget.xlsx"), lastAtMs: at(4, 16, 10)),
+            Chat(id: 25, kind: .direct, name: "Tunde Bakare", picture: 1, peer: person(15),
+                 last: Preview(own: true, kind: .text, text: "Ok, I’ll call you later", status: .read), lastAtMs: at(8, 17, 30)),
+        ]
+        let me = FakeTalk.me
+        func msg(_ key: String, _ seq: Int64, _ room: Int64, from: Person, _ at: Int64, _ body: MessageBody,
+                 reply: Quote? = nil, reactions: [Reaction] = [], status: MessageStatus = .sent) -> ChatMessage {
+            ChatMessage(key: key, seq: seq, roomId: room, senderId: from.userId, senderName: from.name, own: from == me,
+                        sentAtMs: at, body: body, replyTo: reply, reactions: reactions, status: status,
+                        canDeleteForEveryone: from == me)
+        }
+        let sunset = Media(mime: "image/png", name: "sunset.png", size: 120_000, width: 640, height: 640)
+        let sun = Media(mime: "image/png", name: "sticker.png", size: 30_000, width: 384, height: 384)
+        let voice = Media(mime: "audio/mp4", name: "Voice note.m4a", size: 40_000)
+        let ada = Self.ada
+        var messages: [Int64: [ChatMessage]] = [
+            Self.adaRoom: [
+                msg("a1", 1, 5, from: ada, at(1, 21, 14), .text("Did you get the photos from Saturday?")),
+                msg("a2", 2, 5, from: me, at(1, 21, 15), .text("Not yet! Send them over 🙌"), status: .read),
+                msg("a3", 3, 5, from: ada, at(1, 21, 20), .photo(sunset, caption: "Lekki at sunset")),
+                msg("a4", 4, 5, from: me, at(0, 9, 5), .text("Beautiful! We should go back before Christmas"),
+                    reply: Quote(seq: 3, senderName: "Ada Okafor", text: "Lekki at sunset"),
+                    reactions: [Reaction(emoji: "❤️", count: 1, mine: false)], status: .read),
+                msg("a5", 5, 5, from: ada, at(0, 9, 7), .voice(voice, durationMs: 23_000, waveform: Self.waveform())),
+                msg("a6", 6, 5, from: ada, at(0, 9, 7), .sticker(sun)),
+                msg("a7", 7, 5, from: me, at(0, 9, 36), .text("I’ll bring the cool box"), status: .read),
+                msg("a8", 8, 5, from: me, at(0, 9, 38), .text("See you at 6 then"), status: .sent),
+            ],
+        ]
+        // Every other chat holds its last message, so each opens to
+        // something.
+        for chat in chats where chat.id != Self.adaRoom {
+            guard let last = chat.last else { continue }
+            let from = last.own ? me : (chat.peer ?? Self.people.first { $0.name.hasPrefix(last.senderName ?? "") } ?? Person(userId: 99, name: last.senderName ?? chat.name, username: ""))
+            let body: MessageBody = switch last.kind {
+            case .voice: .voice(voice, durationMs: last.durationMs, waveform: Self.waveform(seed: 11))
+            case .sticker: .sticker(sun)
+            case .file: .file(Media(mime: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", name: last.text, size: 18_400), caption: "")
+            case .photo: .photo(Media(mime: "image/png", name: "food.png", size: 90_000, width: 640, height: 640), caption: "")
+            default: .text(last.text)
+            }
+            messages[chat.id] = [msg("c\(chat.id)", 1, chat.id, from: from, chat.lastAtMs, body, status: last.status)]
+        }
+        self.messages = messages
+    }
+
+    /// The sample file an attachment shows.
+    static func mediaSample(_ body: MessageBody) -> String? {
+        switch body {
+        case .photo(let m, _): m.name == "food.png" ? "scene_food" : "scene_sunset"
+        case .sticker: "sticker_sun"
+        default: nil
+        }
+    }
+
+    /// The mockups' voice-note waveform (data.mjs, waveform()): a
+    /// repeatable envelope, 48 bars scaled to 0...255 as Hearth sends them.
+    static func waveform(count: Int = 48, seed: Int = 7) -> [UInt8] {
+        var x = seed
+        return (0..<count).map { i in
+            x = (x * 9301 + 49297) % 233_280
+            let r = Double(x) / 233_280
+            let env = 0.35 + 0.65 * sin(Double.pi * Double(i + 1) / Double(count + 1))
+            let v = max(0.14, min(1, env * (0.45 + r * 0.75)))
+            return UInt8((v * 255).rounded())
+        }
+    }
+}

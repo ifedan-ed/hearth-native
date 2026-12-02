@@ -1,0 +1,222 @@
+// Hearth Talk's top state: the session it shares with Hearth, the signed-in
+// account's Talk, and what Talk reports (the list's changes, a chat's,
+// someone typing, a call coming in).
+
+import Foundation
+import HearthCore
+import HearthKit
+import Observation
+
+@MainActor
+@Observable
+public final class TalkAppModel {
+    /// Sign-in and sign-out, shared with Hearth (one session for both).
+    public let session: SessionModel
+    /// The signed-in account's Talk; nil while signed out.
+    public private(set) var talk: (any TalkService)?
+    /// The chat list; nil while signed out.
+    public private(set) var list: ChatListModel?
+    /// Whether this device can read Talk's messages yet.
+    public private(set) var keyState: KeyState = .ready
+    /// The open chat, kept so the live stream reaches it.
+    public private(set) var chat: ChatModel?
+    /// A call someone started, until answered or declined.
+    public private(set) var incoming: IncomingCall?
+    /// The call one is in.
+    public private(set) var call: CallModel?
+    /// Unread messages in chats not muted: the app's badge.
+    public private(set) var unread: UInt32 = 0
+    public private(set) var notice: String?
+
+    /// Makes Talk for the signed-in account (CoreTalk over the core, or the
+    /// sample chats in a test build) with the stream its reports go to.
+    public typealias MakeTalk = @MainActor (Account) throws -> (any TalkService, TalkEvents)
+
+    @ObservationIgnored private let makeTalk: MakeTalk
+    @ObservationIgnored private let coreEvents: AsyncStream<CoreEvent>
+    @ObservationIgnored private var listening: Task<Void, Never>?
+    /// Told of a call coming in (the system's call screen, CallKit).
+    @ObservationIgnored public var onIncoming: @MainActor (IncomingCall) -> Void = { _ in }
+    /// Told when the unread count changes (the app's badge).
+    @ObservationIgnored public var onUnread: @MainActor (UInt32) -> Void = { _ in }
+    /// Told when the session ends (`wiped`: Hearth wiped this device): the
+    /// platform deletes what it holds.
+    @ObservationIgnored public var onSignedOut: @MainActor (_ wiped: Bool) -> Void = { _ in }
+
+    public init(core: any HearthProtocol, coreEvents: AsyncStream<CoreEvent>, makeTalk: @escaping MakeTalk) {
+        session = SessionModel(core: core)
+        self.coreEvents = coreEvents
+        self.makeTalk = makeTalk
+        session.onSignedIn = { [weak self] account, changed in if changed { self?.signedIn(account) } }
+        session.onSignedOut = { [weak self] wiped in self?.signedOut(wiped: wiped) }
+        if let account = session.account { signedIn(account) }
+    }
+
+    /// For the app's life: checks the kept session with Hearth and passes
+    /// on what the core reports.
+    public func run() async {
+        await withDiscardingTaskGroup { group in
+            group.addTask { await self.session.restore() }
+            group.addTask {
+                for await event in self.coreEvents { self.session.handle(event) }
+            }
+        }
+    }
+
+    /// The app came to the front: Talk's live stream starts, and Hearth's
+    /// sign-in or sign-out meanwhile is followed.
+    public func cameToFront() async {
+        await session.cameToFront()
+        talk?.start()
+        list?.reload()
+    }
+
+    /// The app went behind: the live stream stops (push takes over).
+    public func wentBehind() {
+        talk?.stop()
+    }
+
+    /// The chat the person opened; the same model while it stays open.
+    public func open(chat roomId: Int64) -> ChatModel? {
+        guard let talk else { return nil }
+        if let chat, chat.roomId == roomId { return chat }
+        let model = ChatModel(talk: talk, roomId: roomId)
+        chat = model
+        return model
+    }
+
+    /// The open chat was closed.
+    public func closed(chat roomId: Int64) {
+        if chat?.roomId == roomId { chat = nil }
+    }
+
+    // MARK: Calls
+
+    /// Starts a call in a chat with LiveKit's `media`.
+    public func startCall(roomId: Int64, title: String, video: Bool, media: any CallMedia) async {
+        guard let talk, call == nil else { return }
+        let model = CallModel(talk: talk, media: media, roomId: roomId, title: title, video: video)
+        call = model
+        await model.start()
+    }
+
+    /// Answers the call coming in.
+    public func answer(media: any CallMedia) async {
+        guard let talk, let invite = incoming else { return }
+        incoming = nil
+        let title = (try? talk.room(id: invite.roomId))??.name ?? invite.callerName
+        let model = CallModel(talk: talk, media: media, roomId: invite.roomId, title: title, video: invite.video)
+        call = model
+        await model.answer(callId: invite.callId)
+    }
+
+    public func decline() async {
+        guard let talk, let invite = incoming else { return }
+        incoming = nil
+        try? await talk.declineCall(roomId: invite.roomId, callId: invite.callId)
+    }
+
+    /// The call screen closed after the call ended.
+    public func callClosed() {
+        call = nil
+    }
+
+    // MARK: Keys
+
+    /// Opens Talk: unlocks with what is kept or Hearth's sealed copy.
+    public func openTalk() async {
+        guard let talk else { return }
+        do {
+            keyState = try await talk.open()
+        } catch {
+            notice = CoreErrors.message(error)
+        }
+        list?.reload()
+    }
+
+    /// Unlocks with the passkey's answer (``KeyState/needsPasskey``).
+    public func unlock(credentialId: String, prfOutput: [UInt8]) async {
+        guard let talk else { return }
+        do {
+            keyState = try await talk.unlockWithPasskey(credentialId: credentialId, prfOutput: prfOutput)
+        } catch {
+            notice = CoreErrors.message(error)
+        }
+        list?.reload()
+    }
+
+    /// Something the app tried failed: shown once, in the core's words.
+    public func failed(_ error: any Error) {
+        notice = CoreErrors.message(error)
+    }
+
+    public func noticeSeen() {
+        notice = nil
+    }
+
+    // MARK: Internals
+
+    private func signedIn(_ account: Account) {
+        do {
+            let (talk, events) = try makeTalk(account)
+            self.talk = talk
+            keyState = talk.keyState()
+            list = ChatListModel(talk: talk)
+            updateUnread()
+            listening?.cancel()
+            listening = Task { [weak self] in
+                for await event in events.stream { self?.handle(event) }
+            }
+        } catch {
+            notice = CoreErrors.message(error)
+        }
+    }
+
+    private func signedOut(wiped: Bool) {
+        listening?.cancel()
+        listening = nil
+        talk?.stop()
+        talk = nil
+        list = nil
+        chat = nil
+        incoming = nil
+        call = nil
+        unread = 0
+        onUnread(0)
+        onSignedOut(wiped)
+    }
+
+    private func handle(_ event: TalkEvent) {
+        switch event {
+        case .roomsChanged:
+            list?.reload()
+            updateUnread()
+        case .roomChanged(let id):
+            if chat?.roomId == id { chat?.reload() }
+            list?.reload()
+            updateUnread()
+        case .typing(let id, let names):
+            if chat?.roomId == id { chat?.typing(names) }
+            list?.reload()
+        case .callIncoming(let invite):
+            guard call == nil else { return }
+            incoming = invite
+            onIncoming(invite)
+        case .callChanged(_, let callId, let active):
+            if !active, incoming?.callId == callId { incoming = nil }
+            Task { await call?.callChanged(callId: callId, active: active) }
+        case .callKey(let callId, let key, let index):
+            call?.keyChanged(callId: callId, key: key, index: index)
+        case .keyState(let state):
+            keyState = state
+            list?.reload()
+        }
+    }
+
+    private func updateUnread() {
+        let total = talk?.unreadTotal() ?? 0
+        guard total != unread else { return }
+        unread = total
+        onUnread(total)
+    }
+}
