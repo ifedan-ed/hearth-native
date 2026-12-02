@@ -21,7 +21,7 @@
 #             account (HN_LIVE_*; see live() below)
 #   all       (default) build, test, emulator, release, in that order
 #
-# Run on the Dell with `dellrun native <checkout> android [step]`, on
+# Run on the test machine with `testrun native <checkout> android [step]`, on
 # GitHub by .github/workflows/android.yml (build and test there; its
 # emulator runs through android-emulator-runner), or anywhere the native
 # image runs with /dev/kvm.

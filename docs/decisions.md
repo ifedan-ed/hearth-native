@@ -248,7 +248,7 @@ when someone needs it.
 Hearth's address is built into the apps but the public mirror carries no
 host names: its filter writes hearth.example. Builds from the mirror are
 test builds (the stand-in server); a release build takes the real address
-from its own settings (Xcode Cloud's environment, the Dell's Android
+from its own settings (Xcode Cloud's environment, the test machine's Android
 build from the Forgejo checkout).
 
 ## One kept page for Office opens (2026-11-29)

@@ -2,7 +2,7 @@
 # ci/android-sign.sh KEYSTORE ENVFILE UNSIGNED_APK - signs the release APK
 # (ci/lanes/android.sh release) with the Android release key, on the
 # machine that holds the key and nowhere else: the key and its passwords
-# never go to the Dell, GitHub or git.
+# never go to the test machine, GitHub or git.
 #
 #   KEYSTORE  the release keystore (.jks), the key the Expo builds used
 #             (decision D8), so the APK installs over them

@@ -4,7 +4,7 @@
 # ci/lanes/core.sh [quick] - the core's checks on Linux: formatting,
 # clippy with warnings as errors, the tests, and (unless "quick") the
 # size budget of the Android library and the bindings for Swift, Kotlin.
-# Run on the Dell with `dellrun native <checkout> core`, on GitHub by
+# Run on the test machine with `testrun native <checkout> core`, on GitHub by
 # .github/workflows/core.yml, or anywhere the native image runs.
 #
 # Writes to $HN_OUT (default .work/out): size.txt and the bindings.

@@ -10,7 +10,7 @@
 #      module map as the HearthCoreFFI system library;
 #   3. the stand-in started on a free port, and `swift test`, whose
 #      stand-in tests use it (HN_STANDIN_ORIGIN).
-# Run with `dellrun native <checkout> swift`, on GitHub by
+# Run with `testrun native <checkout> swift`, on GitHub by
 # .github/workflows/apple.yml (job linux), or anywhere the swift image runs.
 # Writes to $HN_OUT (default .work/out): swift-test.txt.
 set -euo pipefail

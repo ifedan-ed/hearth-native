@@ -1,5 +1,5 @@
 # The runner image of the core and Android lanes (ci/lanes/core.sh,
-# ci/lanes/android.sh), on the Dell (dellrun native) and anywhere else
+# ci/lanes/android.sh), on the test machine (testrun native) and anywhere else
 # with Docker. Everything pinned: a newer tool never fails a build that
 # passed yesterday. Raised on purpose, in a commit of its own.
 #
@@ -35,6 +35,6 @@ RUN mkdir -p $ANDROID_HOME/cmdline-tools \
  && chmod -R a+rX $ANDROID_HOME
 ENV ANDROID_NDK_HOME=/opt/android-sdk/ndk/28.2.13676358
 ENV PATH=$PATH:$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$ANDROID_HOME/build-tools/36.0.0
-# The runner's user is not root (the Dell's job runs as its own user):
+# The runner's user is not root (the test machine's job runs as its own user):
 # rustup and cargo must be usable by anyone.
 RUN chmod -R a+rwX /usr/local/rustup /usr/local/cargo

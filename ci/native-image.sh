@@ -1,7 +1,7 @@
 #!/bin/bash
 # ci/native-image.sh - prints the native runner image's tag
-# (ci/images/native.Dockerfile, tagged by its Dockerfile's hash as dellrun
-# tags it on the Dell), building it here once if it is missing. Used by
+# (ci/images/native.Dockerfile, tagged by its Dockerfile's hash as testrun
+# tags it on the test machine), building it here once if it is missing. Used by
 # the scripts that run Android's build tools on this server
 # (ci/android-sign.sh, release/release.sh).
 set -euo pipefail

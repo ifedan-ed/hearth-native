@@ -1,7 +1,7 @@
 #!/bin/bash
 # ci/cargo.sh ARGS... - cargo for the core (core/), in the pinned Rust
 # container, capped, with core dumps off. For quick checks on the build
-# server; the Dell's lanes (ci/lanes/) and GitHub run the full work.
+# server; the test machine's lanes (ci/lanes/) and GitHub run the full work.
 #
 #   - waits for room through /usr/local/bin/loadwait (NO_LOADWAIT=1 skips:
 #     on a CI runner the runner is the limit);

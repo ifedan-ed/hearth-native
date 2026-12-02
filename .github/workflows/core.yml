@@ -38,7 +38,7 @@ jobs:
           CARGO_TARGET_DIR: ${{ github.workspace }}/core/target
         run: |
           ulimit -c 0
-          # The runner's newest NDK (the Dell's image pins r28c).
+          # The runner's newest NDK (the test machine's image pins r28c).
           export ANDROID_NDK_HOME=$ANDROID_NDK_LATEST_HOME
           ci/lanes/core.sh
       - uses: actions/upload-artifact@v4

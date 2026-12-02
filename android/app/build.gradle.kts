@@ -35,7 +35,7 @@ val hearthBuild = 14
 val deviceAbis: List<String> = (providers.gradleProperty("hearth.abis").orNull ?: error("set -Phearth.abis (arm64-v8a, x86_64, or both)"))
     .split(",").map { it.trim() }.filter { it.isNotEmpty() }
 val coreDir: File = rootDir.resolve("../core").canonicalFile
-// Cargo's target folder: CARGO_TARGET_DIR when set (the Dell's job keeps
+// Cargo's target folder: CARGO_TARGET_DIR when set (the test machine's job keeps
 // one per slot), else the core's own.
 val cargoTarget: File = System.getenv("CARGO_TARGET_DIR")?.let(::File) ?: coreDir.resolve("target")
 val hostLibDir: File = cargoTarget.resolve("debug")
