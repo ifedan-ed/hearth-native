@@ -111,17 +111,23 @@ extension CallCenter: CXProviderDelegate {
         }
     }
 
+    // CallKit calls these on the main queue (setDelegate's queue is nil)
+    // and its actions are not Sendable: each is handed on as is
+    // (nonisolated(unsafe)) to the main actor's task that fulfils it.
+
     nonisolated func provider(_ provider: CXProvider, perform action: CXStartCallAction) {
+        nonisolated(unsafe) let action = action
         Task { @MainActor in
             guard let current else { action.fail(); return }
-            provider.reportOutgoingCall(with: action.callUUID, startedConnectingAt: Date())
+            self.provider?.reportOutgoingCall(with: action.callUUID, startedConnectingAt: Date())
             await app.startCall(roomId: current.roomId, title: current.title, video: current.video, media: media())
-            provider.reportOutgoingCall(with: action.callUUID, connectedAt: Date())
+            self.provider?.reportOutgoingCall(with: action.callUUID, connectedAt: Date())
             action.fulfill()
         }
     }
 
     nonisolated func provider(_ provider: CXProvider, perform action: CXAnswerCallAction) {
+        nonisolated(unsafe) let action = action
         Task { @MainActor in
             await app.answer(media: media())
             pending = nil
@@ -130,6 +136,7 @@ extension CallCenter: CXProviderDelegate {
     }
 
     nonisolated func provider(_ provider: CXProvider, perform action: CXEndCallAction) {
+        nonisolated(unsafe) let action = action
         Task { @MainActor in
             if pending != nil {
                 pending = nil
@@ -143,6 +150,7 @@ extension CallCenter: CXProviderDelegate {
     }
 
     nonisolated func provider(_ provider: CXProvider, perform action: CXSetMutedCallAction) {
+        nonisolated(unsafe) let action = action
         Task { @MainActor in
             if let call = app.call, call.muted != action.isMuted { await call.toggleMuted() }
             action.fulfill()

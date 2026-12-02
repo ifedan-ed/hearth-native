@@ -3,6 +3,7 @@
 // photos come from (the photo library, or the samples in a test build).
 
 import AVFoundation
+import ImageIO
 import Photos
 import PhotosUI
 import SwiftUI

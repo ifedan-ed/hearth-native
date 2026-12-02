@@ -7,6 +7,7 @@
 import HearthKit
 import SwiftUI
 import TalkKit
+import UIKit
 
 struct ChatView: View {
     let chat: ChatModel

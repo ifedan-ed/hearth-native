@@ -9,6 +9,7 @@ import HearthCore
 import HearthKit
 import SwiftUI
 import TalkKit
+import UIKit
 import UserNotifications
 
 enum TalkStartup {
@@ -47,8 +48,9 @@ enum TalkStartup {
             let secrets = settings.secrets
             app.session.keptCheck = { secrets.get(key: "session") != nil }
             app.onUnread = { count in Badge.set(count) }
-            let calls = CallCenter(app: app, useCallKit: !samples) {
-                samples ? SampleMedia(sample: Samples.url) : LiveKitMedia()
+            let calls = CallCenter(app: app, useCallKit: !samples) { () -> any CallMedia & CallStage in
+                if samples { return SampleMedia(sample: Samples.url) }
+                return LiveKitMedia()
             }
             if !samples { Badge.ask() }
             guard let origin = URL(string: settings.origin) else { throw LaunchSettings.Failure.badOrigin(settings.origin) }

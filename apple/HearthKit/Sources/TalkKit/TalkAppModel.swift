@@ -57,9 +57,7 @@ public final class TalkAppModel {
     public func run() async {
         await withDiscardingTaskGroup { group in
             group.addTask { await self.session.restore() }
-            group.addTask {
-                for await event in self.coreEvents { self.session.handle(event) }
-            }
+            group.addTask { await self.listenCore() }
         }
     }
 
@@ -104,7 +102,7 @@ public final class TalkAppModel {
     public func answer(media: any CallMedia) async {
         guard let talk, let invite = incoming else { return }
         incoming = nil
-        let title = (try? talk.room(id: invite.roomId))??.name ?? invite.callerName
+        let title = (try? talk.room(id: invite.roomId))?.name ?? invite.callerName
         let model = CallModel(talk: talk, media: media, roomId: invite.roomId, title: title, video: invite.video)
         call = model
         await model.answer(callId: invite.callId)
@@ -155,6 +153,11 @@ public final class TalkAppModel {
     }
 
     // MARK: Internals
+
+    /// The core's session events (signed out, wiped).
+    private func listenCore() async {
+        for await event in coreEvents { session.handle(event) }
+    }
 
     private func signedIn(_ account: Account) {
         do {

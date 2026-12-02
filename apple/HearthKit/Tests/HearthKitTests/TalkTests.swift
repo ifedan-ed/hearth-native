@@ -218,6 +218,7 @@ struct TalkAppModelTests {
     @Test func followsHearthsSignOutWhenItComesToTheFront() async {
         let core = FakeCore()
         core.kept = account()
+        core.restored = Restored(account: account(), offline: false)
         let model = app(core, samples())
         var kept = false
         model.session.keptCheck = { kept }
