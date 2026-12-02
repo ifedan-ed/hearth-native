@@ -282,7 +282,7 @@ as everywhere, the values below are Hearth's blue):
 | Own bubble | #2a8ad7 to #0f6cbd, text white | #2e99d3 to #1270bb, text white |
 | Other's bubble | #eceef1, text #0a0a0a | #222326, text white |
 | Time in a bubble | others' 42% text, own 72% white | others' 45% white, own 72% white |
-| Ticks | own: 60% white (sent, delivered), white (read) | the same |
+| Ticks | own: 60% white (sent), white (read) | the same |
 | Quote in a bubble | 18% white (own), 5% black (others'); a 3 dp bar and the name in white (own) or the accent | 18% white, 7% white |
 | Voice note | play: white disc with the accent (own), accent disc with white (others'); bars 45% white / #b4bcc6, played white / accent | bars #5d6470, played the accent |
 | Reaction chip | white on a 2 dp ring of the ground | #2a2b2f |
@@ -303,8 +303,9 @@ Shapes and sizes:
 - A reaction chip (28 dp high, 14 dp corners) overlaps the bubble's foot
   by 8 dp at its trailing end (own) or leading end (others').
 - Day separators: the day's name centred, 12.5 semibold, muted, no fill.
-- Ticks: drawn, not icons (Fluent has no double tick): one check for
-  sent, two for delivered and read, read in full white or the accent.
+- Ticks: drawn, not icons (Fluent has no double tick): a clock while
+  sending, one check for sent, two for read (Hearth has no delivered
+  state), read in full white or the accent; failed is the error icon.
 
 Chat list: the large title "Chats"; the pinned chats as a row of three
 large round photos (84 pt iPhone, 76 dp Android) with the name under and
