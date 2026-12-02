@@ -561,6 +561,23 @@ impl Hearth {
         Ok(WebTicket { exchange_url: t.exchange_url, ticket: t.ticket, next: t.next, expires_in: t.expires_in })
     }
 
+    /// Sends a problem report to the Hearth signed in to (Settings' Report a
+    /// problem), with this app's platform, version and build; `device` is
+    /// the device's kind, `text` what the app kept (Diagnostics). Answers
+    /// the report's id. Offline: CoreError::Offline (the app then offers
+    /// the share sheet).
+    pub async fn send_report(&self, device: String, text: String) -> Result<i64, CoreError> {
+        let platform = if self.config.platform == "ipados" { "ios".to_string() } else { self.config.platform.clone() };
+        let report = session::ProblemReport {
+            platform,
+            version: self.config.version.clone(),
+            build: self.config.build,
+            device,
+            text,
+        };
+        Ok(self.session.send_report(&report).await?)
+    }
+
     /// The server's API version and the oldest builds it serves.
     pub async fn native_info(&self) -> Result<NativeInfo, CoreError> {
         let i = self.session.native_info().await?;

@@ -207,3 +207,39 @@ async fn a_start_after_a_wipe_deletes_the_cache() {
     );
     assert!(!secrets.0.lock().unwrap().contains_key("session"));
 }
+
+/// Report a problem: the app's platform (iPadOS as `ios`), version and
+/// build go with the device's kind and the text, as Hearth's
+/// apps-native-report takes them; the report's id comes back.
+#[tokio::test]
+async fn a_problem_report_goes_to_hearth() {
+    use wiremock::matchers::{body_json, method};
+    let s = MockServer::start().await;
+    Mock::given(path("/api/v1/auth/signin"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+        "signedIn": true, "apps": [], "unread": 0, "mailUnread": 0, "confirmed": false, "copilot": false,
+        "token": "t", "user": {"id": 7, "username": "ada"}})))
+        .mount(&s)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api/v1/apps/native/reports"))
+        .and(body_json(serde_json::json!({"platform": "ios", "version": "1.5.1", "build": 14,
+            "device": "iPad", "text": "files enumerate: core Offline"})))
+        .respond_with(ResponseTemplate::new(201).set_body_json(serde_json::json!({"id": 3})))
+        .expect(1)
+        .mount(&s)
+        .await;
+    let dir = tempfile::tempdir().unwrap();
+    let config = CoreConfig {
+        origin: s.uri(),
+        data_dir: dir.path().display().to_string(),
+        platform: "ipados".into(),
+        build: 14,
+        version: "1.5.1".into(),
+        device_name: "Test".into(),
+    };
+    let h = Hearth::new(config, Arc::new(Mem::default()), Arc::new(Seen::default())).unwrap();
+    h.sign_in("ada".into(), "pw".into()).await.unwrap();
+    let id = h.send_report("iPad".into(), "files enumerate: core Offline".into()).await.unwrap();
+    assert_eq!(id, 3);
+}
