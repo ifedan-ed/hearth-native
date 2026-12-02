@@ -54,11 +54,13 @@ public final class FakeTalk: TalkService, @unchecked Sendable {
             let at = base - Int64(i) * 60_000
             chats[id] = Chat(id: id, kind: .direct, name: "Person \(i)", picture: 0,
                              last: Preview(kind: .text, text: "Message \(i)"), lastAtMs: at, unread: UInt32(i % 3))
-            log[id] = (0..<messagesPerRoom).map { n in
-                ChatMessage(key: "g\(id)-\(n)", seq: Int64(n + 1), roomId: id, senderId: n % 2 == 0 ? 1 : 2,
-                            senderName: n % 2 == 0 ? "Me" : "Person \(i)", own: n % 2 == 0,
-                            sentAtMs: at - Int64(messagesPerRoom - n) * 30_000, body: .text("Message \(n)"),
-                            reactions: n % 10 == 0 ? [Reaction(emoji: "👍", count: 1, mine: false)] : [])
+            log[id] = (0..<messagesPerRoom).map { n -> ChatMessage in
+                let own = n % 2 == 0
+                let sentAt: Int64 = at - Int64(messagesPerRoom - n) * 30_000
+                let reactions: [Reaction] = n % 10 == 0 ? [Reaction(emoji: "👍", count: 1, mine: false)] : []
+                return ChatMessage(key: "g\(id)-\(n)", seq: Int64(n + 1), roomId: id, senderId: own ? 1 : 2,
+                                   senderName: own ? "Me" : "Person \(i)", own: own, sentAtMs: sentAt,
+                                   body: .text("Message \(n)"), reactions: reactions)
             }
         }
         self.chats = chats
@@ -94,7 +96,7 @@ public final class FakeTalk: TalkService, @unchecked Sendable {
     }
 
     public func unreadTotal() -> UInt32 {
-        lock.withLock { chats.values.filter { !$0.muted }.reduce(0) { $0 + $1.unread } }
+        lock.withLock { chats.values.filter { !$0.muted }.reduce(UInt32(0)) { $0 + $1.unread } }
     }
 
     public func syncRooms() async throws {}
@@ -107,11 +109,9 @@ public final class FakeTalk: TalkService, @unchecked Sendable {
     // MARK: Messages
 
     public func messages(roomId: Int64, beforeSeq: Int64?, limit: UInt32) throws -> [ChatMessage] {
-        lock.withLock {
-            let all = log[roomId] ?? []
-            let older = beforeSeq.map { seq in all.filter { $0.seq != 0 && $0.seq < seq } } ?? all
-            return Array(older.suffix(Int(limit)))
-        }
+        let all: [ChatMessage] = lock.withLock { log[roomId] ?? [] }
+        let older = beforeSeq.map { seq in all.filter { $0.seq != 0 && $0.seq < seq } } ?? all
+        return Array(older.suffix(Int(limit)))
     }
 
     public func syncRoom(roomId: Int64) async throws {}
