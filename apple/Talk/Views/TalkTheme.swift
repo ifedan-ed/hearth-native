@@ -38,9 +38,6 @@ enum TalkTheme {
     static let mutedBadge = themed(0xaeaeb2, 0x636366)
     /// The list's page.
     static let page = themed(0xffffff, 0x000000)
-    /// The attach sheet's round buttons: the accent at 10% (20% in dark).
-    static func tint(_ accent: Color) -> some ShapeStyle { accent.opacity(0.12) }
-
     /// The initials' four tones: background and letters (Initials.tone).
     static func tone(_ index: Int) -> (Color, Color) {
         let pairs: [(UInt32, UInt32, UInt32, UInt32)] = [

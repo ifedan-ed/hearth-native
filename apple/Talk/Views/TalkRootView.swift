@@ -25,7 +25,7 @@ struct TalkRootView: View {
         }
         .tint(Color(colours.accent))
         .environment(\.colours, colours)
-        .fullScreenCover(item: Binding(get: { app.call.map(CallBox.init) }, set: { _ in })) { box in
+        .fullScreenCover(item: Binding(get: { app.call.map { CallBox(call: $0) } }, set: { _ in })) { box in
             CallView(call: box.call)
                 .environment(app)
                 .environment(\.colours, colours)
@@ -72,19 +72,16 @@ struct MainView: View {
             } label: {
                 Label { Text("Chats") } icon: { Image(tab == .chats ? "ic_chats_on" : "ic_chats") }
             }
-            .accessibilityIdentifier("tab.chats")
             Tab(value: Place.calls) {
                 NavigationStack { CallsView() }
             } label: {
                 Label { Text("Calls") } icon: { Image(tab == .calls ? "ic_calls_on" : "ic_calls") }
             }
-            .accessibilityIdentifier("tab.calls")
             Tab(value: Place.settings) {
                 NavigationStack { SettingsView() }
             } label: {
                 Label { Text("Settings") } icon: { Image(tab == .settings ? "ic_settings_on" : "ic_settings") }
             }
-            .accessibilityIdentifier("tab.settings")
             Tab(value: Place.search, role: .search) {
                 NavigationStack {
                     SearchView(list: list, selection: Binding(get: { nil }, set: { id in
@@ -111,8 +108,8 @@ struct MainView: View {
                     .navigationTitle("Chats")
                     .toolbar { listToolbar }
             } detail: {
-                if let open, let model = app.open(chat: open) {
-                    NavigationStack { ChatView(chat: model).id(open) }
+                if let open {
+                    NavigationStack { ChatScreen(roomId: open).id(open) }
                 } else {
                     HearthIcon(name: "ic_chats", size: 48).foregroundStyle(.tertiary)
                 }
@@ -122,9 +119,7 @@ struct MainView: View {
                 ChatListView(list: list, selection: Binding(get: { nil }, set: { open = $0 }))
                     .navigationTitle("Chats")
                     .toolbar { listToolbar }
-                    .navigationDestination(item: $open) { id in
-                        if let model = app.open(chat: id) { ChatView(chat: model) }
-                    }
+                    .navigationDestination(item: $open) { id in ChatScreen(roomId: id) }
             }
         }
     }
@@ -143,5 +138,20 @@ struct MainView: View {
             Button { starting = true } label: { Label("New chat", image: "ic_compose") }
                 .accessibilityIdentifier("chats.new")
         }
+    }
+}
+
+/// A chat opened by its id: its model is made once the screen appears
+/// (the app model keeps the open chat for the live stream).
+struct ChatScreen: View {
+    let roomId: Int64
+    @Environment(TalkAppModel.self) private var app
+    @State private var model: ChatModel?
+
+    var body: some View {
+        Group {
+            if let model { ChatView(chat: model) } else { TalkTheme.page }
+        }
+        .onAppear { if model == nil { model = app.open(chat: roomId) } }
     }
 }

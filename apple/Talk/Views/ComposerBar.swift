@@ -16,6 +16,8 @@ struct ComposerBar: View {
     @State private var recorder = VoiceRecorder()
     /// The press slid this far left: let go there, the recording goes.
     @State private var slid: CGFloat = 0
+    /// The microphone is held (the recording may still be starting).
+    @State private var pressing = false
     @FocusState private var focused: Bool
     @ScaledMetric(relativeTo: .body) private var side: CGFloat = 44
 
@@ -112,10 +114,16 @@ struct ComposerBar: View {
         DragGesture(minimumDistance: 0)
             .onChanged { value in
                 slid = value.translation.width
-                guard !recorder.recording else { return }
-                Task { _ = await recorder.start() }
+                guard !pressing else { return }
+                pressing = true
+                Task {
+                    _ = await recorder.start()
+                    // Let go before the microphone was ready: nothing to send.
+                    if !pressing { _ = recorder.stop(discard: true) }
+                }
             }
             .onEnded { _ in
+                pressing = false
                 let discard = slid < -80
                 slid = 0
                 if let note = recorder.stop(discard: discard) {
