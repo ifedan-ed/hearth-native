@@ -168,8 +168,14 @@ once, queued offline, sent in order), with the four operations added to
 
 The core's budget is 25 MB per architecture with every part (plan 2.4),
 measured on the Android arm64 release library in the core lane
-(`size.txt`). Before: 5.8 MB. With crates/pdf: the figure of the lane's
-first run on this branch, in docs/progress.md.
+(`size.txt`). Before: 5,822,528 bytes (5.6 MiB). With crates/pdf
+(the Dell's core lane, 2026-12-02): 15,888,872 bytes (15.2 MiB), so the
+PDF engine costs 10.1 MB of the 25 MB, more than the x86-64 probe's
+7.8 MB. Left for every later part (Talk's crypto, the reader): 9.1 MB.
+Where the 10 MB goes is the first thing to measure before the next part
+lands (the text layer pulls in the page interpreter, hayro, with its
+font and image decoders; the engine's Inter and Dancing Script faces are
+about 1 MB).
 
 ## 8. Speed
 
@@ -177,11 +183,11 @@ The plan's budgets are the app's; the core's share of each is a test
 (`crates/pdf/tests/budgets.rs`, optimised build, `--profile budget`, in
 the core lane), on a generated 500-page file, medians of five runs:
 
-| Budget | The core's share | Measured (build server, 4 CPUs) |
-| --- | --- | --- |
-| First page drawn 200 ms from the cache | open the copy and know every page's size: 100 ms | 23 ms |
-| Page turn 16 ms | a page's text layer read for the first time: 16 ms | 2.5 ms |
-| Search over 500 pages, hits listed as found | first hit 100 ms, and well before the end; the whole search 1.5 s | 8 ms; 407 ms |
+| Budget | The core's share | Build server (4 CPUs) | Dell (core lane) |
+| --- | --- | --- | --- |
+| First page drawn 200 ms from the cache | open the copy and know every page's size: 100 ms | 23 ms | 14 ms |
+| Page turn 16 ms | a page's text layer read for the first time: 16 ms | 2.5 ms | 2.2 ms |
+| Search over 500 pages, hits listed as found | first hit 100 ms, and well before the end; the whole search 1.5 s | 8 ms; 407 ms | 13 ms; 354 ms |
 
 Search reads pages on up to eight threads, each with its own reader of
 the file, and hands each page's hits out in page order as soon as the
@@ -197,16 +203,32 @@ commit into `core/crates/pdf/ENGINE_REV` in a commit of its own, runs
 engine's (`ci/pdf-engine.sh check`), and runs the core lane (parity and
 budgets included); the mirror publishes the new `pdf-engine/` tag.
 
-## 10. Open questions
+## 10. Decisions (2026-12-03) and what remains
 
-- The web writes its highlights and ink with pdf.js, not the engine:
-  should the web's comment tools move to `pdf-edit` steps, so a comment is
-  the same bytes wherever it is made?
-- Text edits in the app: link the engine's `pdf/text` (the web's
-  in-place editor, with the block guard's checks) into the core after a
-  size measurement, or send edits to `pdf-edit` online only?
-- Forms with scripts are refused in the apps; is "fill it on the web"
-  acceptable, or should Hearth fill them (`FillForm`) when online?
-- The engine is built from craft-libs on GitHub (storytold/craft-libs at
-  a pinned commit), as Hearth's own engine build is; a Hearth-owned copy
-  of it would remove that dependence for both.
+- The mirror: lopdf's default `chrono-clock` is dropped in the engine
+  (projects/hearth-pdfcraft branch lopdf-no-clock, 46e48c9b: nothing reads
+  a date in the machine's zone through lopdf; the engine asks chrono for
+  its clock itself), which takes `iana-time-zone` and its per-platform crates out
+  of the core's lock file and the library. It reaches the core with
+  Hearth's pin (section 9: Hearth's PDF checks, then both pins move
+  together). Until then the mirror's model-name check skips that one
+  crate name in Cargo.lock files only (tools/export/lock-crate-names.awk,
+  tested by lock-crate-names.test.sh: the word anywhere else, a longer
+  name, and real model names still trip it); the exception goes when the
+  pin moves.
+- The web's highlights and ink become engine steps (`pdf-edit`
+  `comment_add`), so a comment is the same bytes wherever it is made: one
+  engine path. After the app's PDF screen works, and the web must not get
+  slower (its PDF specs' timings before and after).
+- Text edits in the app: the engine's text crate (Hearth's `pdf/text`,
+  the in-place editor the web runs as WebAssembly, with the block
+  guard's checks) is linked into the core if the Android library stays
+  within 25 MB and the open and search budgets still pass; otherwise text
+  edits are online only, sent to Hearth's `pdf-edit`, until it fits. Not
+  measured yet.
+- Forms with scripts stay refused in the app, with an "Open on the web"
+  action on the refusal (the PDF screen opens the file's web page), never
+  a dead end.
+- craft-libs: Hearth keeps its own copy on Forgejo under projects/,
+  pinned at the engine's commit; the engine and the core build from it;
+  nothing is pulled from or sent to the original. Not done yet.
