@@ -80,7 +80,8 @@ final class HearthUITests: XCTestCase {
 
         // Notes, Talk and the Library: Hearth's pages in the app's frame
         // (the stand-in's plain page, which shows its path).
-        for (name, id) in [("Notes", "notes"), ("Talk", "talk"), ("Library", "reader")] {
+        // Talk last: the covered foot and back are checked on its page next.
+        for (name, id) in [("Notes", "notes"), ("Library", "reader"), ("Talk", "talk")] {
             if split {
                 sidebar("nav.\(id)")
             } else {
@@ -472,7 +473,10 @@ final class HearthUITests: XCTestCase {
         launch(reset: false, origin: "http://127.0.0.1:9", dataOf: env["HN_STANDIN_ORIGIN"])
         files()
         wait("files.offline")
-        tap("file.Welcome.txt")
+        // At the largest text the file is below the fold.
+        find("file.Welcome.txt")
+        scrollTo(onScreen("file.Welcome.txt"))
+        onScreen("file.Welcome.txt").tap()
         Thread.sleep(forTimeInterval: 3)
         shot("offline", "06-opened-network-off", query: false)
         closePreview(signedInAgain: false)
@@ -1113,7 +1117,13 @@ final class HearthUITests: XCTestCase {
     private func reveal(_ id: String) {
         let e = element(id)
         for _ in 0..<6 where !(e.exists && e.isHittable) {
+            #if os(macOS)
+            // The Mac's Settings window holds more than it shows: its form
+            // is scrolled (a swipe is no gesture there).
+            app.scrollViews.firstMatch.scroll(byDeltaX: 0, deltaY: -400)
+            #else
             app.swipeUp()
+            #endif
         }
     }
 
