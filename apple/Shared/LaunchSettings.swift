@@ -207,7 +207,7 @@ struct LaunchSettings {
             guard let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) else {
                 throw Failure.appGroup(group)
             }
-            let folder = ServerAddress.folder(for: origin, builtIn: try LaunchSettings.value("HearthOrigin"), base: "Hearth")
+            let folder = ServerAddress.folder(for: origin, builtIn: try LaunchSettings.value("HearthOrigin"), base: try LaunchSettings.value("HearthDataFolder"))
             return Storage(dataDir: container.appending(path: "Library/Application Support/\(folder)", directoryHint: .isDirectory),
                            secrets: KeychainStore(group: try LaunchSettings.value("HearthKeychainGroup")))
         }

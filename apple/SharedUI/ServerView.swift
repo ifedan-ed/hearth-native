@@ -8,6 +8,8 @@ import HearthKit
 import SwiftUI
 
 struct ServerView: View {
+    /// The app's name, the screen's title ("Hearth", "Hearth Talk").
+    let title: String
     /// Starts the app again over the server kept.
     let done: @MainActor () -> Void
     @State private var field = ServerField()
@@ -39,7 +41,7 @@ struct ServerView: View {
             }
             .formStyle(.grouped)
             .disabled(field.checking)
-            .navigationTitle("Hearth")
+            .navigationTitle(title)
             .frame(maxWidth: 520)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
