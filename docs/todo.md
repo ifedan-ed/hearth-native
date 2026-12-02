@@ -7,7 +7,9 @@ Work agreed but not started, newest first.
   and Settings' screens time out on GitHub's simulators),
   testContactsSystem2Apps (Contacts shows no synced card there),
   testFilesApp (the simulator's File Provider never starts; Hearth lists
-  in the Files app on Maintainer's iPhone). Each to be fixed and put back.
+  in the Files app on Maintainer's iPhone); on iPad only, testOfflineDownloads
+  and testFavouritesBothWays (the swipe finds a row out of view: Home's
+  Recent holds the same file). Each to be fixed and put back.
 
 - testFilesApp on the simulator: the extension's init never runs (the
   domain listed "disabled", -1000). Maintainer's iPhone on build 12 lists
