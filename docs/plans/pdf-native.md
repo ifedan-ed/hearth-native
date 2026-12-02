@@ -1,0 +1,212 @@
+# The native PDF: the engine in the core (plan, phase 1)
+
+Maintainer, 2026-12-01: "Fully native everything. PDF editors all things and
+synced with web." This is section 2 of native-everything.md made
+concrete for the core. Phase 1 (this branch, pdf-core) is the engine in
+the core and its interface; the reader and editor screens come after, one
+builder per platform.
+
+## 1. Which engine, which parts
+
+The engine is Hearth's own PdfCraft fork (projects/hearth-pdfcraft). The
+core builds it at the commit in `core/crates/pdf/ENGINE_REV`, which is
+the commit Hearth's `pdf/ENGINE_REV` pins for the server's edits and the
+web's text editor. Moving one moves the other (section 9).
+
+`crates/pdf` (hearth-core-pdf) links only these engine crates:
+
+| Crate | What the core uses it for |
+| --- | --- |
+| pdfcraft-cos | the object layer: opening, copy-on-write edits, incremental saving |
+| pdfcraft-model | the page tree |
+| pdfcraft-annot | comments: reading them, `add_annotation` |
+| pdfcraft-forms | fields: reading them, `set_value`, appearances |
+| pdfcraft-render | the text layer (`filtered_text`: what the web's find and the server's `comment_add` read), the page geometry (`inspect`) and the save check (`check_pages`) |
+
+Not linked: `pdfcraft-engine` (its session, undo history, JavaScript,
+XFA, OCR, signing, export, compare), `pdfcraft-automation` (the server's
+tool table), `ui-egui` and every UI crate. The engine crate alone, with
+everything it pulls in, is 26.3 MB as a release library (x86-64, `opt-level
+"s"`, LTO, stripped): over the core's 25 MB budget by itself, and it needs
+aws-lc's C build for the phones. The five crates above are 7.8 MB in the
+same build (measured with probes on 2026-12-02; section 7 has the core's
+own figure).
+
+The engine's crates are path dependencies on `.engine/pdfcraft` (not
+committed). `ci/pdf-engine.sh unpack` writes it from the engine's git
+folder (the checkout beside this repository's main checkout, or
+`PDF_ENGINE_CHECKOUT`); the test machine gets it with the worktree. GitHub cannot
+reach Forgejo, so `tools/export/public-mirror.sh` publishes the engine's
+files at the pin as the tag `pdf-engine/<commit>` of the public copy
+(fixed identity and date: the same commit every time; never moved; the
+same forbidden-word, size and gitleaks checks; less
+`engine-private-paths.txt`: its working notes, docs, tests, lock file).
+`.github/actions/pdf-engine` checks it out in every job that builds the
+core.
+
+The engine's workspace replaces some crates.io packages (`[patch.crates-io]`:
+hayro from craft-libs, its vendored lopdf and vello); a patch does not
+reach a workspace that depends on it, so `core/Cargo.toml` repeats the
+ones the five crates use. `ci/pdf-engine.sh check` (the core lane, where
+the engine's lock file is) holds those lines equal to the engine's, and
+every package of crates/pdf's graph at the engine's locked version,
+except those the rest of the core pinned first at newer patch releases
+(`core/crates/pdf/engine-lock-shared.txt`: build tools, ICU data, url;
+none writes PDF bytes).
+
+## 2. Opening
+
+The app opens the core's copy of the file: `Hearth::open(path)` (the copy
+when current, fetched otherwise; offline, an older copy marked stale),
+then `PdfDocument::open(local, password)`. The core reads the bytes once,
+parses the object layer and inspects the pages' geometry; a password
+error asks for the password and opens again. A stale copy opens and can
+be edited; its save is sent like any other and Hearth answers with a
+conflict if the file moved on (section 5).
+
+## 3. Who draws, who edits
+
+The platform draws the pages: PDFKit on Apple, `PdfRenderer` on Android,
+faster on the device than a Rust rasteriser and with the platform's own
+zoom, tiling and accessibility. The core gives each page's size as shown
+(`page_sizes`, points after `/Rotate`), so both agree on geometry; the
+screens' builders add the test that the platform's page sizes and text
+positions agree with the core's on the corpus, page by page.
+
+The engine does everything that reads or changes the file: text with
+glyph boxes, selection (glyph under a point, word, copy text), search,
+comments, forms, and saving. Places on a page cross the interface in view
+space (points, top-left origin, y down, after `/Rotate`), the space the
+engine's text layer and the server's tools use; the app scales by the
+drawn page's size.
+
+Later phases, same rule: signatures (drawn or typed marks are the
+engine's Fill & Sign marks, written as on the web; PAdES signing stays on
+Hearth, which holds the keys, the timestamp authority and the record of
+docs/signing-legal.md: `signing-sign`), text edits (the web's in-place
+editor is the engine's `pdf/text` crate built to WebAssembly and the
+server's `edit_block`; the app either links that crate, after a size
+check, or sends the edit to `pdf-edit` online: section 10), shapes and
+the eraser (more `comment_add` kinds and `erase_ink`).
+
+## 4. The same edits as the web
+
+Hearth's PDF edits on the server are steps of the engine's automation
+tools (`internal/pdfops` builds them; `hearth-pdf run` runs them):
+`doc_open`, the edit, `doc_save` with `full: false`. Each call of the core
+is that step, made from the same arguments through the same code:
+
+| Core (crates/pdf) | Server step (Hearth) |
+| --- | --- |
+| `add_markup(page, Highlight or Underline, quads, style, contents, author)` | `comment_add` type `highlight` / `underline` with `quads` |
+| `add_ink(page, strokes, style, contents, author)` | `comment_add` type `ink` with `strokes` |
+| `add_note(page, at, text, color, author)` | `pdf-edit` op `note` → `comment_add` type `note` |
+| `fill(values)` | `FillForm` → `form_fill` (the Copilot's fill, the step before signing) |
+| `save` / `save_to` | `doc_save` with `full: false` |
+
+The core converts view space with the engine's `PageInfo::view_to_user`
+(in `f32`, as the tools do), starts from the engine's default style for
+the shape and changes only what the call names, stamps the date from the
+clock and a fresh `/NM`, and saves as the engine's session saves
+(`/ModDate`, `drop_unlinked`, password fields cleared, the result read
+back). `author` is the account's username, as the server signs comments.
+
+`core/pdf-parity` proves it: a workspace of its own that builds the engine
+whole, runs each edit both ways on the generated corpus with one pinned
+clock, and compares the files byte for byte (the only bytes allowed to
+differ are each comment's `/NM`: 36 characters the engine itself draws at
+random, so two server runs differ there too). Cases: a highlight of found
+text with a colour, an underline on a turned page with an opacity, ink
+with a colour and width, a note as the web places it, a form filled
+(text, check box, radio, combo), two edits in one save and a second save
+on top.
+
+Refused, with the document left as it was (every edit works on a copy):
+an XFA form (`XfaForm`); a signed PDF until the person agrees that its
+signatures may break (`Signed`, then `agree_signatures_may_break`, as the
+web asks); the file's own permissions (`NotPermitted`); a form with
+scripts beyond Acrobat's AF functions (`NeedsScripts`: the engine runs
+those with a JavaScript engine the apps do not carry, so filling here
+could differ from the web); a value of the wrong kind or an option the
+field lacks (`BadValue`, all values or none).
+
+The web's own comments are a different writer: the PDF workspace draws
+highlights, ink and text boxes with pdf.js's editors and saves the file
+pdf.js writes (`pdf-save`, PUT `/pdf/{id}/content?etag=`), while its
+notes, stamps, fields and text edits are engine steps (`pdf-edit`). So a
+highlight made in the app is the server's highlight, not pdf.js's; both
+are standard `/Highlight` annotations each side reads (section 10).
+
+## 5. Saving back to Hearth
+
+`PdfDocument::save_to(local)` writes the edits as an incremental update
+into the core's copy (to a file beside it, renamed over it, so it is
+never half written), then the app calls `Hearth::save_edit(path, local)`:
+the files crate keeps the copy at the version the edit started from and
+queues an upload that replaces only that version (the edit's base etag).
+If the file changed on Hearth meanwhile, the upload is the transfers'
+conflict (the person's choice, never an overwrite). Offline, it waits in
+the queue like any upload and goes when Hearth answers. The web then
+opens the same bytes.
+
+## 6. Comments Hearth keeps outside the file
+
+The reader's highlights and notes (`/reader/{id}/marks`: `reader-marks`,
+`reader-mark-add`, `reader-mark-change`, `reader-mark-delete`) are kept
+by Hearth, not in the PDF. A mark on a PDF is anchored as
+`{"page": n, "rects": [[x0, y0, x1, y1], ...]}`: page from 1, boxes as
+fractions of the page shown, top-left origin, one per line, rounded to
+1/10000 (web/src/screens/reader/Pdf.tsx). `PdfDocument::mark_rects` gives
+a selection in exactly that form, with its quote from `text_of`; the
+reader's screens (native-everything.md section 3) keep the marks in the
+store and send them as the files crate sends its changes (applied at
+once, queued offline, sent in order), with the four operations added to
+`core/api/operations.txt`. The PDF workspace's comments live in the file
+(section 5), so the two never mix.
+
+## 7. Size
+
+The core's budget is 25 MB per architecture with every part (plan 2.4),
+measured on the Android arm64 release library in the core lane
+(`size.txt`). Before: 5.8 MB. With crates/pdf: the figure of the lane's
+first run on this branch, in docs/progress.md.
+
+## 8. Speed
+
+The plan's budgets are the app's; the core's share of each is a test
+(`crates/pdf/tests/budgets.rs`, optimised build, `--profile budget`, in
+the core lane), on a generated 500-page file, medians of five runs:
+
+| Budget | The core's share | Measured (build server, 4 CPUs) |
+| --- | --- | --- |
+| First page drawn 200 ms from the cache | open the copy and know every page's size: 100 ms | 23 ms |
+| Page turn 16 ms | a page's text layer read for the first time: 16 ms | 2.5 ms |
+| Search over 500 pages, hits listed as found | first hit 100 ms, and well before the end; the whole search 1.5 s | 8 ms; 407 ms |
+
+Search reads pages on up to eight threads, each with its own reader of
+the file, and hands each page's hits out in page order as soon as the
+pages before it are done; the listener can stop it at any hit. The
+apps measure the whole budget (drawing included) on the devices.
+
+## 9. Moving the engine
+
+A change to the engine is a commit in projects/hearth-pdfcraft (its
+AGENTS.md). Hearth pins it in `pdf/ENGINE_REV`; the core takes the same
+commit into `core/crates/pdf/ENGINE_REV` in a commit of its own, runs
+`ci/pdf-engine.sh unpack`, brings the patches and the lock file to the
+engine's (`ci/pdf-engine.sh check`), and runs the core lane (parity and
+budgets included); the mirror publishes the new `pdf-engine/` tag.
+
+## 10. Open questions
+
+- The web writes its highlights and ink with pdf.js, not the engine:
+  should the web's comment tools move to `pdf-edit` steps, so a comment is
+  the same bytes wherever it is made?
+- Text edits in the app: link the engine's `pdf/text` (the web's
+  in-place editor, with the block guard's checks) into the core after a
+  size measurement, or send edits to `pdf-edit` online only?
+- Forms with scripts are refused in the apps; is "fill it on the web"
+  acceptable, or should Hearth fill them (`FillForm`) when online?
+- The engine is built from craft-libs on GitHub (storytold/craft-libs at
+  a pinned commit), as Hearth's own engine build is; a Hearth-owned copy
+  of it would remove that dependence for both.

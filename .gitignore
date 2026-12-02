@@ -22,3 +22,5 @@ core.[0-9]*
 release-live.apk
 fastlane/README.md
 fastlane/report.xml
+# Hearth's PDF engine, unpacked by ci/pdf-engine.sh at core/crates/pdf/ENGINE_REV.
+/.engine/

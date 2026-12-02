@@ -1,0 +1,37 @@
+[package]
+name = "hearth-core-pdf"
+description = "PDFs on the device with Hearth's own PDF engine: pages, text, search, comments, forms, saving"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+# The engine (ENGINE_REV): the object layer and its saving, the page
+# tree, comments, form fields, and the text layer the web's find and the
+# server's comments read.
+pdfcraft-cos.workspace = true
+pdfcraft-model.workspace = true
+pdfcraft-annot.workspace = true
+pdfcraft-forms.workspace = true
+pdfcraft-render.workspace = true
+thiserror.workspace = true
+rand.workspace = true
+# The engine's own builder of small test PDFs, for the generated corpus
+# (the `corpus` feature: the parity tests and the budgets; never the apps).
+pdfcraft-testkit = { workspace = true, optional = true }
+
+[features]
+corpus = ["dep:pdfcraft-testkit"]
+
+[dev-dependencies]
+pdfcraft-testkit.workspace = true
+tempfile = "3"
+
+[lints]
+workspace = true
+
+[[test]]
+name = "budgets"
+required-features = ["corpus"]
