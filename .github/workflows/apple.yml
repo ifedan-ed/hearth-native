@@ -29,6 +29,7 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+      - uses: ./.github/actions/pdf-engine
       - uses: actions/cache@v4
         with:
           path: core/target-swift
@@ -46,6 +47,7 @@ jobs:
       hash: ${{ steps.hash.outputs.hash }}
     steps:
       - uses: actions/checkout@v4
+      - uses: ./.github/actions/pdf-engine
       - id: hash
         run: echo "hash=$(ci/apple/build-core.sh --hash)" >> "$GITHUB_OUTPUT"
       - id: cache
@@ -77,6 +79,7 @@ jobs:
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
+      - uses: ./.github/actions/pdf-engine
       - uses: actions/download-artifact@v4
         with:
           name: apple-core
@@ -119,6 +122,7 @@ jobs:
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
+      - uses: ./.github/actions/pdf-engine
       - uses: actions/download-artifact@v4
         with:
           name: apple-core
@@ -141,6 +145,7 @@ jobs:
         device: [iphone, ipad, mac]
     steps:
       - uses: actions/checkout@v4
+      - uses: ./.github/actions/pdf-engine
       - uses: actions/download-artifact@v4
         with:
           name: apple-core
@@ -183,6 +188,7 @@ jobs:
         device: [iphone, ipad]
     steps:
       - uses: actions/checkout@v4
+      - uses: ./.github/actions/pdf-engine
       - uses: actions/download-artifact@v4
         with:
           name: apple-core

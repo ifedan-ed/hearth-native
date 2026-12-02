@@ -1,0 +1,40 @@
+# The parity tests: every edit the apps' core makes (crates/pdf) is made
+# again by the server's own route, the engine's automation tools exactly
+# as Hearth's PDF jobs call them (hearth-pdf run: doc_open, comment_add or
+# form_fill, doc_save with full false), and the two files must be the same
+# bytes. A workspace of its own: the engine whole (scripts, XFA, OCR,
+# signing) is built only here, never into the apps or the core's lock file.
+#
+#   cargo test --manifest-path pdf-parity/Cargo.toml --locked   (from core/)
+[workspace]
+resolver = "3"
+
+[package]
+name = "hearth-core-pdf-parity"
+description = "The core's PDF edits proven equal to the server's, byte for byte"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+license = "AGPL-3.0-or-later"
+publish = false
+
+[dev-dependencies]
+hearth-core-pdf = { path = "../crates/pdf", features = ["corpus"] }
+# The server's route (Hearth's hearth-pdf links the same crate).
+pdfcraft-automation = { path = "../../.engine/pdfcraft/crates/automation", default-features = false }
+serde_json = "1"
+tempfile = "3"
+
+# As core/Cargo.toml: the engine's own replacements of crates.io packages.
+[patch.crates-io]
+hayro = { git = "https://github.com/storytold/craft-libs", rev = "0a6e42b80bfd586aee6ee1144aa98cf1ea37a844" }
+hayro-interpret = { git = "https://github.com/storytold/craft-libs", rev = "0a6e42b80bfd586aee6ee1144aa98cf1ea37a844" }
+hayro-syntax = { git = "https://github.com/storytold/craft-libs", rev = "0a6e42b80bfd586aee6ee1144aa98cf1ea37a844" }
+hayro-jbig2 = { git = "https://github.com/storytold/craft-libs", rev = "0a6e42b80bfd586aee6ee1144aa98cf1ea37a844" }
+hayro-cmap = { git = "https://github.com/storytold/craft-libs", rev = "0a6e42b80bfd586aee6ee1144aa98cf1ea37a844" }
+hayro-postscript = { git = "https://github.com/storytold/craft-libs", rev = "0a6e42b80bfd586aee6ee1144aa98cf1ea37a844" }
+krilla = { git = "https://github.com/storytold/craft-libs", rev = "0a6e42b80bfd586aee6ee1144aa98cf1ea37a844" }
+linesweeper = { git = "https://github.com/storytold/craft-libs", rev = "0a6e42b80bfd586aee6ee1144aa98cf1ea37a844" }
+lopdf = { path = "../../.engine/pdfcraft/vendor/lopdf" }
+vello_common = { path = "../../.engine/pdfcraft/vendor/vello_common" }
+vello_cpu = { path = "../../.engine/pdfcraft/vendor/vello_cpu" }

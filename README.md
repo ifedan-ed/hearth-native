@@ -5,7 +5,8 @@ calendars, contacts, notes and office documents: SwiftUI on iPhone, iPad
 and Mac, Jetpack Compose on Android, and later WinUI 3 on Windows and
 GTK 4 on Linux. Every app links one shared Rust library, hearth-core,
 which does everything that is not drawing: signing in, every call to
-Hearth, the offline database, sync and transfers.
+Hearth, the offline database, sync and transfers, and reading and
+changing PDFs with Hearth's own PDF engine.
 
 ## Layout
 
@@ -29,6 +30,7 @@ Hearth, the offline database, sync and transfers.
 | hearth-core-dav | Contacts, calendars and tasks over CardDAV and CalDAV for the system's own stores: the client (address books and calendars, changes since a sync token, multiget, writes conditioned on the ETag), vCard and iCalendar read into the fields an address book or calendar holds and written back without losing what they do not hold, and the two-way sync of a collection (the device's changes up, a refused write merged three ways and sent again, Hearth's changes down, kept in one transaction once the platform has stored them) |
 | hearth-core-theme | The accent colours of an instance's primary colour, derived as the web derives them |
 | hearth-core-updates | Updates of a build installed from Hearth rather than a store: Hearth's manifest of the newest build, taken only when its Ed25519 signature verifies with the key built into the app, it names this platform and app, and its build is higher than the running one; the build's file kept only when its size and SHA-256 are the signed ones |
+| hearth-core-pdf | PDFs with Hearth's PDF engine (projects/hearth-pdfcraft at `core/crates/pdf/ENGINE_REV`, the commit Hearth's server and web run): page sizes, each page's text with its glyphs' boxes, selection, search over every page with hits handed out in page order as they are found, comments (highlight, underline, ink, note) and form fields read and added or filled as the server's edits make them, saved as an incremental update. The apps draw the pages with the platform's renderer |
 | hearth-core-ffi | The UniFFI interface the apps call (Swift, Kotlin; C# through uniffi-bindgen-cs) |
 | hearth-core-standin | A stand-in server with fixed data for the apps' UI tests and speed budgets (and signed test releases for the updater, with a test key of its own) |
 
@@ -47,15 +49,23 @@ instance's colour and come from the core's `palette_of`.
 ## Building and testing
 
 The compiler is pinned in `core/rust-toolchain.toml` (Rust 1.100.0).
+The PDF engine is read from `.engine/pdfcraft` at the commit in
+`core/crates/pdf/ENGINE_REV`: `ci/pdf-engine.sh unpack` puts it there
+from the engine's checkout next to this one (or `PDF_ENGINE_CHECKOUT`);
+GitHub's jobs check out the copy's `pdf-engine/<commit>` tag
+(`.github/actions/pdf-engine`).
 
+    ci/pdf-engine.sh unpack
     cd core
     cargo test --workspace
     cargo clippy --workspace --all-targets -- -D warnings
+    cargo test --manifest-path pdf-parity/Cargo.toml       # PDF edits = the server's, byte for byte
+    cargo test --profile budget -p hearth-core-pdf --features corpus --test budgets
 
 The lanes in `ci/lanes/` run the same steps in a pinned container
 (`ci/images/`):
 
-    ci/lanes/core.sh          formatting, lints, tests, bindings, size budget
+    ci/lanes/core.sh          formatting, lints, tests, PDF parity and budgets, bindings, size budget
     ci/lanes/android.sh       the Android app: build, JVM tests, emulator, release
     ci/lanes/swift.sh         HearthKit (the Apple app's logic) on Linux
 

@@ -1,0 +1,212 @@
+//! Form fields (AcroForm): reading them, and filling them as the
+//! server's `form_fill` does (the engine's `SetFieldValue`, several at
+//! once as one change, appearances drawn again so every viewer shows the
+//! values).
+//!
+//! The engine runs a field's own scripts (beyond Acrobat's AF functions,
+//! which it does itself) with a JavaScript engine the apps do not carry;
+//! a form with such scripts is refused here ([`PdfError::NeedsScripts`])
+//! rather than filled differently from the web.
+
+use crate::{Pdf, PdfError};
+use pdfcraft_forms::{Field, FieldValue};
+
+/// What kind of field.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FieldKind {
+    /// Typed text.
+    Text,
+    /// A box ticked or not.
+    CheckBox,
+    /// One of a group of buttons.
+    Radio,
+    /// A drop-down list (perhaps with typing).
+    Combo,
+    /// A list (perhaps several chosen).
+    List,
+    /// A button that does something (not filled).
+    PushButton,
+    /// A place to sign (signed elsewhere, not filled).
+    Signature,
+}
+
+/// One choice of a combo or list box.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FieldOption {
+    /// The value written into the file.
+    pub export: String,
+    /// What the field shows.
+    pub label: String,
+}
+
+/// Where a field is drawn (a field can be drawn in several places).
+#[derive(Debug, Clone, PartialEq)]
+pub struct FieldWidget {
+    /// The page, 0-based.
+    pub page: u32,
+    /// Its box in view space.
+    pub rect: [f64; 4],
+    /// Check boxes and radio buttons: the state that turns this one on,
+    /// what [`FieldInput::Radio`] names.
+    pub on_state: Option<String>,
+}
+
+/// A form field.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FormField {
+    /// Its full name (`parent.child`), what a fill names.
+    pub name: String,
+    /// Its kind.
+    pub kind: FieldKind,
+    /// Its value: the text, the chosen state, or the chosen options.
+    pub value: Vec<String>,
+    /// The choices of a combo or list box.
+    pub options: Vec<FieldOption>,
+    /// It cannot be changed.
+    pub read_only: bool,
+    /// It must be filled.
+    pub required: bool,
+    /// Text over several lines.
+    pub multiline: bool,
+    /// A list where several may be chosen.
+    pub multi_select: bool,
+    /// The most characters a text takes.
+    pub max_len: Option<u32>,
+    /// The tooltip (`/TU`), the field's label for screen readers.
+    pub tooltip: Option<String>,
+    /// Where it is drawn, in tab order.
+    pub widgets: Vec<FieldWidget>,
+    /// Its scripts need JavaScript: the apps cannot fill it.
+    pub needs_scripts: bool,
+}
+
+/// A value to fill in, by the field's kind.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FieldInput {
+    /// A text field's text.
+    Text(String),
+    /// A check box ticked or not.
+    Check(bool),
+    /// A radio group's choice by export value or on-state name, or none.
+    Radio(Option<String>),
+    /// A combo or list box's chosen export values (several only for a
+    /// multi-select list; none clears it).
+    Choice(Vec<String>),
+}
+
+impl Pdf {
+    /// The form's fields, in the engine's order.
+    pub fn form_fields(&self) -> Vec<FormField> {
+        pdfcraft_forms::fields(&self.cos).iter().map(|f| self.public_field(f)).collect()
+    }
+
+    /// Fills fields, all as one change: if one value is refused, none is
+    /// written. Refused for an XFA form, a signed PDF not agreed to, a
+    /// document that forbids filling, and a form whose scripts need
+    /// JavaScript.
+    pub fn fill(&mut self, values: &[(String, FieldInput)]) -> Result<(), PdfError> {
+        if values.is_empty() {
+            return Err(PdfError::Invalid("nothing to fill".into()));
+        }
+        self.may_change("filling in form fields", |p| p.fill_forms())?;
+        let fields = pdfcraft_forms::fields(&self.cos);
+        // The engine's calculations run over the whole form: a script
+        // anywhere in it may answer this change.
+        if let Some(f) = fields.iter().find(|f| needs_scripts(f)) {
+            return Err(PdfError::NeedsScripts(f.name.clone()));
+        }
+        let mut next = self.cos.clone();
+        for (name, input) in values {
+            let field = fields.iter().find(|f| &f.name == name).ok_or_else(|| PdfError::NoSuchField(name.clone()))?;
+            let value = value_for(field, input)?;
+            pdfcraft_forms::set_value(&mut next, name, &value)
+                .map_err(|e| PdfError::BadValue { field: name.clone(), reason: e.to_string() })?;
+        }
+        self.cos = next;
+        Ok(())
+    }
+
+    /// The engine's field as this crate's.
+    fn public_field(&self, f: &Field) -> FormField {
+        use pdfcraft_forms::flags;
+        let widgets = f
+            .widgets
+            .iter()
+            .filter_map(|w| {
+                let page = u32::try_from(w.page?).ok()?;
+                let r = w.rect.map(|v| v as f32);
+                Some(FieldWidget { page, rect: self.rect_to_view(page, r).ok()?, on_state: w.on_state.clone() })
+            })
+            .collect();
+        FormField {
+            name: f.name.clone(),
+            kind: kind_of(f.kind),
+            value: f.value.clone(),
+            options: f
+                .options
+                .iter()
+                .map(|(export, label)| FieldOption { export: export.clone(), label: label.clone() })
+                .collect(),
+            read_only: f.read_only(),
+            required: f.has(flags::REQUIRED),
+            multiline: f.has(flags::MULTILINE),
+            multi_select: f.has(flags::MULTI_SELECT),
+            max_len: f.max_len.and_then(|m| u32::try_from(m).ok()),
+            tooltip: f.tooltip.clone(),
+            widgets,
+            needs_scripts: needs_scripts(f),
+        }
+    }
+}
+
+/// Whether the field has scripts only a JavaScript engine runs (the AF
+/// functions the engine runs itself are not counted).
+fn needs_scripts(f: &Field) -> bool {
+    let s = &f.actions.scripts;
+    !f.actions.unsupported.is_empty()
+        || s.format.is_some()
+        || s.keystroke.is_some()
+        || s.validate.is_some()
+        || s.calculate.is_some()
+}
+
+/// The engine's value for `input` in field `f`, as the server's
+/// `form_fill` reads its JSON (a radio choice names an export value first,
+/// then an on state).
+fn value_for(f: &Field, input: &FieldInput) -> Result<FieldValue, PdfError> {
+    use pdfcraft_forms::FieldKind as K;
+    let wrong = |what: &str| PdfError::BadValue { field: f.name.clone(), reason: what.to_owned() };
+    Ok(match (f.kind, input) {
+        (K::Text, FieldInput::Text(t)) => FieldValue::Text(t.clone()),
+        (K::CheckBox, FieldInput::Check(b)) => FieldValue::Check(*b),
+        (K::Radio, FieldInput::Radio(None)) => FieldValue::Radio(None),
+        (K::Radio, FieldInput::Radio(Some(s))) => {
+            FieldValue::Radio(Some(f.state_for_export(s).unwrap_or(s).to_owned()))
+        }
+        (K::Combo | K::List, FieldInput::Choice(c)) => FieldValue::Choice(c.clone()),
+        (K::PushButton | K::Signature, _) => return Err(wrong("this field is not filled in")),
+        _ => return Err(wrong("the value is not of the field's kind")),
+    })
+}
+
+/// The engine's kind as this crate's.
+fn kind_of(k: pdfcraft_forms::FieldKind) -> FieldKind {
+    use pdfcraft_forms::FieldKind as K;
+    match k {
+        K::Text => FieldKind::Text,
+        K::CheckBox => FieldKind::CheckBox,
+        K::Radio => FieldKind::Radio,
+        K::Combo => FieldKind::Combo,
+        K::List => FieldKind::List,
+        K::PushButton => FieldKind::PushButton,
+        K::Signature => FieldKind::Signature,
+    }
+}
+
+/// Whether a signature field of `doc` holds a signature (`/V`).
+pub(crate) fn is_signed(doc: &pdfcraft_cos::Document) -> bool {
+    pdfcraft_forms::fields(doc)
+        .iter()
+        .filter(|f| f.kind == pdfcraft_forms::FieldKind::Signature)
+        .any(|f| doc.get(f.obj).as_dict().and_then(|d| d.get(b"V")).is_some_and(|v| doc.resolve(v).as_dict().is_some()))
+}

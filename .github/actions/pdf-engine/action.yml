@@ -1,0 +1,18 @@
+# Hearth's PDF engine for the core (crates/pdf): the files of the commit in
+# core/crates/pdf/ENGINE_REV, from this copy's pdf-engine/<commit> tag
+# (tools/export/public-mirror.sh publishes it), into .engine/pdfcraft,
+# where core/Cargo.toml's paths read them. On the Dell and the build
+# server, ci/pdf-engine.sh unpack does the same from the engine's own
+# repository.
+name: PDF engine
+description: Checks out the PDF engine the core pins into .engine/pdfcraft
+runs:
+  using: composite
+  steps:
+    - id: rev
+      shell: bash
+      run: echo "rev=$(tr -d '[:space:]' < core/crates/pdf/ENGINE_REV)" >> "$GITHUB_OUTPUT"
+    - uses: actions/checkout@v4
+      with:
+        ref: refs/tags/pdf-engine/${{ steps.rev.outputs.rev }}
+        path: .engine/pdfcraft

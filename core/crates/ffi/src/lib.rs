@@ -19,9 +19,11 @@ use std::sync::{Arc, Mutex};
 
 mod dav;
 mod files;
+mod pdf;
 mod updates;
 pub use dav::*;
 pub use files::*;
+pub use pdf::*;
 pub use updates::*;
 
 uniffi::setup_scaffolding!();
@@ -671,3 +673,6 @@ impl Hearth {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod pdf_tests;

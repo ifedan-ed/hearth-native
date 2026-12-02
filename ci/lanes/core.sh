@@ -2,8 +2,11 @@
 # image: native
 #
 # ci/lanes/core.sh [quick] - the core's checks on Linux: formatting,
-# clippy with warnings as errors, the tests, and (unless "quick") the
+# clippy with warnings as errors, the tests, and (unless "quick") the PDF
+# edits against the server's (pdf-parity), the PDF speed budgets, the
 # size budget of the Android library and the bindings for Swift, Kotlin.
+# The PDF engine must be at .engine/pdfcraft first (ci/pdf-engine.sh
+# unpack; on GitHub .github/actions/pdf-engine).
 # Run on the Dell with `dellrun native <checkout> core`, on GitHub by
 # .github/workflows/core.yml, or anywhere the native image runs.
 #
@@ -23,6 +26,7 @@ if [ "${HN_LOCK:-}" = 1 ]; then
   cargo update -w
   cp Cargo.lock "$out/Cargo.lock"
 fi
+[ -d ../.engine/pdfcraft/crates ] || { echo "no PDF engine at .engine/pdfcraft: run ci/pdf-engine.sh unpack" >&2; exit 1; }
 step formatting
 cargo fmt --all --check
 step clippy
@@ -30,6 +34,18 @@ cargo clippy --workspace --all-targets --locked -j "$jobs" -- -D warnings
 step tests
 cargo test --workspace --locked -j "$jobs"
 [ "${1:-}" = quick ] && exit 0
+
+# The engine's lock file is not in GitHub's copy of the engine (its
+# pdf-engine tag): the versions are checked where the engine's own
+# checkout is (the Dell, this server).
+step pdf engine versions
+if [ -f ../.engine/pdfcraft/Cargo.lock ]; then ../ci/pdf-engine.sh check
+else echo "the engine's lock file is not here; checked on the Dell"; fi
+step pdf parity
+cargo test --manifest-path pdf-parity/Cargo.toml --locked -j "$jobs"
+step pdf budgets
+cargo test --profile budget -p hearth-core-pdf --features corpus --test budgets --locked -j "$jobs" -- --nocapture --test-threads 1 |
+  tee "$out/pdf-budgets.txt"
 
 step bindings
 cargo build -p hearth-core-ffi --locked -j "$jobs"
