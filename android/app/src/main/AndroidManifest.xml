@@ -68,8 +68,6 @@
                 <data android:pathPrefix="/s/" />
                 <data android:path="/talk" />
                 <data android:pathPrefix="/talk/" />
-                <data android:path="/mail" />
-                <data android:pathPrefix="/mail/" />
                 <data android:path="/calendar" />
                 <data android:pathPrefix="/calendar/" />
                 <data android:path="/reader" />

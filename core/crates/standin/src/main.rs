@@ -29,6 +29,12 @@
 //!     tests resetting the tree beside an updater test do not take it
 //!     away), signed with a test key (`GET /standin/release-key`);
 //!     `--release-apk PATH` is the Android build's file;
+//!   - no network: after `POST /standin/network` with `{"up": false}`
+//!     every call but the stand-in's own is answered with bytes that are
+//!     no HTTP, so a client fails as it does with no network (the core's
+//!     Offline) while the test runner can still bring it back with
+//!     `{"up": true}` (the emulator reaches the stand-in through adb's
+//!     reverse tunnel, which airplane mode leaves up);
 //!   - remote wipe: the account `wipe` (password `wipe`) sees demo's
 //!     files; after `POST /standin/wipe` its calls answer 401
 //!     `device_wiped`, as Hearth does for a wiped device, until the next
@@ -74,6 +80,7 @@ fn main() {
     let state = Arc::new(Mutex::new(State {
         tree: files::Tree::fixed(),
         releases: apk.map(releases::Releases::new).unwrap_or_default(),
+        reports: Vec::new(),
         ..State::default()
     }));
     for req in server.incoming_requests() {
@@ -93,7 +100,19 @@ fn handle(state: &Mutex<State>, mut req: Request) {
         .iter()
         .map(|h| (h.field.as_str().as_str().to_ascii_lowercase(), h.value.as_str().to_string()))
         .collect();
-    let answer = state.lock().unwrap_or_else(|e| e.into_inner()).answer(req.method(), &url, &headers, body);
+    let mut state = state.lock().unwrap_or_else(|e| e.into_inner());
+    if state.down && !url.path().starts_with("/standin/") {
+        drop(state);
+        // No answer a client can read: hyper (the core's HTTP) fails on
+        // it at once and drops the connection, as with no network.
+        use std::io::Write;
+        let mut w = req.into_writer();
+        let _ = w.write_all(b"NO NETWORK\r\n\r\n");
+        let _ = w.flush();
+        return;
+    }
+    let answer = state.answer(req.method(), &url, &headers, body);
+    drop(state);
     let _ = req.respond(answer);
 }
 
@@ -134,6 +153,8 @@ struct State {
     /// `POST /standin/wipe` was called: the account `wipe`'s calls answer
     /// 401 `device_wiped`.
     wiped: bool,
+    /// `POST /standin/network` `{"up": false}`: no call is answered.
+    down: bool,
     /// The last mailed-code start's state.
     state: String,
     /// Web tickets not used yet.
@@ -142,6 +163,8 @@ struct State {
     dav: dav::Dav,
     /// The native builds offered to the in-app updater.
     releases: releases::Releases,
+    /// Problem reports the apps sent (`GET /standin/reports` lists them).
+    reports: Vec<Value>,
 }
 
 impl State {
@@ -167,6 +190,12 @@ impl State {
             self.tree = files::Tree::fixed();
             self.dav.reset();
             self.wiped = false;
+            self.down = false;
+            return json_answer(204, &Value::Null);
+        }
+        if *m == Method::Post && url.path() == "/standin/network" {
+            let up: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
+            self.down = !up["up"].as_bool().unwrap_or(true);
             return json_answer(204, &Value::Null);
         }
         if *m == Method::Post && url.path() == "/standin/wipe" {
@@ -213,8 +242,20 @@ impl State {
             );
         }
         if *m == Method::Get && !path.starts_with("/api/") {
+            // Hearth's page as the app's tests need it: its path, a link one
+            // page further (the bar's back walks the page's history), and
+            // the covered foot the app told it (--app-bottom-inset), shown
+            // as text the tests read.
+            // Notes' pages look like Hearth's Notes (a notebook's sections
+            // and pages, a page open), so the apps' pictures show the place
+            // as it is; every other path is a plain page.
+            let (title, body) = notes_page(path).unwrap_or_else(|| ("Hearth".into(), "<h1>Hearth</h1>".into()));
             let page = format!(
-                "<!doctype html><meta name=viewport content='width=device-width'><meta name=color-scheme content='light dark'><title>Hearth</title><h1>Hearth</h1><p>{path}</p>"
+                "<!doctype html><meta name=viewport content='width=device-width, viewport-fit=cover'><meta name=color-scheme content='light dark'><title>{title} - Hearth</title>\
+                 <style>body{{font:16px -apple-system,system-ui,sans-serif;margin:0;padding:12px 16px}}nav a{{display:block;padding:8px 0;color:inherit}}small{{opacity:.6}}</style>\
+                 {body}<p><small>{path}</small></p>\
+                 <p><a href='/further{path}'>Further</a></p><p id=inset>Inset</p>\
+                 <script>setInterval(()=>{{document.getElementById('inset').textContent='Inset '+(getComputedStyle(document.documentElement).getPropertyValue('--app-bottom-inset').trim()||'none')}},200)</script>"
             );
             return Some(
                 Response::from_string(page)
@@ -277,6 +318,16 @@ impl State {
                 self.tickets.insert(t.clone());
                 (201, json!({"ticket": t, "expiresIn": 60}))
             }
+            // Report a problem: kept as sent, its id its place in the list.
+            (Method::Post, "/api/v1/apps/native/reports") if signed_in => {
+                if body["text"].as_str().is_none_or(str::is_empty) {
+                    problem(422, "invalid", "text is required")
+                } else {
+                    self.reports.push(body.clone());
+                    (201, json!({"id": self.reports.len()}))
+                }
+            }
+            (Method::Get, "/standin/reports") => (200, json!({"reports": self.reports})),
             (Method::Get, "/api/v1/apps/native") => {
                 (200, json!({"api": 1, "minBuild": {"ios": 0, "macos": 0, "android": 0}}))
             }
@@ -350,4 +401,24 @@ fn boot(token: &str, user: Option<&str>, pending: &[&str]) -> Value {
         b["user"] = json!({"id": id, "username": u, "displayName": display});
     }
     b
+}
+
+/// The stand-in's Notes: the page title and body for /notes and its pages
+/// (a notebook with two sections and their pages, as Hearth's Notes lists
+/// them; /notes/new a new, empty page), None for any other path.
+fn notes_page(path: &str) -> Option<(String, String)> {
+    let list = "<nav><b>Notebook</b><br><small>Home</small>\
+                <a href='/notes/p/1'>Shopping</a><a href='/notes/p/2'>Ideas</a>\
+                <small>Work</small><a href='/notes/p/3'>Meeting notes</a></nav>";
+    match path {
+        "/notes" => Some(("Notes".into(), format!("<h2>Notes</h2>{list}"))),
+        "/notes/new" => {
+            Some(("Untitled page - Notes".into(), "<h2>Untitled page</h2><p contenteditable>&nbsp;</p>".into()))
+        }
+        "/notes/p/1" => Some((
+            "Shopping - Notes".into(),
+            "<h2>Shopping</h2><ul><li>Bread</li><li>Milk</li><li>Apples</li></ul>".into(),
+        )),
+        _ => None,
+    }
 }

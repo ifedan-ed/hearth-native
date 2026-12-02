@@ -177,13 +177,16 @@ impl Store {
 
     /// Queued transfers due now (`not_before` passed) that no sender
     /// holds, oldest first.
-    pub fn due_transfers(&self, limit: u64) -> Result<Vec<Transfer>, Error> {
+    /// `hold_keeps`: downloads that keep files offline wait (the person
+    /// keeps them for Wi-Fi and the network is metered); the rest go.
+    pub fn due_transfers(&self, limit: u64, hold_keeps: bool) -> Result<Vec<Transfer>, Error> {
         let conn = self.conn();
         let mut st = conn.prepare_cached(&format!(
             "SELECT {COLS} FROM transfers WHERE state = 'queued' AND not_before <= ?1 AND lease <= ?1
+                 AND NOT (?3 AND kind = 'download' AND purpose = 'keep')
              ORDER BY id LIMIT ?2"
         ))?;
-        let rows = st.query_map(params![now_ms(), limit as i64], transfer_of)?;
+        let rows = st.query_map(params![now_ms(), limit as i64, hold_keeps], transfer_of)?;
         Ok(rows.collect::<Result<_, _>>()?)
     }
 
@@ -208,6 +211,27 @@ impl Store {
     pub fn release_transfer(&self, id: i64) -> Result<(), Error> {
         self.conn().execute("UPDATE transfers SET lease = 0 WHERE id = ?1", [id])?;
         Ok(())
+    }
+
+    /// Cancels every queued download for `purpose` (`keep`: all downloads
+    /// were removed); answers how many.
+    pub fn cancel_queued_downloads(&self, purpose: &str) -> Result<usize, Error> {
+        Ok(self.conn().execute(
+            "UPDATE transfers SET state = 'cancelled', updated = ?2
+             WHERE kind = 'download' AND purpose = ?1 AND state = 'queued'",
+            params![purpose, now_ms()],
+        )?)
+    }
+
+    /// Whether an upload not finished yet sends the file `local` (an edit
+    /// of a copy, which must stay until Hearth has it).
+    pub fn upload_reads(&self, local: &str) -> Result<bool, Error> {
+        Ok(self.conn().query_row(
+            "SELECT EXISTS (SELECT 1 FROM transfers WHERE kind = 'upload' AND local = ?1
+                 AND state IN ('queued', 'failed', 'conflict'))",
+            [local],
+            |r| r.get(0),
+        )?)
     }
 
     /// The queued download of `remote`, if one is waiting.

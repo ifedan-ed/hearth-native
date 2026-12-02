@@ -1,5 +1,7 @@
-// The Files list: folders first, then by name, each with its size and
-// date; rows from the cache at once, then Hearth's answer.
+// The Files list in the person's sort (folders first, by name, until
+// they pick another), each row with its size and date; rows from the
+// cache at once, then Hearth's answer. Rows swipe: towards the end, Make
+// available offline; towards the start, the star.
 
 import HearthCore
 import HearthKit
@@ -61,6 +63,7 @@ struct FolderView: View {
             ToolbarItem(placement: .primaryAction) {
                 NewMenu(dir: folder.path, files: files, presenter: presenter, mayCreate: folder.path == "/" || files.mayCreate(in: folder.path))
             }
+            ToolbarItem(placement: .primaryAction) { SortMenu(files: files, place: .myFiles) }
             if folder.status == .offline {
                 ToolbarItem(placement: Self.offlinePlacement) {
                     Label("Offline", systemImage: "wifi.slash")
@@ -119,8 +122,22 @@ struct FileRow: View {
     @ScaledMetric(relativeTo: .title3) private var iconWidth: CGFloat = 36
     @Environment(\.displayScale) private var displayScale
 
+    /// Swipes on the row (the lazy stack's own; a List draws its own).
+    var swipes = true
+
     var body: some View {
         if let entry {
+            rowWithMenu(entry)
+                .modifier(SwipeActions(entry: entry, files: files, on: swipes && !entry.path.isEmpty))
+        } else {
+            Text(verbatim: "—").foregroundStyle(Color(colours.muted)).redacted(reason: .placeholder)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .padding(.horizontal)
+        }
+    }
+
+    /// The row, its menu beside it (iOS) and on a long press or right click.
+    private func rowWithMenu(_ entry: FileEntry) -> some View {
             HStack(spacing: 0) {
                 Group {
                     if entry.isDir {
@@ -133,6 +150,10 @@ struct FileRow: View {
                 }
                 .buttonStyle(RowStyle())
                 .accessibilityIdentifier("file.\(entry.name)")
+                // The marks, read out with the row (a button's label folds
+                // its images into the button, so they carry no element of
+                // their own).
+                .accessibilityValue(Self.marks(entry))
                 #if os(iOS)
                 // The same items as a menu beside the row, a tap away (the
                 // Mac has the right click, its own way, and no extra control
@@ -154,11 +175,6 @@ struct FileRow: View {
                 #endif
             }
             .contextMenu { ItemMenu(entry: entry, files: files, presenter: presenter, app: app) }
-        } else {
-            Text(verbatim: "—").foregroundStyle(Color(colours.muted)).redacted(reason: .placeholder)
-                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                .padding(.horizontal)
-        }
     }
 
     /// A row as a plain list draws it: content, a chevron on folders, a
@@ -221,10 +237,32 @@ struct FileRow: View {
                         .font(.footnote)
                         .foregroundStyle(.tint)
                         .accessibilityLabel("Offline")
+                case .fetching:
+                    // On its way: a ring filling with the download, empty
+                    // while it waits (a network, or Wi-Fi).
+                    ProgressView(value: files.fetched(entry) ?? 0)
+                        .progressViewStyle(.circular)
+                        .controlSize(.mini)
+                        .tint(Color(colours.accent))
+                        .accessibilityLabel("Downloading")
                 case .opened, .no: EmptyView()
                 }
             }
         }
+    }
+
+    /// The row's marks in words: favourite, shared, kept offline or on its
+    /// way.
+    static func marks(_ entry: FileEntry) -> String {
+        var out: [String] = []
+        if entry.favourite { out.append("Favourite") }
+        if !entry.shared.isEmpty { out.append("Shared") }
+        switch entry.onDevice {
+        case .kept: out.append("Offline")
+        case .fetching: out.append("Downloading")
+        case .opened, .no: break
+        }
+        return out.joined(separator: ", ")
     }
 
     /// The type's symbol, by its MIME type.
@@ -237,6 +275,151 @@ struct FileRow: View {
         if mime == "application/pdf" { return "doc.richtext" }
         if mime.hasPrefix("text/") { return "doc.text" }
         return "doc"
+    }
+}
+
+/// A row's swipes in the lazy stack, as Mail's and Files' rows swipe:
+/// dragged towards the end, Make available offline (or Remove download);
+/// towards the start, Add to favourites (or Remove). Past 96 points the
+/// action runs and the row springs back; the colour and symbol behind say
+/// which. iPhone and iPad only (the Mac has the row's menu).
+///
+/// The drag is UIKit's pan (HorizontalPan), not a SwiftUI DragGesture: a
+/// pan that starts sideways is recognised and cancels the row's own tap
+/// (a DragGesture beside the row's button let the button open the file at
+/// the end of a swipe), and one that starts upwards or downwards never
+/// begins, so the scroll view keeps it.
+struct SwipeActions: ViewModifier {
+    let entry: FileEntry
+    let files: FilesModel
+    let on: Bool
+    @Environment(\.colours) private var colours
+    @State private var offset: CGFloat = 0
+
+    func body(content: Content) -> some View {
+        #if os(iOS)
+        if on {
+            content
+                .background(Color(colours.page))
+                .offset(x: offset)
+                .background(alignment: offset > 0 ? .leading : .trailing) { behind }
+                .gesture(HorizontalPan(changed: { offset = $0 }, ended: swiped))
+                .accessibilityAction(named: kept ? "Remove download" : "Make available offline") { keep() }
+                .accessibilityAction(named: entry.favourite ? "Remove from favourites" : "Add to favourites") { star() }
+        } else {
+            content
+        }
+        #else
+        content
+        #endif
+    }
+
+    private var kept: Bool { entry.onDevice == .kept || entry.onDevice == .fetching }
+
+    /// The colour and symbol the row uncovers.
+    @ViewBuilder private var behind: some View {
+        if offset > 0 {
+            Color(colours.accent).overlay(alignment: .leading) {
+                Image(kept ? "ic_remove_download" : "ic_make_offline").renderingMode(.template)
+                    .foregroundStyle(.white).padding(.leading, 24)
+            }
+        } else if offset < 0 {
+            Color(colours.favourite).overlay(alignment: .trailing) {
+                Image(entry.favourite ? "ic_star_off" : "ic_star").renderingMode(.template)
+                    .foregroundStyle(.white).padding(.trailing, 24)
+            }
+        }
+    }
+
+    /// The pan ended `x` points sideways: past the threshold, the action.
+    private func swiped(_ x: CGFloat) {
+        let threshold: CGFloat = 96
+        if x > threshold { keep() } else if x < -threshold { star() }
+        withAnimation(.snappy) { offset = 0 }
+    }
+
+    private func keep() {
+        Task { await files.keepOffline(entry, !kept) }
+    }
+
+    private func star() {
+        Task { await files.setFavourite(entry, !entry.favourite) }
+    }
+}
+
+#if os(iOS)
+/// A pan that begins only when it starts sideways (its velocity mostly
+/// horizontal), for a row's swipes: UIKit then cancels the touches of the
+/// views under it (the row's button), and a vertical pan is left to the
+/// scroll view. `changed` hears the sideways distance as it moves, `ended`
+/// the last one (also when the system cancels the pan).
+struct HorizontalPan: UIGestureRecognizerRepresentable {
+    let changed: (CGFloat) -> Void
+    let ended: (CGFloat) -> Void
+
+    func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
+        let pan = UIPanGestureRecognizer()
+        pan.delegate = context.coordinator
+        return pan
+    }
+
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Starts { Starts() }
+
+    func handleUIGestureRecognizerAction(_ pan: UIPanGestureRecognizer, context: Context) {
+        let x = pan.translation(in: pan.view).x
+        switch pan.state {
+        case .changed: changed(x)
+        case .ended, .cancelled, .failed: ended(x)
+        default: break
+        }
+    }
+
+    /// Lets the pan begin only sideways.
+    @MainActor
+    final class Starts: NSObject, UIGestureRecognizerDelegate {
+        func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
+            guard let pan = recognizer as? UIPanGestureRecognizer else { return false }
+            let v = pan.velocity(in: pan.view)
+            return abs(v.x) > abs(v.y) * 1.5
+        }
+    }
+}
+#endif
+
+/// The sort menu (the toolbar's): Name, Date modified, Size, Kind, the
+/// direction, and Folders first; the place's own sort (Recent keeps its
+/// own), kept by the core on the device.
+struct SortMenu: View {
+    let files: FilesModel
+    let place: Place
+
+    var body: some View {
+        let sort = files.sort(for: place)
+        Menu {
+            Picker("Sort by", selection: Binding(get: { sort.key }, set: { set(key: $0) })) {
+                ForEach(Self.keys, id: \.0) { pair in Text(pair.1).tag(pair.0) }
+            }
+            Picker("Order", selection: Binding(get: { sort.descending }, set: { set(descending: $0) })) {
+                Text("Ascending").tag(false)
+                Text("Descending").tag(true)
+            }
+            Toggle("Folders first", isOn: Binding(get: { sort.foldersFirst }, set: { set(foldersFirst: $0) }))
+                .accessibilityIdentifier("sort.folders")
+        } label: {
+            Label { Text("Sort") } icon: { Image("ic_sort") }
+        }
+        .accessibilityIdentifier("sort.menu")
+    }
+
+    /// The keys, with the web's words (and Kind).
+    static var keys: [(SortKey, String)] { [(.name, "Name"), (.modified, "Date modified"), (.size, "Size"), (.kind, "Kind")] }
+
+    private func set(key: SortKey? = nil, descending: Bool? = nil, foldersFirst: Bool? = nil) {
+        var s = files.sort(for: place)
+        if let key { s.key = key }
+        if let descending { s.descending = descending }
+        if let foldersFirst { s.foldersFirst = foldersFirst }
+        files.setSort(s, for: place)
     }
 }
 

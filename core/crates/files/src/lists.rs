@@ -4,7 +4,7 @@
 
 use super::{Error, Files, entry, millis};
 use hearth_core_api::Client;
-use hearth_core_store::{Entry, ListRow};
+use hearth_core_store::{Entry, ListRow, Sort};
 
 /// The lists.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -47,9 +47,9 @@ impl Files {
         Ok(self.store.list_known(list.key())?)
     }
 
-    /// A page of the list.
-    pub fn list_page(&self, list: List, offset: u64, limit: u64) -> Result<Vec<ListRow>, Error> {
-        Ok(self.store.list_page(list.key(), offset, limit)?)
+    /// A page of the list, in `sort`'s order (None: Hearth's order).
+    pub fn list_page(&self, list: List, sort: Option<&Sort>, offset: u64, limit: u64) -> Result<Vec<ListRow>, Error> {
+        Ok(self.store.list_page(list.key(), sort, offset, limit)?)
     }
 
     /// Reads the list from Hearth (for [`List::Search`], use

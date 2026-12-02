@@ -70,6 +70,48 @@ that apps carry their address built in.
   apps' associated domains and assetlinks name its host. Universal links and App Links
   likewise open only the built-in Hearth's addresses.
 
+## Offline files, favourites and sorting (2026-11-30)
+
+Maintainer on build 1.4.0 (10): "What of offline downloads? Make available
+offline? Favorites? Folders first in iOS if wanted etc?"
+
+- The sort lives in the core, not the apps: the store's page queries
+  take a sort (name, date modified, size, kind; ascending or descending;
+  folders first or mixed), so a folder of 10,000 entries is still read a
+  page at a time from an index (one per key, folders and files read as
+  two ranges, each walked forwards or backwards). Sorting in the apps
+  would have meant reading every row first. The system's file browsers
+  (File Provider, DocumentsProvider) keep asking by name; they sort for
+  themselves.
+- The sort is kept per device in the account's store (the settings
+  table), not per folder: one setting the web also has once
+  (localStorage), so a person's order is the same in every folder. Two
+  sorts, not one: Recent keeps its own, newest first, as that is what it
+  is for. Home's cards show Hearth's own order. Kind is the MIME type
+  Hearth found; the web's sort has Name, Size and Modified, folders always
+  first; the apps add Kind and the folders-first switch.
+- Only on Wi-Fi is the core's (Transfers::set_metered plus a setting in
+  the store): the platform says whether the network is metered (Android's
+  NOT_METERED capability; Apple's expensive or constrained path) and the
+  downloads that keep files offline wait while it is. Uploads and opening
+  a file go on, as the person is waiting for those. The setting is in the
+  store so the app and its extensions read the same one.
+- Remove all downloads removes every copy and pin and cancels the queued
+  keep downloads, but never a copy an unsent upload still reads (an edit
+  made on the device), so nothing unsent is lost.
+- Apple's Files app: iOS's SDK has no keep-downloaded policy for
+  third-party providers (.downloadEagerlyAndKeepDownloaded and
+  requestDownloadForItem are macOS only, API_UNAVAILABLE(ios)), and no
+  item field lets the Files app set a content policy, so the Files app
+  cannot offer "keep downloaded". Kept files open there offline all the
+  same (fetchContents hands over the core's kept copy). Favourites do go
+  both ways there: favoriteRank marks Hearth's favourite folders under
+  the Files app's Favorites, and one added or removed there is sent to
+  Hearth (modifyItem, .favoriteRank).
+- iPhone: Files' places are chips under the bar (and Shared's three a
+  segmented control), as on Android, instead of a menu in the bar, so
+  Favourites and Offline are one tap away.
+
 ## Contacts, calendars and tasks in the system (2026-11-29)
 
 Maintainer: "Remember the contacts setup, like Nextcloud does automatically

@@ -24,13 +24,13 @@ val hearthOrigin = "https://hearth.example"
 // The version. versionCode stays above the Expo builds' (their last
 // Android build was 1, appVersionSource remote) so this APK installs over
 // them under the same key (D8).
-val hearthVersion = "1.5.0"
+val hearthVersion = "1.5.1"
 // The public half of Hearth's release key (Ed25519, base64 of the raw 32
 // bytes), built in and written once like the address: the in-app updater
 // takes a build only when Hearth's manifest of it is signed by this key
 // (docs/decisions.md, "In-app updates"). The private half stays on Hearth.
 val hearthReleaseKey = "2tLc6jpqGAjwIy8IhxHVckK2M9/tKySN3Zc1o1xEPQI=" // gitleaks:allow (a public key)
-val hearthBuild = 13
+val hearthBuild = 14
 
 val deviceAbis: List<String> = (providers.gradleProperty("hearth.abis").orNull ?: error("set -Phearth.abis (arm64-v8a, x86_64, or both)"))
     .split(",").map { it.trim() }.filter { it.isNotEmpty() }

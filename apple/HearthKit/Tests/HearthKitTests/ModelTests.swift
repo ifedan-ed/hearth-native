@@ -108,8 +108,8 @@ struct MailedCodeTests {
     @Test func webScreensWaitForSignInAndPostTheirTicket() async throws {
         let core = FakeCore()
         let app = AppModel(core: core, events: CoreEvents().stream, budgets: budgets(), links: links, store: MemoryStore())
-        #expect(app.open(URL(string: "https://hearth.test/mail?open=1:a")!))
-        #expect(app.route == .webScreen("/mail?open=1:a") && app.webScreen == nil)
+        #expect(app.open(URL(string: "https://hearth.test/talk/r/1")!))
+        #expect(app.route == .webScreen("/talk/r/1") && app.webScreen == nil)
         core.signInAnswer = .success(.signedIn(account: account()))
         app.signIn.login = "ada"
         app.signIn.password = "pw"
@@ -213,29 +213,20 @@ struct LauncherAndSyncTests {
         #expect(items.map(\.destination) == [.files, .web(path: "/mail")])
     }
 
-    @Test func navigationHoldsLibraryNotesTalkAndMail() {
+    @Test func navigationHoldsNotesTalkAndTheLibrary() {
         let a = account(apps: ["home", "files", "talk", "calendar", "mail", "notes"])
-        // Library, Notes, Talk, Mail, whatever the account's order; nothing
-        // else. The Library comes with Files (Hearth lists no app for it).
+        // Notes, Talk, Library, whatever the account's order; nothing else
+        // (Mail is the phone's own app). The Library comes with Files
+        // (Hearth lists no app for it).
         let places = Navigation.webPlaces(a)
-        #expect(places.map(\.id) == ["reader", "notes", "talk", "mail"])
-        #expect(places.first?.destination == .web(path: "/files/library"))
-        #expect(places.first?.name == "Library")
-        #expect(places[1].destination == .web(path: "/notes"))
-        #expect(Navigation.webPlaces(account(apps: ["files", "notes"])).map(\.id) == ["reader", "notes"])
-        #expect(Navigation.webPlaces(account(apps: ["calendar"])).isEmpty)
-    }
-
-    @Test func phonesHaveFiveTabsWithTheLibraryFromHomeAndFiles() {
-        let a = account(apps: ["home", "files", "talk", "calendar", "mail", "notes"])
-        // Home and Files, then these three: five in all.
-        #expect(Navigation.phoneTabs(a).map(\.id) == ["notes", "talk", "mail"])
-        #expect(Navigation.libraryPlace(a)?.id == "reader")
+        #expect(places.map(\.id) == ["notes", "talk", "reader"])
+        #expect(places.last?.destination == .web(path: "/files/library"))
+        #expect(places.last?.name == "Library")
+        #expect(places.first?.destination == .web(path: "/notes"))
+        #expect(Navigation.webPlaces(account(apps: ["files", "notes"])).map(\.id) == ["notes", "reader"])
+        #expect(Navigation.webPlaces(account(apps: ["calendar", "mail"])).isEmpty)
         #expect(Navigation.hasNotes(a))
-        let plain = account(apps: ["files"])
-        #expect(Navigation.phoneTabs(plain).isEmpty)
-        #expect(!Navigation.hasNotes(plain))
-        #expect(Navigation.libraryPlace(account(apps: ["mail"])) == nil)
+        #expect(!Navigation.hasNotes(account(apps: ["files"])))
     }
 
     final class Browser: BrowserPresenter {

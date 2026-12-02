@@ -70,8 +70,8 @@
     <string name="delete_confirm">Delete %1$s?</string>
     <string name="add_favourite">Add to favourites</string>
     <string name="remove_favourite">Remove from favourites</string>
-    <string name="keep_offline">Keep offline</string>
-    <string name="remove_offline">Remove offline copy</string>
+    <string name="keep_offline">Make available offline</string>
+    <string name="remove_offline">Remove download</string>
     <string name="kept_offline">Kept offline</string>
     <string name="kept_by_folder">Kept offline with %1$s</string>
     <string name="download">Download</string>
@@ -88,6 +88,16 @@
     <string name="shared_by">From %1$s</string>
     <string name="no_app">No app opens this</string>
     <string name="fetching">Downloading</string>
+    <string name="fetched_percent">%1$d%%</string>
+    <!-- Sorting (the web's Name, Size, Modified; and Kind) -->
+    <string name="sort">Sort</string>
+    <string name="sort_name">Name</string>
+    <string name="sort_modified">Date modified</string>
+    <string name="sort_size">Size</string>
+    <string name="sort_kind">Kind</string>
+    <string name="ascending">Ascending</string>
+    <string name="descending">Descending</string>
+    <string name="folders_first">Folders first</string>
     <!-- Roles, as the web's -->
     <string name="role_view">Can view</string>
     <string name="role_edit">Can edit</string>
@@ -158,6 +168,10 @@
     <string name="update_available">Update available</string>
     <string name="update_install">Update</string>
     <string name="update_failed">Update failed</string>
+    <string name="storage_used">Storage used</string>
+    <string name="remove_all_downloads">Remove all downloads</string>
+    <string name="remove_all_downloads_confirm">Remove all downloads?</string>
+    <string name="wifi_only">Only on Wi-Fi</string>
     <!-- The shell (docs/design.md, "Navigation"). -->
     <string name="home">Home</string>
     <string name="scan">Scan</string>

@@ -69,7 +69,9 @@ public struct LinkRouter: Sendable {
             return .publicLink(origin.appending(path: "s").appending(path: parts[1]))
         case "app" where parts.count == 3 && parts[1] == "signin" && parts[2] == "code":
             return .signInLink(url)
-        case "talk", "mail", "calendar", "reader":
+        // Mail is the phone's own app (2026-12-01): a /mail link is the
+        // browser's (nil: the app hands it on).
+        case "talk", "calendar", "reader":
             return web
         default:
             return nil

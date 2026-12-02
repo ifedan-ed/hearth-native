@@ -20,6 +20,7 @@ import com.danvics.hearth.R
 import com.danvics.hearth.app.CoreServices
 import com.danvics.hearth.app.HearthApplication
 import com.danvics.hearth.core.CoreException
+import com.danvics.hearth.files.FolderRows
 import com.danvics.hearth.core.FileEntry
 import com.danvics.hearth.transfers.Uploads
 import com.danvics.hearth.transfers.Work
@@ -104,7 +105,7 @@ class HearthDocumentsProvider : DocumentsProvider() {
         val n = core.folderCount(parentDocumentId)
         var offset = 0uL
         while (offset < n) {
-            core.folderPage(parentDocumentId, offset, PAGE).forEach { row(c, it) }
+            core.folderPage(parentDocumentId, FolderRows.BY_NAME, offset, PAGE).forEach { row(c, it) }
             offset += PAGE
         }
         c.setNotificationUri(context!!.contentResolver, DocumentsContract.buildChildDocumentsUri(authority(context!!), parentDocumentId))
@@ -145,7 +146,7 @@ class HearthDocumentsProvider : DocumentsProvider() {
 
     override fun querySearchDocuments(rootId: String, query: String, projection: Array<out String>?): Cursor {
         val c = MatrixCursor(projection ?: DOC_COLUMNS)
-        core().searchHere(query, 100u).forEach { row(c, it) }
+        core().searchHere(query, FolderRows.BY_NAME, 100u).forEach { row(c, it) }
         return c
     }
 

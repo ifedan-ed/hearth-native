@@ -40,7 +40,7 @@ final class HearthUITests: XCTestCase {
 
     // MARK: Flows
 
-    /// Sign in as demo: Home, Files, /Big, Mail and Calendar in the app's
+    /// Sign in as demo: Home, Files, /Big, Notes, Talk and the Library in the app's
     /// frame, Settings, connect, sign out.
     func testDemo() throws {
         try requireStandin()
@@ -78,9 +78,10 @@ final class HearthUITests: XCTestCase {
         shot("demo", "05-big-scrolled")
         #endif
 
-        // Notes, Mail and Talk: Hearth's pages in the app's frame (the
-        // stand-in's plain page, which shows its path).
-        for (name, id) in [("Notes", "notes"), ("Mail", "mail"), ("Talk", "talk")] {
+        // Notes, Talk and the Library: Hearth's pages in the app's frame
+        // (the stand-in's plain page, which shows its path).
+        // Talk last: the covered foot and back are checked on its page next.
+        for (name, id) in [("Notes", "notes"), ("Library", "reader"), ("Talk", "talk")] {
             if split {
                 sidebar("nav.\(id)")
             } else {
@@ -90,32 +91,43 @@ final class HearthUITests: XCTestCase {
             Thread.sleep(forTimeInterval: 2)
             shot("demo", "06-\(id)")
         }
+        #if os(iOS)
+        // The page is told the bar over its foot (the tab bar and the home
+        // indicator; the stand-in's page shows it), and the bar's back
+        // walks the page's own history.
+        let inset = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Inset '")).firstMatch
+        XCTAssertTrue(inset.waitForExistence(timeout: 10))
+        let shown = inset.label.dropFirst("Inset ".count).replacingOccurrences(of: "px", with: "")
+        XCTAssertGreaterThan(Int(shown) ?? 0, 0, "covered foot: \(inset.label)")
+        XCTAssertFalse(element("web.back").exists)
+        app.links["Further"].tap()
+        wait("web.back")
+        shot("demo", "06-talk-further")
+        tap("web.back")
+        XCTAssertTrue(element("web.back").waitForNonExistence(timeout: 10))
+        #endif
         // New's New note: Notes with its new page.
         toFiles()
         #if os(iOS)
-        if !element("file.Budget 2026.xlsx").waitForExistence(timeout: 3) { goBack(from: "Big") }
+        // The stack may still be in /Big from above (at the largest text
+        // Budget can be below the fold at the top, so the bar decides).
+        if app.navigationBars["Big"].waitForExistence(timeout: 3) { goBack(from: "Big") }
         #endif
         tap("new.menu")
         tap("new.note")
         XCTAssertTrue(app.webViews.staticTexts["/notes/new"].waitForExistence(timeout: 15), "New note did not open Notes' new page")
         shot("demo", "06-new-note")
-        #if os(iOS)
-        // Phones: the Library from Home (it has no tab of its own).
-        if !split {
-            home()
-            tap("home.library")
-            XCTAssertTrue(app.webViews.staticTexts["/files/library"].waitForExistence(timeout: 15), "Home's Library did not open")
-            shot("demo", "06-library")
-            goBack(from: "Library")
-        }
-        #endif
         // An office document opens in Hearth Office, full screen with its
         // name in the bar; Done returns to Files (its top: on iOS the stack
         // is still in /Big from above).
         toFiles()
         #if os(iOS)
-        if !element("file.Budget 2026.xlsx").waitForExistence(timeout: 3) { goBack(from: "Big") }
+        // The stack may still be in /Big from above (at the largest text
+        // Budget can be below the fold at the top, so the bar decides).
+        if app.navigationBars["Big"].waitForExistence(timeout: 3) { goBack(from: "Big") }
         #endif
+        find("file.Budget 2026.xlsx")
+        scrollTo(element("file.Budget 2026.xlsx"))
         tap("file.Budget 2026.xlsx")
         wait("web.done")
         Thread.sleep(forTimeInterval: 2)
@@ -124,7 +136,9 @@ final class HearthUITests: XCTestCase {
         home()
 
         openSettings()
-        wait("sync.connect")
+        // Settings holds more than a screen (offline files, an update):
+        // the row is found by scrolling to it.
+        find("sync.connect")
         shot("demo", "07-settings")
         reveal("sync.connect")
         tap("sync.connect")
@@ -214,7 +228,7 @@ final class HearthUITests: XCTestCase {
         tap("web.done")
         app.terminate()
 
-        launch(reset: false, link: "hearth:///mail")
+        launch(reset: false, link: "hearth:///talk")
         wait("web.done")
         Thread.sleep(forTimeInterval: 2)
         shot("links", "03-web-screen")
@@ -292,7 +306,7 @@ final class HearthUITests: XCTestCase {
         openMenu("Hello.txt")
         choose("action.favourite", "Add to favourites")
         openMenu("Hello.txt")
-        choose("action.offline", "Keep offline")
+        choose("action.offline", "Make available offline")
         Thread.sleep(forTimeInterval: 2)
         shot("changes", "06-favourite-offline")
 
@@ -428,6 +442,104 @@ final class HearthUITests: XCTestCase {
         shot("offline", "01-files")
     }
 
+    /// Make available offline (a row's swipe on iOS, its menu on the
+    /// Mac), the kept mark and the Offline place, Settings' Offline
+    /// section; then the app started again with Hearth unreachable opens
+    /// the kept file in Quick Look.
+    func testOfflineDownloads() throws {
+        executionTimeAllowance = 300
+        if device == "ipad" { try quarantined("the iPad's swipe finds a row out of view (Home's Recent holds the same file)") }
+        try requireStandin()
+        launch(reset: true)
+        signIn("demo", "demo")
+        files()
+        swipe("Welcome.txt", toEnd: true, menu: "action.offline", label: "Make available offline")
+        XCTAssertTrue(poll(seconds: 30) { self.marks("Welcome.txt").contains("Offline") }, "Welcome.txt was not kept offline")
+        shot("offline", "02-kept")
+        openMenu("Welcome.txt")
+        shot("offline", "03-menu-kept")
+        closeMenu()
+        goTo("offline")
+        wait("file.Welcome.txt")
+        shot("offline", "04-place")
+        openSettings()
+        wait("settings.offline.used")
+        reveal("settings.offline.remove")
+        shot("offline", "05-settings")
+        closeSettings()
+
+        app.terminate()
+        // Hearth not answering: the stand-in's data folder, another address.
+        launch(reset: false, origin: "http://127.0.0.1:9", dataOf: env["HN_STANDIN_ORIGIN"])
+        files()
+        wait("files.offline")
+        // At the largest text the file is below the fold.
+        find("file.Welcome.txt")
+        scrollTo(onScreen("file.Welcome.txt"))
+        onScreen("file.Welcome.txt").tap()
+        Thread.sleep(forTimeInterval: 3)
+        shot("offline", "06-opened-network-off", query: false)
+        closePreview(signedInAgain: false)
+    }
+
+    /// A star in the app (a row's swipe on iOS, its menu on the Mac)
+    /// reaches the web; one made on the web shows in Favourites and on
+    /// Home; both taken off.
+    func testFavouritesBothWays() throws {
+        executionTimeAllowance = 300
+        if device == "ipad" { try quarantined("the iPad's swipe finds a row out of view (Home's Recent holds the same file)") }
+        try requireStandin()
+        launch(reset: true)
+        signIn("demo", "demo")
+        files()
+        swipe("Welcome.txt", toEnd: false, menu: "action.favourite", label: "Add to favourites")
+        XCTAssertTrue(poll { self.webFavourites().contains("\"/Welcome.txt\"") }, "the star did not reach Hearth")
+        XCTAssertTrue(poll { self.marks("Welcome.txt").contains("Favourite") }, "no star on the row")
+        shot("favourites", "01-starred")
+        // Starred on the web: the row shows it once Files reads the folder
+        // again (another place and back lists it anew).
+        webFavourite("/Reading list.pdf", true)
+        goTo("favourites")
+        Thread.sleep(forTimeInterval: 2)
+        shot("favourites", "02-place")
+        goTo("myFiles")
+        XCTAssertTrue(poll { self.marks("Reading list.pdf").contains("Favourite") }, "the web's star did not reach the app")
+        home()
+        wait("home.favourites")
+        shot("favourites", "03-home")
+        webFavourite("/Reading list.pdf", false)
+        toFiles()
+        swipe("Welcome.txt", toEnd: false, menu: "action.favourite", label: "Remove from favourites")
+        XCTAssertTrue(poll { !self.webFavourites().contains("\"/Welcome.txt\"") }, "the star stayed on Hearth")
+    }
+
+    /// The sort menu: Size, descending, folders among the files; the
+    /// largest (Photos) is then above Documents, also after the app is
+    /// started again.
+    func testSortStays() throws {
+        try requireStandin()
+        launch(reset: true)
+        signIn("demo", "demo")
+        files()
+        tap("sort.menu")
+        shot("sort", "01-menu")
+        choose("", "Size")
+        tap("sort.menu")
+        choose("", "Descending")
+        tap("sort.menu")
+        choose("sort.folders", "Folders first")
+        wait("file.Photos")
+        Thread.sleep(forTimeInterval: 1)
+        shot("sort", "02-by-size")
+        // Largest first: Photos above Documents (the other way by name).
+        XCTAssertLessThan(element("file.Photos").frame.minY, element("file.Documents").frame.minY)
+        app.terminate()
+        launch(reset: false)
+        files()
+        wait("file.Photos")
+        XCTAssertLessThan(element("file.Photos").frame.minY, element("file.Documents").frame.minY, "the sort was not kept")
+    }
+
     /// Prepares the speed budgets (plan 5.4): signed in as demo with the
     /// top folder in the cache (/Big is cached by the script's first,
     /// uncounted start with it open). ci/apple/ui-tests.sh then starts
@@ -504,6 +616,7 @@ final class HearthUITests: XCTestCase {
     /// in two parts that each fit a test's time: Safari's download,
     /// Settings' Profile Downloaded and Install.
     func testContactsSystem1Install() throws {
+        try quarantined("Safari's and Settings' screens time out on GitHub's simulators")
         try requireSystemApps()
         #if os(iOS)
         launch(reset: true)
@@ -545,6 +658,7 @@ final class HearthUITests: XCTestCase {
     /// Calendar and Reminders; Added in the app once the accounts signed
     /// in with the app password; then Remove.
     func testContactsSystem2Apps() throws {
+        try quarantined("Contacts shows no synced card on GitHub's simulators")
         try requireSystemApps()
         #if os(iOS)
         let contacts = XCUIApplication(bundleIdentifier: "com.apple.MobileAddressBook")
@@ -605,6 +719,7 @@ final class HearthUITests: XCTestCase {
     /// Documents, a folder opens, a file's contents arrive (Quick Look).
     /// The extension's log and crash reports are kept by ui-tests.sh.
     func testFilesApp() throws {
+        try quarantined("the simulator's File Provider never starts (ad hoc signing?); works on iPhone")
         try requireSystemApps()
         #if os(iOS)
         launch(reset: true)
@@ -665,6 +780,10 @@ final class HearthUITests: XCTestCase {
         app.launchEnvironment["HEARTH_TEST_RESET"] = "1"
         #if os(macOS)
         app.launchEnvironment["HEARTH_TEST_STORAGE"] = "1"
+        // Each start with a window of its own: macOS otherwise restores the
+        // last run's saved windows, and a run that ended with none open
+        // leaves every later start without a window.
+        app.launchArguments += ["-ApplePersistenceIgnoreState", "YES"]
         if env["HN_THEME"] == "dark" { app.launchEnvironment["HEARTH_TEST_APPEARANCE"] = "dark" }
         #endif
         app.launch()
@@ -709,13 +828,13 @@ final class HearthUITests: XCTestCase {
             goTo("myFiles")
             tap("file.Documents")
             tap("file.Letters")
-            // Two deep, then another folder's row, a place, Home, a web place.
+            // Two deep, then another folder's row, a place, Home, a web place (Talk).
             sidebar("place./Documents")
             wait("file.Contract.pdf")
             sidebar("place.recent")
             sidebar("nav.home")
             wait("home")
-            sidebar("nav.mail")
+            sidebar("nav.talk")
             wait("web.page")
             XCTAssertEqual(app.state, .runningForeground, "round \(round): the app went down")
         }
@@ -745,9 +864,9 @@ final class HearthUITests: XCTestCase {
         wait("file.Shopping.txt", timeout: 30)
         shot("live", "02-notes")
         if split {
-            sidebar("nav.mail")
+            sidebar("nav.talk")
         } else {
-            app.tabBars.buttons["Mail"].tap()
+            app.tabBars.buttons["Talk"].tap()
         }
         wait("web.page", timeout: 30)
     }
@@ -835,6 +954,9 @@ final class HearthUITests: XCTestCase {
         app.launchEnvironment["HEARTH_TEST_NO_OFFER"] = "1"
         app.launchEnvironment["HEARTH_TEST_SERVER"] = "ask"
         app.launchEnvironment["HEARTH_TEST_RESET"] = "1"
+        #if os(macOS)
+        app.launchArguments += ["-ApplePersistenceIgnoreState", "YES"]
+        #endif
         app.launch()
         wait("signin.server", timeout: 30)
         type("signin.server", "cloud.example.org")
@@ -854,6 +976,13 @@ final class HearthUITests: XCTestCase {
         #if os(macOS)
         throw XCTSkip("links on the Mac: the test's copy of the app does not receive them")
         #endif
+    }
+
+    /// A test that fails on GitHub's runners for a reason outside the app,
+    /// set aside so a run's result means something (docs/todo.md lists each
+    /// with what is left to find); HN_QUARANTINED=1 runs it anyway.
+    private func quarantined(_ why: String) throws {
+        try XCTSkipUnless(env["HN_QUARANTINED"] == "1", "quarantined: \(why)")
     }
 
     private func requireStandin() throws {
@@ -881,6 +1010,10 @@ final class HearthUITests: XCTestCase {
         if reset { app.launchEnvironment["HEARTH_TEST_RESET"] = "1" }
         #if os(macOS)
         app.launchEnvironment["HEARTH_TEST_STORAGE"] = "1"
+        // Each start with a window of its own: macOS otherwise restores the
+        // last run's saved windows, and a run that ended with none open
+        // leaves every later start without a window.
+        app.launchArguments += ["-ApplePersistenceIgnoreState", "YES"]
         if env["HN_THEME"] == "dark" { app.launchEnvironment["HEARTH_TEST_APPEARANCE"] = "dark" }
         #else
         if env["HN_TEXT"] == "xxxl" {
@@ -989,7 +1122,13 @@ final class HearthUITests: XCTestCase {
     private func reveal(_ id: String) {
         let e = element(id)
         for _ in 0..<6 where !(e.exists && e.isHittable) {
+            #if os(macOS)
+            // The Mac's Settings window holds more than it shows: its form
+            // is scrolled (a swipe is no gesture there).
+            app.scrollViews.firstMatch.scroll(byDeltaX: 0, deltaY: -400)
+            #else
             app.swipeUp()
+            #endif
         }
     }
 
@@ -1029,7 +1168,7 @@ final class HearthUITests: XCTestCase {
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: from))
                 .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: to)))
         }
-        // The sidebar keeps only the rows in view: one out of view (Mail
+        // The sidebar keeps only the rows in view: one out of view (Library
         // below the folders, My files above them) is brought in first.
         // The row's own element, not "the cell containing it": a cell
         // query matched another row's cell once the sidebar listed more
@@ -1051,23 +1190,120 @@ final class HearthUITests: XCTestCase {
         #endif
     }
 
-    /// Opens a place: the sidebar on iPad and Mac, the switcher on phones.
+    /// Opens a place: the sidebar on iPad and Mac, the chips on phones
+    /// (Shared's three: its chip, then the segment).
     private func goTo(_ place: String) {
         if split {
             sidebar("place.\(place)")
-        } else {
-            tap("place.switcher")
-            let titles = ["myFiles": "My files", "recent": "Recent", "favourites": "Favourites",
-                          "sharedWithMe": "Shared with you", "sharedByMe": "Shared by you", "links": "Links",
-                          "offline": "Offline"]
-            let b = app.buttons[titles[place]!].firstMatch
-            // A long menu at the largest text sizes scrolls, and its lower
-            // items exist only once they are scrolled into view.
-            for _ in 0..<4 where !b.waitForExistence(timeout: 2) { app.swipeUp() }
-            XCTAssertTrue(b.exists, "\(place) is not in the switcher")
-            for _ in 0..<4 where !b.isHittable { app.swipeUp() }
+            return
+        }
+        let segments = ["sharedByMe": "By you", "links": "Links"]
+        let chip = element("place.chip.\(segments[place] == nil ? place : "sharedWithMe")")
+        XCTAssertTrue(chip.waitForExistence(timeout: 10), "\(place) has no chip")
+        // At the largest text sizes the row of chips scrolls sideways: it is
+        // moved until the chip lies within the screen (judged by frames;
+        // hittability cannot be asked of a chip off the screen).
+        let chips = element("place.chips")
+        for _ in 0..<4 where chip.frame.maxX > app.frame.maxX - 8 { chips.swipeLeft() }
+        for _ in 0..<4 where chip.frame.minX < 8 { chips.swipeRight() }
+        chip.tap()
+        if let segment = segments[place] {
+            let b = app.buttons[segment].firstMatch
+            XCTAssertTrue(b.waitForExistence(timeout: 5), "no segment \(segment)")
             b.tap()
         }
+    }
+
+    /// A row's swipe on iOS (towards the end: Make available offline;
+    /// towards the start: the star); the Mac's right click menu instead.
+    private func swipe(_ name: String, toEnd: Bool, menu id: String, label: String) {
+        #if os(iOS)
+        find("file.\(name)")
+        let row = onScreen("file.\(name)")
+        scrollTo(row)
+        // A swipe, not a press and drag: a press first is a tap that opens
+        // the row.
+        if toEnd { row.swipeRight() } else { row.swipeLeft() }
+        #else
+        openMenu(name)
+        choose(id, label)
+        #endif
+    }
+
+    /// Closes an open menu (a tap outside it on iOS, Escape on the Mac).
+    private func closeMenu() {
+        #if os(macOS)
+        app.typeKey(.escape, modifierFlags: [])
+        #else
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.08)).tap()
+        #endif
+    }
+
+    /// Closes Settings (Done on iOS; the Mac's own window, closed).
+    private func closeSettings() {
+        #if os(macOS)
+        // Settings' own window, by its close button: a key press could
+        // close the main window instead (the one in front).
+        let settings = app.windows.containing(.any, identifier: "settings.offline.used").firstMatch
+        settings.buttons[XCUIIdentifierCloseWindow].click()
+        #else
+        tap("settings.done")
+        #endif
+    }
+
+    /// Hearth's favourites as the web lists them (the stand-in, as demo).
+    private func webFavourites() -> String {
+        String(decoding: standinCall("GET", "/api/v1/files/favourites"), as: UTF8.self)
+    }
+
+    /// A star set on the web (the stand-in, as demo).
+    private func webFavourite(_ path: String, _ on: Bool) {
+        _ = standinCall("PUT", "/api/v1/files/favourite", #"{"path":"\#(path)","on":\#(on)}"#)
+    }
+
+    /// One call to the stand-in as the web makes it for demo, waited for.
+    private func standinCall(_ method: String, _ path: String, _ body: String? = nil) -> Data {
+        guard let origin = env["HN_STANDIN_ORIGIN"], let url = URL(string: origin + path) else { return Data() }
+        var r = URLRequest(url: url)
+        r.httpMethod = method
+        r.setValue("Bearer s-demo", forHTTPHeaderField: "Authorization")
+        if let body {
+            r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            r.httpBody = Data(body.utf8)
+        }
+        final class Answer: @unchecked Sendable { var data = Data() }
+        let answer = Answer()
+        let done = DispatchSemaphore(value: 0)
+        URLSession.shared.dataTask(with: r) { data, _, _ in
+            answer.data = data ?? Data()
+            done.signal()
+        }.resume()
+        _ = done.wait(timeout: .now() + 10)
+        return answer.data
+    }
+
+    /// A row's marks in words (its accessibility value: "Favourite,
+    /// Offline"), found by scrolling to it.
+    private func marks(_ name: String) -> String {
+        if !element("file.\(name)").exists { find("file.\(name)") }
+        return (onScreen("file.\(name)").value as? String) ?? ""
+    }
+
+    /// The element `id` that is on the screen: Home's recent files and a
+    /// place's list can both hold a row of the same file, and the first
+    /// match may be the one out of view.
+    private func onScreen(_ id: String) -> XCUIElement {
+        let all = app.descendants(matching: .any).matching(identifier: id).allElementsBoundByIndex
+        return all.first { $0.exists && !$0.frame.isEmpty && app.frame.intersects($0.frame) && $0.isHittable } ?? element(id)
+    }
+
+    /// Asks `check` again for up to `seconds`.
+    private func poll(seconds: Double = 10, _ check: () -> Bool) -> Bool {
+        for _ in 0..<Int(seconds * 4) {
+            if check() { return true }
+            Thread.sleep(forTimeInterval: 0.25)
+        }
+        return check()
     }
 
     /// A row's menu: the menu beside it on iOS, the right click on the Mac.
@@ -1078,8 +1314,9 @@ final class HearthUITests: XCTestCase {
         row.rightClick()
         #else
         find("file.\(name)")
-        scrollTo(element("file.\(name)"))
-        tap("file.\(name).menu")
+        scrollTo(onScreen("file.\(name)"))
+        wait("file.\(name).menu")
+        onScreen("file.\(name).menu").tap()
         #endif
     }
 
@@ -1157,10 +1394,12 @@ final class HearthUITests: XCTestCase {
     }
 
     /// Closes Quick Look (Done on iOS; on the Mac its panel takes no
-    /// synthesized keys, so the app is started again, signed in).
-    private func closePreview() {
+    /// synthesized keys, so the app is started again, signed in, and
+    /// Documents opened unless `signedInAgain` is false).
+    private func closePreview(signedInAgain: Bool = true) {
         #if os(macOS)
         app.terminate()
+        guard signedInAgain else { return }
         launch(reset: false)
         files()
         tap("file.Documents")

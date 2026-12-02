@@ -41,9 +41,9 @@ fn folders_first_then_names_without_case() {
     let kids =
         [entry("/", "b.txt", false), entry("/", "Zed", true), entry("/", "A.txt", false), entry("/", "alpha", true)];
     s.replace_folder("/", &folder(), &kids).unwrap();
-    let names: Vec<_> = s.page("/", 0, 10).unwrap().into_iter().map(|e| e.name).collect();
+    let names: Vec<_> = s.page("/", &Sort::NAME, 0, 10).unwrap().into_iter().map(|e| e.name).collect();
     assert_eq!(names, ["alpha", "Zed", "A.txt", "b.txt"]);
-    let second: Vec<_> = s.page("/", 2, 1).unwrap().into_iter().map(|e| e.name).collect();
+    let second: Vec<_> = s.page("/", &Sort::NAME, 2, 1).unwrap().into_iter().map(|e| e.name).collect();
     assert_eq!(second, ["A.txt"]);
 }
 
@@ -67,7 +67,7 @@ fn first_rows_of_ten_thousand_within_budget() {
     let kids: Vec<_> = (0..10_000).map(|i| entry("/big", &format!("file {i:05}.txt"), i % 10 == 0)).collect();
     s.replace_folder("/big", &folder(), &kids).unwrap();
     let t = Instant::now();
-    let rows = s.page("/big", 0, 60).unwrap();
+    let rows = s.page("/big", &Sort::NAME, 0, 60).unwrap();
     let n = s.count("/big").unwrap();
     let took = t.elapsed();
     assert_eq!((rows.len(), n), (60, 10_000));
@@ -140,12 +140,12 @@ fn names_are_found_by_word_starts() {
         &[entry("/", "Budget 2026.xlsx", false), entry("/", "Bud", true), entry("/", "Other.txt", false)],
     )
     .unwrap();
-    let found: Vec<_> = s.search("bud", 10).unwrap().into_iter().map(|e| e.name).collect();
+    let found: Vec<_> = s.search("bud", &Sort::NAME, 10).unwrap().into_iter().map(|e| e.name).collect();
     assert_eq!(found, ["Bud", "Budget 2026.xlsx"]);
-    assert_eq!(s.search("2026 budg", 10).unwrap().len(), 1);
-    assert!(s.search("\"*)", 10).unwrap().is_empty(), "a person's text is never query syntax");
+    assert_eq!(s.search("2026 budg", &Sort::NAME, 10).unwrap().len(), 1);
+    assert!(s.search("\"*)", &Sort::NAME, 10).unwrap().is_empty(), "a person's text is never query syntax");
     s.move_entry("/Other.txt", "/Budget notes.txt").unwrap();
-    assert_eq!(s.search("budget", 10).unwrap().len(), 2);
+    assert_eq!(s.search("budget", &Sort::NAME, 10).unwrap().len(), 2);
 }
 
 #[test]
@@ -155,7 +155,7 @@ fn lists_pending_and_transfers_are_kept() {
         ListRow { entry: entry("/", "a", false), owner: "Ada".into(), role: "edit".into(), share_id: 4, at_ms: 9 };
     assert!(s.replace_list("shared", std::slice::from_ref(&row)).unwrap());
     assert!(!s.replace_list("shared", std::slice::from_ref(&row)).unwrap());
-    assert_eq!(s.list_page("shared", 0, 10).unwrap(), vec![row]);
+    assert_eq!(s.list_page("shared", None, 0, 10).unwrap(), vec![row]);
     let n = s.push_pending(&PendingOp::Move { from: "/a".into(), to: "/b".into() }).unwrap();
     assert_eq!(s.next_pending().unwrap().unwrap().n, n);
     s.refuse_pending(n, "No").unwrap();
@@ -174,12 +174,12 @@ fn lists_pending_and_transfers_are_kept() {
             etag: String::new(),
         })
         .unwrap();
-    let mut row = s.due_transfers(10).unwrap().remove(0);
+    let mut row = s.due_transfers(10, false).unwrap().remove(0);
     row.done_bytes = 3;
     row.state = TransferState::Done;
     s.save_transfer(&row).unwrap();
     assert_eq!(s.transfer(t).unwrap().unwrap().state, TransferState::Done);
-    assert!(s.due_transfers(10).unwrap().is_empty());
+    assert!(s.due_transfers(10, false).unwrap().is_empty());
 }
 
 #[test]
@@ -200,4 +200,209 @@ fn cached_copies_go_first_and_oldest_first() {
     assert!(s.evictable(20).unwrap().is_empty());
     assert_eq!(s.evictable(15).unwrap().iter().map(|c| c.path.as_str()).collect::<Vec<_>>(), ["/old"]);
     assert_eq!(s.copies_size().unwrap(), (10, 20));
+}
+
+/// Every sort the apps offer, in each direction, folders first or mixed.
+fn every_sort() -> Vec<Sort> {
+    let mut out = Vec::new();
+    for key in [SortKey::Name, SortKey::Modified, SortKey::Size, SortKey::Kind] {
+        for descending in [false, true] {
+            for folders_first in [true, false] {
+                out.push(Sort { key, descending, folders_first });
+            }
+        }
+    }
+    out
+}
+
+/// A row for the sort tests: its size, date and type set apart.
+fn sized(parent: &str, name: &str, is_dir: bool, size: i64, mtime_ms: i64, mime: &str) -> Entry {
+    Entry { size, mtime_ms, mime: mime.into(), ..entry(parent, name, is_dir) }
+}
+
+#[test]
+fn each_sort_orders_as_the_web_does() {
+    let s = Store::in_memory().unwrap();
+    let kids = [
+        sized("/", "b.txt", false, 30, 300, "text/plain"),
+        sized("/", "Zed", true, 5, 100, ""),
+        sized("/", "A.pdf", false, 10, 200, "application/pdf"),
+        sized("/", "alpha", true, 50, 400, ""),
+        sized("/", "c.txt", false, 10, 200, "text/plain"),
+    ];
+    s.replace_folder("/", &folder(), &kids).unwrap();
+    let names =
+        |sort: Sort| -> Vec<String> { s.page("/", &sort, 0, 10).unwrap().into_iter().map(|e| e.name).collect() };
+    let by = |key, descending, folders_first| names(Sort { key, descending, folders_first });
+    assert_eq!(by(SortKey::Name, false, true), ["alpha", "Zed", "A.pdf", "b.txt", "c.txt"]);
+    assert_eq!(by(SortKey::Name, true, true), ["Zed", "alpha", "c.txt", "b.txt", "A.pdf"]);
+    assert_eq!(by(SortKey::Name, false, false), ["A.pdf", "alpha", "b.txt", "c.txt", "Zed"]);
+    // Ties (A.pdf and c.txt, 10 bytes) fall by name, reversed with the rest.
+    assert_eq!(by(SortKey::Size, false, true), ["Zed", "alpha", "A.pdf", "c.txt", "b.txt"]);
+    assert_eq!(by(SortKey::Size, true, false), ["alpha", "b.txt", "c.txt", "A.pdf", "Zed"]);
+    assert_eq!(by(SortKey::Modified, true, true), ["alpha", "Zed", "b.txt", "c.txt", "A.pdf"]);
+    assert_eq!(by(SortKey::Kind, false, true), ["alpha", "Zed", "A.pdf", "b.txt", "c.txt"]);
+    assert_eq!(by(SortKey::Kind, true, true), ["Zed", "alpha", "c.txt", "b.txt", "A.pdf"]);
+}
+
+/// Pages read across the folders' and files' ranges join into the same
+/// order as one read of the whole folder, for every sort.
+#[test]
+fn pages_join_into_one_order() {
+    let s = Store::in_memory().unwrap();
+    let kids: Vec<_> = (0..57)
+        .map(|i| {
+            sized(
+                "/d",
+                &format!("n{:02}", (i * 37) % 57),
+                i % 4 == 0,
+                (i * 13) % 7,
+                (i * 11) % 5,
+                ["a", "b"][i as usize % 2],
+            )
+        })
+        .collect();
+    s.replace_folder("/d", &folder(), &kids).unwrap();
+    for sort in every_sort() {
+        let whole: Vec<_> = s.page("/d", &sort, 0, 100).unwrap();
+        assert_eq!(whole.len(), 57);
+        let mut paged = Vec::new();
+        for offset in (0..57).step_by(5) {
+            paged.extend(s.page("/d", &sort, offset, 5).unwrap());
+        }
+        assert_eq!(paged, whole, "{sort:?}");
+        if sort.folders_first {
+            let dirs = whole.iter().take_while(|e| e.is_dir).count();
+            assert_eq!(dirs, 15, "{sort:?}: folders first");
+        }
+    }
+}
+
+#[test]
+fn a_sort_reads_back_from_its_text() {
+    for sort in every_sort() {
+        assert_eq!(Sort::decode(&sort.encode()), Some(sort));
+    }
+    assert_eq!(Sort::decode("name:asc"), None);
+    assert_eq!(Sort::decode("colour:asc:folders"), None);
+    let s = Store::in_memory().unwrap();
+    assert_eq!(s.setting("sort-files").unwrap(), None);
+    s.set_setting("sort-files", "size:desc:mixed").unwrap();
+    s.set_setting("sort-files", "kind:asc:folders").unwrap();
+    assert_eq!(s.setting("sort-files").unwrap().as_deref(), Some("kind:asc:folders"));
+}
+
+#[test]
+fn lists_search_and_pins_follow_the_sort() {
+    let s = Store::in_memory().unwrap();
+    let rows: Vec<ListRow> = [("b", 1), ("a", 3), ("c", 2)]
+        .iter()
+        .map(|(n, size)| ListRow {
+            entry: sized("/", n, false, *size, 0, ""),
+            owner: String::new(),
+            role: String::new(),
+            share_id: 0,
+            at_ms: 0,
+        })
+        .collect();
+    s.replace_list("recent", &rows).unwrap();
+    let names = |sort: Option<&Sort>| -> Vec<String> {
+        s.list_page("recent", sort, 0, 10).unwrap().into_iter().map(|r| r.entry.name).collect()
+    };
+    assert_eq!(names(None), ["b", "a", "c"], "Hearth's order");
+    assert_eq!(names(Some(&Sort::NAME)), ["a", "b", "c"]);
+    assert_eq!(names(Some(&Sort { key: SortKey::Size, descending: true, folders_first: true })), ["a", "c", "b"]);
+
+    let kids = [
+        sized("/", "Budget b", false, 1, 0, ""),
+        sized("/", "Budget a", false, 9, 0, ""),
+        sized("/", "Budgets", true, 5, 0, ""),
+    ];
+    s.replace_folder("/", &folder(), &kids).unwrap();
+    let found =
+        |sort: &Sort| -> Vec<String> { s.search("budget", sort, 10).unwrap().into_iter().map(|e| e.name).collect() };
+    assert_eq!(found(&Sort::NAME), ["Budgets", "Budget a", "Budget b"]);
+    assert_eq!(
+        found(&Sort { key: SortKey::Size, descending: false, folders_first: false }),
+        ["Budget b", "Budgets", "Budget a"]
+    );
+
+    s.pin("/Budget b", false).unwrap();
+    s.pin("/Budgets", true).unwrap();
+    s.pin("/Gone", false).unwrap();
+    let pinned: Vec<_> = s.pinned_entries(&Sort::NAME).unwrap().into_iter().map(|e| e.name).collect();
+    assert_eq!(pinned, ["Budgets", "Budget b"], "folders first; a pin not in the cache is not listed");
+    s.unpin_all().unwrap();
+    assert!(s.pins().unwrap().is_empty());
+}
+
+/// Plan 5.4 for every sort: the first rows of a folder of 10,000 entries
+/// in 50 ms (each sort is an index range; folders among the files is a
+/// sort of the folder). The worst is printed for docs/progress.md.
+#[test]
+fn first_rows_of_ten_thousand_in_every_sort_within_budget() {
+    let s = Store::in_memory().unwrap();
+    let kids: Vec<_> = (0..10_000)
+        .map(|i| {
+            sized(
+                "/big",
+                &format!("file {i:05}.txt"),
+                i % 10 == 0,
+                (i * 7919) % 10_007,
+                (i * 104_729) % 99_991,
+                "text/plain",
+            )
+        })
+        .collect();
+    let t = Instant::now();
+    s.replace_folder("/big", &folder(), &kids).unwrap();
+    println!("listing 10,000 into the store: {:?}", t.elapsed());
+    for sort in every_sort() {
+        let mut worst = std::time::Duration::ZERO;
+        for _ in 0..3 {
+            let t = Instant::now();
+            let rows = s.page("/big", &sort, 0, 60).unwrap();
+            let n = s.count("/big").unwrap();
+            worst = worst.max(t.elapsed());
+            assert_eq!((rows.len(), n), (60, 10_000));
+        }
+        let t = Instant::now();
+        let deep = s.page("/big", &sort, 9_900, 60).unwrap();
+        let deep_took = t.elapsed();
+        assert_eq!(deep.len(), 60);
+        println!("first rows {}: {worst:?}, rows 9,900 on: {deep_took:?}", sort.encode());
+        assert!(worst.as_millis() < 50, "{sort:?}: first rows took {worst:?}");
+    }
+}
+
+/// Downloads keeping files offline wait while held (Wi-Fi only on a
+/// metered network); others go; removing every download cancels them;
+/// an unsent upload's file is known as read.
+#[test]
+fn keeps_wait_while_held() {
+    let s = Store::in_memory().unwrap();
+    let add = |kind, remote: &str, local: &str, purpose: &str| {
+        s.add_transfer(&NewTransfer {
+            kind,
+            remote: remote.into(),
+            local: local.into(),
+            owned: false,
+            size: 3,
+            base_etag: String::new(),
+            overwrite: false,
+            purpose: purpose.into(),
+            etag: String::new(),
+        })
+        .unwrap()
+    };
+    add(TransferKind::Download, "/kept", "k", "keep");
+    add(TransferKind::Download, "/opened", "o", "open");
+    add(TransferKind::Upload, "/edit", "copies/1/edit", "");
+    let due = |hold| s.due_transfers(10, hold).unwrap().into_iter().map(|t| t.remote).collect::<Vec<_>>();
+    assert_eq!(due(false), ["/kept", "/opened", "/edit"]);
+    assert_eq!(due(true), ["/opened", "/edit"]);
+    assert!(s.upload_reads("copies/1/edit").unwrap());
+    assert!(!s.upload_reads("k").unwrap(), "a download's file is not an upload's");
+    assert_eq!(s.cancel_queued_downloads("keep").unwrap(), 1);
+    assert_eq!(due(false), ["/opened", "/edit"]);
 }

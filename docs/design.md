@@ -101,27 +101,27 @@ icons match the web's meaning one to one (AppDestinations).
 The app opens on Home, never on a grid of apps. It holds what people need
 on a phone (Maintainer, 2026-11-29: "App must not have everything. Just things
 people need to be on mobile", "Talk in mobile too"; 2026-11-30: "No
-notes? It's important."): Home, Files, the reader's Library, Notes, Talk
-and Mail, each when the account has the app. Office
+notes? It's important."; 2026-12-01: Mail out, the phone's own Mail app
+over ActiveSync; the Library a main place): Home, Files, Notes, Talk and
+the reader's Library, each when the account has the app. Office
 documents (to edit), PDFs and books open from Files and Home full screen.
 Contacts, calendars and tasks sync into the phone's own apps (Settings
 turns it on); everything else of Hearth stays in the browser.
 
 - Phones: at the foot, a white pill with Home, Files, Notes, Talk and
-  Mail (five: a sixth does not fit the narrowest phone, and iOS would put
-  the last two under More), the open one in a grey pill of its own with
-  its icon filled; the Library is a card on Home, below the round
-  actions;
+  Library (five: a sixth does not fit the narrowest phone, and iOS would
+  put the last two under More), the open one in a grey pill of its own
+  with its icon filled;
   beside it the round New button (accent, 64 dp); above them, where there
   is something to search (Home, Files), the search field. They float with
   a hairline edge (the New button with a light shadow) and hide while the
   keyboard is up. The New button makes things where one is: in Files into
-  the folder shown, on Home into one's top folder, in Notes a new note,
-  in Mail a new mail; its sheet (and Files' New menu on tablets and
+  the folder shown, on Home into one's top folder, in Notes a new note;
+  its sheet (and Files' New menu on tablets and
   Apple) starts with New note when the account has Notes.
   Settings opens from the account's button in the bars.
 - Tablets (600 dp and wider): a sidebar (264 dp) with Hearth's name, the
-  same places with the Library, and Settings at the foot. Files keeps its places column and
+  same places, and Settings at the foot. Files keeps its places column and
   details pane beside its list.
 - A file opened in Office, the PDF app or the reader covers the screen
   with the app's bar (back, the file's name).
@@ -149,6 +149,8 @@ Dropbox's Home is the model: calm, roomy, large type.
    Files' Recent. Drawn from the device's cache first; Hearth's answer
    follows behind. No spinner: the card keeps its height until the first
    answer.
+5. Favourites: a soft card with the first five favourites and "See all"
+   (Files' Favourites), shown only when there are any; Hearth's order.
 
 ## Contacts and Calendar (Apple)
 
@@ -162,6 +164,13 @@ muted colour and a short label: "Settings", "Profile Downloaded",
 steps point at the system's own screens, so they take the system's
 symbols, not Fluent's.
 
+## Settings: Offline
+
+A section of its own between Files and Sync: Storage used (the bytes of
+kept and opened files, at the row's end), Only on Wi-Fi (a switch), and
+Remove all downloads (in the danger colour, asked once, disabled when
+nothing is on the device).
+
 ## Lists
 
 - A row: the picture (a thumbnail with 8 dp corners, or the kind's icon
@@ -171,8 +180,28 @@ symbols, not Fluent's.
   favourite) before it, and the menu button (muted).
 - Rows stand on whatever is behind them (clear, never white boxes on a
   grey page).
-- Places in Files: soft pill chips under the bar (phones), no outline,
-  the open one in the accent's soft fill; a column of them on tablets.
+- Places in Files: soft pill chips under the bar (phones, Android and
+  iPhone: My files, Recent, Favourites, Shared, Offline), no outline, the
+  open one in the accent's soft fill; Shared's three lists as tabs
+  (Android) or a segmented control (iPhone) under them; a column or the
+  sidebar on tablets.
+- Marks before the second line: kept offline (Fluent's filled check
+  circle in the accent; Apple: the filled arrow-down circle), a small
+  ring filling with the download while a kept file is on its way (empty
+  while it waits for a network or for Wi-Fi), opened (the check in the
+  muted colour), the favourite's star in the favourite colour.
+- Swipes on every row in one's files: towards the end, Make available
+  offline or Remove download (the accent behind, Fluent's arrow-down
+  circle or download-off icon, white); towards the start, Add to or
+  Remove from favourites (the favourite colour, the star or star-off).
+  Past the threshold the action runs and the row springs back with its
+  new mark; the same two are in the item's sheet or menu.
+- Sort: Android, a quiet head over the list (the sort icon, the key and
+  its arrow, "Name ↑", as the web's column heads) opening a menu: Name,
+  Date modified, Size, Kind (the one chosen again turns its direction),
+  Ascending, Descending, Folders first, each with a check when on. Apple,
+  the toolbar's Sort menu with the same choices (pickers and a toggle,
+  the system's own).
 
 ## Sheets
 
@@ -204,13 +233,13 @@ inside the app's frame, and must not read as a browser:
   the page's first paint; a 2 dp line in the accent under the bar while a
   page loads, never a spinner on a blank screen.
 - One view per place, kept for the session: going back to Mail shows it
-  as it was, at once. Library, Notes, Talk and Mail start loading a moment after
+  as it was, at once. Notes, Talk and the Library start loading a moment after
   the first screen is up.
 - Pull to refresh (only when the touched pane is at its top), and the
   back gesture walks the page's history before leaving.
 - Links off this Hearth open in the browser.
 
-The web screens today: Library, Notes, Talk, Mail, and files opened in Office,
+The web screens today: Notes, Talk, the Library, and files opened in Office,
 the PDF app and the reader, and share links. Native: sign-in, Home, Files
 (with its sheets, sharing and transfers), Settings. Talk's native screen
 and calls (CallKit, ConnectionService) and an unread badge on its tab are
