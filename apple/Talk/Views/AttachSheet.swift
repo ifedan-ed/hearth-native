@@ -30,7 +30,7 @@ struct AttachSheet: View {
             HStack(spacing: 0) {
                 choice("Camera", icon: "ic_camera", id: "attach.camera", action: camera)
                 PhotosPicker(selection: $library, maxSelectionCount: AttachModel.limit, matching: .any(of: [.images, .videos])) {
-                    round("Photo library", icon: "ic_image")
+                    RoundChoice(title: "Photo library", icon: "ic_image")
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("attach.library")
@@ -106,21 +106,9 @@ struct AttachSheet: View {
     // MARK: The three choices
 
     private func choice(_ title: String, icon: String, id: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) { round(title, icon: icon) }
+        Button(action: action) { RoundChoice(title: title, icon: icon) }
             .buttonStyle(.plain)
             .accessibilityIdentifier(id)
-    }
-
-    private func round(_ title: String, icon: String) -> some View {
-        VStack(spacing: 8) {
-            HearthIcon(name: icon, size: 28)
-                .foregroundStyle(Color(colours.accent))
-                .frame(width: 64, height: 64)
-                .background(Color(colours.accent).opacity(0.12), in: Circle())
-            Text(title).font(.footnote.weight(.medium)).foregroundStyle(.primary)
-        }
-        .frame(maxWidth: .infinity)
-        .contentShape(Rectangle())
     }
 
     // MARK: Sending
@@ -149,5 +137,25 @@ struct AttachSheet: View {
     private func sendFile(_ url: URL) {
         guard let file = PickedFile.copy(url) else { return }
         chat.sendFile(path: file.path, mime: file.mime, name: file.name, width: file.width, height: file.height)
+    }
+}
+
+/// One of the three choices: a large soft round button in the accent's
+/// tint with its label under it.
+struct RoundChoice: View {
+    let title: String
+    let icon: String
+    @Environment(\.colours) private var colours
+
+    var body: some View {
+        VStack(spacing: 8) {
+            HearthIcon(name: icon, size: 28)
+                .foregroundStyle(Color(colours.accent))
+                .frame(width: 64, height: 64)
+                .background(Color(colours.accent).opacity(0.12), in: Circle())
+            Text(title).font(.footnote.weight(.medium)).foregroundStyle(.primary)
+        }
+        .frame(maxWidth: .infinity)
+        .contentShape(Rectangle())
     }
 }
