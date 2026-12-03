@@ -16,6 +16,12 @@ jobs=${HN_JOBS:-$(nproc)}
 cd core
 step() { echo "== $* ($(date +%H:%M:%S))"; }
 
+# The core as changed now, as android.sh does: the build machine's cargo
+# target is shared by every checkout that runs there and a copy keeps its
+# files' times, so another branch's later build (its generated API, its
+# crates) would pass for up to date.
+find crates api -type f -exec touch {} +
+
 # HN_LOCK=1: bring Cargo.lock up to date with the manifests first and
 # hand it back in $HN_OUT (for a machine that cannot run cargo itself).
 if [ "${HN_LOCK:-}" = 1 ]; then
