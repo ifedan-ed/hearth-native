@@ -169,12 +169,17 @@ private fun PinnedRow(rows: List<RoomRow>, pictures: Pictures, onOpen: (Room) ->
     ) {
         items(rows, key = { "pin-${it.room.id}" }) { row ->
             val r = row.room
+            // The photo is what is tapped, and its ripple stays inside its
+            // circle; nothing is drawn behind the tile at rest.
             Column(
-                Modifier.width(if (spread) 120.dp else 100.dp).clickable { onOpen(r) }.testTag("pinned:${r.name}"),
+                Modifier.width(if (spread) 120.dp else 100.dp).testTag("pinned:${r.name}"),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Box(Modifier.size(100.dp, 84.dp)) {
-                    Avatar(r.name, 84.dp, pictureKey(r), { pictures.of(r) }, Modifier.align(Alignment.Center))
+                    Avatar(
+                        r.name, 84.dp, pictureKey(r), { pictures.of(r) },
+                        Modifier.align(Alignment.Center).clip(CircleShape).clickable { onOpen(r) },
+                    )
                     if (r.unread > 0) {
                         Badge(
                             r.unread, r.muted,
