@@ -435,8 +435,8 @@ final class NoteEditorController: NSObject {
 
     /// The title's look, whatever was typed into it.
     private func restyleTitle(_ r: NSRange) {
-        let t = text.title("", last: true)
-        storage.setAttributes(t.attributes(at: 0, effectiveRange: nil), range: r)
+        guard r.length > 0 else { return }
+        storage.setAttributes(text.titleAttributes(), range: r)
     }
 
     /// A paragraph's look from its line (attributes only, the characters

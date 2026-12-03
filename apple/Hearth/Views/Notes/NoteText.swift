@@ -183,14 +183,21 @@ struct NoteText {
 
     /// The title paragraph (with its line end unless it is the last).
     func title(_ words: String, last: Bool) -> NSAttributedString {
+        let one = words.replacingOccurrences(of: "\n", with: " ")
+        return NSAttributedString(string: last ? one : one + "\n", attributes: titleAttributes())
+    }
+
+    /// The title's attributes, for restyling what was typed into it. Kept
+    /// apart from `title(_:last:)`: an empty title is an empty string,
+    /// whose attributes cannot be read back (reading them crashed the
+    /// app as a new note's first letter was typed).
+    func titleAttributes() -> [NSAttributedString.Key: Any] {
         let p = NSMutableParagraphStyle()
         p.paragraphSpacing = 6
-        let attrs: [NSAttributedString.Key: Any] = [
+        return [
             .font: Self.titleFont, .foregroundColor: text, .paragraphStyle: p, .noteLine: TitleBox(),
             .noteMarks: 0,
         ]
-        let one = words.replacingOccurrences(of: "\n", with: " ")
-        return NSAttributedString(string: last ? one : one + "\n", attributes: attrs)
     }
 
     /// A line as a paragraph, with its line end unless it is the page's
