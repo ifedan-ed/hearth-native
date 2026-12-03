@@ -75,3 +75,36 @@ native-dav-account-revoke
 native-release-latest
 native-release-download stream
 native-release-install-link
+
+# Talk (crates/talk; docs/plans/talk-core.md). The person's keys: the
+# sealed copy, the passkeys' wraps, making the first keys, others' keys
+talk-unlock
+talk-identities
+talk-keys
+talk-prf-wrap
+talk-people-keys
+# Rooms, their members and messages; read points, typing, presence
+talk-rooms
+talk-room
+talk-create-room
+talk-messages
+talk-send
+talk-answer-keys
+talk-copies
+talk-read
+talk-typing
+talk-presence
+talk-favourite
+# Sealed files in a chat (attachments) and comics
+talk-put-attachment stream
+talk-attachment stream
+talk-xkcd
+talk-xkcd-picture stream
+talk-picture stream
+# Calls (LiveKit's address and token from Hearth; the key from the room)
+talk-call-start
+talk-call-join
+talk-call-key
+talk-call-decline
+# The live event stream (server-sent events), read by the core
+events stream
