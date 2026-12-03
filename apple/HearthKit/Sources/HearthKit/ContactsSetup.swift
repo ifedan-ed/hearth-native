@@ -60,6 +60,12 @@ public final class ContactsSetupModel {
 
     public private(set) var state: State
 
+    /// The Hearth Mail mailboxes the profile may carry (empty when Hearth
+    /// offers none), and those chosen for it: the person's own at first,
+    /// then the last choice made on this device.
+    public private(set) var mailboxes: [ProfileMailboxInfo] = []
+    public private(set) var chosenMailboxes: Set<Int64> = []
+
     @ObservationIgnored private let core: any HearthProtocol
     @ObservationIgnored private let store: any SettingsStore
     @ObservationIgnored private let keys: Keys
@@ -90,35 +96,45 @@ public final class ContactsSetupModel {
     /// was never used (its download not installed: iOS drops a downloaded
     /// profile after a few minutes) is revoked first, so the account
     /// keeps one password per device.
+    ///
+    /// From `.added` (a new choice of mailboxes), the installed profile's
+    /// password stays until the new one is used: installing the new
+    /// profile replaces the old one on the device, and the old password is
+    /// revoked then (`refresh`).
     public func add(deviceName: String, opener: any ProfileOpener) async {
         guard state != .working else { return }
         let before = state
         state = .working
         offerSeen()
+        // The installed profile's password, kept until the new one is used.
+        let installed = before == .added ? passwordId : nil
         do {
-            if let old = passwordId, before != .added {
+            if let old = passwordId, installed == nil {
                 try await core.davAccountRevoke(id: old)
                 forget()
             }
-            let profile = try await core.davProfile(device: deviceName)
+            let chosen = mailboxes.map(\.id).filter(chosenMailboxes.contains)
+            let profile = try await core.davProfile(device: deviceName, mailboxes: chosen)
             guard let url = URL(string: profile.url) else {
                 try await core.davAccountRevoke(id: profile.id)
-                state = .failed("Hearth sent no address")
+                state = installed == nil ? .failed("Hearth sent no address") : before
                 return
             }
-            store.set(String(profile.id), keys.password)
-            store.set(nil, keys.added)
             do {
                 try await opener.open(url)
             } catch {
                 // The profile never reached the device (the opener throws
                 // only then, e.g. the Mac's download failed): its password
-                // is of no use to anyone.
+                // is of no use to anyone. An installed profile stays.
                 try? await core.davAccountRevoke(id: profile.id)
-                forget()
                 state = .failed(CoreErrors.message(error))
                 return
             }
+            if let installed {
+                store.set(String(installed), keys.previous)
+            }
+            store.set(String(profile.id), keys.password)
+            store.set(nil, keys.added)
             state = .downloaded
         } catch {
             state = .failed(CoreErrors.message(error))
@@ -134,6 +150,7 @@ public final class ContactsSetupModel {
         do {
             try await core.davAccountRevoke(id: id)
             forget()
+            await revokePrevious()
             state = .removed
         } catch {
             state = .failed(CoreErrors.message(error))
@@ -155,6 +172,7 @@ public final class ContactsSetupModel {
             case .used:
                 store.set("1", keys.added)
                 state = .added
+                await revokePrevious()
             case .unused:
                 state = .downloaded
             case .gone:
@@ -165,6 +183,35 @@ public final class ContactsSetupModel {
             return
         } catch {
             state = .failed(CoreErrors.message(error))
+        }
+    }
+
+    /// Asks Hearth which mailboxes the profile may carry; the choice kept
+    /// on this device is applied to them, else each one's own `chosen`.
+    /// Offline or refused, the list stays as it was.
+    public func loadMailboxes() async {
+        guard let list = try? await core.davProfileMailboxes() else { return }
+        mailboxes = list
+        let ids = Set(list.map(\.id))
+        if let kept = store.string(keys.mail) {
+            chosenMailboxes = Set(kept.split(separator: ",").compactMap { Int64($0) }).intersection(ids)
+        } else {
+            chosenMailboxes = Set(list.filter(\.chosen).map(\.id))
+        }
+    }
+
+    /// Ticks or unticks a mailbox for the next profile.
+    public func choose(_ id: Int64, _ on: Bool) {
+        if on { chosenMailboxes.insert(id) } else { chosenMailboxes.remove(id) }
+        store.set(chosenMailboxes.sorted().map(String.init).joined(separator: ","), keys.mail)
+    }
+
+    /// The password of the profile a newer one replaced, revoked once the
+    /// newer one is in use (kept if Hearth cannot be reached: next time).
+    private func revokePrevious() async {
+        guard let old = store.string(keys.previous).flatMap(Int64.init) else { return }
+        if (try? await core.davAccountRevoke(id: old)) != nil {
+            store.set(nil, keys.previous)
         }
     }
 
@@ -203,11 +250,17 @@ public final class ContactsSetupModel {
         let offered: String
         let password: String
         let added: String
+        /// The chosen mailboxes' ids, comma separated.
+        let mail: String
+        /// The password of a profile replaced by a newer download.
+        let previous: String
         init(userId: Int64) {
             let p = ContactsSetupModel.storePrefix + "\(userId)."
             offered = p + "offered"
             password = p + "password-id"
             added = p + "added"
+            mail = p + "mailboxes"
+            previous = p + "previous-id"
         }
     }
 }

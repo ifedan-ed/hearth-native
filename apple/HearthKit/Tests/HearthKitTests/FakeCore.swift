@@ -75,6 +75,17 @@ final class FakeCore: HearthProtocol, @unchecked Sendable {
         return try codeAnswer.get()
     }
     func webTicket(next: String) async throws -> WebTicket { ticket }
+    // Talk and the app handoff are the Talk app's (its own fakes); the
+    // Hearth app's models never call them here.
+    func talk(observer: TalkObserver) throws -> Talk { throw CoreError.SignedOut }
+    func appHandoff(client: String) async throws -> String {
+        calls.append("handoff \(client)")
+        return "code"
+    }
+    func signInHandoff(code: String) async throws -> SignInStep {
+        calls.append("handoff sign in")
+        return try signInAnswer.get()
+    }
     func nativeInfo() async throws -> NativeInfo { NativeInfo(api: 1, minIos: 0, minMacos: 0, minAndroid: 0) }
     /// Report a problem: what the next send answers (an id or an error).
     var reportAnswer: Result<Int64, CoreError> = .success(1)
@@ -187,12 +198,18 @@ final class FakeCore: HearthProtocol, @unchecked Sendable {
         calls.append("dav account \(device)")
         throw CoreError.Offline
     }
-    func davProfile(device: String) async throws -> DavProfileInfo {
+    /// The Hearth Mail mailboxes Hearth offers for the profile.
+    var davMailboxes: [ProfileMailboxInfo] = []
+    func davProfileMailboxes() async throws -> [ProfileMailboxInfo] {
+        try davAnswer.get()
+        return davMailboxes
+    }
+    func davProfile(device: String, mailboxes: [Int64]) async throws -> DavProfileInfo {
         try davAnswer.get()
         let id = davNextId
         davNextId += 1
         davStates[id] = .unused
-        calls.append("dav profile \(device) \(id)")
+        calls.append("dav profile \(device) \(id)" + (mailboxes.isEmpty ? "" : " mail \(mailboxes.map(String.init).joined(separator: ","))"))
         return DavProfileInfo(id: id, url: "https://hearth.test/api/v1/native/dav-profile/pt-\(id)", expiresIn: 600)
     }
     func davAccountExists(id: Int64) async throws -> Bool { (davStates[id] ?? .gone) != .gone }

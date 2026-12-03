@@ -331,7 +331,7 @@ impl Transfers {
                 if let Some(p) = dest.parent() {
                     std::fs::create_dir_all(p).map_err(|e| Error::Local(format!("{}: {e}", p.display())))?;
                 }
-                let req = api.files_download_request(Some(&t.remote), None, range.as_deref());
+                let req = api.files_download_request(Some(&t.remote), None, None, range.as_deref());
                 let (id, size) = (t.id, t.size);
                 let base = if range.is_some() { have } else { 0 };
                 api.fetch_to_with(&req, &partial, &|n| progress(id, base + n as i64, size)).await
@@ -413,7 +413,7 @@ impl Transfers {
                     std::fs::create_dir_all(p).map_err(|e| Error::Local(e.to_string()))?;
                 }
                 let f = part_file(&dest);
-                (api.files_download_request(Some(&t.remote), None, None), None, Some(f.clone()), f)
+                (api.files_download_request(Some(&t.remote), None, None, None), None, Some(f.clone()), f)
             }
             Part::Put => (self.put_request(api, t), Some(PathBuf::from(&t.local)), None, PathBuf::new()),
             Part::Start => {

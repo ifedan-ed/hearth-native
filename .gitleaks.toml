@@ -1,0 +1,26 @@
+# gitleaks (the public mirror's scan, tools/export/public-mirror.sh): the
+# default rules over everything, less exactly these files of crypto test
+# vectors. Every key in them was made up for the tests, never used for
+# anything else, and each file says so in its own text ("note" or
+# "about"):
+#   - Talk's cross tests with the web's crypto: web-vectors.json (made by
+#     tools/crypt/web-vectors.mjs) and core-vectors.json (made by
+#     crates/talk/tests/web.rs), made-up people and words;
+#   - the known-answer vectors of Hearth's crypto crate (a copy of
+#     Hearth's crypt/vectors, kept unchanged).
+# One exact path each, no patterns: a new file is scanned until it is
+# named here. ci/gitleaks-check.sh proves a key anywhere else still fails.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "made-up crypto test vectors, by exact path"
+paths = [
+  '''^core/crates/talk/tests/web-vectors\.json$''',
+  '''^core/crates/talk/tests/core-vectors\.json$''',
+  '''^core/crates/crypt/vectors/account\.json$''',
+  '''^core/crates/crypt/vectors/metadata\.json$''',
+  '''^core/crates/crypt/vectors/stream\.json$''',
+  '''^core/crates/crypt/vectors/talk\.json$''',
+  '''^core/crates/crypt/vectors/wrap\.json$''',
+]

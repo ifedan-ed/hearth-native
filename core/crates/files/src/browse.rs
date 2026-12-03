@@ -40,7 +40,7 @@ impl Files {
         }
         let known = self.store.folder(&path)?;
         let validator = known.as_ref().map(|f| f.validator.clone()).filter(|v| !v.is_empty());
-        let out = match api.files_list(Some(&path), validator.as_deref()).await? {
+        let out = match api.files_list(Some(&path), validator.as_deref(), None).await? {
             Conditional::NotModified => {
                 self.store.touch_folder(&path, now_ms())?;
                 return Ok(false);
