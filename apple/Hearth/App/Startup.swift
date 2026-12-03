@@ -58,6 +58,8 @@ enum Startup {
             }
             // A wiped device: the app deletes its own data (DeviceWipe).
             app.wipe = { DeviceWipe.run() }
+            // Notes in Spotlight.
+            app.notesIndexer = NoteSpotlight()
             if app.account != nil { FilesDomain.signedIn() }
             let resumed = ContinuousClock.now
             // Where the start's own time goes (settings and the core; the

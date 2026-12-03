@@ -2,9 +2,10 @@
 // title with "N Notes" under it, the notes in rounded inset cards by date
 // (Pinned, Today, Previous 7 Days, Previous 30 Days, months, years), each
 // row its bold title, its time and first words in grey and its folder;
-// search and the round compose button float at the foot. Swipes pin and
-// delete; the context menu pins, moves, shares and deletes. The folders:
-// every note, then each notebook with its sections, with their counts.
+// search; New in the bar's trailing side before the account, where Files
+// has its New (Maintainer: no floating round button). Swipes pin and delete;
+// the context menu pins, moves, shares and deletes. The folders: every
+// note, then each notebook with its sections, with their counts.
 
 import HearthCore
 import HearthKit
@@ -16,6 +17,11 @@ struct NotesList: View {
     let scope: NotesScope
     /// The open note on iPad and the Mac (the row drawn selected).
     var selection: Binding<String?>?
+    /// The account's button (Settings) in the bar, on iPhone and iPad.
+    var account: AccountButton?
+    /// The folders, from the bar's leading side (iPhone: the list is the
+    /// root of Notes, with no back arrow).
+    var folders: (() -> Void)?
     /// Opens a note; `fresh` for one just made.
     let open: (_ id: String, _ fresh: Bool) -> Void
     @State private var query = ""
@@ -36,7 +42,7 @@ struct NotesList: View {
             .searchable(text: $query, prompt: "Search")
             .onChange(of: query) { notes.search(query) }
             .onSubmit(of: .search) { Task { await notes.askHearth(query.trimmingCharacters(in: .whitespaces)) } }
-            .toolbar { foot }
+            .toolbar { bar }
             .overlay { if notes.count == 0 && searching == false { empty } }
             .refreshable { await notes.refresh() }
             .onAppear { notes.show(scope) }
@@ -134,14 +140,21 @@ struct NotesList: View {
         .accessibilityIdentifier("note.row.\(row.title)")
     }
 
-    /// Search and New at the foot, floating (Apple Notes' bottom bar).
-    @ToolbarContentBuilder private var foot: some ToolbarContent {
-        #if os(iOS)
-        DefaultToolbarItem(kind: .search, placement: .bottomBar)
-        ToolbarSpacer(.fixed, placement: .bottomBar)
-        ToolbarItem(placement: .bottomBar) { compose }
-        #else
+    /// The bar: the folders at the start (iPhone), New and the account at
+    /// the end, as Files' bar holds New and the account.
+    @ToolbarContentBuilder private var bar: some ToolbarContent {
+        if let folders {
+            ToolbarItem(placement: .navigation) {
+                Button(action: folders) { Image("ic_app_files") }
+                    .accessibilityLabel("Folders")
+                    .accessibilityIdentifier("notes.folders.open")
+            }
+        }
         ToolbarItem(placement: .primaryAction) { compose }
+        #if os(iOS)
+        if let account {
+            SettingsButton(shown: account.shown, account: account.account)
+        }
         #endif
     }
 
@@ -171,6 +184,13 @@ struct NotesList: View {
     private var movingItem: Binding<DrawingItem?> {
         Binding(get: { moving.map(DrawingItem.init) }, set: { moving = $0?.src })
     }
+}
+
+/// The account's button in Notes' bar: whose it is and the shell's
+/// Settings switch.
+struct AccountButton {
+    let account: Account
+    let shown: Binding<Bool>
 }
 
 /// A row: the bold title; the time and first words in grey; the folder.
@@ -214,7 +234,6 @@ struct NoteRowView: View {
 struct NotesFolders: View {
     let notes: NotesModel
     let open: (NotesScope) -> Void
-    let new: () -> Void
     @Environment(\.colours) private var colours
 
     var body: some View {
@@ -241,14 +260,6 @@ struct NotesFolders: View {
         .navigationTitle("Folders")
         #if os(iOS)
         .navigationBarTitleDisplayMode(.large)
-        .toolbar {
-            ToolbarSpacer(.flexible, placement: .bottomBar)
-            ToolbarItem(placement: .bottomBar) {
-                Button(action: new) { Image("ic_note_compose") }
-                    .accessibilityLabel("New Note")
-                    .accessibilityIdentifier("notes.folders.new")
-            }
-        }
         #endif
         .task { await notes.refresh() }
         .accessibilityIdentifier("notes.folders")

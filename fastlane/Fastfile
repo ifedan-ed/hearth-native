@@ -30,8 +30,7 @@ TEAM_ID = "BCNM824X74"
 APPLE_TARGETS = {
   "Hearth" => "com.danvics.hearth",
   "HearthFiles" => "com.danvics.hearth.files",
-  "HearthShare" => "com.danvics.hearth.share",
-  "HearthWidgets" => "com.danvics.hearth.widgets"
+  "HearthShare" => "com.danvics.hearth.share"
 }.freeze
 
 # hearthVersion and hearthBuild from the Android build file.

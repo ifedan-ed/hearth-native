@@ -69,6 +69,9 @@ public final class NotesModel {
     @ObservationIgnored private var rows: [NoteRow] = []
     @ObservationIgnored private var listening: Task<Void, Never>?
     @ObservationIgnored private var asking: Task<Void, Never>?
+    /// The system's search, kept in step with the device's notes (nil:
+    /// none, as in tests).
+    @ObservationIgnored private var index: NotesIndexSync?
     /// The pages open in an editor, by id (weakly: an editor that went
     /// away is not kept alive by the list).
     @ObservationIgnored private var open: [String: WeakSession] = [:]
@@ -91,10 +94,25 @@ public final class NotesModel {
         books = (try? core.notesBooks()) ?? []
     }
 
-    /// Stops listening (sign-out).
+    /// Notes go to the system's search from now on (the app sets it once).
+    public func indexInto(_ indexer: NotesIndexer) {
+        index = NotesIndexSync(indexer: indexer)
+        reindex()
+    }
+
+    /// Stops listening (sign-out, wipe): the system's search forgets every
+    /// note.
     public func stop() {
         listening?.cancel()
         asking?.cancel()
+        index?.clear()
+        index = nil
+    }
+
+    /// The system's search brought up to date from the device.
+    private func reindex() {
+        let date = now()
+        index?.pass(core: core, nowMs: Self.ms(date), offset: format.utcOffsetMinutes(at: date))
     }
 
     // MARK: Lists
@@ -252,6 +270,7 @@ public final class NotesModel {
     public func delete(_ id: String) async {
         rows.removeAll { $0.id == id }
         groups = Self.grouped(rows, format)
+        index?.removed(id)
         count = max(0, count - 1)
         do {
             try await core.notesDelete(id: id)
@@ -300,6 +319,7 @@ public final class NotesModel {
         case .listChanged:
             books = (try? core.notesBooks()) ?? books
             reload()
+            reindex()
             if !query.isEmpty { search(query) }
         case .pageChanged(let id):
             open[id]?.session?.remoteChanged()

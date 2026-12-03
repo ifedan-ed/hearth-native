@@ -56,6 +56,11 @@ public final class AppModel {
     /// own pieces follow (the system Files app's domain, the background
     /// transfers).
     @ObservationIgnored public var sessionChanged: @MainActor (_ signedIn: Bool) -> Void = { _ in }
+    /// The system's search notes are indexed into (Spotlight), set once at
+    /// start; each account's Notes follows it.
+    @ObservationIgnored public var notesIndexer: (any NotesIndexer)? {
+        didSet { if let notesIndexer { notes?.indexInto(notesIndexer) } }
+    }
     /// Told when Hearth wiped this device (O9, 401 `device_wiped`), before
     /// the sign-in shows: the platform deletes everything the app holds
     /// for the account that the core does not (DeviceWipe).
@@ -198,7 +203,10 @@ public final class AppModel {
 
     /// Notes for an account that has them.
     private func makeNotes(_ account: Account) -> NotesModel? {
-        Navigation.hasNotes(account) ? NotesModel(core: core, budgets: budgets) : nil
+        guard Navigation.hasNotes(account) else { return nil }
+        let n = NotesModel(core: core, budgets: budgets)
+        if let notesIndexer { n.indexInto(notesIndexer) }
+        return n
     }
 
     private func makeSignIn() -> SignInModel {

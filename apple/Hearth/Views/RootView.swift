@@ -2,6 +2,7 @@
 
 import HearthCore
 import HearthKit
+import CoreSpotlight
 import SwiftUI
 
 struct RootView: View {
@@ -41,11 +42,13 @@ struct RootView: View {
         // A link of Hearth's the app has no place for (/mail: the phone's
         // own Mail app and the web keep Mail) goes on to the browser.
         .onOpenURL { url in
-            // New Note and Quick Note from the Lock Screen widget.
-            if NoteRequests.shared.ask(url) { return }
             if !app.open(url), url.scheme == "https" { openURL(url) }
         }
         .task { if let link = LaunchSettings.testLink { app.open(link) } }
+        // A note found in Spotlight: Notes opens it (NoteSpotlight).
+        .onContinueUserActivity(CSSearchableItemActionType) { activity in
+            if let id = NoteSpotlight.noteId(of: activity) { NoteRequests.shared.ask(.open(id)) }
+        }
         // A file opened in Office, the PDF app or the reader (or a Hearth
         // page from a link) covers the screen on iPhone and iPad, under the
         // app's bar with the file's name; on the Mac, a sheet.

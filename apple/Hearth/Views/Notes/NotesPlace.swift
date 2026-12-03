@@ -1,5 +1,6 @@
-// The Notes place. iPhone: a stack of the folders, a folder's list (where
-// it opens, All Notes) and a note. iPad and Mac: the shell's sidebar holds
+// The Notes place. iPhone: a folder's list as the root (All Notes at
+// first; the folders from the bar's leading side, no back arrow) and a
+// note over it. iPad and Mac: the shell's sidebar holds
 // the folders (NotesSidebarItems); the detail shows the list beside the
 // open note, the three columns of Apple Notes. New note, Quick Note and
 // the shortcuts reach it through NoteRequests.
@@ -8,36 +9,44 @@ import HearthCore
 import HearthKit
 import SwiftUI
 
-/// Where the phone's Notes stack is.
+/// What the phone's Notes stack has over its list.
 enum NotesRoute: Hashable {
-    case folder(NotesScope)
+    case folders
     case note(String, fresh: Bool)
 }
 
 /// iPhone's Notes.
 struct NotesPhone: View {
     let notes: NotesModel
-    @State private var path: [NotesRoute] = [.folder(.all)]
+    let account: AccountButton
+    @State private var scope = NotesScope.all
+    @State private var path: [NotesRoute] = []
     @State private var requests = NoteRequests.shared
 
     var body: some View {
         NavigationStack(path: $path) {
-            NotesFolders(notes: notes, open: { path.append(.folder($0)) }, new: { make(quick: false) })
-                .navigationDestination(for: NotesRoute.self) { route in
-                    switch route {
-                    case .folder(let scope):
-                        NotesList(notes: notes, scope: scope) { id, fresh in path.append(.note(id, fresh: fresh)) }
-                    case .note(let id, let fresh):
-                        NoteScreen(id: id, notes: notes, fresh: fresh) { path.removeLast() }
+            NotesList(notes: notes, scope: scope, account: account, folders: { path.append(.folders) }) { id, fresh in
+                path.append(.note(id, fresh: fresh))
+            }
+            .id(scope)
+            .navigationDestination(for: NotesRoute.self) { route in
+                switch route {
+                case .folders:
+                    NotesFolders(notes: notes) { chosen in
+                        scope = chosen
+                        path = []
                     }
+                case .note(let id, let fresh):
+                    NoteScreen(id: id, notes: notes, fresh: fresh) { path.removeLast() }
                 }
+            }
         }
         .modifier(NotesNotice(notes: notes))
         .onChange(of: requests.pending, initial: true) {
             switch requests.take() {
             case .new: make(quick: false)
             case .quick: make(quick: true)
-            case .open(let id): path = [.folder(.all), .note(id, fresh: false)]
+            case .open(let id): path = [.note(id, fresh: false)]
             case .show, nil: break
             }
         }
@@ -57,6 +66,8 @@ struct NotesPhone: View {
 struct NotesSplit: View {
     let notes: NotesModel
     let scope: NotesScope
+    /// The account's button (iPad).
+    var account: AccountButton?
     @State private var open: String?
     @State private var fresh = false
     @State private var requests = NoteRequests.shared
@@ -64,7 +75,7 @@ struct NotesSplit: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            NotesList(notes: notes, scope: scope, selection: $open) { id, isNew in
+            NotesList(notes: notes, scope: scope, selection: $open, account: account) { id, isNew in
                 fresh = isNew
                 open = id
             }

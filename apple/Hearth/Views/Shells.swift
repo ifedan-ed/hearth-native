@@ -55,7 +55,7 @@ struct PhoneShell: View {
                 ForEach(main) { item in
                     Tab(value: PhoneTab.app(item.id)) {
                         if item.destination == .notes, let notes = app.notes {
-                            NotesPhone(notes: notes)
+                            NotesPhone(notes: notes, account: AccountButton(account: account, shown: $settingsShown))
                         } else {
                             NavigationStack { appScreen(item) }
                         }
@@ -257,7 +257,9 @@ struct SplitShell: View {
                 AppWebScreen(key: "app.\(id)", path: path, title: item.name, places: places)
             }
         case .notes(let scope):
-            if let notes = app.notes { NotesSplit(notes: notes, scope: scope) }
+            if let notes = app.notes {
+                NotesSplit(notes: notes, scope: scope, account: AccountButton(account: account, shown: $settingsShown))
+            }
         case .settings:
             SettingsView(account: account, core: app.core)
         }

@@ -171,8 +171,9 @@ final class HearthUITests: XCTestCase {
         shot("notes", "01-list")
         #if os(iOS)
         if !split {
-            // Back to the folders: every note, the notebooks' sections.
-            app.navigationBars.buttons.element(boundBy: 0).tap()
+            // The folders, from the bar's start: every note, the notebooks'
+            // sections; choosing one makes it the list.
+            tap("notes.folders.open")
             wait("notes.folders")
             shot("notes", "02-folders")
             tap("notes.folder.All Notes")

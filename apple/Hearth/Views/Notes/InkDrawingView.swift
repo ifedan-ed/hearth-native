@@ -86,8 +86,6 @@ struct NoteInkBlock: View {
             }
             .frame(width: geo.size.width, height: geo.size.height)
         }
-        .background(Color(colours.fill).opacity(drawing?.strokes.isEmpty ?? true ? 1 : 0),
-                    in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .contentShape(Rectangle())
         .onTapGesture(perform: open)
         .accessibilityElement()

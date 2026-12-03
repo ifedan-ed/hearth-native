@@ -280,10 +280,6 @@ iOS 26 and macOS 26, Swift 6 with strict concurrency.
                               URLSession
     apple/FileProvider/       the Files app's provider (iPhone and iPad)
     apple/ShareExtension/     Send to Hearth from the share sheet
-    apple/Widgets/            New Note and Quick Note controls and the Lock
-                              Screen widget (iPhone and iPad)
-    apple/Intents/            New Note and Quick Note as App Intents (the app
-                              and the widgets)
     apple/HearthKit/          the logic below the views (Foundation and
                               Observation only, so it builds on Linux):
                               sign-in, Files (folders, places, search,
@@ -291,7 +287,8 @@ iOS 26 and macOS 26, Swift 6 with strict concurrency.
                               steps, the Files app's catalog, the navigation,
                               sync connect, Contacts and Calendar's setup,
                               Notes (lists, search, the open page kept in
-                              step with the core, lines, drawings' ids),
+                              step with the core, lines, drawings' ids,
+                              what Spotlight holds),
                               formatting, colours
     apple/HearthUITests/      the UI flows, screenshots and speed budgets
 
@@ -306,7 +303,7 @@ iOS 26 and macOS 26, Swift 6 with strict concurrency.
   as the large title with its count, notes in rounded cards by Pinned,
   Today, Previous 7 Days, Previous 30 Days, months and years, each with
   its title, time, first words and folder), search on the device as you
-  type and then on Hearth, a round New button at the foot; swipes pin,
+  type and then on Hearth, New in the bar beside the account; swipes pin,
   move and delete; the context menu pins, moves, shares and deletes. The
   folders: every note, each notebook and its sections with their counts
   (iPad and Mac: in the sidebar, with the list beside the open note).
@@ -326,9 +323,11 @@ iOS 26 and macOS 26, Swift 6 with strict concurrency.
   highlighter, eraser and lasso in Hearth's colours and widths; saved as
   Hearth's ink files (merged by stroke id), shown exactly as the web
   draws them.
-- New Note and Quick Note: Spotlight and Siri (App Shortcuts), Control
-  Center and Lock Screen controls, a Lock Screen widget
-  (apple/Widgets, the HearthWidgets extension).
+- New Note and Quick Note in Siri, Spotlight and the Shortcuts app (App
+  Shortcuts, apple/Hearth/App/HearthShortcuts.swift; the intents in
+  apple/Hearth/Intents). Notes in Spotlight: each note's title, first
+  words and date from the device's store; a result opens the note;
+  removed on delete, sign-out and wipe.
 - Talk and the Library are Hearth's web pages in the app's own bar (the
   page leaves out its header), kept loaded for the session. Office
   documents, PDFs and books open full screen in one Hearth page the app

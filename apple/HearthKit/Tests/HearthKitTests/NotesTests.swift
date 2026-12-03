@@ -127,6 +127,51 @@ struct NotesListTests {
     }
 }
 
+/// The system's search in memory.
+@MainActor
+final class MemoryIndex: NotesIndexer {
+    var held: [String: String] = [:]
+    var passes = 0
+    func index(_ rows: [NoteRow]) {
+        passes += 1
+        for r in rows { held[r.id] = r.title }
+    }
+    func remove(_ ids: [String]) { ids.forEach { held[$0] = nil } }
+    func removeAll() { held = [:] }
+}
+
+@MainActor
+struct NotesIndexTests {
+    @Test func spotlightFollowsTheDevicesNotes() async throws {
+        let core = FakeCore()
+        core.noteRows[.all] = (0..<1200).map { noteRow("p\($0)", .today) }
+        let index = MemoryIndex()
+        let model = NotesModel(core: core)
+        model.indexInto(index)
+        #expect(index.held.count == 1200)
+        // Nothing changed: nothing handed over again.
+        let passes = index.passes
+        core.notesObserver?.notesChanged()
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(index.passes == passes)
+        // One renamed, one gone: only those.
+        var rows = core.noteRows[.all]!
+        rows.removeLast()
+        rows[0].title = "Renamed"
+        rows[0].updatedMs = 5
+        core.noteRows[.all] = rows
+        core.notesObserver?.notesChanged()
+        for _ in 0..<50 where index.held.count == 1200 { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(index.held.count == 1199)
+        #expect(index.held["p0"] == "Renamed")
+        // Deleted here: out at once; signed out: all out.
+        await model.delete("p1")
+        #expect(index.held["p1"] == nil)
+        model.stop()
+        #expect(index.held.isEmpty)
+    }
+}
+
 @MainActor
 struct NoteSessionTests {
     /// The list's model, kept for the test: it hands the core's events
