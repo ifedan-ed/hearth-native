@@ -67,7 +67,16 @@ class TalkFlowTest {
             compose.waitUntilAtLeastOneExists(hasTestTag("reaction:local-1:👍"), 5_000)
 
             // A photo full screen; a tap closes it.
-            compose.onNodeWithTag("messages").performScrollToNode(hasTestTag("picture:ada-103"))
+            // The column can still move after the scroll: the keyboard from
+            // sending is still up, and its last resize settles the list to
+            // its foot, taking the photo out of the tree before the tap (the
+            // Dell's and GitHub's dark look, 2026-12-03). The scroll is
+            // repeated, once idle, until the photo is there to tap.
+            for (attempt in 1..3) {
+                compose.onNodeWithTag("messages").performScrollToNode(hasTestTag("picture:ada-103"))
+                compose.waitForIdle()
+                if (compose.onAllNodes(hasTestTag("picture:ada-103")).fetchSemanticsNodes().isNotEmpty()) break
+            }
             compose.onNodeWithTag("picture:ada-103").performClick()
             compose.until("viewer")
             Shots.shot("chat-photo")
