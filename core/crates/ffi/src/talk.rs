@@ -7,7 +7,7 @@
 
 use super::{CoreError, Hearth, PasskeyRequest};
 use hearth_core_talk::{self as core_talk, payload};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, OnceLock, Weak};
 
 /// The runtime Talk's background work runs on (sends after the bubble
 /// shows, the live stream): two threads of the core's own, so it runs
@@ -561,8 +561,9 @@ pub trait TalkObserver: Send + Sync {
     fn key_state(&self, state: TalkKeyState);
 }
 
-/// The adapter from the app's observer to the crate's.
-struct Observer(Arc<dyn TalkObserver>);
+/// The adapter from the app's observer to the crate's; the app's core
+/// object hears the session end from Talk's background work.
+struct Observer(Arc<dyn TalkObserver>, Weak<Hearth>);
 
 impl core_talk::Observer for Observer {
     fn rooms_changed(&self) {
@@ -592,19 +593,39 @@ impl core_talk::Observer for Observer {
     fn key_state(&self, state: core_talk::KeyState) {
         self.0.key_state(state.into())
     }
+    fn session_ended(&self, wiped: bool) {
+        if let Some(h) = self.1.upgrade() {
+            h.session_gone(wiped);
+        }
+    }
 }
 
 /// Hearth Talk for the signed-in account.
 #[derive(uniffi::Object)]
 pub struct Talk {
     inner: Arc<core_talk::Talk>,
+    /// The app's core object, told when one of Talk's calls finds the
+    /// session gone (it signs the app out as its own calls do).
+    hearth: Weak<Hearth>,
+}
+
+impl Talk {
+    /// A Talk call's result in the apps' terms; a 401 (signed out or the
+    /// device wiped) also ends the session as every Hearth call does.
+    fn check<T>(&self, r: core_talk::Result<T>) -> Result<T, CoreError> {
+        let r = r.map_err(CoreError::from);
+        if let (Err(e @ (CoreError::SignedOut | CoreError::Wiped)), Some(h)) = (&r, self.hearth.upgrade()) {
+            h.session_gone(matches!(e, CoreError::Wiped));
+        }
+        r
+    }
 }
 
 #[uniffi::export]
 impl Hearth {
     /// Talk for the signed-in account (SignedOut without one). Opens what
     /// the device kept at once; `open` then reaches Hearth.
-    pub fn talk(&self, observer: Arc<dyn TalkObserver>) -> Result<Arc<Talk>, CoreError> {
+    pub fn talk(self: Arc<Self>, observer: Arc<dyn TalkObserver>) -> Result<Arc<Talk>, CoreError> {
         let account = self.session.account().ok_or(CoreError::SignedOut)?;
         let store = self.account_store(account.user_id)?;
         let inner = core_talk::Talk::new(
@@ -613,14 +634,14 @@ impl Hearth {
             Arc::new(super::Secrets(self.secrets.clone())),
             account.user_id,
             self.account_dir(account.user_id).join("talk"),
-            Arc::new(Observer(observer)),
+            Arc::new(Observer(observer, Arc::downgrade(&self))),
             runtime().handle().clone(),
             // Apple's players read no WebM: the web's older voice messages
             // are repackaged for them (voice.rs).
             !matches!(self.config.platform.as_str(), "ios" | "ipados" | "macos"),
         )?;
         *self.talk.lock().unwrap_or_else(|e| e.into_inner()) = Some(inner.clone());
-        Ok(Arc::new(Talk { inner }))
+        Ok(Arc::new(Talk { inner, hearth: Arc::downgrade(&self) }))
     }
 }
 
@@ -634,7 +655,7 @@ impl Talk {
     /// Opens Talk (kept keys, else Hearth's sealed copy, else new keys),
     /// then reads the list and sends what waits.
     pub async fn open(&self) -> Result<TalkKeyState, CoreError> {
-        Ok(self.inner.open().await?.into())
+        Ok(self.check(self.inner.open().await)?.into())
     }
 
     /// The passkey prompt that gives the PRF output (NeedsPasskey).
@@ -649,12 +670,12 @@ impl Talk {
         credential_id: String,
         prf_output: Vec<u8>,
     ) -> Result<TalkKeyState, CoreError> {
-        Ok(self.inner.unlock_with_passkey(&credential_id, &prf_output).await?.into())
+        Ok(self.check(self.inner.unlock_with_passkey(&credential_id, &prf_output).await)?.into())
     }
 
     /// Lets this passkey open Talk on the next device by itself.
     pub async fn add_passkey_unlock(&self, credential_id: String, prf_output: Vec<u8>) -> Result<(), CoreError> {
-        Ok(self.inner.add_passkey_unlock(&credential_id, &prf_output).await?)
+        self.check(self.inner.add_passkey_unlock(&credential_id, &prf_output).await)
     }
 
     /// Starts the live stream (the app in the foreground).
@@ -669,48 +690,48 @@ impl Talk {
 
     /// The chat list: pinned first, then the newest.
     pub fn rooms(&self) -> Result<Vec<TalkRoom>, CoreError> {
-        Ok(self.inner.rooms()?.into_iter().map(Into::into).collect())
+        Ok(self.check(self.inner.rooms())?.into_iter().map(Into::into).collect())
     }
 
     /// One room.
     pub fn room(&self, room_id: i64) -> Result<Option<TalkRoom>, CoreError> {
-        Ok(self.inner.room(room_id)?.map(Into::into))
+        Ok(self.check(self.inner.room(room_id))?.map(Into::into))
     }
 
     /// Rooms whose name holds `query`.
     pub fn search_rooms(&self, query: String) -> Result<Vec<TalkRoom>, CoreError> {
-        Ok(self.inner.search_rooms(&query)?.into_iter().map(Into::into).collect())
+        Ok(self.check(self.inner.search_rooms(&query))?.into_iter().map(Into::into).collect())
     }
 
     /// The badge: unread in rooms not muted.
     pub fn unread_total(&self) -> Result<u32, CoreError> {
-        Ok(self.inner.unread_total()?)
+        self.check(self.inner.unread_total())
     }
 
     /// Reads the list from Hearth.
     pub async fn sync_rooms(&self) -> Result<(), CoreError> {
-        Ok(self.inner.sync_rooms().await?)
+        self.check(self.inner.sync_rooms().await)
     }
 
     /// A page of a chat, oldest first: `limit` lines before `before_seq`
     /// (None: the newest, with waiting sends after them).
     pub fn messages(&self, room_id: i64, before_seq: Option<i64>, limit: u32) -> Result<Vec<TalkMessage>, CoreError> {
-        Ok(self.inner.messages(room_id, before_seq, limit)?.into_iter().map(Into::into).collect())
+        Ok(self.check(self.inner.messages(room_id, before_seq, limit))?.into_iter().map(Into::into).collect())
     }
 
     /// Reads a chat's newest page and members from Hearth.
     pub async fn sync_room(&self, room_id: i64) -> Result<(), CoreError> {
-        Ok(self.inner.sync_room(room_id).await?)
+        self.check(self.inner.sync_room(room_id).await)
     }
 
     /// Reads the page before the oldest held; false at the start.
     pub async fn load_older(&self, room_id: i64) -> Result<bool, CoreError> {
-        Ok(self.inner.load_older(room_id).await?)
+        self.check(self.inner.load_older(room_id).await)
     }
 
     /// Sends words (shown at once; sent in the background).
     pub fn send_text(&self, room_id: i64, text: String, reply_to: Option<String>) -> Result<TalkMessage, CoreError> {
-        Ok(self.inner.send_text(room_id, &text, reply_to.as_deref())?.into())
+        Ok(self.check(self.inner.send_text(room_id, &text, reply_to.as_deref()))?.into())
     }
 
     /// Sends a photo, video or file (the apps measure width and height).
@@ -726,7 +747,9 @@ impl Talk {
         caption: String,
         reply_to: Option<String>,
     ) -> Result<TalkMessage, CoreError> {
-        Ok(self.inner.send_file(room_id, &path, &mime, &name, width, height, &caption, reply_to.as_deref())?.into())
+        Ok(self
+            .check(self.inner.send_file(room_id, &path, &mime, &name, width, height, &caption, reply_to.as_deref()))?
+            .into())
     }
 
     /// Sends a voice note (AAC in audio/mp4 from the apps).
@@ -738,7 +761,7 @@ impl Talk {
         duration_ms: i64,
         waveform: Vec<u8>,
     ) -> Result<TalkMessage, CoreError> {
-        Ok(self.inner.send_voice(room_id, &path, &mime, duration_ms, &waveform)?.into())
+        Ok(self.check(self.inner.send_voice(room_id, &path, &mime, duration_ms, &waveform))?.into())
     }
 
     /// Comics from Hearth's xkcd index.
@@ -755,102 +778,102 @@ impl Talk {
     /// Sends an xkcd comic.
     pub async fn send_xkcd(&self, room_id: i64, comic: TalkComic) -> Result<TalkMessage, CoreError> {
         let c = core_talk::media::Comic { num: comic.num, title: comic.title, alt: comic.alt };
-        Ok(self.inner.send_xkcd(room_id, &c).await?.into())
+        Ok(self.check(self.inner.send_xkcd(room_id, &c).await)?.into())
     }
 
     /// Changes one's own message's words.
     pub fn edit(&self, room_id: i64, key: String, text: String) -> Result<(), CoreError> {
-        Ok(self.inner.edit(room_id, &key, &text)?)
+        self.check(self.inner.edit(room_id, &key, &text))
     }
 
     /// Gives or takes back the person's emoji.
     pub fn react(&self, room_id: i64, key: String, emoji: String) -> Result<(), CoreError> {
-        Ok(self.inner.react(room_id, &key, &emoji)?)
+        self.check(self.inner.react(room_id, &key, &emoji))
     }
 
     /// Deletes for everyone (one's own) or for me.
     pub fn delete(&self, room_id: i64, key: String, for_everyone: bool) -> Result<(), CoreError> {
-        Ok(self.inner.delete(room_id, &key, for_everyone)?)
+        self.check(self.inner.delete(room_id, &key, for_everyone))
     }
 
     /// Tries a failed send again.
     pub fn retry(&self, room_id: i64, key: String) -> Result<(), CoreError> {
-        Ok(self.inner.retry(room_id, &key)?)
+        self.check(self.inner.retry(room_id, &key))
     }
 
     /// Drops a send that has not gone.
     pub fn discard(&self, room_id: i64, key: String) -> Result<(), CoreError> {
-        Ok(self.inner.discard(room_id, &key)?)
+        self.check(self.inner.discard(room_id, &key))
     }
 
     /// Sends a message on to other rooms.
     pub async fn forward(&self, room_id: i64, key: String, to: Vec<i64>) -> Result<(), CoreError> {
-        Ok(self.inner.forward(room_id, &key, &to).await?)
+        self.check(self.inner.forward(room_id, &key, &to).await)
     }
 
     /// Reads to the newest message.
     pub async fn mark_read(&self, room_id: i64) -> Result<(), CoreError> {
-        Ok(self.inner.mark_read(room_id).await?)
+        self.check(self.inner.mark_read(room_id).await)
     }
 
     /// The person is typing (sent at most every 3 seconds).
     pub async fn typing(&self, room_id: i64) -> Result<(), CoreError> {
-        Ok(self.inner.typing(room_id).await?)
+        self.check(self.inner.typing(room_id).await)
     }
 
     /// Pins a room or not.
     pub async fn set_pinned(&self, room_id: i64, on: bool) -> Result<(), CoreError> {
-        Ok(self.inner.set_pinned(room_id, on).await?)
+        self.check(self.inner.set_pinned(room_id, on).await)
     }
 
     /// Mutes a room on this device or not.
     pub fn set_muted(&self, room_id: i64, on: bool) -> Result<(), CoreError> {
-        Ok(self.inner.set_muted(room_id, on)?)
+        self.check(self.inner.set_muted(room_id, on))
     }
 
     /// Away (the app in the background) or back.
     pub async fn set_away(&self, away: bool) -> Result<(), CoreError> {
-        Ok(self.inner.set_away(away).await?)
+        self.check(self.inner.set_away(away).await)
     }
 
     /// A message's file, opened: a plain file's path.
     pub async fn attachment(&self, room_id: i64, key: String) -> Result<String, CoreError> {
-        Ok(self.inner.attachment(room_id, &key).await?)
+        self.check(self.inner.attachment(room_id, &key).await)
     }
 
     /// A room's picture as a file, or None.
     pub async fn picture(&self, room_id: i64) -> Result<Option<String>, CoreError> {
-        Ok(self.inner.picture(room_id).await?)
+        self.check(self.inner.picture(room_id).await)
     }
 
     /// People to start a chat with.
     pub async fn people(&self, query: String) -> Result<Vec<TalkPerson>, CoreError> {
-        Ok(self.inner.people(&query).await?.into_iter().map(Into::into).collect())
+        Ok(self.check(self.inner.people(&query).await)?.into_iter().map(Into::into).collect())
     }
 
     /// Opens (or finds) a direct chat: its room id.
     pub async fn open_direct(&self, user_id: i64) -> Result<i64, CoreError> {
-        Ok(self.inner.open_direct(user_id).await?)
+        self.check(self.inner.open_direct(user_id).await)
     }
 
     /// Makes a group: its room id.
     pub async fn create_group(&self, name: String, user_ids: Vec<i64>) -> Result<i64, CoreError> {
-        Ok(self.inner.create_group(&name, user_ids).await?)
+        self.check(self.inner.create_group(&name, user_ids).await)
     }
 
     /// Starts a call.
     pub async fn start_call(&self, room_id: i64, video: bool) -> Result<CallJoin, CoreError> {
-        Ok(self.inner.start_call(room_id, video).await?.into())
+        Ok(self.check(self.inner.start_call(room_id, video).await)?.into())
     }
 
     /// Joins a running call.
     pub async fn join_call(&self, room_id: i64, call_id: i64) -> Result<CallJoin, CoreError> {
-        Ok(self.inner.join_call(room_id, call_id).await?.into())
+        Ok(self.check(self.inner.join_call(room_id, call_id).await)?.into())
     }
 
     /// Says no to a call.
     pub async fn decline_call(&self, room_id: i64, call_id: i64) -> Result<(), CoreError> {
-        Ok(self.inner.decline_call(room_id, call_id).await?)
+        self.check(self.inner.decline_call(room_id, call_id).await)
     }
 
     /// This device left a call (LiveKit's leave tells Hearth).
