@@ -22,7 +22,9 @@ fn standin() -> Standin {
     let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
     let listen = format!("127.0.0.1:{port}");
     let child = Command::new(env!("CARGO_BIN_EXE_hearth-standin")).args(["--listen", &listen]).spawn().unwrap();
-    for _ in 0..100 {
+    // Up to 10 s: a busy test machine starts the binary slowly, and a
+    // sign-in sent before it listens fails as Offline.
+    for _ in 0..500 {
         if std::net::TcpStream::connect(&listen).is_ok() {
             break;
         }

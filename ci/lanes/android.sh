@@ -41,8 +41,11 @@ step() { echo "== $* ($(date +%H:%M:%S))"; }
 # shared by every checkout that runs there, and the copy of a checkout
 # keeps its files' times, so a crate built later from another branch
 # would otherwise pass for up to date (the workspace's crates rebuild,
-# about a minute; their dependencies do not).
-find core/crates -type f -exec touch {} +
+# about a minute; their dependencies do not). The API's document and its
+# list of operations too: the API crate's build script generates its
+# types from them, and a stale copy built from another branch's document
+# breaks the build.
+find core/crates core/api -type f -exec touch {} +
 target=${CARGO_TARGET_DIR:-$root/core/target}
 apks=android/app/build/outputs/apk
 
