@@ -88,6 +88,11 @@ class InkCanvasView(context: Context, private val model: InkModel, private val d
         addView(dry, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         addView(wet, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         wet.eagerInit()
+        // Each stroke is handed to the dry layer as it ends, not batched
+        // after a pause: nothing of the front buffer is left pending when
+        // the screen closes (a hand-off after the view had gone took the
+        // render thread down).
+        wet.handoffDebounceTimeMs = 0
         wet.addFinishedStrokesListener(object : InProgressStrokesFinishedListener {
             override fun onStrokesFinished(strokes: Map<InProgressStrokeId, Stroke>) {
                 // The dry layer has the stroke from the core's outline by
@@ -120,6 +125,8 @@ class InkCanvasView(context: Context, private val model: InkModel, private val d
      *  nothing of them is drawn after the view is gone. */
     fun release() {
         wet.cancelUnfinishedStrokes()
+        wet.requestHandoff()
+        wet.flush(FLUSH_MS, java.util.concurrent.TimeUnit.MILLISECONDS, true)
         wet.removeFinishedStrokes(finished.toSet())
         finished.clear()
         strokeId = null
@@ -351,6 +358,9 @@ class InkCanvasView(context: Context, private val model: InkModel, private val d
         const val ERASER_RADIUS = 8.0
 
         const val MAX_ZOOM = 4f
+
+        /** The longest the front buffer is waited for when the screen closes. */
+        const val FLUSH_MS = 300L
 
         /** Room left under the drawing's foot when scrolled to it (dp). */
         const val FOOT_ROOM = 96f
