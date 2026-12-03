@@ -665,6 +665,7 @@ live() {
   : "${HN_LIVE_ORIGIN:?}" "${HN_LIVE_USER:?}" "${HN_LIVE_PASSWORD:?}"
   [ "${HN_ONLY:-}" = dav ] && { live_dav; return; }
   [ "${HN_ONLY:-}" = walk ] && { live_walk; return; }
+  [ "${HN_ONLY:-}" = handoff ] && { live_handoff; return; }
   build
   rm -rf "$out/shots" "$out/budgets.txt"
   adb start-server >/dev/null
@@ -702,6 +703,32 @@ live() {
   done
   cat "$out/shots"/budgets-*.txt >> "$out/budgets.txt" 2>/dev/null || true
   cat "$out/budgets.txt" 2>/dev/null || true
+  if [ ${#failed[@]} -gt 0 ]; then echo "failed: ${failed[*]}" >&2; return 1; fi
+}
+
+# live, HN_ONLY=handoff: one sign-in for both apps against the real Hearth
+# on a phone: Hearth signed in as the temporary account, Hearth Talk's
+# Continue as and Hearth's Allow, then Hearth's sign-out ending Talk's
+# session (HandoffFlowTest), shots live-handoff-*.
+live_handoff() {
+  build
+  rm -rf "$out/shots"
+  adb start-server >/dev/null
+  local secret=$root/.work/hearth-live
+  boot phone pixel_7
+  adb install -r -t "$apks/debug/app-debug.apk" >/dev/null
+  adb install -r -t "$apks/androidTest/debug/app-debug-androidTest.apk" >/dev/null
+  adb install -r -t "$talk_apks/debug/talk-debug.apk" >/dev/null
+  adb install -r -t "$talk_apks/androidTest/debug/talk-debug-androidTest.apk" >/dev/null
+  ( umask 077; printf '%s\n%s\n' "$HN_LIVE_USER" "$HN_LIVE_PASSWORD" > "$secret" )
+  adb push "$secret" /data/local/tmp/hearth-live >/dev/null
+  rm -f "$secret"
+  mode light
+  origin=$HN_LIVE_ORIGIN instrument live-handoff-hearth -e class com.danvics.hearth.HandoffSide#signInLive
+  origin=$HN_LIVE_ORIGIN use_runner=$talk_runner instrument live-handoff -e class com.danvics.hearth.talk.HandoffFlowTest
+  adb shell rm -f /data/local/tmp/hearth-live
+  pull_shots
+  halt
   if [ ${#failed[@]} -gt 0 ]; then echo "failed: ${failed[*]}" >&2; return 1; fi
 }
 
