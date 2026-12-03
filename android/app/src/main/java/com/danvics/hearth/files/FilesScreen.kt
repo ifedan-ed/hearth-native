@@ -267,10 +267,18 @@ private fun ListPane(
                                 Modifier.padding(horizontal = 12.dp).testTag("offline"), tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        IconButton(onClick = { model.search("") }, modifier = Modifier.testTag("search")) { Icon(painterResource(R.drawable.ic_search), stringResource(R.string.search)) }
-                        IconButton(onClick = onTransfers, modifier = Modifier.testTag("transfers-open")) {
-                            BadgedBox(badge = { if (transfers.active > 0) Badge { Text(transfers.active.toString()) } }) {
-                                Icon(painterResource(R.drawable.ic_transfers), stringResource(R.string.transfers))
+                        // Phones search from the field floating over the
+                        // pill; a second search in the bar repeated it.
+                        if (wide) {
+                            IconButton(onClick = { model.search("") }, modifier = Modifier.testTag("search")) { Icon(painterResource(R.drawable.ic_search), stringResource(R.string.search)) }
+                        }
+                        // Transfers once there are any: an arrows button on
+                        // every bar with nothing behind it was noise.
+                        if (transfers.transfers.isNotEmpty()) {
+                            IconButton(onClick = onTransfers, modifier = Modifier.testTag("transfers-open")) {
+                                BadgedBox(badge = { if (transfers.active > 0) Badge { Text(transfers.active.toString()) } }) {
+                                    Icon(painterResource(R.drawable.ic_transfers), stringResource(R.string.transfers))
+                                }
                             }
                         }
                         accountButton()

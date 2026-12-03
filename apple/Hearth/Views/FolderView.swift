@@ -22,6 +22,11 @@ struct FolderView: View {
     let files: FilesModel
     /// Handed in, for the toolbar's New menu (see TransfersButton).
     let presenter: Presenter
+    /// New and the sort menu in this view's own bar. Off inside Files'
+    /// stack, whose FilesToolbar puts them in one order with Transfers and
+    /// the account (two views adding items to one bar drew them in the
+    /// order the views were made: Transfers, the avatar, New, Sort).
+    var ownToolbar = true
     @Environment(AppModel.self) private var app
     @Environment(\.colours) private var colours
     /// One for the app: its format styles are made once.
@@ -60,10 +65,12 @@ struct FolderView: View {
         }
         .navigationTitle(folder.name ?? "Files")
         .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                NewMenu(dir: folder.path, files: files, presenter: presenter, mayCreate: folder.path == "/" || files.mayCreate(in: folder.path))
+            if ownToolbar {
+                ToolbarItem(placement: .primaryAction) {
+                    NewMenu(dir: folder.path, files: files, presenter: presenter, mayCreate: folder.path == "/" || files.mayCreate(in: folder.path))
+                }
+                ToolbarItem(placement: .primaryAction) { SortMenu(files: files, place: .myFiles) }
             }
-            ToolbarItem(placement: .primaryAction) { SortMenu(files: files, place: .myFiles) }
             if folder.status == .offline {
                 ToolbarItem(placement: Self.offlinePlacement) {
                     Label("Offline", systemImage: "wifi.slash")
@@ -115,11 +122,14 @@ struct FileRow: View {
     let app: AppModel
     /// A second line instead of size and date (a share's who and role).
     var detail: String? = nil
-    /// Draw the folder's chevron (a List on iOS draws its own).
+    /// Draw the folder's chevron (the Mac's rows; on iPhone and iPad the
+    /// row's menu button stands at the end instead, as one mark, not two).
     var chevron = true
     @Environment(\.colours) private var colours
     @Environment(\.dynamicTypeSize) private var typeSize
-    @ScaledMetric(relativeTo: .title3) private var iconWidth: CGFloat = 36
+    /// The picture's width: the phone's 36 pt, the Mac's 24 (Finder's
+    /// rows are compact; a phone's size there read as a phone app).
+    @ScaledMetric(relativeTo: .title3) private var iconWidth: CGFloat = FileRow.pictureWidth
     @Environment(\.displayScale) private var displayScale
 
     /// Swipes on the row (the lazy stack's own; a List draws its own).
@@ -161,7 +171,9 @@ struct FileRow: View {
                 Menu { ItemMenu(entry: entry, files: files, presenter: presenter, app: app) } label: {
                     // A plain image, not HearthIcon: the menu's label must stay
                     // in the accessibility tree (HearthIcon hides itself).
-                    Image("ic_more").renderingMode(.template).resizable().frame(width: 22, height: 22)
+                    // The horizontal ellipsis, the platform's "more"
+                    // (the vertical one is Android's).
+                    Image("ic_more_horizontal").renderingMode(.template).resizable().frame(width: 22, height: 22)
                         .frame(minWidth: 44, minHeight: 44)
                         .contentShape(Rectangle())
                 }
@@ -174,7 +186,40 @@ struct FileRow: View {
                 .padding(.trailing, 8)
                 #endif
             }
-            .contextMenu { ItemMenu(entry: entry, files: files, presenter: presenter, app: app) }
+            // The separator under the whole row, the menu button too
+            // (under the tappable part alone it stopped short of the edge).
+            .overlay(alignment: .bottom) {
+                Rectangle()
+                    .fill(Color(colours.border))
+                    .frame(height: 1 / displayScale)
+                    .padding(.leading, typeSize.isAccessibilitySize ? 16 : 16 + iconWidth + 12)
+            }
+            // A long press lifts the item's picture above its menu, as
+            // Files and Photos do.
+            .contextMenu {
+                ItemMenu(entry: entry, files: files, presenter: presenter, app: app)
+            } preview: {
+                ItemPreview(entry: entry, files: files)
+            }
+    }
+
+    /// The picture's width at the default text size.
+    static var pictureWidth: CGFloat {
+        #if os(macOS)
+        24
+        #else
+        36
+        #endif
+    }
+
+    /// A row's height at the default text size (Finder's compact rows on
+    /// the Mac; the phone's two-line rows elsewhere).
+    static var rowHeight: CGFloat {
+        #if os(macOS)
+        36
+        #else
+        64
+        #endif
     }
 
     /// A row as a plain list draws it: content, a chevron on folders, a
@@ -182,22 +227,25 @@ struct FileRow: View {
     private func row(_ entry: FileEntry, chevron: Bool) -> some View {
         HStack(spacing: 8) {
             content(entry)
-            if chevron {
+            if chevron && Self.chevrons {
                 Image(systemName: "chevron.forward")
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(Color(colours.muted))
             }
         }
         .padding(.horizontal)
-        .padding(.vertical, 10)
-        .frame(minHeight: 64)
+        .padding(.vertical, Self.rowHeight > 40 ? 10 : 4)
+        .frame(minHeight: Self.rowHeight)
         .contentShape(Rectangle())
-        .overlay(alignment: .bottom) {
-            Rectangle()
-                .fill(Color(colours.border))
-                .frame(height: 1 / displayScale)
-                .padding(.leading, typeSize.isAccessibilitySize ? 16 : 16 + iconWidth + 12)
-        }
+    }
+
+    /// Folders' chevrons: the Mac only, where a row has no menu button.
+    static var chevrons: Bool {
+        #if os(macOS)
+        true
+        #else
+        false
+        #endif
     }
 
     /// The icon beside the name; at the accessibility sizes, above it, so
@@ -295,6 +343,12 @@ struct SwipeActions: ViewModifier {
     let on: Bool
     @Environment(\.colours) private var colours
     @State private var offset: CGFloat = 0
+    /// The swipe is past its threshold: a tick as it crosses either way,
+    /// so the hand knows the action will run (Mail's rows do the same).
+    @State private var armed = false
+    /// Bumped when a swipe's action runs: the success haptic.
+    @State private var ran = 0
+    private static let threshold: CGFloat = 96
 
     func body(content: Content) -> some View {
         #if os(iOS)
@@ -303,7 +357,13 @@ struct SwipeActions: ViewModifier {
                 .background(Color(colours.page))
                 .offset(x: offset)
                 .background(alignment: offset > 0 ? .leading : .trailing) { behind }
-                .gesture(HorizontalPan(changed: { offset = $0 }, ended: swiped))
+                .gesture(HorizontalPan(changed: { x in
+                    offset = x
+                    let past = abs(x) > Self.threshold
+                    if past != armed { armed = past }
+                }, ended: swiped))
+                .sensoryFeedback(.selection, trigger: armed)
+                .sensoryFeedback(.success, trigger: ran)
                 .accessibilityAction(named: kept ? "Remove download" : "Make available offline") { keep() }
                 .accessibilityAction(named: entry.favourite ? "Remove from favourites" : "Add to favourites") { star() }
         } else {
@@ -333,8 +393,8 @@ struct SwipeActions: ViewModifier {
 
     /// The pan ended `x` points sideways: past the threshold, the action.
     private func swiped(_ x: CGFloat) {
-        let threshold: CGFloat = 96
-        if x > threshold { keep() } else if x < -threshold { star() }
+        if x > Self.threshold { keep(); ran += 1 } else if x < -Self.threshold { star(); ran += 1 }
+        armed = false
         withAnimation(.snappy) { offset = 0 }
     }
 
@@ -406,7 +466,8 @@ struct SortMenu: View {
             Toggle("Folders first", isOn: Binding(get: { sort.foldersFirst }, set: { set(foldersFirst: $0) }))
                 .accessibilityIdentifier("sort.folders")
         } label: {
-            Label { Text("Sort") } icon: { Image("ic_sort") }
+            // The bar's one "more" (Files' own "⋯" holds its view options).
+            Label { Text("Sort") } icon: { Image("ic_more_horizontal") }
         }
         .accessibilityIdentifier("sort.menu")
     }
@@ -439,6 +500,12 @@ struct Thumbnail: View {
                 image.resizable().scaledToFill()
                     .frame(width: width, height: width)
                     .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    // A hairline round it: a white page's picture otherwise
+                    // melts into the white list (Files draws the same).
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .strokeBorder(Color(colours.border), lineWidth: 1 / scale)
+                    }
             } else {
                 // Fluent's icon for the kind, in the kind's colour (Design.swift).
                 HearthIcon(name: FileKind.icon(entry), size: entry.isDir ? width : width * 0.85)
@@ -463,5 +530,48 @@ struct Thumbnail: View {
         #else
         NSImage(contentsOfFile: path).map { Image(nsImage: $0) }
         #endif
+    }
+}
+
+/// The picture a long press lifts above an item's menu: the file's
+/// thumbnail at a size worth looking at (from the core's cache, as the
+/// row's), or its kind's icon with its name for a folder or a file
+/// without a preview.
+struct ItemPreview: View {
+    let entry: FileEntry
+    let files: FilesModel
+    @Environment(\.displayScale) private var scale
+    @Environment(\.colours) private var colours
+    @State private var image: Image?
+    /// The preview's side: Files' previews are about this size on a phone.
+    private static let side: CGFloat = 280
+
+    var body: some View {
+        Group {
+            if let image {
+                image.resizable().scaledToFit()
+                    .frame(maxWidth: Self.side, maxHeight: Self.side)
+            } else {
+                VStack(spacing: 12) {
+                    HearthIcon(name: FileKind.icon(entry), size: 64)
+                        .foregroundStyle(FileKind.colour(entry, colours) ?? Color(colours.muted))
+                    Text(entry.name)
+                        .font(.headline)
+                        .foregroundStyle(Color(colours.text))
+                        .lineLimit(2)
+                        .truncationMode(.middle)
+                        .multilineTextAlignment(.center)
+                }
+                .padding(24)
+                .frame(width: 220)
+            }
+        }
+        .background(Color(colours.page))
+        .task(id: "\(entry.id)-\(entry.etag)") {
+            guard entry.hasPreview, !entry.isDir else { return }
+            let px = UInt32((Self.side * scale).rounded(.up))
+            guard let path = try? await files.thumbnail(entry, px: px) else { return }
+            image = Thumbnail.load(path)
+        }
     }
 }

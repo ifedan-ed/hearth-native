@@ -146,7 +146,9 @@ struct SplitShell: View {
                         .accessibilityIdentifier("nav.home")
                     Section("Files") {
                         ForEach(Place.allCases, id: \.self) { p in
-                            Label(p.title, systemImage: p.symbol).tag(SidebarItem.place(p))
+                            // Hearth's own icons, as Home's and the apps' beside
+                            // them (SF Symbols here drew a second icon set).
+                            Label { Text(p.title) } icon: { Image(p.icon) }.tag(SidebarItem.place(p))
                                 .accessibilityIdentifier("place.\(p.rawValue)")
                         }
                         ForEach(files.places, id: \.path) { entry in
@@ -335,28 +337,31 @@ struct FilesStack: View {
             if !query.trimmingCharacters(in: .whitespaces).isEmpty {
                 SearchResults(search: files.search, files: files, presenter: presenter)
             } else if place == .myFiles {
-                FolderView(folder: files.folder(root), files: files, presenter: presenter)
+                FolderView(folder: files.folder(root), files: files, presenter: presenter, ownToolbar: false)
             } else {
-                PlaceView(model: files.place(place), files: files, presenter: presenter)
+                PlaceView(model: files.place(place), files: files, presenter: presenter, ownToolbar: false)
             }
         }
+        #if os(iOS)
+        // The place's name stays in the bar above the chips (a large
+        // title under them was pushed out of sight).
+        .toolbarTitleDisplayMode(.inlineLarge)
+        #endif
         // Phones: the places as chips under the bar (and Shared's three
         // as a segmented control), as Files on Android shows them.
         .safeAreaInset(edge: .top, spacing: 0) {
             if let switcher, query.trimmingCharacters(in: .whitespaces).isEmpty { PlaceChips(selection: switcher) }
         }
         .toolbar {
-            TransfersButton(model: files.transfers, presenter: presenter)
-            #if os(iOS)
-            SettingsButton(shown: $settingsShown, account: account)
-            #endif
+            FilesToolbar(files: files, presenter: presenter, dir: place == .myFiles ? root : nil, place: place,
+                         settingsShown: $settingsShown, account: account)
         }
     }
 
     /// A folder opened in the stack, searchable as the top is (the
     /// results show over it while there is text).
     private func folder(_ path: String) -> some View {
-        FolderView(folder: files.folder(path), files: files, presenter: presenter)
+        FolderView(folder: files.folder(path), files: files, presenter: presenter, ownToolbar: false)
             .overlay {
                 if !query.trimmingCharacters(in: .whitespaces).isEmpty {
                     SearchResults(search: files.search, files: files, presenter: presenter)
@@ -365,10 +370,8 @@ struct FilesStack: View {
             }
             .modifier(Searching(query: $query, files: files))
             .toolbar {
-                TransfersButton(model: files.transfers, presenter: presenter)
-                #if os(iOS)
-                SettingsButton(shown: $settingsShown, account: account)
-                #endif
+                FilesToolbar(files: files, presenter: presenter, dir: path, place: .myFiles,
+                             settingsShown: $settingsShown, account: account)
             }
     }
 
@@ -468,6 +471,33 @@ struct OptionalPresentations: ViewModifier {
     }
 }
 
+/// Files' bar, in one order (Files' own: the actions, then "more"):
+/// Transfers while there are any, New where things can be made, the "⋯"
+/// sort menu, the account last (phones and iPad).
+struct FilesToolbar: ToolbarContent {
+    let files: FilesModel
+    let presenter: Presenter
+    /// The folder New makes things in; nil for a place (Recent, Shared...).
+    let dir: String?
+    /// Whose sort the menu changes.
+    let place: Place
+    @Binding var settingsShown: Bool
+    let account: Account
+
+    var body: some ToolbarContent {
+        TransfersButton(model: files.transfers, presenter: presenter)
+        if let dir {
+            ToolbarItem(placement: .primaryAction) {
+                NewMenu(dir: dir, files: files, presenter: presenter, mayCreate: dir == "/" || files.mayCreate(in: dir))
+            }
+        }
+        ToolbarItem(placement: .primaryAction) { SortMenu(files: files, place: place) }
+        #if os(iOS)
+        SettingsButton(shown: $settingsShown, account: account)
+        #endif
+    }
+}
+
 /// Transfers, with a mark while something needs the person.
 /// The presenter is handed in: toolbar items are drawn by the window's
 /// toolbar on the Mac, outside the stack's environment.
@@ -476,13 +506,19 @@ struct TransfersButton: ToolbarContent {
     let presenter: Presenter
 
     var body: some ToolbarContent {
-        ToolbarItem(placement: .primaryAction) {
-            Button { presenter.transfersShown = true } label: {
-                Label("Transfers", systemImage: model.needsAttention ? "exclamationmark.arrow.triangle.2.circlepath"
-                    : "arrow.up.arrow.down")
-            }
-            .badge(model.active)
-            .accessibilityIdentifier("transfers.open")
+        // Only once something has been sent or fetched this session: an
+        // arrows button on every bar, with nothing behind it, was noise.
+        if !model.items.isEmpty {
+            ToolbarItem(placement: .primaryAction) { button }
         }
+    }
+
+    private var button: some View {
+        Button { presenter.transfersShown = true } label: {
+            Label("Transfers", systemImage: model.needsAttention ? "exclamationmark.arrow.triangle.2.circlepath"
+                : "arrow.up.arrow.down")
+        }
+        .badge(model.active)
+        .accessibilityIdentifier("transfers.open")
     }
 }

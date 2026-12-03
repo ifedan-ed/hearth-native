@@ -30,6 +30,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -40,6 +41,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.danvics.hearth.R
+import kotlin.math.min
 
 // The app's navigation (docs/design.md, "Navigation"): on phones a pill of
 // the main places floating over the foot of the screen, the round New
@@ -65,6 +67,12 @@ fun PillBar(items: List<NavItem>, selected: String, onSelect: (NavItem) -> Unit,
         color = MaterialTheme.colorScheme.background,
         border = BorderStroke(1.dp, hearthColours.edge),
     ) {
+        // The labels grow with the font size up to 1.3 times, as Google's
+        // own bars stop theirs: at 2.0 five labels in the pill were cut to
+        // "Ho…", "Libr…". The places' names are still read whole.
+        val labelSize = with(LocalDensity.current) {
+            (MaterialTheme.typography.labelMedium.fontSize.value * min(fontScale, MAX_LABEL_SCALE)).dp.toSp()
+        }
         Row(Modifier.padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
             for (item in items) {
                 val on = item.key == selected
@@ -82,14 +90,17 @@ fun PillBar(items: List<NavItem>, selected: String, onSelect: (NavItem) -> Unit,
                     Icon(painterResource(if (on) item.iconOn else item.icon), null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.onSurface)
                     Spacer(Modifier.height(2.dp))
                     Text(
-                        item.label, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        color = MaterialTheme.colorScheme.onSurface,
+                        item.label, style = MaterialTheme.typography.labelMedium.copy(fontSize = labelSize), maxLines = 1,
+                        overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurface,
                     )
                 }
             }
         }
     }
 }
+
+/** How far the pill's labels follow the font size. */
+private const val MAX_LABEL_SCALE = 1.3f
 
 /** The round New button beside the pill: the accent, 64 dp. */
 @Composable

@@ -177,7 +177,13 @@ nothing is on the device).
   in its colour; folders filled in the folder blue), the name (16,
   ellipsised in the middle so the extension shows), the second line
   (muted: size and date, or who shared it) with the marks (kept offline,
-  favourite) before it, and the menu button (muted).
+  favourite) before it, and the menu button (muted: Android's vertical
+  "⋮", Apple's horizontal "⋯", each platform's own; on Apple no chevron
+  beside it, and the Mac's compact rows keep the chevron instead). The
+  separator runs under the whole row to its trailing edge. A long press
+  on Apple lifts the item's picture above its menu (Files' preview).
+  Thumbnails carry a hairline edge, so a white page shows on a white list.
+  Dates leave out the current year ("28 Nov"; other years "28 Nov 2025").
 - Rows stand on whatever is behind them (clear, never white boxes on a
   grey page).
 - Places in Files: soft pill chips under the bar (phones, Android and
@@ -200,8 +206,14 @@ nothing is on the device).
   its arrow, "Name ↑", as the web's column heads) opening a menu: Name,
   Date modified, Size, Kind (the one chosen again turns its direction),
   Ascending, Descending, Folders first, each with a check when on. Apple,
-  the toolbar's Sort menu with the same choices (pickers and a toggle,
-  the system's own).
+  the bar's "⋯" menu with the same choices (pickers and a toggle, the
+  system's own).
+- Files' bar, in this order: Transfers (only once something was sent or
+  fetched), New (Apple), the "⋯" menu (Apple), the account last. Android
+  phones search from the floating field alone; the bar's search button is
+  the tablets'.
+- Haptics (Apple): a tick as a swipe crosses its threshold either way, a
+  success when its action runs.
 
 ## Sheets
 
@@ -244,6 +256,17 @@ the PDF app and the reader, and share links. Native: sign-in, Home, Files
 (with its sheets, sharing and transfers), Settings. Talk's native screen
 and calls (CallKit, ConnectionService) and an unread badge on its tab are
 later work (docs/todo.md).
+
+## Sign-in and the Server screen
+
+The app's icon (80, in the platform's rounded square) and "Hearth" over
+the fields; Apple: the grouped form on its grouped ground (cells for the
+fields), no bar title; the main action (Sign in, Continue) a full-width
+prominent button. At the largest text sizes Home's quick actions are
+rows (circle and label side by side), one under another, and the Files
+app's card puts its buttons under its name. Home keeps a 720 pt column on
+iPad and the Mac; the Mac has New in the toolbar, not round actions.
+Android's pill labels follow the font size up to 1.3 times.
 
 ## Empty states
 

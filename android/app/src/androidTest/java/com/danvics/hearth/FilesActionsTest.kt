@@ -64,6 +64,15 @@ class FilesActionsTest {
         tap(if (compose.onAllNodes(hasTestTag("new"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()) "new" else "plus")
     }
 
+    /** Search: the field floating over the pill on a phone, the bar's
+     *  button on a tablet. */
+    private fun tapSearch() {
+        compose.waitUntil(WAIT) {
+            listOf("search", "search-anything").any { compose.onAllNodes(hasTestTag(it), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        }
+        tap(if (compose.onAllNodes(hasTestTag("search"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()) "search" else "search-anything")
+    }
+
     /** A place's chip: on a phone the chips scroll sideways. */
     private fun place(name: String) {
         compose.mark("place:$name")
@@ -113,7 +122,7 @@ class FilesActionsTest {
             place("MyFiles")
             compose.row("Documents")
 
-            tap("search")
+            tapSearch()
             compose.onNodeWithTag("search-field").performTextInput("photo")
             compose.row("Photos")
             Device.shot("search")
