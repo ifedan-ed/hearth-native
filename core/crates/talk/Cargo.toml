@@ -1,0 +1,36 @@
+[package]
+name = "hearth-core-talk"
+description = "Hearth Talk on the device: the person's keys, chats kept sealed, sending, the live events, calls' keys"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+hearth-core-api.workspace = true
+hearth-core-store.workspace = true
+hearth-core-session.workspace = true
+# Hearth's own crypto crate, copied unchanged (crates/crypt, HEARTH_REV):
+# the same code the web runs as WebAssembly, so the bytes agree.
+hearth-crypt.workspace = true
+# The AES-GCM the crypto crate already links: room keys and drafts sealed
+# under the device key.
+aes-gcm = "0.11"
+zeroize = "1"
+base64.workspace = true
+sha2.workspace = true
+rand.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+url.workspace = true
+tokio.workspace = true
+time = { version = "0.3", default-features = false, features = ["parsing", "formatting", "std"] }
+
+[dev-dependencies]
+tempfile = "3"
+wiremock.workspace = true
+
+[lints]
+workspace = true

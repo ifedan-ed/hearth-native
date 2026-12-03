@@ -64,6 +64,51 @@ struct ContactsSetupTests {
         #expect(model().state == .downloaded)
     }
 
+    @Test func theOwnMailboxIsChosenAndTheChoiceIsKept() async {
+        core.davMailboxes = [ProfileMailboxInfo(id: 7, address: "ada@example.org", chosen: true),
+                             ProfileMailboxInfo(id: 9, address: "office@example.org", chosen: false)]
+        let setup = model()
+        await setup.loadMailboxes()
+        #expect(setup.mailboxes.count == 2 && setup.chosenMailboxes == [7])
+        setup.choose(9, true)
+        await setup.add(deviceName: "iPhone", opener: RecordingOpener())
+        #expect(core.calls == ["dav profile iPhone 41 mail 7,9"])
+        // Kept on this device for the next start, and only ids still offered.
+        core.davMailboxes.removeLast()
+        let again = model()
+        await again.loadMailboxes()
+        #expect(again.chosenMailboxes == [7])
+    }
+
+    @Test func aNewChoiceReplacesTheInstalledProfileOnceInstalled() async {
+        let setup = model()
+        await setup.add(deviceName: "iPhone", opener: RecordingOpener())
+        core.davStates[41] = .used
+        await setup.refresh()
+        #expect(setup.state == .added)
+        // Added again with another choice: the installed profile's password
+        // stays while the new one waits to be installed...
+        await setup.add(deviceName: "iPhone", opener: RecordingOpener())
+        #expect(setup.state == .downloaded && core.davStates[41] == .used)
+        // ...and goes once the new one is in use.
+        core.davStates[42] = .used
+        await setup.refresh()
+        #expect(setup.state == .added && core.davStates[41] == .gone)
+        #expect(store.values["contacts-setup.1.previous-id"] == nil)
+    }
+
+    @Test func aFailedReplacementKeepsTheInstalledProfile() async {
+        let setup = model()
+        await setup.add(deviceName: "iPhone", opener: RecordingOpener())
+        core.davStates[41] = .used
+        await setup.refresh()
+        let opener = RecordingOpener()
+        opener.failure = OpenFailed()
+        await setup.add(deviceName: "iPhone", opener: opener)
+        #expect(core.davStates[41] == .used && core.davStates[42] == .gone)
+        #expect(store.values["contacts-setup.1.password-id"] == "41")
+    }
+
     @Test func addedOnlyOnceTheDevicesAccountsUsedThePassword() async {
         let setup = model()
         await setup.add(deviceName: "iPad", opener: RecordingOpener())
@@ -208,7 +253,7 @@ struct ProfileCheckTests {
     @Test func theProfileCarriesACardDAVAndACalDAVAccount() async throws {
         let (core, _) = try makeCore(MemorySecrets())
         _ = try await core.signIn(login: "demo", password: "demo")
-        let profile = try await core.davProfile(device: "Test iPhone")
+        let profile = try await core.davProfile(device: "Test iPhone", mailboxes: [])
         #expect(profile.expiresIn > 0)
         let (data, response) = try await URLSession.shared.data(from: try #require(URL(string: profile.url)))
         let http = try #require(response as? HTTPURLResponse)

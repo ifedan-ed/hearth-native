@@ -47,6 +47,13 @@ allow = ["AGPL-3.0-or-later"]
 crate = "hearth-core-transfers"
 [[licenses.exceptions]]
 allow = ["AGPL-3.0-or-later"]
+crate = "hearth-core-talk"
+# Hearth's own crypto crate (a copy of Hearth's crypt/core): the owner's.
+[[licenses.exceptions]]
+allow = ["AGPL-3.0-or-later"]
+crate = "hearth-crypt"
+[[licenses.exceptions]]
+allow = ["AGPL-3.0-or-later"]
 crate = "hearth-core-pdf"
 
 [bans]

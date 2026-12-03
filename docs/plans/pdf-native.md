@@ -221,13 +221,21 @@ budgets included); the mirror publishes the new `pdf-engine/` tag.
   slower (its PDF specs' timings before and after).
 - Text edits in the app: the engine's text crate (Hearth's `pdf/text`,
   the in-place editor the web runs as WebAssembly, with the block
-  guard's checks) is linked into the core if the Android library stays
-  within 25 MB and the open and search budgets still pass; otherwise text
-  edits are online only, sent to Hearth's `pdf-edit`, until it fits. Not
-  measured yet.
+  guard's checks) and the engine's line and block rewrite (pdfcraft-edit)
+  fit: linked into the core in a probe on the test machine (2026-12-03), the
+  Android arm64 library was 16,284,680 bytes against 15,888,872 without
+  them (+0.4 MB; budget 25 MB), and the open and search budgets held
+  (13 ms, first hit 6 ms, whole search 340 ms). So text edits work
+  offline in the app, through the same code as the web's editor and the
+  server's `edit_block`; they land with the editing screens.
 - Forms with scripts stay refused in the app, with an "Open on the web"
   action on the refusal (the PDF screen opens the file's web page), never
   a dead end.
-- craft-libs: Hearth keeps its own copy on Forgejo under projects/,
-  pinned at the engine's commit; the engine and the core build from it;
-  nothing is pulled from or sent to the original. Not done yet.
+- craft-libs: Hearth's own copy is projects/craft-libs on Forgejo
+  (private), made 2026-12-03 from the core's cargo copy of the pinned
+  commit 0a6e42b8 (branch main and tag engine-pin there), never pulled
+  from or sent to the original. The engine and the core still name the
+  original's address in their manifests: GitHub's builds cannot reach
+  Forgejo, so moving the address needs a public build copy of it (as the
+  engine's pdf-engine/ tag), an engine commit and the core's patches
+  together. Not done yet.
