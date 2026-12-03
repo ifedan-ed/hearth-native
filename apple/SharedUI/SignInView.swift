@@ -32,6 +32,10 @@ struct SignInView: View {
     var body: some View {
         NavigationStack {
             Form {
+                // The mark with the first step only: the code steps keep
+                // their fields and Continue in view above the keyboard (on
+                // iPad the mark pushed Continue under it).
+                if case .credentials = model.stage { Section { AppMark(title: title) } }
                 switch model.stage {
                 case .credentials: credentials
                 case .secondFactor(let methods): secondFactor(methods)
@@ -46,14 +50,19 @@ struct SignInView: View {
                     }
                 }
             }
+            // The grouped form on its own grouped ground: cells for the
+            // fields, as Apple's sign-ins (with the ground hidden the
+            // fields floated as bare text on white).
             .formStyle(.grouped)
-            .scrollContentBackground(.hidden)
             .disabled(model.busy)
             .navigationTitle(title)
+            #if os(iOS)
+            // The mark names the app; a second title in the bar would repeat it.
+            .toolbarVisibility(.hidden, for: .navigationBar)
+            #endif
             // A readable column on iPad and Mac (a phone is narrower).
             .frame(maxWidth: 520)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color(colours.page))
         }
     }
 
@@ -101,10 +110,10 @@ struct SignInView: View {
                 .accessibilityIdentifier("signin.password")
         }
         Section {
-            Button("Sign in", action: submitCredentials)
+            ProminentRow(id: "signin.submit", action: submitCredentials) { Text("Sign in") }
                 .disabled(!model.canSubmitCredentials)
-                .keyboardShortcut(.defaultAction)
-                .accessibilityIdentifier("signin.submit")
+        }
+        Section {
             // Passkeys work for the Hearth whose domain the app's
             // associated domains name (where they were registered) alone.
             if offersPasskeys && current == LaunchSettings.builtInServer {

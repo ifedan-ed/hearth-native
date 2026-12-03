@@ -21,6 +21,7 @@ struct ServerView: View {
     var body: some View {
         NavigationStack {
             Form {
+                Section { AppMark(title: title) }
                 if let handoff {
                     Section {
                         Button("Continue with Hearth", action: handoff.ask)
@@ -42,15 +43,16 @@ struct ServerView: View {
                     Text("Server")
                 }
                 Section {
-                    Button("Continue") { Task { await keep() } }
+                    ProminentRow(id: "signin.server.continue", action: { Task { await keep() } }) { Text("Continue") }
                         .disabled(field.text.trimmingCharacters(in: .whitespaces).isEmpty || field.checking)
-                        .keyboardShortcut(.defaultAction)
-                        .accessibilityIdentifier("signin.server.continue")
                 }
             }
             .formStyle(.grouped)
             .disabled(field.checking)
             .navigationTitle(title)
+            #if os(iOS)
+            .toolbarVisibility(.hidden, for: .navigationBar)
+            #endif
             .frame(maxWidth: 520)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }

@@ -106,11 +106,18 @@ struct MailedCodeTests {
         #expect(core.calls.last == "here ada@example.test 111222" && done.value != nil)
     }
 
+    @Test func talkLinksGoToHearthTalkSignedInOrNot() {
+        let app = AppModel(core: FakeCore(), events: CoreEvents().stream, budgets: budgets(), links: links, store: MemoryStore())
+        #expect(app.open(URL(string: "https://hearth.test/talk/r/1")!))
+        // No web screen, no sign-in wait: the shell hands it to Hearth Talk.
+        #expect(app.route == .talk("/talk/r/1") && app.webScreen == nil)
+    }
+
     @Test func webScreensWaitForSignInAndPostTheirTicket() async throws {
         let core = FakeCore()
         let app = AppModel(core: core, events: CoreEvents().stream, budgets: budgets(), links: links, store: MemoryStore())
-        #expect(app.open(URL(string: "https://hearth.test/talk/r/1")!))
-        #expect(app.route == .webScreen("/talk/r/1") && app.webScreen == nil)
+        #expect(app.open(URL(string: "https://hearth.test/calendar/week")!))
+        #expect(app.route == .webScreen("/calendar/week") && app.webScreen == nil)
         core.signInAnswer = .success(.signedIn(account: account()))
         app.signIn.login = "ada"
         app.signIn.password = "pw"
@@ -214,13 +221,13 @@ struct LauncherAndSyncTests {
         #expect(items.map(\.destination) == [.files, .web(path: "/mail")])
     }
 
-    @Test func navigationHoldsNotesTalkAndTheLibrary() {
+    @Test func navigationHoldsNotesAndTheLibrary() {
         let a = account(apps: ["home", "files", "talk", "calendar", "mail", "notes"])
-        // Notes, Talk, Library, whatever the account's order; nothing else
-        // (Mail is the phone's own app). The Library comes with Files
-        // (Hearth lists no app for it).
+        // Notes and the Library, whatever the account's order; nothing else
+        // (Mail is the phone's own app, Talk is Hearth Talk). The Library
+        // comes with Files (Hearth lists no app for it).
         let places = Navigation.webPlaces(a)
-        #expect(places.map(\.id) == ["notes", "talk", "reader"])
+        #expect(places.map(\.id) == ["notes", "reader"])
         #expect(places.last?.destination == .web(path: "/files/library"))
         #expect(places.last?.name == "Library")
         #expect(places.first?.destination == .web(path: "/notes"))

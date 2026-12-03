@@ -44,11 +44,11 @@ targets:
     dependencies:
       - package: HearthKit
         products: [HearthKit, HearthCore, HearthDesign]
-      # iPhone and iPad only: the Files app's provider and the share sheet
-      # (the Mac ships without Finder integration in N1, plan D2).
+      # iPhone and iPad only: the Files app's provider (the Mac ships
+      # without Finder integration in N1, plan D2). No share extension:
+      # documents reach Hearth through the File Provider only (Maintainer,
+      # 2026-12-02; docs/plans/native-everything.md, 7b).
       - target: HearthFiles
-        destinationFilters: [iOS]
-      - target: HearthShare
         destinationFilters: [iOS]
     settings:
       base:
@@ -93,23 +93,6 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: Hearth
         CODE_SIGN_ENTITLEMENTS: FileProvider/FileProvider.entitlements
-        TARGETED_DEVICE_FAMILY: "1,2"
-        SKIP_INSTALL: YES
-  HearthShare:
-    type: app-extension
-    supportedDestinations: [iOS]
-    sources: [ShareExtension, Shared]
-    dependencies:
-      - package: HearthKit
-        products: [HearthKit, HearthCore, HearthDesign]
-    settings:
-      base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.danvics.hearth.share
-        PRODUCT_NAME: HearthShare
-        INFOPLIST_FILE: ShareExtension/Info.plist
-        GENERATE_INFOPLIST_FILE: YES
-        INFOPLIST_KEY_CFBundleDisplayName: Hearth
-        CODE_SIGN_ENTITLEMENTS: ShareExtension/ShareExtension.entitlements
         TARGETED_DEVICE_FAMILY: "1,2"
         SKIP_INSTALL: YES
   # Hearth Talk (docs/plans/native-everything.md, section 1): chats and

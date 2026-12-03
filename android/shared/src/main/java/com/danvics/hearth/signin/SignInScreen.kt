@@ -1,5 +1,7 @@
 package com.danvics.hearth.signin
 
+import com.danvics.hearth.ui.AppIconLayers
+import com.danvics.hearth.ui.AppMark
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.ReportDrawn
 import androidx.compose.foundation.layout.Arrangement
@@ -47,7 +49,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
-import androidx.annotation.DrawableRes
 import com.danvics.hearth.shared.R
 import com.danvics.hearth.platform.PasskeyPrompt
 
@@ -63,7 +64,7 @@ import com.danvics.hearth.platform.PasskeyPrompt
  */
 @Composable
 fun SignInScreen(
-    @DrawableRes mark: Int,
+    mark: AppIconLayers,
     model: SignInModel,
     passkeys: PasskeyPrompt,
     server: String,
@@ -86,7 +87,7 @@ fun SignInScreen(
             verticalArrangement = Arrangement.Center,
         ) {
             Column(Modifier.widthIn(max = 420.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Icon(painterResource(mark), null, Modifier.size(88.dp).align(Alignment.CenterHorizontally), tint = MaterialTheme.colorScheme.primary)
+                AppMark(mark, Modifier.align(Alignment.CenterHorizontally))
                 val other = ui.otherDevice
                 val email = ui.email
                 when {

@@ -331,7 +331,7 @@ speed() {
   adb logcat -c
   adb shell am start -W -n $pkg/.app.MainActivity --es hearth.origin "$origin" >/dev/null
   sleep 4
-  for t in Files Notes Talk Library Home Files Notes Talk Library Home; do tap "$t" last || true; sleep 2; done
+  for t in Files Notes Library Home Files Notes Library Home; do tap "$t" last || true; sleep 2; done
   sleep 3
   tap Files || true; sleep 1
   tap Photos || true; sleep 4
@@ -491,9 +491,27 @@ links_check() {
   adb shell input keyevent KEYCODE_BACK
   # An area not native yet: its web screen, signed in by a web ticket
   # (the stand-in's page shows the path it landed on).
-  open_ "$origin/talk/r/42"
-  on_screen phone-links-web-talk "/talk/r/42"
+  open_ "$origin/calendar/week"
+  on_screen phone-links-web-calendar "/calendar/week"
   adb shell input keyevent KEYCODE_BACK
+  # A Talk link: Hearth Talk's, an app of its own, never a web screen
+  # here. With Hearth Talk installed (the lane installs it) the link starts
+  # it; without it, "Get Hearth Talk".
+  open_ "$origin/talk/r/42"
+  if adb shell pm path com.danvics.hearth.talk >/dev/null 2>&1; then
+    sleep 3
+    mkdir -p "$out/shots"
+    adb exec-out screencap -p > "$out/shots/phone-links-talk-app.png"
+    if adb shell dumpsys activity activities | grep -E "mResumedActivity|topResumedActivity" | grep -q "com.danvics.hearth.talk"; then
+      echo "phone-links-talk-app: Hearth Talk in front"
+    else
+      echo "phone-links-talk-app: Hearth Talk not in front" >&2; failed+=(phone-links-talk-app)
+    fi
+    adb shell am force-stop com.danvics.hearth.talk
+  else
+    on_screen phone-links-get-talk "Get Hearth Talk"
+    adb shell input keyevent KEYCODE_BACK
+  fi
   local host; host=$(sed -n 's|^val hearthOrigin = "https://\([^"]*\)"|\1|p' android/app/build.gradle.kts)
   {
     echo "\$ pm get-app-links $pkg"
@@ -836,7 +854,7 @@ release_links() {
 
 # The signed release APK used as a person would, against live Hearth: the
 # temporary account typed into sign-in, then Home, Files, a folder, an
-# office document and a PDF, Notes, Talk and the Library, light and dark, each screen kept as
+# office document and a PDF, Notes and the Library (Talk is Hearth Talk's), light and dark, each screen kept as
 # phone-release-<theme>-<screen>.png; then cold starts from the app's own
 # cache (median of five, "Fully drawn").
 release_walk() {
@@ -897,7 +915,6 @@ release_walk() {
       sleep 1; adb exec-out screencap -p > "$p-office.png"; adb shell input keyevent KEYCODE_BACK; sleep 2; }
     tap Reading.pdf && { sleep 10; adb exec-out screencap -p > "$p-pdf.png"; adb shell input keyevent KEYCODE_BACK; sleep 2; }
     tap Notes last || true; sleep 8; adb exec-out screencap -p > "$p-notes.png"
-    tap Talk last || true; sleep 8; adb exec-out screencap -p > "$p-talk.png"
     tap Library last || true; sleep 8; adb exec-out screencap -p > "$p-library.png"
     tap Home || true; sleep 1
   done

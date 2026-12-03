@@ -26,6 +26,13 @@ sealed interface LinkRoute {
     /** An emailed sign-in link ([url] whole: its address, code and state
      *  are in the fragment, which the core reads). */
     data class SignIn(val url: String) : LinkRoute
+
+    /**
+     * A Talk link, at [next] ("/talk/r/12"): Talk is an app of its own,
+     * Hearth Talk (Maintainer, 2026-12-03), never a screen of this one; the
+     * link is handed to it, or "Get Hearth Talk" is offered.
+     */
+    data class Talk(val next: String) : LinkRoute
 }
 
 /**
@@ -41,9 +48,11 @@ sealed interface LinkRoute {
  *                             /files/library): its web screen
  *   /files, /files/<view>     Files at the root (Recent, Favourites and the
  *                             other views are not native yet)
- *   /talk..., /calendar...    that area's web screen, path and
- *                             query kept (/talk/r/<id>); /mail... is the
- *                             browser's (Mail is the phone's own app)
+ *   /talk...                  Hearth Talk's (an app of its own), path and
+ *                             query kept (/talk/r/<id>)
+ *   /calendar...              its web screen, path and query kept;
+ *                             /mail... is the browser's (Mail is the
+ *                             phone's own app)
  *   /s/<token>[/...]          the share's public page
  *   /app/signin/...           an emailed sign-in link
  *
@@ -67,7 +76,8 @@ class LinkRouter(origin: String) {
             "files" -> if (segments.getOrNull(1) == LIBRARY) LinkRoute.Web(webNext(uri)) else LinkRoute.Files(filesPath(segments.drop(1)))
             "reader" -> LinkRoute.Web("/files/$LIBRARY")
             // Mail is the phone's own app (2026-12-01): /mail is the browser's.
-            "talk", "calendar" -> LinkRoute.Web(webNext(uri))
+            "talk" -> LinkRoute.Talk(webNext(uri))
+            "calendar" -> LinkRoute.Web(webNext(uri))
             "app" -> if (segments.getOrNull(1) == "signin") LinkRoute.SignIn(link) else null
             else -> null
         }

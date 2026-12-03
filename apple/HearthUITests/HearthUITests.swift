@@ -40,7 +40,7 @@ final class HearthUITests: XCTestCase {
 
     // MARK: Flows
 
-    /// Sign in as demo: Home, Files, /Big, Notes, Talk and the Library in the app's
+    /// Sign in as demo: Home, Files, /Big, Notes and the Library in the app's
     /// frame, Settings, connect, sign out.
     func testDemo() throws {
         try requireStandin()
@@ -78,10 +78,12 @@ final class HearthUITests: XCTestCase {
         shot("demo", "05-big-scrolled")
         #endif
 
-        // Notes, Talk and the Library: Hearth's pages in the app's frame
-        // (the stand-in's plain page, which shows its path).
-        // Talk last: the covered foot and back are checked on its page next.
-        for (name, id) in [("Notes", "notes"), ("Library", "reader"), ("Talk", "talk")] {
+        // Notes and the Library: Hearth's pages in the app's frame (the
+        // stand-in's plain page, which shows its path); Talk is Hearth
+        // Talk, an app of its own, with no tab here.
+        // The Library last: the covered foot and back are checked on its page next.
+        XCTAssertFalse(app.tabBars.buttons["Talk"].exists || element("nav.talk").exists, "Talk is not Hearth's")
+        for (name, id) in [("Notes", "notes"), ("Library", "reader")] {
             if split {
                 sidebar("nav.\(id)")
             } else {
@@ -101,8 +103,12 @@ final class HearthUITests: XCTestCase {
         XCTAssertGreaterThan(Int(shown) ?? 0, 0, "covered foot: \(inset.label)")
         XCTAssertFalse(element("web.back").exists)
         app.links["Further"].tap()
+        // A tap while the place's page is still loading (its progress line
+        // under the bar) can be lost: once more if nothing followed it
+        // (EAS build 86a6902c, light at the default size).
+        if !element("web.back").waitForExistence(timeout: 8) { app.links["Further"].tap() }
         wait("web.back")
-        shot("demo", "06-talk-further")
+        shot("demo", "06-library-further")
         tap("web.back")
         XCTAssertTrue(element("web.back").waitForNonExistence(timeout: 10))
         #endif
@@ -228,11 +234,19 @@ final class HearthUITests: XCTestCase {
         tap("web.done")
         app.terminate()
 
-        launch(reset: false, link: "hearth:///talk")
+        launch(reset: false, link: "hearth:///calendar")
         wait("web.done")
         Thread.sleep(forTimeInterval: 2)
         shot("links", "03-web-screen")
         tap("web.done")
+        // A Talk link: Hearth Talk's (not installed on the simulator), so
+        // "Get Hearth Talk"; no web screen.
+        app.terminate()
+        launch(reset: false, link: "hearth:///talk/r/42")
+        wait("talk.sheet")
+        XCTAssertFalse(element("web.done").exists)
+        shot("links", "04-get-talk")
+        tap("talk.notnow")
         files()
     }
 
@@ -828,13 +842,13 @@ final class HearthUITests: XCTestCase {
             goTo("myFiles")
             tap("file.Documents")
             tap("file.Letters")
-            // Two deep, then another folder's row, a place, Home, a web place (Talk).
+            // Two deep, then another folder's row, a place, Home, a web place (the Library).
             sidebar("place./Documents")
             wait("file.Contract.pdf")
             sidebar("place.recent")
             sidebar("nav.home")
             wait("home")
-            sidebar("nav.talk")
+            sidebar("nav.reader")
             wait("web.page")
             XCTAssertEqual(app.state, .runningForeground, "round \(round): the app went down")
         }
@@ -864,9 +878,9 @@ final class HearthUITests: XCTestCase {
         wait("file.Shopping.txt", timeout: 30)
         shot("live", "02-notes")
         if split {
-            sidebar("nav.talk")
+            sidebar("nav.reader")
         } else {
-            app.tabBars.buttons["Talk"].tap()
+            app.tabBars.buttons["Library"].tap()
         }
         wait("web.page", timeout: 30)
     }
@@ -1190,28 +1204,17 @@ final class HearthUITests: XCTestCase {
         #endif
     }
 
-    /// Opens a place: the sidebar on iPad and Mac, the chips on phones
-    /// (Shared's three: its chip, then the segment).
+    /// Opens a place: the sidebar on iPad and Mac, the places' menu at the
+    /// bar's start on phones.
     private func goTo(_ place: String) {
         if split {
             sidebar("place.\(place)")
             return
         }
-        let segments = ["sharedByMe": "By you", "links": "Links"]
-        let chip = element("place.chip.\(segments[place] == nil ? place : "sharedWithMe")")
-        XCTAssertTrue(chip.waitForExistence(timeout: 10), "\(place) has no chip")
-        // At the largest text sizes the row of chips scrolls sideways: it is
-        // moved until the chip lies within the screen (judged by frames;
-        // hittability cannot be asked of a chip off the screen).
-        let chips = element("place.chips")
-        for _ in 0..<4 where chip.frame.maxX > app.frame.maxX - 8 { chips.swipeLeft() }
-        for _ in 0..<4 where chip.frame.minX < 8 { chips.swipeRight() }
-        chip.tap()
-        if let segment = segments[place] {
-            let b = app.buttons[segment].firstMatch
-            XCTAssertTrue(b.waitForExistence(timeout: 5), "no segment \(segment)")
-            b.tap()
-        }
+        let titles = ["myFiles": "My files", "recent": "Recent", "favourites": "Favourites", "sharedWithMe": "Shared with you",
+                      "sharedByMe": "Shared by you", "links": "Links", "offline": "Offline"]
+        tap("place.menu")
+        choose("place.chip.\(place)", titles[place] ?? place)
     }
 
     /// A row's swipe on iOS (towards the end: Make available offline;

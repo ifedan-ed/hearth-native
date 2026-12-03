@@ -1,61 +1,27 @@
 package com.danvics.hearth
 
-import android.content.Intent
-import android.net.Uri
-import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.performClick
 import androidx.lifecycle.Lifecycle
-import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
-import com.danvics.hearth.Flows.until
-import com.danvics.hearth.share.ShareActivity
 import com.danvics.hearth.transfers.Uploads
 import kotlinx.coroutines.runBlocking
-import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
-import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import java.io.File
 
 /**
- * Send to Hearth from another app (the share sheet's intent), and the
- * background transfers carrying on after the screens are gone.
+ * The background transfers carrying on after the screens are gone. (No
+ * share target: documents reach Hearth through the DocumentsProvider
+ * only, Maintainer 2026-12-02.)
  */
-@OptIn(ExperimentalTestApi::class)
 @RunWith(AndroidJUnit4::class)
-class ShareAndWorkTest {
-    @get:Rule val compose = createEmptyComposeRule()
+class BackgroundWorkTest {
     private val ctx = InstrumentationRegistry.getInstrumentation().targetContext
 
     @Before fun clean() = Device.resetStandin()
-
-    @Test
-    fun sharedFromAnotherAppIsUploaded() {
-        val core = Device.signedInDemo()
-        val file = File(ctx.cacheDir, "Shared photo.jpg").apply { writeBytes(ByteArray(50_000) { (it % 251).toByte() }) }
-        val intent = Intent(ctx, ShareActivity::class.java).setAction(Intent.ACTION_SEND).setType("image/jpeg")
-            .putExtra(Intent.EXTRA_STREAM, Uri.fromFile(file))
-        ActivityScenario.launch<ShareActivity>(intent).use { s ->
-            compose.until("folder-picker")
-            Device.shot("share-target")
-            compose.until("pick:Photos")
-            compose.onNodeWithTag("pick:Photos").performClick()
-            compose.waitUntil(Flows.WAIT) { compose.onAllNodes(androidx.compose.ui.test.hasTestTag("pick:Photos")).fetchSemanticsNodes().isEmpty() }
-            compose.onNodeWithTag("picker-ok").performClick()
-            val until = System.currentTimeMillis() + 30_000
-            while (s.state != Lifecycle.State.DESTROYED && System.currentTimeMillis() < until) Thread.sleep(200)
-            if (s.state != Lifecycle.State.DESTROYED) Device.shot("failed-share-target")
-            assertEquals(Lifecycle.State.DESTROYED, s.state)
-        }
-        awaitUploaded(core, "/Photos", "Shared photo.jpg", 50_000)
-    }
 
     @Test
     fun transfersGoOnAfterTheActivityIsGone() {

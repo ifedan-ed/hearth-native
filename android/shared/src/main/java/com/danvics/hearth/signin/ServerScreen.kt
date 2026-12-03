@@ -1,5 +1,7 @@
 package com.danvics.hearth.signin
 
+import com.danvics.hearth.ui.AppIconLayers
+import com.danvics.hearth.ui.AppMark
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -8,12 +10,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -30,12 +30,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import androidx.annotation.DrawableRes
 import com.danvics.hearth.shared.R
 import com.danvics.hearth.ui.HearthTheme
 import kotlinx.coroutines.Dispatchers
@@ -50,7 +48,7 @@ import kotlinx.coroutines.withContext
  * Server field offers it (the last one used).
  */
 @Composable
-fun ServerScreen(@DrawableRes mark: Int, onKept: () -> Unit) {
+fun ServerScreen(mark: AppIconLayers, onKept: () -> Unit) {
     HearthTheme(primary = "") {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column(
@@ -59,7 +57,7 @@ fun ServerScreen(@DrawableRes mark: Int, onKept: () -> Unit) {
                 verticalArrangement = Arrangement.Center,
             ) {
                 Column(Modifier.widthIn(max = 420.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Icon(painterResource(mark), null, Modifier.size(88.dp).align(Alignment.CenterHorizontally), tint = MaterialTheme.colorScheme.primary)
+                    AppMark(mark, Modifier.align(Alignment.CenterHorizontally))
                     ServerField(current = null, onKept = onKept, enabled = true, withContinue = true)
                 }
             }

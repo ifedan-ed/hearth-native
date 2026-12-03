@@ -1,54 +1,12 @@
-// Hearth's shared pieces on Apple (docs/design.md, "Components"): the round
-// quick action, the soft card, the avatar, the kinds' colours. Every
+// Hearth's shared pieces on Apple (docs/design.md, "Components"): the
+// avatar, the kinds' colours (the icons, the mark and the prominent buttons
+// are SharedUI's, shared with Hearth Talk). Every
 // screen builds from these and the colours, so a card or a row looks the
 // same everywhere and the same as on Android.
 
 import HearthCore
 import HearthKit
 import SwiftUI
-
-/// A round quick action (Home's Upload photos, New folder): a 64 pt soft
-/// circle with the icon, its label under it.
-struct RoundAction: View {
-    let icon: String
-    let title: String
-    let id: String
-    let action: () -> Void
-    @Environment(\.colours) private var colours
-    @ScaledMetric private var circle: CGFloat = 64
-
-    var body: some View {
-        Button(action: action) {
-            VStack(spacing: 8) {
-                HearthIcon(name: icon, size: 26)
-                    .foregroundStyle(Color(colours.text))
-                    .frame(width: circle, height: circle)
-                    .background(Color(colours.fill), in: Circle())
-                Text(title)
-                    .font(.subheadline)
-                    .foregroundStyle(Color(colours.text))
-                    .multilineTextAlignment(.center)
-                    .lineLimit(2)
-            }
-            .frame(maxWidth: .infinity)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier(id)
-    }
-}
-
-/// A soft card: the fill colour, 20 pt corners, no edge, no shadow.
-struct SoftCard<Content: View>: View {
-    @ViewBuilder let content: Content
-    @Environment(\.colours) private var colours
-
-    var body: some View {
-        content
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color(colours.fill), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-    }
-}
 
 /// The person's initials in a round accent badge.
 struct Avatar: View {
@@ -57,8 +15,12 @@ struct Avatar: View {
     @Environment(\.colours) private var colours
 
     var body: some View {
+        // Sized to the circle, not Dynamic Type: at the largest sizes the
+        // two initials outgrew the circle. The button holding it is read
+        // out by its own label.
         Text(Self.initials(name))
-            .font(size >= 48 ? .headline : .footnote.weight(.semibold))
+            .font(.system(size: size * 0.4, weight: .semibold))
+            .lineLimit(1)
             .foregroundStyle(Color(colours.accentSoftText))
             .frame(width: size, height: size)
             .background(Color(colours.accentSoft), in: Circle())

@@ -73,6 +73,8 @@ struct RootView: View {
         .sheet(item: publicLink) { link in
             WebSheet(request: URLRequest(url: link.url), title: "Shared link") { app.routeOpened() }
         }
+        // Talk is Hearth Talk's: a Talk link opens that app, or offers it.
+        .modifier(TalkHandoff())
         .onAppear { app.budgets.step("root") }
         .task { await app.run() }
     }
@@ -203,5 +205,59 @@ extension SignedInView {
     /// The open shown in the kept Office page; closing the cover closes it.
     private var keptOpen: Binding<KeptOpen?> {
         Binding(get: { kept?.showing }, set: { if $0 == nil { kept?.close() } })
+    }
+}
+
+/// A Talk link (LinkRoute.talk) handed to Hearth Talk, an app of its own
+/// (Maintainer, 2026-12-03: no Talk inside Hearth): opened at the chat through
+/// its "hearthtalk:" scheme; when the system has no app for it, a small
+/// sheet, "Get Hearth Talk", with the way to Hearth's Get the apps page.
+struct TalkHandoff: ViewModifier {
+    @Environment(AppModel.self) private var app
+    @State private var offer = false
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: app.route, initial: true) {
+                guard case .talk(let path) = app.route else { return }
+                app.routeOpened()
+                guard let url = LinkRouter.talkAppURL(path) else { return }
+                // SystemLinks answers on the main actor. OpenURLAction's
+                // completion came on another thread on the Mac, and setting
+                // the sheet's state there crashed the app (testLinks).
+                Task { @MainActor in
+                    if !(await SystemLinks.open(url)) { offer = true }
+                }
+            }
+            .sheet(isPresented: $offer) {
+                GetTalkSheet(getTheApps: app.links.getTheApps) { offer = false }
+                    .presentationDetents([.medium])
+            }
+    }
+}
+
+/// "Get Hearth Talk": the app's name, and Get the apps (Hearth's page,
+/// in the browser) or Not now.
+struct GetTalkSheet: View {
+    let getTheApps: URL
+    let done: () -> Void
+    @Environment(\.openURL) private var openURL
+    @Environment(\.colours) private var colours
+
+    var body: some View {
+        VStack(spacing: 16) {
+            HearthIcon(name: "ic_app_talk", size: 48).foregroundStyle(Color(colours.accent))
+            Text("Get Hearth Talk").font(.title2.weight(.semibold))
+            ProminentButton(title: "Get the apps", id: "talk.get") {
+                openURL(getTheApps)
+                done()
+            }
+            Button("Not now", action: done).accessibilityIdentifier("talk.notnow")
+        }
+        .padding(24)
+        .frame(maxWidth: 420)
+        // A container, so its buttons keep their own identifiers.
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("talk.sheet")
     }
 }

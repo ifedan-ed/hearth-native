@@ -36,6 +36,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -59,6 +63,8 @@ import com.danvics.hearth.files.rememberNewActions
 import com.danvics.hearth.home.HomeScreen
 import com.danvics.hearth.links.LinkModel
 import com.danvics.hearth.links.LinkRoute
+import com.danvics.hearth.links.GetTalkSheet
+import com.danvics.hearth.links.TalkHandoff
 import com.danvics.hearth.links.ShareScreen
 import com.danvics.hearth.links.WebScreen
 import com.danvics.hearth.links.WebViews
@@ -82,11 +88,10 @@ import com.danvics.hearth.updates.UpdateModel
 import com.danvics.hearth.updates.UpdateRow
 import com.danvics.hearth.signin.SignInScreen
 import com.danvics.hearth.ui.Avatar
-import com.danvics.hearth.ui.FloatingSearch
 import com.danvics.hearth.ui.HearthTheme
 import com.danvics.hearth.ui.NavItem
-import com.danvics.hearth.ui.PillBar
-import com.danvics.hearth.ui.PlusButton
+import com.danvics.hearth.ui.BottomBar
+import com.danvics.hearth.ui.NewButton
 import com.danvics.hearth.ui.Sidebar
 import java.net.URI
 import kotlinx.coroutines.Dispatchers
@@ -135,7 +140,7 @@ fun HearthRoot(services: CoreServices, passkeys: PasskeyPrompt, links: LinkModel
                 }
                 val activity = androidx.activity.compose.LocalActivity.current
                 SignInScreen(
-                    R.drawable.ic_launcher_monochrome, model, passkeys,
+                    com.danvics.hearth.ui.AppIconLayers(R.drawable.ic_launcher_background, R.drawable.ic_launcher_foreground), model, passkeys,
                     server = services.origin,
                     // Another Hearth kept: the activity is made again over
                     // a core for it (HearthApplication.services).
@@ -163,7 +168,6 @@ private object Places {
     const val FILES = "files"
     const val LIBRARY = "library"
     const val NOTES = "notes"
-    const val TALK = "talk"
     const val SETTINGS = "settings"
     /** Settings, Contacts and Calendar. */
     const val CONTACTS_CALENDAR = "contacts-calendar"
@@ -174,11 +178,11 @@ private class WebArea(val app: String, val place: String, val path: String, val 
 
 /**
  * What a phone is for (Maintainer, 2026-11-29: "App must not have everything.
- * Just things people need to be on mobile", "Talk in mobile too";
- * 2026-11-30: "No notes? It's important."; 2026-12-01: Mail is the
- * phone's own app over ActiveSync, the Library a main place): files,
- * Notes, Talk and the reader's Library (with Files), each when the
- * account has the app.
+ * Just things people need to be on mobile"; 2026-11-30: "No notes? It's
+ * important."; 2026-12-01: Mail is the phone's own app over ActiveSync,
+ * the Library a main place; 2026-12-03: Talk is Hearth Talk, an app of
+ * its own): files, Notes and the reader's Library (with Files), each when
+ * the account has the app. A Talk link goes to Hearth Talk (TalkHandoff).
  * Office documents, PDFs and books open from Files full screen; contacts,
  * calendars and tasks sync into the phone's own apps. The rest of Hearth
  * stays in the browser.
@@ -187,7 +191,6 @@ private val webAreas = listOf(
     // The Library comes with Files: everyone with files has it, and
     // Hearth lists no app of its own for it.
     WebArea("notes", Places.NOTES, "/notes", R.string.notes, R.drawable.ic_app_notes, R.drawable.ic_app_notes_on),
-    WebArea("talk", Places.TALK, "/talk", R.string.talk, R.drawable.ic_app_talk, R.drawable.ic_app_talk_on),
     WebArea("files", Places.LIBRARY, "/files/library", R.string.library, R.drawable.ic_app_library, R.drawable.ic_app_library_on),
 )
 
@@ -253,7 +256,11 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
     }
     val snackbar = remember { SnackbarHostState() }
     val prefs = remember { app.getSharedPreferences("shell", Context.MODE_PRIVATE) }
+    // The Files app's tip shows on one Home only: marked seen as it
+    // shows, so the next start has a plain Home (it stays for this one
+    // until closed).
     var filesAppCard by remember { mutableStateOf(!prefs.getBoolean(FILES_APP_SEEN, false)) }
+    LaunchedEffect(Unit) { if (filesAppCard) prefs.edit().putBoolean(FILES_APP_SEEN, true).apply() }
     val noApp = stringResource(R.string.no_app)
     val scope = rememberCoroutineScope()
     val openFilesApp: () -> Unit = { if (!SystemFiles.open(context)) scope.launch { snackbar.showSnackbar(noApp) } }
@@ -307,6 +314,7 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
 
     // A link, opened now or before signing in, is followed here.
     val link by links.route.collectAsState()
+    var getTalk by remember { mutableStateOf(false) }
     LaunchedEffect(link) {
         // A link leaves an open in the kept page: it goes back to waiting.
         if (link is LinkRoute.Files || link is LinkRoute.Web) {
@@ -334,9 +342,14 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
                 }
                 links.done(l)
             }
+            is LinkRoute.Talk -> {
+                if (!TalkHandoff.open(app, services.origin, l.next)) getTalk = true
+                links.done(l)
+            }
             else -> Unit
         }
     }
+    if (getTalk) GetTalkSheet(onGet = { TalkHandoff.getTheApps(app, services.origin) }, onDismiss = { getTalk = false })
     // The web places load ahead, once the first screen is up, so the first
     // visit shows a page, not a loading one.
     LaunchedEffect(views) {
@@ -381,17 +394,15 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
     fun Content(key: String, onBack: (() -> Unit)?) {
         when (key) {
             Places.HOME -> HomeScreen(
-                files, newActions,
-                filesAppCard = filesAppCard,
+                files,
+                filesAppTip = filesAppCard,
                 onFilesApp = openFilesApp,
-                onDismissFilesApp = {
-                    filesAppCard = false
-                    prefs.edit().putBoolean(FILES_APP_SEEN, true).apply()
-                },
+                onDismissFilesApp = { filesAppCard = false },
                 onOpen = openEntry,
                 onSeeAll = { place = Places.FILES; files.show(Place.Recent) },
                 onSeeFavourites = { place = Places.FILES; files.show(Place.Favourites) },
-                headActions = accountButton,
+                onSearch = { place = Places.FILES; files.search("") },
+                account = accountButton,
                 offer = if (contactsCard) ({
                     ContactsCalendarCard(accounts, onDone = { contactsCard = false }, onDenied = { open(Places.CONTACTS_CALENDAR) })
                 }) else null,
@@ -453,24 +464,35 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
             } else {
                 // Back from another main place goes Home first, as Android's own apps do.
                 BackHandler(enabled = place != Places.HOME) { place = Places.HOME }
+                val plus: (() -> Unit)? = when (place) {
+                    Places.HOME, Places.FILES -> ({ newSheet = true })
+                    Places.NOTES -> newNote
+                    else -> null
+                }
+                // New hides while the content scrolls on (towards its end) and
+                // comes back as it scrolls back or settles at its end, where
+                // the lists leave room under it: it never sits over a row or
+                // a heading being scrolled to (Gmail's and Drive's way).
+                var newShown by remember(place) { mutableStateOf(true) }
+                val hideOnScroll = remember(place) {
+                    object : NestedScrollConnection {
+                        override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                            if (consumed.y < -1f) newShown = false
+                            if (consumed.y > 1f || available.y < -1f) newShown = true
+                            return Offset.Zero
+                        }
+                    }
+                }
                 Column(Modifier.fillMaxSize()) {
-                    Box(Modifier.weight(1f).drawWithContent { drawContent(); Timings.end(Timings.tab(place)) }) { Content(place, onBack = null) }
-                    PhoneFoot(
-                        items = items,
-                        selected = place,
-                        onSelect = select,
-                        search = (place == Places.HOME || (place == Places.FILES && files.query == null)),
-                        onSearch = { place = Places.FILES; files.search("") },
-                        plus = when (place) {
-                            Places.HOME, Places.FILES -> ({ newSheet = true })
-                            Places.NOTES -> newNote
-                            else -> null
-                        },
-                    )
+                    Box(Modifier.weight(1f).nestedScroll(hideOnScroll).drawWithContent { drawContent(); Timings.end(Timings.tab(place)) }) {
+                        Content(place, onBack = null)
+                        if (plus != null) PhoneNew(plus, newShown, Modifier.align(Alignment.BottomEnd))
+                    }
+                    PhoneFoot(items = items, selected = place, onSelect = select)
                 }
             }
         }
-        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = if (wide) 16.dp else 140.dp))
+        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = if (wide) 16.dp else 88.dp))
     } }
 
     if (newSheet) NewSheet(newActions, onDismiss = { newSheet = false })
@@ -482,32 +504,29 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
     }
 }
 
-/** The phones' foot: the search field (where there is something to
- *  search), the pill of main places and the round New button (where
- *  something can be made). Hidden while the keyboard is up. */
+/** The phones' foot: Material's bottom navigation bar with the main
+ *  places. Hidden while the keyboard is up. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun PhoneFoot(
-    items: List<NavItem>,
-    selected: String,
-    onSelect: (NavItem) -> Unit,
-    search: Boolean,
-    onSearch: () -> Unit,
-    plus: (() -> Unit)?,
-) {
+private fun PhoneFoot(items: List<NavItem>, selected: String, onSelect: (NavItem) -> Unit) {
     if (WindowInsets.isImeVisible) return
-    Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp)) {
-        if (search) {
-            FloatingSearch(onSearch)
-            Spacer(Modifier.height(10.dp))
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            PillBar(items, selected, onSelect, Modifier.weight(1f))
-            if (plus != null) {
-                Spacer(Modifier.width(12.dp))
-                PlusButton(stringResource(R.string.new_), "plus", plus)
-            }
-        }
+    BottomBar(items, selected, onSelect)
+}
+
+/** The New button over the content's bottom end (where something can be
+ *  made): slides away while [shown] is false (the content scrolling on),
+ *  and is hidden with the keyboard as the bar is. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PhoneNew(onClick: () -> Unit, shown: Boolean, modifier: Modifier) {
+    if (WindowInsets.isImeVisible) return
+    androidx.compose.animation.AnimatedVisibility(
+        visible = shown,
+        modifier = modifier,
+        enter = androidx.compose.animation.scaleIn() + androidx.compose.animation.fadeIn(),
+        exit = androidx.compose.animation.scaleOut() + androidx.compose.animation.fadeOut(),
+    ) {
+        NewButton(stringResource(R.string.new_), "plus", onClick, Modifier.padding(16.dp))
     }
 }
 

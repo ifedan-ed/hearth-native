@@ -1,8 +1,10 @@
-// Home, where the app opens (docs/design.md, "Home"): the round quick
-// actions (Upload photos, Upload files, Scan, New folder; into one's
-// top folder), the one-time card pointing to Hearth in the Files app
-// (iPhone and iPad), the recent files in a soft card, and the favourites
-// in another when there are any (both in Hearth's order). Drawn from the
+// Home, where the app opens (docs/design.md, "Home"), as Files and Notes
+// open: the large title with search in the bar, New ("+", into one's top
+// folder; making things is New's, no row of round buttons on the page)
+// and the account in the toolbar (HomeToolbar, Shells.swift), a one-time tip pointing to
+// Hearth in the Files app (iPhone and iPad), then plain lists of the
+// recent files and the favourites (when there are any) under their
+// headings, both in Hearth's order. Drawn from the
 // device's cache first; Hearth's answer follows behind.
 
 import HearthCore
@@ -22,83 +24,80 @@ struct HomeView: View {
     let seeFavourites: () -> Void
     @Environment(AppModel.self) private var app
     @Environment(\.colours) private var colours
-    /// Home's card about the Files app was dismissed.
+    /// The Files app's tip was shown once (marked as it shows: the next
+    /// start has a plain Home).
     @AppStorage("home.filesAppSeen") private var filesAppSeen = false
+    /// The tip shows on this Home until closed (read once, at the start).
+    @State private var filesAppTip = false
+    @State private var query = ""
     private static let formats = Formats()
-    /// How many recent files the card lists before "See all".
-    private static let shown = 8
-    /// How many favourites their card lists before "See all".
+    /// How many recent files Home lists before "See all": five, so the
+    /// favourites start above the fold.
+    private static let shown = 5
+    /// How many favourites Home lists before "See all".
     private static let favouritesShown = 5
+    /// Home's widest column (iPad, Mac).
+    private static let column: CGFloat = 720
 
     var body: some View {
         let recent = files.homePlace(.recent)
         let favourites = files.homePlace(.favourites)
         ScrollView {
-            VStack(spacing: 16) {
-                quickActions
+            // A plain stack: Home holds a dozen rows at most, and every one
+            // is in the tree (lazily, the favourites below the fold at the
+            // largest text were not there to be found).
+            VStack(alignment: .leading, spacing: 0) {
                 #if os(iOS)
-                if !filesAppSeen { filesAppCard }
+                if filesAppTip { filesAppRow }
                 #endif
-                SoftCard {
-                    VStack(alignment: .leading, spacing: 0) {
-                        HStack {
-                            Text("Recent").font(.headline)
-                            Spacer()
-                            if recent.count > 0 {
-                                Button("See all", action: seeAll).accessibilityIdentifier("home.seeall")
-                            }
-                        }
-                        .padding(.horizontal, gutter)
-                        .padding(.top, 14)
-                        .padding(.bottom, 4)
-                        if recent.count > 0 {
-                            ForEach(0..<min(recent.count, Self.shown), id: \.self) { i in
-                                if let row = recent.row(at: i), !row.notPlaced {
-                                    FileRow(entry: row.entry, formats: Self.formats, files: files, presenter: presenter, app: app,
-                                            swipes: false)
-                                }
-                            }
-                            // The cold start's end: Home's rows on screen.
-                            .onAppear { app.budgets.homeShown() }
-                        } else if recent.known {
-                            ContentUnavailableView { Label { Text("No recent files") } icon: { HearthIcon(name: "ic_clock", size: 48) } }
-                                .frame(minHeight: 240)
-                        } else {
-                            // Not read yet and nothing cached: the card keeps
-                            // its height, no spinner.
-                            Color.clear.frame(height: 240)
+                SectionHead(title: "Recent", seeAll: recent.count > 0 ? seeAll : nil, id: "home.seeall")
+                if recent.count > 0 {
+                    ForEach(0..<min(recent.count, Self.shown), id: \.self) { i in
+                        if let row = recent.row(at: i), !row.notPlaced {
+                            FileRow(entry: row.entry, formats: Self.formats, files: files, presenter: presenter, app: app,
+                                    swipes: false)
                         }
                     }
-                    .padding(.bottom, 8)
+                    // The cold start's end: Home's rows on screen.
+                    .onAppear { app.budgets.homeShown() }
+                } else if recent.known {
+                    ContentUnavailableView { Label { Text("No recent files") } icon: { HearthIcon(name: "ic_clock", size: 48) } }
+                        .frame(maxWidth: .infinity, minHeight: 240)
+                } else {
+                    // Not read yet and nothing cached: the place is held,
+                    // no spinner.
+                    Color.clear.frame(height: 240)
                 }
-                .accessibilityIdentifier("home.recent")
                 if favourites.count > 0 {
-                    SoftCard {
-                        VStack(alignment: .leading, spacing: 0) {
-                            HStack {
-                                Text("Favourites").font(.headline)
-                                Spacer()
-                                Button("See all", action: seeFavourites).accessibilityIdentifier("home.favourites.seeall")
-                            }
-                            .padding(.horizontal, gutter)
-                            .padding(.top, 14)
-                            .padding(.bottom, 4)
-                            ForEach(0..<min(favourites.count, Self.favouritesShown), id: \.self) { i in
-                                if let row = favourites.row(at: i) {
-                                    FileRow(entry: row.entry, formats: Self.formats, files: files, presenter: presenter, app: app,
-                                            swipes: false)
-                                }
+                    VStack(alignment: .leading, spacing: 0) {
+                        SectionHead(title: "Favourites", seeAll: seeFavourites, id: "home.favourites.seeall")
+                            .padding(.top, 12)
+                        ForEach(0..<min(favourites.count, Self.favouritesShown), id: \.self) { i in
+                            if let row = favourites.row(at: i) {
+                                FileRow(entry: row.entry, formats: Self.formats, files: files, presenter: presenter, app: app,
+                                        swipes: false)
                             }
                         }
-                        .padding(.bottom, 8)
                     }
+                    .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("home.favourites")
                 }
             }
-            .padding(.horizontal, gutter)
+            // A readable column on iPad and the Mac.
+            .frame(maxWidth: Self.column)
+            .frame(maxWidth: .infinity)
             .padding(.bottom, gutter)
         }
         .background(Color(colours.page))
+        .overlay {
+            // Search in the bar, as Files' own: the results over Home
+            // while there is text.
+            if !query.trimmingCharacters(in: .whitespaces).isEmpty {
+                SearchResults(search: files.search, files: files, presenter: presenter)
+                    .background(Color(colours.page))
+            }
+        }
+        .modifier(Searching(query: $query, files: files))
         .accessibilityIdentifier("home")
         .navigationTitle("Home")
         .refreshable {
@@ -109,50 +108,59 @@ struct HomeView: View {
             await recent.refresh()
             await favourites.refresh()
         }
-        .onAppear { app.budgets.step("home") }
-    }
-
-    /// The four round actions, spread across the width.
-    private var quickActions: some View {
-        HStack(alignment: .top, spacing: 4) {
-            RoundAction(icon: "ic_image_add", title: "Upload photos", id: "home.photos") { presenter.photosInto = "/" }
-            RoundAction(icon: "ic_upload", title: "Upload files", id: "home.files") { presenter.filesInto = "/" }
-            #if os(iOS)
-            if DocumentCamera.supported {
-                RoundAction(icon: "ic_scan", title: "Scan", id: "home.scan") { presenter.scanInto = "/" }
-            }
-            #endif
-            RoundAction(icon: "ic_folder_plus", title: "New folder", id: "home.folder") {
-                presenter.newName = ""
-                presenter.newFolderIn = "/"
+        .onAppear {
+            app.budgets.step("home")
+            if !filesAppSeen {
+                filesAppTip = true
+                filesAppSeen = true
             }
         }
-        .padding(.top, 8)
     }
 
     #if os(iOS)
-    /// Hearth in the Files app (the File Provider domain added at sign-in):
-    /// open it there, or dismiss the card for good.
-    private var filesAppCard: some View {
-        SoftCard {
-            HStack(spacing: 14) {
-                HearthIcon(name: "ic_app_files").foregroundStyle(Color(colours.accent))
-                Text("Hearth in the Files app").foregroundStyle(Color(colours.text))
-                Spacer(minLength: 4)
-                Button("Open") {
-                    if let url = URL(string: "shareddocuments://") { UIApplication.shared.open(url) }
-                }
-                .accessibilityIdentifier("home.filesapp.open")
-                Button { filesAppSeen = true } label: {
-                    HearthIcon(name: "ic_close", size: 18).foregroundStyle(Color(colours.muted))
-                }
-                .accessibilityLabel("Dismiss")
-                .accessibilityIdentifier("home.filesapp.dismiss")
+    /// Hearth in the Files app (the File Provider domain added at sign-in),
+    /// as a one-time tip: a quiet row with Open and a close button.
+    private var filesAppRow: some View {
+        HStack(spacing: 14) {
+            HearthIcon(name: "ic_app_files").foregroundStyle(Color(colours.accent))
+            Text("Hearth in the Files app").foregroundStyle(Color(colours.text))
+            Spacer(minLength: 4)
+            Button("Open") {
+                if let url = URL(string: "shareddocuments://") { UIApplication.shared.open(url) }
             }
-            .padding(.horizontal, gutter)
-            .frame(minHeight: 60)
+            .accessibilityIdentifier("home.filesapp.open")
+            Button { filesAppTip = false } label: {
+                HearthIcon(name: "ic_close", size: 18).foregroundStyle(Color(colours.muted))
+            }
+            .accessibilityLabel("Dismiss")
+            .accessibilityIdentifier("home.filesapp.dismiss")
         }
+        .padding(.horizontal, gutter)
+        .frame(minHeight: 52)
         .accessibilityIdentifier("home.filesapp")
     }
     #endif
+}
+
+/// A list's section heading on a page, as Files' and Notes' read: the
+/// title in bold, "See all" at its end when there is more.
+struct SectionHead: View {
+    let title: String
+    let seeAll: (() -> Void)?
+    let id: String
+    @Environment(\.colours) private var colours
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(title).font(.title3.weight(.semibold)).foregroundStyle(Color(colours.text))
+                .accessibilityAddTraits(.isHeader)
+            Spacer()
+            if let seeAll {
+                Button("See all", action: seeAll).accessibilityIdentifier(id)
+            }
+        }
+        .padding(.horizontal, gutter)
+        .padding(.top, 16)
+        .padding(.bottom, 4)
+    }
 }

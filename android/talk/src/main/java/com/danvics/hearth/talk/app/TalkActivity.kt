@@ -34,7 +34,7 @@ class TalkActivity : ComponentActivity() {
             return
         }
         val origin = ServerChoice.chosen(this) ?: run {
-            setContent { ServerScreen(R.drawable.ic_talk_mark, onKept = ::recreate) }
+            setContent { ServerScreen(com.danvics.hearth.ui.AppIconLayers(R.drawable.ic_launcher_background, R.drawable.ic_launcher_foreground), onKept = ::recreate) }
             return
         }
         val core = (application as TalkApplication).services(origin)

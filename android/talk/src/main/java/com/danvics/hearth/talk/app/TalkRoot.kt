@@ -76,7 +76,7 @@ fun TalkRoot(core: TalkCore, passkeys: PasskeyPrompt, answer: CallArgs?, onServe
                     r.data?.getStringExtra(Handoff.EXTRA_CODE)?.let(model::handoff)
                 }
                 SignInScreen(
-                    R.drawable.ic_talk_mark, model, passkeys,
+                    com.danvics.hearth.ui.AppIconLayers(R.drawable.ic_launcher_background, R.drawable.ic_launcher_foreground), model, passkeys,
                     server = core.origin,
                     onServerKept = onServerKept,
                     passkeysOffered = core.origin == BuildConfig.HEARTH_ORIGIN,
