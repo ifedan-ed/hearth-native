@@ -105,8 +105,8 @@ public final class ChatModel {
 
     /// The chat was opened: read up to its newest, then fetched from Hearth.
     public func opened() async {
-        attempt { try talk.markRead(roomId: roomId) }
         do {
+            try await talk.markRead(roomId: roomId)
             try await talk.syncRoom(roomId: roomId)
         } catch {
             self.error = CoreErrors.message(error)

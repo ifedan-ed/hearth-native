@@ -91,15 +91,14 @@ public final class ChatListModel {
         attempt { try talk.setMuted(roomId: chat.id, on: !chat.muted) }
     }
 
-    public func markRead(_ chat: Chat) {
-        attempt { try talk.markRead(roomId: chat.id) }
+    public func markRead(_ chat: Chat) async {
+        await run { try await self.talk.markRead(roomId: chat.id) }
     }
 
     /// The list's More menu: every chat read.
-    public func markAllRead() {
-        attempt {
-            for row in pinned + rows where row.chat.unread > 0 { try talk.markRead(roomId: row.id) }
-        }
+    public func markAllRead() async {
+        let unread = (pinned + rows).filter { $0.chat.unread > 0 }.map(\.id)
+        await run { for id in unread { try await self.talk.markRead(roomId: id) } }
     }
 
     public func errorSeen() {
