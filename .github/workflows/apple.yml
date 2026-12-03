@@ -4,7 +4,8 @@
 #   core   the core for Apple as one XCFramework (ci/apple/build-core.sh),
 #          cached by the core's hash: a Swift-only change never builds Rust
 #   quick  the app built for iOS and macOS, HearthKit's tests on macOS
-#   full   the UI tests on an iPhone and an iPad simulator and on the Mac,
+#   full   (main, and by hand) the UI tests on an iPhone and an iPad
+#          simulator and on the Mac,
 #          light and dark, the largest text size; the speed budgets; the
 #          screenshots as an artifact (ci/apple-shots.sh fetches them)
 #   talk   Hearth Talk built and its UI tests on an iPhone and an iPad
@@ -146,7 +147,11 @@ jobs:
           cd apple/HearthKit
           HN_STANDIN_ORIGIN=http://127.0.0.1:18991 swift run -c release provider-probe
 
+  # Hearth's whole UI suite: on main and by hand (workflow_dispatch). A
+  # branch's push runs its area's tests (the test rule: the full suite
+  # runs nightly), so the macOS runners go to the change at hand.
   full:
+    if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
     needs: quick
     runs-on: macos-26
     strategy:
