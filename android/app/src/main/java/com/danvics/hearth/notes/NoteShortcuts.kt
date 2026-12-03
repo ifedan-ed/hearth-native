@@ -54,6 +54,8 @@ object NoteShortcuts {
  * behind it.
  */
 class QuickNoteTile : TileService() {
+    // Before Android 14 the Intent form is the only one there is.
+    @android.annotation.SuppressLint("StartActivityAndCollapseDeprecated")
     override fun onClick() {
         super.onClick()
         val intent = NoteShortcuts.intent(this, quick = true)
