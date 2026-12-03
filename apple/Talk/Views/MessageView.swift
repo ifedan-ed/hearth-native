@@ -19,8 +19,12 @@ struct MessageView: View {
     let openMedia: (ChatMessage) -> Void
     @Environment(TalkAppModel.self) private var app
     @Environment(\.colours) private var colours
-    @ScaledMetric(relativeTo: .body) private var photoSide: CGFloat = 236
-    @ScaledMetric(relativeTo: .body) private var stickerSide: CGFloat = 176
+    @ScaledMetric(relativeTo: .body) private var photoScaled: CGFloat = 236
+    @ScaledMetric(relativeTo: .body) private var stickerScaled: CGFloat = 176
+    /// Pictures grow a little with the text (1.25 times at most): the
+    /// column keeps room for the bubbles beside them.
+    private var photoSide: CGFloat { min(photoScaled, 236 * 1.25) }
+    private var stickerSide: CGFloat { min(stickerScaled, 176 * 1.2) }
 
     private var message: ChatMessage { item.message }
     private var own: Bool { message.own }

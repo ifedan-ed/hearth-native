@@ -68,66 +68,94 @@ struct ChatListView: View {
 }
 
 /// The pinned chats: large round photos with the name under, the unread
-/// count on the photo's shoulder.
+/// count on the photo's shoulder. The photos grow with the text size up to
+/// 1.4 times; when three no longer fit (the accessibility sizes) the row
+/// scrolls sideways.
 struct PinnedRow: View {
     let rows: [ChatRow]
     let open: (Int64) -> Void
-    @ScaledMetric(relativeTo: .body) private var size: CGFloat = 84
+    @ScaledMetric(relativeTo: .body) private var scaled: CGFloat = 84
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    private var size: CGFloat { min(scaled, 84 * 1.4) }
 
     var body: some View {
-        HStack(alignment: .top, spacing: 0) {
-            ForEach(rows) { row in
-                Button { open(row.id) } label: {
-                    VStack(spacing: 8) {
-                        ChatAvatar(chat: row.chat, size: size)
-                            .overlay(alignment: .topTrailing) {
-                                if row.chat.unread > 0 {
-                                    UnreadBadge(count: row.chat.unread, muted: row.chat.muted, ring: TalkTheme.page)
-                                        .offset(x: 2, y: -2)
-                                }
-                            }
-                        Text(row.shortName)
-                            .font(.footnote.weight(.medium))
-                            .foregroundStyle(.primary)
-                            .lineLimit(1)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("pinned.\(row.shortName)")
+        if typeSize.isAccessibilitySize {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(alignment: .top, spacing: 16) { pins(width: size + 16) }
             }
+        } else {
+            HStack(alignment: .top, spacing: 0) { pins(width: nil) }
+        }
+    }
+
+    /// The pins: spread evenly, or `width` each in the scrolling row.
+    private func pins(width: CGFloat?) -> some View {
+        ForEach(rows) { row in
+            Button { open(row.id) } label: {
+                VStack(spacing: 8) {
+                    ChatAvatar(chat: row.chat, size: size)
+                        .overlay(alignment: .topTrailing) {
+                            if row.chat.unread > 0 {
+                                UnreadBadge(count: row.chat.unread, muted: row.chat.muted, ring: TalkTheme.page)
+                                    .offset(x: 2, y: -2)
+                            }
+                        }
+                    Text(row.shortName)
+                        .font(.footnote.weight(.medium))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                }
+                .frame(width: width)
+                .frame(maxWidth: width == nil ? .infinity : nil)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("pinned.\(row.shortName)")
         }
     }
 }
 
 /// One chat's row: the round photo, the name and time, the last message
-/// and the unread badge or the muted mark.
+/// and the unread badge or the muted mark. At the accessibility text sizes
+/// it stacks: the photo, the name in full, the time with the badge, then
+/// the last message on up to two lines.
 struct ChatRowView: View {
     let row: ChatRow
-    @ScaledMetric(relativeTo: .body) private var photo: CGFloat = 58
+    @ScaledMetric(relativeTo: .body) private var scaled: CGFloat = 58
     @Environment(\.colours) private var colours
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    /// The photo grows with the text up to 1.5 times.
+    private var photo: CGFloat { min(scaled, 58 * 1.5) }
 
     var body: some View {
-        HStack(spacing: 14) {
-            ChatAvatar(chat: row.chat, size: photo)
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(row.chat.name)
-                        .font(.body.weight(.semibold))
-                        .lineLimit(1)
-                    Spacer(minLength: 4)
-                    Text(row.time)
-                        .font(.subheadline.monospacedDigit())
-                        .foregroundStyle(row.chat.unread > 0 && !row.chat.muted ? Color(colours.accent) : .secondary)
+        Group {
+            if typeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 6) {
+                    ChatAvatar(chat: row.chat, size: photo)
+                    name
+                    HStack(spacing: 8) {
+                        time
+                        Spacer(minLength: 0)
+                        marks
+                    }
+                    RowLineView(line: row.line, lines: 2)
                 }
-                HStack(spacing: 8) {
-                    RowLineView(line: row.line)
-                    Spacer(minLength: 0)
-                    if row.chat.unread > 0 {
-                        UnreadBadge(count: row.chat.unread, muted: row.chat.muted)
-                    } else if row.chat.muted {
-                        HearthIcon(name: "ic_mute", size: 18).foregroundStyle(.tertiary)
+            } else {
+                HStack(spacing: 14) {
+                    ChatAvatar(chat: row.chat, size: photo)
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            name.lineLimit(1)
+                            Spacer(minLength: 4)
+                            time
+                        }
+                        HStack(spacing: 8) {
+                            RowLineView(line: row.line, lines: 1)
+                            Spacer(minLength: 0)
+                            marks
+                        }
                     }
                 }
             }
@@ -135,12 +163,36 @@ struct ChatRowView: View {
         .padding(.vertical, 13)
         .contentShape(Rectangle())
     }
+
+    private var name: some View {
+        Text(row.chat.name).font(.body.weight(.semibold))
+    }
+
+    /// The time never wraps.
+    private var time: some View {
+        Text(row.time)
+            .font(.subheadline.monospacedDigit())
+            .foregroundStyle(row.chat.unread > 0 && !row.chat.muted ? Color(colours.accent) : .secondary)
+            .lineLimit(1)
+            .fixedSize()
+    }
+
+    /// The unread badge, or the muted mark.
+    @ViewBuilder private var marks: some View {
+        if row.chat.unread > 0 {
+            UnreadBadge(count: row.chat.unread, muted: row.chat.muted)
+        } else if row.chat.muted {
+            HearthIcon(name: "ic_mute", size: 18).foregroundStyle(.tertiary)
+        }
+    }
 }
 
 /// A row's second line: "typing…" in the accent, or the last message with
 /// its sender (groups), its kind's icon and one's own ticks.
 struct RowLineView: View {
     let line: RowLine
+    /// At most this many lines (two at the accessibility sizes).
+    let lines: Int
     @Environment(\.colours) private var colours
 
     var body: some View {
@@ -149,7 +201,7 @@ struct RowLineView: View {
             Text(words)
                 .font(.callout)
                 .foregroundStyle(Color(colours.accent))
-                .lineLimit(1)
+                .lineLimit(lines)
         case .message(let sender, let kind, let text, let status):
             HStack(spacing: 4) {
                 if let status {
@@ -162,7 +214,7 @@ struct RowLineView: View {
                     + Text(text).foregroundStyle(.secondary)
             }
             .font(.callout)
-            .lineLimit(1)
+            .lineLimit(lines)
         case .empty:
             EmptyView()
         }

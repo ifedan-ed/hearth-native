@@ -22,7 +22,9 @@ struct AttachSheet: View {
     @State private var library: [PhotosPickerItem] = []
     @State private var importing = false
     @State private var sending = false
-    @ScaledMetric(relativeTo: .body) private var tile: CGFloat = 118
+    @ScaledMetric(relativeTo: .body) private var scaled: CGFloat = 118
+    /// The recent photos grow with the text up to 1.3 times.
+    private var tile: CGFloat { min(scaled, 118 * 1.3) }
 
     var body: some View {
         VStack(spacing: 22) {

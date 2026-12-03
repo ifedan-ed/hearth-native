@@ -12,7 +12,10 @@ struct CallView: View {
     let call: CallModel
     @Environment(TalkAppModel.self) private var app
     @Environment(\.calls) private var calls
-    @ScaledMetric(relativeTo: .body) private var button: CGFloat = 62
+    @ScaledMetric(relativeTo: .body) private var scaled: CGFloat = 62
+    /// The round controls grow with the text up to 1.3 times: four still
+    /// fit across a phone.
+    private var button: CGFloat { min(scaled, 62 * 1.3) }
 
     var body: some View {
         ZStack {

@@ -14,6 +14,7 @@ struct ChatView: View {
     @Environment(TalkAppModel.self) private var app
     @Environment(\.colours) private var colours
     @Environment(\.calls) private var calls
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var attaching = false
     @State private var camera = false
     @State private var shown: ChatMessage?
@@ -32,7 +33,9 @@ struct ChatView: View {
             .onDisappear { app.closed(chat: chat.roomId) }
             .sheet(isPresented: $attaching) {
                 AttachSheet(chat: chat, camera: { attaching = false; camera = true })
-                    .presentationDetents([.height(330)])
+                    // Its own height; the largest text sizes need the whole
+                    // screen.
+                    .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.height(330)])
                     .presentationDragIndicator(.visible)
             }
             .fullScreenCover(isPresented: $camera) {
