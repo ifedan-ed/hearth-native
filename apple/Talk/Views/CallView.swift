@@ -110,11 +110,14 @@ struct CallView: View {
 
     private var controls: some View {
         HStack {
-            control("ic_mic_off", "Mute", on: call.muted, id: "call.mute") { Task { await call.toggleMuted() } }
+            // One rule for every control: on is filled white with a dark
+            // glyph, off is glass with a white one; mute and video slash
+            // their glyph when the sound or the camera is off.
+            control(call.muted ? "ic_mic_off" : "ic_mic_on", "Mute", on: call.muted, id: "call.mute") { Task { await call.toggleMuted() } }
             Spacer()
             control("ic_speaker", "Speaker", on: call.speaker, id: "call.speaker") { call.toggleSpeaker() }
             Spacer()
-            control(call.camera ? "ic_video_on" : "ic_video_off", "Video", on: false, id: "call.video") { Task { await call.toggleCamera() } }
+            control(call.camera ? "ic_video_on" : "ic_video_off", "Video", on: call.camera, id: "call.video") { Task { await call.toggleCamera() } }
             Spacer()
             Button { calls?.end() } label: {
                 HearthIcon(name: "ic_call_end", size: 30)
@@ -127,7 +130,8 @@ struct CallView: View {
         }
         .padding(.horizontal, 14)
         .frame(height: button + 26)
-        .glassEffect(.regular.tint(.black.opacity(0.25)), in: Capsule())
+        // The system's glass: the video shows through, as B's bar.
+        .glassEffect(.regular, in: Capsule())
     }
 
     /// A round control: a soft white fill, or solid white with a dark icon

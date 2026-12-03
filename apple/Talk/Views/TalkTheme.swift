@@ -36,6 +36,8 @@ enum TalkTheme {
     static let day = Color(themedRGB(0x3c3c43, 0xebebf5)).opacity(0.6)
     /// A muted chat's badge.
     static let mutedBadge = themed(0xaeaeb2, 0x636366)
+    /// The wash under the chat's floating top (B's edge: the ground at 92%).
+    static let edge = Color(themedRGB(0xf4f9fd, 0x020509)).opacity(0.92)
     /// The list's page.
     static let page = themed(0xffffff, 0x000000)
     /// The initials' four tones: background and letters (Initials.tone).
