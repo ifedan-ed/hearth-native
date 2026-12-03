@@ -67,7 +67,7 @@ class NotesFlowTest {
 
     @Test
     fun notesFromListToDrawing() {
-        Device.launch().use { scenario ->
+        Device.launch().use {
             compose.until("login")
             compose.password("demo", "demo")
             compose.until("home")
@@ -213,16 +213,18 @@ class NotesFlowTest {
             }
             Device.shot("notes-pinned")
 
-            // A Quick Note from outside (the intent the launcher's shortcuts
-            // and the system's search send): Notes with a new note open.
-            scenario.onActivity { a ->
-                a.startActivity(android.content.Intent(com.danvics.hearth.notes.NoteShortcuts.QUICK_NOTE).setClass(a, com.danvics.hearth.app.MainActivity::class.java))
-            }
+            Device.screencap("notes")
+        }
+        // A Quick Note from outside (the intent the launcher's shortcuts and
+        // the system's search send), as a cold start: Notes with a new note.
+        val ctx = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        val quick = android.content.Intent(com.danvics.hearth.notes.NoteShortcuts.QUICK_NOTE)
+            .setClass(ctx, com.danvics.hearth.app.MainActivity::class.java)
+            .putExtra(com.danvics.hearth.app.LaunchOrigin.EXTRA, Device.origin)
+        androidx.test.core.app.ActivityScenario.launch<com.danvics.hearth.app.MainActivity>(quick).use {
             compose.until("note-editor")
             compose.until("note-title")
             Device.shot("quick-note")
-            leaveNote()
-            Device.screencap("notes")
         }
     }
 
