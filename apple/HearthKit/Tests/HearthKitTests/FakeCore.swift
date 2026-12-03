@@ -25,13 +25,6 @@ final class FakeCore: HearthProtocol, @unchecked Sendable {
     var copies: [Int64] = [0, 0]
 
     func restoreKept() throws -> Account? { kept }
-    /// Talk's models are tested over FakeTalk (TalkTests), never this core.
-    func talk(observer: TalkObserver) throws -> Talk { throw CoreError.SignedOut }
-    func appHandoff(client: String) async throws -> String { calls.append("handoff \(client)"); return "code-1" }
-    func signInHandoff(code: String) async throws -> SignInStep {
-        calls.append("handoff in \(code)")
-        return try codeAnswer.get()
-    }
     func account() -> Account? { kept }
     func apiVersions() -> [UInt32] { [1, 1] }
     func cancelSignIn() { calls.append("cancel") }

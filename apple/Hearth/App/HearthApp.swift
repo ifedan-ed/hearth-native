@@ -45,7 +45,7 @@ struct HearthApp: App {
                         if phase == .active, app.account != nil { await app.updates?.check() }
                     }
             case .server:
-                ServerView(title: "Hearth") { startup = Startup.start() }
+                ServerView(title: "Hearth", handoff: nil) { startup = Startup.start() }
             case .failed(let message): StartupFailedView(message: message)
             }
         }

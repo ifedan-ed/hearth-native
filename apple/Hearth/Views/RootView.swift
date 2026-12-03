@@ -14,7 +14,7 @@ struct RootView: View {
         let colours = HearthColours(primary: app.account?.primary ?? "")
         Group {
             switch app.phase {
-            case .signedOut: SignInView(model: app.signIn, origin: app.links.origin, title: "Hearth")
+            case .signedOut: SignInView(model: app.signIn, origin: app.links.origin, title: "Hearth", passkeys: true, handoff: nil)
             case .signedIn(let account): SignedInView(account: account, host: app.links.origin.host())
             }
         }
@@ -81,7 +81,7 @@ struct RootView: View {
     /// URL scheme (on this device only).
     private func handOff() async {
         do {
-            openURL(try await AppHandoff.allow(core: app.core))
+            openURL(try await AppHandoff.allow(core: app.core, server: app.links.origin.absoluteString))
         } catch {
             app.failed(error)
         }

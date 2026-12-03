@@ -10,6 +10,8 @@ HEARTH_HOST = hearth.example
 // The Keychain group and App Group shared with the extensions (N1).
 HEARTH_KEYCHAIN_GROUP = $(AppIdentifierPrefix)com.danvics.hearth
 HEARTH_APP_GROUP = group.com.danvics.hearth
+// Hearth Talk's own Keychain group (it shares none with Hearth).
+TALK_KEYCHAIN_GROUP = $(AppIdentifierPrefix)com.danvics.hearth.talk
 
 // Hearth's Apple ID in App Store Connect: Hearth Talk opens its listing
 // when Hearth is not installed.

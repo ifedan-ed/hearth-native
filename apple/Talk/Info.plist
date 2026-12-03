@@ -2,21 +2,21 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<!-- Hearth Talk's settings (Config/Hearth.xcconfig, shared with Hearth:
-	     the same server, Keychain group and App Group, so one sign-in
-	     serves both apps); the standard keys are generated from the build
-	     settings (GENERATE_INFOPLIST_FILE). -->
+	<!-- Hearth Talk's settings (Config/Hearth.xcconfig). Talk shares no
+	     group with Hearth: its Keychain group is its own and it names no
+	     App Group (its settings and data stay in its own container); one
+	     sign-in for both comes from Hearth's app handoff (AppHandoff). The
+	     standard keys are generated from the build settings
+	     (GENERATE_INFOPLIST_FILE). -->
 	<key>HearthOrigin</key>
 	<string>$(HEARTH_ORIGIN)</string>
 	<key>HearthKeychainGroup</key>
-	<string>$(HEARTH_KEYCHAIN_GROUP)</string>
-	<key>HearthAppGroup</key>
-	<string>$(HEARTH_APP_GROUP)</string>
-	<!-- Talk's own data folder in the App Group (Hearth's is "Hearth"). -->
+	<string>$(TALK_KEYCHAIN_GROUP)</string>
+	<!-- Talk's data folder's name (Hearth's is "Hearth"). -->
 	<key>HearthDataFolder</key>
 	<string>Talk</string>
-	<!-- Talk's own Keychain items in the shared group: its own session,
-	     never Hearth's (the app handoff makes it). -->
+	<!-- Talk's Keychain items: its own session (the app handoff or its
+	     own sign-in makes it), never Hearth's. -->
 	<key>HearthSecretsService</key>
 	<string>com.danvics.hearth.talk.core</string>
 	<!-- Hearth's App Store listing, opened from Settings when Hearth is

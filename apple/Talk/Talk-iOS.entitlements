@@ -2,21 +2,16 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<!-- Hearth's own Keychain group and App Group: the session and the
-	     server Hearth keeps are Talk's too (one sign-in for both). -->
+	<!-- Talk's own Keychain group: its session alone. No App Group and
+	     no shared Keychain group: the App ID has none assigned, and Talk
+	     shares nothing with Hearth but the handoff's link. -->
 	<key>keychain-access-groups</key>
 	<array>
-		<string>$(HEARTH_KEYCHAIN_GROUP)</string>
+		<string>$(TALK_KEYCHAIN_GROUP)</string>
 	</array>
-	<key>com.apple.security.application-groups</key>
-	<array>
-		<string>$(HEARTH_APP_GROUP)</string>
-	</array>
-	<!-- Passkeys for Hearth's domain (sign-in, and unlocking Talk's key). -->
-	<key>com.apple.developer.associated-domains</key>
-	<array>
-		<string>webcredentials:$(HEARTH_HOST)</string>
-	</array>
+	<!-- No associated domains yet (the App ID has no such capability):
+	     passkeys for Hearth's domain wait for it; the password, mailed
+	     code and the handoff sign in meanwhile. -->
 	<!-- Push straight from Hearth (APNs), VoIP push included. -->
 	<key>aps-environment</key>
 	<string>$(HEARTH_APNS_ENVIRONMENT)</string>

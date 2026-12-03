@@ -159,7 +159,6 @@ struct LaunchSettings {
     /// Keeps `origin` as the server. The app then starts again over it
     /// (HearthApp's Restart).
     static func choose(server origin: String) throws {
-        _ = try value("HearthAppGroup")
         GroupStore.set("server-origin", origin)
     }
 
@@ -203,9 +202,16 @@ struct LaunchSettings {
         /// extensions (N1): a data folder for each server (the built-in
         /// Hearth's is the one it always had).
         static func device(_ origin: String) throws -> Storage {
-            let group = try LaunchSettings.value("HearthAppGroup")
-            guard let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) else {
-                throw Failure.appGroup(group)
+            // The App Group's container when the app names one (Hearth and
+            // its extensions); else the app's own (Hearth Talk).
+            let container: URL
+            if let group = try? LaunchSettings.value("HearthAppGroup") {
+                guard let shared = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) else {
+                    throw Failure.appGroup(group)
+                }
+                container = shared
+            } else {
+                container = URL.libraryDirectory.deletingLastPathComponent()
             }
             let folder = ServerAddress.folder(for: origin, builtIn: try LaunchSettings.value("HearthOrigin"), base: try LaunchSettings.value("HearthDataFolder"))
             return Storage(dataDir: container.appending(path: "Library/Application Support/\(folder)", directoryHint: .isDirectory),

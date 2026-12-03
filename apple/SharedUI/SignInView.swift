@@ -11,9 +11,12 @@ struct SignInView: View {
     let origin: URL
     /// The app's name, the screen's title ("Hearth", "Hearth Talk").
     let title: String
-    /// Hearth Talk with Hearth's app signed in on this device: "Continue as"
+    /// Whether "Sign in with a passkey" is offered: Hearth's app has the
+    /// associated domain passkeys need; Hearth Talk has none yet.
+    let passkeys: Bool
+    /// Hearth Talk with Hearth's app on this device: "Continue with Hearth"
     /// asks Hearth's app for the sign-in (AppHandoff). Nil in Hearth.
-    var handoff: HandoffOffer? = nil
+    let handoff: HandoffOffer?
     @State private var passkeys = PlatformPasskeys()
     @Environment(\.colours) private var colours
     @FocusState private var focus: Field?
@@ -57,7 +60,7 @@ struct SignInView: View {
     @ViewBuilder private var credentials: some View {
         if let handoff {
             Section {
-                Button("Continue as \(handoff.name)", action: handoff.ask)
+                Button("Continue with Hearth", action: handoff.ask)
                     .bold()
                     .accessibilityIdentifier("signin.handoff")
             }
@@ -104,7 +107,7 @@ struct SignInView: View {
                 .accessibilityIdentifier("signin.submit")
             // Passkeys work for the Hearth whose domain the app's
             // associated domains name (where they were registered) alone.
-            if current == LaunchSettings.builtInServer {
+            if passkeys && current == LaunchSettings.builtInServer {
                 Button("Sign in with a passkey", systemImage: "person.badge.key") {
                     Task { await model.passkey(using: passkeys) }
                 }
@@ -233,10 +236,8 @@ extension SignInView {
     }
 }
 
-/// Hearth Talk's sign-in offer when Hearth's app is signed in here: the
-/// name Hearth keeps in the App Group, and what the tap does (open Hearth's
-/// app with the handoff's request).
+/// Hearth Talk's sign-in offer when Hearth's app is on this device: what
+/// the tap does (open Hearth's app with the handoff's request).
 struct HandoffOffer {
-    let name: String
     let ask: () -> Void
 }

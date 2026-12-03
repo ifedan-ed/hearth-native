@@ -20,7 +20,8 @@ struct TalkRootView: View {
         let colours = HearthColours(primary: app.session.account?.primary ?? "")
         Group {
             if app.session.account == nil {
-                SignInView(model: app.session.signIn, origin: origin, title: "Hearth Talk", handoff: handoffOffer)
+                SignInView(model: app.session.signIn, origin: origin, title: "Hearth Talk", passkeys: false,
+                           handoff: HandoffOffer.whenHearthIsHere { openURL($0) })
             } else if app.keyState == .needsPasskey {
                 UnlockView()
             } else if let list = app.list {
@@ -48,7 +49,7 @@ struct TalkRootView: View {
             }
         }
         .task(id: app.session.account?.userId) { await app.openTalk() }
-        // Hearth's app returned the handoff's code (AppHandoff).
+        // A test's VoIP payload (Hearth's handoff answer is TalkApp's).
         .onOpenURL { url in
             #if HEARTH_TEST_SEAMS
             // A test hands a VoIP push's payload in (the simulator gets no
@@ -59,19 +60,7 @@ struct TalkRootView: View {
                 return
             }
             #endif
-            guard let code = AppHandoff.code(in: url), app.session.account == nil else { return }
-            Task { await app.session.signIn.handoff(code: code) }
         }
-    }
-}
-
-extension TalkRootView {
-    /// "Continue as <name>" when Hearth's app is installed and signed in
-    /// here (its name in the App Group; never its token).
-    fileprivate var handoffOffer: HandoffOffer? {
-        guard let name = GroupStore.get(AppHandoff.nameKey), !name.isEmpty,
-              UIApplication.shared.canOpenURL(AppHandoff.request) else { return nil }
-        return HandoffOffer(name: name) { openURL(AppHandoff.request) }
     }
 }
 
@@ -185,5 +174,15 @@ struct ChatScreen: View {
             if let model { ChatView(chat: model) } else { TalkTheme.page }
         }
         .onAppear { if model == nil { model = app.open(chat: roomId) } }
+    }
+}
+
+extension HandoffOffer {
+    /// "Continue with Hearth" when Hearth's app is on this device (it
+    /// answers its URL scheme): the tap asks it for the sign-in.
+    @MainActor
+    static func whenHearthIsHere(open: @escaping (URL) -> Void) -> HandoffOffer? {
+        guard UIApplication.shared.canOpenURL(AppHandoff.request) else { return nil }
+        return HandoffOffer { open(AppHandoff.request) }
     }
 }
