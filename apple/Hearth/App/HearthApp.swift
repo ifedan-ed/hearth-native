@@ -47,6 +47,10 @@ struct HearthApp: App {
             case .server:
                 ServerView { startup = Startup.start() }
             case .failed(let message): StartupFailedView(message: message)
+            case .floor(let budgets):
+                // As little as a window can show: what is above this in a
+                // cold start is the app's own cost.
+                Text("Hearth").onAppear { budgets.floorShown() }
             }
         }
         #if os(macOS)

@@ -159,9 +159,18 @@ object Device {
         // The frame on screen trails the UI thread (the keyboard's and the
         // screen changes' animations): a moment for them to settle.
         Thread.sleep(800)
-        val bitmap = instrumentation.uiAutomation.takeScreenshot() ?: error("no screenshot")
+        // takeScreenshot answers null now and then while the surface is
+        // being replaced (a tablet's emulator, run of 2026-12-03): tried
+        // again a few times before the flow fails.
+        var bitmap = instrumentation.uiAutomation.takeScreenshot()
+        repeat(4) {
+            if (bitmap != null) return@repeat
+            Thread.sleep(500)
+            bitmap = instrumentation.uiAutomation.takeScreenshot()
+        }
+        val shot = checkNotNull(bitmap) { "no screenshot" }
         val dir = shotsDir()
-        FileOutputStream(File(dir, "$prefix-$name.png")).use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        FileOutputStream(File(dir, "$prefix-$name.png")).use { shot.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
     /** The emulator's own screencap at the end of a flow, in

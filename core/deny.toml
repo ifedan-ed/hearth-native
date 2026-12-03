@@ -45,9 +45,26 @@ crate = "hearth-core-dav"
 [[licenses.exceptions]]
 allow = ["AGPL-3.0-or-later"]
 crate = "hearth-core-transfers"
+[[licenses.exceptions]]
+allow = ["AGPL-3.0-or-later"]
+crate = "hearth-core-talk"
+# Hearth's own crypto crate (a copy of Hearth's crypt/core): the owner's.
+[[licenses.exceptions]]
+allow = ["AGPL-3.0-or-later"]
+crate = "hearth-crypt"
+[[licenses.exceptions]]
+allow = ["AGPL-3.0-or-later"]
+crate = "hearth-core-pdf"
 
 [bans]
 multiple-versions = "allow"
 
 [advisories]
 yanked = "warn"
+
+# The one git source: the libraries Hearth's PDF engine is built on, at the
+# commit the engine's own manifest pins (core/Cargo.toml's patches name it
+# too). Everything else comes from crates.io.
+[sources]
+unknown-git = "deny"
+allow-git = ["https://github.com/storytold/craft-libs"]

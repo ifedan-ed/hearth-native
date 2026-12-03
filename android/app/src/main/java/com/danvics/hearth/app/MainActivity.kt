@@ -6,6 +6,11 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import com.danvics.hearth.links.LinkModel
 import com.danvics.hearth.links.LinkRouter
 import com.danvics.hearth.platform.CredentialManagerPasskeys
@@ -33,15 +38,27 @@ class MainActivity : ComponentActivity() {
         }
         LaunchOrigin.remember(this, origin)
         LaunchOrigin.rememberKey(this, intent)
-        val services = (application as HearthApplication).services(origin)
+        // The core is made beside the first frame, not before it (plan
+        // 5.4): making it on this thread held the first composition back
+        // by 150 to 200 ms, and the first frame's own cost (the window's
+        // first draw) then came after it instead of alongside. Until the
+        // core is there the window's ground shows (the theme's colour, no
+        // flash); a core made earlier (a turned screen, a worker) is used
+        // at once.
+        val app = application as HearthApplication
+        val made = app.madeFor(origin)
+        val making = if (made == null) lifecycleScope.async(Dispatchers.Default) { app.services(origin) } else null
         // Changes made offline, kept folders and transfers: brought up to
         // date in the background whenever there is a network.
         com.danvics.hearth.transfers.Work.catchUp(this)
-        router = LinkRouter(services.origin)
+        router = LinkRouter(origin)
         // A recreated activity (rotation) already took its link.
         if (savedInstanceState == null) take(intent)
         val passkeys = CredentialManagerPasskeys(this)
-        setContent { HearthRoot(services, passkeys, links) }
+        setContent {
+            val services by produceState(made) { if (value == null) value = making?.await() }
+            services?.let { HearthRoot(it, passkeys, links) }
+        }
     }
 
     override fun onNewIntent(intent: Intent) {

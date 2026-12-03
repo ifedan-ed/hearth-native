@@ -41,6 +41,7 @@ struct ContactsSetupContent: View {
     var body: some View {
         switch setup.state {
         case .notAdded:
+            MailboxesSection(setup: setup)
             Section { addButton }
         case .working:
             Section {
@@ -52,6 +53,7 @@ struct ContactsSetupContent: View {
             }
         case .downloaded:
             StepsSection(steps: ContactsSteps.install, id: "contacts.steps.install")
+            MailboxesSection(setup: setup)
             Section {
                 settingsButton
                 addButton.accessibilityIdentifier("contacts.add.again")
@@ -64,6 +66,15 @@ struct ContactsSetupContent: View {
                         .accessibilityIdentifier("contacts.open.\(app.rawValue)")
                 }
             }
+            if !setup.mailboxes.isEmpty {
+                MailboxesSection(setup: setup)
+                // A new profile with the mailboxes as now chosen; it
+                // replaces the installed one.
+                Section {
+                    Button("Update") { Task { await setup.add(deviceName: Device.name, opener: SystemProfileOpener()) } }
+                        .accessibilityIdentifier("contacts.update")
+                }
+            }
             Section { removeButton }
         case .removed:
             StepsSection(steps: ContactsSteps.remove, id: "contacts.steps.remove")
@@ -72,8 +83,9 @@ struct ContactsSetupContent: View {
             Section {
                 Text(message).foregroundStyle(Color(colours.danger))
                     .accessibilityIdentifier("contacts.error")
-                addButton
             }
+            MailboxesSection(setup: setup)
+            Section { addButton }
         }
     }
 
@@ -90,6 +102,24 @@ struct ContactsSetupContent: View {
     private var settingsButton: some View {
         Button("Open Settings") { SystemSettings.open() }
             .accessibilityIdentifier("contacts.settings")
+    }
+}
+
+/// The Hearth Mail mailboxes to put in the profile, one switch each;
+/// nothing when Hearth offers none.
+private struct MailboxesSection: View {
+    let setup: ContactsSetupModel
+
+    var body: some View {
+        if !setup.mailboxes.isEmpty {
+            Section("Mail") {
+                ForEach(setup.mailboxes, id: \.id) { box in
+                    Toggle(box.address, isOn: Binding(get: { setup.chosenMailboxes.contains(box.id) },
+                                                      set: { setup.choose(box.id, $0) }))
+                        .accessibilityIdentifier("contacts.mail.\(box.address)")
+                }
+            }
+        }
     }
 }
 
@@ -158,7 +188,10 @@ struct ContactsSetupChecks: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .task { await setup.refresh() }
+            .task {
+                await setup.loadMailboxes()
+                await setup.refresh()
+            }
             .onChange(of: scenePhase) {
                 if scenePhase == .active { Task { await setup.refresh() } }
             }
@@ -189,6 +222,7 @@ struct ContactsOfferSheet: View {
                     .padding(.vertical, 8)
                 }
                 if setup.state == .notAdded {
+                    MailboxesSection(setup: setup)
                     Section {
                         Button("Add") { Task { await setup.add(deviceName: Device.name, opener: SystemProfileOpener()) } }
                             .accessibilityIdentifier("offer.add")
