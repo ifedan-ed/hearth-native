@@ -500,6 +500,22 @@ impl Hearth {
         self.step(step)
     }
 
+    /// Signed in: a one-time code that signs `client` ("talk") in on this
+    /// device, for the Hearth app to hand to Hearth Talk (its URL or the
+    /// shared keychain group; never the network). It works once, within a
+    /// minute, and Talk's session ends when this one ends.
+    pub async fn app_handoff(&self, client: String) -> Result<String, CoreError> {
+        let r = self.session.app_handoff(&client, &self.config.device_name, &self.config.platform).await;
+        Ok(self.signed_out_check(r)?.0)
+    }
+
+    /// Hearth Talk's side: signs in with the Hearth app's code; the session
+    /// is kept in this app's own secret store like any sign-in.
+    pub async fn sign_in_handoff(&self, code: String) -> Result<SignInStep, CoreError> {
+        let step = self.session.sign_in_handoff(&code).await?;
+        self.step(step)
+    }
+
     /// Back to the start of sign-in.
     pub fn cancel_sign_in(&self) {
         self.session.cancel();

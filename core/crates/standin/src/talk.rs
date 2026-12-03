@@ -92,9 +92,23 @@ pub(crate) struct Talk {
     streams: Vec<(i64, Sender<String>)>,
 }
 
+/// The seeded history's times: fixed, a minute apart from 2026-12-01
+/// 09:00 UTC, so the pictures stay the same.
 fn now_text(n: i64) -> String {
-    // Fixed times a minute apart from 2026-12-01 09:00 UTC: stable pictures.
-    let t = 1_796_115_600 + n * 60;
+    time_text(1_796_115_600 + n * 60)
+}
+
+/// What happens during a test (a send, Ben's answer, a call) is stamped
+/// with the real time, `later` seconds from now: answers come after what
+/// they answer, in time order and under the right day.
+fn real_text(later: i64) -> String {
+    let now =
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+    time_text(now + later)
+}
+
+/// A Unix time as RFC 3339 in UTC.
+fn time_text(t: i64) -> String {
     let (d, s) = (t.div_euclid(86_400), t.rem_euclid(86_400));
     let (y, m, day) = civil(d);
     format!("{y:04}-{m:02}-{day:02}T{:02}:{:02}:{:02}Z", s / 3600, s % 3600 / 60, s % 60)
@@ -227,8 +241,16 @@ impl Talk {
         id
     }
 
-    /// Seals a payload as `who` in the room's generation and stores it.
+    /// Seals a payload as `who` in the room's generation and stores it,
+    /// at the seeded history's next time.
     fn say(&mut self, room: i64, who: i64, k: u8, reference: i64, payload: Value) -> Msg {
+        self.clock += 1;
+        let at = now_text(self.clock);
+        self.say_at(room, who, k, reference, payload, at)
+    }
+
+    /// [`Talk::say`] at a given time.
+    fn say_at(&mut self, room: i64, who: i64, k: u8, reference: i64, payload: Value, at: String) -> Msg {
         let generation = self.room(room).expect("room").generation;
         let client = random::<16>();
         let body = self
@@ -236,8 +258,6 @@ impl Talk {
             .ring
             .seal(k, room as u64, generation, reference as u64, client, payload.to_string().as_bytes())
             .expect("seal");
-        self.clock += 1;
-        let at = now_text(self.clock);
         let r = self.room(room).expect("room");
         let m = Msg { seq: r.messages.len() as i64 + 1, sender: who, kind: k, reference, generation, at, body, client };
         r.messages.push(m.clone());
@@ -470,7 +490,7 @@ impl Talk {
                 let r = self.room(room)?;
                 let c = r.call.as_mut().filter(|c| c["id"] == call)?;
                 c["joined"].as_array_mut()?.push(json!(user));
-                c["answeredAt"] = json!(now_text(0));
+                c["answeredAt"] = json!(real_text(0));
                 let c = c.clone();
                 let members = r.members.clone();
                 self.publish(&members, json!({"t": "call", "room": room, "call": c}));
@@ -481,7 +501,7 @@ impl Talk {
                 let call: i64 = call.parse().ok()?;
                 let r = self.room(room)?;
                 let mut c = r.call.take().filter(|c| c["id"] == call)?;
-                c["endedAt"] = json!(now_text(0));
+                c["endedAt"] = json!(real_text(0));
                 let members = r.members.clone();
                 self.publish(&members, json!({"t": "call", "room": room, "call": c, "declined": user}));
                 Some((204, Value::Null, None))
@@ -495,7 +515,7 @@ impl Talk {
         self.next_call += 1;
         let r = self.room(room).expect("room");
         let c = json!({"id": id, "room": room, "startSeq": seq, "keySeq": 0, "startedBy": by, "video": video,
-                       "joined": [by], "people": r.members, "startedAt": now_text(0)});
+                       "joined": [by], "people": r.members, "startedAt": real_text(0)});
         r.call = Some(c.clone());
         let members = r.members.clone();
         self.publish(&members, json!({"t": "call", "room": room, "call": c, "ring": true}));
@@ -530,7 +550,7 @@ impl Talk {
             kind: head.kind,
             reference: head.reference as i64,
             generation: head.generation,
-            at: now_text(r.messages.len() as i64 + 100),
+            at: real_text(0),
             body: bytes,
             client: head.client,
         };
@@ -594,7 +614,7 @@ impl Talk {
         let members = r.members.clone();
         self.publish(&members, json!({"t": "read", "room": room, "user": BEN, "seq": m.seq}));
         let words = if text.is_empty() { "Got it".to_string() } else { format!("Got it: {text}") };
-        let answer = self.say(room, BEN, kind::MESSAGE, 0, json!({"v": 1, "text": words}));
+        let answer = self.say_at(room, BEN, kind::MESSAGE, 0, json!({"v": 1, "text": words}), real_text(1));
         let signer = self.signer(BEN);
         self.publish(
             &members,
@@ -608,12 +628,13 @@ impl Talk {
             "/standin/talk/ring" => {
                 let room = body["room"].as_i64().unwrap_or(1);
                 let key = random::<32>();
-                let notice = self.say(
+                let notice = self.say_at(
                     room,
                     BEN,
                     kind::NOTICE,
                     0,
                     json!({"v": 1, "notice": "call", "video": false, "key": B64.encode(key)}),
+                    real_text(0),
                 );
                 let members = self.room(room)?.members.clone();
                 let signer = self.signer(BEN);

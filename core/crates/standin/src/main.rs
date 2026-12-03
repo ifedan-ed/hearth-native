@@ -41,6 +41,9 @@
 //!     reset (an account of its own, so tests running beside it are not
 //!     wiped).
 //!
+//!   - the app handoff: a signed-in app's `POST /auth/app-handoff` code
+//!     signs Hearth Talk in through `/auth/app-handoff/exchange`, a session
+//!     of its own that acts as its parent's and ends with it;
 //!   - Talk (talk.rs): demo's keys released as Hearth's sealed copy, a
 //!     direct chat with Ben and a group, sealed with Hearth's own crypto;
 //!     sends, reads, typing, favourites, attachments, calls and the live
@@ -120,7 +123,8 @@ fn handle(state: &Mutex<State>, mut req: Request) {
     }
     if *req.method() == Method::Get && url.path() == "/api/v1/events" {
         let bearer = headers.iter().find(|(k, _)| k == "authorization").map(|(_, v)| v.as_str()).unwrap_or("");
-        if bearer == "Bearer s-demo" && state.sessions.contains("s-demo") {
+        let bearer = state.parent_of(bearer.trim_start_matches("Bearer ")).unwrap_or_default();
+        if bearer == "s-demo" && state.sessions.contains("s-demo") {
             let (tx, rx) = std::sync::mpsc::channel();
             state.talk.open_stream(talk::DEMO, tx);
             drop(state);
@@ -205,6 +209,20 @@ struct State {
     reports: Vec<Value>,
     /// Talk: people with keys, rooms, sealed messages, streams.
     talk: talk::Talk,
+    /// Hearth Talk signed in by the Hearth app (the app handoff).
+    handoffs: Handoffs,
+}
+
+/// The app handoff as Hearth has it (internal/auth handoff.go): one-time
+/// codes made by an app session, and the sessions they gave, each living
+/// only while the session that made its code does.
+#[derive(Default)]
+struct Handoffs {
+    made: u32,
+    /// code -> the app session that made it.
+    codes: std::collections::HashMap<String, String>,
+    /// a handed-off session's token -> its parent's.
+    children: std::collections::HashMap<String, String>,
 }
 
 impl State {
@@ -243,11 +261,25 @@ impl State {
             self.wiped = true;
             return json_answer(204, &Value::Null);
         }
-        let bearer = headers
+        let token = headers
             .iter()
             .find(|(k, _)| k == "authorization")
             .map(|(_, v)| v.trim_start_matches("Bearer ").to_string())
             .unwrap_or_default();
+        // A handed-off session (Hearth Talk's) acts as its parent's, ends on
+        // its own sign-out, and with its parent.
+        if let Some(parent) = self.handoffs.children.get(&token).cloned() {
+            if *m == Method::Post && url.path() == "/api/v1/auth/signout" {
+                self.handoffs.children.remove(&token);
+                return json_answer(204, &Value::Null);
+            }
+            if !self.sessions.contains(&parent) {
+                self.handoffs.children.remove(&token);
+                let (status, answer) = problem(401, "unauthorized", "Sign in");
+                return json_answer(status, &answer);
+            }
+        }
+        let bearer = self.parent_of(&token).unwrap_or_default();
         let signed_in = self.sessions.contains(&bearer);
         if self.wiped && bearer == "s-wipe" && url.path().starts_with("/api/v1/") {
             let (status, answer) = problem(401, "device_wiped", "This device was wiped");
@@ -353,6 +385,28 @@ impl State {
                     problem(401, "bad_code", "Wrong code")
                 }
             }
+            (Method::Post, "/api/v1/auth/app-handoff") if signed_in => {
+                if body["client"] != "talk" {
+                    return problem(422, "invalid", "client must be talk");
+                }
+                self.handoffs.made += 1;
+                let code = format!("handoff-{}-{}", self.handoffs.made, "x".repeat(32));
+                self.handoffs.codes.insert(code.clone(), bearer.to_string());
+                (201, json!({"code": code, "expiresIn": 60}))
+            }
+            (Method::Post, "/api/v1/auth/app-handoff/exchange") => {
+                let code = body["code"].as_str().unwrap_or("");
+                match self.handoffs.codes.remove(code).filter(|p| self.sessions.contains(p)) {
+                    Some(parent) => {
+                        let token = format!("{code}-session");
+                        self.handoffs.children.insert(token.clone(), parent.clone());
+                        let mut b = boot(&parent, Some(&parent[2..]), &[]);
+                        b["token"] = json!(token);
+                        (200, b)
+                    }
+                    None => problem(401, "handoff_refused", "Sign in again"),
+                }
+            }
             (Method::Post, "/api/v1/auth/signout") => {
                 self.sessions.remove(bearer);
                 (204, Value::Null)
@@ -422,6 +476,15 @@ impl State {
             (_, p) if p.starts_with("/api/v1/") && !signed_in => problem(401, "unauthorized", "Sign in"),
             _ => problem(404, "not_found", "Not here"),
         }
+    }
+
+    /// The session a token stands for: its own, or its parent's when it
+    /// was handed off (None: no token).
+    fn parent_of(&self, token: &str) -> Option<String> {
+        if token.is_empty() {
+            return None;
+        }
+        Some(self.handoffs.children.get(token).cloned().unwrap_or_else(|| token.to_string()))
     }
 
     fn signed_in(&mut self, user: &str) -> (u16, Value) {
