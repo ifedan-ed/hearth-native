@@ -190,11 +190,12 @@ nothing is on the device).
   Dates leave out the current year ("28 Nov"; other years "28 Nov 2025").
 - Rows stand on whatever is behind them (clear, never white boxes on a
   grey page).
-- Places in Files: soft pill chips under the bar (phones, Android and
-  iPhone: My files, Recent, Favourites, Shared, Offline), no outline, the
-  open one in the accent's soft fill; Shared's three lists as tabs
-  (Android) or a segmented control (iPhone) under them; a column or the
-  sidebar on tablets.
+- Places in Files: Android phones, soft pill chips under the bar (My
+  files, Recent, Favourites, Shared, Offline), the open one in the
+  accent's soft fill, Shared's three lists as tabs under them; iPhone, a
+  menu at the bar's start (the open place's icon; the seven places, the
+  open one checked) with the place's name as the bar's title; a column
+  or the sidebar on tablets.
 - Marks before the second line: kept offline (Fluent's filled check
   circle in the accent; Apple: the filled arrow-down circle), a small
   ring filling with the download while a kept file is on its way (empty

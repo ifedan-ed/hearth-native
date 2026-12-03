@@ -340,20 +340,27 @@ struct FilesStack: View {
                 PlaceView(model: files.place(place), files: files, presenter: presenter, ownToolbar: false)
             }
         }
-        #if os(iOS)
-        // The place's name stays in the bar above the chips (a large
-        // title under them was pushed out of sight).
-        .toolbarTitleDisplayMode(.inlineLarge)
-        #endif
-        // Phones: the places as chips under the bar (and Shared's three
-        // as a segmented control), as Files on Android shows them.
-        .safeAreaInset(edge: .top, spacing: 0) {
-            if let switcher, query.trimmingCharacters(in: .whitespaces).isEmpty { PlaceChips(selection: switcher) }
+
+        // Phones: the places in a menu at the bar's start (PlacesMenu).
+        .toolbar {
+            if let switcher {
+                ToolbarItem(placement: Self.placesPlacement) { PlacesMenu(selection: switcher) }
+            }
         }
         .toolbar {
             FilesToolbar(files: files, presenter: presenter, dir: place == .myFiles ? root : nil, place: place,
                          settingsShown: $settingsShown, account: account)
         }
+    }
+
+    /// Where the places' menu sits: the bar's start (phones only; tablets
+    /// and the Mac have the sidebar).
+    static var placesPlacement: ToolbarItemPlacement {
+        #if os(iOS)
+        .topBarLeading
+        #else
+        .navigation
+        #endif
     }
 
     /// A folder opened in the stack, searchable as the top is (the
@@ -375,52 +382,28 @@ struct FilesStack: View {
 
 }
 
-/// Phones' places under Files' bar: soft pill chips (docs/design.md,
-/// "Lists"), the open one in the accent's soft fill, in a row that scrolls
-/// sideways when they do not fit (the largest text sizes); Shared's three
-/// lists under them as a segmented control while one of them is open.
-struct PlaceChips: View {
+/// Phones' places, as a menu at the bar's start (the open place's icon;
+/// a tap lists My files, Recent, Favourites, Shared with you, Shared by
+/// you, Links and Offline, the open one checked), as Apple's own apps put
+/// a list's sources in a menu, not a row of chips under the bar. The
+/// place's name is the bar's title.
+struct PlacesMenu: View {
     @Binding var selection: Place
-    @Environment(\.colours) private var colours
-
-    /// The chips: Shared stands for its three lists.
-    static let top: [Place] = [.myFiles, .recent, .favourites, .sharedWithMe, .offline]
 
     var body: some View {
-        VStack(spacing: 8) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(Self.top, id: \.self) { p in
-                        let on = p == selection || (p == .sharedWithMe && selection.isShared)
-                        Button { selection = p } label: {
-                            Text(p == .sharedWithMe ? "Shared" : p.title)
-                                .font(.subheadline)
-                                .padding(.horizontal, 14)
-                                .frame(minHeight: 36)
-                                .foregroundStyle(Color(on ? colours.accentSoftText : colours.text))
-                                .background(Color(on ? colours.accentSoft : colours.fill), in: Capsule())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityAddTraits(on ? .isSelected : [])
-                        .accessibilityIdentifier("place.chip.\(p.rawValue)")
-                    }
+        Menu {
+            // Toggles, not a picker: each item keeps its identifier in the
+            // menu (the UI tests choose by it), and the open one its check.
+            ForEach(Place.allCases, id: \.self) { p in
+                Toggle(isOn: Binding(get: { selection == p }, set: { if $0 { selection = p } })) {
+                    Label { Text(p.title) } icon: { Image(p.icon) }
                 }
-                .padding(.horizontal, 16)
+                .accessibilityIdentifier("place.chip.\(p.rawValue)")
             }
-            .accessibilityIdentifier("place.chips")
-            if selection.isShared {
-                Picker("Shared", selection: $selection) {
-                    Text("With you").tag(Place.sharedWithMe)
-                    Text("By you").tag(Place.sharedByMe)
-                    Text("Links").tag(Place.links)
-                }
-                .pickerStyle(.segmented)
-                .padding(.horizontal, 16)
-                .accessibilityIdentifier("place.shared")
-            }
+        } label: {
+            Label { Text("Places") } icon: { Image(selection.icon) }
         }
-        .padding(.vertical, 8)
-        .background(Color(colours.page))
+        .accessibilityIdentifier("place.menu")
     }
 }
 

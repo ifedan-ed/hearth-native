@@ -180,3 +180,11 @@ a round button beside it. So:
     The Files-app banner is a one-time tip row, shown on one Home only.
 28. A. Android's floating search field and pill bar are gone everywhere:
     Files keeps the search button in its bar on phones too.
+29. B. iPhone's place chips (a row of pills under the bar, Android's
+    idiom) become a menu at the bar's start: the open place's icon, a tap
+    lists the seven places with the open one checked; the place's name
+    is the bar's title. Shared's segmented control goes with them.
+30. B. Android Settings: Remove all downloads and Sign out were outlined
+    buttons standing in the list; they are rows in the danger colour, as
+    Google's settings end. Storage used takes the download icon (it had
+    the check of a kept file), Version its number at the row's end.

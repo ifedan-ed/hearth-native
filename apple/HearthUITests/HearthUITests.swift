@@ -1190,28 +1190,17 @@ final class HearthUITests: XCTestCase {
         #endif
     }
 
-    /// Opens a place: the sidebar on iPad and Mac, the chips on phones
-    /// (Shared's three: its chip, then the segment).
+    /// Opens a place: the sidebar on iPad and Mac, the places' menu at the
+    /// bar's start on phones.
     private func goTo(_ place: String) {
         if split {
             sidebar("place.\(place)")
             return
         }
-        let segments = ["sharedByMe": "By you", "links": "Links"]
-        let chip = element("place.chip.\(segments[place] == nil ? place : "sharedWithMe")")
-        XCTAssertTrue(chip.waitForExistence(timeout: 10), "\(place) has no chip")
-        // At the largest text sizes the row of chips scrolls sideways: it is
-        // moved until the chip lies within the screen (judged by frames;
-        // hittability cannot be asked of a chip off the screen).
-        let chips = element("place.chips")
-        for _ in 0..<4 where chip.frame.maxX > app.frame.maxX - 8 { chips.swipeLeft() }
-        for _ in 0..<4 where chip.frame.minX < 8 { chips.swipeRight() }
-        chip.tap()
-        if let segment = segments[place] {
-            let b = app.buttons[segment].firstMatch
-            XCTAssertTrue(b.waitForExistence(timeout: 5), "no segment \(segment)")
-            b.tap()
-        }
+        let titles = ["myFiles": "My files", "recent": "Recent", "favourites": "Favourites", "sharedWithMe": "Shared with you",
+                      "sharedByMe": "Shared by you", "links": "Links", "offline": "Offline"]
+        tap("place.menu")
+        choose("place.chip.\(place)", titles[place] ?? place)
     }
 
     /// A row's swipe on iOS (towards the end: Make available offline;
