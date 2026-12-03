@@ -25,6 +25,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -32,7 +33,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -46,8 +46,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
@@ -79,16 +77,14 @@ private val CARD = 20.dp
  * it. Drawn from the device in the first frame; Hearth's answer follows.
  *
  * [onFolders] is the way back to the folders (null when they are shown
- * beside); [search] shows a search field above the list (tablets; on
- * phones the shell's floating field starts the search). [bottom] is the
- * room the phones' floating bar takes.
+ * beside); a search field heads the list (Google Keep's). [bottom] is
+ * the room the phones' bar takes.
  */
 @Composable
 fun NotesList(
     model: NotesModel,
     selected: String?,
     onFolders: (() -> Unit)?,
-    search: Boolean,
     bottom: androidx.compose.ui.unit.Dp,
     account: (@Composable () -> Unit)?,
     onProblem: (String) -> Unit,
@@ -111,12 +107,9 @@ fun NotesList(
     val fixed = groupNames()
 
     Column(Modifier.fillMaxSize().testTag("notes-list")) {
-        if (searching && !search) {
-            SearchHead(model)
-        } else {
-            Head(model, onFolders, account, onNew)
-            if (search) SearchField(model, Modifier.padding(horizontal = Gutter, vertical = 6.dp))
-        }
+        Head(model, onFolders, account, onNew)
+        SearchField(model, Modifier.padding(horizontal = Gutter, vertical = 6.dp))
+        if (searching) androidx.activity.compose.BackHandler { model.search(null) }
         if (rows.isEmpty()) {
             EmptyState(R.drawable.ic_app_notes, stringResource(if (searching) R.string.nothing_found else R.string.no_notes))
             return@Column
@@ -319,26 +312,16 @@ private fun Head(model: NotesModel, onFolders: (() -> Unit)?, account: (@Composa
     }
 }
 
-/** The phones' search head: the field, focused, and Cancel. */
-@Composable
-private fun SearchHead(model: NotesModel) {
-    Row(Modifier.fillMaxWidth().statusBarsPadding().padding(start = Gutter, end = 4.dp, top = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        SearchField(model, Modifier.weight(1f), focus = true)
-        TextButton(onClick = { model.search(null) }, modifier = Modifier.testTag("search-cancel")) { Text(stringResource(R.string.cancel)) }
-    }
-}
-
 /** The search field: a soft pill; each keystroke searches. */
 @Composable
-private fun SearchField(model: NotesModel, modifier: Modifier, focus: Boolean = false) {
+private fun SearchField(model: NotesModel, modifier: Modifier) {
     val state = rememberTextFieldState(model.query.orEmpty())
-    val requester = remember { FocusRequester() }
     LaunchedEffect(state) {
-        // In the phones' search head an empty field still searches (the
-        // head stays until Cancel); beside the list it ends the search.
-        snapshotFlow { state.text.toString() }.collect { q -> if (q.isEmpty() && !focus) model.search(null) else if (q.isNotEmpty() || model.query != null) model.search(q) }
+        // An empty field ends the search.
+        snapshotFlow { state.text.toString() }.collect { q -> model.search(q.ifEmpty { null }) }
     }
-    if (focus) LaunchedEffect(Unit) { runCatching { requester.requestFocus() } }
+    // Back while searching: the field is emptied with the search.
+    LaunchedEffect(model.query) { if (model.query == null && state.text.isNotEmpty()) state.clearText() }
     Row(
         modifier.height(44.dp).background(hearthColours.fill, CircleShape).padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -349,7 +332,7 @@ private fun SearchField(model: NotesModel, modifier: Modifier, focus: Boolean = 
             if (state.text.isEmpty()) Text(stringResource(R.string.search), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             BasicTextField(
                 state = state,
-                modifier = Modifier.fillMaxWidth().focusRequester(requester).testTag("notes-search"),
+                modifier = Modifier.fillMaxWidth().testTag("notes-search"),
                 textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
                 lineLimits = androidx.compose.foundation.text.input.TextFieldLineLimits.SingleLine,
                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),

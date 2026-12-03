@@ -422,8 +422,8 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
             Places.NOTES -> if (notes != null) {
                 NotesPlace(
                     notes, services.notes, wide,
-                    // Room for the phones' floating search, pill and New button.
-                    bottom = if (wide) 0.dp else 150.dp,
+                    // Room for the phones' bar and New button.
+                    bottom = if (wide) 0.dp else 96.dp,
                     account = if (wide) null else accountButton,
                     onProblem = { m -> scope.launch { snackbar.showSnackbar(m) } },
                 )
@@ -498,8 +498,8 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
                         items = items,
                         selected = place,
                         onSelect = select,
-                        search = place == Places.HOME || (place == Places.FILES && files.query == null) || (place == Places.NOTES && notes?.query == null),
-                        onSearch = { if (place == Places.NOTES && notes != null) notes.search("") else { place = Places.FILES; files.search("") } },
+                        search = (place == Places.HOME || (place == Places.FILES && files.query == null)),
+                        onSearch = { place = Places.FILES; files.search("") },
                         plus = when (place) {
                             Places.HOME, Places.FILES -> ({ newSheet = true })
                             Places.NOTES -> newNote

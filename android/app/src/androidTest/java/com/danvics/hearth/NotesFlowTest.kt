@@ -55,8 +55,6 @@ class NotesFlowTest {
         it.config.getOrElseNullable(SemanticsProperties.TestTag) { null }?.startsWith(prefix) == true
     }
 
-    private fun ComposeTestRule.wide() = onAllNodes(hasTestTag("notes-panes")).fetchSemanticsNodes().isNotEmpty()
-
     /** The note row [title], scrolled to and waited for. */
     private fun ComposeTestRule.note(title: String) {
         waitUntil(WAIT) {
@@ -179,21 +177,11 @@ class NotesFlowTest {
             leaveNote()
 
             // Search: the device's matches, then Hearth's.
-            if (compose.wide()) {
-                compose.onNodeWithTag("notes-search").performTextInput("tram")
-            } else {
-                compose.onNodeWithTag("search-anything").performClick()
-                compose.until("notes-search")
-                compose.onNodeWithTag("notes-search").performTextInput("tram")
-            }
+            compose.onNodeWithTag("notes-search").performTextInput("tram")
             compose.note("Weekend in Lisbon")
             Device.shot("notes-search")
-            if (compose.wide()) {
-                compose.onNodeWithTag("notes-search").performTextClearance()
-            } else {
-                compose.onNodeWithTag("search-cancel").performClick()
-            }
-
+            compose.onNodeWithTag("notes-search").performTextClearance()
+            Device.readShell("input keyevent 4")
             // A swipe to the end pins a note.
             compose.note("Books to read")
             compose.onNodeWithTag("swipe:Books to read").performTouchInput { swipeRight() }
