@@ -61,7 +61,6 @@ struct AttachSheet: View {
             for url in urls { sendFile(url) }
             dismiss()
         }
-        .accessibilityIdentifier("attach")
     }
 
     // MARK: The strip
