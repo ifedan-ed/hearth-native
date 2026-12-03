@@ -245,7 +245,8 @@ included) and Android's DocumentsProvider. Edits made in other apps save
 back to Hearth (the providers' writes, as the core's conditional
 uploads). No "Open in Hearth" and no share target that imports new files
 into the app: the share extension (apple/ShareExtension) and Android's
-share target go. In Hearth Talk the attach sheet is Camera, Photo
+share target (ShareActivity) are gone (polish-15, 2026-12-03); sending
+a file out of Hearth (the item's Send a copy) stays. In Hearth Talk the attach sheet is Camera, Photo
 library and Files (Hearth reached through Files). Queued after the Talk
 design directions, with the native Files, Notes, Library, PDF and
 Copilot screens.

@@ -66,10 +66,11 @@ struct FolderView: View {
         .navigationTitle(folder.name ?? "Files")
         .toolbar {
             if ownToolbar {
+                // "⋯" then "+", as Files' own bar (FilesToolbar).
+                ToolbarItem(placement: .primaryAction) { SortMenu(files: files, place: .myFiles) }
                 ToolbarItem(placement: .primaryAction) {
                     NewMenu(dir: folder.path, files: files, presenter: presenter, mayCreate: folder.path == "/" || files.mayCreate(in: folder.path))
                 }
-                ToolbarItem(placement: .primaryAction) { SortMenu(files: files, place: .myFiles) }
             }
             if folder.status == .offline {
                 ToolbarItem(placement: Self.offlinePlacement) {
