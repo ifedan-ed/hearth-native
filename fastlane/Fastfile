@@ -38,12 +38,12 @@ TEAM_ID = "BCNM824X74"
 # scheme and the targets with their bundle identifiers (apple/project.yml).
 APPS = {
   "hearth" => {
-    gradle: File.join(ROOT, "android/app/build.gradle.kts"), prefix: "hearth", module: "app",
+    gradle: File.join(ROOT, "android/app/build.gradle.kts"), prefix: "hearth", module: "app", package: "com.danvics.hearth",
     scheme: "Hearth",
     targets: { "Hearth" => "com.danvics.hearth", "HearthFiles" => "com.danvics.hearth.files", "HearthShare" => "com.danvics.hearth.share" }
   },
   "talk" => {
-    gradle: File.join(ROOT, "android/talk/build.gradle.kts"), prefix: "talk", module: "talk",
+    gradle: File.join(ROOT, "android/talk/build.gradle.kts"), prefix: "talk", module: "talk", package: "com.danvics.hearth.talk",
     scheme: "Talk",
     targets: { "Talk" => "com.danvics.hearth.talk" }
   }
@@ -137,14 +137,20 @@ platform :android do
     write_version(dir, version, build)
   end
 
-  # The same build as an AAB, uploaded to Google Play's internal track as
-  # a draft. Needs the Play app entry for com.danvics.hearth.
-  lane :play_internal do
-    version, build = hearth_version
+  # The same build as an AAB (an app's, by app:hearth or app:talk),
+  # uploaded to Google Play's internal track as a draft, never production.
+  # The signed AAB is kept in out/android whatever the upload does: a new
+  # Play app takes its first bundle only by hand in the Console, so the
+  # release script brings the file back to the server for that. The
+  # upload's outcome (uploaded, or Play's exact error) is written to
+  # out/android/play-upload.txt; a refused upload still fails the lane.
+  lane :play_internal do |options|
+    app = app_of(options)
+    version, build = app_version(app)
     write_host(GRADLE_FILE, ANDROID_HOST)
     aab = signed_build(
       project_dir: File.join(ROOT, "android"),
-      module: "app",
+      module: app.fetch(:module),
       task: "bundle",
       properties: { "hearth.abis" => "arm64-v8a" },
       flags: "--no-daemon --console=plain",
@@ -152,8 +158,17 @@ platform :android do
       # (setup-gradle, the pinned 8.14.3).
       gradle_path: gradle_on_path
     )
-    play_upload(package_name: "com.danvics.hearth", aab: aab, track: "internal", release_status: "draft")
-    write_version(out_dir("android-play"), version, build)
+    dir = out_dir("android")
+    kept = File.join(dir, "#{app.fetch(:prefix)}-#{version}-#{build}.aab")
+    FileUtils.cp(aab, kept)
+    report = File.join(dir, "play-upload.txt")
+    begin
+      play_upload(package_name: app.fetch(:package), aab: kept, track: "internal", release_status: "draft")
+      File.write(report, "uploaded #{app.fetch(:package)} #{version} (#{build}) to internal, draft\n")
+    rescue StandardError => e
+      File.write(report, "refused #{app.fetch(:package)} #{version} (#{build}): #{e.message}\n")
+      raise
+    end
   end
 end
 
