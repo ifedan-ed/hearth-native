@@ -214,7 +214,14 @@ final class HearthUITests: XCTestCase {
         #if os(iOS)
         wait("format.sheet")
         shot("notes", "07-format")
-        tap("format.close")
+        // A missing close button is reported, and the flow goes on to the
+        // table and the drawing (a tap on nothing would end the test).
+        if element("format.close").waitForExistence(timeout: 5) {
+            element("format.close").tap()
+        } else {
+            XCTFail("format.close did not appear")
+            tap("note.bar.format")
+        }
         #else
         Thread.sleep(forTimeInterval: 1)
         shot("notes", "07-format")
