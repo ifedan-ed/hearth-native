@@ -36,6 +36,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -457,10 +461,24 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
                     Places.NOTES -> newNote
                     else -> null
                 }
+                // New hides while the content scrolls on (towards its end) and
+                // comes back as it scrolls back or settles at its end, where
+                // the lists leave room under it: it never sits over a row or
+                // a heading being scrolled to (Gmail's and Drive's way).
+                var newShown by remember(place) { mutableStateOf(true) }
+                val hideOnScroll = remember(place) {
+                    object : NestedScrollConnection {
+                        override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                            if (consumed.y < -1f) newShown = false
+                            if (consumed.y > 1f || available.y < -1f) newShown = true
+                            return Offset.Zero
+                        }
+                    }
+                }
                 Column(Modifier.fillMaxSize()) {
-                    Box(Modifier.weight(1f).drawWithContent { drawContent(); Timings.end(Timings.tab(place)) }) {
+                    Box(Modifier.weight(1f).nestedScroll(hideOnScroll).drawWithContent { drawContent(); Timings.end(Timings.tab(place)) }) {
                         Content(place, onBack = null)
-                        if (plus != null) PhoneNew(plus, Modifier.align(Alignment.BottomEnd))
+                        if (plus != null) PhoneNew(plus, newShown, Modifier.align(Alignment.BottomEnd))
                     }
                     PhoneFoot(items = items, selected = place, onSelect = select)
                 }
@@ -488,12 +506,20 @@ private fun PhoneFoot(items: List<NavItem>, selected: String, onSelect: (NavItem
 }
 
 /** The New button over the content's bottom end (where something can be
- *  made), hidden with the keyboard as the bar is. */
+ *  made): slides away while [shown] is false (the content scrolling on),
+ *  and is hidden with the keyboard as the bar is. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun PhoneNew(onClick: () -> Unit, modifier: Modifier) {
+private fun PhoneNew(onClick: () -> Unit, shown: Boolean, modifier: Modifier) {
     if (WindowInsets.isImeVisible) return
-    NewButton(stringResource(R.string.new_), "plus", onClick, modifier.padding(16.dp))
+    androidx.compose.animation.AnimatedVisibility(
+        visible = shown,
+        modifier = modifier,
+        enter = androidx.compose.animation.scaleIn() + androidx.compose.animation.fadeIn(),
+        exit = androidx.compose.animation.scaleOut() + androidx.compose.animation.fadeOut(),
+    ) {
+        NewButton(stringResource(R.string.new_), "plus", onClick, Modifier.padding(16.dp))
+    }
 }
 
 /** Home's card about the Files app was dismissed (SharedPreferences "shell"). */

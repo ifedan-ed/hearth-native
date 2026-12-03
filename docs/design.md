@@ -114,7 +114,9 @@ turns it on); everything else of Hearth stays in the browser.
   would put the last two under More), the open one in the bar's
   indicator with its icon filled, labels growing with the font size up
   to 1.3 times; the New button a floating action button at the content's
-  bottom end above the bar (where something can be made). Search is at
+  bottom end above the bar (where something can be made), hiding while
+  the content scrolls on and back as it scrolls back or reaches its end
+  (the lists leave 88 dp under their last row for it). Search is at
   the top: Home's search bar (the account's button at its end), Files'
   bar's search button; nothing floats over the foot but New. On Apple
   the system's tab bar, New ("+") and the account in the navigation bar,

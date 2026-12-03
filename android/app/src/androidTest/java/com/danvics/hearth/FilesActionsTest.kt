@@ -19,6 +19,7 @@ import com.danvics.hearth.Flows.password
 import com.danvics.hearth.Flows.openRow
 import com.danvics.hearth.Flows.files
 import com.danvics.hearth.Flows.row
+import com.danvics.hearth.Flows.revealNew
 import com.danvics.hearth.Flows.until
 import com.danvics.hearth.files.TestSeams
 import org.junit.After
@@ -58,6 +59,7 @@ class FilesActionsTest {
     /** New: the round button by the pill on a phone (its sheet), Files'
      *  own button on a tablet (its menu). Both offer the same tags. */
     private fun tapNew() {
+        compose.revealNew()
         compose.waitUntil(WAIT) {
             listOf("new", "plus").any { compose.onAllNodes(hasTestTag(it), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
         }
