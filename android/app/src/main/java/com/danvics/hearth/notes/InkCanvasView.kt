@@ -80,6 +80,16 @@ class InkCanvasView(context: Context, private val model: InkModel, private val d
 
     private val latencies = ArrayList<Double>()
 
+    /** Strokes finished here that androidx.ink has not handed back yet
+     *  (it hands them off after a pause of its own). */
+    private var awaitingHandoff = 0
+
+    /** Nothing of the front buffer is still on its way: the view may go.
+     *  (A hand-off arriving after the view had gone took the render thread
+     *  down; androidx.ink's flush and debounce settings are restricted to
+     *  its library group, so the screen waits for this instead.) */
+    val settled: Boolean get() = awaitingHandoff == 0 && !wet.hasUnfinishedStrokes()
+
     /** Strokes the front buffer finished and still holds (let go a frame
      *  after the dry layer has them, or when the view goes). */
     private val finished = HashSet<InProgressStrokeId>()
@@ -88,16 +98,12 @@ class InkCanvasView(context: Context, private val model: InkModel, private val d
         addView(dry, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         addView(wet, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         wet.eagerInit()
-        // Each stroke is handed to the dry layer as it ends, not batched
-        // after a pause: nothing of the front buffer is left pending when
-        // the screen closes (a hand-off after the view had gone took the
-        // render thread down).
-        wet.handoffDebounceTimeMs = 0
         wet.addFinishedStrokesListener(object : InProgressStrokesFinishedListener {
             override fun onStrokesFinished(strokes: Map<InProgressStrokeId, Stroke>) {
                 // The dry layer has the stroke from the core's outline by
                 // now; the front buffer's copy goes after its next frame.
                 val ids = strokes.keys.toSet()
+                awaitingHandoff = (awaitingHandoff - ids.size).coerceAtLeast(0)
                 finished.addAll(ids)
                 dry.postOnAnimation {
                     if (!wet.isAttachedToWindow) return@postOnAnimation
@@ -125,8 +131,6 @@ class InkCanvasView(context: Context, private val model: InkModel, private val d
      *  nothing of them is drawn after the view is gone. */
     fun release() {
         wet.cancelUnfinishedStrokes()
-        wet.requestHandoff()
-        wet.flush(FLUSH_MS, java.util.concurrent.TimeUnit.MILLISECONDS, true)
         wet.removeFinishedStrokes(finished.toSet())
         finished.clear()
         strokeId = null
@@ -264,6 +268,7 @@ class InkCanvasView(context: Context, private val model: InkModel, private val d
         val foot = points.maxOf { it.y } + penWidth
         if (foot > model.height - GROW_NEAR) model.grow(GROW_BY)
         dry.invalidate()
+        awaitingHandoff++
         wet.finishStroke(e, pointer, id)
         if (latencies.isNotEmpty()) onLatency?.invoke(latencies.sorted()[latencies.size / 2])
     }
@@ -359,8 +364,8 @@ class InkCanvasView(context: Context, private val model: InkModel, private val d
 
         const val MAX_ZOOM = 4f
 
-        /** The longest the front buffer is waited for when the screen closes. */
-        const val FLUSH_MS = 300L
+        /** The longest the hand-off is waited for when the screen closes. */
+        const val SETTLE_MS = 3000L
 
         /** Room left under the drawing's foot when scrolled to it (dp). */
         const val FOOT_ROOM = 96f

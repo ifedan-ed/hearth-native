@@ -30,7 +30,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -101,6 +103,7 @@ fun InkScreen(core: HearthInterface, files: PageFiles, src: String, work: Corout
     }
 
     var closing by remember { mutableStateOf(false) }
+    val settling = rememberCoroutineScope()
     val close = rememberUpdatedState {
         if (closing) return@rememberUpdatedState
         closing = true
@@ -109,16 +112,20 @@ fun InkScreen(core: HearthInterface, files: PageFiles, src: String, work: Corout
             InkSaves.keep(src, it.drawing())
             work.launch(Dispatchers.Main) { save(it) }
         }
-        // The front buffer lets go and the canvas leaves the screen first;
-        // the screen goes two frames later, so no frame of the render
-        // thread is still drawing into a surface that has gone.
+        // The canvas goes only once androidx.ink has handed every stroke
+        // back (it does so after a pause of its own), then a frame after
+        // letting go of the front buffer.
         val v = view
         if (v == null) {
             onClose()
         } else {
-            v.release()
-            v.visibility = android.view.View.INVISIBLE
-            v.postOnAnimation { v.postOnAnimation { onClose() } }
+            settling.launch {
+                val until = System.currentTimeMillis() + InkCanvasView.SETTLE_MS
+                while (!v.settled && System.currentTimeMillis() < until) delay(16)
+                v.release()
+                withFrameNanos { }
+                onClose()
+            }
         }
     }
     BackHandler { close.value() }
