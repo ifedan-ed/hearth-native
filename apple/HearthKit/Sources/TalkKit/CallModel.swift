@@ -96,6 +96,7 @@ public final class CallModel {
         guard phase != .ended else { return }
         phase = .ended
         await media.leave()
+        if let callId { talk.leftCall(callId: callId) }
     }
 
     public func toggleMuted() async {

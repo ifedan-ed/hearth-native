@@ -39,7 +39,7 @@ struct ChatListView: View {
                         }
                         .tint(.gray)
                         if row.chat.unread > 0 {
-                            Button { list.markRead(row.chat) } label: { Label("Read", image: "ic_mark_read") }
+                            Button { Task { await list.markRead(row.chat) } } label: { Label("Read", image: "ic_mark_read") }
                                 .tint(Color(colours.accent))
                         }
                     }

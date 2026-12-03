@@ -127,7 +127,7 @@ struct MainView: View {
     @ToolbarContentBuilder private var listToolbar: some ToolbarContent {
         ToolbarItem(placement: .topBarLeading) {
             Menu {
-                Button { list.markAllRead() } label: { Label("Read all", image: "ic_mark_read") }
+                Button { Task { await list.markAllRead() } } label: { Label("Read all", image: "ic_mark_read") }
                     .accessibilityIdentifier("chats.readall")
             } label: {
                 Label("More", image: "ic_more")

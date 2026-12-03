@@ -51,7 +51,7 @@ public final class CoreTalk: TalkService, @unchecked Sendable {
     public func retry(roomId: Int64, key: String) throws { throw Missing.notInThisBuild }
     public func discard(roomId: Int64, key: String) throws { throw Missing.notInThisBuild }
     public func forward(roomId: Int64, key: String, to: [Int64]) async throws { throw Missing.notInThisBuild }
-    public func markRead(roomId: Int64) throws {}
+    public func markRead(roomId: Int64) async throws {}
     public func typing(roomId: Int64) {}
     public func setPinned(roomId: Int64, on: Bool) async throws { throw Missing.notInThisBuild }
     public func setMuted(roomId: Int64, on: Bool) throws { throw Missing.notInThisBuild }
@@ -61,4 +61,5 @@ public final class CoreTalk: TalkService, @unchecked Sendable {
     public func startCall(roomId: Int64, video: Bool) async throws -> CallTicket { throw Missing.notInThisBuild }
     public func joinCall(roomId: Int64, callId: Int64) async throws -> CallTicket { throw Missing.notInThisBuild }
     public func declineCall(roomId: Int64, callId: Int64) async throws {}
+    public func leftCall(callId: Int64) {}
 }
