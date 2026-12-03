@@ -10,6 +10,9 @@ struct PlaceView: View {
     let model: PlaceModel
     let files: FilesModel
     let presenter: Presenter
+    /// The sort menu in this view's own bar; off in Files' stack (its
+    /// FilesToolbar orders the bar's items).
+    var ownToolbar = true
     @Environment(AppModel.self) private var app
     @Environment(\.colours) private var colours
     private static let formats = Formats()
@@ -26,14 +29,18 @@ struct PlaceView: View {
         .accessibilityIdentifier("place.list")
         .overlay {
             if model.isEmpty {
-                ContentUnavailableView(Self.emptyWords(model.place), systemImage: model.place.symbol)
+                ContentUnavailableView {
+                    Label { Text(Self.emptyWords(model.place)) } icon: { HearthIcon(name: model.place.icon, size: 48) }
+                }
             } else if !model.known && model.status == .refreshing {
                 ProgressView()
             }
         }
         .navigationTitle(model.place.title)
         .toolbar {
-            ToolbarItem(placement: .primaryAction) { SortMenu(files: files, place: model.place) }
+            if ownToolbar {
+                ToolbarItem(placement: .primaryAction) { SortMenu(files: files, place: model.place) }
+            }
             if model.status == .offline {
                 ToolbarItem(placement: FolderView.offlinePlacement) {
                     Label("Offline", systemImage: "wifi.slash")
@@ -80,6 +87,11 @@ struct PlaceView: View {
                 .listRowInsets(EdgeInsets())
                 .listRowSeparator(.hidden)
                 .listRowBackground(Color.clear)
+                #if os(iOS)
+                // The row's menu button is its one trailing mark: no
+                // chevron from the List beside it.
+                .navigationLinkIndicatorVisibility(.hidden)
+                #endif
                 .modifier(ListSwipes(entry: row.entry, files: files, presenter: presenter))
         }
     }

@@ -21,6 +21,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ripple
 import androidx.compose.material3.Surface
@@ -30,6 +33,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -40,11 +44,13 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.danvics.hearth.R
+import kotlin.math.min
 
-// The app's navigation (docs/design.md, "Navigation"): on phones a pill of
-// the main places floating over the foot of the screen, the round New
-// button beside it and the search field above it (Dropbox's shape); on
-// tablets a sidebar with every place.
+// The app's navigation (docs/design.md, "Navigation"): on phones
+// Material's own bottom navigation bar with the main places, the New
+// button floating above the content's end, search at the top of the
+// screens (Google's Files and Drive); on tablets a sidebar with every
+// place.
 
 /** One place in the navigation: its outline icon, and the filled one it
  *  takes while open. */
@@ -52,74 +58,65 @@ import com.danvics.hearth.R
 data class NavItem(val key: String, val label: String, val icon: Int, val iconOn: Int, val tag: String)
 
 /**
- * The phones' bar: [items] in a white pill with a hairline edge (no
- * shadow: the edge is enough on the page, and costs no blur per frame); the open one sits in a grey pill of its own, its icon
- * filled. Labels always show (Fluent's and Material's rule for 3 to 5
- * places).
+ * The phones' bottom bar: Material 3's NavigationBar, the open place in
+ * the indicator with its icon filled. Labels always show (Material's rule
+ * for 3 to 5 places), growing with the font size up to 1.3 times as
+ * Google's own bars stop theirs (at 2.0 five labels were cut to "Ho…").
  */
 @Composable
-fun PillBar(items: List<NavItem>, selected: String, onSelect: (NavItem) -> Unit, modifier: Modifier = Modifier) {
-    Surface(
-        modifier.height(64.dp),
-        shape = CircleShape,
-        color = MaterialTheme.colorScheme.background,
-        border = BorderStroke(1.dp, hearthColours.edge),
-    ) {
-        Row(Modifier.padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
-            for (item in items) {
-                val on = item.key == selected
-                Column(
-                    Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .background(if (on) hearthColours.fillStrong else MaterialTheme.colorScheme.background, CircleShape)
-                        .clickable(interactionSource = null, indication = ripple(bounded = false, radius = 32.dp)) { onSelect(item) }
-                        .semantics { this.selected = on; role = Role.Tab }
-                        .testTag(item.tag),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
-                ) {
-                    Icon(painterResource(if (on) item.iconOn else item.icon), null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.onSurface)
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        item.label, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                }
-            }
+fun BottomBar(items: List<NavItem>, selected: String, onSelect: (NavItem) -> Unit) {
+    val labelSize = with(LocalDensity.current) {
+        (MaterialTheme.typography.labelMedium.fontSize.value * min(fontScale, MAX_LABEL_SCALE)).dp.toSp()
+    }
+    NavigationBar(containerColor = hearthColours.fill) {
+        for (item in items) {
+            val on = item.key == selected
+            NavigationBarItem(
+                selected = on,
+                onClick = { onSelect(item) },
+                icon = { Icon(painterResource(if (on) item.iconOn else item.icon), null, Modifier.size(24.dp)) },
+                label = { Text(item.label, fontSize = labelSize, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                modifier = Modifier.testTag(item.tag),
+            )
         }
     }
 }
 
-/** The round New button beside the pill: the accent, 64 dp. */
+/** How far the bar's labels follow the font size. */
+private const val MAX_LABEL_SCALE = 1.3f
+
+/** The New button: Material's floating action button, at the content's
+ *  bottom end above the bar. */
 @Composable
-fun PlusButton(label: String, tag: String, onClick: () -> Unit) {
-    Surface(
-        onClick = onClick,
-        modifier = Modifier.size(64.dp).testTag(tag),
-        shape = CircleShape,
-        color = MaterialTheme.colorScheme.primary,
-        contentColor = MaterialTheme.colorScheme.onPrimary,
-        shadowElevation = 2.dp,
-    ) {
-        Box(contentAlignment = Alignment.Center) { Icon(painterResource(R.drawable.ic_add), label, Modifier.size(28.dp)) }
+fun NewButton(label: String, tag: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    FloatingActionButton(onClick = onClick, modifier = modifier.testTag(tag)) {
+        Icon(painterResource(R.drawable.ic_add), label, Modifier.size(24.dp))
     }
 }
 
-/** The search field over the pill: a white pill that opens the search. */
+/**
+ * The search bar at the top of Home, as Google's Drive and Files head
+ * theirs: a full-width pill with the search icon, "Search", and the
+ * account's button at its end. A tap opens Files' search.
+ */
 @Composable
-fun FloatingSearch(onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun TopSearchBar(onClick: () -> Unit, modifier: Modifier = Modifier, end: @Composable () -> Unit) {
     Surface(
         onClick = onClick,
-        modifier = modifier.fillMaxWidth().height(52.dp).testTag("search-anything"),
+        modifier = modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp)
+            .heightIn(min = 56.dp).testTag("search-anything"),
         shape = CircleShape,
-        color = MaterialTheme.colorScheme.background,
-        border = BorderStroke(1.dp, hearthColours.edge),
+        color = hearthColours.fill,
     ) {
-        Row(Modifier.padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(painterResource(R.drawable.ic_search), null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.onSurface)
-            Spacer(Modifier.width(12.dp))
-            Text(stringResource(R.string.search), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(Modifier.padding(start = 18.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(painterResource(R.drawable.ic_search), null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.width(14.dp))
+            Text(
+                stringResource(R.string.search), style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f),
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+            end()
         }
     }
 }

@@ -84,6 +84,41 @@ impl Store {
     pub fn list_page(&self, list: &str, sort: Option<&Sort>, offset: u64, limit: u64) -> Result<Vec<ListRow>, Error> {
         read(&self.conn(), list, sort, offset, limit)
     }
+
+    /// The entry of `path` as some list holds it (Recent, Favourites, a
+    /// share, a search), for a file whose folder was never read: what a
+    /// thumbnail needs (its id, etag and whether Hearth has a preview).
+    /// Lists are short, so this reads them as they are.
+    pub fn listed_entry(&self, path: &str) -> Result<Option<Entry>, Error> {
+        if path.is_empty() {
+            return Ok(None);
+        }
+        let conn = self.conn();
+        let mut st = conn.prepare_cached(
+            "SELECT id, path, name, is_dir, size, mtime, etag, mime, favourite, shared, has_preview, perms
+             FROM list_rows WHERE path = ?1 ORDER BY at DESC LIMIT 1",
+        )?;
+        Ok(st
+            .query_row([path], |r| {
+                let path: String = r.get(1)?;
+                Ok(Entry {
+                    id: r.get(0)?,
+                    parent: super::parent_of(&path),
+                    path,
+                    name: r.get(2)?,
+                    is_dir: r.get(3)?,
+                    size: r.get(4)?,
+                    mtime_ms: r.get(5)?,
+                    etag: r.get(6)?,
+                    mime: r.get(7)?,
+                    favourite: r.get(8)?,
+                    shared: r.get(9)?,
+                    has_preview: r.get(10)?,
+                    perms: r.get(11)?,
+                })
+            })
+            .optional()?)
+    }
 }
 
 /// A page of a list's rows. Lists are short (a hundred recent files, a

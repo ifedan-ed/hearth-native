@@ -20,6 +20,24 @@ class EntryTextTest {
 
     @Test
     fun datesAreTheLocalesMediumForm() {
-        assertEquals("28 Nov 2026", EntryText.date(1_795_824_000_000, Locale.UK, ZoneOffset.UTC))
+        // 28 Nov 2026, seen from the next year: the year shown.
+        val nextYear = java.time.Instant.parse("2027-01-05T10:00:00Z")
+        assertEquals("28 Nov 2026", EntryText.date(1_795_824_000_000, Locale.UK, ZoneOffset.UTC, nextYear))
+        assertEquals("Nov 28, 2026", EntryText.date(1_795_824_000_000, Locale.US, ZoneOffset.UTC, nextYear))
+    }
+
+    @Test
+    fun thisYearsDatesLeaveTheYearOut() {
+        val sameYear = java.time.Instant.parse("2026-12-03T10:00:00Z")
+        assertEquals("28 Nov", EntryText.date(1_795_824_000_000, Locale.UK, ZoneOffset.UTC, sameYear))
+        assertEquals("Nov 28", EntryText.date(1_795_824_000_000, Locale.US, ZoneOffset.UTC, sameYear))
+    }
+
+    @Test
+    fun theYearAndItsSeparatorsComeOut() {
+        assertEquals("MMM d", EntryText.withoutYear("MMM d, y"))
+        assertEquals("d MMM", EntryText.withoutYear("d MMM y"))
+        assertEquals("MM/dd", EntryText.withoutYear("y/MM/dd"))
+        assertEquals("dd.MM", EntryText.withoutYear("dd.MM.y"))
     }
 }

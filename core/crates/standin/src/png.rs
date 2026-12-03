@@ -1,11 +1,44 @@
-//! A thumbnail for the stand-in: a PNG of one colour, made without any
-//! image library (stored deflate blocks, CRC-32 and Adler-32 by hand).
+//! The stand-in's thumbnails, made without any image library (stored
+//! deflate blocks, CRC-32 and Adler-32 by hand): a picture's is a soft
+//! diagonal blend of two colours, a document's a white page with grey
+//! lines of text, so the apps' screenshots show thumbnails that read as
+//! what they stand for (one flat colour read as a broken picture).
 
-/// A `w` x `h` PNG filled with `rgb`.
-pub(crate) fn solid(w: u32, h: u32, rgb: [u8; 3]) -> Vec<u8> {
+/// A picture's thumbnail: `w` x `h`, blending from `from` at the top left
+/// to `to` at the bottom right.
+pub(crate) fn picture(w: u32, h: u32, from: [u8; 3], to: [u8; 3]) -> Vec<u8> {
+    let span = (w + h).max(2) - 2;
+    encode(w, h, |x, y| {
+        let t = (x + y) as f32 / span.max(1) as f32;
+        let mix = |a: u8, b: u8| (a as f32 + (b as f32 - a as f32) * t).round() as u8;
+        [mix(from[0], to[0]), mix(from[1], to[1]), mix(from[2], to[2])]
+    })
+}
+
+/// A document's thumbnail: a white page, a margin, and grey bars for
+/// lines of text (every other band of rows, the last line of each group
+/// shorter).
+pub(crate) fn page(w: u32, h: u32) -> Vec<u8> {
+    let margin = w / 8;
+    let line = (h / 24).max(1);
+    encode(w, h, |x, y| {
+        let band = y / line;
+        let in_text = y > margin && y < h - margin && x >= margin && x < w - margin;
+        let short = band % 10 == 9 && x > w / 2;
+        if in_text && band % 2 == 0 && !short { [200, 200, 204] } else { [255, 255, 255] }
+    })
+}
+
+/// A `w` x `h` RGB PNG of the pixels `at(x, y)` gives.
+fn encode(w: u32, h: u32, at: impl Fn(u32, u32) -> [u8; 3]) -> Vec<u8> {
     // Each row: filter type 0, then the pixels.
-    let row: Vec<u8> = std::iter::once(0).chain(rgb.iter().copied().cycle().take(w as usize * 3)).collect();
-    let raw = row.repeat(h as usize);
+    let mut raw = Vec::with_capacity((w as usize * 3 + 1) * h as usize);
+    for y in 0..h {
+        raw.push(0);
+        for x in 0..w {
+            raw.extend_from_slice(&at(x, y));
+        }
+    }
     let mut out = b"\x89PNG\r\n\x1a\n".to_vec();
     let mut ihdr = Vec::new();
     ihdr.extend_from_slice(&w.to_be_bytes());

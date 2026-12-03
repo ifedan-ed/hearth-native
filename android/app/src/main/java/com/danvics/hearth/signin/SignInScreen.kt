@@ -79,7 +79,7 @@ fun SignInScreen(
             verticalArrangement = Arrangement.Center,
         ) {
             Column(Modifier.widthIn(max = 420.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Icon(painterResource(R.drawable.ic_launcher_monochrome), null, Modifier.size(88.dp).align(Alignment.CenterHorizontally), tint = MaterialTheme.colorScheme.primary)
+                com.danvics.hearth.ui.AppMark(Modifier.align(Alignment.CenterHorizontally))
                 val other = ui.otherDevice
                 val email = ui.email
                 when {

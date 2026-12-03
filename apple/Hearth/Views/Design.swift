@@ -1,6 +1,6 @@
 // Hearth's shared pieces on Apple (docs/design.md, "Components"): the
-// icons (Fluent, from Assets.xcassets/Icons, design/icons.json), the round
-// quick action, the soft card, the avatar, the kinds' colours. Every
+// icons (Fluent, from Assets.xcassets/Icons, design/icons.json), the
+// avatar, the kinds' colours, the app's mark and the prominent button. Every
 // screen builds from these and the colours, so a card or a row looks the
 // same everywhere and the same as on Android.
 
@@ -27,49 +27,6 @@ struct HearthIcon: View {
     }
 }
 
-/// A round quick action (Home's Upload photos, New folder): a 64 pt soft
-/// circle with the icon, its label under it.
-struct RoundAction: View {
-    let icon: String
-    let title: String
-    let id: String
-    let action: () -> Void
-    @Environment(\.colours) private var colours
-    @ScaledMetric private var circle: CGFloat = 64
-
-    var body: some View {
-        Button(action: action) {
-            VStack(spacing: 8) {
-                HearthIcon(name: icon, size: 26)
-                    .foregroundStyle(Color(colours.text))
-                    .frame(width: circle, height: circle)
-                    .background(Color(colours.fill), in: Circle())
-                Text(title)
-                    .font(.subheadline)
-                    .foregroundStyle(Color(colours.text))
-                    .multilineTextAlignment(.center)
-                    .lineLimit(2)
-            }
-            .frame(maxWidth: .infinity)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier(id)
-    }
-}
-
-/// A soft card: the fill colour, 20 pt corners, no edge, no shadow.
-struct SoftCard<Content: View>: View {
-    @ViewBuilder let content: Content
-    @Environment(\.colours) private var colours
-
-    var body: some View {
-        content
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color(colours.fill), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-    }
-}
-
 /// The person's initials in a round accent badge.
 struct Avatar: View {
     let name: String
@@ -77,8 +34,12 @@ struct Avatar: View {
     @Environment(\.colours) private var colours
 
     var body: some View {
+        // Sized to the circle, not Dynamic Type: at the largest sizes the
+        // two initials outgrew the circle. The button holding it is read
+        // out by its own label.
         Text(Self.initials(name))
-            .font(size >= 48 ? .headline : .footnote.weight(.semibold))
+            .font(.system(size: size * 0.4, weight: .semibold))
+            .lineLimit(1)
             .foregroundStyle(Color(colours.accentSoftText))
             .frame(width: size, height: size)
             .background(Color(colours.accentSoft), in: Circle())
@@ -132,5 +93,71 @@ enum AppIcon {
     static func name(_ id: String, on: Bool = false) -> String {
         let base = id == "reader" ? "ic_app_library" : "ic_app_\(id)"
         return on ? base + "_on" : base
+    }
+}
+
+/// The app's mark over sign-in and the Server screen: its icon, the name
+/// under it, as Apple's own first screens show theirs. A list row of its
+/// own on the grouped ground (no cell behind it).
+struct AppMark: View {
+    var body: some View {
+        VStack(spacing: 12) {
+            Image("Logo")
+                .resizable()
+                .frame(width: 80, height: 80)
+                // The system's icon shape: a continuous rounded square.
+                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .accessibilityHidden(true)
+            Text("Hearth")
+                .font(.largeTitle.weight(.bold))
+                .accessibilityAddTraits(.isHeader)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.top, 24)
+        .listRowBackground(Color.clear)
+        .listRowInsets(EdgeInsets())
+    }
+}
+
+/// A form's main action as Apple's sign-in sheets draw it: a full-width
+/// prominent button standing on the ground, not a blue word in a cell.
+struct ProminentRow<Label: View>: View {
+    /// The button's accessibility identifier (on the button itself, where
+    /// the UI tests find it).
+    let id: String
+    let action: () -> Void
+    @ViewBuilder let label: Label
+
+    var body: some View {
+        Button(action: action) {
+            label
+                .font(.body.weight(.semibold))
+                .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.borderedProminent)
+        .controlSize(.large)
+        .buttonBorderShape(.capsule)
+        .keyboardShortcut(.defaultAction)
+        .accessibilityIdentifier(id)
+        .listRowBackground(Color.clear)
+        .listRowInsets(EdgeInsets())
+    }
+}
+
+/// A screen's main action outside a form (a sheet's): full width, the
+/// prominent style, as ProminentRow is in a form.
+struct ProminentButton: View {
+    let title: String
+    let id: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text(title).font(.body.weight(.semibold)).frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.borderedProminent)
+        .controlSize(.large)
+        .buttonBorderShape(.capsule)
+        .accessibilityIdentifier(id)
     }
 }

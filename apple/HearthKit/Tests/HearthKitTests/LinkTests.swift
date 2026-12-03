@@ -32,7 +32,10 @@ struct LinkTests {
 
     @Test func screensNotNativeYet() {
         #expect(route("https://hearth.test/files/library") == .webScreen("/files/library"))
-        #expect(route("https://hearth.test/talk/r/42") == .webScreen("/talk/r/42"))
+        // Talk is Hearth Talk's: handed to that app, never a screen here.
+        #expect(route("https://hearth.test/talk/r/42?m=7") == .talk("/talk/r/42?m=7"))
+        #expect(LinkRouter.talkAppURL("/talk/r/42")?.absoluteString == "hearthtalk:///talk/r/42")
+        #expect(LinkRouter(origin: URL(string: "https://hearth.test")!).getTheApps.absoluteString == "https://hearth.test/admin/apps")
         // Mail is the phone's own app: its links are the browser's.
         #expect(route("https://hearth.test/mail?open=1:abc") == nil)
         #expect(route("https://hearth.test/calendar/week/2026-11-28") == .webScreen("/calendar/week/2026-11-28"))
