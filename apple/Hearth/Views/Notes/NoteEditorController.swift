@@ -419,7 +419,7 @@ final class NoteEditorController: NSObject {
             for key in [NSAttributedString.Key.underlineStyle, .strikethroughStyle, .backgroundColor] {
                 storage.removeAttribute(key, range: sub)
             }
-            storage.addAttributes(text.display(marks, base: base, link: link), range: sub)
+            storage.addAttributes(text.display(marks, base: base, link: link, done: NoteText.done(line)), range: sub)
         }
     }
 

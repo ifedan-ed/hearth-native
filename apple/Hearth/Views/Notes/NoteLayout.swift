@@ -32,12 +32,34 @@ final class NoteLineFragment: NSTextLayoutFragment {
         return p.attributedString.attribute(.noteLine, at: 0, effectiveRange: nil) as? LineBox
     }
 
-    /// Code's box and quotes' bars reach past the text's own bounds.
+    /// The paragraph's head indent (lists, quotes, code step in by it).
+    private var headIndent: CGFloat {
+        guard let p = textElement as? NSTextParagraph, p.attributedString.length > 0,
+              let style = p.attributedString.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle
+        else { return 0 }
+        return style.headIndent
+    }
+
+    /// Where the paragraph's left edge is, in the fragment's own space:
+    /// TextKit may start the fragment where the text starts (after the
+    /// indent), so the edge is found from the first line's text, less the
+    /// indent. Markers, circles, bars and boxes are drawn from it.
+    private var leftEdge: CGFloat {
+        (textLineFragments.first?.typographicBounds.minX ?? 0) - headIndent
+    }
+
+    /// The text container's width (code's box spans it).
+    private var columnWidth: CGFloat {
+        let c = textLayoutManager?.textContainer
+        return (c?.size.width ?? layoutFragmentFrame.width) - 2 * (c?.lineFragmentPadding ?? 0)
+    }
+
+    /// Code's box, quotes' bars, the circle and markers reach past the
+    /// text's own bounds, into the indent.
     override var renderingSurfaceBounds: CGRect {
         let b = super.renderingSurfaceBounds
-        guard let line = box?.line, line.kind == .code || line.kind == .markdown || line.quote > 0 || line.kind == .task else { return b }
-        let frame = layoutFragmentFrame
-        return b.union(CGRect(x: 0, y: -4, width: frame.width, height: frame.height + 8))
+        guard box != nil else { return b }
+        return b.union(CGRect(x: leftEdge, y: -4, width: columnWidth, height: layoutFragmentFrame.height + 8))
     }
 
     override func draw(at point: CGPoint, in context: CGContext) {
@@ -47,16 +69,18 @@ final class NoteLineFragment: NSTextLayoutFragment {
         }
         let line = box.line
         let frame = layoutFragmentFrame
+        // The paragraph's left edge where this fragment is drawn.
+        let edge = point.x + leftEdge
         let quoteIndent = CGFloat(line.quote) * NoteMetrics.quoteStep
         if line.kind == .code || line.kind == .markdown {
-            let rect = CGRect(x: point.x + quoteIndent, y: point.y - 2, width: frame.width - quoteIndent,
+            let rect = CGRect(x: edge + quoteIndent, y: point.y - 2, width: columnWidth - quoteIndent,
                               height: frame.height - paragraphSpacingAfter + 4)
             context.addPath(CGPath(roundedRect: rect, cornerWidth: 8, cornerHeight: 8, transform: nil))
             context.setFillColor(ink.codeFill.cgColor)
             context.fillPath()
         }
         for level in 0..<Int(line.quote) {
-            let x = point.x + CGFloat(level) * NoteMetrics.quoteStep + 2
+            let x = edge + CGFloat(level) * NoteMetrics.quoteStep + 2
             let rect = CGRect(x: x, y: point.y, width: NoteMetrics.quoteBar, height: frame.height - paragraphSpacingAfter)
             context.addPath(CGPath(roundedRect: rect, cornerWidth: 1.5, cornerHeight: 1.5, transform: nil))
             context.setFillColor(ink.muted.withAlphaComponent(0.5).cgColor)
@@ -65,20 +89,21 @@ final class NoteLineFragment: NSTextLayoutFragment {
         super.draw(at: point, in: context)
         guard let first = textLineFragments.first, !line.cont else { return }
         let bounds = first.typographicBounds
+        // The circle is centred on the first line of text.
         let midY = point.y + bounds.midY
         switch line.kind {
         case .task:
-            let x = point.x + quoteIndent + CGFloat(max(1, line.depth) - 1) * NoteMetrics.listStep
+            let x = edge + quoteIndent + CGFloat(max(1, line.depth) - 1) * NoteMetrics.listStep
             drawCheckbox(context, CGRect(x: x, y: midY - NoteMetrics.checkbox / 2, width: NoteMetrics.checkbox,
                                          height: NoteMetrics.checkbox), checked: line.checked, ink: ink)
         case .bullet, .numbered:
             guard let marker = box.marker else { return }
-            let indent = quoteIndent + CGFloat(line.depth) * NoteMetrics.listStep
+            let textStart = point.x + bounds.minX
             let font = firstFont ?? NoteText.font(line)
             let text = NSAttributedString(string: marker, attributes: [.font: font, .foregroundColor: line.kind == .bullet ? ink.accent : ink.text])
             let size = text.size()
             let baseline = point.y + bounds.minY + first.glyphOrigin.y
-            let origin = CGPoint(x: point.x + indent - size.width - 8, y: baseline - font.ascender)
+            let origin = CGPoint(x: textStart - size.width - 8, y: baseline - font.ascender)
             drawText(text, at: origin, in: context)
         default:
             break
@@ -140,7 +165,7 @@ final class NoteLineFragment: NSTextLayoutFragment {
     func checkboxContains(_ p: CGPoint) -> Bool {
         guard let line = box?.line, line.kind == .task, !line.cont, let first = textLineFragments.first else { return false }
         let quoteIndent = CGFloat(line.quote) * NoteMetrics.quoteStep
-        let x = quoteIndent + CGFloat(max(1, line.depth) - 1) * NoteMetrics.listStep
+        let x = leftEdge + quoteIndent + CGFloat(max(1, line.depth) - 1) * NoteMetrics.listStep
         let local = CGPoint(x: p.x - layoutFragmentFrame.minX, y: p.y - layoutFragmentFrame.minY)
         let hit = CGRect(x: x - 8, y: first.typographicBounds.midY - NoteMetrics.checkbox / 2 - 8,
                          width: NoteMetrics.checkbox + 16, height: NoteMetrics.checkbox + 16)

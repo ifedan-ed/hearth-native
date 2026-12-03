@@ -162,6 +162,8 @@ final class HearthUITests: XCTestCase {
     /// that reaches the list, a pin by swipe, a drawing.
     func testNotes() throws {
         try requireStandin()
+        // Every step's picture is wanted even when an earlier check fails.
+        continueAfterFailure = true
         launch(reset: true)
         signIn("demo", "demo")
         wait("home")

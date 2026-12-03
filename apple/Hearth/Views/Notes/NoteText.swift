@@ -230,7 +230,7 @@ struct NoteText {
     func run(_ r: NoteRun, line: NoteLine, base: PlatformFont, common: [NSAttributedString.Key: Any]) -> NSAttributedString {
         let marks = NoteMarks(r)
         var a = common
-        a.merge(display(marks, base: base, link: r.link)) { $1 }
+        a.merge(display(marks, base: base, link: r.link, done: Self.done(line))) { $1 }
         a[.noteMarks] = marks.rawValue
         if !r.link.isEmpty || !r.chip.isEmpty || !r.extra.isEmpty {
             a[.noteRun] = RunInfo(link: r.link, chip: r.chip, extra: r.extra)
@@ -248,8 +248,14 @@ struct NoteText {
 
     /// What marks look like: the font's weight and slant, lines under and
     /// through, a highlight, a link's colour.
-    func display(_ marks: NoteMarks, base: PlatformFont, link: String) -> [NSAttributedString.Key: Any] {
-        var a: [NSAttributedString.Key: Any] = [.font: Self.font(base, marks), .foregroundColor: link.isEmpty ? text : accent]
+    /// A ticked checklist item: its words go grey, as Apple Notes' do.
+    static func done(_ line: NoteLine) -> Bool {
+        line.kind == .task && line.checked && !line.cont
+    }
+
+    func display(_ marks: NoteMarks, base: PlatformFont, link: String, done: Bool = false) -> [NSAttributedString.Key: Any] {
+        var a: [NSAttributedString.Key: Any] = [.font: Self.font(base, marks),
+                                                .foregroundColor: done ? muted : link.isEmpty ? text : accent]
         if marks.contains(.underline) || !link.isEmpty { a[.underlineStyle] = NSUnderlineStyle.single.rawValue }
         if marks.contains(.strike) { a[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
         if marks.contains(.highlight) {

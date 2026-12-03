@@ -71,6 +71,9 @@ struct NoteScreen: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbarVisibility(.hidden, for: .tabBar)
         #endif
+        // A container: its own name, its children keeping theirs (the
+        // text view is "note.text"), not the name handed down to each.
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("note.screen")
         .sheet(isPresented: $moveShown) {
             MoveNoteSheet(notes: notes) { section in
