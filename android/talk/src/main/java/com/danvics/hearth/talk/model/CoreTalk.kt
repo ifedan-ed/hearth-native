@@ -34,17 +34,23 @@ import kotlinx.coroutines.launch
  * (read, typing) go on this object's own scope, as the screens fire and
  * forget them.
  */
-class CoreTalk private constructor(private val talk: TalkInterface, private val flow: MutableSharedFlow<TalkEvent>) : TalkService {
+class CoreTalk private constructor(
+    private val talk: TalkInterface,
+    private val flow: MutableSharedFlow<TalkEvent>,
+    private val signedOut: () -> Unit,
+) : TalkService {
     override val events: Flow<TalkEvent> = flow.asSharedFlow()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     companion object {
         private const val TAG = "talk.core"
 
-        /** The signed-in account's Talk; throws SignedOut without one. */
-        fun of(hearth: HearthInterface): CoreTalk {
+        /** The signed-in account's Talk; throws SignedOut without one.
+         *  [signedOut] hears Hearth refusing the session (401) on a Talk call:
+         *  the session ended elsewhere (Hearth's sign-out ends a handed-off one). */
+        fun of(hearth: HearthInterface, signedOut: () -> Unit): CoreTalk {
             val flow = MutableSharedFlow<TalkEvent>(extraBufferCapacity = 256)
-            return CoreTalk(hearth.talk(Observer(flow)), flow)
+            return CoreTalk(hearth.talk(Observer(flow)), flow, signedOut)
         }
 
         private fun <T> read(what: String, fallback: T, block: () -> T): T = try {
@@ -68,10 +74,18 @@ class CoreTalk private constructor(private val talk: TalkInterface, private val 
         override fun keyState(state: TalkKeyState) { flow.tryEmit(TalkEvent.KeyChanged(state.app())) }
     }
 
+    /** A call to Hearth; a refused session is passed to [signedOut]. */
+    private suspend fun <T> net(block: suspend () -> T): T = try {
+        block()
+    } catch (e: CoreException.SignedOut) {
+        signedOut()
+        throw e
+    }
+
     override fun keyState() = talk.keyState().app()
-    override suspend fun open() = talk.open().app()
+    override suspend fun open() = net { talk.open().app() }
     override fun passkeyRequest() = PasskeyRequest(talk.passkeyRequest().requestJson)
-    override suspend fun unlockWithPasskey(credentialId: String, prfOutput: ByteArray) = talk.unlockWithPasskey(credentialId, prfOutput).app()
+    override suspend fun unlockWithPasskey(credentialId: String, prfOutput: ByteArray) = net { talk.unlockWithPasskey(credentialId, prfOutput).app() }
     override fun start() = talk.start()
     override fun stop() = talk.stop()
 
@@ -79,13 +93,13 @@ class CoreTalk private constructor(private val talk: TalkInterface, private val 
     override fun room(id: Long) = read("room", null) { talk.room(id)?.app() }
     override fun searchRooms(query: String) = read("search", emptyList()) { talk.searchRooms(query).map { it.app() } }
     override fun unreadTotal() = read("unread", 0) { talk.unreadTotal().toInt() }
-    override suspend fun syncRooms() = talk.syncRooms()
-    override suspend fun picture(roomId: Long) = talk.picture(roomId)
+    override suspend fun syncRooms() = net { talk.syncRooms() }
+    override suspend fun picture(roomId: Long) = net { talk.picture(roomId) }
 
     override fun messages(roomId: Long, beforeSeq: Long?, limit: Int) =
         read("messages", emptyList()) { talk.messages(roomId, beforeSeq, limit.toUInt()).map { it.app() } }
-    override suspend fun syncRoom(roomId: Long) = talk.syncRoom(roomId)
-    override suspend fun loadOlder(roomId: Long) = talk.loadOlder(roomId)
+    override suspend fun syncRoom(roomId: Long) = net { talk.syncRoom(roomId) }
+    override suspend fun loadOlder(roomId: Long) = net { talk.loadOlder(roomId) }
     override fun sendText(roomId: Long, text: String, replyTo: String?) = talk.sendText(roomId, text, replyTo).app()
     override fun sendFile(roomId: Long, path: String, mime: String, name: String, width: Int, height: Int, caption: String, replyTo: String?) =
         talk.sendFile(roomId, path, mime, name, width.toUInt(), height.toUInt(), caption, replyTo).app()
@@ -96,25 +110,25 @@ class CoreTalk private constructor(private val talk: TalkInterface, private val 
     override fun delete(roomId: Long, key: String, forEveryone: Boolean) = talk.delete(roomId, key, forEveryone)
     override fun retry(roomId: Long, key: String) = talk.retry(roomId, key)
     override fun discard(roomId: Long, key: String) = talk.discard(roomId, key)
-    override suspend fun forward(roomId: Long, key: String, to: List<Long>) = talk.forward(roomId, key, to)
-    override suspend fun attachment(roomId: Long, key: String) = talk.attachment(roomId, key)
+    override suspend fun forward(roomId: Long, key: String, to: List<Long>) = net { talk.forward(roomId, key, to) }
+    override suspend fun attachment(roomId: Long, key: String) = net { talk.attachment(roomId, key) }
 
     override fun markRead(roomId: Long) {
-        scope.launch { runCatching { talk.markRead(roomId) }.onFailure { Log.w(TAG, "markRead", it) } }
+        scope.launch { runCatching { net { talk.markRead(roomId) } }.onFailure { Log.w(TAG, "markRead", it) } }
     }
     override fun typing(roomId: Long) {
-        scope.launch { runCatching { talk.typing(roomId) } }
+        scope.launch { runCatching { net { talk.typing(roomId) } } }
     }
-    override suspend fun setPinned(roomId: Long, on: Boolean) = talk.setPinned(roomId, on)
+    override suspend fun setPinned(roomId: Long, on: Boolean) = net { talk.setPinned(roomId, on) }
     override fun setMuted(roomId: Long, on: Boolean) = talk.setMuted(roomId, on)
 
-    override suspend fun people(query: String) = talk.people(query).map { it.app() }
-    override suspend fun openDirect(userId: Long) = talk.openDirect(userId)
-    override suspend fun createGroup(name: String, userIds: List<Long>) = talk.createGroup(name, userIds)
+    override suspend fun people(query: String) = net { talk.people(query).map { it.app() } }
+    override suspend fun openDirect(userId: Long) = net { talk.openDirect(userId) }
+    override suspend fun createGroup(name: String, userIds: List<Long>) = net { talk.createGroup(name, userIds) }
 
-    override suspend fun startCall(roomId: Long, video: Boolean) = talk.startCall(roomId, video).app()
-    override suspend fun joinCall(roomId: Long, callId: Long) = talk.joinCall(roomId, callId).app()
-    override suspend fun declineCall(roomId: Long, callId: Long) = talk.declineCall(roomId, callId)
+    override suspend fun startCall(roomId: Long, video: Boolean) = net { talk.startCall(roomId, video).app() }
+    override suspend fun joinCall(roomId: Long, callId: Long) = net { talk.joinCall(roomId, callId).app() }
+    override suspend fun declineCall(roomId: Long, callId: Long) = net { talk.declineCall(roomId, callId) }
     override fun leftCall(callId: Long) = talk.leftCall(callId)
 }
 
