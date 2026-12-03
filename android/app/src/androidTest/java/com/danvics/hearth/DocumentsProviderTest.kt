@@ -7,6 +7,7 @@ import android.provider.DocumentsContract.Document
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.danvics.hearth.core.HearthInterface
+import com.danvics.hearth.core.TransferInfo
 import com.danvics.hearth.core.TransferState
 import com.danvics.hearth.provider.HearthDocumentsProvider
 import kotlinx.coroutines.runBlocking
@@ -69,8 +70,9 @@ class DocumentsProviderTest {
         assertEquals(1024, bytes.size)
 
         // Write: saved over Hearth's version (it is still the one read).
+        var before = lastTransfer()
         resolver.openOutputStream(doc("/Welcome.txt"), "wt")!!.use { it.write("edited here".toByteArray()) }
-        sendAll()
+        sendAll("/Welcome.txt", before)
         runBlocking { core.refreshFolder("/") }
         assertEquals(11L, core.fileEntry("/Welcome.txt")!!.size)
 
@@ -78,11 +80,13 @@ class DocumentsProviderTest {
         // conflict, never an overwrite.
         resolver.openOutputStream(doc("/Welcome.txt"), "wt")!!.use { out ->
             val theirs = File(core.stagingDir(), "theirs").apply { writeText("theirs") }
+            before = lastTransfer()
             core.upload(theirs.path, true, "/", "Welcome.txt", true)
-            sendAll()
+            sendAll("/Welcome.txt", before)
+            before = lastTransfer()
             out.write("mine".toByteArray())
         }
-        sendAll()
+        sendAll("/Welcome.txt", before)
         val t = core.transfers().last { it.remote == "/Welcome.txt" }
         assertEquals(TransferState.CONFLICT, t.state)
         assertEquals("changed", t.error)
@@ -91,8 +95,9 @@ class DocumentsProviderTest {
         val folder = DocumentsContract.createDocument(resolver, doc("/"), Document.MIME_TYPE_DIR, "From picker")!!
         assertEquals("/From picker", DocumentsContract.getDocumentId(folder))
         val file = DocumentsContract.createDocument(resolver, doc("/"), "text/plain", "picked.txt")!!
+        before = lastTransfer()
         resolver.openOutputStream(file, "w")!!.use { it.write("hello".toByteArray()) }
-        sendAll()
+        sendAll("/picked.txt", before)
         val renamed = DocumentsContract.renameDocument(resolver, file, "renamed.txt")!!
         assertEquals("/renamed.txt", DocumentsContract.getDocumentId(renamed))
         val moved = DocumentsContract.moveDocument(resolver, renamed, doc("/"), folder)!!
@@ -114,10 +119,29 @@ class DocumentsProviderTest {
         assertEquals(listOf("/Documents/Contract.pdf"), found)
     }
 
-    /** The queued transfers, sent now (the worker would). */
-    private fun sendAll() = runBlocking {
-        // The write's close hands it to the core on the provider's thread.
-        Thread.sleep(500)
-        core.runTransfers(60_000u, null)
+    /** [remote]'s write (a transfer newer than [after]), sent now as the
+     *  worker would, and settled. */
+    private fun sendAll(remote: String, after: Long): Unit = runBlocking<Unit> {
+        // The write's close hands it to the core on the provider's own
+        // thread, at a time of its choosing: a fixed sleep lost that race
+        // on GitHub's slower tablet emulator (run 47018004982). Wait for
+        // the provider's transfer to be queued, then for it to settle
+        // (the app's own worker may be running it at the same time).
+        val deadline = System.currentTimeMillis() + 10_000
+        var mine: TransferInfo? = null
+        while (mine == null && System.currentTimeMillis() < deadline) {
+            mine = core.transfers().lastOrNull { it.remote == remote && it.id > after }
+            if (mine == null) Thread.sleep(100)
+        }
+        val id = checkNotNull(mine) { "the provider queued nothing for $remote" }.id
+        repeat(60) {
+            core.runTransfers(60_000u, null)
+            if (core.transfers().first { it.id == id }.state != TransferState.QUEUED) return@runBlocking
+            Thread.sleep(250)
+        }
+        error("$remote's transfer never settled")
     }
+
+    /** The newest transfer's id now: what a write's transfer comes after. */
+    private fun lastTransfer(): Long = core.transfers().maxOfOrNull { it.id } ?: 0L
 }
