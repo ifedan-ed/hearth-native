@@ -100,7 +100,10 @@ pub(crate) fn millis(s: &str) -> i64 {
         .unwrap_or(0)
 }
 
-/// A list row's second line: the page's first words, one line.
+/// A list row's second line: the page's first words on one line (its
+/// lines joined by spaces, as Apple Notes shows a note's start), whether
+/// made here or by Hearth (whose snippet keeps the page's line breaks, so
+/// a checklist showed as its first item and an ellipsis).
 pub(crate) fn snippet_of(plain: &str) -> String {
     let words: String = plain.split_whitespace().collect::<Vec<_>>().join(" ");
     words.chars().take(160).collect()
@@ -108,3 +111,11 @@ pub(crate) fn snippet_of(plain: &str) -> String {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod snippet_tests {
+    #[test]
+    fn a_snippet_is_one_line() {
+        assert_eq!(super::snippet_of("Bread\nMilk\n\n  Apples  "), "Bread Milk Apples");
+    }
+}

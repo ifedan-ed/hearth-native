@@ -7,7 +7,7 @@
 use crate::doc::Node;
 use crate::ink::{self, Ink};
 use crate::session::PageSession;
-use crate::{Error, NotesSink, from_api_doc, millis, to_api_doc};
+use crate::{Error, NotesSink, from_api_doc, millis, snippet_of, to_api_doc};
 use hearth_core_api::{Client, Error as ApiError, types};
 use hearth_core_store::{NoteBook, NoteListed, NotePageRow, NoteScope, NoteSection, Store};
 use std::collections::{HashMap, HashSet};
@@ -125,7 +125,7 @@ impl Notes {
                         id: p.id.clone(),
                         section: s.id,
                         title: p.title.clone(),
-                        snippet: p.snippet.clone(),
+                        snippet: snippet_of(&p.snippet),
                         created: millis(&p.created),
                         updated: millis(&p.updated),
                         level: p.level,
@@ -467,7 +467,7 @@ impl Notes {
                 id: p.id.clone(),
                 section,
                 title: p.title.clone(),
-                snippet: p.snippet.clone(),
+                snippet: snippet_of(&p.snippet),
                 created: millis(&p.created),
                 updated: millis(&p.updated),
                 level: p.level,
