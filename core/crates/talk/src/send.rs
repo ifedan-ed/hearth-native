@@ -123,6 +123,10 @@ impl Talk {
                 self.observer.room_changed(row.room);
                 Posted::Refused
             }
+            Err(Error::Api(e @ (ApiError::SignedOut | ApiError::Wiped))) => {
+                self.observer.session_ended(e == ApiError::Wiped);
+                Posted::Later
+            }
             Err(Error::Crypto | Error::Missing(_)) => {
                 let _ = self.store.set_talk_outbox_failed(&row.client, Some("Not sent"));
                 self.observer.room_changed(row.room);
