@@ -1,0 +1,12 @@
+# gitleaks (the public mirror's scan, tools/export/public-mirror.sh): the
+# default rules, less the two files of crypto test vectors, which hold
+# keys made up for the tests by design (Talk's cross tests with the web's
+# crypto: tools/crypt/web-vectors.mjs and crates/talk/tests/web.rs).
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Talk's made-up test vectors"
+paths = [
+  '''^core/crates/talk/tests/(web|core)-vectors\.json$''',
+]
