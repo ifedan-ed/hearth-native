@@ -1,0 +1,131 @@
+package com.danvics.hearth.talk.settings
+
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.danvics.hearth.talk.BuildConfig
+import com.danvics.hearth.talk.R
+import com.danvics.hearth.talk.ui.Avatar
+import com.danvics.hearth.talk.ui.talkColours
+
+/**
+ * Settings: the account (name and server), Notifications (the system's
+ * page for the app's channels), Hearth (the other app, or its page when
+ * it is not installed) and Sign out (both apps: they share the session).
+ */
+@Composable
+fun SettingsScreen(
+    accountName: String,
+    accountPicture: (suspend () -> String?)?,
+    server: String,
+    contentPadding: PaddingValues,
+    onSignOut: () -> Unit,
+) {
+    val c = talkColours
+    val context = LocalContext.current
+    var confirm by remember { mutableStateOf(false) }
+    Column(
+        Modifier.fillMaxSize().background(c.page).verticalScroll(rememberScrollState()).statusBarsPadding()
+            .padding(bottom = contentPadding.calculateBottomPadding()).testTag("settings"),
+    ) {
+        Text(stringResource(R.string.settings), fontSize = 28.sp, color = c.text, modifier = Modifier.padding(start = 24.dp, top = 24.dp, bottom = 16.dp))
+        Row(
+            Modifier.padding(horizontal = 16.dp).fillMaxWidth().background(c.low, RoundedCornerShape(20.dp)).padding(16.dp).testTag("settings-account"),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Avatar(accountName, 56.dp, accountPicture?.let { "account" }, { accountPicture?.invoke() })
+            Spacer(Modifier.width(16.dp))
+            Column {
+                Text(accountName, style = MaterialTheme.typography.titleMedium, color = c.text)
+                Text(server, style = MaterialTheme.typography.bodyMedium, color = c.muted)
+            }
+        }
+        Spacer(Modifier.padding(top = 16.dp))
+        Row_(R.drawable.ic_notifications, stringResource(R.string.notifications), "settings-notifications") { openNotifications(context) }
+        Row_(R.drawable.ic_open, stringResource(R.string.open_hearth), "settings-hearth") { openHearth(context) }
+        Row_(R.drawable.ic_logout, stringResource(R.string.sign_out), "settings-sign-out", danger = true) { confirm = true }
+        Text(
+            "${stringResource(R.string.version)} ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+            style = MaterialTheme.typography.bodySmall, color = c.muted, modifier = Modifier.padding(24.dp),
+        )
+    }
+    if (confirm) {
+        AlertDialog(
+            onDismissRequest = { confirm = false },
+            title = { Text(stringResource(R.string.sign_out_confirm)) },
+            confirmButton = {
+                TextButton(onClick = { confirm = false; onSignOut() }, modifier = Modifier.testTag("sign-out-confirm")) {
+                    Text(stringResource(R.string.sign_out), color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = { TextButton(onClick = { confirm = false }) { Text(stringResource(com.danvics.hearth.shared.R.string.cancel)) } },
+        )
+    }
+}
+
+/** One 56 dp row: the icon in the muted colour, the label. */
+@Composable
+private fun Row_(icon: Int, label: String, tag: String, danger: Boolean = false, onClick: () -> Unit) {
+    val c = talkColours
+    val colour = if (danger) MaterialTheme.colorScheme.error else c.text
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(onClick = onClick).padding(horizontal = 24.dp).testTag(tag),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(painterResource(icon), null, tint = if (danger) colour else c.muted)
+        Spacer(Modifier.width(20.dp))
+        Text(label, style = MaterialTheme.typography.bodyLarge, color = colour)
+    }
+}
+
+/** The system's notification settings for the app. */
+private fun openNotifications(context: Context) {
+    context.startActivity(
+        Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+    )
+}
+
+/** Hearth itself when installed, else its page on Hearth (Get the apps). */
+private fun openHearth(context: Context) {
+    val launch = context.packageManager.getLaunchIntentForPackage(HEARTH_PACKAGE)
+    val intent = launch ?: Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$HEARTH_PACKAGE"))
+    runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+}
+
+/** Hearth's own app (one signature with Talk: they share the account). */
+const val HEARTH_PACKAGE = "com.danvics.hearth"

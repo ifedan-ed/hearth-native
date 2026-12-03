@@ -120,5 +120,12 @@
     "ic_video": "video_24_regular",
     "ic_video_off": "video_off_24_filled",
     "ic_video_on": "video_24_filled"
+  },
+  "_about_shared": "Android's shared module (android/shared: sign-in and the Server field, used by Hearth and Hearth Talk) draws these; Android only, as the Apple apps compile the sign-in into each app.",
+  "shared": {
+    "ic_app_mail": "mail_24_regular",
+    "ic_eye": "eye_24_regular",
+    "ic_eye_off": "eye_off_24_regular",
+    "ic_fingerprint": "fingerprint_24_regular"
   }
 }

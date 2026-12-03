@@ -1,5 +1,6 @@
 package com.danvics.hearth.share
 
+import com.danvics.hearth.shared.R as SharedR
 import androidx.compose.ui.res.painterResource
 import android.content.Intent
 import android.net.Uri
@@ -66,7 +67,7 @@ class ShareActivity : ComponentActivity() {
                     when {
                         !signedIn -> Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
                             Button(onClick = { startActivity(Intent(this@ShareActivity, MainActivity::class.java)); finish() }, modifier = Modifier.testTag("share-sign-in")) {
-                                Text(stringResource(R.string.sign_in))
+                                Text(stringResource(SharedR.string.sign_in))
                             }
                         }
                         sending -> Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
@@ -143,7 +144,7 @@ private fun FolderScreenBody(core: com.danvics.hearth.core.HearthInterface, onPi
                     ) {
                         androidx.compose.material3.Icon(
                             if (stack.size > 1) painterResource(R.drawable.ic_arrow_back) else painterResource(R.drawable.ic_close),
-                            stringResource(if (stack.size > 1) R.string.back else R.string.close),
+                            stringResource(if (stack.size > 1) SharedR.string.back else R.string.close),
                         )
                     }
                 },

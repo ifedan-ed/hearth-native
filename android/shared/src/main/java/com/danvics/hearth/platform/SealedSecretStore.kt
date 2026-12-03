@@ -71,7 +71,8 @@ class SealedSecretStore(private val file: File, private val sealer: Sealer) : Se
         if (!tmp.renameTo(file)) throw IOException("secret store: cannot replace ${file.name}")
     }
 
-    internal companion object {
+    // Public for the Hearth app's tests (they live in another module).
+    companion object {
         private const val FORMAT = 1
 
         /** Format 1: the count, then each key and value as UTF-8 with its length. */

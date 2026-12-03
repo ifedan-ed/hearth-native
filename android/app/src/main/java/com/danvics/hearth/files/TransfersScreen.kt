@@ -1,5 +1,6 @@
 package com.danvics.hearth.files
 
+import com.danvics.hearth.shared.R as SharedR
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -47,7 +48,7 @@ fun TransfersScreen(model: TransfersModel, onClose: () -> Unit) {
         topBar = {
             TopAppBar(
                 title = { Text(stringResource(R.string.transfers)) },
-                navigationIcon = { IconButton(onClick = onClose, modifier = Modifier.testTag("transfers-close")) { Icon(painterResource(R.drawable.ic_arrow_back), stringResource(R.string.back)) } },
+                navigationIcon = { IconButton(onClick = onClose, modifier = Modifier.testTag("transfers-close")) { Icon(painterResource(R.drawable.ic_arrow_back), stringResource(SharedR.string.back)) } },
             )
         },
     ) { padding ->
@@ -99,9 +100,9 @@ private fun Transfer(t: TransferInfo, done: Long, model: TransfersModel) {
                         }
                         TransferState.FAILED -> {
                             OutlinedButton(onClick = { model.retry(t) }, modifier = Modifier.testTag("retry")) { Text(stringResource(R.string.retry)) }
-                            TextButton(onClick = { model.cancel(t) }) { Text(stringResource(R.string.cancel)) }
+                            TextButton(onClick = { model.cancel(t) }) { Text(stringResource(SharedR.string.cancel)) }
                         }
-                        TransferState.QUEUED -> TextButton(onClick = { model.cancel(t) }, modifier = Modifier.testTag("cancel-transfer")) { Text(stringResource(R.string.cancel)) }
+                        TransferState.QUEUED -> TextButton(onClick = { model.cancel(t) }, modifier = Modifier.testTag("cancel-transfer")) { Text(stringResource(SharedR.string.cancel)) }
                         else -> Unit
                     }
                 }

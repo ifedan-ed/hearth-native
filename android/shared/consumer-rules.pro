@@ -1,4 +1,4 @@
-# R8 rules of the release build.
+# R8 rules every app using the shared module gets (Hearth, Hearth Talk).
 #
 # The UniFFI bindings reach the core through JNA, which finds Kotlin's
 # structures, callbacks and their fields by reflection and by name: the
