@@ -28,14 +28,17 @@
 # emulator runs through android-emulator-runner), or anywhere the native
 # image runs with /dev/kvm.
 #
-# Writes to $HN_OUT (default .work/out): apks/, unit/, shots/ (every
-# screenshot, <device>-<mode>-<name>.png), instrument-*.txt, budgets.txt,
+# Writes to $HN_OUT (default .work/out): apks/, unit/, shots/<HN_ONLY or
+# all>/ (every screenshot, <device>-<mode>-<name>.png), instrument-*.txt, budgets.txt,
 # release/.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 root=$PWD
 out=${HN_OUT:-$root/.work/out}
 mkdir -p "$out"
+# Each run's pictures in a folder of its own (shots/<HN_ONLY, or all>), so
+# a run of one step (talk, handoff) never clears another's.
+shots=$out/shots/${HN_ONLY:-all}
 export CARGO_BUILD_JOBS=${HN_JOBS:-$(nproc)}
 step() { echo "== $* ($(date +%H:%M:%S))"; }
 
@@ -181,12 +184,12 @@ instrument() {
 }
 
 pull_shots() {
-  mkdir -p "$out/shots"
+  mkdir -p "$shots"
   for p in $pkg $talk_pkg; do
-    adb pull "/sdcard/Android/data/$p/files/shots/." "$out/shots/" >/dev/null 2>&1 || true
+    adb pull "/sdcard/Android/data/$p/files/shots/." "$shots/" >/dev/null 2>&1 || true
     adb shell rm -rf "/sdcard/Android/data/$p/files/shots"
   done
-  adb pull /data/local/tmp/hearth-shots/. "$out/shots/" >/dev/null 2>&1 || true
+  adb pull /data/local/tmp/hearth-shots/. "$shots/" >/dev/null 2>&1 || true
   adb shell rm -rf /data/local/tmp/hearth-shots
 }
 
@@ -370,7 +373,7 @@ transfer_budgets() {
   origin=http://127.0.0.1:18991 instrument transfer-budget -e class com.danvics.hearth.TransferBudget
   adb shell "pkill -x hearth-standin; rm -f /data/local/tmp/hearth-standin" || true
   pull_shots
-  local f=$out/shots/budgets-transfer-budget.txt
+  local f=$shots/budgets-transfer-budget.txt
   [ -f "$f" ] || { failed+=(transfer-budgets); echo "no transfer budgets recorded" >&2; return 0; }
   local d u; d=$(sed -n 's/^transfer-download-64mib-median-mbs //p' "$f"); u=$(sed -n 's/^transfer-upload-64mib-median-mbs //p' "$f")
   echo "transfer-download-64mib-median ${d} MB/s (floor 40); upload ${u} MB/s (floor 25)" | tee -a "$out/budgets.txt"
@@ -420,8 +423,8 @@ mail_link_check() {
 on_screen() {
   local name=$1 text=$2
   sleep 3
-  mkdir -p "$out/shots"
-  adb exec-out screencap -p > "$out/shots/$name.png"
+  mkdir -p "$shots"
+  adb exec-out screencap -p > "$shots/$name.png"
   # A web view's text may be a node's text or its description, and its
   # first page can reach the accessibility tree a while after it draws
   # (seen drawn but not yet in the tree on GitHub's emulator): read the
@@ -468,7 +471,7 @@ links_check() {
   } | tee "$out/app-links.txt"
   adb shell am start -W -a android.intent.action.VIEW -c android.intent.category.BROWSABLE -d "https://$host/files/all/Documents" | tr -d '\r' | tee -a "$out/app-links.txt"
   sleep 4
-  adb exec-out screencap -p > "$out/shots/phone-links-built-in-host.png"
+  adb exec-out screencap -p > "$shots/phone-links-built-in-host.png"
 }
 
 # Hearth in the system's Files app (signed in as demo, StartupPrepare):
@@ -550,7 +553,7 @@ system_apps() {
   on_screen "$name-system-contacts" "$contact"
   # The contact opened: its screen kept (Google Contacts' first-visit tip
   # keeps uiautomator from reading it, so the list above is the check).
-  tap "$contact" && { sleep 3; adb exec-out screencap -p > "$out/shots/$name-system-contact.png"; }
+  tap "$contact" && { sleep 3; adb exec-out screencap -p > "$shots/$name-system-contact.png"; }
   adb shell input keyevent KEYCODE_HOME
   adb shell "am start -W -a android.intent.action.VIEW -d content://com.android.calendar/time/$at" >/dev/null
   past_intro
@@ -592,7 +595,7 @@ emulator_begin() {
   # Always through Gradle: APKs left by an earlier run on the same
   # machine would be tested otherwise (it rebuilds only what changed).
   build
-  rm -rf "$out/shots" "$out/budgets.txt"
+  rm -rf "$shots" "$out/budgets.txt"
   standin
   # The lane's own status is kept: with set -e, a failing `adb emu kill`
   # (the emulator already halted) at the end of an && list ended the
@@ -601,8 +604,8 @@ emulator_begin() {
   adb start-server >/dev/null
 }
 emulator_end() {
-  cat "$out/shots"/budgets-*.txt >> "$out/budgets.txt" 2>/dev/null || true
-  echo "screenshots: $(ls "$out/shots" | grep -c '\.png$')"
+  cat "$shots"/budgets-*.txt >> "$out/budgets.txt" 2>/dev/null || true
+  echo "screenshots: $(ls "$shots" | grep -c '\.png$')"
   cat "$out/budgets.txt" 2>/dev/null || true
   if [ ${#failed[@]} -gt 0 ]; then echo "failed: ${failed[*]}" >&2; return 1; fi
 }
@@ -667,7 +670,7 @@ live() {
   [ "${HN_ONLY:-}" = walk ] && { live_walk; return; }
   [ "${HN_ONLY:-}" = handoff ] && { live_handoff; return; }
   build
-  rm -rf "$out/shots" "$out/budgets.txt"
+  rm -rf "$shots" "$out/budgets.txt"
   adb start-server >/dev/null
   local secret=$root/.work/hearth-live
   for d in phone:pixel_7 tablet:pixel_tablet; do
@@ -701,7 +704,7 @@ live() {
     [ "$name" = phone ] && [ -n "${HN_LIVE_RELEASE_APK:-}" ] && release_links
     halt
   done
-  cat "$out/shots"/budgets-*.txt >> "$out/budgets.txt" 2>/dev/null || true
+  cat "$shots"/budgets-*.txt >> "$out/budgets.txt" 2>/dev/null || true
   cat "$out/budgets.txt" 2>/dev/null || true
   if [ ${#failed[@]} -gt 0 ]; then echo "failed: ${failed[*]}" >&2; return 1; fi
 }
@@ -712,7 +715,7 @@ live() {
 # session (HandoffFlowTest), shots live-handoff-*.
 live_handoff() {
   build
-  rm -rf "$out/shots"
+  rm -rf "$shots"
   adb start-server >/dev/null
   local secret=$root/.work/hearth-live
   boot phone pixel_7
@@ -739,7 +742,7 @@ live_handoff() {
 # after the signed build, GitHub's android-emulator-runner).
 live_walk() {
   : "${HN_LIVE_RELEASE_APK:?}"
-  rm -rf "$out/shots" "$out/budgets.txt"
+  rm -rf "$shots" "$out/budgets.txt"
   adb start-server >/dev/null
   if [ -n "${HN_ATTACHED:-}" ]; then
     release_links
@@ -757,7 +760,7 @@ live_walk() {
 # Hearth's side); the system's Contacts and Calendar apps' screens kept.
 live_dav() {
   build
-  rm -rf "$out/shots"
+  rm -rf "$shots"
   adb start-server >/dev/null
   local secret=$root/.work/hearth-live
   boot phone pixel_7
@@ -793,8 +796,8 @@ release_links() {
     adb shell am start -W -a android.intent.action.VIEW -c android.intent.category.BROWSABLE -d "https://$host/files/all/Documents" | tr -d '\r'
   } | tee "$out/release-app-links.txt"
   sleep 5
-  mkdir -p "$out/shots"
-  adb exec-out screencap -p > "$out/shots/phone-release-link.png"
+  mkdir -p "$shots"
+  adb exec-out screencap -p > "$shots/phone-release-link.png"
   release_walk
   adb uninstall $pkg >/dev/null
 }
@@ -837,7 +840,7 @@ release_walk() {
       # document: the kept page and the editor it keeps ready settle.
       sleep "${HN_SETTLE:-60}"
     fi
-    local p=$out/shots/phone-release-$m
+    local p=$shots/phone-release-$m
     tap Home || true; sleep 3; adb exec-out screencap -p > "$p-home.png"
     # Scan: Google's scanner opens (it is Play services' own screen; what
     # it saves is ScanTest's), pictured, then closed.
