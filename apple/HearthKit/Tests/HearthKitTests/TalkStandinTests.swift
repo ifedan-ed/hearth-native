@@ -14,7 +14,7 @@ struct TalkStandinTests {
         let events = CoreEvents()
         let (core, _) = try makeCore(MemorySecrets(), events: events)
         let app = TalkAppModel(core: core, coreEvents: events.stream) { _ in
-            let talk = try CoreTalk(core: core)
+            let talk = try CoreTalk(core: core) { events.signedOut() }
             return (talk, talk.events)
         }
         let run = Task { await app.run() }
