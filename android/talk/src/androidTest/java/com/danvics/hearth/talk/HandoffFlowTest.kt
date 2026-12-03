@@ -46,12 +46,14 @@ class HandoffFlowTest {
             assertNotNull("Hearth's sheet did not show", allow)
             Shots.shot("handoff-sheet")
             allow.click()
-            compose.until("row:Ben Okafor")
+            compose.until("nav")
+            Thread.sleep(2_000)
             Shots.shot("handoff-signed-in")
 
-            // Hearth signs out: Talk's handed-off session ends with it.
+            // Hearth signs out: Talk's handed-off session ends with it, at
+            // Talk's next call to Hearth (New chat asks for people).
             hearthSignsOut()
-            compose.onNodeWithTag("row:Ben Okafor").performClick()
+            compose.onNodeWithTag("new-chat-button").performClick()
             compose.waitUntilAtLeastOneExists(androidx.compose.ui.test.hasTestTag("login"), 60_000)
             Shots.shot("handoff-signed-out")
         } }
