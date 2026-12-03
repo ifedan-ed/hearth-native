@@ -46,6 +46,7 @@ jobs:
           HN_OUT: ${{ github.workspace }}/.work/out
         run: |
           export ANDROID_NDK_HOME=$ANDROID_NDK_LATEST_HOME
+          mkdir -p ~/.gradle/init.d && cp ci/gradle/central-mirror.init.gradle ~/.gradle/init.d/
           ci/retry-net.sh ci/lanes/android.sh build
       - name: JVM tests
         env:
@@ -105,6 +106,7 @@ jobs:
           HN_OUT: ${{ github.workspace }}/.work/out
         run: |
           export ANDROID_NDK_HOME=$ANDROID_NDK_LATEST_HOME
+          mkdir -p ~/.gradle/init.d && cp ci/gradle/central-mirror.init.gradle ~/.gradle/init.d/
           ci/retry-net.sh ci/lanes/android.sh build
           cd core && cargo build -p hearth-core-standin --locked
       # The emulator's system image, kept between runs and checked whole:
