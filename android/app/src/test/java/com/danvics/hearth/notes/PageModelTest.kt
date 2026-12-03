@@ -18,7 +18,7 @@ import org.junit.rules.TemporaryFolder
 class PageModelTest {
     @get:Rule val tmp = TemporaryFolder()
 
-    private fun page(block: (PageModel) -> Unit) = runBlocking {
+    private fun page(block: (PageModel) -> Unit): Unit = runBlocking {
         StandIn().use { s ->
             val core = testCore(s.origin, tmp.root)
             core.signIn("demo", "demo")
