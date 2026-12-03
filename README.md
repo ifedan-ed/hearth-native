@@ -249,12 +249,18 @@ iOS 26 and macOS 26, Swift 6 with strict concurrency.
                               URLSession
     apple/FileProvider/       the Files app's provider (iPhone and iPad)
     apple/ShareExtension/     Send to Hearth from the share sheet
+    apple/Widgets/            New Note and Quick Note controls and the Lock
+                              Screen widget (iPhone and iPad)
+    apple/Intents/            New Note and Quick Note as App Intents (the app
+                              and the widgets)
     apple/HearthKit/          the logic below the views (Foundation and
                               Observation only, so it builds on Linux):
                               sign-in, Files (folders, places, search,
                               actions, transfers, sharing), the background
                               steps, the Files app's catalog, the navigation,
                               sync connect, Contacts and Calendar's setup,
+                              Notes (lists, search, the open page kept in
+                              step with the core, lines, drawings' ids),
                               formatting, colours
     apple/HearthUITests/      the UI flows, screenshots and speed budgets
 
@@ -265,7 +271,34 @@ iOS 26 and macOS 26, Swift 6 with strict concurrency.
   sidebar with the same places, Files' places and Settings (on the Mac,
   its Settings window). Mail is the phone's own app (a /mail link opens
   in the browser); the rest of Hearth stays in the browser.
-- Notes, Talk and the Library are Hearth's web pages in the app's own bar (the
+- Notes (native): the list as Apple Notes shows it (the folder's name
+  as the large title with its count, notes in rounded cards by Pinned,
+  Today, Previous 7 Days, Previous 30 Days, months and years, each with
+  its title, time, first words and folder), search on the device as you
+  type and then on Hearth, a round New button at the foot; swipes pin,
+  move and delete; the context menu pins, moves, shares and deletes. The
+  folders: every note, each notebook and its sections with their counts
+  (iPad and Mac: in the sidebar, with the list beside the open note).
+- The note editor (TextKit 2): the title, then headings, body, bulleted,
+  numbered and checklists (round checkboxes; Return continues a list,
+  Return on an empty item leaves it; indent and outdent), quotes, code,
+  tables edited in place (add and remove rows and columns), links,
+  pictures and files (the photo library, the camera, the document
+  scanner, Files), and drawings. The bar above the keyboard: Aa (Title,
+  Heading, Subheading, Body, Monostyled; bold, italic, underline,
+  strikethrough, highlight; lists, indent, quote), checklist, table,
+  attach, drawing. Share, More (Pin, Move to Folder, Find in Note,
+  Delete) and Done at the top. Edits merge live with the web's and other
+  devices'; offline edits are kept and sent later.
+- Drawings: PencilKit on iPhone and iPad (Apple Pencil with pressure, a
+  finger draws, two fingers scroll), the pointer on the Mac; pen,
+  highlighter, eraser and lasso in Hearth's colours and widths; saved as
+  Hearth's ink files (merged by stroke id), shown exactly as the web
+  draws them.
+- New Note and Quick Note: Spotlight and Siri (App Shortcuts), Control
+  Center and Lock Screen controls, a Lock Screen widget
+  (apple/Widgets, the HearthWidgets extension).
+- Talk and the Library are Hearth's web pages in the app's own bar (the
   page leaves out its header), kept loaded for the session. Office
   documents, PDFs and books open full screen in one Hearth page the app
   keeps ready on Wi-Fi, readied for the documents Files shows.

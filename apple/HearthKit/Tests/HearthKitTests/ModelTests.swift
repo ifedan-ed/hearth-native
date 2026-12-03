@@ -218,13 +218,15 @@ struct LauncherAndSyncTests {
         // Notes, Talk, Library, whatever the account's order; nothing else
         // (Mail is the phone's own app). The Library comes with Files
         // (Hearth lists no app for it).
-        let places = Navigation.webPlaces(a)
+        let places = Navigation.places(a)
         #expect(places.map(\.id) == ["notes", "talk", "reader"])
         #expect(places.last?.destination == .web(path: "/files/library"))
         #expect(places.last?.name == "Library")
-        #expect(places.first?.destination == .web(path: "/notes"))
-        #expect(Navigation.webPlaces(account(apps: ["files", "notes"])).map(\.id) == ["notes", "reader"])
-        #expect(Navigation.webPlaces(account(apps: ["calendar", "mail"])).isEmpty)
+        // Notes is native; the others are web pages, kept warm.
+        #expect(places.first?.destination == .notes)
+        #expect(Navigation.webPlaces(a).map(\.id) == ["talk", "reader"])
+        #expect(Navigation.places(account(apps: ["files", "notes"])).map(\.id) == ["notes", "reader"])
+        #expect(Navigation.places(account(apps: ["calendar", "mail"])).isEmpty)
         #expect(Navigation.hasNotes(a))
         #expect(!Navigation.hasNotes(account(apps: ["files"])))
     }

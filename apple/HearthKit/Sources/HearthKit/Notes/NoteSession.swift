@@ -1,0 +1,161 @@
+// An open page as the editor sees it: the lines it shows (kept in step
+// with the core's page), the title, local edits sent as line splices,
+// changes from elsewhere handed to the view, and the page's work behind
+// it while it is shown (NoteEditor.run).
+
+import Foundation
+import HearthCore
+import Observation
+
+/// One open page. The view applies every change to its text and tells
+/// the session; the session tells the core and keeps ``lines`` equal to
+/// what the view shows (a correction from the core is applied to both).
+@MainActor
+@Observable
+public final class NoteSession {
+    /// The page's id (it changes once, when a page made on the device
+    /// reaches Hearth).
+    public private(set) var id: String
+    /// The title (the editor's first line).
+    public private(set) var title: String
+    /// The lines below the title, as the view shows them.
+    @ObservationIgnored public private(set) var lines: [NoteLine]
+    /// The person may edit the page.
+    public let canEdit: Bool
+    /// Changes from elsewhere, for the view to apply where it is (the
+    /// caret kept). Set by the view.
+    @ObservationIgnored public var applyRemote: (@MainActor ([NoteSplice]) -> Void)?
+    /// The title changed from elsewhere.
+    @ObservationIgnored public var titleChanged: (@MainActor (String) -> Void)?
+
+    @ObservationIgnored let editor: any NoteEditorProtocol
+    @ObservationIgnored let core: any HearthProtocol
+    /// When the page was asked for, for the open budget; cleared once the
+    /// first lines are drawn.
+    @ObservationIgnored var opened: ContinuousClock.Instant?
+    @ObservationIgnored var budgets: Budgets?
+
+    init(editor: any NoteEditorProtocol, core: any HearthProtocol) {
+        self.editor = editor
+        self.core = core
+        id = editor.id()
+        title = editor.title()
+        lines = editor.lines()
+        canEdit = editor.canEdit()
+    }
+
+    /// The page's work while it is shown: run it in the view's task; it
+    /// answers after ``close()``.
+    public func run() async {
+        try? await editor.run()
+    }
+
+    /// The view drew the page's first lines: the open budget's end.
+    public func shown() {
+        guard let began = opened else { return }
+        opened = nil
+        budgets?.noteOpened(lines: lines.count, in: ContinuousClock.now - began)
+    }
+
+    /// A keystroke's whole handling in the view took `d` (the typing
+    /// budget: a frame).
+    public func typed(in d: Duration) {
+        budgets?.noteTyped(in: d)
+    }
+
+    /// The view replaced `remove` lines at `at` with `insert`. Answers
+    /// the core's correction for the view to apply too (a list's depth
+    /// evened out), or nil.
+    @discardableResult
+    public func edit(at: Int, remove: Int, insert: [NoteLine]) -> NoteSplice? {
+        guard at >= 0, remove >= 0, at + remove <= lines.count else { return nil }
+        lines.replaceSubrange(at..<at + remove, with: insert)
+        let fix = (try? editor.edit(at: UInt32(at), remove: UInt32(remove), insert: insert)).map { apply($0) }
+        return fix
+    }
+
+    /// One line changed in place (a tick, a style).
+    @discardableResult
+    public func replace(_ index: Int, with line: NoteLine) -> NoteSplice? {
+        edit(at: index, remove: 1, insert: [line])
+    }
+
+    /// The title typed.
+    public func setTitle(_ text: String) {
+        guard text != title else { return }
+        title = text
+        editor.setTitle(title: text)
+    }
+
+    /// The core said the page changed elsewhere: its changes, applied here
+    /// and handed to the view.
+    func remoteChanged() {
+        let splices = editor.takeRemote().map { apply($0) }
+        if !splices.isEmpty { applyRemote?(splices) }
+        let t = editor.title()
+        if t != title {
+            title = t
+            titleChanged?(t)
+        }
+    }
+
+    /// The page got Hearth's id.
+    func renamed(to new: String) {
+        id = new
+    }
+
+    /// Leaves the page: what is left is sent and saved. Answers true when
+    /// an empty new note was dropped.
+    @discardableResult
+    public func close() -> Bool {
+        editor.close()
+    }
+
+    /// A file the page points at, on the device (fetched when not kept):
+    /// its local path.
+    public func file(_ src: String) async throws -> String {
+        try await core.notesFile(path: editor.filePath(src: src))
+    }
+
+    /// A file of the page's, by src, as its path in Files.
+    public func path(of src: String) -> String {
+        editor.filePath(src: src)
+    }
+
+    /// Stores a local file beside the page; answers the src a line points
+    /// at.
+    public func addFile(local: String, name: String) async throws -> String {
+        try await core.notesAddFile(page: id, local: local, name: name)
+    }
+
+    /// A drawing of the page (its src): its strokes.
+    public func readInk(_ src: String) async throws -> InkDrawing {
+        try await core.notesReadInk(path: editor.filePath(src: src))
+    }
+
+    /// Saves a drawing, merged by stroke id with what its file holds now;
+    /// answers the drawing as written.
+    public func saveInk(_ src: String, _ drawing: InkDrawing, added: [String], erased: [String]) async throws -> InkDrawing {
+        try await core.notesSaveInk(path: editor.filePath(src: src), drawing: drawing, added: added, erased: erased)
+    }
+
+    /// A new drawing `column` units wide; answers its src.
+    public func newInk(column: Double) async throws -> String {
+        try await core.notesNewInk(page: id, column: column)
+    }
+
+    /// Applies a splice of the core's to ``lines``; answers the splice the
+    /// view applies: the same one, or, when the two are out of step (a
+    /// bug), every line replaced by the core's.
+    private func apply(_ s: NoteSplice) -> NoteSplice {
+        let at = Int(s.at), remove = Int(s.remove)
+        guard at + remove <= lines.count else {
+            let all = editor.lines()
+            let whole = NoteSplice(at: 0, remove: UInt32(lines.count), insert: all)
+            lines = all
+            return whole
+        }
+        lines.replaceSubrange(at..<at + remove, with: s.insert)
+        return s
+    }
+}

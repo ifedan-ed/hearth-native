@@ -170,17 +170,23 @@ if [ -n "$sim" ]; then
 else
   bin="$dd/Build/Products/Release/Hearth.app/Contents/MacOS/Hearth"
 fi
-# start [PATH]: one plain start, given four seconds, then ended.
+# start [PATH] [NOTE] [KEYS]: one plain start, given four seconds (more
+# when keys are typed), then ended. PATH opens that folder at start, NOTE
+# a note (or "list", Notes' list), KEYS letters typed into it.
 start() {
+  local wait=4
+  [ -n "${3:-}" ] && wait=$((4 + ${3} / 20))
   if [ -n "$sim" ]; then
     env SIMCTL_CHILD_HEARTH_TEST_ORIGIN="$origin" ${1:+SIMCTL_CHILD_HEARTH_TEST_OPEN="$1"} \
+      ${2:+SIMCTL_CHILD_HEARTH_TEST_NOTE="$2"} ${3:+SIMCTL_CHILD_HEARTH_TEST_TYPE="$3"} \
       xcrun simctl launch --terminate-running-process "$udid" com.danvics.hearth >/dev/null
-    sleep 4
+    sleep "$wait"
     xcrun simctl terminate "$udid" com.danvics.hearth
   else
-    env HEARTH_TEST_ORIGIN="$origin" HEARTH_TEST_STORAGE=1 ${1:+HEARTH_TEST_OPEN="$1"} "$bin" >/dev/null 2>&1 &
+    env HEARTH_TEST_ORIGIN="$origin" HEARTH_TEST_STORAGE=1 ${1:+HEARTH_TEST_OPEN="$1"} \
+      ${2:+HEARTH_TEST_NOTE="$2"} ${3:+HEARTH_TEST_TYPE="$3"} "$bin" >/dev/null 2>&1 &
     local pid=$!
-    sleep 4
+    sleep "$wait"
     kill "$pid"
     wait "$pid" 2>/dev/null
   fi
@@ -200,6 +206,14 @@ budget_log "$since" >"$out/logs/budget-cold-$device.log" 2>&1
 since=$(date "+%Y-%m-%d %H:%M:%S")
 for _ in 1 2 3 4 5; do start /Big; done
 budget_log "$since" >"$out/logs/budget-big-$device.log" 2>&1
+
+# Notes (plan 5.4 for native Notes): the list read from the device (2,000
+# notes, testBudgetsPrepare), a note opened, and 80 keys typed into it.
+since=$(date "+%Y-%m-%d %H:%M:%S")
+for _ in 1 2 3 4 5; do start "" list; done
+for _ in 1 2 3 4 5; do start "" p-groceries; done
+start "" p-groceries 80
+budget_log "$since" >"$out/logs/budget-notes-$device.log" 2>&1
 
 # The transfer budgets (N1): one plain start that downloads the stand-in's
 # 64 MiB /Documents/Film.mp4 and uploads it again, through the background
@@ -241,9 +255,16 @@ main = values("cold", r"budget cold-start-files ms=[\d.]+ main-ms=([\d.]+)")
 core = values("cold", r"budget start core-ms=([\d.]+)")
 resume = values("cold", r"budget start core-ms=[\d.]+ resume-ms=([\d.]+)")
 big = values("big", r"budget folder-first-rows entries=10000 ms=([\d.]+)")
+notes_list = values("notes", r"budget notes-list rows=\d+ ms=([\d.]+)")
+note_open = values("notes", r"budget note-open lines=\d+ ms=([\d.]+)")
+typing = values("notes", r"budget note-typing keys=\d+ median-ms=([\d.]+)")
+typing95 = values("notes", r"budget note-typing keys=\d+ median-ms=[\d.]+ p95-ms=([\d.]+)")
 ok = True
 for name, vals, budget in (("cold start to the Files list from the cache", cold, cold_budget),
-                           ("first rows of 10,000 entries from the cache", big, 50.0)):
+                           ("first rows of 10,000 entries from the cache", big, 50.0),
+                           ("Notes' list from the device", notes_list, 100.0),
+                           ("a note opened to its lines drawn", note_open, 100.0),
+                           ("a keystroke in a note (median of each run of 40)", typing, 16.0)):
     if not vals:
         print(f"{device}: {name}: no measurement"); ok = False; continue
     med = statistics.median(vals)
@@ -259,7 +280,8 @@ view = values("big", r"budget folder-first-rows entries=10000 ms=[\d.]+ view-ms=
 for name, vals in (("of which from the app's first code", main), ("making the core", core),
                    ("resuming from the cache", resume), ("to the root view on screen", root),
                    ("to the folder view on screen", folder), ("/Big: to its view on screen", view),
-                   ("pages read for /Big's first rows", pages)):
+                   ("pages read for /Big's first rows", pages),
+                   ("a keystroke in a note, the slowest but one in twenty", typing95)):
     if vals:
         unit = "" if name.startswith("pages") else " ms"
         print(f"{device}:   {name}: median {statistics.median(vals):.1f}{unit}")

@@ -34,8 +34,9 @@ targets:
     type: application
     supportedDestinations: [iOS, macOS]
     # Shared/: the core's settings, the Keychain and the background
-    # session, compiled into the app and each extension.
-    sources: [Hearth, Shared]
+    # session, compiled into the app and each extension. Intents/: New
+    # Note and Quick Note, shared with the widgets extension.
+    sources: [Hearth, Shared, Intents]
     dependencies:
       - package: HearthKit
         products: [HearthKit, HearthCore, HearthDesign]
@@ -44,6 +45,9 @@ targets:
       - target: HearthFiles
         destinationFilters: [iOS]
       - target: HearthShare
+        destinationFilters: [iOS]
+      # Controls and the Lock Screen widget (New Note, Quick Note).
+      - target: HearthWidgets
         destinationFilters: [iOS]
     settings:
       base:
@@ -105,6 +109,22 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: Hearth
         CODE_SIGN_ENTITLEMENTS: ShareExtension/ShareExtension.entitlements
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SKIP_INSTALL: YES
+  HearthWidgets:
+    type: app-extension
+    supportedDestinations: [iOS]
+    sources: [Widgets, Intents]
+    dependencies:
+      - sdk: WidgetKit.framework
+      - sdk: SwiftUI.framework
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.danvics.hearth.widgets
+        PRODUCT_NAME: HearthWidgets
+        INFOPLIST_FILE: Widgets/Info.plist
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: Hearth
         TARGETED_DEVICE_FAMILY: "1,2"
         SKIP_INSTALL: YES
   HearthUITests:

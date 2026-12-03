@@ -1,0 +1,281 @@
+// Notes' lists as Apple Notes draws them: the folder's name as the large
+// title with "N Notes" under it, the notes in rounded inset cards by date
+// (Pinned, Today, Previous 7 Days, Previous 30 Days, months, years), each
+// row its bold title, its time and first words in grey and its folder;
+// search and the round compose button float at the foot. Swipes pin and
+// delete; the context menu pins, moves, shares and deletes. The folders:
+// every note, then each notebook with its sections, with their counts.
+
+import HearthCore
+import HearthKit
+import SwiftUI
+
+/// A list of notes (a scope's), with search.
+struct NotesList: View {
+    let notes: NotesModel
+    let scope: NotesScope
+    /// The open note on iPad and the Mac (the row drawn selected).
+    var selection: Binding<String?>?
+    /// Opens a note; `fresh` for one just made.
+    let open: (_ id: String, _ fresh: Bool) -> Void
+    @State private var query = ""
+    @State private var deleteAsked: String?
+    @State private var moving: String?
+    @Environment(\.colours) private var colours
+
+    var body: some View {
+        list
+            .listStyle(.insetGrouped)
+            .scrollContentBackground(.hidden)
+            .background(Color(colours.pageBackground))
+            .navigationTitle(notes.title(of: scope))
+            .navigationSubtitle(NoteFormat.count(notes.count))
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.large)
+            #endif
+            .searchable(text: $query, prompt: "Search")
+            .onChange(of: query) { notes.search(query) }
+            .onSubmit(of: .search) { Task { await notes.askHearth(query.trimmingCharacters(in: .whitespaces)) } }
+            .toolbar { foot }
+            .overlay { if notes.count == 0 && searching == false { empty } }
+            .refreshable { await notes.refresh() }
+            .onAppear { notes.show(scope) }
+            .task(id: scope) { await notes.refresh() }
+            .confirmationDialog("Delete note", isPresented: deleting) {
+                Button("Delete", role: .destructive) {
+                    if let id = deleteAsked { Task { await notes.delete(id) } }
+                }
+                .accessibilityIdentifier("notes.delete.confirm")
+            }
+            .sheet(item: movingItem) { item in
+                MoveNoteSheet(notes: notes) { section in Task { await notes.move(item.id, to: section) } }
+                    .environment(\.colours, colours)
+            }
+            .accessibilityIdentifier("notes.list")
+    }
+
+    private var searching: Bool { !query.trimmingCharacters(in: .whitespaces).isEmpty }
+
+    @ViewBuilder private var list: some View {
+        if let selection {
+            List(selection: selection) { content }
+        } else {
+            List { content }
+        }
+    }
+
+    @ViewBuilder private var content: some View {
+        if searching {
+            Section {
+                ForEach(notes.found, id: \.id) { row in self.row(row) }
+            } header: {
+                header("Notes")
+            }
+        } else {
+            ForEach(notes.groups) { group in
+                Section {
+                    ForEach(group.rows, id: \.id) { row in
+                        self.row(row)
+                            .onAppear { if row.id == notes.groups.last?.rows.last?.id { notes.more() } }
+                    }
+                } header: {
+                    header(group.title)
+                }
+            }
+        }
+    }
+
+    private func header(_ title: String) -> some View {
+        Text(title)
+            .font(.title3.bold())
+            .foregroundStyle(Color(colours.text))
+            .textCase(nil)
+            .padding(.leading, -4)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    private func row(_ row: NoteRow) -> some View {
+        Button { open(row.id, false) } label: {
+            NoteRowView(row: row, format: notes.format, showsSection: notes.showsSection)
+        }
+        .buttonStyle(.plain)
+        .tag(row.id)
+        .listRowBackground(Color(NotesLook.card(colours)))
+        .swipeActions(edge: .leading) {
+            Button { notes.pin(row.id, !row.pinned) } label: {
+                Label { Text(row.pinned ? "Unpin" : "Pin") } icon: { Image(row.pinned ? "ic_note_unpin" : "ic_note_pin") }
+            }
+            .tint(Color(colours.accent))
+        }
+        .swipeActions(edge: .trailing) {
+            Button(role: .destructive) { deleteAsked = row.id } label: {
+                Label { Text("Delete") } icon: { Image("ic_delete") }
+            }
+            Button { moving = row.id } label: {
+                Label { Text("Move") } icon: { Image("ic_note_move") }
+            }
+            .tint(Color(colours.folder))
+        }
+        .contextMenu {
+            Button { notes.pin(row.id, !row.pinned) } label: {
+                Label { Text(row.pinned ? "Unpin Note" : "Pin Note") } icon: { Image(row.pinned ? "ic_note_unpin" : "ic_note_pin") }
+            }
+            Button { moving = row.id } label: {
+                Label { Text("Move to Folder") } icon: { Image("ic_note_move") }
+            }
+            ShareLink(item: row.title + (row.snippet.isEmpty ? "" : "\n" + row.snippet)) {
+                Label { Text("Share") } icon: { Image("ic_share") }
+            }
+            Divider()
+            Button(role: .destructive) { deleteAsked = row.id } label: {
+                Label { Text("Delete") } icon: { Image("ic_delete") }
+            }
+        }
+        .accessibilityIdentifier("note.row.\(row.title)")
+    }
+
+    /// Search and New at the foot, floating (Apple Notes' bottom bar).
+    @ToolbarContentBuilder private var foot: some ToolbarContent {
+        #if os(iOS)
+        DefaultToolbarItem(kind: .search, placement: .bottomBar)
+        ToolbarSpacer(.fixed, placement: .bottomBar)
+        ToolbarItem(placement: .bottomBar) { compose }
+        #else
+        ToolbarItem(placement: .primaryAction) { compose }
+        #endif
+    }
+
+    private var compose: some View {
+        Button {
+            Task { if let id = await notes.newNote() { open(id, true) } }
+        } label: {
+            Image("ic_note_compose")
+        }
+        .accessibilityLabel("New Note")
+        .accessibilityIdentifier("notes.new")
+    }
+
+    private var empty: some View {
+        VStack(spacing: 12) {
+            HearthIcon(name: "ic_app_notes", size: 48)
+            Text("No Notes").font(.headline)
+        }
+        .foregroundStyle(Color(colours.muted))
+        .accessibilityIdentifier("notes.empty")
+    }
+
+    private var deleting: Binding<Bool> {
+        Binding(get: { deleteAsked != nil }, set: { if !$0 { deleteAsked = nil } })
+    }
+
+    private var movingItem: Binding<DrawingItem?> {
+        Binding(get: { moving.map(DrawingItem.init) }, set: { moving = $0?.src })
+    }
+}
+
+/// A row: the bold title; the time and first words in grey; the folder.
+struct NoteRowView: View {
+    let row: NoteRow
+    let format: NoteFormat
+    let showsSection: Bool
+    @Environment(\.colours) private var colours
+
+    var body: some View {
+        let detail = format.detail(row)
+        VStack(alignment: .leading, spacing: 3) {
+            Text(row.title.isEmpty ? "New Note" : row.title)
+                .font(.headline)
+                .foregroundStyle(Color(colours.text))
+                .lineLimit(1)
+            HStack(spacing: 8) {
+                Text(detail.stamp).layoutPriority(1)
+                Text(detail.snippet).lineLimit(1)
+            }
+            .font(.subheadline)
+            .foregroundStyle(Color(colours.muted))
+            if showsSection {
+                HStack(spacing: 4) {
+                    HearthIcon(name: "ic_app_files", size: 15)
+                    Text(row.section).lineLimit(1)
+                }
+                .font(.subheadline)
+                .foregroundStyle(Color(colours.muted))
+            }
+        }
+        .padding(.vertical, 6)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// The folders: All Notes, then each notebook and its sections, with
+/// how many notes each holds.
+struct NotesFolders: View {
+    let notes: NotesModel
+    let open: (NotesScope) -> Void
+    let new: () -> Void
+    @Environment(\.colours) private var colours
+
+    var body: some View {
+        List {
+            Section {
+                folder(.all, "All Notes", icon: "ic_app_notes")
+            }
+            ForEach(notes.books, id: \.id) { book in
+                Section {
+                    folder(.notebook(book.id), "All in \(book.name)", icon: "ic_app_notes")
+                    ForEach(book.sections, id: \.id) { s in folder(.section(s.id), s.name, icon: "ic_app_files") }
+                } header: {
+                    Text(book.name)
+                        .font(.title3.bold())
+                        .foregroundStyle(Color(colours.text))
+                        .textCase(nil)
+                        .padding(.leading, -4)
+                }
+            }
+        }
+        .listStyle(.insetGrouped)
+        .scrollContentBackground(.hidden)
+        .background(Color(colours.pageBackground))
+        .navigationTitle("Folders")
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.large)
+        .toolbar {
+            ToolbarSpacer(.flexible, placement: .bottomBar)
+            ToolbarItem(placement: .bottomBar) {
+                Button(action: new) { Image("ic_note_compose") }
+                    .accessibilityLabel("New Note")
+                    .accessibilityIdentifier("notes.folders.new")
+            }
+        }
+        #endif
+        .task { await notes.refresh() }
+        .accessibilityIdentifier("notes.folders")
+    }
+
+    private func folder(_ scope: NotesScope, _ name: String, icon: String) -> some View {
+        Button { open(scope) } label: {
+            HStack(spacing: 12) {
+                HearthIcon(name: icon, size: 22).foregroundStyle(Color(colours.accent))
+                Text(name).foregroundStyle(Color(colours.text))
+                Spacer()
+                Text("\(notes.count(of: scope))").foregroundStyle(Color(colours.muted))
+                HearthIcon(name: "ic_chevron_right", size: 16).foregroundStyle(Color(colours.muted))
+            }
+            .frame(minHeight: 36)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .listRowBackground(Color(NotesLook.card(colours)))
+        .accessibilityIdentifier("notes.folder.\(name)")
+    }
+}
+
+/// The lists' colours: white cards on the grey page in light; in dark,
+/// Fluent's quiet step up (#1f1f1f) on the page (docs/design.md, Tokens).
+enum NotesLook {
+    static func card(_ c: HearthColours) -> ThemedRGB {
+        ThemedRGB(light: c.surface.light, dark: c.fill.dark)
+    }
+}

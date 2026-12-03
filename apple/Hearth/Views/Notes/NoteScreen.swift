@@ -1,0 +1,251 @@
+// A note open: a full white page as Apple Notes shows one. At the top,
+// back, share and More in one capsule, and the round accent Done while
+// typing; above the keyboard (at the foot when it is down) the floating
+// bar: Aa (the format sheet), checklist, table, attach, drawing. On the
+// Mac the bar's tools sit in the window's toolbar.
+
+import HearthCore
+import HearthKit
+import PhotosUI
+import SwiftUI
+import UniformTypeIdentifiers
+
+struct NoteScreen: View {
+    let id: String
+    let notes: NotesModel
+    /// A new note: the keyboard comes up in it at once.
+    var fresh = false
+    /// Leaves the note (after Delete).
+    let close: () -> Void
+    @State private var controller: NoteEditorController?
+    @State private var failed: String?
+    @State private var formatShown = false
+    @State private var moveShown = false
+    @State private var deleteAsked = false
+    @State private var attach: NoteAttachKind?
+    @State private var photos: [PhotosPickerItem] = []
+    @Environment(\.colours) private var colours
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        Group {
+            if let controller {
+                NoteTextHost(controller: controller)
+                    .ignoresSafeArea(.container, edges: .bottom)
+                    .onChange(of: typeSize) { controller.textSizeChanged() }
+                    .sheet(isPresented: $formatShown) {
+                        FormatSheet(controller: controller)
+                            .presentationDetents([.height(330)])
+                            .presentationBackgroundInteraction(.enabled)
+                            .environment(\.colours, colours)
+                    }
+                    .modifier(NoteAttachments(kind: $attach, photos: $photos, controller: controller, notes: notes))
+                    #if os(iOS)
+                    .fullScreenCover(item: drawing(controller)) { item in
+                        InkEditorView(src: item.src, session: controller.session) { controller.inkSaved(item.src) }
+                            .environment(\.colours, colours)
+                    }
+                    #else
+                    .sheet(item: drawing(controller)) { item in
+                        InkEditorView(src: item.src, session: controller.session) { controller.inkSaved(item.src) }
+                            .environment(\.colours, colours)
+                            .frame(minWidth: 720, minHeight: 520)
+                    }
+                    #endif
+                    .toolbar { bar(controller) }
+                    #if os(iOS)
+                    .safeAreaInset(edge: .bottom) { FormatBar(controller: controller, formatShown: $formatShown, attach: $attach) }
+                    #endif
+            } else if let failed {
+                ContentUnavailableView {
+                    Label { Text(failed) } icon: { HearthIcon(name: "ic_app_notes", size: 48) }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(colours.page))
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbarVisibility(.hidden, for: .tabBar)
+        #endif
+        .navigationTitle("")
+        .accessibilityIdentifier("note.screen")
+        .sheet(isPresented: $moveShown) {
+            MoveNoteSheet(notes: notes) { section in
+                Task { await notes.move(controller?.session.id ?? id, to: section) }
+            }
+            .environment(\.colours, colours)
+        }
+        .confirmationDialog("Delete note", isPresented: $deleteAsked) {
+            Button("Delete", role: .destructive) {
+                let page = controller?.session.id ?? id
+                controller?.session.close()
+                controller = nil
+                Task { await notes.delete(page) }
+                close()
+            }
+            .accessibilityIdentifier("note.delete.confirm")
+        }
+        .onAppear(perform: open)
+        .task(id: controller == nil) {
+            guard let controller else { return }
+            await controller.session.run()
+        }
+        .onDisappear {
+            guard let controller else { return }
+            if controller.session.close() { notes.reload() }
+        }
+    }
+
+    private func open() {
+        guard controller == nil else { return }
+        do {
+            let session = try notes.open(id)
+            let c = NoteEditorController(session: session, colours: colours)
+            controller = c
+            if fresh {
+                DispatchQueue.main.async { c.focusTitle() }
+            }
+            if id == LaunchSettings.testOpenNote, LaunchSettings.testTypes > 0 { typeForBudget(c, LaunchSettings.testTypes) }
+        } catch {
+            failed = CoreErrors.message(error)
+        }
+    }
+
+    /// Test builds: letters typed one at a time at the note's end, as keys
+    /// would type them (the typing budget, measured with no UI test).
+    private func typeForBudget(_ c: NoteEditorController, _ n: Int) {
+        Task {
+            try? await Task.sleep(for: .seconds(1))
+            c.focusEnd()
+            for i in 0..<n {
+                let key = i % 6 == 5 ? " " : "a"
+                #if os(iOS)
+                c.textView.insertText(key)
+                #else
+                c.textView.insertText(key, replacementRange: NSRange(location: NSNotFound, length: 0))
+                #endif
+                try? await Task.sleep(for: .milliseconds(40))
+            }
+        }
+    }
+
+    /// The drawing open in the drawing editor.
+    private func drawing(_ c: NoteEditorController) -> Binding<DrawingItem?> {
+        Binding(get: { c.drawing.map(DrawingItem.init) }, set: { c.drawing = $0?.src })
+    }
+
+    @ToolbarContentBuilder private func bar(_ c: NoteEditorController) -> some ToolbarContent {
+        #if os(iOS)
+        ToolbarItemGroup(placement: .topBarTrailing) {
+            ShareLink(item: c.plainText) { Image("ic_share") }
+                .accessibilityLabel("Share")
+                .accessibilityIdentifier("note.share")
+            more(c)
+        }
+        if c.editing {
+            ToolbarSpacer(.fixed, placement: .topBarTrailing)
+            ToolbarItem(placement: .topBarTrailing) {
+                Button(role: .confirm) { c.done() } label: { Image("ic_check") }
+                    .accessibilityLabel("Done")
+                    .accessibilityIdentifier("note.done")
+            }
+        }
+        #else
+        ToolbarItemGroup(placement: .primaryAction) {
+            MacFormatTools(controller: c, attach: $attach)
+            ShareLink(item: c.plainText) { Image("ic_share") }
+                .accessibilityLabel("Share")
+                .accessibilityIdentifier("note.share")
+            more(c)
+        }
+        #endif
+    }
+
+    private func more(_ c: NoteEditorController) -> some View {
+        let pinned = notes.isPinned(c.session.id)
+        return Menu {
+            Button { notes.pin(c.session.id, !pinned) } label: {
+                Label { Text(pinned ? "Unpin" : "Pin") } icon: { Image(pinned ? "ic_note_unpin" : "ic_note_pin") }
+            }
+            .accessibilityIdentifier("note.pin")
+            Button { moveShown = true } label: {
+                Label { Text("Move to Folder") } icon: { Image("ic_note_move") }
+            }
+            Button { c.find() } label: {
+                Label { Text("Find in Note") } icon: { Image("ic_search") }
+            }
+            .accessibilityIdentifier("note.find")
+            Divider()
+            Button(role: .destructive) { deleteAsked = true } label: {
+                Label { Text("Delete") } icon: { Image("ic_delete") }
+            }
+            .accessibilityIdentifier("note.delete")
+        } label: {
+            Image("ic_note_more")
+        }
+        .accessibilityLabel("More")
+        .accessibilityIdentifier("note.more")
+    }
+}
+
+/// A drawing to open, as a sheet's item.
+struct DrawingItem: Identifiable {
+    let src: String
+    var id: String { src }
+}
+
+/// The text view in SwiftUI.
+#if os(iOS)
+struct NoteTextHost: UIViewRepresentable {
+    let controller: NoteEditorController
+
+    func makeUIView(context: Context) -> NoteTextView { controller.textView }
+    func updateUIView(_ view: NoteTextView, context: Context) {}
+}
+#else
+struct NoteTextHost: NSViewRepresentable {
+    let controller: NoteEditorController
+
+    func makeNSView(context: Context) -> NSScrollView { controller.scrollView }
+    func updateNSView(_ view: NSScrollView, context: Context) {}
+}
+#endif
+
+/// Where a note's sections are chosen to move it to: the notebooks with
+/// their sections.
+struct MoveNoteSheet: View {
+    let notes: NotesModel
+    let chosen: (Int64) -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            List {
+                ForEach(notes.books, id: \.id) { book in
+                    Section(book.name) {
+                        ForEach(book.sections, id: \.id) { s in
+                            Button {
+                                chosen(s.id)
+                                dismiss()
+                            } label: {
+                                Label { Text(s.name) } icon: { Image("ic_app_files") }
+                            }
+                            .disabled(!book.canEdit)
+                            .accessibilityIdentifier("move.\(s.name)")
+                        }
+                    }
+                }
+            }
+            .navigationTitle("Move to Folder")
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(role: .cancel) { dismiss() } label: { Text("Cancel") }
+                }
+            }
+        }
+    }
+}

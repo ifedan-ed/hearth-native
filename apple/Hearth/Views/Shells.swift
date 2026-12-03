@@ -1,7 +1,8 @@
 // The signed-in frame (docs/design.md, "Navigation"). Phones: a tab bar
 // with Home, Files, Notes, Talk and Library; Settings from the account's
-// button. iPad and Mac: a sidebar with Home, Files' places, Notes, Talk,
-// Library and Settings. Mail is the phone's own app. The app opens on Home, never on a grid of apps; the
+// button. iPad and Mac: a sidebar with Home, Files' places, Notes (with
+// its notebooks and sections), Talk, Library and Settings. Notes is
+// native (Views/Notes); Talk and the Library are web places. Mail is the phone's own app. The app opens on Home, never on a grid of apps; the
 // web places are Hearth's pages in the app's own frame (WebPage.swift),
 // kept warm for the session.
 
@@ -29,7 +30,7 @@ struct PhoneShell: View {
 
     var body: some View {
         if let files = app.files {
-            let main = Navigation.webPlaces(account)
+            let main = Navigation.places(account)
             TabView(selection: $tab) {
                 Tab(value: PhoneTab.home) {
                     NavigationStack {
@@ -51,7 +52,11 @@ struct PhoneShell: View {
                 } label: { TabLabel(title: "Files", icon: "ic_app_files") }
                 ForEach(main) { item in
                     Tab(value: PhoneTab.app(item.id)) {
-                        NavigationStack { appScreen(item) }
+                        if item.destination == .notes, let notes = app.notes {
+                            NotesPhone(notes: notes)
+                        } else {
+                            NavigationStack { appScreen(item) }
+                        }
                     } label: { TabLabel(title: item.name, icon: AppIcon.name(item.id)) }
                 }
             }
@@ -65,10 +70,15 @@ struct PhoneShell: View {
                     place = .myFiles
                 }
             }
+            // A note asked for (New, a shortcut, a control): to Notes,
+            // which opens it.
+            .onChange(of: NoteRequests.shared.pending, initial: true) {
+                if NoteRequests.shared.pending != nil { tab = .app("notes") }
+            }
             .task {
                 if Navigation.hasNotes(account) {
-                    presenter.newNote = { tab = .app("notes"); openNewNote(places, core: app.core) }
-                    homePresenter.newNote = { tab = .app("notes"); openNewNote(places, core: app.core) }
+                    presenter.newNote = openNewNote
+                    homePresenter.newNote = openNewNote
                 }
                 await prewarm(places, account: account, core: app.core)
             }
@@ -96,10 +106,11 @@ struct TabLabel: View {
     }
 }
 
-/// New note: Notes' new page in its place (the shell shows the place).
+/// New note: asked of Notes, which the shell then shows (it opens the
+/// new note).
 @MainActor
-func openNewNote(_ places: WebPlaces, core: any HearthProtocol) {
-    Task { try? await places.go("app.notes", path: Navigation.newNotePath, core: core) }
+func openNewNote() {
+    NoteRequests.shared.ask(.new)
 }
 
 /// The web places start loading a moment after the first screen is up, so
@@ -120,6 +131,8 @@ enum SidebarItem: Hashable {
     case place(Place)
     case folder(String)
     case app(String)
+    /// Notes: every note, a notebook's or a section's.
+    case notes(NotesScope)
     case settings
 }
 
@@ -138,7 +151,7 @@ struct SplitShell: View {
 
     var body: some View {
         if let files = app.files {
-            let main = Navigation.webPlaces(account)
+            let main = Navigation.places(account)
             NavigationSplitView {
                 List(selection: select) {
                     Label { Text("Home") } icon: { Image(selection == .home ? "ic_app_home_on" : "ic_app_home") }
@@ -156,9 +169,13 @@ struct SplitShell: View {
                     }
                     Section {
                         ForEach(main) { item in
-                            Label { Text(item.name) } icon: { Image(AppIcon.name(item.id, on: selection == .app(item.id))) }
-                                .tag(SidebarItem.app(item.id))
-                                .accessibilityIdentifier("nav.\(item.id)")
+                            if item.destination == .notes, let notes = app.notes {
+                                NotesSidebarItems(notes: notes, name: item.name, selected: notesScope) { SidebarItem.notes($0) }
+                            } else {
+                                Label { Text(item.name) } icon: { Image(AppIcon.name(item.id, on: selection == .app(item.id))) }
+                                    .tag(SidebarItem.app(item.id))
+                                    .accessibilityIdentifier("nav.\(item.id)")
+                            }
                         }
                     }
                     #if os(iOS)
@@ -189,13 +206,21 @@ struct SplitShell: View {
                     .frame(minWidth: 420, minHeight: 360)
                 #endif
             }
+            // A note asked for (New, a shortcut, a control): to Notes,
+            // which opens it.
+            .onChange(of: NoteRequests.shared.pending, initial: true) {
+                if NoteRequests.shared.pending != nil, notesScope == nil { select.wrappedValue = .notes(.all) }
+            }
             .task {
-                if Navigation.hasNotes(account) {
-                    presenter.newNote = { select.wrappedValue = .app("notes"); openNewNote(places, core: app.core) }
-                }
+                if Navigation.hasNotes(account) { presenter.newNote = openNewNote }
                 await prewarm(places, account: account, core: app.core)
             }
         }
+    }
+
+    /// The Notes folder shown, when Notes is.
+    private var notesScope: NotesScope? {
+        if case .notes(let scope) = selection { scope } else { nil }
     }
 
     /// The sidebar's selection, set with the detail's path emptied in the
@@ -229,6 +254,8 @@ struct SplitShell: View {
             if let item = Navigation.webPlaces(account).first(where: { $0.id == id }), case .web(let path) = item.destination {
                 AppWebScreen(key: "app.\(id)", path: path, title: item.name, places: places)
             }
+        case .notes(let scope):
+            if let notes = app.notes { NotesSplit(notes: notes, scope: scope) }
         case .settings:
             SettingsView(account: account, core: app.core)
         }

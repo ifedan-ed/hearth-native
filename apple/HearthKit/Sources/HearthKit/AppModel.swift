@@ -20,6 +20,9 @@ public final class AppModel {
     public private(set) var signIn: SignInModel
     /// The signed-in account's folders; nil while signed out.
     public private(set) var files: FilesModel?
+    /// The signed-in account's Notes; nil while signed out or when the
+    /// account has no Notes.
+    public private(set) var notes: NotesModel?
     /// The signed-in account's Contacts and Calendar setup; nil while
     /// signed out.
     public private(set) var contactsSetup: ContactsSetupModel?
@@ -81,6 +84,7 @@ public final class AppModel {
         signIn = makeSignIn()
         if let kept {
             files = FilesModel(core: core, budgets: budgets)
+            notes = makeNotes(kept)
             contactsSetup = ContactsSetupModel(core: core, store: store, userId: kept.userId)
             budgets.coldStartBegan()
         }
@@ -192,6 +196,11 @@ public final class AppModel {
         }
     }
 
+    /// Notes for an account that has them.
+    private func makeNotes(_ account: Account) -> NotesModel? {
+        Navigation.hasNotes(account) ? NotesModel(core: core, budgets: budgets) : nil
+    }
+
     private func makeSignIn() -> SignInModel {
         SignInModel(core: core) { [weak self] in self?.signedIn($0) }
     }
@@ -202,6 +211,8 @@ public final class AppModel {
             return
         }
         files = FilesModel(core: core, budgets: budgets)
+        notes?.stop()
+        notes = makeNotes(account)
         contactsSetup = ContactsSetupModel(core: core, store: store, userId: account.userId)
         phase = .signedIn(account)
         sessionChanged(true)
@@ -222,6 +233,8 @@ public final class AppModel {
     private func signedOut() {
         budgets.coldStartAbandoned()
         files = nil
+        notes?.stop()
+        notes = nil
         contactsSetup = nil
         signIn = makeSignIn()
         phase = .signedOut

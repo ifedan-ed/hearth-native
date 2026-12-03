@@ -41,6 +41,8 @@ struct RootView: View {
         // A link of Hearth's the app has no place for (/mail: the phone's
         // own Mail app and the web keep Mail) goes on to the browser.
         .onOpenURL { url in
+            // New Note and Quick Note from the Lock Screen widget.
+            if NoteRequests.shared.ask(url) { return }
             if !app.open(url), url.scheme == "https" { openURL(url) }
         }
         .task { if let link = LaunchSettings.testLink { app.open(link) } }

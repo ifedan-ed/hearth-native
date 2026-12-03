@@ -1,0 +1,325 @@
+// Notes' logic below the views: the lists and their groups, search, a
+// page's lines kept in step with the core, what Return and the format
+// sheet do to lines, list markers, tables, and drawings' stroke ids.
+
+import Foundation
+import HearthCore
+@testable import HearthKit
+import Testing
+
+@MainActor
+struct NotesListTests {
+    @Test func rowsAreGroupedInTheCoresOrder() {
+        let rows = [
+            noteRow("a", .pinned, pinned: true), noteRow("b", .today), noteRow("c", .today),
+            noteRow("d", .previous7), noteRow("e", .month(month: 10)), noteRow("f", .year(year: 2024)),
+        ]
+        let format = NoteFormat(locale: Locale(identifier: "en_US"), timeZone: TimeZone(identifier: "UTC")!)
+        let groups = NotesModel.grouped(rows, format)
+        #expect(groups.map(\.title) == ["Pinned", "Today", "Previous 7 Days", "October", "2024"])
+        #expect(groups[1].rows.map(\.id) == ["b", "c"])
+    }
+
+    @Test func aListIsDrawnFromTheDeviceAndCounted() {
+        let core = FakeCore()
+        core.noteRows[.all] = [noteRow("a", .today), noteRow("b", .previous30)]
+        core.noteRows[.section(7)] = [noteRow("b", .previous30)]
+        core.noteBooks = [NoteBookInfo(id: 1, name: "Personal", color: "", shared: false, canEdit: true,
+                                       sections: [NoteSectionInfo(id: 7, name: "Travel", color: "")])]
+        let model = NotesModel(core: core)
+        model.show(.all)
+        #expect(model.count == 2)
+        #expect(model.groups.map(\.title) == ["Today", "Previous 30 Days"])
+        #expect(model.showsSection)
+        model.show(.section(7))
+        #expect(model.count == 1)
+        #expect(model.title(of: .section(7)) == "Travel")
+        #expect(model.title(of: .notebook(1)) == "Personal")
+        #expect(model.title(of: .all) == "All Notes")
+        #expect(!model.showsSection)
+    }
+
+    @Test func aLongListReadsMoreWhenItsEndShows() {
+        let core = FakeCore()
+        core.noteRows[.all] = (0..<450).map { noteRow("p\($0)", .today) }
+        let model = NotesModel(core: core)
+        model.show(.all)
+        #expect(model.groups.first?.rows.count == Int(NotesModel.pageSize))
+        model.more()
+        model.more()
+        #expect(model.groups.first?.rows.count == 450)
+        let reads = core.listReads
+        model.more()
+        #expect(core.listReads == reads)
+    }
+
+    @Test func deleteTakesTheRowAwayAtOnce() async {
+        let core = FakeCore()
+        core.noteRows[.all] = [noteRow("a", .today), noteRow("b", .today)]
+        let model = NotesModel(core: core)
+        model.show(.all)
+        core.noteRows[.all] = [noteRow("b", .today)]
+        await model.delete("a")
+        #expect(core.calls.contains("notes delete a"))
+        #expect(model.groups.flatMap(\.rows).map(\.id) == ["b"])
+        #expect(model.count == 1)
+    }
+
+    @Test func pinAndMoveAreAskedOfTheCore() async {
+        let core = FakeCore()
+        let model = NotesModel(core: core)
+        model.pin("a", true)
+        await model.move("a", to: 9)
+        #expect(core.calls == ["notes pin a true", "notes move a 9"])
+    }
+
+    @Test func searchShowsTheDevicesMatchesThenHearths() async {
+        let core = FakeCore()
+        core.noteFound = [noteRow("a", .today)]
+        core.noteFoundOnHearth = [noteRow("a", .today), noteRow("z", .year(year: 2020))]
+        let model = NotesModel(core: core)
+        model.search("milk")
+        #expect(model.found.map(\.id) == ["a"])
+        await model.askHearth("milk")
+        #expect(model.found.map(\.id) == ["a", "z"])
+        model.search(" ")
+        #expect(model.found.isEmpty)
+    }
+
+    @Test func theListFollowsTheCoresEvents() async throws {
+        let core = FakeCore()
+        let model = NotesModel(core: core)
+        model.show(.all)
+        #expect(model.count == 0)
+        core.noteRows[.all] = [noteRow("a", .today)]
+        core.notesObserver?.notesChanged()
+        for _ in 0..<50 where model.count == 0 { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(model.count == 1)
+    }
+
+    @Test func aNewNoteIsMadeOnTheDevice() async {
+        let core = FakeCore()
+        let model = NotesModel(core: core)
+        let id = await model.newNote(quick: true)
+        #expect(id == "local-1")
+        #expect(core.calls == ["notes new - true"])
+    }
+
+    @Test func groupHeadingsAndTimesAreWritten() {
+        let format = NoteFormat(locale: Locale(identifier: "en_US"), timeZone: TimeZone(identifier: "UTC")!)
+        #expect(format.title(.month(month: 2)) == "February")
+        // 2026-11-12, a Thursday.
+        var row = noteRow("a", .previous30)
+        row.updatedMs = 1_794_441_600_000 + 12 * 3_600_000
+        row.stamp = .date
+        #expect(format.stamp(row) == "11/12/26")
+        row.stamp = .weekday
+        #expect(format.stamp(row) == "Thursday")
+        #expect(format.detail(row).snippet == "No additional text")
+        #expect(NoteFormat.count(1) == "1 Note")
+        #expect(NoteFormat.count(6) == "6 Notes")
+    }
+
+    @Test func notesIsANativePlace() {
+        let a = account(apps: ["files", "notes"])
+        #expect(Navigation.hasNotes(a))
+        #expect(Navigation.webPlaces(a).map(\.id) == ["reader"])
+    }
+}
+
+@MainActor
+struct NoteSessionTests {
+    /// The list's model, kept for the test: it hands the core's events
+    /// to the open page.
+    private static var models: [NotesModel] = []
+
+    private func page(_ lines: [NoteLine]) -> (FakeCore, FakeNoteEditor, NoteSession) {
+        let core = FakeCore()
+        let editor = FakeNoteEditor(id: "p1", title: "Groceries", lines: lines)
+        core.noteEditors["p1"] = editor
+        let model = NotesModel(core: core)
+        Self.models.append(model)
+        let session = try! model.open("p1")
+        return (core, editor, session)
+    }
+
+    @Test func anEditIsSentAndKeptInStep() {
+        let (_, editor, session) = page([.make(.paragraph, runs: [.plain("Milk")])])
+        session.edit(at: 0, remove: 1, insert: [.make(.paragraph, runs: [.plain("Whole milk")])])
+        #expect(editor.edits.count == 1)
+        #expect(session.lines.map(\.plain) == ["Whole milk"])
+    }
+
+    @Test func theCoresCorrectionIsApplied() {
+        let (_, editor, session) = page([.make(.bullet, runs: [.plain("a")], depth: 1)])
+        // A list item three levels deep after a top one is evened out.
+        let fixed = NoteLine.make(.bullet, runs: [.plain("b")], depth: 2)
+        editor.correction = NoteSplice(at: 1, remove: 1, insert: [fixed])
+        let fix = session.edit(at: 1, remove: 0, insert: [.make(.bullet, runs: [.plain("b")], depth: 3)])
+        #expect(fix?.insert.first?.depth == 2)
+        #expect(session.lines.map(\.depth) == [1, 2])
+    }
+
+    @Test func remoteChangesReachTheView() async throws {
+        let (core, editor, session) = page([.make(.paragraph, runs: [.plain("Milk")])])
+        var seen: [NoteSplice] = []
+        session.applyRemote = { seen += $0 }
+        editor.remote = [NoteSplice(at: 1, remove: 0, insert: [.make(.paragraph, runs: [.plain("Eggs")])])]
+        editor.pageTitle = "Shopping"
+        var title = ""
+        session.titleChanged = { title = $0 }
+        core.notesObserver?.noteChanged(id: "p1")
+        for _ in 0..<50 where seen.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(seen.count == 1)
+        #expect(session.lines.map(\.plain) == ["Milk", "Eggs"])
+        #expect(title == "Shopping")
+    }
+
+    @Test func aRemoteChangeOutOfStepReplacesEverything() async throws {
+        let (core, editor, session) = page([.make(.paragraph, runs: [.plain("Milk")])])
+        var seen: [NoteSplice] = []
+        session.applyRemote = { seen += $0 }
+        editor.pageLines = [.make(.paragraph, runs: [.plain("A")]), .make(.paragraph, runs: [.plain("B")])]
+        editor.remote = [NoteSplice(at: 5, remove: 2, insert: [])]
+        core.notesObserver?.noteChanged(id: "p1")
+        for _ in 0..<50 where seen.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(seen.first?.at == 0)
+        #expect(seen.first?.remove == 1)
+        #expect(session.lines.map(\.plain) == ["A", "B"])
+    }
+
+    @Test func aPageThatReachesHearthKeepsGettingItsChanges() async throws {
+        let (core, editor, session) = page([.make(.paragraph)])
+        core.notesObserver?.noteRenamed(from: "p1", to: "h-42")
+        for _ in 0..<50 where session.id == "p1" { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(session.id == "h-42")
+        var seen = 0
+        session.applyRemote = { seen += $0.count }
+        editor.remote = [NoteSplice(at: 0, remove: 1, insert: [.make(.paragraph, runs: [.plain("x")])])]
+        core.notesObserver?.noteChanged(id: "h-42")
+        for _ in 0..<50 where seen == 0 { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(seen == 1)
+    }
+
+    @Test func theTitleIsSentOnlyWhenItChanges() {
+        let (_, editor, session) = page([.make(.paragraph)])
+        session.setTitle("Groceries")
+        #expect(editor.pageTitle == "Groceries")
+        session.setTitle("Shopping")
+        #expect(editor.pageTitle == "Shopping")
+        #expect(session.title == "Shopping")
+    }
+}
+
+struct NoteLinesTests {
+    @Test func returnContinuesALineAsAppleNotesDoes() {
+        let task = NoteLine.make(.task, runs: [.plain("Milk")], depth: 2, checked: true)
+        let next = NoteLines.next(after: task)
+        #expect(next.kind == .task && next.depth == 2 && !next.checked && next.runs.isEmpty && next.carry.isEmpty)
+        #expect(NoteLines.next(after: .make(.heading, runs: [.plain("Plan")], level: 1)).kind == .paragraph)
+        #expect(NoteLines.next(after: .make(.paragraph, quote: 1)).quote == 1)
+    }
+
+    @Test func returnOnAnEmptyItemLeavesTheList() {
+        #expect(NoteLines.leaving(.make(.bullet, depth: 2))?.depth == 1)
+        let out = NoteLines.leaving(.make(.task, depth: 1))
+        #expect(out?.kind == .paragraph && out?.depth == 0)
+        #expect(NoteLines.leaving(.make(.bullet, runs: [.plain("x")], depth: 1)) == nil)
+        #expect(NoteLines.leaving(.make(.paragraph)) == nil)
+    }
+
+    @Test func listsToggleAndStylesSet() {
+        let p = NoteLine.make(.paragraph, runs: [.plain("Milk")])
+        let t = NoteLines.toggled(p, .checklist)
+        #expect(t.kind == .task && t.depth == 1 && t.plain == "Milk")
+        #expect(NoteLines.toggled(t, .checklist).kind == .paragraph)
+        #expect(NoteLines.toggled(t, .numbered).kind == .numbered)
+        let h = NoteLines.styled(t, .heading)
+        #expect(h.kind == .heading && h.level == 2 && h.depth == 0)
+        #expect(NoteTextStyle.of(h) == .heading)
+        #expect(NoteLines.styled(h, .mono).kind == .code)
+        // A picture keeps its kind.
+        #expect(NoteLines.styled(.make(.image, src: "x.png"), .title).kind == .image)
+    }
+
+    @Test func onlyItemsIndent() {
+        let item = NoteLine.make(.bullet, depth: 1)
+        #expect(NoteLines.indented(item, by: 1)?.depth == 2)
+        #expect(NoteLines.indented(item, by: -1) == nil)
+        #expect(NoteLines.indented(.make(.paragraph), by: 1) == nil)
+        #expect(NoteLines.indented(.make(.bullet, depth: NoteLines.maxDepth), by: 1) == nil)
+    }
+
+    @Test func markersNumberEachListAndLevel() {
+        let lines: [NoteLine] = [
+            .make(.numbered, depth: 1), .make(.numbered, depth: 1), .make(.numbered, depth: 2),
+            .make(.numbered, depth: 2), .make(.numbered, depth: 1), .make(.bullet, depth: 1),
+            .make(.paragraph), .make(.numbered, depth: 1), .make(.task, depth: 1),
+        ]
+        #expect(NoteLines.markers(lines) == ["1.", "2.", "1.", "2.", "3.", "•", nil, "1.", nil])
+    }
+
+    @Test func tablesGrowAndShrink() {
+        var t = NoteLines.newTable()
+        #expect(t.table.count == 2 && t.table[0].count == 2)
+        t = NoteLines.addingRow(t)
+        t = NoteLines.addingColumn(t, after: 0)
+        #expect(t.table.count == 3 && t.table.allSatisfy { $0.count == 3 })
+        t = NoteLines.table(t, row: 2, column: 1, text: "Oat")
+        #expect(t.table[2][1].runs.map(\.text) == ["Oat"])
+        #expect(NoteLines.removingRow(t, 0)?.table.count == 2)
+        #expect(NoteLines.removingColumn(t, 2)?.table[0].count == 2)
+        let one = NoteLine.make(.table, table: [[NoteCell(header: false, runs: [])]])
+        #expect(NoteLines.removingRow(one, 0) == nil)
+        #expect(NoteLines.removingColumn(one, 0) == nil)
+    }
+}
+
+struct InkBookTests {
+    final class Counter: @unchecked Sendable {
+        var n = 0
+        func next() -> String {
+            n += 1
+            return String(format: "%012x", n)
+        }
+    }
+
+    @Test func strokesKeepTheirIdsUntilTheyChange() {
+        let counter = Counter()
+        var book = InkBook(mint: { counter.next() })
+        let a = CanvasStroke(key: InkBook.key(of: "abcdef012345"), fingerprint: 1)
+        let b = CanvasStroke(key: InkBook.key(of: "0123456789ab"), fingerprint: 2)
+        book.loaded([("abcdef012345", a), ("0123456789ab", b)])
+        #expect(InkBook.key(of: "abcdef012345") == 0xabcdef01)
+        // Unchanged: the same ids; nothing to send.
+        let same = book.ids(for: [a, b])
+        #expect(same == ["abcdef012345", "0123456789ab"])
+        #expect(book.changes(same).added.isEmpty && book.changes(same).erased.isEmpty)
+        // b cut by the eraser into two pieces (the same key, new shapes),
+        // and a new stroke drawn: b erased, three added.
+        let ids = book.ids(for: [a, CanvasStroke(key: b.key, fingerprint: 3), CanvasStroke(key: b.key, fingerprint: 4),
+                                 CanvasStroke(key: 99, fingerprint: 5)])
+        #expect(ids.first == "abcdef012345")
+        #expect(Set(ids).count == 4)
+        let c = book.changes(ids)
+        #expect(c.added.count == 3)
+        #expect(c.erased == ["0123456789ab"])
+        // Asked again, the new strokes keep the ids they were given.
+        #expect(book.ids(for: [a, CanvasStroke(key: 99, fingerprint: 5)]) == ["abcdef012345", ids[3]])
+    }
+
+    @Test func aPensPressureIsNeverTheFingersMark() {
+        #expect(InkUnits.pressure(force: 2.08335) == 0.51)
+        #expect(InkUnits.pressure(force: 0) == 0.05)
+        #expect(InkUnits.pressure(force: 10) == 1)
+        #expect(InkUnits.grownHeight(280, bottom: 100) == 280)
+        #expect(InkUnits.grownHeight(280, bottom: 260) == 340)
+    }
+
+    @Test func budgetsReadAsLines() {
+        #expect(BudgetMeasurement.notesList(rows: 200, .milliseconds(3)).line == "budget notes-list rows=200 ms=3.0")
+        #expect(BudgetMeasurement.noteOpen(lines: 5, .milliseconds(12)).line == "budget note-open lines=5 ms=12.0")
+        #expect(BudgetMeasurement.noteTyping(keys: 40, median: .milliseconds(2), p95: .milliseconds(4)).line
+            == "budget note-typing keys=40 median-ms=2.0 p95-ms=4.0")
+    }
+}

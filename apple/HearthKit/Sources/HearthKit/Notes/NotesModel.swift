@@ -1,0 +1,325 @@
+// Notes' lists: the notebooks and sections, a list of pages grouped as
+// Apple Notes groups them, search, and what is done to a page from a list
+// (new, pin, move, delete). Drawn from the device in the first frame;
+// Hearth's answer follows behind (the core's notes_refresh).
+
+import Foundation
+import HearthCore
+import Observation
+
+/// Which pages a list shows.
+public enum NotesScope: Hashable, Sendable {
+    /// Every page.
+    case all
+    /// A notebook's pages.
+    case notebook(Int64)
+    /// A section's pages.
+    case section(Int64)
+
+    var arg: NoteScopeArg {
+        switch self {
+        case .all: .all
+        case .notebook(let id): .notebook(id: id)
+        case .section(let id): .section(id: id)
+        }
+    }
+}
+
+/// A group of a list ("Today") with its rows, in order.
+public struct NotesGroup: Identifiable, Equatable, Sendable {
+    /// The heading; also the group's identity in the list.
+    public let title: String
+    public let rows: [NoteRow]
+    public var id: String { title }
+}
+
+/// The Notes place's state, made once per signed-in account. It listens
+/// to the core's Notes events for its life and hands an open page's
+/// changes to that page's ``NoteSession``.
+@MainActor
+@Observable
+public final class NotesModel {
+    /// How many rows a list reads at a time from the device.
+    public static let pageSize: UInt32 = 200
+
+    /// The notebooks with their sections.
+    public private(set) var books: [NoteBookInfo] = []
+    /// The list shown.
+    public private(set) var scope: NotesScope = .all
+    /// Its rows, grouped.
+    public private(set) var groups: [NotesGroup] = []
+    /// How many pages the list has in all.
+    public private(set) var count = 0
+    /// Hearth is being asked, or could not be.
+    public private(set) var status: FolderModel.Status = .idle
+    /// The search's text and what it found: on the device as typed, then
+    /// Hearth's answer (pages the device's words do not hold too).
+    public private(set) var query = ""
+    public private(set) var found: [NoteRow] = []
+    /// A short message about something that could not be done, shown once.
+    public private(set) var notice: String?
+    /// Bumped when a pin changes (an open note's menu reads it).
+    public private(set) var pinsChanged = 0
+
+    @ObservationIgnored public let core: any HearthProtocol
+    @ObservationIgnored public let format: NoteFormat
+    @ObservationIgnored let budgets: Budgets?
+    /// The clock (fixed in tests).
+    @ObservationIgnored let now: () -> Date
+    @ObservationIgnored private var rows: [NoteRow] = []
+    @ObservationIgnored private var listening: Task<Void, Never>?
+    @ObservationIgnored private var asking: Task<Void, Never>?
+    /// The pages open in an editor, by id (weakly: an editor that went
+    /// away is not kept alive by the list).
+    @ObservationIgnored private var open: [String: WeakSession] = [:]
+
+    public init(core: any HearthProtocol, format: NoteFormat = NoteFormat(), budgets: Budgets? = nil,
+                now: @escaping () -> Date = Date.init) {
+        self.core = core
+        self.format = format
+        self.budgets = budgets
+        self.now = now
+        let events = NotesEvents()
+        core.notesObserve(observer: events)
+        let stream = events.stream
+        listening = Task { [weak self] in
+            for await event in stream {
+                guard let self else { return }
+                self.handle(event)
+            }
+        }
+        books = (try? core.notesBooks()) ?? []
+    }
+
+    /// Stops listening (sign-out).
+    public func stop() {
+        listening?.cancel()
+        asking?.cancel()
+    }
+
+    // MARK: Lists
+
+    /// Shows a list from the device at once (the first frame needs no
+    /// network); `refresh` brings it up to date behind.
+    public func show(_ scope: NotesScope) {
+        self.scope = scope
+        reload()
+    }
+
+    /// Reads the shown list again from the device, as many rows as were
+    /// shown (at least a page).
+    public func reload() {
+        let began = ContinuousClock.now
+        let limit = max(Self.pageSize, UInt32(rows.count))
+        let date = now()
+        let read = (try? core.notesList(scope: scope.arg, limit: limit, offset: 0, nowMs: Self.ms(date),
+                                        utcOffsetMin: format.utcOffsetMinutes(at: date))) ?? []
+        count = Int((try? core.notesCount(scope: scope.arg)) ?? UInt32(read.count))
+        rows = read
+        groups = Self.grouped(read, format)
+        budgets?.notesListed(rows: read.count, in: ContinuousClock.now - began)
+    }
+
+    /// Reads the next rows of a long list (the last row came into view).
+    public func more() {
+        guard rows.count < count else { return }
+        let date = now()
+        let next = (try? core.notesList(scope: scope.arg, limit: Self.pageSize, offset: UInt32(rows.count),
+                                        nowMs: Self.ms(date), utcOffsetMin: format.utcOffsetMinutes(at: date))) ?? []
+        guard !next.isEmpty else { return }
+        rows += next
+        groups = Self.grouped(rows, format)
+    }
+
+    /// Brings Notes up to date with Hearth; the lists follow by the core's
+    /// event.
+    public func refresh() async {
+        status = .refreshing
+        do {
+            try await core.notesRefresh()
+            status = .idle
+        } catch CoreError.Offline {
+            status = .offline
+        } catch {
+            status = .failed(CoreErrors.message(error))
+        }
+        books = (try? core.notesBooks()) ?? books
+    }
+
+    /// How many pages a notebook or section has (the folders' counts).
+    public func count(of scope: NotesScope) -> Int {
+        Int((try? core.notesCount(scope: scope.arg)) ?? 0)
+    }
+
+    /// The shown list's name: "All Notes", a notebook's or a section's.
+    public func title(of scope: NotesScope) -> String {
+        switch scope {
+        case .all: return "All Notes"
+        case .notebook(let id): return books.first { $0.id == id }?.name ?? "Notes"
+        case .section(let id):
+            return books.lazy.flatMap(\.sections).first { $0.id == id }?.name ?? "Notes"
+        }
+    }
+
+    /// Whether the shown list's rows name their section (a list of more
+    /// than one section's pages).
+    public var showsSection: Bool {
+        if case .section = scope { false } else { true }
+    }
+
+    /// Rows in runs of the same group, in the list's order (pinned first,
+    /// then newest: the core's).
+    static func grouped(_ rows: [NoteRow], _ format: NoteFormat) -> [NotesGroup] {
+        var out: [NotesGroup] = []
+        var current: (NoteGroup, [NoteRow])?
+        for row in rows {
+            if let c = current, c.0 == row.group {
+                current = (c.0, c.1 + [row])
+            } else {
+                if let c = current { out.append(NotesGroup(title: format.title(c.0), rows: c.1)) }
+                current = (row.group, [row])
+            }
+        }
+        if let c = current { out.append(NotesGroup(title: format.title(c.0), rows: c.1)) }
+        return out
+    }
+
+    // MARK: Search
+
+    /// The search field's text changed: the device's matches at once,
+    /// Hearth's after a pause.
+    public func search(_ text: String) {
+        query = text
+        asking?.cancel()
+        let q = text.trimmingCharacters(in: .whitespaces)
+        guard !q.isEmpty else {
+            found = []
+            return
+        }
+        let date = now()
+        found = (try? core.notesSearch(query: q, nowMs: Self.ms(date), utcOffsetMin: format.utcOffsetMinutes(at: date))) ?? []
+        asking = Task { [weak self] in
+            try? await Task.sleep(for: SearchModel.pause)
+            guard !Task.isCancelled else { return }
+            await self?.askHearth(q)
+        }
+    }
+
+    /// Asks Hearth now (the field's submit): its matches join the
+    /// device's, which stay first.
+    public func askHearth(_ q: String) async {
+        let date = now()
+        guard let theirs = try? await core.notesSearchHearth(query: q, nowMs: Self.ms(date),
+                                                              utcOffsetMin: format.utcOffsetMinutes(at: date)),
+              q == query.trimmingCharacters(in: .whitespaces) else { return }
+        let seen = Set(found.map(\.id))
+        found += theirs.filter { !seen.contains($0.id) }
+    }
+
+    // MARK: Pages
+
+    /// A new note (a Quick Note with `quick`), on the device at once.
+    /// Answers its id to open, or nil (the notice says why).
+    public func newNote(quick: Bool = false, section: Int64? = nil) async -> String? {
+        do {
+            return try await core.notesNew(section: section, quick: quick)
+        } catch {
+            notice = CoreErrors.message(error)
+            return nil
+        }
+    }
+
+    /// Whether a page is pinned on this device.
+    public func isPinned(_ id: String) -> Bool {
+        _ = pinsChanged
+        let date = now()
+        return (try? core.notesRow(id: id, nowMs: Self.ms(date), utcOffsetMin: format.utcOffsetMinutes(at: date)))?.pinned ?? false
+    }
+
+    /// Pins or unpins a page on this device.
+    public func pin(_ id: String, _ on: Bool) {
+        do {
+            try core.notesPin(id: id, on: on)
+            pinsChanged += 1
+            reload()
+        } catch {
+            notice = CoreErrors.message(error)
+        }
+    }
+
+    /// Deletes a page (to Hearth's trash; queued offline). The row goes
+    /// at once.
+    public func delete(_ id: String) async {
+        rows.removeAll { $0.id == id }
+        groups = Self.grouped(rows, format)
+        count = max(0, count - 1)
+        do {
+            try await core.notesDelete(id: id)
+        } catch {
+            notice = CoreErrors.message(error)
+        }
+        reload()
+    }
+
+    /// Moves a page into another section.
+    public func move(_ id: String, to section: Int64) async {
+        do {
+            try await core.notesMove(id: id, section: section)
+        } catch {
+            notice = CoreErrors.message(error)
+        }
+        reload()
+    }
+
+    /// Something done from a note could not be (a file not stored): said
+    /// once.
+    public func failed(_ message: String) {
+        notice = message
+    }
+
+    /// The notice was shown.
+    public func noticeSeen() {
+        notice = nil
+    }
+
+    // MARK: Open pages
+
+    /// Opens a page from the device: its editor's session, registered so
+    /// changes from elsewhere reach it.
+    public func open(_ id: String) throws -> NoteSession {
+        let began = ContinuousClock.now
+        let session = try NoteSession(editor: core.notesOpen(id: id), core: core)
+        open[session.id] = WeakSession(session)
+        session.opened = began
+        session.budgets = budgets
+        return session
+    }
+
+    private func handle(_ event: NotesEvent) {
+        switch event {
+        case .listChanged:
+            books = (try? core.notesBooks()) ?? books
+            reload()
+            if !query.isEmpty { search(query) }
+        case .pageChanged(let id):
+            open[id]?.session?.remoteChanged()
+        case .renamed(let from, let to):
+            if let s = open.removeValue(forKey: from) {
+                open[to] = s
+                s.session?.renamed(to: to)
+            }
+        }
+        open = open.filter { $0.value.session != nil }
+    }
+
+    static func ms(_ date: Date) -> Int64 {
+        Int64((date.timeIntervalSince1970 * 1000).rounded())
+    }
+}
+
+/// An open page's session, held weakly.
+@MainActor
+private struct WeakSession {
+    weak var session: NoteSession?
+    init(_ s: NoteSession) { session = s }
+}
