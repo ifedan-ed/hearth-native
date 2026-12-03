@@ -311,6 +311,9 @@ struct FilesStack: View {
     /// in the detail column did not appear.
     let presents: Bool
     @State private var query = ""
+    /// The top's search field is open (a search asked for from outside
+    /// opens it).
+    @State private var searching = false
 
     init(files: FilesModel, place: Place, root: String, settingsShown: Binding<Bool>, account: Account,
          switcher: Binding<Place>?, presenter: Presenter, presents: Bool, path: Binding<[String]>? = nil) {
@@ -365,9 +368,16 @@ struct FilesStack: View {
                 app.routeOpened()
             case .search(let phrase)?:
                 stackPath.wrappedValue = []
-                query = phrase
-                files.search.search(phrase)
                 app.routeOpened()
+                // The field is opened first and takes the phrase on the
+                // main actor's next turn: on the Mac a phrase set in the
+                // same turn as the stack's appearing was lost (the field
+                // stayed empty, build 15's first Mac run).
+                searching = true
+                Task { @MainActor in
+                    query = phrase
+                    files.search.search(phrase)
+                }
             default:
                 break
             }
@@ -384,7 +394,7 @@ struct FilesStack: View {
     /// The top and the folders pushed over it.
     private var content: some View {
         top
-            .modifier(Searching(query: $query, files: files))
+            .modifier(Searching(query: $query, files: files, presented: $searching))
             .navigationDestination(for: String.self) { folder($0) }
     }
 
@@ -488,12 +498,25 @@ struct SettingsButton: ToolbarContent {
 struct Searching: ViewModifier {
     @Binding var query: String
     let files: FilesModel
+    /// Whether the field is open, where the screen opens it itself
+    /// (Files' top, for Search Hearth); nil leaves that to the system.
+    var presented: Binding<Bool>?
 
     func body(content: Content) -> some View {
-        content
-            .searchable(text: $query, prompt: "Search")
+        field(content)
             .onChange(of: query) { files.search.search(query) }
             .onSubmit(of: .search) { Task { await files.search.askHearth(query) } }
+    }
+}
+
+extension Searching {
+    /// The content with its search field.
+    @ViewBuilder private func field(_ content: Content) -> some View {
+        if let presented {
+            content.searchable(text: $query, isPresented: presented, prompt: "Search")
+        } else {
+            content.searchable(text: $query, prompt: "Search")
+        }
     }
 }
 
