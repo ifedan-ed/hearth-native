@@ -232,6 +232,8 @@ struct GetTalkSheet: View {
         }
         .padding(24)
         .frame(maxWidth: 420)
+        // A container, so its buttons keep their own identifiers.
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("talk.sheet")
     }
 }

@@ -206,6 +206,7 @@ struct ContactsSetupChecks: ViewModifier {
 struct ContactsOfferSheet: View {
     let setup: ContactsSetupModel
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         NavigationStack {
@@ -252,8 +253,10 @@ struct ContactsOfferSheet: View {
         .frame(minWidth: 420, minHeight: 300)
         #else
         // Half the screen for Add and Not now; the steps after Add scroll
-        // or take the whole height.
-        .presentationDetents([.medium, .large])
+        // or take the whole height. At the accessibility sizes the whole
+        // height from the start: with Mail's row half the screen left Add
+        // below the fold.
+        .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.medium, .large])
         #endif
     }
 }

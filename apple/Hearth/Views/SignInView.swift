@@ -22,7 +22,10 @@ struct SignInView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section { AppMark() }
+                // The mark with the first step only: the code steps keep
+                // their fields and Continue in view above the keyboard (on
+                // iPad the mark pushed Continue under it).
+                if case .credentials = model.stage { Section { AppMark() } }
                 switch model.stage {
                 case .credentials: credentials
                 case .secondFactor(let methods): secondFactor(methods)
