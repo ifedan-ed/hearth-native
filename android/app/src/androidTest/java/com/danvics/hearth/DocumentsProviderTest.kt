@@ -72,7 +72,7 @@ class DocumentsProviderTest {
         // Write: saved over Hearth's version (it is still the one read).
         var before = lastTransfer()
         resolver.openOutputStream(doc("/Welcome.txt"), "wt")!!.use { it.write("edited here".toByteArray()) }
-        sendAll("/Welcome.txt", before)
+        sendAll("/Welcome.txt", before, 11)
         runBlocking { core.refreshFolder("/") }
         assertEquals(11L, core.fileEntry("/Welcome.txt")!!.size)
 
@@ -82,11 +82,11 @@ class DocumentsProviderTest {
             val theirs = File(core.stagingDir(), "theirs").apply { writeText("theirs") }
             before = lastTransfer()
             core.upload(theirs.path, true, "/", "Welcome.txt", true)
-            sendAll("/Welcome.txt", before)
+            sendAll("/Welcome.txt", before, 6)
             before = lastTransfer()
             out.write("mine".toByteArray())
         }
-        sendAll("/Welcome.txt", before)
+        sendAll("/Welcome.txt", before, 4)
         val t = core.transfers().last { it.remote == "/Welcome.txt" }
         assertEquals(TransferState.CONFLICT, t.state)
         assertEquals("changed", t.error)
@@ -97,7 +97,7 @@ class DocumentsProviderTest {
         val file = DocumentsContract.createDocument(resolver, doc("/"), "text/plain", "picked.txt")!!
         before = lastTransfer()
         resolver.openOutputStream(file, "w")!!.use { it.write("hello".toByteArray()) }
-        sendAll("/picked.txt", before)
+        sendAll("/picked.txt", before, 5)
         val renamed = DocumentsContract.renameDocument(resolver, file, "renamed.txt")!!
         assertEquals("/renamed.txt", DocumentsContract.getDocumentId(renamed))
         val moved = DocumentsContract.moveDocument(resolver, renamed, doc("/"), folder)!!
@@ -119,9 +119,11 @@ class DocumentsProviderTest {
         assertEquals(listOf("/Documents/Contract.pdf"), found)
     }
 
-    /** [remote]'s write (a transfer newer than [after]), sent now as the
-     *  worker would, and settled. */
-    private fun sendAll(remote: String, after: Long): Unit = runBlocking<Unit> {
+    /** [remote]'s write of [size] bytes (a transfer newer than [after]),
+     *  sent now as the worker would, and settled. By its size: creating a
+     *  document queues its empty upload too, at a time of the provider's
+     *  choosing (run 47030513182 sent that one and left the write). */
+    private fun sendAll(remote: String, after: Long, size: Long): Unit = runBlocking<Unit> {
         // The write's close hands it to the core on the provider's own
         // thread, at a time of its choosing: a fixed sleep lost that race
         // on GitHub's slower tablet emulator (run 47018004982). Wait for
@@ -130,7 +132,7 @@ class DocumentsProviderTest {
         val deadline = System.currentTimeMillis() + 10_000
         var mine: TransferInfo? = null
         while (mine == null && System.currentTimeMillis() < deadline) {
-            mine = core.transfers().lastOrNull { it.remote == remote && it.id > after }
+            mine = core.transfers().lastOrNull { it.remote == remote && it.id > after && it.size == size }
             if (mine == null) Thread.sleep(100)
         }
         val id = checkNotNull(mine) { "the provider queued nothing for $remote" }.id

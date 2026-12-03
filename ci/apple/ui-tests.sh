@@ -225,6 +225,18 @@ if [ -n "$sim" ] || [ "$(sysctl -n kern.hv_vmm_present 2>/dev/null)" = 1 ]; then
 # The transfer budgets (N1): one plain start that downloads the stand-in's
 # 64 MiB /Documents/Film.mp4 and uploads it again, through the background
 # URLSession only (HEARTH_TEST_TRANSFERS=background); the app logs both.
+# On a simulator the host Mac first fetches the same bytes with curl to a
+# file, three times (the median kept): the machine's own speed, measured
+# in the same run, which the simulator's download is judged against.
+host_mbs=
+if [ -n "$sim" ]; then
+  for _ in 1 2 3; do
+    curl -fsS -o "$root/.work/host-film.bin" -H "Authorization: Bearer s-demo" -H "X-Hearth-Client: app" \
+      -w '%{speed_download}\n' "$origin/api/v1/files/content?path=%2FDocuments%2FFilm.mp4"
+  done >"$out/logs/budget-host-$device.log" 2>&1
+  rm -f "$root/.work/host-film.bin"
+  host_mbs=$(sort -n "$out/logs/budget-host-$device.log" | sed -n 2p | awk '{ printf "%.1f", $1 / 1e6 }')
+fi
 since=$(date "+%Y-%m-%d %H:%M:%S")
 if [ -n "$sim" ]; then
   env SIMCTL_CHILD_HEARTH_TEST_ORIGIN="$origin" SIMCTL_CHILD_HEARTH_TEST_TRANSFERS=background \
@@ -248,12 +260,18 @@ else
 fi
 budget_log "$since" >"$out/logs/budget-transfer-$device.log" 2>&1
 
+# The simulators' download floor: this share of the host Mac's own curl
+# download of the same file in the same run (AGENTS.md, "Building and
+# testing", says why this share).
+sim_download_share=0.05
 # Plan 5.4: 400 ms on the phones (the iPad too), 300 ms on the desktops.
 cold_budget=400
 [ "$device" = mac ] && cold_budget=300
-python3 - "$out/logs" "$device" "$cold_budget" "$virtual" >"$out/budgets-$device.txt" <<'PY'
+python3 - "$out/logs" "$device" "$cold_budget" "$virtual" "$host_mbs" "$sim_download_share" >"$out/budgets-$device.txt" <<'PY'
 import re, statistics, sys
 logs, device, cold_budget, virtual = sys.argv[1], sys.argv[2], float(sys.argv[3]), sys.argv[4] == "1"
+host = float(sys.argv[5]) if sys.argv[5] else None
+share = float(sys.argv[6])
 def values(name, pattern):
     return [float(m.group(1)) for line in open(f"{logs}/budget-{name}-{device}.log", errors="replace")
             if (m := re.search(pattern, line))]
@@ -294,10 +312,19 @@ for name, vals in (("of which from the app's first code", main), ("making the co
         print(f"{device}:   {name}: median {statistics.median(vals):.1f}{unit}")
 # The transfer floors through the background session (N1): 40 MB/s down,
 # 25 MB/s up against the stand-in.
+# On a simulator the download is judged against the host's own speed in
+# this run (a share of it, $sim_download_share below); the upload and
+# every real device keep the fixed floors.
 for kind, floor in (("down", 40.0), ("up", 25.0)):
     v = values("transfer", rf"budget transfer {kind} bytes=\d+ ms=[\d.]+ mbs=([\d.]+)")
     if not v:
         print(f"{device}: 64 MiB {kind}load through the background session: no measurement"); ok = False; continue
+    if kind == "down" and host is not None:
+        need = host * share
+        ok &= v[-1] >= need
+        print(f"{device}: 64 MiB download through the background session: {v[-1]:.1f} MB/s; the host's curl "
+              f"{host:.1f} MB/s; floor {share:.0%} of it, {need:.1f} MB/s: {'within' if v[-1] >= need else 'UNDER'}")
+        continue
     ok &= v[-1] >= floor
     print(f"{device}: 64 MiB {kind}load through the background session: {v[-1]:.1f} MB/s; floor {floor:.0f} MB/s: "
           f"{'within' if v[-1] >= floor else 'UNDER'}")
