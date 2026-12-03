@@ -1,0 +1,242 @@
+package com.danvics.hearth.notes
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.TextFieldBuffer
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.danvics.hearth.R
+import com.danvics.hearth.core.NoteLineKind
+
+/** The width one list level indents by, and the marker's column. */
+private val LEVEL = 26.dp
+
+/**
+ * Every text field of the open page by its key (lines' and cells'): its
+ * state and its focus requester, made when the line is first shown and
+ * kept while the page is open, so scrolling a line away and back keeps
+ * its caret, and the page model can put the caret in any line.
+ */
+class Fields {
+    private val states = HashMap<Long, TextFieldState>()
+    private val requesters = HashMap<Long, FocusRequester>()
+
+    fun state(key: Long, text: String): TextFieldState = states.getOrPut(key) { TextFieldState(text) }
+
+    fun stateOrNull(key: Long): TextFieldState? = states[key]
+
+    fun requester(key: Long): FocusRequester = requesters.getOrPut(key) { FocusRequester() }
+
+    /**
+     * Brings [state] to the model's [want] (another's change, a split, a
+     * correction), moving its caret as the change moves the text around
+     * it. A field already holding [want] (the person's own typing) is left
+     * alone, so its IME composition is never disturbed.
+     */
+    fun sync(state: TextFieldState, want: String) {
+        val have = state.text.toString()
+        if (have == want) return
+        val c = changeOf(have, want, state.selection.max)
+        fun map(p: Int) = when {
+            p <= c.at -> p
+            p >= c.at + c.removed -> p + c.inserted.length - c.removed
+            else -> c.at + c.inserted.length
+        }.coerceIn(0, want.length)
+        val sel = state.selection
+        state.edit {
+            replace(0, length, want)
+            selection = TextRange(map(sel.start), map(sel.end))
+        }
+    }
+}
+
+/**
+ * The person's typing in a line's field, before the field takes it: the
+ * change is made to the page model (the marks move with the text, the
+ * core is told), and a Return becomes a new line (the field keeps the
+ * part before it).
+ */
+private class LineInput(private val model: PageModel, private val key: Long) : InputTransformation {
+    override fun TextFieldBuffer.transformInput() {
+        val old = originalText
+        val now = asCharSequence()
+        if (old.length == now.length && old.toString() == now.toString()) return
+        val kept = model.type(key, changeOf(old, now, selection.max)) ?: return
+        replace(0, length, kept)
+        selection = TextRange(kept.length)
+    }
+}
+
+/**
+ * A line of text: its marker (a bullet, a number, a checkbox), its quote
+ * bars, and its field. Backspace at the start and Tab (a hardware
+ * keyboard's) go to the page model; [onFocus] tells the screen which
+ * line the format bar acts on.
+ */
+@Composable
+fun TextLine(
+    line: Line,
+    number: Int,
+    model: PageModel,
+    fields: Fields,
+    type: PageType,
+    onFocus: (Long) -> Unit,
+) {
+    val state = fields.state(line.key, line.styled.text)
+    LaunchedEffect(line.styled.text) { fields.sync(state, line.styled.text) }
+    val styled = rememberUpdatedState(line.styled)
+    val output = remember(line.key, type) { MarksOutput(styled, type) }
+    val input = remember(line.key) { LineInput(model, line.key) }
+    val ticked = line.kind == NoteLineKind.TASK && line.checked
+    val base = type.of(line.kind, line.level).let { if (ticked) it.copy(color = type.muted) else it }
+    val quoteColour = MaterialTheme.colorScheme.outline
+    val density = LocalDensity.current
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp)
+            .drawBehind {
+                // One bar per quote level, at the line's start.
+                for (q in 0 until line.quote) {
+                    val x = with(density) { (q * 14 + 1).dp.toPx() }
+                    drawLine(quoteColour, Offset(x, 2f), Offset(x, size.height - 2f), strokeWidth = with(density) { 3.dp.toPx() })
+                }
+            }
+            .padding(start = (line.quote * 14).dp, top = topSpace(line), bottom = 2.dp)
+            .testTag("line:${line.key}"),
+        verticalAlignment = Alignment.Top,
+    ) {
+        if (line.isItem || line.cont) {
+            Spacer(Modifier.width(LEVEL * (line.depth - 1).coerceAtLeast(0)))
+            Marker(line, number, type, model.canEdit) { model.toggleChecked(line.key) }
+        }
+        val code = line.kind == NoteLineKind.CODE || line.kind == NoteLineKind.MARKDOWN
+        BasicTextField(
+            state = state,
+            modifier = Modifier
+                .weight(1f)
+                .then(if (code) Modifier.background(type.codeFill, RoundedCornerShape(8.dp)).padding(horizontal = 12.dp, vertical = 8.dp) else Modifier)
+                .focusRequester(fields.requester(line.key))
+                .onFocusChanged { if (it.isFocused) onFocus(line.key) }
+                .onPreviewKeyEvent { e ->
+                    if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                    when {
+                        e.key == Key.Backspace && state.selection == TextRange(0) -> {
+                            model.backspaceAtStart(line.key)
+                            true
+                        }
+                        e.key == Key.Tab && line.isItem -> {
+                            model.indent(line.key, if (e.isShiftPressed) -1 else 1)
+                            true
+                        }
+                        else -> false
+                    }
+                }
+                .testTag("field:${line.key}"),
+            readOnly = !model.canEdit,
+            inputTransformation = input,
+            outputTransformation = output,
+            textStyle = base,
+            keyboardOptions = KeyboardOptions(capitalization = if (code) KeyboardCapitalization.None else KeyboardCapitalization.Sentences),
+            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+        )
+    }
+}
+
+/** Space above a line: a heading stands off what is above it. */
+private fun topSpace(line: Line): Dp = when (line.kind) {
+    NoteLineKind.HEADING -> if (line.level <= 2) 12.dp else 8.dp
+    NoteLineKind.CODE -> 6.dp
+    else -> 2.dp
+}
+
+/** A list item's marker in its column: the bullet for its depth, its
+ *  number, or a round checkbox (Apple Notes' circle) that ticks it. */
+@Composable
+private fun Marker(line: Line, number: Int, type: PageType, canEdit: Boolean, onTick: () -> Unit) {
+    val lineHeight = with(LocalDensity.current) { type.body.lineHeight.toDp() }
+    Box(Modifier.width(LEVEL).heightIn(min = lineHeight), contentAlignment = Alignment.CenterStart) {
+        when {
+            line.cont -> Unit
+            line.kind == NoteLineKind.TASK -> {
+                Icon(
+                    painterResource(if (line.checked) R.drawable.ic_task_on else R.drawable.ic_task_off),
+                    stringResource(R.string.checklist),
+                    Modifier
+                        .size(22.dp)
+                        .toggleable(value = line.checked, enabled = canEdit, role = Role.Checkbox) { onTick() }
+                        .testTag("task:${line.key}"),
+                    tint = if (line.checked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                )
+            }
+            line.kind == NoteLineKind.NUMBERED -> Text("$number.", style = type.body)
+            else -> Text(BULLETS[(line.depth - 1).coerceAtLeast(0) % BULLETS.size], style = type.body)
+        }
+    }
+}
+
+/** The bullets by depth, as the web draws nested lists. */
+private val BULLETS = listOf("•", "◦", "▪")
+
+/** A small round button of the editor's bars (Apple's floating circles):
+ *  the soft fill, the icon in the text colour. */
+@Composable
+fun RoundIcon(icon: Int, label: String, tag: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Box(
+        modifier
+            .size(44.dp)
+            .background(com.danvics.hearth.ui.hearthColours.fill, CircleShape)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = label }
+            .testTag(tag),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(painterResource(icon), null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.onSurface)
+    }
+}

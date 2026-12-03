@@ -1,0 +1,276 @@
+package com.danvics.hearth.notes
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.danvics.hearth.app.words
+import com.danvics.hearth.core.CoreException
+import com.danvics.hearth.core.HearthInterface
+import com.danvics.hearth.core.NoteBookInfo
+import com.danvics.hearth.core.NoteRow
+import com.danvics.hearth.core.NoteScopeArg
+import com.danvics.hearth.platform.NotesEvents
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * Notes' lists: the folder shown (every note, a notebook or a section),
+ * its rows from the device at once (the core's store, synchronous: the
+ * first frame has them) and Hearth's answer behind them, the notebooks
+ * for the folders screen and the move sheet, a search, and what the
+ * person does to notes (new, pin, move, delete). The open note is
+ * [open]; the editor's own state is [PageModel]'s.
+ *
+ * [clock] gives now and the time zone's offset, so the groups and times
+ * are what the person's clock says (and a test's fixed one).
+ */
+class NotesModel(
+    val core: HearthInterface,
+    private val events: NotesEvents,
+    private val clock: Clock = Clock.System,
+) : ViewModel() {
+    /** The folder shown. */
+    var scope by mutableStateOf<NoteScopeArg>(NoteScopeArg.All)
+        private set
+
+    /** The rows read so far (pages of [PAGE], more as the list nears its end). */
+    var rows by mutableStateOf<List<NoteRow>>(emptyList())
+        private set
+
+    /** How many notes the folder holds. */
+    var count by mutableIntStateOf(0)
+        private set
+
+    /** The notebooks and their sections, from the device. */
+    var books by mutableStateOf<List<NoteBookInfo>>(emptyList())
+        private set
+
+    /** Each section's note count, by its id. */
+    var sectionCounts by mutableStateOf<Map<Long, Int>>(emptyMap())
+        private set
+
+    /** The search typed (null: not searching). */
+    var query by mutableStateOf<String?>(null)
+        private set
+
+    /** What the search found: the device's at each keystroke, then
+     *  Hearth's (every word of every note) added behind. */
+    var found by mutableStateOf<List<NoteRow>>(emptyList())
+        private set
+
+    /** The note open in the editor (its id), or null. */
+    var open by mutableStateOf<String?>(null)
+        private set
+
+    /** The note just made (its editor starts with the caret in the title). */
+    var fresh by mutableStateOf<String?>(null)
+        private set
+
+    /** Hearth could not be reached at the last refresh. */
+    var offline by mutableStateOf(false)
+        private set
+
+    private val problems = MutableSharedFlow<String>(extraBufferCapacity = 4)
+
+    /** Refusals and failures, for the snackbar. */
+    val problem: SharedFlow<String> = problems.asSharedFlow()
+
+    private var searching: Job? = null
+
+    init {
+        reload()
+        refresh()
+        viewModelScope.launch { events.listChanged.collect { reload() } }
+        // A note made here got Hearth's id: the open one follows it.
+        viewModelScope.launch {
+            events.renamed.collect { (from, to) ->
+                if (open == from) open = to
+                if (fresh == from) fresh = to
+            }
+        }
+    }
+
+    /** The folder's name for its large title: null for every note (the
+     *  screen says "Notes"). */
+    val scopeName: String?
+        get() = when (val s = scope) {
+            NoteScopeArg.All -> null
+            is NoteScopeArg.Notebook -> books.firstOrNull { it.id == s.id }?.name
+            is NoteScopeArg.Section -> books.flatMap { it.sections }.firstOrNull { it.id == s.id }?.name
+        }
+
+    /** The section new notes go into from this folder (null: the core's
+     *  choice, the last one used). */
+    private val newInto: Long?
+        get() = (scope as? NoteScopeArg.Section)?.id
+
+    /** Shows [s]'s notes. */
+    fun show(s: NoteScopeArg) {
+        scope = s
+        reload()
+    }
+
+    /** Reads the folder, the notebooks and the counts from the device. */
+    fun reload() {
+        val nowMs = clock.now()
+        val zone = clock.offsetMinutes(nowMs)
+        val keep = rows.size.coerceAtLeast(PAGE)
+        rows = ended(emptyList()) { core.notesList(scope, keep.toUInt(), 0u, nowMs, zone) }
+        count = ended(0) { core.notesCount(scope).toInt() }
+        books = ended(emptyList()) { core.notesBooks() }
+        sectionCounts = books.flatMap { it.sections }.associate { s -> s.id to ended(0) { core.notesCount(NoteScopeArg.Section(s.id)).toInt() } }
+        query?.let(::searchHere)
+    }
+
+    /** More rows when the list nears its end. */
+    fun more() {
+        if (rows.size >= count) return
+        val nowMs = clock.now()
+        val next = ended(emptyList()) { core.notesList(scope, PAGE.toUInt(), rows.size.toUInt(), nowMs, clock.offsetMinutes(nowMs)) }
+        if (next.isNotEmpty()) rows = rows + next
+    }
+
+    /** Hearth's notes brought to the device (the lists redraw on the
+     *  core's word). */
+    fun refresh() {
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) { core.notesRefresh() }
+                offline = false
+            } catch (e: CoreException.Offline) {
+                offline = true
+            } catch (e: CoreException) {
+                say(e)
+            }
+            reload()
+        }
+    }
+
+    // --- Search -------------------------------------------------------
+
+    /** Searches for [q] (null ends the search): the device's matches at
+     *  once, Hearth's a moment after typing stops. */
+    fun search(q: String?) {
+        query = q
+        searching?.cancel()
+        if (q == null) {
+            found = emptyList()
+            return
+        }
+        searchHere(q)
+        if (q.isBlank()) return
+        searching = viewModelScope.launch {
+            delay(SEARCH_AFTER_MS)
+            val nowMs = clock.now()
+            val there = try {
+                withContext(Dispatchers.IO) { core.notesSearchHearth(q, nowMs, clock.offsetMinutes(nowMs)) }
+            } catch (e: CoreException) {
+                return@launch
+            }
+            val seen = found.map { it.id }.toHashSet()
+            found = found + there.filter { it.id !in seen }
+        }
+    }
+
+    private fun searchHere(q: String) {
+        val nowMs = clock.now()
+        found = if (q.isBlank()) emptyList() else ended(emptyList()) { core.notesSearch(q, nowMs, clock.offsetMinutes(nowMs)) }
+    }
+
+    // --- Notes --------------------------------------------------------
+
+    /** Opens the note [id] (null closes it). */
+    fun openNote(id: String?) {
+        if (id == null) fresh = null
+        open = id
+    }
+
+    /** A new note (a Quick Note with [quick]) in this folder's section,
+     *  opened at once. */
+    fun newNote(quick: Boolean = false) {
+        viewModelScope.launch {
+            val id = try {
+                withContext(Dispatchers.IO) { core.notesNew(if (quick) null else newInto, quick) }
+            } catch (e: CoreException) {
+                say(e)
+                return@launch
+            }
+            fresh = id
+            open = id
+        }
+    }
+
+    /** Pins or unpins [row] on this device. */
+    fun pin(row: NoteRow, on: Boolean) {
+        ended(Unit) { core.notesPin(row.id, on) }
+        reload()
+    }
+
+    /** Deletes [row] (to Hearth's trash; queued while offline). */
+    fun delete(row: NoteRow) {
+        if (open == row.id) open = null
+        // Gone from the list at once; the core's word redraws it after.
+        rows = rows.filter { it.id != row.id }
+        found = found.filter { it.id != row.id }
+        act { core.notesDelete(row.id) }
+    }
+
+    /** Moves [row] into [section]. */
+    fun move(row: NoteRow, section: Long) = act { core.notesMove(row.id, section) }
+
+    private fun act(block: suspend () -> Unit) {
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) { block() }
+            } catch (e: CoreException) {
+                say(e)
+            }
+            reload()
+        }
+    }
+
+    private fun say(e: CoreException) {
+        val w = e.words()
+        if (w.isNotEmpty()) problems.tryEmit(w)
+    }
+
+    /** [read], or [empty] once the session has ended under it (signed out,
+     *  wiped: the shell is leaving for sign-in). */
+    private inline fun <T> ended(empty: T, read: () -> T): T = try {
+        read()
+    } catch (e: CoreException) {
+        empty
+    }
+
+    /** Now and the time zone's offset (minutes east of UTC) at a moment. */
+    interface Clock {
+        fun now(): Long
+        fun offsetMinutes(at: Long): Int
+
+        object System : Clock {
+            override fun now(): Long = java.lang.System.currentTimeMillis()
+            override fun offsetMinutes(at: Long): Int = java.util.TimeZone.getDefault().getOffset(at) / 60_000
+        }
+    }
+
+    companion object {
+        /** Rows read at a time (the first page is what the first frame shows). */
+        const val PAGE = 200
+
+        /** Typing stopped this long: Hearth is searched too. */
+        const val SEARCH_AFTER_MS = 300L
+
+        /** The list's read from the device to its first rows drawn (the
+         *  screen starts and ends it: the model has no Android clock). */
+        const val LIST_SPAN = "notes-list-first-rows"
+    }
+}
