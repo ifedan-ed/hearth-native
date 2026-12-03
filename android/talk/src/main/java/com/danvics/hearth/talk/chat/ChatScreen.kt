@@ -146,7 +146,7 @@ fun ChatScreen(
     Box(Modifier.fillMaxSize().background(c.ground).testTag("chat")) {
         val reversed = remember(ui.items) { ui.items.asReversed() }
         LazyColumn(
-            Modifier.fillMaxSize().imePadding(),
+            Modifier.fillMaxSize().imePadding().testTag("messages"),
             state = list,
             reverseLayout = true,
             contentPadding = PaddingValues(top = 120.dp + statusBarHeight(), bottom = 104.dp + navBarHeight()),

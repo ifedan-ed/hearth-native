@@ -9,6 +9,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.swipeLeft
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Rule
@@ -63,6 +64,7 @@ class TalkFlowTest {
             compose.waitUntilAtLeastOneExists(hasTestTag("reaction:local-1:👍"), 5_000)
 
             // A photo full screen; a tap closes it.
+            compose.onNodeWithTag("messages").performScrollToNode(hasTestTag("picture:ada-103"))
             compose.onNodeWithTag("picture:ada-103").performClick()
             compose.until("viewer")
             Shots.shot("chat-photo")
