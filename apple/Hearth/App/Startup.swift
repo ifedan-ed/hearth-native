@@ -44,6 +44,9 @@ enum Startup {
             let runner = TransferRunner(core: core, group: settings.appGroup)
             TransferRunner.shared = runner
             app.sessionChanged = { signedIn in
+                // The name Hearth Talk's sign-in offers ("Continue as"),
+                // never a token; gone at sign-out.
+                GroupStore.set(AppHandoff.nameKey, signedIn ? app.account?.displayName : nil)
                 if signedIn {
                     FilesDomain.signedIn()
                     runner.foreground()
@@ -54,7 +57,10 @@ enum Startup {
             }
             // A wiped device: the app deletes its own data (DeviceWipe).
             app.wipe = { DeviceWipe.run() }
-            if app.account != nil { FilesDomain.signedIn() }
+            if let account = app.account {
+                FilesDomain.signedIn()
+                GroupStore.set(AppHandoff.nameKey, account.displayName)
+            }
             let resumed = ContinuousClock.now
             // Where the start's own time goes (settings and the core; the
             // kept session and the cache opened).

@@ -1,5 +1,4 @@
-// Hearth's shared pieces on Apple (docs/design.md, "Components"): the
-// icons (Fluent, from Assets.xcassets/Icons, design/icons.json), the round
+// Hearth's shared pieces on Apple (docs/design.md, "Components"): the round
 // quick action, the soft card, the avatar, the kinds' colours. Every
 // screen builds from these and the colours, so a card or a row looks the
 // same everywhere and the same as on Android.
@@ -7,25 +6,6 @@
 import HearthCore
 import HearthKit
 import SwiftUI
-
-/// The 16 pt gutter between a screen's edge and its content.
-let gutter: CGFloat = 16
-
-/// One of Hearth's icons (Fluent System Icons, drawn as a template so it
-/// takes the foreground style), by its name in design/icons.json.
-struct HearthIcon: View {
-    let name: String
-    var size: CGFloat = 24
-
-    var body: some View {
-        Image(name)
-            .renderingMode(.template)
-            .resizable()
-            .scaledToFit()
-            .frame(width: size, height: size)
-            .accessibilityHidden(true)
-    }
-}
 
 /// A round quick action (Home's Upload photos, New folder): a 64 pt soft
 /// circle with the icon, its label under it.

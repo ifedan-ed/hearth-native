@@ -1,0 +1,299 @@
+// Hearth Talk's models over the sample chats (FakeTalk): the list, a
+// chat's grouping and actions, calls, the attach sheet, the shared
+// session, and the budgets (plan section 1: the list from the store 100
+// ms, a chat's last 50 messages 100 ms, a send shown 16 ms).
+
+import Foundation
+import HearthCore
+import Testing
+@testable import HearthKit
+@testable import TalkKit
+
+/// A fixed day for the samples: Thursday 3 December 2026, 10:00, in UTC.
+let talkCalendar: Calendar = {
+    var c = Calendar(identifier: .gregorian)
+    c.timeZone = TimeZone(identifier: "UTC")!
+    return c
+}()
+let talkNow = talkCalendar.date(from: DateComponents(year: 2026, month: 12, day: 3, hour: 10))!
+let talkTime = ChatTime(calendar: talkCalendar, locale: Locale(identifier: "en_GB"))
+
+@MainActor
+func samples(settle: Duration? = nil) -> FakeTalk {
+    FakeTalk(now: talkNow, calendar: talkCalendar, settleAfter: settle)
+}
+
+@MainActor
+struct ChatListModelTests {
+    @Test func pinnedChatsLeadAndTheRestFollowNewestFirst() {
+        let list = ChatListModel(talk: samples(), time: talkTime, now: { talkNow })
+        #expect(list.pinned.map(\.shortName) == ["Family", "Ada", "Design"])
+        #expect(list.rows.map(\.chat.name) == ["Grace Bello", "Sam Adeyemi", "Ngozi Eze", "Five-a-side", "Chidi Obi",
+                                               "Bisi Lawal", "Tunde Bakare"])
+        #expect(list.rows.map(\.time) == ["08:55", "08:31", "Yesterday", "Yesterday", "Monday", "Sunday", "25/11"])
+    }
+
+    @Test func rowsSayWhatTheLastMessageIs() {
+        let list = ChatListModel(talk: samples(), time: talkTime, now: { talkNow })
+        let byName = Dictionary(uniqueKeysWithValues: (list.pinned + list.rows).map { ($0.chat.name, $0.line) })
+        #expect(byName["Sam Adeyemi"] == .typing("typing…"))
+        #expect(byName["Grace Bello"] == .message(sender: nil, kind: .voice, text: "0:42", ownStatus: nil))
+        #expect(byName["Ngozi Eze"] == .message(sender: nil, kind: .text, text: "Thanks, I'll bring the speaker", ownStatus: .read))
+        #expect(byName["Five-a-side"] == .message(sender: "Sam", kind: .text, text: "Pitch booked for Thursday 7pm", ownStatus: nil))
+    }
+
+    @Test func searchFindsByNameAndMessageAndDropsThePinnedRow() {
+        let list = ChatListModel(talk: samples(), time: talkTime, now: { talkNow })
+        list.query = "pitch"
+        #expect(list.pinned.isEmpty && list.rows.map(\.chat.name) == ["Five-a-side"])
+        list.query = "ada"
+        #expect(list.rows.map(\.chat.name) == ["Ada Okafor"])
+        list.query = ""
+        #expect(list.pinned.count == 3)
+    }
+
+    @Test func swipesPinMuteAndRead() async {
+        let talk = samples()
+        let list = ChatListModel(talk: talk, time: talkTime, now: { talkNow })
+        let grace = list.rows[0].chat
+        await list.togglePinned(grace)
+        #expect(list.pinned.map(\.shortName).contains("Grace"))
+        list.toggleMuted(grace)
+        #expect(try! talk.room(id: grace.id)!.muted)
+        #expect(talk.unreadTotal() == 3 + 0)  // Design is muted; Grace now too
+        await list.markRead(list.pinned[0].chat)
+        #expect(list.pinned[0].chat.unread == 0)
+    }
+}
+
+@MainActor
+struct ChatModelTests {
+    @Test func messagesAreGroupedByDayAndRun() {
+        let chat = ChatModel(talk: samples(), roomId: 5, time: talkTime, now: { talkNow })
+        let shape = chat.items.map { item -> String in
+            switch item {
+            case .day(let label, _): return "[\(label)]"
+            case .message(let m): return "\(m.message.key)\(m.startsRun ? "<" : "")\(m.endsRun ? ">" : "")"
+            }
+        }
+        // Yesterday 21:14 Ada; 21:15 me; 21:20 Ada (a new run: me between).
+        // Today 09:05 me; 09:07 Ada voice and sticker (one run); 09:36 and
+        // 09:38 me (one run).
+        #expect(shape == ["[Yesterday]", "a1<>", "a2<>", "a3<>", "[Today]", "a4<>", "a5<", "a6>", "a7<", "a8>"])
+        #expect(chat.status == "online")
+        #expect(chat.chat?.name == "Ada Okafor")
+    }
+
+    @Test func aSendShowsAtOnceThenSettles() async throws {
+        let talk = samples()
+        let chat = ChatModel(talk: talk, roomId: 5, time: talkTime, now: { talkNow })
+        chat.draft = "On my way"
+        #expect(chat.canSend)
+        chat.send()
+        guard case .message(let last) = chat.items.last else { Issue.record("no message"); return }
+        #expect(last.message.summary == "On my way" && last.message.status == .sending && chat.draft.isEmpty)
+        talk.settle(roomId: 5)
+        chat.reload()
+        guard case .message(let settled) = chat.items.last else { return }
+        #expect(settled.message.status == .sent && settled.message.seq == 9)
+    }
+
+    @Test func aReplyQuotesTheMessage() {
+        let chat = ChatModel(talk: samples(), roomId: 5, time: talkTime, now: { talkNow })
+        guard case .message(let photo) = chat.items[3] else { Issue.record("no photo"); return }
+        chat.reply(to: photo.message)
+        chat.draft = "Gorgeous"
+        chat.send()
+        guard case .message(let last) = chat.items.last else { return }
+        #expect(last.message.replyTo == Quote(seq: 3, senderName: "Ada Okafor", text: "Lekki at sunset"))
+        #expect(chat.replyingTo == nil)
+    }
+
+    @Test func reactingTogglesAndDeletingForEveryoneLeavesAMark() {
+        let chat = ChatModel(talk: samples(), roomId: 5, time: talkTime, now: { talkNow })
+        let message = { (key: String) -> ChatMessage in
+            chat.items.compactMap { if case .message(let m) = $0, m.message.key == key { m.message } else { nil } }[0]
+        }
+        chat.react(message("a4"), "❤️")
+        #expect(message("a4").reactions == [Reaction(emoji: "❤️", count: 2, mine: true)])
+        chat.react(message("a4"), "❤️")
+        #expect(message("a4").reactions == [Reaction(emoji: "❤️", count: 1, mine: false)])
+        chat.delete(message("a8"), forEveryone: true)
+        #expect(message("a8").body == .deleted)
+        chat.delete(message("a7"), forEveryone: false)
+        #expect(!chat.items.contains { $0.id == "a7" })
+    }
+
+    @Test func forwardingCopiesToTheChatsChosen() async throws {
+        let talk = samples()
+        let chat = ChatModel(talk: talk, roomId: 5, time: talkTime, now: { talkNow })
+        guard case .message(let photo) = chat.items[3] else { return }
+        await chat.forward(photo.message, to: [9, 4])
+        #expect(try talk.messages(roomId: 9, beforeSeq: nil, limit: 50).last?.body == photo.message.body)
+        #expect(try talk.messages(roomId: 4, beforeSeq: nil, limit: 50).last?.summary == "Lekki at sunset")
+    }
+
+    @Test func aGroupsStatusIsItsSizeAndTyping() {
+        let chat = ChatModel(talk: samples(), roomId: 17, time: talkTime, now: { talkNow })
+        #expect(chat.status == "10 members")
+        chat.typing(["Sam"])
+        #expect(chat.status == "Sam is typing…")
+    }
+}
+
+@MainActor
+final class FakeMedia: CallMedia {
+    var changed: (@MainActor (CallMediaChange) -> Void)?
+    var log: [String] = []
+    func connect(_ join: CallTicket, microphone: Bool, camera: Bool) async throws {
+        log.append("connect \(join.callId) mic=\(microphone) cam=\(camera) key=\(join.key.count)")
+    }
+    func leave() async { log.append("leave") }
+    func setMicrophone(_ on: Bool) async { log.append("mic \(on)") }
+    func setCamera(_ on: Bool) async { log.append("cam \(on)") }
+    func setSpeaker(_ on: Bool) { log.append("speaker \(on)") }
+    func switchCamera() async { log.append("switch") }
+    func setKey(_ key: [UInt8], index: UInt32) { log.append("key \(index)") }
+}
+
+@MainActor
+struct CallModelTests {
+    @Test func aVideoCallJoinsWithTheCameraAndCountsFromTheOtherSide() async {
+        let media = FakeMedia()
+        var clock = talkNow
+        let call = CallModel(talk: samples(), media: media, roomId: 5, title: "Ada Okafor", video: true, now: { clock })
+        await call.start()
+        #expect(call.phase == .calling && media.log == ["connect 905 mic=true cam=true key=32", "speaker true"])
+        media.changed?(.remote(present: true, video: true))
+        #expect(call.remoteVideo && call.phase == .active(since: talkNow))
+        clock = talkNow.addingTimeInterval(768)
+        #expect(call.elapsed(at: clock) == "12:48")
+        await call.toggleMuted()
+        call.toggleSpeaker()
+        await call.switchCamera()
+        call.keyChanged(callId: 905, key: [1], index: 2)
+        call.keyChanged(callId: 1, key: [1], index: 3)
+        await call.hangUp()
+        #expect(media.log.suffix(5) == ["mic false", "speaker false", "switch", "key 2", "leave"])
+        #expect(call.phase == .ended)
+    }
+
+    @Test func theCallEndingForEveryoneEndsIt() async {
+        let media = FakeMedia()
+        let call = CallModel(talk: samples(), media: media, roomId: 5, title: "Ada", video: false)
+        await call.answer(callId: 77)
+        await call.callChanged(callId: 77, active: false)
+        #expect(call.phase == .ended && media.log.last == "leave")
+    }
+}
+
+@MainActor
+struct AttachModelTests {
+    @Test func photosAreNumberedInTheOrderTapped() {
+        let attach = AttachModel(recent: ["sunset", "food", "mountains"])
+        attach.toggle("food")
+        attach.toggle("sunset")
+        #expect(attach.number(of: "food") == 1 && attach.number(of: "sunset") == 2 && attach.canSend)
+        attach.toggle("food")
+        #expect(attach.number(of: "sunset") == 1 && attach.number(of: "food") == nil)
+        attach.show(recent: ["mountains"])
+        #expect(!attach.canSend)
+    }
+}
+
+@MainActor
+struct TalkAppModelTests {
+    func app(_ core: FakeCore, _ talk: FakeTalk) -> TalkAppModel {
+        TalkAppModel(core: core, coreEvents: CoreEvents().stream) { _ in (talk, talk.events) }
+    }
+
+    @Test func opensOverTheSessionHearthKept() {
+        let core = FakeCore()
+        core.kept = account()
+        let talk = samples()
+        let model = app(core, talk)
+        #expect(model.session.account != nil && model.list?.pinned.count == 3 && model.unread == 4)
+    }
+
+    @Test func hearthsSignOutEndsTalksSession() async throws {
+        let core = FakeCore()
+        core.kept = account()
+        core.restored = Restored(account: account(), offline: false)
+        let events = CoreEvents()
+        let talk = samples()
+        let model = TalkAppModel(core: core, coreEvents: events.stream) { _ in (talk, talk.events) }
+        let run = Task { await model.run() }
+        defer { run.cancel() }
+        // Hearth's app signed out: Talk's handed-over session answers 401,
+        // which the core reports as signed_out.
+        events.signedOut()
+        try await until { model.session.account == nil }
+        #expect(model.list == nil && model.talk == nil)
+    }
+
+    @Test func aCallComingInIsToldAndCanBeAnswered() async throws {
+        let core = FakeCore()
+        core.kept = account()
+        let talk = samples()
+        let model = app(core, talk)
+        var told: [IncomingCall] = []
+        model.onIncoming = { told.append($0) }
+        let invite = IncomingCall(callId: 31, roomId: 5, callerId: 11, callerName: "Ada Okafor", video: true)
+        talk.events.yield(.callIncoming(invite))
+        try await until { model.incoming != nil }
+        #expect(told == [invite])
+        let media = FakeMedia()
+        await model.answer(media: media)
+        #expect(model.incoming == nil && model.call?.title == "Ada Okafor" && media.log.first == "connect 31 mic=true cam=true key=32")
+    }
+}
+
+/// Plan section 1's budgets, over the sample service: the models' own
+/// share of each (the core's is held by its own tests, plan 8). The
+/// samples are made off the main actor, which the other suites' tests
+/// share (their short waits must not wait on 10,000 messages being made).
+@MainActor
+struct TalkBudgetTests {
+    nonisolated static func made(_ rooms: Int, _ messages: Int) async -> FakeTalk {
+        await Task.detached { FakeTalk(generated: rooms, messagesPerRoom: messages, now: talkNow) }.value
+    }
+
+    @Test func theListOf200ChatsFromTheStoreUnder100ms() async {
+        let talk = await Self.made(200, 1)
+        let t = ContinuousClock().measure { _ = ChatListModel(talk: talk, time: talkTime, now: { talkNow }) }
+        #expect(t < .milliseconds(100), "list: \(t)")
+    }
+
+    @Test func aChatsLast50MessagesUnder100ms() async {
+        let talk = await Self.made(1, 10_000)
+        let t = ContinuousClock().measure { _ = ChatModel(talk: talk, roomId: 1, time: talkTime, now: { talkNow }) }
+        #expect(t < .milliseconds(100), "chat: \(t)")
+    }
+
+    @Test func aSendShownUnder16ms() async {
+        let talk = await Self.made(1, 50)
+        let chat = ChatModel(talk: talk, roomId: 1, time: talkTime, now: { talkNow })
+        chat.draft = "Hello"
+        let t = ContinuousClock().measure { chat.send() }
+        #expect(t < .milliseconds(16), "send: \(t)")
+    }
+}
+
+@MainActor
+struct TalkFormattingTests {
+    @Test func clocksAndInitials() {
+        #expect(Durations.clock(ms: 42_000) == "0:42")
+        #expect(Durations.clock(seconds: 768) == "12:48")
+        #expect(Durations.clock(seconds: 3723) == "1:02:03")
+        #expect(Initials.of("Sam Adeyemi") == "SA" && Initials.of("Design team") == "DT" && Initials.of("") == "?")
+        #expect([4, 21, 2, 7].map { Initials.tone(id: Int64($0)) } == [0, 1, 2, 3])
+    }
+
+    @Test func dayLabels() {
+        let ms = { (d: Int) in ChatTime.ms(talkCalendar.date(byAdding: .day, value: -d, to: talkNow)!) }
+        #expect(talkTime.dayLabel(ms(0), now: talkNow) == "Today")
+        #expect(talkTime.dayLabel(ms(1), now: talkNow) == "Yesterday")
+        #expect(talkTime.dayLabel(ms(3), now: talkNow) == "Monday")
+        #expect(talkTime.dayLabel(ms(30), now: talkNow) == "3 November")
+    }
+}

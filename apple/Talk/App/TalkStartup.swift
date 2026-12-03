@@ -1,0 +1,108 @@
+// Making Hearth Talk's core and app model once per process, over the
+// settings Hearth's app uses (Shared/LaunchSettings.swift: the same server,
+// Keychain group and App Group; a data folder of Talk's own, "Talk").
+// Test builds may ask for the sample chats instead of the core's Talk
+// (HEARTH_TEST_TALK=samples): the screenshots and flows of TalkUITests.
+
+import Foundation
+import HearthCore
+import HearthKit
+import SwiftUI
+import TalkKit
+import UIKit
+import UserNotifications
+
+enum TalkStartup {
+    /// What the app runs on once started.
+    struct Ready {
+        let app: TalkAppModel
+        /// The server the core was made with.
+        let origin: URL
+        let calls: CallCenter
+        let photos: any PhotoSource
+        /// Kept for the app's life: VoIP push's registration.
+        let push: VoipPush?
+    }
+
+    case ready(Ready)
+    /// No server typed yet: the app asks for one (ServerView).
+    case server
+    case failed(String)
+
+    @MainActor
+    static func start() -> TalkStartup {
+        do {
+            let settings = try LaunchSettings.read()
+            let events = CoreEvents()
+            let core = try settings.makeCore(observer: events)
+            let samples = Samples.asked
+            let app = TalkAppModel(core: core, coreEvents: events.stream) { _ in
+                if samples {
+                    let talk = FakeTalk(sample: Samples.url)
+                    return (talk, talk.events)
+                }
+                let talk = try CoreTalk(core: core)
+                return (talk, talk.events)
+            }
+            app.onUnread = { count in Badge.set(count) }
+            let calls = CallCenter(app: app, useCallKit: !samples) { () -> any CallMedia & CallStage in
+                if samples { return SampleMedia(sample: Samples.url) }
+                return LiveKitMedia()
+            }
+            if !samples { Badge.ask() }
+            guard let origin = URL(string: settings.origin) else { throw LaunchSettings.Failure.badOrigin(settings.origin) }
+            return .ready(Ready(app: app, origin: origin, calls: calls, photos: samples ? SamplePhotos() : LibraryPhotos(),
+                                push: samples ? nil : VoipPush(app: app)))
+        } catch LaunchSettings.Failure.noServer {
+            return .server
+        } catch {
+            return .failed(CoreErrors.message(error))
+        }
+    }
+}
+
+/// The app's badge: Talk's unread count (chats not muted).
+enum Badge {
+    /// Asks once for notifications (the badge is one of them).
+    static func ask() {
+        Task { _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.badge, .alert, .sound]) }
+    }
+
+    static func set(_ count: UInt32) {
+        Task { try? await UNUserNotificationCenter.current().setBadgeCount(Int(count)) }
+    }
+}
+
+/// The sample chats' pictures (design/talk-samples), copied into test
+/// builds alone (project.yml's "Talk samples" phase).
+enum Samples {
+    /// A test build started with HEARTH_TEST_TALK=samples.
+    static var asked: Bool {
+        #if HEARTH_TEST_SEAMS
+        ProcessInfo.processInfo.environment["HEARTH_TEST_TALK"] == "samples"
+        #else
+        false
+        #endif
+    }
+
+    @Sendable static func url(_ name: String) -> URL? {
+        Bundle.main.url(forResource: name, withExtension: "png", subdirectory: "TalkSamples")
+    }
+}
+
+/// The attach sheet's recent photos in a test build: the mockups' strip.
+struct SamplePhotos: PhotoSource {
+    static let recent = ["sunset", "food", "mountains", "city", "flowers", "beach", "cake"]
+
+    func recent(limit: Int) async -> [String] { Array(Self.recent.prefix(limit)) }
+
+    func thumbnail(_ id: String, side: CGFloat) async -> Image? {
+        guard let url = Samples.url("scene_\(id)"), let image = UIImage(contentsOfFile: url.path) else { return nil }
+        return Image(uiImage: image)
+    }
+
+    func export(_ id: String) async -> PickedFile? {
+        guard let url = Samples.url("scene_\(id)") else { return nil }
+        return PickedFile.copy(url)
+    }
+}
