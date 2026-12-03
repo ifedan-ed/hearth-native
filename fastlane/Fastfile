@@ -9,12 +9,17 @@
 # settings that hold it, in android/app/build.gradle.kts and
 # apple/Config/Hearth.xcconfig (AGENTS.md: written once per platform).
 #
-# The version is the app's own: hearthVersion and hearthBuild in
-# android/app/build.gradle.kts, for both platforms. hearthBuild only goes
-# up, and every release must be above the builds already installed.
+# Two apps: Hearth and Hearth Talk (an app of its own, apple/Talk and
+# android/talk). Every lane takes app:hearth or app:talk; APPS below says
+# where each keeps its version, its Gradle module, its Xcode scheme and
+# targets. The version is the app's own, for both platforms: hearthVersion
+# and hearthBuild in android/app/build.gradle.kts, talkVersion and
+# talkBuild in android/talk/build.gradle.kts. A build number only goes up,
+# and every release must be above the builds already installed.
 #
-# Output goes to out/<platform>: the signed file, its verification report
-# and version.txt. The workflow seals that folder for the server.
+# Output goes to out/<platform>: the signed file (<app>-<version>-<build>),
+# its verification report and version.txt. The workflow seals that folder
+# for the server.
 import_from_git(
   url: "https://github.com/ifedan-ed/app-release",
   branch: "v0.1.3",
@@ -22,24 +27,48 @@ import_from_git(
 )
 
 ROOT = File.expand_path("..", __dir__)
+# Hearth's address is written once, in Hearth's own build file; Talk's
+# build reads it from there (android/talk/build.gradle.kts), so it is the
+# one Android file a release writes the host into.
 GRADLE_FILE = File.join(ROOT, "android/app/build.gradle.kts")
 XCCONFIG = File.join(ROOT, "apple/Config/Hearth.xcconfig")
 PLACEHOLDER = "hearth.example"
 TEAM_ID = "BCNM824X74"
-# The Apple app's targets and their bundle identifiers (apple/project.yml).
-APPLE_TARGETS = {
-  "Hearth" => "com.danvics.hearth",
-  "HearthFiles" => "com.danvics.hearth.files",
-  "HearthShare" => "com.danvics.hearth.share"
+# Each app: its version's file and names, its Gradle module, its Xcode
+# scheme and the targets with their bundle identifiers (apple/project.yml).
+APPS = {
+  "hearth" => {
+    gradle: File.join(ROOT, "android/app/build.gradle.kts"), prefix: "hearth", module: "app",
+    scheme: "Hearth",
+    targets: { "Hearth" => "com.danvics.hearth", "HearthFiles" => "com.danvics.hearth.files", "HearthShare" => "com.danvics.hearth.share" }
+  },
+  "talk" => {
+    gradle: File.join(ROOT, "android/talk/build.gradle.kts"), prefix: "talk", module: "talk",
+    scheme: "Talk",
+    targets: { "Talk" => "com.danvics.hearth.talk" }
+  }
 }.freeze
+APPLE_TARGETS = APPS.fetch("hearth").fetch(:targets)
 
-# hearthVersion and hearthBuild from the Android build file.
-def hearth_version
-  text = File.read(GRADLE_FILE)
-  version = text[/^val hearthVersion = "([^"]+)"$/, 1]
-  build = text[/^val hearthBuild = (\d+)$/, 1]
-  UI.user_error!("#{GRADLE_FILE}: no hearthVersion or hearthBuild") unless version && build
+# The app a lane builds (its option app:hearth or app:talk; required).
+def app_of(options)
+  name = options[:app].to_s
+  APPS.fetch(name) { UI.user_error!("app is #{APPS.keys.join(' or ')}, not #{name.inspect}") }
+end
+
+# An app's version and build from its Android build file.
+def app_version(app)
+  file, prefix = app.fetch(:gradle), app.fetch(:prefix)
+  text = File.read(file)
+  version = text[/^val #{prefix}Version = "([^"]+)"$/, 1]
+  build = text[/^val #{prefix}Build = (\d+)$/, 1]
+  UI.user_error!("#{file}: no #{prefix}Version or #{prefix}Build") unless version && build
   [version, Integer(build)]
+end
+
+# Hearth's version (the listing and Play, which are Hearth's alone).
+def hearth_version
+  app_version(APPS.fetch("hearth"))
 end
 
 # Writes Hearth's real host over the placeholder on the lines that set
@@ -84,14 +113,16 @@ def write_version(dir, version, build)
 end
 
 platform :android do
-  # The release APK for arm64-v8a (phones), signed with the release key,
-  # checked against the expected signer.
-  lane :release do
-    version, build = hearth_version
+  # An app's release APK for arm64-v8a (phones), signed with the release
+  # key (the same for both apps: Talk shares Hearth's signer), checked
+  # against the expected signer. Options: app (hearth or talk).
+  lane :release do |options|
+    app = app_of(options)
+    version, build = app_version(app)
     write_host(GRADLE_FILE, ANDROID_HOST)
     apk = signed_build(
       project_dir: File.join(ROOT, "android"),
-      module: "app",
+      module: app.fetch(:module),
       task: "assemble",
       properties: { "hearth.abis" => "arm64-v8a" },
       flags: "--no-daemon --console=plain",
@@ -100,7 +131,7 @@ platform :android do
       gradle_path: gradle_on_path
     )
     dir = out_dir("android")
-    name = "hearth-#{version}-#{build}.apk"
+    name = "#{app.fetch(:prefix)}-#{version}-#{build}.apk"
     FileUtils.cp(apk, File.join(dir, name))
     verify_apk(apk: File.join(dir, name), report: File.join(dir, "#{name}.verify.txt"))
     write_version(dir, version, build)
@@ -132,30 +163,32 @@ platform :ios do
   # are made by the workflow before this lane (ci/apple/build-core.sh,
   # ci/apple/use-core.sh, xcodegen).
   #
-  # Options: type ("adhoc" or "appstore"), renew (new profiles, e.g. after
-  # a device was registered).
+  # Options: app (hearth or talk), type ("adhoc" or "appstore"), renew
+  # (new profiles, e.g. after a device was registered).
   lane :release do |options|
+    app = app_of(options)
     type = options.fetch(:type)
     # The in-app updater (docs/decisions.md, "In-app updates"): on for an
     # ad hoc build installed from Hearth, off for the App Store's, which
     # Apple updates. Written for each type here, never left to the
     # xcconfig's default.
     updater = { "adhoc" => "YES", "appstore" => "NO" }.fetch(type)
-    version, build = hearth_version
+    version, build = app_version(app)
     write_host(XCCONFIG, APPLE_HOST)
-    profiles = signing(bundle_ids: APPLE_TARGETS.values, type: type, renew: options[:renew].to_s == "true")
+    profiles = signing(bundle_ids: app.fetch(:targets).values, type: type, renew: options[:renew].to_s == "true")
     dir = out_dir("ios")
-    name = "hearth-#{version}-#{build}"
+    name = "#{app.fetch(:prefix)}-#{version}-#{build}"
     ipa = build(
       project: File.join(ROOT, "apple/Hearth.xcodeproj"),
-      scheme: "Hearth",
+      scheme: app.fetch(:scheme),
       configuration: "Release",
-      targets: APPLE_TARGETS,
+      targets: app.fetch(:targets),
       profiles: profiles,
       team_id: TEAM_ID,
       type: type,
       output_directory: dir,
-      # One version for both platforms: the Android file's.
+      # One version for both platforms: the Android file's. (Talk has no
+      # updater; HEARTH_UPDATER is Hearth's setting and Talk ignores it.)
       xcargs: "MARKETING_VERSION=#{version} CURRENT_PROJECT_VERSION=#{build} HEARTH_UPDATER=#{updater}"
     )
     final = File.join(dir, "#{name}.ipa")
