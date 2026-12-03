@@ -347,9 +347,9 @@ class PageModel(private val editor: NoteEditorInterface) {
             else -> i + 1
         }
         val next = lines.getOrNull(if (replace) at + 1 else at)
-        val trail = if (next == null || !next.hasText) Line(newKey(), NoteLineKind.PARAGRAPH) else null
+        val trail = if (!block.hasText && (next == null || !next.hasText)) Line(newKey(), NoteLineKind.PARAGRAPH) else null
         commit(at, if (replace) 1 else 0, listOfNotNull(block, trail))
-        focus = Focus((trail ?: next)!!.key, 0)
+        focus = Focus(if (block.hasText) block.key else (trail ?: next)!!.key, 0)
     }
 
     /** A new table, two by two. */

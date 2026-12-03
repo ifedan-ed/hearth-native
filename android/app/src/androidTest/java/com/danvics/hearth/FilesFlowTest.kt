@@ -80,11 +80,11 @@ class FilesFlowTest {
             Device.shot("details")
             compose.backIfShown()
 
-            // Notes, Talk and the Library: Hearth's web screens in the
+            // Talk and the Library: Hearth's web screens in the
             // app's frame, through a ticket (the stand-in's plain page).
             compose.until("nav:talk")
             // Each place shows its own page, through switches back and forth.
-            for ((tab, path) in listOf("talk" to "/talk", "notes" to "/notes", "library" to "/files/library", "talk" to "/talk")) {
+            for ((tab, path) in listOf("talk" to "/talk", "library" to "/files/library", "talk" to "/talk")) {
                 compose.onNodeWithTag("nav:$tab").performClick()
                 compose.webPage(path)
             }
@@ -106,16 +106,18 @@ class FilesFlowTest {
             Device.shot("talk-further")
             compose.onNode(hasContentDescription(back)).performClick()
             compose.webPage("/talk")
-            // New note: Notes with its new page (the New button's sheet on
-            // phones, Files' New menu on tablets).
+            // New note: Notes with a new note in the native editor (the New
+            // button's sheet on phones, Files' New menu on tablets).
             compose.files()
             compose.row("Documents")
             val newTag = if (compose.onAllNodes(hasTestTag("new"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()) "new" else "plus"
             compose.onNodeWithTag(newTag, useUnmergedTree = true).performClick()
             compose.until("new-note")
             compose.onNodeWithTag("new-note", useUnmergedTree = true).performClick()
-            compose.webPage("/notes/new")
+            compose.until("note-editor")
             Device.shot("new-note")
+            // Left empty, the new note is dropped (Apple Notes' way).
+            compose.backIfShown()
             // An office document opens in Hearth Office, full screen, with
             // its name in the bar; back returns to Files.
             compose.files()

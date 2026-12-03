@@ -27,6 +27,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -225,14 +226,16 @@ private fun Marker(line: Line, number: Int, type: PageType, canEdit: Boolean, on
 private val BULLETS = listOf("•", "◦", "▪")
 
 /** A small round button of the editor's bars (Apple's floating circles):
- *  the soft fill, the icon in the text colour. */
+ *  the soft fill, the icon in the text colour; dimmed while [enabled] is
+ *  false (nothing to undo). */
 @Composable
-fun RoundIcon(icon: Int, label: String, tag: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+fun RoundIcon(icon: Int, label: String, tag: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) {
     Box(
         modifier
             .size(44.dp)
+            .alpha(if (enabled) 1f else 0.38f)
             .background(com.danvics.hearth.ui.hearthColours.fill, CircleShape)
-            .clickable(role = Role.Button, onClick = onClick)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .semantics { contentDescription = label }
             .testTag(tag),
         contentAlignment = Alignment.Center,

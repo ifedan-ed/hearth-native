@@ -50,6 +50,10 @@ class NotesModel(
     var count by mutableIntStateOf(0)
         private set
 
+    /** How many notes there are in all (the folders screen's first row). */
+    var allCount by mutableIntStateOf(0)
+        private set
+
     /** The notebooks and their sections, from the device. */
     var books by mutableStateOf<List<NoteBookInfo>>(emptyList())
         private set
@@ -69,6 +73,11 @@ class NotesModel(
 
     /** The note open in the editor (its id), or null. */
     var open by mutableStateOf<String?>(null)
+        private set
+
+    /** Grows each time a note is opened: the editor's key (a note made
+     *  here changes its id once while open, and must not open again). */
+    var opened by mutableIntStateOf(0)
         private set
 
     /** The note just made (its editor starts with the caret in the title). */
@@ -126,9 +135,16 @@ class NotesModel(
         val keep = rows.size.coerceAtLeast(PAGE)
         rows = ended(emptyList()) { core.notesList(scope, keep.toUInt(), 0u, nowMs, zone) }
         count = ended(0) { core.notesCount(scope).toInt() }
+        allCount = if (scope == NoteScopeArg.All) count else ended(0) { core.notesCount(NoteScopeArg.All).toInt() }
         books = ended(emptyList()) { core.notesBooks() }
         sectionCounts = books.flatMap { it.sections }.associate { s -> s.id to ended(0) { core.notesCount(NoteScopeArg.Section(s.id)).toInt() } }
         query?.let(::searchHere)
+    }
+
+    /** [reload] on the main thread, from any thread (a page's run ended:
+     *  its last save may have changed its row). */
+    fun reloadSoon() {
+        viewModelScope.launch { reload() }
     }
 
     /** More rows when the list nears its end. */
@@ -190,7 +206,7 @@ class NotesModel(
 
     /** Opens the note [id] (null closes it). */
     fun openNote(id: String?) {
-        if (id == null) fresh = null
+        if (id == null) fresh = null else opened++
         open = id
     }
 
@@ -205,6 +221,7 @@ class NotesModel(
                 return@launch
             }
             fresh = id
+            opened++
             open = id
         }
     }
@@ -268,6 +285,9 @@ class NotesModel(
 
         /** Typing stopped this long: Hearth is searched too. */
         const val SEARCH_AFTER_MS = 300L
+
+        /** A row's tap to the note's first frame. */
+        const val OPEN_SPAN = "notes-open"
 
         /** The list's read from the device to its first rows drawn (the
          *  screen starts and ends it: the model has no Android clock). */

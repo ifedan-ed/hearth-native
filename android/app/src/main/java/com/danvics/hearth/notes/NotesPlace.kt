@@ -1,0 +1,90 @@
+package com.danvics.hearth.notes
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.VerticalDivider
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.danvics.hearth.R
+import com.danvics.hearth.platform.NotesEvents
+import com.danvics.hearth.ui.EmptyState
+
+/** From this width the folders get a pane of their own beside the list
+ *  and the note (a tablet in landscape). */
+private val THREE_PANES = 1100.dp
+
+/**
+ * Notes, native (docs/plans/native-everything.md, section 4). Phones: the
+ * list, the folders over it, the note over both (the shell's foot hides
+ * under a note). Tablets: the list and the note side by side, with the
+ * folders as a third pane when there is room (Apple Notes on an iPad).
+ * [bottom] is the room the phones' floating bar takes under the list.
+ */
+@Composable
+fun NotesPlace(
+    model: NotesModel,
+    events: NotesEvents,
+    wide: Boolean,
+    bottom: Dp,
+    account: (@Composable () -> Unit)?,
+    onProblem: (String) -> Unit,
+) {
+    var folders by rememberSaveable { mutableStateOf(false) }
+    val open = model.open
+    if (!wide) {
+        when {
+            open != null -> key(model.opened) {
+                NoteEditorScreen(model, events, open, model.fresh == open, onBack = { model.openNote(null) }, onProblem = onProblem)
+            }
+            folders -> {
+                BackHandler { folders = false }
+                FoldersList(model, onPick = { s -> model.show(s); folders = false }, onBack = { folders = false }, account = account)
+            }
+            else -> {
+                if (model.query != null) BackHandler { model.search(null) }
+                NotesList(model, null, onFolders = { folders = true }, search = false, bottom = bottom, account = account, onProblem = onProblem)
+            }
+        }
+        return
+    }
+    BoxWithConstraints(Modifier.fillMaxSize().testTag("notes-panes")) {
+        val three = maxWidth >= THREE_PANES
+        Row(Modifier.fillMaxSize()) {
+            if (three) {
+                Box(Modifier.width(260.dp).fillMaxHeight()) { FoldersList(model, onPick = model::show, onBack = null, account = null) }
+                VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            }
+            Box(Modifier.width(if (three) 340.dp else 320.dp).fillMaxHeight()) {
+                if (!three && folders) {
+                    BackHandler { folders = false }
+                    FoldersList(model, onPick = { s -> model.show(s); folders = false }, onBack = { folders = false }, account = null)
+                } else {
+                    NotesList(model, open, onFolders = if (three) null else ({ folders = true }), search = true, bottom = 0.dp, account = null, onProblem = onProblem, onNew = { model.newNote() })
+                }
+            }
+            VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Box(Modifier.weight(1f).fillMaxHeight()) {
+                if (open != null) {
+                    key(model.opened) { NoteEditorScreen(model, events, open, model.fresh == open, onBack = null, onProblem = onProblem) }
+                } else {
+                    EmptyState(R.drawable.ic_app_notes, stringResource(R.string.no_note_open))
+                }
+            }
+        }
+    }
+}

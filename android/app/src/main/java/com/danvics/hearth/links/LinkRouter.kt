@@ -26,6 +26,10 @@ sealed interface LinkRoute {
     /** An emailed sign-in link ([url] whole: its address, code and state
      *  are in the fragment, which the core reads). */
     data class SignIn(val url: String) : LinkRoute
+
+    /** New note from the app's shortcuts or its Quick Settings tile (not a
+     *  link: [NoteShortcuts]'s intents); [quick]: a Quick Note. */
+    data class NewNote(val quick: Boolean) : LinkRoute
 }
 
 /**
