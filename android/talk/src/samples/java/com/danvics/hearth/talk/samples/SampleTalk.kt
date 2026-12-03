@@ -169,6 +169,8 @@ class SampleTalk(
 
     override suspend fun declineCall(roomId: Long, callId: Long) = update(roomId) { it.copy(call = null) }
 
+    override suspend fun registerPush(token: String) = Unit
+
     override fun leftCall(callId: Long) {
         rooms.values.firstOrNull { it.call?.id == callId }?.let { r -> update(r.id) { it.copy(call = null) } }
     }

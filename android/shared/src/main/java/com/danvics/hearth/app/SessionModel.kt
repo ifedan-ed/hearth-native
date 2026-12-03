@@ -48,12 +48,24 @@ class SessionModel(private val core: HearthInterface, events: CoreEvents) : View
 
     init {
         if (state.value is SessionState.SignedIn) viewModelScope.launch { check() }
-        viewModelScope.launch { events.signedOut.collect { state.value = SessionState.SignedOut } }
-        viewModelScope.launch { events.wiped.collect { state.value = SessionState.SignedOut } }
+        // Each way a session ends is logged (the flows' failures are read from it).
+        viewModelScope.launch {
+            events.signedOut.collect {
+                Log.i(TAG, "signed out by Hearth (401)")
+                state.value = SessionState.SignedOut
+            }
+        }
+        viewModelScope.launch {
+            events.wiped.collect {
+                Log.i(TAG, "wiped by Hearth")
+                state.value = SessionState.SignedOut
+            }
+        }
     }
 
     /** A sign-in finished. */
     override fun signedIn(account: Account) {
+        Log.i(TAG, "signed in")
         state.value = SessionState.SignedIn(account, offline = false, epoch = ++epoch)
     }
 
@@ -87,6 +99,7 @@ class SessionModel(private val core: HearthInterface, events: CoreEvents) : View
             // work (the async runtime, the request), and the first frame
             // must not wait for it.
             val r = withContext(Dispatchers.Default) { core.restore() }
+            if (r.account == null) Log.i(TAG, "the kept session is gone on Hearth")
             state.value = r.account?.let { SessionState.SignedIn(it, r.offline, epoch) } ?: SessionState.SignedOut
         } catch (e: CoreException.UpdateRequired) {
             state.value = SessionState.UpdateRequired

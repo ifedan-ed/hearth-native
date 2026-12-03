@@ -78,4 +78,8 @@ interface TalkService {
     suspend fun declineCall(roomId: Long, callId: Long)
     /** This device left the call (LiveKit disconnected). */
     fun leftCall(callId: Long)
+
+    // Push.
+    /** Gives Hearth this device's push token (FCM), so calls ring a closed app. */
+    suspend fun registerPush(token: String)
 }

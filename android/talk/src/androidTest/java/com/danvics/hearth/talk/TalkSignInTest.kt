@@ -5,13 +5,15 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.danvics.hearth.signin.ServerChoice
 import com.danvics.hearth.talk.app.TalkActivity
+import com.danvics.hearth.talk.platform.CallPush
+import com.danvics.hearth.talk.platform.Calls
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -20,11 +22,16 @@ import org.junit.runner.RunWith
  * Hearth's own sign-in in Hearth Talk (the shared module's screen, Talk's
  * mark) against the stand-in, then Talk over the core: the stand-in's
  * chats listed, a message sent to Ben and his answer arriving (it is
- * sealed and opened by the core both ways), and signing out.
+ * sealed and opened by the core both ways), Ben's call pushed to this
+ * device's token and ringing from the push (CallPush), and signing out.
  */
 @OptIn(ExperimentalTestApi::class)
 @RunWith(AndroidJUnit4::class)
 class TalkSignInTest {
+    private companion object {
+        const val PUSH_TOKEN = "talk-test-fcm-token"
+    }
+
     @get:Rule val compose = createEmptyComposeRule()
 
     @Test
@@ -36,12 +43,15 @@ class TalkSignInTest {
             Shots.shot("server")
         }
         ServerChoice.choose(ctx, Shots.origin)
+        // A push token as Firebase would hand it: registered at the sign-in.
+        CallPush.tokenChanged(ctx, PUSH_TOKEN)
         ActivityScenario.launch<TalkActivity>(Intent(ctx, TalkActivity::class.java)).use { Shots.guard("signin") {
             compose.until("login")
             Shots.shot("signin")
             compose.onNodeWithTag("login").performTextInput("demo")
             compose.onNodeWithTag("password").performTextInput("demo")
-            compose.onNodeWithTag("sign-in").performScrollTo().performClick()
+            // Sent from the keyboard, as a person does (the button can sit under it).
+            compose.onNodeWithTag("password").performImeAction()
             compose.until("row:Ben Okafor")
             Shots.shot("standin-list")
             compose.onNodeWithTag("row:Ben Okafor").performClick()
@@ -50,6 +60,17 @@ class TalkSignInTest {
             compose.onNodeWithTag("send").performClick()
             compose.waitUntilAtLeastOneExists(androidx.compose.ui.test.hasText("Got it: Hello Ben"), 30_000)
             Shots.shot("standin-chat")
+
+            // Ben calls: Hearth pushes the call to this device's token, and
+            // the push, read by the core, rings through the system.
+            Shots.post("/standin/talk/ring", """{"room":1}""")
+            val log = org.json.JSONObject(Shots.post("/standin/talk/push", "{}"))
+            val pushes = log.getJSONArray("pushes")
+            val mine = (0 until pushes.length()).map { pushes.getJSONObject(it) }.last { it.getString("token") == PUSH_TOKEN }
+            check(CallPush.received(ctx, mine.getString("payload"))) { "not a call push" }
+            compose.waitUntil(20_000) { Calls.connection.value?.state == android.telecom.Connection.STATE_RINGING }
+            Shots.shot("push-ring")
+            Calls.connection.value?.onReject()
             if (!Shots.wide) {
                 compose.onNodeWithTag("back").performClick()
             }

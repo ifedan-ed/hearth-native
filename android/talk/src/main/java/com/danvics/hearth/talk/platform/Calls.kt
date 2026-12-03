@@ -314,13 +314,48 @@ class CallService : Service() {
 }
 
 /**
- * Where a call push from Hearth will arrive (a high-priority FCM data
- * message), to ring a closed app: Hearth sends no call push yet, and the
- * app has no Firebase set-up (docs/progress.md, what is left). When it
- * does, the FirebaseMessagingService's onMessageReceived hands the
- * message's room, call, caller and video here, and the call rings as one
- * from the core does.
+ * Hearth's call pushes (a high-priority FCM data message straight from
+ * Hearth, talk-voip): what rings a closed app. Two doors, both for the
+ * FirebaseMessagingService once the app has Firebase (the person's FCM
+ * set-up waits on Maintainer; nothing calls them in the app yet):
+ *
+ * - [tokenChanged]: the FCM token, kept and given to Hearth at every
+ *   sign-in (TalkRoot) and whenever it changes;
+ * - [received]: a push's data map as JSON. The core reads it (call_push):
+ *   Ring rings through the system's call handling, as a call heard on the
+ *   live stream does, and answering joins it; Answered (on another device)
+ *   or End stops the ringing.
  */
 object CallPush {
-    fun received(context: Context, invite: CallInvite) = Calls.incoming(context, invite)
+    private const val PREFS = "push"
+    private const val TOKEN = "fcm"
+
+    /** The FCM token Hearth knows this device by, if any. */
+    fun token(context: Context): String? = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(TOKEN, null)
+
+    /** A new FCM token: kept; the signed-in Talk registers it (TalkRoot). */
+    fun tokenChanged(context: Context, token: String) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(TOKEN, token).apply()
+        tokens.value = token
+    }
+
+    /** The token as it changes, for the signed-in Talk to register. */
+    val tokens = MutableStateFlow<String?>(null)
+
+    /** A push's data as JSON; false when it is no call push. */
+    fun received(context: Context, payload: String): Boolean {
+        val p = com.danvics.hearth.core.callPush(payload) ?: return false
+        when (p.state) {
+            com.danvics.hearth.core.CallPushState.RING ->
+                Calls.incoming(context, CallInvite(p.callId, p.roomId, 0, p.callerName, p.video))
+            com.danvics.hearth.core.CallPushState.ANSWERED, com.danvics.hearth.core.CallPushState.END -> {
+                Calls.stopRinging(context)
+                Calls.connection.value?.takeIf { it.callId == p.callId && it.state == Connection.STATE_RINGING }?.let {
+                    it.setDisconnected(DisconnectCause(if (p.state == com.danvics.hearth.core.CallPushState.END) DisconnectCause.MISSED else DisconnectCause.ANSWERED_ELSEWHERE))
+                    it.destroy()
+                }
+            }
+        }
+        return true
+    }
 }
