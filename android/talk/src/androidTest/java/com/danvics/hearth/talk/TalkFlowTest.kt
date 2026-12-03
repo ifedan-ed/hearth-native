@@ -47,6 +47,9 @@ class TalkFlowTest {
             compose.onNodeWithTag("pinned:Ada Okafor").performClick()
             compose.until("chat")
             compose.until("presence")
+            // The chat's own column settled (on a phone the list has gone).
+            compose.until("messages")
+            if (!Shots.wide) compose.waitUntilDoesNotExist(hasTestTag("chat-list"), 5_000)
             Shots.shot("chat")
 
             // Sending: the message is in the column at once.
