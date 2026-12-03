@@ -30,7 +30,7 @@ class PageModelTest {
             // What is drawn is what the core holds.
             assertEquals(page.lines.map { it.kind to it.styled.text }, editor.lines().map { l -> l.kind to StyledText.of(l.runs).text })
             assertEquals(page.lines.map { it.checked to it.depth }, editor.lines().map { it.checked to it.depth.toInt() })
-            editor.close()
+            editor.closePage()
         }
     }
 

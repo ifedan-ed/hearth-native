@@ -231,6 +231,7 @@ dependencies {
     // the motion predictor ahead of it.
     implementation(libs.androidx.ink.authoring)
     implementation(libs.androidx.ink.brush)
+    implementation(libs.androidx.ink.strokes)
     implementation(libs.androidx.input.motionprediction)
     implementation(libs.kotlinx.coroutines.android)
     implementation(platform(libs.compose.bom))

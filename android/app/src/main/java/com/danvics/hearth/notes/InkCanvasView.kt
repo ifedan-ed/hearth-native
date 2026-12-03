@@ -9,12 +9,9 @@ import android.view.MotionEvent
 import android.view.View
 import android.widget.FrameLayout
 import androidx.input.motionprediction.MotionEventPredictor
-import androidx.ink.authoring.ExperimentalLatencyDataApi
 import androidx.ink.authoring.InProgressStrokeId
 import androidx.ink.authoring.InProgressStrokesFinishedListener
 import androidx.ink.authoring.InProgressStrokesView
-import androidx.ink.authoring.latency.LatencyData
-import androidx.ink.authoring.latency.LatencyDataCallback
 import androidx.ink.brush.Brush
 import androidx.ink.brush.StockBrushes
 import androidx.ink.strokes.Stroke
@@ -45,15 +42,16 @@ enum class InkTool { Pen, Highlighter, Eraser }
  * at the drawing's natural size), so the file is the web's.
  */
 @SuppressLint("ViewConstructor")
-@OptIn(ExperimentalLatencyDataApi::class)
 class InkCanvasView(context: Context, private val model: InkModel, private val dark: Boolean, private val textColour: Int, paper: Int) :
     FrameLayout(context) {
     var tool = InkTool.Pen
     var colour = "#1d1d1f"
     var penWidth = 3.0
 
-    /** Each finished stroke's ink latency (OS event to pixels, ms: the
-     *  median of its samples). */
+    /** Each finished stroke's ink latency: the median, over its moves, of
+     *  the time from the system's input event to the stroke's update handed
+     *  to the front buffer (ms). androidx.ink's own presentation times are
+     *  restricted to its library group. */
     var onLatency: ((Double) -> Unit)? = null
 
     private val dry = Dry(context, paper)
@@ -94,13 +92,6 @@ class InkCanvasView(context: Context, private val model: InkModel, private val d
                 dry.postOnAnimation { wet.removeFinishedStrokes(ids) }
             }
         })
-        wet.latencyDataCallback = object : LatencyDataCallback {
-            override fun onLatencyData(data: LatencyData) {
-                if (data.isOsDetectsEventSet && data.estimatedPixelPresentationTime > 0) {
-                    latencies.add((data.estimatedPixelPresentationTime - data.osDetectsEvent) / 1e6)
-                }
-            }
-        }
     }
 
     /** The scale that fits the drawing's width to the view. */
@@ -219,6 +210,8 @@ class InkCanvasView(context: Context, private val model: InkModel, private val d
         } finally {
             predicted?.recycle()
         }
+        val at = if (android.os.Build.VERSION.SDK_INT >= 34) e.eventTimeNanos else e.eventTime * 1_000_000L
+        latencies.add((System.nanoTime() - at) / 1e6)
     }
 
     /** A point in drawing units, unless it is where the last one is (a

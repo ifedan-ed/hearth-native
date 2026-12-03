@@ -120,7 +120,7 @@ fun NoteEditorScreen(notes: NotesModel, events: NotesEvents, id: String, fresh: 
             }
         }
         onDispose {
-            editor.close()
+            editor.closePage()
             // The list shows the note as it now is (or without it, dropped empty).
             run.invokeOnCompletion { notes.reloadSoon() }
             notes.reload()

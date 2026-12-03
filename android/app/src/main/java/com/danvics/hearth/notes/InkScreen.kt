@@ -56,8 +56,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Collections
 
-/** Every finished stroke's ink latency in this process (ms, OS event to
- *  estimated pixels), for the UI test's budget. */
+/** Every finished stroke's ink latency in this process (ms: the input
+ *  event to its update handed to the front buffer), for the UI test. */
 object InkLatency {
     val samples: MutableList<Double> = Collections.synchronizedList(ArrayList())
 }

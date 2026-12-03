@@ -156,7 +156,7 @@ fun shareNote(context: Context, core: HearthInterface, row: NoteRow, text: Strin
     val words = text ?: try {
         val e = core.notesOpen(row.id)
         val lines = PageModel(e).lines.toList()
-        e.close()
+        e.closePage()
         plainText(row.title, lines).ifBlank { listOf(row.title, row.snippet).filter { it.isNotBlank() }.joinToString("\n") }
     } catch (e: com.danvics.hearth.core.CoreException) {
         listOf(row.title, row.snippet).filter { it.isNotBlank() }.joinToString("\n")

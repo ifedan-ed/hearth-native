@@ -16,8 +16,8 @@ class CoreServices(
     val hearth: HearthInterface,
     val events: CoreEvents,
     val origin: String,
-    val updater: (releaseKey: String) -> UpdaterInterface,
     val notes: NotesEvents = NotesEvents(),
+    val updater: (releaseKey: String) -> UpdaterInterface,
 ) {
     init {
         // The core takes one Notes observer: this process's, from the start.
