@@ -28,7 +28,10 @@ struct NoteScreen: View {
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        Group {
+        // A ZStack, not a Group: with no note yet a Group holds nothing,
+        // and nothing never appears (onAppear opens the note).
+        ZStack {
+            Color(colours.page).ignoresSafeArea()
             if let controller {
                 NoteTextHost(controller: controller)
                     .ignoresSafeArea(.container, edges: .bottom)
