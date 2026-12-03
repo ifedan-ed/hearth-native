@@ -21,6 +21,13 @@ import AppKit
 #endif
 
 #if os(iOS)
+/// What a text storage's change touched (AppKit names it otherwise).
+typealias NoteEditActions = NSTextStorage.EditActions
+#else
+typealias NoteEditActions = NSTextStorageEditActions
+#endif
+
+#if os(iOS)
 /// The text view, telling its owner when it was first laid out (the open
 /// budget's end).
 final class NoteTextView: UITextView {
@@ -307,7 +314,7 @@ final class NoteEditorController: NSObject {
 
     /// The storage processed a change of characters: the paragraphs it
     /// touched are read as lines and sent.
-    fileprivate func processed(_ mask: NSTextStorage.EditActions, _ edited: NSRange) {
+    fileprivate func processed(_ mask: NoteEditActions, _ edited: NSRange) {
         guard !applying, mask.contains(.editedCharacters) else { return }
         let s = ns
         let p0 = Self.breaks(s, NSRange(location: 0, length: edited.location))
@@ -872,7 +879,7 @@ extension NSRange {
 // MARK: Delegates
 
 extension NoteEditorController: @preconcurrency NSTextStorageDelegate {
-    func textStorage(_ textStorage: NSTextStorage, didProcessEditing editedMask: NSTextStorage.EditActions,
+    func textStorage(_ textStorage: NSTextStorage, didProcessEditing editedMask: NoteEditActions,
                      range editedRange: NSRange, changeInLength delta: Int) {
         processed(editedMask, editedRange)
     }
