@@ -257,27 +257,10 @@ through a device-management service. Nothing else of device management
 is planned (Maintainer, 2026-12-01: no managed app configuration, client
 certificates or managed distribution).
 
-## 9b. Passwords
+## 9b. Passwords: not in the apps
 
-Maintainer (2026-12-03): no AutoFill; the Hearth app has Passwords natively,
-as the web's Passwords (the Bitwarden-compatible vault Hearth serves).
-
-- Unlock as the web does: Hearth's sign-in option, or the vault's own
-  password; after the first unlock, Face ID, Touch ID or the phone's
-  biometric unlock (the key kept in the Keychain or the Android Keystore,
-  released only by the biometric prompt).
-- The vault stays end to end: it is decrypted on the device only, with the
-  same key derivation and item format as the web's (cross tests with the
-  web's own code, as Talk's crypto has), never sent in the clear.
-- Search; the list by type (logins, cards, identities, notes) and by
-  folder; an item's view; copy the username, the password and the
-  current TOTP code (the copy cleared from the clipboard after a while);
-  add and edit; folders.
-- Offline: read from the encrypted local copy; edits made offline are
-  queued and synced.
-- Reached from Home's apps or the account's menu, not from the bar,
-  unless the design calls for it.
-- Scheduled after Notes and the polish of build 15, before build 16.
+Maintainer (2026-12-03): no Passwords in the apps; Passwords stays on the web
+only. Planned the same day and dropped.
 
 ## Order and people
 
@@ -288,8 +271,7 @@ as the web's Passwords (the Bitwarden-compatible vault Hearth serves).
 2. PDF engine in the core (one builder), then the reader and editor
    screens (one builder each).
 3. Library and reader (after the PDF reader), Notes with Quick capture,
-   Copilot, Scan, Send to Matrix; Passwords after Notes and the polish of
-   build 15, before build 16.
+   Copilot, Scan, Send to Matrix.
 4. Mail out of the apps once the Mail payload is in the profile; Talk out
    of Hearth's app once Hearth Talk ships.
 
