@@ -53,7 +53,9 @@ struct AppModelTests {
         _ = root.entry(at: 220)
         core.rows["/"] = (0..<251).map { entry("/g\($0)") }
         events.folderChanged(path: "/")
-        try? await Task.sleep(for: .milliseconds(50))
+        // The reload runs on the app's own task: waited for (a fixed 50 ms
+        // was too short on a loaded test machine), two seconds at most.
+        for _ in 0..<200 where root.count != 251 { try? await Task.sleep(for: .milliseconds(10)) }
         #expect(root.count == 251)
         let reads = core.pageReads
         #expect(root.entry(at: 220)?.name == "g220")
