@@ -17,6 +17,11 @@ public enum BudgetMeasurement: Equatable, Sendable {
     /// A step of the first start, from the app's own code starting: where
     /// a cold start's time goes.
     case startStep(String, Duration)
+    /// The floor: from the process's start to an empty window's first
+    /// appearance (one Text, no core), in the same build. On a simulator
+    /// or a virtual Mac the cold start is judged above it (the app's own
+    /// cost), the machine's own launch cost taken out; ci/apple/ui-tests.sh.
+    case floor(Duration)
     /// A transfer through the background session, end to end (budget, plan
     /// 5.4 as N1 adds it: 40 MB/s down, 25 MB/s up against the stand-in).
     case transfer(upload: Bool, bytes: Int64, Duration)
@@ -41,6 +46,7 @@ public enum BudgetMeasurement: Equatable, Sendable {
         case .noteOpen(let n, let d): "budget note-open lines=\(n) ms=\(Self.ms(d))"
         case .noteTyping(let n, let median, let p95):
             "budget note-typing keys=\(n) median-ms=\(Self.ms(median)) p95-ms=\(Self.ms(p95))"
+        case .floor(let d): "budget floor ms=\(Self.ms(d))"
         case .transfer(let up, let bytes, let d):
             "budget transfer \(up ? "up" : "down") bytes=\(bytes) ms=\(Self.ms(d)) mbs=\(String(format: "%.1f", Self.megabytesPerSecond(bytes, d)))"
         }
@@ -139,6 +145,11 @@ public final class Budgets {
         guard coldStartOpen else { return }
         coldStartOpen = false
         if let d = sinceProcessStart() { report(.coldStartToFiles(d, sinceMain: ContinuousClock.now - made)) }
+    }
+
+    /// The floor's empty window appeared (HEARTH_TEST_FLOOR, test builds).
+    public func floorShown() {
+        if let d = sinceProcessStart() { report(.floor(d)) }
     }
 
     /// Something other than cached rows came first (sign-in, an empty

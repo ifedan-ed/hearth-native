@@ -33,12 +33,15 @@ hearth-core-transfers.workspace = true
 hearth-core-theme.workspace = true
 hearth-core-dav.workspace = true
 hearth-core-notes.workspace = true
+hearth-core-talk.workspace = true
 hearth-core-updates.workspace = true
+hearth-core-pdf.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 uniffi = { workspace = true, features = ["tokio"] }
 
 [dev-dependencies]
+hearth-core-pdf = { workspace = true, features = ["corpus"] }
 wiremock.workspace = true
 serde_json.workspace = true
 tempfile = "3"

@@ -1,0 +1,17 @@
+// GitHub's runners only (.github/workflows/android.yml installs this in
+// ~/.gradle/init.d): Maven Central is read through Google's mirror of it.
+// repo.maven.apache.org answered GitHub's shared addresses 429 Too Many
+// Requests for every jar of a build, three tries running (runs 47046528736,
+// 47049852960). The same artifacts, the same checksums; the test machine and other
+// machines keep Maven Central itself.
+def central = 'https://repo.maven.apache.org/maven2'
+def mirror = 'https://maven-central.storage-download.googleapis.com/maven2/'
+def useMirror = { repos ->
+    repos.withType(MavenArtifactRepository).configureEach { r ->
+        if (r.url.toString().startsWith(central)) r.url = mirror
+    }
+}
+settingsEvaluated { settings ->
+    useMirror(settings.pluginManagement.repositories)
+    useMirror(settings.dependencyResolutionManagement.repositories)
+}

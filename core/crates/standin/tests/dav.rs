@@ -10,7 +10,6 @@ use hearth_core_dav::client::{Client as DavClient, Condition, Credentials, Kind}
 use std::collections::HashMap;
 use std::process::{Child, Command};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
 struct Standin(Child, String);
 impl Drop for Standin {
@@ -21,17 +20,22 @@ impl Drop for Standin {
 }
 
 fn standin() -> Standin {
-    let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
-    let listen = format!("127.0.0.1:{port}");
-    let child = Command::new(env!("CARGO_BIN_EXE_hearth-standin")).args(["--listen", &listen]).spawn().unwrap();
-    // Up to 10 s: a busy test machine starts the binary slowly, and a
-    // sign-in sent before it listens fails as Offline.
-    for _ in 0..500 {
-        if std::net::TcpStream::connect(&listen).is_ok() {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    }
+    // On a free port the stand-in takes itself, read from its first line:
+    // a port chosen here and handed over raced with the other tests'.
+    let mut child = Command::new(env!("CARGO_BIN_EXE_hearth-standin"))
+        .args(["--listen", "127.0.0.1:0"])
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut err = std::io::BufReader::new(child.stderr.take().unwrap());
+    let mut line = String::new();
+    std::io::BufRead::read_line(&mut err, &mut line).unwrap();
+    let listen = line.trim().rsplit(' ').next().unwrap().to_string();
+    assert!(line.contains("listening on"), "the stand-in did not start: {line}");
+    // Its later lines go on to the test's own output.
+    std::thread::spawn(move || {
+        let _ = std::io::copy(&mut err, &mut std::io::stderr());
+    });
     Standin(child, format!("http://{listen}"))
 }
 
@@ -317,7 +321,7 @@ async fn the_apple_profile_downloads_once() {
     let s = standin();
     let dir = tempfile::tempdir().unwrap();
     let h = signed_in(&s.1, dir.path()).await;
-    let p = h.dav_profile("Test phone".into()).await.unwrap();
+    let p = h.dav_profile("Test phone".into(), vec![]).await.unwrap();
     let fetch = |url: String| async move {
         let out = Command::new("curl")
             .args(["-s", "-o", "-", "-w", "\n%{http_code} %{content_type}", &url])
@@ -380,4 +384,28 @@ async fn tasks_from_every_list_and_events_apart() {
     }
     titles.sort();
     assert_eq!(titles, vec!["Buy stamps", "Planning", "Renew passport"]);
+}
+
+/// The account's Hearth Mail mailbox is offered (its own, chosen), goes
+/// into the profile as an Exchange account when chosen, and a mailbox not
+/// offered is refused.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_apple_profile_carries_chosen_mailboxes() {
+    let s = standin();
+    let dir = tempfile::tempdir().unwrap();
+    let h = signed_in(&s.1, dir.path()).await;
+    let offered = h.dav_profile_mailboxes().await.unwrap();
+    assert_eq!(offered.len(), 1);
+    assert!(offered[0].chosen && offered[0].address == "demo@mail.standin", "{:?}", offered[0].address);
+    let p = h.dav_profile("Test phone".into(), vec![offered[0].id]).await.unwrap();
+    let out = Command::new("curl").args(["-s", &p.url]).output().unwrap();
+    let body = String::from_utf8_lossy(&out.stdout);
+    assert!(body.contains("com.apple.eas.account") && body.contains("<string>demo@mail.standin</string>"), "{body}");
+    let without = h.dav_profile("Test phone".into(), vec![]).await.unwrap();
+    let out = Command::new("curl").args(["-s", &without.url]).output().unwrap();
+    assert!(!String::from_utf8_lossy(&out.stdout).contains("com.apple.eas.account"));
+    assert!(matches!(
+        h.dav_profile("Test phone".into(), vec![offered[0].id + 1]).await,
+        Err(CoreError::Refused { status: 422, .. })
+    ));
 }

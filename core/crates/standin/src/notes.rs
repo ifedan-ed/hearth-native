@@ -16,7 +16,7 @@ use hearth_core_notes::doc::Node;
 use hearth_core_notes::ycodec::YPage;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::mpsc::Sender;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tiny_http::{Header, Method, Response};
 
@@ -406,9 +406,14 @@ impl Notes {
                 let written = p.doc != body["doc"];
                 p.doc = body["doc"].clone();
                 if let Some(s) = body["ystate"].as_str() {
-                    p.ystate = Some(unb64(s));
+                    // As Hearth folds (FoldNoteYState): only a state at
+                    // least as new as the one kept, and never past the
+                    // last update numbered; the updates it holds go.
                     let seq = body["yseq"].as_i64().unwrap_or(0);
-                    p.yseq = p.yseq.max(seq);
+                    if p.ystate.is_some() && p.yseq <= seq && seq <= p.last.max(p.yseq) {
+                        p.ystate = Some(unb64(s));
+                        p.yseq = seq;
+                    }
                     p.updates.retain(|(n, _)| *n > seq);
                 }
                 if written {
@@ -495,12 +500,10 @@ impl Notes {
         }
     }
 
-    /// Opens an event stream for a session: what is told to it arrives
-    /// on the receiver (main.rs writes it out, flushing each event).
-    pub(crate) fn subscribe(&mut self, token: &str) -> Receiver<String> {
-        let (tx, rx) = channel();
+    /// Adds an event stream of a session (main.rs writes it out): what
+    /// is told to the pages it has joined goes to `tx`.
+    pub(crate) fn add_stream(&mut self, token: &str, tx: Sender<String>) {
         self.streams.push((token.to_string(), tx));
-        rx
     }
 
     /// The list budget's world: `count` more pages in a section of their
@@ -566,28 +569,6 @@ impl Notes {
         p.doc = serde_json::to_value(&target).unwrap_or(Value::Null);
         self.tell(&id, "", "notes.update", json!({"page": id, "seq": seq, "data": b64(&update)}));
         json_answer(200, &json!({"seq": seq}))
-    }
-}
-
-/// Writes an event stream to a connection: the answer's head, then
-/// each event as it is told (a ping after a quiet while), flushed at
-/// once, until the client goes away. Written by hand: tiny_http keeps a
-/// streamed body in its buffer until it is full, which a stream of small
-/// events never fills.
-pub(crate) fn write_stream(mut w: Box<dyn std::io::Write + Send>, rx: Receiver<String>) {
-    let head = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-store\r\nX-Hearth-API: 1\r\nConnection: close\r\n\r\nevent: hello\ndata: {}\n\n";
-    if w.write_all(head.as_bytes()).and_then(|_| w.flush()).is_err() {
-        return;
-    }
-    loop {
-        let msg = match rx.recv_timeout(Duration::from_secs(5)) {
-            Ok(m) => m,
-            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => "event: ping\ndata: {}\n\n".to_string(),
-            Err(_) => return,
-        };
-        if w.write_all(msg.as_bytes()).and_then(|_| w.flush()).is_err() {
-            return;
-        }
     }
 }
 

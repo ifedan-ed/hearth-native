@@ -20,10 +20,14 @@ use std::sync::{Arc, Mutex};
 mod dav;
 mod files;
 mod notes;
+mod pdf;
+mod talk;
 mod updates;
 pub use dav::*;
 pub use files::*;
 pub use notes::*;
+pub use pdf::*;
+pub use talk::*;
 pub use updates::*;
 
 uniffi::setup_scaffolding!();
@@ -387,6 +391,11 @@ pub fn palette_of(primary: String) -> Palette {
 pub struct Hearth {
     config: CoreConfig,
     session: Session,
+    /// The app's secret store, also handed to Talk for its keys.
+    secrets: Arc<dyn SecretStore>,
+    /// The account's Talk once the app asked for it: told on sign-out and
+    /// wipe, so its keys leave the secret store with the account.
+    talk: Mutex<Option<Arc<hearth_core_talk::Talk>>>,
     observer: Arc<dyn CoreObserver>,
     /// The signed-in account's files; none while signed out.
     files: Mutex<Option<(i64, Arc<Files>)>>,
@@ -411,10 +420,12 @@ impl Hearth {
         let api = Client::new(&config.origin, &AppId { platform: config.platform.clone(), build: config.build })?;
         std::fs::create_dir_all(&config.data_dir)
             .map_err(|e| CoreError::Internal { message: format!("data folder: {e}") })?;
-        let session = Session::new(api, Arc::new(Secrets(secrets)));
+        let session = Session::new(api, Arc::new(Secrets(secrets.clone())));
         Ok(Arc::new(Hearth {
             config,
             session,
+            secrets,
+            talk: Mutex::new(None),
             observer,
             files: Mutex::new(None),
             notes: Mutex::new(None),
@@ -496,6 +507,22 @@ impl Hearth {
     /// A passkey alone: the answer.
     pub async fn passkey_finish(&self, id: String, credential_json: String) -> Result<SignInStep, CoreError> {
         let step = self.session.passkey_finish(&id, &credential_json).await?;
+        self.step(step)
+    }
+
+    /// Signed in: a one-time code that signs `client` ("talk") in on this
+    /// device, for the Hearth app to hand to Hearth Talk (its URL or the
+    /// shared keychain group; never the network). It works once, within a
+    /// minute, and Talk's session ends when this one ends.
+    pub async fn app_handoff(&self, client: String) -> Result<String, CoreError> {
+        let r = self.session.app_handoff(&client, &self.config.device_name, &self.config.platform).await;
+        Ok(self.signed_out_check(r)?.0)
+    }
+
+    /// Hearth Talk's side: signs in with the Hearth app's code; the session
+    /// is kept in this app's own secret store like any sign-in.
+    pub async fn sign_in_handoff(&self, code: String) -> Result<SignInStep, CoreError> {
+        let step = self.session.sign_in_handoff(&code).await?;
         self.step(step)
     }
 
@@ -615,19 +642,26 @@ impl Hearth {
         })
     }
 
+    /// The session is gone (a 401 found by Talk, here or in its background
+    /// work): forgotten, the account's data removed, the app told, as for
+    /// the core's own calls (signed_out_check).
+    pub(crate) fn session_gone(&self, wiped: bool) {
+        self.session.forget();
+        self.remove_files();
+        if wiped {
+            self.observer.wiped();
+        } else {
+            self.observer.signed_out();
+        }
+    }
+
     /// Tells the app when a call found the session gone or the device
     /// wiped. Either way nothing of the account stays in the core's folder;
     /// a wipe also has the app delete what it holds itself.
     fn signed_out_check<T, E: Into<CoreError>>(&self, r: Result<T, E>) -> Result<T, CoreError> {
         let r = r.map_err(Into::into);
         if let Err(e @ (CoreError::SignedOut | CoreError::Wiped)) = &r {
-            self.session.forget();
-            self.remove_files();
-            if matches!(e, CoreError::Wiped) {
-                self.observer.wiped();
-            } else {
-                self.observer.signed_out();
-            }
+            self.session_gone(matches!(e, CoreError::Wiped));
         }
         r
     }
@@ -661,6 +695,9 @@ impl Hearth {
     /// the device (one account at a time is signed in, and a store left
     /// by an earlier one is nobody's).
     fn remove_files(&self) {
+        if let Some(t) = self.talk.lock().unwrap_or_else(|e| e.into_inner()).take() {
+            t.sign_out();
+        }
         drop(self.files.lock().unwrap_or_else(|e| e.into_inner()).take());
         drop(self.notes.lock().unwrap_or_else(|e| e.into_inner()).take());
         let Ok(dir) = std::fs::read_dir(&self.config.data_dir) else { return };
@@ -681,6 +718,17 @@ impl Hearth {
         self.notes.lock().unwrap_or_else(|e| e.into_inner()).clone().ok_or(CoreError::SignedOut)
     }
 
+    /// The signed-in account's store (Files' and Talk's rows in one file).
+    fn account_store(&self, user_id: i64) -> Result<Arc<Store>, CoreError> {
+        self.open_files(user_id)?;
+        self.files
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .map(|(_, f)| f.shared_store())
+            .ok_or(CoreError::SignedOut)
+    }
+
     fn files(&self) -> Result<Arc<Files>, CoreError> {
         self.files
             .lock()
@@ -693,3 +741,6 @@ impl Hearth {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod pdf_tests;

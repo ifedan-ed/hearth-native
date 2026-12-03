@@ -1,0 +1,37 @@
+# Packages of crates/pdf's graph that the rest of the core already used
+# before the engine came in, at newer patch releases than the engine's
+# lock file: kept at the core's versions (semver-compatible fixes; none
+# writes PDF bytes), not taken back. ci/pdf-engine.sh check skips them;
+# every other package of the graph is held at the engine's version.
+bumpalo
+cc
+equivalent
+find-msvc-tools
+form_urlencoded
+icu_collections
+icu_locale_core
+icu_normalizer
+icu_normalizer_data
+icu_properties
+icu_properties_data
+icu_provider
+itoa
+js-sys
+libc
+log
+pin-project-lite
+smallvec
+tinystr
+unicode-ident
+url
+utf8_iter
+wasm-bindgen
+wasm-bindgen-macro
+wasm-bindgen-macro-support
+wasm-bindgen-shared
+yoke
+zerocopy
+zerocopy-derive
+zeroize
+zerovec
+zerovec-derive

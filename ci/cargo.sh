@@ -29,6 +29,8 @@ run=(docker run --rm --init
   -e TMPDIR=/target/tmp
   -e RUSTUP_TOOLCHAIN=1.100.0
   -e HEARTH_WRITE_CORE_YJS
+  # The Talk cross test writes its own vectors when asked (tools/crypt).
+  -e HN_WRITE_VECTORS
   -v hearth-native-cargo:/usr/local/cargo/registry
   -v "${HN_TARGET:-hearth-native-target}:/target"
   -v "$root:/src"

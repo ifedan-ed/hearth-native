@@ -257,6 +257,11 @@ through a device-management service. Nothing else of device management
 is planned (Maintainer, 2026-12-01: no managed app configuration, client
 certificates or managed distribution).
 
+## 9b. Passwords: not in the apps
+
+Maintainer (2026-12-03): no Passwords in the apps; Passwords stays on the web
+only. Planned the same day and dropped.
+
 ## Order and people
 
 1. Hearth Talk: the Talk crate and its crypto (one builder, with a crypto

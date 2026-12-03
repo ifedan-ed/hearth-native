@@ -61,6 +61,10 @@ class HearthApplication : Application() {
         return create(origin).also { services = it }
     }
 
+    /** The core for [origin] if it is made already (no waiting, no making). */
+    @Synchronized
+    fun madeFor(origin: String): CoreServices? = services?.takeIf { it.origin == origin }
+
     companion object {
         /** The server the app talks to now (the core's, else the one
          *  typed); null before any was typed. */

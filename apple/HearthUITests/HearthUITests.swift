@@ -1444,6 +1444,20 @@ final class HearthUITests: XCTestCase {
                 byID.tap()
                 return
             }
+            #if os(iOS)
+            // An open menu's lower items at the largest text sizes: scrolled
+            // into view and found by identifier, before any query by label.
+            // Those label queries over a long menu's hierarchy timed out
+            // ("Failed to get matching snapshots", testChanges at xxxl, run
+            // 46997554293) before the scrolling below was reached.
+            let inMenu = element("action.open")
+            if inMenu.exists {
+                for _ in 0..<3 {
+                    inMenu.swipeUp()
+                    if byID.waitForExistence(timeout: 2) { byID.tap(); return }
+                }
+            }
+            #endif
         }
         // A dialog's or sheet's button first (the Mac's confirmation dialog),
         // then a menu's item, then any button of that label.

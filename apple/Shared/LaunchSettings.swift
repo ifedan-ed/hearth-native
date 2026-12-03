@@ -38,6 +38,9 @@ import AppKit
 ///                        attached); "list": Notes' list alone (its budget)
 ///   HEARTH_TEST_TYPE=N   then type N letters into it, one at a time (the
 ///                        typing budget)
+///   HEARTH_TEST_FLOOR=1  start as the floor: an empty window, no core
+///                        (the cold start's machine cost, measured in the
+///                        same run: ci/apple/ui-tests.sh)
 ///   HEARTH_TEST_NO_OFFER=1 the offers after sign-in (Contacts and
 ///                        Calendar) count as answered, for the flows that
 ///                        are not about them
@@ -259,6 +262,15 @@ struct LaunchSettings {
     static var testSkipsOffers: Bool {
         #if HEARTH_TEST_SEAMS
         ProcessInfo.processInfo.environment["HEARTH_TEST_NO_OFFER"] == "1"
+        #else
+        false
+        #endif
+    }
+
+    /// Start as the floor's empty window (HEARTH_TEST_FLOOR), test builds only.
+    static var testFloor: Bool {
+        #if HEARTH_TEST_SEAMS
+        ProcessInfo.processInfo.environment["HEARTH_TEST_FLOOR"] == "1"
         #else
         false
         #endif
