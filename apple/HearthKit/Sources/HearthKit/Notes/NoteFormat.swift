@@ -55,11 +55,14 @@ public struct NoteFormat: Sendable {
         return f.string(from: date)
     }
 
-    /// A row's second line: its time, then its first words ("No
-    /// additional text" when it has none, as Apple Notes says).
+    /// A row's second line: its time, then its first line of words ("No
+    /// additional text" when it has none, as Apple Notes says). Only the
+    /// first line: the lines after it would show as a cut-off "…".
     public func detail(_ row: NoteRow) -> (stamp: String, snippet: String) {
-        let s = row.snippet.trimmingCharacters(in: .whitespacesAndNewlines)
-        return (stamp(row), s.isEmpty ? "No additional text" : s)
+        let first = row.snippet.split(whereSeparator: \.isNewline)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .first { !$0.isEmpty } ?? ""
+        return (stamp(row), first.isEmpty ? "No additional text" : first)
     }
 
     /// "1 Note", "6 Notes".

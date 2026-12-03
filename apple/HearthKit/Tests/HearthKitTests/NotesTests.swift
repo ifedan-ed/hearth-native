@@ -116,6 +116,8 @@ struct NotesListTests {
         row.stamp = .weekday
         #expect(format.stamp(row) == "Thursday")
         #expect(format.detail(row).snippet == "No additional text")
+        row.snippet = "\nBread\nMilk"
+        #expect(format.detail(row).snippet == "Bread")
         #expect(NoteFormat.count(1) == "1 Note")
         #expect(NoteFormat.count(6) == "6 Notes")
     }
