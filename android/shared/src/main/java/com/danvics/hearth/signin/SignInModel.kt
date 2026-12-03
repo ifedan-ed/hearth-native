@@ -94,6 +94,9 @@ class SignInModel(private val core: HearthInterface, private val outcome: SignIn
     fun choose(f: Factor) = state.update { it.copy(factor = f, code = "", error = null) }
 
     /** Step one. */
+    /** Signs in with the one-time code Hearth handed over (Handoff). */
+    fun handoff(code: String) = attempt { core.signInHandoff(code) }
+
     fun submitPassword() {
         val s = state.value
         if (s.busy || s.login.isBlank() || s.password.isEmpty()) return
