@@ -40,15 +40,17 @@ final class TalkUITests: XCTestCase {
         shot("list", "02-swipe")
         element("chat.Grace Bello").swipeRight()
         Thread.sleep(forTimeInterval: 0.6)
-        app.tabBars.buttons["Calls"].tap()
+        app.buttons["Calls"].firstMatch.tap()
         wait("calls")
         shot("list", "03-calls")
-        app.tabBars.buttons["Settings"].tap()
-        wait("settings.signout")
+        app.buttons["Settings"].firstMatch.tap()
+        reveal(element("settings.signout"), in: app)
         shot("list", "04-settings")
-        app.tabBars.buttons["Search"].tap()
-        Thread.sleep(forTimeInterval: 0.8)
-        app.typeText("pitch")
+        app.buttons["Search"].firstMatch.tap()
+        let field = app.searchFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 10), "the search field")
+        field.tap()
+        field.typeText("pitch")
         Thread.sleep(forTimeInterval: 0.8)
         shot("list", "05-search")
     }
@@ -63,11 +65,14 @@ final class TalkUITests: XCTestCase {
         tap("composer.send")
         Thread.sleep(forTimeInterval: 1.2)
         shot("chat", "03-sent")
+        // The keyboard down, so the long press's menu has room.
+        app.swipeDown()
+        Thread.sleep(forTimeInterval: 0.6)
         element("message.a4").press(forDuration: 1.2)
         Thread.sleep(forTimeInterval: 0.8)
         shot("chat", "04-menu")
         app.buttons["Reply"].firstMatch.tap()
-        wait("composer.reply")
+        wait("composer.reply.cancel")
         shot("chat", "05-reply")
         tap("composer.reply.cancel")
         tap("sticker.a6")
@@ -151,7 +156,7 @@ final class TalkUITests: XCTestCase {
         hearth.activate()
         hearth.descendants(matching: .any).matching(identifier: "settings.open").firstMatch.tap()
         let signOut = hearth.descendants(matching: .any).matching(identifier: "settings.signout").firstMatch
-        for _ in 0..<6 where !signOut.isHittable { hearth.swipeUp() }
+        reveal(signOut, in: hearth)
         signOut.tap()
         let confirm = hearth.descendants(matching: .any).matching(identifier: "settings.signout.confirm").firstMatch
         if confirm.waitForExistence(timeout: 5) { confirm.tap() } else {
@@ -185,14 +190,25 @@ final class TalkUITests: XCTestCase {
         _ = try await standin("/standin/talk/ring", body: ["room": 1])
         pushes = try await standin("/standin/talk/push")
         let payload = try XCTUnwrap((pushes["pushes"] as? [[String: Any]] ?? []).last { $0["token"] as? String == token }?["payload"] as? String)
-        var link = URLComponents(string: "hearthtalk://test-push")!
-        link.queryItems = [URLQueryItem(name: "payload", value: payload)]
-        app.open(link.url!)
+        // The push reaches the app as PushKit's would (HEARTH_TEST_PUSH,
+        // read at start: a link opened by a test reaches a second copy).
+        app.terminate()
+        app.launchEnvironment["HEARTH_TEST_RESET"] = nil
+        app.launchEnvironment["HEARTH_TEST_PUSH"] = payload
+        app.launch()
+        // CallKit's answer to the report (the app's own record of it), then
+        // its ringing screen where the simulator shows one.
+        let outcome = element("test.callkit")
+        XCTAssertTrue(outcome.waitForExistence(timeout: 20), "the push was reported to CallKit")
+        XCTAssertEqual(outcome.label, "ringing Ben Okafor", "CallKit took the call from Ben")
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         let decline = springboard.buttons["Decline"]
-        XCTAssertTrue(decline.waitForExistence(timeout: 20), "CallKit rings")
-        shot("push", "01-ringing")
-        decline.tap()
+        if decline.waitForExistence(timeout: 10) {
+            shot("push", "01-ringing")
+            decline.tap()
+        } else {
+            shot("push", "01-reported")
+        }
     }
 
     /// A stand-in test control (POST), its JSON answer.
@@ -234,6 +250,18 @@ final class TalkUITests: XCTestCase {
 
     private func element(_ id: String) -> XCUIElement {
         app.descendants(matching: .any).matching(identifier: id).firstMatch
+    }
+
+    /// Scrolls `app`'s list up until `e` exists and can be tapped (a row
+    /// below the fold at the largest text sizes, made only once shown).
+    private func reveal(_ e: XCUIElement, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+        _ = e.waitForExistence(timeout: 5)
+        let list = app.collectionViews.firstMatch.exists ? app.collectionViews.firstMatch : app.scrollViews.firstMatch
+        for _ in 0..<15 where !(e.exists && e.isHittable) {
+            list.swipeUp()
+        }
+        if !(e.exists && e.isHittable) { shot("failed", "reveal") }
+        XCTAssertTrue(e.exists && e.isHittable, "\(e) is reachable", file: file, line: line)
     }
 
     private func wait(_ id: String, timeout: TimeInterval = 15, file: StaticString = #filePath, line: UInt = #line) {

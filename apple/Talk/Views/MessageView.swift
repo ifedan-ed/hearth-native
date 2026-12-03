@@ -39,8 +39,18 @@ struct MessageView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: own ? .trailing : .leading)
-        .accessibilityElement(children: .combine)
+        // A bubble reads as one element; a photo or sticker keeps its own
+        // (a button that opens it full screen) inside the message.
+        .accessibilityElement(children: opensMedia ? .contain : .combine)
         .accessibilityIdentifier("message.\(message.key)")
+    }
+
+    /// The message is a picture that opens full screen on a tap.
+    private var opensMedia: Bool {
+        switch message.body {
+        case .photo, .video, .sticker, .gif, .xkcd: true
+        default: false
+        }
     }
 
     @ViewBuilder private var content: some View {
@@ -152,6 +162,8 @@ struct MessageView: View {
                 .frame(width: stickerSide, height: stickerSide)
         }
         .buttonStyle(.plain)
+        .accessibilityElement(children: .ignore)
+        .accessibilityAddTraits(.isButton)
         .accessibilityLabel("Sticker")
         .accessibilityIdentifier("sticker.\(message.key)")
     }
@@ -254,14 +266,19 @@ struct VoiceNote: View {
             // Every second bar of Hearth's 48: B draws 24.
             Waveform(bars: stride(from: 0, to: waveform.count, by: 2).map { waveform[$0] }, progress: player.progress,
                      played: own ? .white : Color(colours.accent), rest: own ? TalkTheme.waveOwn : TalkTheme.waveOther)
-                .frame(width: 150, height: 26)
+                .frame(minWidth: 80, maxWidth: 150)
+                .frame(height: 26)
             Text(Durations.clock(ms: duration)).font(.footnote.monospacedDigit())
+                .lineLimit(1)
+                .fixedSize()
                 .foregroundStyle(own ? TalkTheme.ownMeta : TalkTheme.otherMeta)
             HStack(spacing: 3) {
                 Text(time).font(.caption2.monospacedDigit())
                 if let status { Ticks(status: status, colour: TalkTheme.ownMeta, read: .white, height: 10) }
             }
             .foregroundStyle(own ? TalkTheme.ownMeta : TalkTheme.otherMeta)
+            .lineLimit(1)
+            .fixedSize()
             .padding(.leading, 6)
         }
     }

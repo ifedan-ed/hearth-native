@@ -3,12 +3,9 @@
 Work agreed but not started, newest first.
 
 - Hearth Talk, after its first test build (2026-12-03):
-  - Apple: talk (iphone)'s testChat (the reply bar's Cancel, fixed on
-    talk-apps-apple-6 20f5d53, run 47104088507) and the iPad Talk job
-    (not yet green: tabs, the composer's focus, the call's controls) to
-    green; the chat header's avatar wholly above the name capsule; the
-    call's controls on the system's material with on and off told apart
-    at a glance.
+  - Apple: testChat timed out once (light, largest text) evaluating the
+    UI query over the sticker's full-screen viewer (Expo build 7a4123ba):
+    find why the viewer's tree is slow there; the iPad Talk job to green.
   - Ringing a closed Android app: Firebase for com.danvics.hearth.talk
     (Maintainer), then the FCM message into CallPush.received.
   - The App Group group.com.danvics.hearth on Talk's App ID (Maintainer), then
