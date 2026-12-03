@@ -48,7 +48,7 @@ class SampleTalk(
     override val events: Flow<TalkEvent> = flow.asSharedFlow()
 
     /** The person signed in. */
-    val me = Person(ME, "Maintainer", "Maintainer")
+    val me = Person(ME, "Tobi Adebayo", "tobi")
 
     private val rooms = LinkedHashMap<Long, Room>()
     private val messages = HashMap<Long, MutableList<Message>>()

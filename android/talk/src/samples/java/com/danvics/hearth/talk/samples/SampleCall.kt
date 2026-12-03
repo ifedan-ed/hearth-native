@@ -46,6 +46,7 @@ class SampleCall(private val context: Context) : CallEngine, CallVideo {
     @Composable
     private fun Still(name: String, modifier: Modifier) {
         val bitmap = remember(name) { context.assets.open(name).use { android.graphics.BitmapFactory.decodeStream(it) }.asImageBitmap() }
-        Image(bitmap, null, modifier, contentScale = ContentScale.Crop)
+        // Head and shoulders, as the mockups frame a self-view.
+        Image(bitmap, null, modifier, contentScale = ContentScale.Crop, alignment = androidx.compose.ui.Alignment.BottomCenter)
     }
 }
