@@ -107,7 +107,8 @@ enum NoteMetrics {
 }
 
 /// Writes lines as attributed text and reads paragraphs back as lines.
-@MainActor
+/// Not tied to the main actor: the layout fragments ask it for fonts
+/// while drawing.
 struct NoteText {
     /// The text's colours.
     let text: PlatformColor

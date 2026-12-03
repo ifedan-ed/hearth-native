@@ -68,7 +68,6 @@ struct NoteScreen: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbarVisibility(.hidden, for: .tabBar)
         #endif
-        .navigationTitle("")
         .accessibilityIdentifier("note.screen")
         .sheet(isPresented: $moveShown) {
             MoveNoteSheet(notes: notes) { section in

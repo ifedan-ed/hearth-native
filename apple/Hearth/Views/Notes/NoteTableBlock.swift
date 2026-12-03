@@ -68,6 +68,7 @@ struct NoteTableBlock: View {
             .frame(height: CGFloat(max(line.table.count, 1)) * NoteTableMetrics.row + 1)
             if editable { controls }
         }
+        .onChange(of: focused) { if let f = focused { focus = f } }
         .accessibilityIdentifier("note.block.table")
     }
 
@@ -108,7 +109,6 @@ struct NoteTableBlock: View {
             .padding(.horizontal, 10)
             .focused($focused, equals: Cell(row: r, column: c))
             .accessibilityIdentifier("note.table.\(r).\(c)")
-            .onChange(of: focused) { if let f = focused { focus = f } }
     }
 
     private var controls: some View {

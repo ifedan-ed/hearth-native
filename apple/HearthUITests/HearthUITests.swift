@@ -196,7 +196,7 @@ final class HearthUITests: XCTestCase {
         let text = element("note.text")
         text.tap()
         #if os(iOS)
-        text.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.95)).tap()
+        text.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.6)).tap()
         #endif
         text.typeText("\nEggs")
         XCTAssertTrue(poll { (text.value as? String ?? "").contains("Eggs") }, "typed words not shown")

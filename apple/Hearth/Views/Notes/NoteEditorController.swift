@@ -84,6 +84,9 @@ final class NoteEditorController: NSObject {
     /// Lines whose paragraph held something that is not theirs (a block's
     /// character typed into text): written again from the line.
     @ObservationIgnored private var redraw: Set<Int> = []
+    /// The line Return is making, while it is made (an empty last line
+    /// has no characters to carry it).
+    @ObservationIgnored private var splitting: LineBox?
     /// When the keystroke being handled began (the typing budget).
     @ObservationIgnored private var keyBegan: ContinuousClock.Instant?
 
@@ -326,6 +329,12 @@ final class NoteEditorController: NSObject {
             } else {
                 let para = storage.attributedSubstring(from: r)
                 var line = NoteText.line(of: para)
+                // The page's last line, empty, has no characters to hold its
+                // line: typing's attributes do (set by Return).
+                if para.length == 0, r.location == s.length,
+                   let typed = splitting ?? textView.typingAttributes[.noteLine] as? LineBox {
+                    line = typed.line
+                }
                 let old = para.length > 0 ? para.attribute(.noteLine, at: 0, effectiveRange: nil) as? LineBox : nil
                 if let old, !seen.insert(ObjectIdentifier(old)).inserted {
                     // A paste's further paragraphs share the first one's
@@ -625,6 +634,8 @@ final class NoteEditorController: NSObject {
     private func split(at range: NSRange, line: NoteLine, paragraph p: Int) {
         let next = NoteLines.next(after: line)
         let box = LineBox(next)
+        splitting = box
+        defer { splitting = nil }
         storage.beginEditing()
         let attrs = range.location > 0 ? storage.attributes(at: range.location - 1, effectiveRange: nil)
             : storage.attributes(at: 0, effectiveRange: nil)
