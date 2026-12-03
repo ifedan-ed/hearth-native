@@ -9,38 +9,33 @@ import HearthCore
 public final class CoreTalk: TalkService, @unchecked Sendable {
     public let events: TalkEvents
     private let talk: Talk
-    /// Tells the app's session that Hearth ended it (TEMPORARY: see
-    /// `guarded`).
-    private let signedOut: @Sendable () -> Void
 
     /// Talk for the signed-in account (the core throws SignedOut without
-    /// one). Its reports go to `events`; `signedOut` is the session's
-    /// observer call (CoreEvents.signedOut).
-    public init(core: any HearthProtocol, signedOut: @escaping @Sendable () -> Void) throws {
+    /// one). Its reports go to `events`.
+    public init(core: any HearthProtocol) throws {
         let events = TalkEvents()
         self.events = events
-        self.signedOut = signedOut
         talk = try core.talk(observer: Observer(events))
     }
 
     // MARK: Keys
 
     public func keyState() -> KeyState { Self.key(talk.keyState()) }
-    public func open() async throws -> KeyState { Self.key(try await guarded { try await self.talk.open() }) }
+    public func open() async throws -> KeyState { Self.key(try await talk.open()) }
     public func passkeyRequest() throws -> String { talk.passkeyRequest().requestJson }
     public func unlockWithPasskey(credentialId: String, prfOutput: [UInt8]) async throws -> KeyState {
-        Self.key(try await guarded { try await self.talk.unlockWithPasskey(credentialId: credentialId, prfOutput: Data(prfOutput)) })
+        Self.key(try await talk.unlockWithPasskey(credentialId: credentialId, prfOutput: Data(prfOutput)))
     }
     public func start() { talk.start() }
     public func stop() { talk.stop() }
 
     // MARK: Chats
 
-    public func rooms() throws -> [Chat] { try guarded { try self.talk.rooms() }.map(Self.chat) }
-    public func room(id: Int64) throws -> Chat? { try guarded { try self.talk.room(roomId: id) }.map(Self.chat) }
-    public func searchRooms(query: String) throws -> [Chat] { try guarded { try self.talk.searchRooms(query: query) }.map(Self.chat) }
+    public func rooms() throws -> [Chat] { try talk.rooms().map(Self.chat) }
+    public func room(id: Int64) throws -> Chat? { try talk.room(roomId: id).map(Self.chat) }
+    public func searchRooms(query: String) throws -> [Chat] { try talk.searchRooms(query: query).map(Self.chat) }
     public func unreadTotal() -> UInt32 { (try? talk.unreadTotal()) ?? 0 }
-    public func syncRooms() async throws { try await guarded { try await self.talk.syncRooms() } }
+    public func syncRooms() async throws { try await talk.syncRooms() }
     public func picture(roomId: Int64) async -> URL? {
         // No picture and a failed fetch both draw the initials.
         guard let path = try? await talk.picture(roomId: roomId) else { return nil }
@@ -50,77 +45,57 @@ public final class CoreTalk: TalkService, @unchecked Sendable {
     // MARK: Messages
 
     public func messages(roomId: Int64, beforeSeq: Int64?, limit: UInt32) throws -> [ChatMessage] {
-        try guarded { try self.talk.messages(roomId: roomId, beforeSeq: beforeSeq, limit: limit) }.map(Self.message)
+        try talk.messages(roomId: roomId, beforeSeq: beforeSeq, limit: limit).map(Self.message)
     }
-    public func syncRoom(roomId: Int64) async throws { try await guarded { try await self.talk.syncRoom(roomId: roomId) } }
-    public func loadOlder(roomId: Int64) async throws -> Bool { try await guarded { try await self.talk.loadOlder(roomId: roomId) } }
+    public func syncRoom(roomId: Int64) async throws { try await talk.syncRoom(roomId: roomId) }
+    public func loadOlder(roomId: Int64) async throws -> Bool { try await talk.loadOlder(roomId: roomId) }
     public func sendText(roomId: Int64, text: String, replyTo: String?) throws -> ChatMessage {
-        Self.message(try guarded { try self.talk.sendText(roomId: roomId, text: text, replyTo: replyTo) })
+        Self.message(try talk.sendText(roomId: roomId, text: text, replyTo: replyTo))
     }
     public func sendFile(roomId: Int64, path: String, mime: String, name: String, width: UInt32, height: UInt32,
                          caption: String, replyTo: String?) throws -> ChatMessage {
-        Self.message(try guarded { try self.talk.sendFile(roomId: roomId, path: path, mime: mime, name: name, width: width, height: height,
-                                       caption: caption, replyTo: replyTo) })
+        Self.message(try talk.sendFile(roomId: roomId, path: path, mime: mime, name: name, width: width, height: height,
+                                       caption: caption, replyTo: replyTo))
     }
     public func sendVoice(roomId: Int64, path: String, mime: String, durationMs: Int64, waveform: [UInt8]) throws -> ChatMessage {
-        Self.message(try guarded { try self.talk.sendVoice(roomId: roomId, path: path, mime: mime, durationMs: durationMs, waveform: Data(waveform)) })
+        Self.message(try talk.sendVoice(roomId: roomId, path: path, mime: mime, durationMs: durationMs, waveform: Data(waveform)))
     }
-    public func edit(roomId: Int64, key: String, text: String) throws { try guarded { try self.talk.edit(roomId: roomId, key: key, text: text) } }
-    public func react(roomId: Int64, key: String, emoji: String) throws { try guarded { try self.talk.react(roomId: roomId, key: key, emoji: emoji) } }
+    public func edit(roomId: Int64, key: String, text: String) throws { try talk.edit(roomId: roomId, key: key, text: text) }
+    public func react(roomId: Int64, key: String, emoji: String) throws { try talk.react(roomId: roomId, key: key, emoji: emoji) }
     public func delete(roomId: Int64, key: String, forEveryone: Bool) throws {
-        try guarded { try self.talk.delete(roomId: roomId, key: key, forEveryone: forEveryone) }
+        try talk.delete(roomId: roomId, key: key, forEveryone: forEveryone)
     }
-    public func retry(roomId: Int64, key: String) throws { try guarded { try self.talk.retry(roomId: roomId, key: key) } }
-    public func discard(roomId: Int64, key: String) throws { try guarded { try self.talk.discard(roomId: roomId, key: key) } }
+    public func retry(roomId: Int64, key: String) throws { try talk.retry(roomId: roomId, key: key) }
+    public func discard(roomId: Int64, key: String) throws { try talk.discard(roomId: roomId, key: key) }
     public func forward(roomId: Int64, key: String, to: [Int64]) async throws {
-        try await guarded { try await self.talk.forward(roomId: roomId, key: key, to: to) }
+        try await talk.forward(roomId: roomId, key: key, to: to)
     }
-    public func markRead(roomId: Int64) async throws { try await guarded { try await self.talk.markRead(roomId: roomId) } }
+    public func markRead(roomId: Int64) async throws { try await talk.markRead(roomId: roomId) }
     /// Keystrokes: Hearth is told in the background (the core throttles;
     /// a lost typing mark matters to no one).
     public func typing(roomId: Int64) {
         Task { [talk] in try? await talk.typing(roomId: roomId) }
     }
-    public func setPinned(roomId: Int64, on: Bool) async throws { try await guarded { try await self.talk.setPinned(roomId: roomId, on: on) } }
-    public func setMuted(roomId: Int64, on: Bool) throws { try guarded { try self.talk.setMuted(roomId: roomId, on: on) } }
+    public func setPinned(roomId: Int64, on: Bool) async throws { try await talk.setPinned(roomId: roomId, on: on) }
+    public func setMuted(roomId: Int64, on: Bool) throws { try talk.setMuted(roomId: roomId, on: on) }
     public func attachment(roomId: Int64, key: String) async throws -> URL {
-        URL(fileURLWithPath: try await guarded { try await self.talk.attachment(roomId: roomId, key: key) })
+        URL(fileURLWithPath: try await talk.attachment(roomId: roomId, key: key))
     }
 
     // MARK: People and calls
 
-    public func people(query: String) async throws -> [Person] { try await guarded { try await self.talk.people(query: query) }.map(Self.person) }
-    public func openDirect(userId: Int64) async throws -> Int64 { try await guarded { try await self.talk.openDirect(userId: userId) } }
+    public func people(query: String) async throws -> [Person] { try await talk.people(query: query).map(Self.person) }
+    public func openDirect(userId: Int64) async throws -> Int64 { try await talk.openDirect(userId: userId) }
     public func startCall(roomId: Int64, video: Bool) async throws -> CallTicket {
-        Self.ticket(try await guarded { try await self.talk.startCall(roomId: roomId, video: video) })
+        Self.ticket(try await talk.startCall(roomId: roomId, video: video))
     }
     public func joinCall(roomId: Int64, callId: Int64) async throws -> CallTicket {
-        Self.ticket(try await guarded { try await self.talk.joinCall(roomId: roomId, callId: callId) })
+        Self.ticket(try await talk.joinCall(roomId: roomId, callId: callId))
     }
     public func declineCall(roomId: Int64, callId: Int64) async throws {
-        try await guarded { try await self.talk.declineCall(roomId: roomId, callId: callId) }
+        try await talk.declineCall(roomId: roomId, callId: callId)
     }
     public func leftCall(callId: Int64) { talk.leftCall(callId: callId) }
-
-    // MARK: Signed out
-
-    /// TEMPORARY, until the core routes Talk's errors through its
-    /// signed_out_check: a Talk call answered SignedOut (Hearth's app signed
-    /// out and ended the session it handed over) is told as the core's
-    /// signed_out, so Talk shows sign-in. Removed once the core does it.
-    private func guarded<T>(_ call: () throws -> T) throws -> T {
-        do { return try call() } catch CoreError.SignedOut {
-            signedOut()
-            throw CoreError.SignedOut
-        }
-    }
-
-    private func guarded<T>(_ call: () async throws -> T) async throws -> T {
-        do { return try await call() } catch CoreError.SignedOut {
-            signedOut()
-            throw CoreError.SignedOut
-        }
-    }
 
     // MARK: The core's records as TalkKit's values
 
