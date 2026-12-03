@@ -199,7 +199,14 @@ struct TalkHandoff: ViewModifier {
                 guard case .talk(let path) = app.route else { return }
                 app.routeOpened()
                 guard let url = LinkRouter.talkAppURL(path) else { return }
-                openURL(url) { opened in if !opened { offer = true } }
+                // The answer may come on another thread (the Mac's
+                // NSWorkspace answers off the main one: setting the sheet's
+                // state there crashed the app, testLinks on the Mac); it is
+                // brought to the main actor before it touches the view.
+                openURL(url) { @Sendable opened in
+                    guard !opened else { return }
+                    Task { @MainActor in offer = true }
+                }
             }
             .sheet(isPresented: $offer) {
                 GetTalkSheet(getTheApps: app.links.getTheApps) { offer = false }
