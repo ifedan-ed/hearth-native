@@ -39,8 +39,18 @@ struct MessageView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: own ? .trailing : .leading)
-        .accessibilityElement(children: .combine)
+        // A bubble reads as one element; a photo or sticker keeps its own
+        // (a button that opens it full screen) inside the message.
+        .accessibilityElement(children: opensMedia ? .contain : .combine)
         .accessibilityIdentifier("message.\(message.key)")
+    }
+
+    /// The message is a picture that opens full screen on a tap.
+    private var opensMedia: Bool {
+        switch message.body {
+        case .photo, .video, .sticker, .gif, .xkcd: true
+        default: false
+        }
     }
 
     @ViewBuilder private var content: some View {
@@ -152,6 +162,8 @@ struct MessageView: View {
                 .frame(width: stickerSide, height: stickerSide)
         }
         .buttonStyle(.plain)
+        .accessibilityElement(children: .ignore)
+        .accessibilityAddTraits(.isButton)
         .accessibilityLabel("Sticker")
         .accessibilityIdentifier("sticker.\(message.key)")
     }

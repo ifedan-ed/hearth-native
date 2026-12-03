@@ -44,7 +44,7 @@ final class TalkUITests: XCTestCase {
         wait("calls")
         shot("list", "03-calls")
         app.buttons["Settings"].firstMatch.tap()
-        wait("settings.signout")
+        reveal(element("settings.signout"), in: app)
         shot("list", "04-settings")
         app.buttons["Search"].firstMatch.tap()
         let field = app.searchFields.firstMatch
@@ -156,7 +156,7 @@ final class TalkUITests: XCTestCase {
         hearth.activate()
         hearth.descendants(matching: .any).matching(identifier: "settings.open").firstMatch.tap()
         let signOut = hearth.descendants(matching: .any).matching(identifier: "settings.signout").firstMatch
-        for _ in 0..<6 where !signOut.isHittable { hearth.swipeUp() }
+        reveal(signOut, in: hearth)
         signOut.tap()
         let confirm = hearth.descendants(matching: .any).matching(identifier: "settings.signout.confirm").firstMatch
         if confirm.waitForExistence(timeout: 5) { confirm.tap() } else {
@@ -250,6 +250,18 @@ final class TalkUITests: XCTestCase {
 
     private func element(_ id: String) -> XCUIElement {
         app.descendants(matching: .any).matching(identifier: id).firstMatch
+    }
+
+    /// Scrolls `app`'s list up until `e` exists and can be tapped (a row
+    /// below the fold at the largest text sizes, made only once shown).
+    private func reveal(_ e: XCUIElement, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+        _ = e.waitForExistence(timeout: 5)
+        let list = app.collectionViews.firstMatch.exists ? app.collectionViews.firstMatch : app.scrollViews.firstMatch
+        for _ in 0..<15 where !(e.exists && e.isHittable) {
+            list.swipeUp()
+        }
+        if !(e.exists && e.isHittable) { shot("failed", "reveal") }
+        XCTAssertTrue(e.exists && e.isHittable, "\(e) is reachable", file: file, line: line)
     }
 
     private func wait(_ id: String, timeout: TimeInterval = 15, file: StaticString = #filePath, line: UInt = #line) {
