@@ -460,8 +460,10 @@ own ("Talk").
   the system's Files picker).
 - Calls: audio and video over LiveKit (2.20.1), end-to-end encrypted with
   the call's key, shown as the phone's own calls (CallKit) with
-  mute, speaker, video and switch camera. VoIP push is registered; Hearth
-  does not send it yet.
+  mute, speaker, video and switch camera. Calls ring a closed app: the
+  VoIP token goes to Hearth after each sign-in (register_push, with the
+  build's APNs environment), and each VoIP push, read by the core
+  (call_push), is reported to CallKit at once.
 - Settings: the account, notifications, Hearth (the app, or its App Store
   page), sign out. The app's badge is Talk's unread count.
 - apple/HearthKit/Sources/TalkKit holds its logic (the list, a chat, a

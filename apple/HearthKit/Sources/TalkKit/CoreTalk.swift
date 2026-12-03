@@ -97,6 +97,24 @@ public final class CoreTalk: TalkService, @unchecked Sendable {
     }
     public func leftCall(callId: Int64) { talk.leftCall(callId: callId) }
 
+    // MARK: Push
+
+    public func registerPush(token: String, apnsEnvironment: String) async throws {
+        try await talk.registerPush(token: token, apnsEnvironment: apnsEnvironment)
+    }
+
+    /// A VoIP push's payload (its JSON) read by the core; nil for anything
+    /// that is not a call push.
+    public static func pushedCall(payload: String) -> PushedCall? {
+        guard let p = callPush(payload: payload) else { return nil }
+        let state: PushedCall.State = switch p.state {
+        case .ring: .ring
+        case .answered: .answered
+        case .end: .end
+        }
+        return PushedCall(roomId: p.roomId, callId: p.callId, callerName: p.callerName, video: p.video, state: state)
+    }
+
     // MARK: The core's records as TalkKit's values
 
     static func key(_ s: TalkKeyState) -> KeyState {

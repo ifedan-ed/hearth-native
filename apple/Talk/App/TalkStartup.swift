@@ -51,8 +51,15 @@ enum TalkStartup {
             }
             if !samples { Badge.ask() }
             guard let origin = URL(string: settings.origin) else { throw LaunchSettings.Failure.badOrigin(settings.origin) }
+            let push = samples ? nil : VoipPush(app: app, calls: calls)
+            #if HEARTH_TEST_SEAMS
+            // The simulator gets no VoIP token: a test gives one to register.
+            if let token = ProcessInfo.processInfo.environment["HEARTH_TEST_PUSH_TOKEN"] {
+                Task { await app.received(pushToken: token, environment: "development") }
+            }
+            #endif
             return .ready(Ready(app: app, origin: origin, calls: calls, photos: samples ? SamplePhotos() : LibraryPhotos(),
-                                push: samples ? nil : VoipPush(app: app)))
+                                push: push))
         } catch LaunchSettings.Failure.noServer {
             return .server
         } catch {

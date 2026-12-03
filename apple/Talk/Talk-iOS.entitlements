@@ -19,6 +19,6 @@
 	</array>
 	<!-- Push straight from Hearth (APNs), VoIP push included. -->
 	<key>aps-environment</key>
-	<string>development</string>
+	<string>$(HEARTH_APNS_ENVIRONMENT)</string>
 </dict>
 </plist>

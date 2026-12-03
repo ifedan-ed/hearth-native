@@ -231,6 +231,23 @@ struct TalkAppModelTests {
         #expect(model.list == nil && model.talk == nil)
     }
 
+    @Test func theVoipTokenIsRegisteredAndCallPushesRing() async throws {
+        let core = FakeCore()
+        core.kept = account()
+        let talk = samples()
+        let model = app(core, talk)
+        await model.received(pushToken: "ab12", environment: "development")
+        #expect(talk.pushTokens == ["development:ab12"])
+        var rang: [IncomingCall] = []
+        var ended: [Int64] = []
+        model.onIncoming = { rang.append($0) }
+        model.onRingEnded = { ended.append($0) }
+        model.pushed(PushedCall(roomId: 5, callId: 40, callerName: "Ada Okafor", video: true, state: .ring))
+        #expect(model.incoming?.callId == 40 && rang.count == 1)
+        model.pushed(PushedCall(roomId: 5, callId: 40, callerName: "Ada Okafor", video: true, state: .answered))
+        #expect(model.incoming == nil && ended == [40])
+    }
+
     @Test func aCallComingInIsToldAndCanBeAnswered() async throws {
         let core = FakeCore()
         core.kept = account()

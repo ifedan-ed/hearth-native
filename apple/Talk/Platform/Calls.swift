@@ -43,6 +43,32 @@ final class CallCenter: NSObject {
         super.init()
         provider?.setDelegate(self, queue: nil)
         app.onIncoming = { [weak self] invite in self?.incoming(invite) }
+        app.onRingEnded = { [weak self] callId in self?.ringEnded(callId) }
+    }
+
+    /// The call ringing here is Hearth's `callId`.
+    func ringing(callId: Int64) -> Bool {
+        pending?.callId == callId
+    }
+
+    /// A pushed call was answered elsewhere or ended: the ringing stops.
+    private func ringEnded(_ callId: Int64) {
+        guard let current, pending?.callId == callId, let provider else { return }
+        provider.reportCall(with: current.uuid, endedAt: Date(), reason: .answeredElsewhere)
+        self.current = nil
+        pending = nil
+    }
+
+    /// A VoIP push for no call ringing here: iOS still wants a call
+    /// reported for it, so one is reported and ended at once.
+    func reportEnded() {
+        guard let provider else { return }
+        let uuid = UUID()
+        let update = CXCallUpdate()
+        update.remoteHandle = CXHandle(type: .generic, value: "Hearth Talk")
+        provider.reportNewIncomingCall(with: uuid, update: update) { _ in
+            provider.reportCall(with: uuid, endedAt: Date(), reason: .remoteEnded)
+        }
     }
 
     /// New media for a call, kept as the call screen's stage.
@@ -158,45 +184,53 @@ extension CallCenter: CXProviderDelegate {
     }
 }
 
-/// VoIP push (PushKit): registered at start so the token is ready. Hearth
-/// sends no VoIP push yet, so the token stays in the app
-/// (``VoipPush/registerToken(_:)`` is where it will go to Hearth); a push
-/// that does arrive must be shown as a call at once (the system's rule),
-/// through Talk's own incoming call.
+/// VoIP push (PushKit): calls ring when the app is closed. The token goes
+/// to Hearth (Talk.register_push) after each sign-in and whenever it
+/// changes; a push is read by the core (call_push) and reported to CallKit
+/// at once, as iOS requires of every VoIP push.
 @MainActor
 final class VoipPush: NSObject, PKPushRegistryDelegate {
     private let registry = PKPushRegistry(queue: .main)
     private let app: TalkAppModel
-    /// The device's VoIP token, as hex.
-    private(set) var token: String?
+    private let calls: CallCenter
 
-    init(app: TalkAppModel) {
+    init(app: TalkAppModel, calls: CallCenter) {
         self.app = app
+        self.calls = calls
         super.init()
         registry.delegate = self
         registry.desiredPushTypes = [.voIP]
     }
 
-    /// The one place the token goes to Hearth, once Hearth takes VoIP
-    /// tokens (its push registration has no kind for them yet).
-    private func registerToken(_ token: String) {
-        self.token = token
+    /// APNs' environment of this build (Info.plist, HearthApnsEnvironment:
+    /// "development" for Debug, "production" otherwise).
+    static var environment: String {
+        Bundle.main.object(forInfoDictionaryKey: "HearthApnsEnvironment") as? String ?? ""
+    }
+
+    /// A call push's payload (JSON): rings, or stops the ringing. Every
+    /// push is reported to CallKit, even one that only ends a call this
+    /// device never rang.
+    func handle(payload: String) {
+        guard let call = CoreTalk.pushedCall(payload: payload) else {
+            calls.reportEnded()
+            return
+        }
+        if call.state != .ring && !calls.ringing(callId: call.callId) { calls.reportEnded() }
+        app.pushed(call)
     }
 
     nonisolated func pushRegistry(_ registry: PKPushRegistry, didUpdate credentials: PKPushCredentials, for type: PKPushType) {
         let hex = credentials.token.map { String(format: "%02x", $0) }.joined()
-        MainActor.assumeIsolated { registerToken(hex) }
+        MainActor.assumeIsolated {
+            Task { await app.received(pushToken: hex, environment: Self.environment) }
+        }
     }
 
     nonisolated func pushRegistry(_ registry: PKPushRegistry, didReceiveIncomingPushWith payload: PKPushPayload,
                                   for type: PKPushType, completion: @escaping () -> Void) {
-        let p = payload.dictionaryPayload
-        let invite = IncomingCall(callId: (p["call_id"] as? NSNumber)?.int64Value ?? 0, roomId: (p["room_id"] as? NSNumber)?.int64Value ?? 0,
-                                callerId: (p["caller_id"] as? NSNumber)?.int64Value ?? 0, callerName: p["caller_name"] as? String ?? "Hearth Talk",
-                                video: p["video"] as? Bool ?? false)
-        MainActor.assumeIsolated {
-            app.onIncoming(invite)
-        }
+        let json = (try? JSONSerialization.data(withJSONObject: payload.dictionaryPayload)).map { String(decoding: $0, as: UTF8.self) } ?? "{}"
+        MainActor.assumeIsolated { handle(payload: json) }
         completion()
     }
 }

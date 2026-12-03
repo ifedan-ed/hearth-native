@@ -197,6 +197,12 @@ targets:
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
         TARGETED_DEVICE_FAMILY: "1,2"
         CODE_SIGN_ENTITLEMENTS: Talk/Talk-iOS.entitlements
+      # APNs' environment: the push entitlement and the token's registration.
+      configs:
+        Debug:
+          HEARTH_APNS_ENVIRONMENT: development
+        Release:
+          HEARTH_APNS_ENVIRONMENT: production
   TalkUITests:
     type: bundle.ui-testing
     supportedDestinations: [iOS]

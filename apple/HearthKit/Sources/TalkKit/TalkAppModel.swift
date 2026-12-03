@@ -42,6 +42,11 @@ public final class TalkAppModel {
     @ObservationIgnored public var onIncoming: @MainActor (IncomingCall) -> Void = { _ in }
     /// Told when the unread count changes (the app's badge).
     @ObservationIgnored public var onUnread: @MainActor (UInt32) -> Void = { _ in }
+    /// Told when a pushed call stops ringing (answered elsewhere, or over).
+    @ObservationIgnored public var onRingEnded: @MainActor (_ callId: Int64) -> Void = { _ in }
+    /// The device's VoIP token and APNs environment, once the system gave
+    /// them: registered with Hearth now and after every sign-in.
+    @ObservationIgnored private var pushToken: (token: String, environment: String)?
     /// Told when the session ends (`wiped`: Hearth wiped this device): the
     /// platform deletes what it holds.
     @ObservationIgnored public var onSignedOut: @MainActor (_ wiped: Bool) -> Void = { _ in }
@@ -125,6 +130,40 @@ public final class TalkAppModel {
         call = nil
     }
 
+    // MARK: Push
+
+    /// The system handed out a VoIP token: kept, and registered with Hearth
+    /// while signed in.
+    public func received(pushToken token: String, environment: String) async {
+        pushToken = (token, environment)
+        await registerPush()
+    }
+
+    /// A call push arrived (PushKit): Ring rings (as Talk's own
+    /// call_incoming does); Answered and End stop the ringing.
+    public func pushed(_ call: PushedCall) {
+        switch call.state {
+        case .ring:
+            guard self.call == nil, incoming?.callId != call.callId else { return }
+            let invite = IncomingCall(callId: call.callId, roomId: call.roomId, callerId: 0, callerName: call.callerName,
+                                      video: call.video)
+            incoming = invite
+            onIncoming(invite)
+        case .answered, .end:
+            if incoming?.callId == call.callId { incoming = nil }
+            onRingEnded(call.callId)
+        }
+    }
+
+    private func registerPush() async {
+        guard let talk, let pushToken else { return }
+        do {
+            try await talk.registerPush(token: pushToken.token, apnsEnvironment: pushToken.environment)
+        } catch {
+            notice = CoreErrors.message(error)
+        }
+    }
+
     // MARK: Keys
 
     /// Opens Talk: unlocks with what is kept or Hearth's sealed copy.
@@ -172,6 +211,8 @@ public final class TalkAppModel {
             keyState = talk.keyState()
             list = ChatListModel(talk: talk)
             if inFront { talk.start() }
+            // A new sign-in: the device's VoIP token for this session.
+            Task { await registerPush() }
             updateUnread()
             listening?.cancel()
             listening = Task { [weak self] in

@@ -23,6 +23,9 @@
 	     not installed. -->
 	<key>HearthStoreId</key>
 	<string>$(HEARTH_STORE_ID)</string>
+	<!-- APNs' environment of this build, sent with the VoIP token. -->
+	<key>HearthApnsEnvironment</key>
+	<string>$(HEARTH_APNS_ENVIRONMENT)</string>
 	<!-- Calls: sound while the app is behind, VoIP push (PushKit), push. -->
 	<key>UIBackgroundModes</key>
 	<array>

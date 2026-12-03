@@ -15,7 +15,7 @@ struct TalkApp: App {
         WindowGroup {
             switch startup {
             case .ready(let ready):
-                TalkRootView(origin: ready.origin)
+                TalkRootView(origin: ready.origin, push: ready.push)
                     .environment(ready.app)
                     .environment(\.calls, ready.calls)
                     .environment(\.photoSource, ready.photos)

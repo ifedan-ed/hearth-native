@@ -11,6 +11,8 @@ import UIKit
 struct TalkRootView: View {
     /// The server the core was made with (the Server field's first value).
     let origin: URL
+    /// VoIP push (nil in a test build's sample chats).
+    let push: VoipPush?
     @Environment(TalkAppModel.self) private var app
     @Environment(\.openURL) private var openURL
 
@@ -48,6 +50,15 @@ struct TalkRootView: View {
         .task(id: app.session.account?.userId) { await app.openTalk() }
         // Hearth's app returned the handoff's code (AppHandoff).
         .onOpenURL { url in
+            #if HEARTH_TEST_SEAMS
+            // A test hands a VoIP push's payload in (the simulator gets no
+            // PushKit pushes): read as PushKit's would be.
+            if url.scheme == AppHandoff.talkScheme, url.host == "test-push",
+               let payload = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "payload" })?.value {
+                push?.handle(payload: payload)
+                return
+            }
+            #endif
             guard let code = AppHandoff.code(in: url), app.session.account == nil else { return }
             Task { await app.session.signIn.handoff(code: code) }
         }

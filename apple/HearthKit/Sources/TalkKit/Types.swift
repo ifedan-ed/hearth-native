@@ -349,6 +349,33 @@ public struct CallTicket: Sendable, Equatable {
     }
 }
 
+/// A call push (VoIP), read by the core from Hearth's payload: no key is
+/// ever in a push.
+public struct PushedCall: Sendable, Equatable {
+    public enum State: Sendable, Equatable {
+        /// A call started: ring (CallKit, at once).
+        case ring
+        /// Answered on another of the person's devices: stop ringing.
+        case answered
+        /// Declined or over: stop ringing.
+        case end
+    }
+
+    public let roomId: Int64
+    public let callId: Int64
+    public let callerName: String
+    public let video: Bool
+    public let state: State
+
+    public init(roomId: Int64, callId: Int64, callerName: String, video: Bool, state: State) {
+        self.roomId = roomId
+        self.callId = callId
+        self.callerName = callerName
+        self.video = video
+        self.state = state
+    }
+}
+
 /// Someone is calling.
 public struct IncomingCall: Sendable, Equatable {
     public let callId: Int64

@@ -163,6 +163,48 @@ final class TalkUITests: XCTestCase {
         shot("handoff", "04-talk-signed-out")
     }
 
+    /// A call rings a closed app (VoIP push): the token registered at
+    /// sign-in, Ben's ring pushed by the stand-in, its payload read by the
+    /// core and reported to CallKit. The simulator gets no PushKit pushes,
+    /// so the test hands the stand-in's payload to the app.
+    func testPushRings() async throws {
+        // A made-up token of the length APNs gives (64 hex digits).
+        let token = String(repeating: "ab", count: 32)
+        app = XCUIApplication()
+        app.launchEnvironment["HEARTH_TEST_ORIGIN"] = env["HN_STANDIN_ORIGIN"]
+        app.launchEnvironment["HEARTH_TEST_RESET"] = "1"
+        app.launchEnvironment["HEARTH_TEST_PUSH_TOKEN"] = token
+        app.launch()
+        type("signin.login", "demo")
+        type("signin.password", "demo")
+        tap("signin.submit")
+        wait("chat.Ben Okafor", timeout: 30)
+        var pushes = try await standin("/standin/talk/push")
+        let tokens = (pushes["tokens"] as? [[String: Any]] ?? []).compactMap { $0["token"] as? String }
+        XCTAssertTrue(tokens.contains(token), "the VoIP token is registered")
+        _ = try await standin("/standin/talk/ring", body: ["room": 1])
+        pushes = try await standin("/standin/talk/push")
+        let payload = try XCTUnwrap((pushes["pushes"] as? [[String: Any]] ?? []).last { $0["token"] as? String == token }?["payload"] as? String)
+        var link = URLComponents(string: "hearthtalk://test-push")!
+        link.queryItems = [URLQueryItem(name: "payload", value: payload)]
+        app.open(link.url!)
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let decline = springboard.buttons["Decline"]
+        XCTAssertTrue(decline.waitForExistence(timeout: 20), "CallKit rings")
+        shot("push", "01-ringing")
+        decline.tap()
+    }
+
+    /// A stand-in test control (POST), its JSON answer.
+    private func standin(_ path: String, body: [String: Any] = [:]) async throws -> [String: Any] {
+        var r = URLRequest(url: URL(string: env["HN_STANDIN_ORIGIN"]! + path)!)
+        r.httpMethod = "POST"
+        r.httpBody = try JSONSerialization.data(withJSONObject: body)
+        r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        let (data, _) = try await URLSession.shared.data(for: r)
+        return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
+    }
+
     // MARK: Helpers
 
     /// Signed in (the stand-in's demo) on the sample chats, Ada's chat open.

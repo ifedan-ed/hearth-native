@@ -225,6 +225,12 @@ public final class FakeTalk: TalkService, @unchecked Sendable {
     public func declineCall(roomId: Int64, callId: Int64) async throws {}
     public func leftCall(callId: Int64) {}
 
+    /// The push tokens registered, in order (the tests read them).
+    public private(set) var pushTokens: [String] = []
+    public func registerPush(token: String, apnsEnvironment: String) async throws {
+        lock.withLock { pushTokens.append("\(apnsEnvironment):\(token)") }
+    }
+
     // MARK: Test controls
 
     /// Settles every send of the room (sending becomes sent), as Hearth's

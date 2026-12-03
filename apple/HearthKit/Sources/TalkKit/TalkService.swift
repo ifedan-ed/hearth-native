@@ -82,6 +82,13 @@ public protocol TalkService: AnyObject, Sendable {
     /// This device left the call (LiveKit's room is left by the app): the
     /// core stops turning its key.
     func leftCall(callId: Int64)
+
+    // MARK: Push
+
+    /// The device's VoIP token (hex) for calls that ring a closed app, with
+    /// APNs' environment ("production", "development"). After each
+    /// sign-in, and whenever the system hands out a new token.
+    func registerPush(token: String, apnsEnvironment: String) async throws
 }
 
 /// Something Talk reported, in order, on the main actor.
