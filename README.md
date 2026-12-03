@@ -11,7 +11,8 @@ Hearth, the offline database, sync and transfers.
 
     core/       hearth-core, the Rust library (a Cargo workspace)
     apple/      the Apple app (iPhone, iPad, Mac)
-    android/    the Android app
+    android/    the Android apps: Hearth (app/), Hearth Talk (talk/) and
+                the library both use (shared/: the core, sign-in, theme)
     ci/         the scripts every build machine runs
     fastlane/   the release lanes (fastlane)
     flows/      UI flows shared by the phone apps (Maestro)
@@ -23,18 +24,37 @@ Hearth, the offline database, sync and transfers.
 | --- | --- |
 | hearth-core-api | Hearth's HTTP API. Its types and calls are generated at build time from Hearth's OpenAPI document (`core/api/openapi.json`, for the operations listed in `core/api/operations.txt`); unknown members and enum values in answers are read past, so an installed app keeps working with a newer server |
 | hearth-core-store | The offline database: one SQLite file per account, WAL mode, forward-only migrations; a cache of what is on the server; folder pages, lists and searches in any of Files' sorts (name, date modified, size, kind; either way; folders first or mixed), each an index range; the person's settings on the device |
-| hearth-core-session | Signing in (password, authenticator code, backup code, passkey, a mailed code and its link), staying signed in, one-time tickets that sign a web screen in, connecting the device for sync with Hearth's device grant, and the app password of the system's contacts and calendars account (or of an Apple configuration profile), checked and revoked |
+| hearth-core-session | Signing in (password, authenticator code, backup code, passkey, a mailed code and its link, a code from the Hearth app that signs Hearth Talk in on the same device), staying signed in, one-time tickets that sign a web screen in, connecting the device for sync with Hearth's device grant, and the app password of the system's contacts and calendars account (or of an Apple configuration profile), checked and revoked |
 | hearth-core-transfers | Uploads and downloads that go on when the app is closed: each step committed before the next; one PUT up to 10 MiB, Hearth's chunked upload above; sent by the core itself or handed to the platform's background transfer as complete requests; every write carries the condition the person's view had (If-Match, or no overwrite for a new name), and a file changed on Hearth meanwhile becomes a conflict to settle (keep both, replace, discard) |
 | hearth-core-files | Files on the device: folders from the cache, listed again with Hearth's validator (a 304 when unchanged); make, rename, move, delete and favourite, queued while offline and sent in order; favourites, recent, shared with and by one, links, search on the device (names) and on Hearth; sharing with Hearth's roles; opening, keeping files and folders offline and catching up (on Wi-Fi only if chosen), removing every download; the sort kept per device (one for Recent, one for the rest); thumbnails; the cache's change numbers for the system's file browsers |
 | hearth-core-dav | Contacts, calendars and tasks over CardDAV and CalDAV for the system's own stores: the client (address books and calendars, changes since a sync token, multiget, writes conditioned on the ETag), vCard and iCalendar read into the fields an address book or calendar holds and written back without losing what they do not hold, and the two-way sync of a collection (the device's changes up, a refused write merged three ways and sent again, Hearth's changes down, kept in one transaction once the platform has stored them) |
+| hearth-crypt | Hearth's own crypto crate (Talk's and end-to-end folders' formats), kept as an unchanged copy of Hearth's `crypt/core` at the commit in `core/crates/crypt/HEARTH_REV`: refreshed only with `tools/crypt/sync.sh`, checked with `ci/crypt-check.sh` |
+| hearth-core-talk | Hearth Talk on the device: the person's keys opened as the web opens them (a passkey's PRF output, or Hearth's sealed copy, or new keys) and kept in the platform's secret store; rooms, members, messages, reactions, read marks, typing and presence kept in the store with messages sealed as Hearth sends them (never their clear text) and room keys sealed under a device key; the chat list and pages opened and folded on reading; sends shown at once through an outbox that survives the app stopping and the network going, each sealed in the room's key generation (a new one made when due); files, photos, voice notes and comics sealed into the chat and opened from it (the web's older WebM voice notes repackaged as CAF for Apple's players, no decoding); Hearth's live event stream into the store; calls' keys sealed into the room and LiveKit's token from Hearth |
 | hearth-core-theme | The accent colours of an instance's primary colour, derived as the web derives them |
 | hearth-core-updates | Updates of a build installed from Hearth rather than a store: Hearth's manifest of the newest build, taken only when its Ed25519 signature verifies with the key built into the app, it names this platform and app, and its build is higher than the running one; the build's file kept only when its size and SHA-256 are the signed ones |
 | hearth-core-ffi | The UniFFI interface the apps call (Swift, Kotlin; C# through uniffi-bindgen-cs) |
-| hearth-core-standin | A stand-in server with fixed data for the apps' UI tests and speed budgets (and signed test releases for the updater, with a test key of its own) |
+| hearth-core-standin | A stand-in server with fixed data for the apps' UI tests and speed budgets (and signed test releases for the updater, with a test key of its own); Talk with real keys and sealed messages (a direct chat with Ben, a group), its live event stream, Ben answering and calling on request (`/standin/talk/ring`, `/standin/talk/typing`, `/standin/talk/big` for 10,000 messages) |
 
 Calls that reach the network are async. Reads of the offline store are
 synchronous and paged, so a screen draws its first rows from the device
 before any answer arrives.
+
+Talk's crypto is checked against the web's own: `tools/crypt/build-web.sh`
+builds Hearth's WebAssembly crypto, `node tools/crypt/web-vectors.mjs
+.work/webcrypt/pkg core/crates/talk/tests/web-vectors.json` writes
+messages, wraps and a file sealed by it (made-up people and words), which
+the core's tests open (`crates/talk/tests/web.rs`); with
+`HN_WRITE_VECTORS=1` the same test writes `core-vectors.json`, sealed by
+the core, and `node tools/crypt/web-check.mjs .work/webcrypt/pkg
+core/crates/talk/tests/core-vectors.json` opens it with the web's code.
+`tools/talk/web-voice.mjs` records a voice message with Chrome's MediaRecorder as the
+web does; `crates/talk/tests/voice.rs` repackages it (into `HN_VOICE_OUT` when set:
+the Apple workflow's core job), and the Apple workflow plays the result on
+an iPhone simulator (`ci/apple/voice-probe.sh`).
+
+The vector files hold made-up keys; `.gitleaks.toml` exempts exactly those
+files from the public mirror's secret scan, and `ci/gitleaks-check.sh`
+(run by the mirror before its scan) proves a key anywhere else still fails.
 
 ## Design tokens
 
@@ -230,6 +250,45 @@ passkeys name. Debug and benchmark builds also take a Hearth from
 the launch intent's `hearth.origin` extra (the stand-in, for tests),
 and the updater a release key from `hearth.releaseKey`; a release build
 trusts only the key in `android/app/build.gradle.kts`.
+
+## Hearth Talk for Android
+
+Chats and calls in an app of their own (android/talk, package
+com.danvics.hearth.talk), Jetpack Compose and Material 3, Android 10 and
+later, over the same core as Hearth and Hearth's own sign-in (the shared
+module). With Hearth signed in on the phone, Talk's sign-in offers
+Continue as: Hearth asks (Sign in to Hearth Talk, Allow) and hands Talk a
+one-time code for a session of its own; Hearth's sign-out ends it.
+docs/design.md (Hearth Talk) has the look.
+
+- Chats: the search field with the account's photo, the pinned chats as
+  large photos, then every chat with its photo, last message (the group's
+  sender, a voice note's length, ticks for one's own), time, unread count
+  or muted mark; swipe towards the end for Read, towards the start for Pin
+  and Mute. New chat searches Hearth's people.
+- A chat: bubbles with ticks (sent, read), day lines, quoted replies,
+  photos standing alone with their caption under them, voice notes with
+  their waveform, reactions, stickers and comics full screen on a tap
+  (a tap closes them); pull a bubble to reply; hold it to react, reply,
+  copy, forward or delete. One bar: attach, the field with the camera,
+  and the microphone (hold to record a voice note, AAC) that becomes Send.
+  The bar rides on the keyboard.
+- Attach: the newest photos (chosen in order), Camera, Photo library and
+  Files (the system's picker, where Hearth is one of the places).
+- Calls: LiveKit, end-to-end encrypted with the call's key from the core,
+  in the system's own call handling (a self-managed ConnectionService:
+  the full-screen incoming call, headsets, the audio route); the other
+  person full screen, one's own camera in the corner, microphone,
+  speaker, camera and end.
+- Settings: the account, notifications, Hearth (the app, or its page),
+  sign out.
+- Tablets: the list and the open chat side by side.
+
+Debug and benchmark builds open on sample chats (the design's mockups as
+data, design/talk-samples) when launched with the `hearth.talk.samples`
+extra; the UI tests and their screenshots use them until the stand-in
+serves Talk. `ci/lanes/android.sh` builds and tests both apps
+(`HN_ONLY=talk` runs Talk's flows alone).
 
 ## The Apple app
 

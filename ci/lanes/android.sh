@@ -2,14 +2,16 @@
 # image: native
 # kvm: yes
 #
-# ci/lanes/android.sh [build|test|emulator|attached|release|live|all] - the Android app:
-#   build     the debug, benchmark and test APKs for the emulator (x86_64),
-#             and lint
+# ci/lanes/android.sh [build|test|emulator|attached|release|live|all] - the Android apps
+# (Hearth, android/app; Hearth Talk, android/talk; both over android/shared):
+#   build     the debug, benchmark and test APKs of both apps for the
+#             emulator (x86_64), and lint
 #   test      the JVM tests (the bindings over the host's core, against
 #             the stand-in Hearth)
-#   emulator  the UI tests on a phone and a tablet AVD, each in light, dark
-#             and at font scale 2.0, against the stand-in started here; the
-#             screenshots; and on the phone the speed budgets (plan 5.4):
+#   emulator  the UI tests of both apps on a phone and a tablet AVD, each in
+#             light, dark and at font scale 2.0, against the stand-in
+#             started here; the screenshots (Talk's: talk-<device>-<mode>-*);
+#             and on the phone the speed budgets (plan 5.4):
 #             the cold start to the Files list from the cache, measured
 #             with am start on the benchmark build, and the transfer
 #             budgets (a 64 MiB download and upload through the core)
@@ -45,6 +47,7 @@ step() { echo "== $* ($(date +%H:%M:%S))"; }
 find core/crates -type f -exec touch {} +
 target=${CARGO_TARGET_DIR:-$root/core/target}
 apks=android/app/build/outputs/apk
+talk_apks=android/talk/build/outputs/apk
 
 # Gradle as the image has it (8.14.3, no wrapper jar in git).
 gradle_() {
@@ -54,11 +57,18 @@ gradle_() {
 
 build() {
   step build
-  gradle_ x86_64 assembleDebug assembleBenchmark assembleDebugAndroidTest lintDebug
+  local rc=0
+  # --continue: every module's lint report is written, failing or not.
+  gradle_ x86_64 --continue assembleDebug assembleBenchmark assembleDebugAndroidTest lintDebug || rc=$?
   rm -rf "$out/apks" && mkdir -p "$out/apks"
+  for m in app talk shared; do
+    cp "android/$m/build/reports/lint-results-debug.html" "$out/apks/$m-lint-results-debug.html" 2>/dev/null || true
+    cp "android/$m/build/reports/lint-results-debug.txt" "$out/apks/$m-lint-results-debug.txt" 2>/dev/null || true
+  done
+  [ $rc = 0 ] || return $rc
   cp "$apks/debug/app-debug.apk" "$apks/benchmark/app-benchmark.apk" \
     "$apks/androidTest/debug/app-debug-androidTest.apk" "$out/apks/"
-  cp android/app/build/reports/lint-results-debug.html "$out/apks/" 2>/dev/null || true
+  cp "$talk_apks/debug/talk-debug.apk" "$talk_apks/androidTest/debug/talk-debug-androidTest.apk" "$out/apks/"
   ls -l "$out/apks"
 }
 
@@ -68,6 +78,7 @@ unit() {
   gradle_ x86_64 testDebugUnitTest || rc=$?
   rm -rf "$out/unit" && mkdir -p "$out/unit"
   cp -r android/app/build/test-results/testDebugUnitTest/. "$out/unit/" 2>/dev/null || true
+  cp -r android/talk/build/test-results/testDebugUnitTest/. "$out/unit/" 2>/dev/null || true
   return $rc
 }
 
@@ -76,6 +87,7 @@ release() {
   gradle_ arm64-v8a assembleRelease
   rm -rf "$out/release" && mkdir -p "$out/release"
   cp "$apks/release/app-release-unsigned.apk" "$out/release/"
+  cp "$talk_apks/release/talk-release-unsigned.apk" "$out/release/"
   cp android/app/build/outputs/mapping/release/mapping.txt "$out/release/" 2>/dev/null || true
   sed -n 's/^val hearth\(Version\|Build\) = "\{0,1\}\([^"]*\)"\{0,1\}$/\1=\2/p' android/app/build.gradle.kts > "$out/release/version.txt"
   ls -l "$out/release"; cat "$out/release/version.txt"
@@ -87,6 +99,8 @@ image="system-images;android-35;google_apis;x86_64"
 origin=http://127.0.0.1:18990
 pkg=com.danvics.hearth
 runner=$pkg.test/androidx.test.runner.AndroidJUnitRunner
+talk_pkg=com.danvics.hearth.talk
+talk_runner=$talk_pkg.test/androidx.test.runner.AndroidJUnitRunner
 failed=()
 
 standin() {
@@ -134,6 +148,8 @@ prepare() {
   # A slow runner makes other apps (the launcher) "not responding"; their
   # dialogs would cover the screens being checked.
   adb shell settings put global hide_error_dialogs 1
+  # A 24-hour clock, as the design's pictures show times.
+  adb shell settings put system time_12_24 24
   adb shell input keyevent 82 || true
   adb shell 'echo "chrome --no-first-run --disable-fre --no-default-browser-check" > /data/local/tmp/chrome-command-line'
   adb shell am set-debug-app --persistent com.android.chrome >/dev/null 2>&1 || true
@@ -160,15 +176,37 @@ instrument() {
   local prefix=$1; shift
   local log=$out/instrument-$prefix.txt
   adb logcat -c 2>/dev/null || true
-  adb shell am instrument -w -e hearthOrigin "$origin" -e shots "$prefix" "$@" "$runner" | tr -d '\r' | tee "$log"
+  adb shell am instrument -w -e hearthOrigin "$origin" -e shots "$prefix" "$@" "${use_runner:-$runner}" | tr -d '\r' | tee "$log"
   grep -q '^OK (' "$log" || { failed+=("$prefix"); echo "UI tests failed: $prefix" >&2; adb logcat -d > "$out/logcat-$prefix.txt" 2>/dev/null || true; }
 }
 
 pull_shots() {
   mkdir -p "$out/shots"
-  adb pull "/sdcard/Android/data/$pkg/files/shots/." "$out/shots/" >/dev/null 2>&1 || true
+  for p in $pkg $talk_pkg; do
+    adb pull "/sdcard/Android/data/$p/files/shots/." "$out/shots/" >/dev/null 2>&1 || true
+    adb shell rm -rf "/sdcard/Android/data/$p/files/shots"
+  done
   adb pull /data/local/tmp/hearth-shots/. "$out/shots/" >/dev/null 2>&1 || true
-  adb shell rm -rf "/sdcard/Android/data/$pkg/files/shots" /data/local/tmp/hearth-shots
+  adb shell rm -rf /data/local/tmp/hearth-shots
+}
+
+# talk_tests NAME: Hearth Talk's UI tests on the device adb sees, in light,
+# dark and at the largest text, screenshots talk-NAME-<mode>-*.png.
+talk_tests() {
+  local name=$1
+  adb install -r -t "$talk_apks/debug/talk-debug.apk" >/dev/null
+  adb install -r -t "$talk_apks/androidTest/debug/talk-debug-androidTest.apk" >/dev/null
+  # The permissions its flows use, granted as a person would.
+  for perm in RECORD_AUDIO CAMERA POST_NOTIFICATIONS; do adb shell pm grant $talk_pkg android.permission.$perm 2>/dev/null || true; done
+  # Hearth too, for the handoff flow (signed in before each round).
+  adb install -r -t "$apks/debug/app-debug.apk" >/dev/null
+  adb install -r -t "$apks/androidTest/debug/app-debug-androidTest.apk" >/dev/null
+  for m in light dark large; do
+    mode $m
+    instrument "handoff-$name-$m" -e class com.danvics.hearth.HandoffSide#signIn
+    use_runner=$talk_runner instrument "talk-$name-$m"
+  done
+  mode light
 }
 
 # Milliseconds from am start's "Fully drawn ... +1s23ms" line.
@@ -456,6 +494,12 @@ files_app_check() {
 # The UI tests and screenshots on the device adb sees, named NAME.
 device_tests() {
   local name=$1
+  # HN_ONLY=talk: Hearth Talk's flows alone.
+  if [ "${HN_ONLY:-}" = talk ]; then
+    talk_tests "$name"
+    pull_shots
+    return 0
+  fi
   adb install -r -t "$apks/debug/app-debug.apk" >/dev/null
   adb install -r -t "$apks/androidTest/debug/app-debug-androidTest.apk" >/dev/null
   # First, while the stand-in has started no mailed code.
@@ -470,9 +514,10 @@ device_tests() {
   fi
   for m in light dark large; do
     mode $m
-    instrument "$name-$m" -e notClass com.danvics.hearth.StartupPrepare,com.danvics.hearth.MailedCodeStart,com.danvics.hearth.LiveFlow,com.danvics.hearth.LiveSignOut,com.danvics.hearth.LiveFiles,com.danvics.hearth.TransferBudget,com.danvics.hearth.DavSyncTest,com.danvics.hearth.DavShowcase,com.danvics.hearth.LiveDav
+    instrument "$name-$m" -e notClass com.danvics.hearth.StartupPrepare,com.danvics.hearth.HandoffSide,com.danvics.hearth.MailedCodeStart,com.danvics.hearth.LiveFlow,com.danvics.hearth.LiveSignOut,com.danvics.hearth.LiveFiles,com.danvics.hearth.TransferBudget,com.danvics.hearth.DavSyncTest,com.danvics.hearth.DavShowcase,com.danvics.hearth.LiveDav
   done
   mode light
+  talk_tests "$name"
   [ "$name" = phone ] && cold_start && speed && files_app_check && links_check && transfer_budgets
   [ "$name" = phone ] && dav_check
   pull_shots
@@ -549,7 +594,10 @@ emulator_begin() {
   build
   rm -rf "$out/shots" "$out/budgets.txt"
   standin
-  trap 'kill $standin_pid 2>/dev/null || true; [ -n "${emu_pid:-}" ] && adb emu kill >/dev/null 2>&1; true' EXIT
+  # The lane's own status is kept: with set -e, a failing `adb emu kill`
+  # (the emulator already halted) at the end of an && list ended the
+  # trap, and the lane, with 1 after every step had passed.
+  trap 'rc=$?; kill $standin_pid 2>/dev/null || true; if [ -n "${emu_pid:-}" ]; then adb emu kill >/dev/null 2>&1 || true; fi; exit $rc' EXIT
   adb start-server >/dev/null
 }
 emulator_end() {
@@ -617,6 +665,7 @@ live() {
   : "${HN_LIVE_ORIGIN:?}" "${HN_LIVE_USER:?}" "${HN_LIVE_PASSWORD:?}"
   [ "${HN_ONLY:-}" = dav ] && { live_dav; return; }
   [ "${HN_ONLY:-}" = walk ] && { live_walk; return; }
+  [ "${HN_ONLY:-}" = handoff ] && { live_handoff; return; }
   build
   rm -rf "$out/shots" "$out/budgets.txt"
   adb start-server >/dev/null
@@ -654,6 +703,32 @@ live() {
   done
   cat "$out/shots"/budgets-*.txt >> "$out/budgets.txt" 2>/dev/null || true
   cat "$out/budgets.txt" 2>/dev/null || true
+  if [ ${#failed[@]} -gt 0 ]; then echo "failed: ${failed[*]}" >&2; return 1; fi
+}
+
+# live, HN_ONLY=handoff: one sign-in for both apps against the real Hearth
+# on a phone: Hearth signed in as the temporary account, Hearth Talk's
+# Continue as and Hearth's Allow, then Hearth's sign-out ending Talk's
+# session (HandoffFlowTest), shots live-handoff-*.
+live_handoff() {
+  build
+  rm -rf "$out/shots"
+  adb start-server >/dev/null
+  local secret=$root/.work/hearth-live
+  boot phone pixel_7
+  adb install -r -t "$apks/debug/app-debug.apk" >/dev/null
+  adb install -r -t "$apks/androidTest/debug/app-debug-androidTest.apk" >/dev/null
+  adb install -r -t "$talk_apks/debug/talk-debug.apk" >/dev/null
+  adb install -r -t "$talk_apks/androidTest/debug/talk-debug-androidTest.apk" >/dev/null
+  ( umask 077; printf '%s\n%s\n' "$HN_LIVE_USER" "$HN_LIVE_PASSWORD" > "$secret" )
+  adb push "$secret" /data/local/tmp/hearth-live >/dev/null
+  rm -f "$secret"
+  mode light
+  origin=$HN_LIVE_ORIGIN instrument live-handoff-hearth -e class com.danvics.hearth.HandoffSide#signInLive
+  origin=$HN_LIVE_ORIGIN use_runner=$talk_runner instrument live-handoff -e class com.danvics.hearth.talk.HandoffFlowTest
+  adb shell rm -f /data/local/tmp/hearth-live
+  pull_shots
+  halt
   if [ ${#failed[@]} -gt 0 ]; then echo "failed: ${failed[*]}" >&2; return 1; fi
 }
 

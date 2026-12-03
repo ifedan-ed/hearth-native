@@ -1,0 +1,197 @@
+//! Calls' setup (Hearth's docs/talk-format.md, "Calls"; the web's
+//! callcrypt.ts): the media key is 32 random bytes sealed into the room
+//! as a `call` notice (kind 5), so only the room's members open it;
+//! Hearth starts the call from that notice and gives LiveKit's address
+//! and a token. Someone taken out of the room during a call makes a
+//! member in it seal the next key (`callkey`, in the room's next
+//! generation, which the one taken out cannot open).
+//!
+//! The apps give LiveKit's frame encryption the key's raw bytes as its
+//! shared key (the web's LiveKit derives from the same bytes with HKDF).
+
+use crate::payload::Payload;
+use crate::{Error, Result, Talk, b64, unb64};
+use hearth_core_api::types;
+use hearth_core_store::TalkMessageRow;
+use hearth_crypt::talk::kind;
+use std::sync::Arc;
+
+/// LiveKit's key ring has 16 places, used in turn.
+const RING: u32 = 16;
+
+/// Someone calling.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CallInvite {
+    /// Hearth's call id.
+    pub call_id: i64,
+    /// The room.
+    pub room_id: i64,
+    /// Who calls.
+    pub caller_id: i64,
+    /// Their name.
+    pub caller_name: String,
+    /// With video.
+    pub video: bool,
+}
+
+/// What joining a call takes: LiveKit's address and token, and the key.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CallJoin {
+    /// Hearth's call id.
+    pub call_id: i64,
+    /// The room.
+    pub room_id: i64,
+    /// LiveKit's address.
+    pub url: String,
+    /// LiveKit's token.
+    pub token: String,
+    /// The media key, 32 bytes.
+    pub key: Vec<u8>,
+    /// Its place in LiveKit's key ring.
+    pub key_index: u32,
+    /// With video.
+    pub video: bool,
+}
+
+impl Talk {
+    /// Keeps a call key found in an opened notice.
+    pub(crate) fn remember_call_key(&self, room: i64, seq: i64, key: &str, p: &Payload) {
+        let notice = p.notice.as_deref();
+        if notice != Some("call") && notice != Some("callkey") {
+            return;
+        }
+        let Ok(raw) = unb64(key) else { return };
+        let Ok(raw) = <[u8; 32]>::try_from(raw.as_slice()) else { return };
+        let n = if notice == Some("call") { 0 } else { p.n.unwrap_or(0) };
+        let mut live = self.lock_live();
+        live.call_keys.insert((room, seq), (raw, n));
+        // The next key of a call this device is in: handed to LiveKit.
+        let joined = live.joined.iter().find(|(_, (r, _, _))| *r == room).map(|(id, _)| *id);
+        if notice == Some("callkey")
+            && let Some(id) = joined
+        {
+            if let Some(j) = live.joined.get_mut(&id) {
+                j.2 = n;
+            }
+            drop(live);
+            self.observer.call_key(id, raw.to_vec(), n);
+        }
+    }
+
+    /// Starts a call: a new key sealed into the room as the call's notice,
+    /// then Hearth's call from it.
+    pub async fn start_call(&self, room: i64, video: bool) -> Result<CallJoin> {
+        let raw = *hearth_crypt::random_key()?;
+        let payload = Payload {
+            v: Some(1),
+            notice: Some("call".into()),
+            video: Some(video),
+            key: Some(b64(&raw)),
+            ..Default::default()
+        };
+        let seq = self.send_notice(room, 0, &payload).await?;
+        let j = self.api.talk_call_start(room, &types::TalkCallStartInputBody { seq, video }).await?;
+        self.lock_live().joined.insert(j.call.id, (room, seq, 0));
+        Ok(joined(j, room, raw, 0))
+    }
+
+    /// Joins a running call: Hearth's token, and the key from the call's
+    /// current notice (held, or fetched and opened).
+    pub async fn join_call(&self, room: i64, call: i64) -> Result<CallJoin> {
+        let j = self.api.talk_call_join(room, call).await?;
+        let at = if j.call.key_seq > 0 { j.call.key_seq } else { j.call.start_seq };
+        let (raw, n) = self.call_key(room, at).await?;
+        self.lock_live().joined.insert(call, (room, j.call.start_seq, n));
+        Ok(joined(j, room, raw, n))
+    }
+
+    /// Says no to a call.
+    pub async fn decline_call(&self, room: i64, call: i64) -> Result<()> {
+        self.api.talk_call_decline(room, call).await?;
+        Ok(())
+    }
+
+    /// Leaves a call on this device (LiveKit's own leave tells Hearth).
+    pub fn left_call(&self, call: i64) {
+        self.lock_live().joined.remove(&call);
+    }
+
+    /// The key of the call notice at `seq`: kept, in the store, or that
+    /// one message fetched.
+    async fn call_key(&self, room: i64, seq: i64) -> Result<([u8; 32], u32)> {
+        if let Some(k) = self.lock_live().call_keys.get(&(room, seq)) {
+            return Ok(*k);
+        }
+        if self.store.talk_message(room, seq)?.is_none() {
+            let page = self.api.talk_messages(room, None, Some(seq - 1), Some(1)).await?;
+            self.take_page(room, page)?;
+        }
+        let m = self.store.talk_message(room, seq)?.ok_or(Error::Missing("the call"))?;
+        self.open_row(&m);
+        self.lock_live().call_keys.get(&(room, seq)).copied().ok_or(Error::Crypto)
+    }
+
+    /// Seals and sends a notice at once (not through the outbox: a call
+    /// starts now or not at all): its seq.
+    async fn send_notice(&self, room: i64, reference: i64, payload: &Payload) -> Result<i64> {
+        let client: [u8; 16] = rand::random();
+        let (seq, at, body, g) = self.seal_and_send(room, kind::NOTICE, reference, client, payload, "").await?;
+        let row = TalkMessageRow {
+            room,
+            seq,
+            sender: self.me,
+            kind: kind::NOTICE as i64,
+            reference,
+            generation: g,
+            at,
+            client: crate::hex(&client),
+            body,
+            hidden: false,
+        };
+        self.store.put_talk_messages(std::slice::from_ref(&row))?;
+        // Opened here so its key is kept like any notice's.
+        self.open_row(&row);
+        self.observer.room_changed(room);
+        Ok(seq)
+    }
+
+    /// Someone was taken out during a call this device is in: the next key,
+    /// sealed in the room's next generation, recorded as the call's key.
+    pub(crate) fn spawn_rekey(self: &Arc<Self>, room: i64, call: i64) {
+        let me = self.clone();
+        self.rt.spawn(async move {
+            let _ = me.rekey(room, call).await;
+        });
+    }
+
+    async fn rekey(&self, room: i64, call: i64) -> Result<()> {
+        let Some((_, start, n)) = self.lock_live().joined.get(&call).copied() else { return Ok(()) };
+        // The room's generation must move on first (rotate is set by Hearth
+        // when someone leaves): read the list so the send makes it.
+        self.sync_rooms().await?;
+        let raw = *hearth_crypt::random_key()?;
+        let next = (n + 1) % RING;
+        let payload = Payload {
+            v: Some(1),
+            notice: Some("callkey".into()),
+            n: Some(next),
+            key: Some(b64(&raw)),
+            ..Default::default()
+        };
+        let seq = self.send_notice(room, start, &payload).await?;
+        self.api.talk_call_key(room, call, &types::TalkCallKeyInputBody { seq }).await?;
+        Ok(())
+    }
+}
+
+fn joined(j: types::TalkJoining, room: i64, raw: [u8; 32], n: u32) -> CallJoin {
+    CallJoin {
+        call_id: j.call.id,
+        room_id: room,
+        url: j.url,
+        token: j.token,
+        key: raw.to_vec(),
+        key_index: n,
+        video: j.call.video,
+    }
+}

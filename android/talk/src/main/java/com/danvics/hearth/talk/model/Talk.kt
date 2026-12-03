@@ -1,0 +1,154 @@
+package com.danvics.hearth.talk.model
+
+/*
+ * Talk's data as the screens see it: the shapes of the core's Talk interface
+ * (docs/plans/talk-core.md, section 7), held in the app's own types so the
+ * screens, their models and the sample chats of the test builds work the
+ * same over the core (CoreTalk) or the stand-in data (SampleTalk). Times
+ * are Unix milliseconds; ids are Hearth's.
+ */
+
+/** Whether this device can read Talk: the person's key is open, or what
+ *  is missing. */
+enum class KeyState {
+    /** The key is open: chats can be read and sent. */
+    Ready,
+    /** Hearth keeps no sealed copy and this device has no key: the
+     *  person's passkey opens it (PRF). */
+    NeedsPasskey,
+    /** Offline with no key on the device yet. */
+    Unavailable,
+}
+
+/** A chat's kind. [Own] is the person's own notes-to-self chat. */
+enum class RoomKind { Direct, Group, Own }
+
+/** A message's kind, for the list's one-line preview. */
+enum class Kind { Text, Photo, Video, File, Voice, Sticker, Gif, Xkcd, Card, Call, Notice, Deleted, Unreadable }
+
+/** Where a message stands. There is no "delivered": the second tick means
+ *  read (Hearth keeps read marks only). */
+sealed interface Status {
+    data object Sending : Status
+    data object Sent : Status
+    data object Read : Status
+    data class Failed(val reason: String) : Status
+}
+
+/** Someone on Hearth. */
+data class Person(val userId: Long, val name: String, val username: String)
+
+/** A call under way in a chat. */
+data class Call(val id: Long, val video: Boolean, val startedBy: Long, val joined: List<Long>, val active: Boolean)
+
+/** The last message of a chat, as its row shows it. [senderName] only in
+ *  groups; [text] is the text, the caption or the file's name. */
+data class Preview(
+    val senderName: String?,
+    val own: Boolean,
+    val kind: Kind,
+    val text: String,
+    val durationMs: Long,
+    val status: Status,
+)
+
+/** One chat of the list. [pinned] is Hearth's favourite; [muted] is kept
+ *  on the device only. [picture] is the chat's photo's version (0: none;
+ *  TalkService.picture fetches it): a group's own picture. Hearth has no
+ *  photos of people, so a direct chat shows initials. */
+data class Room(
+    val id: Long,
+    val kind: RoomKind,
+    val name: String,
+    val picture: Long,
+    val peer: Person?,
+    val last: Preview?,
+    val lastAtMs: Long,
+    val unread: Int,
+    val pinned: Boolean,
+    val muted: Boolean,
+    val typing: List<String>,
+    val online: Boolean,
+    val call: Call?,
+    val members: Int,
+)
+
+/** An attachment's description; the bytes come from TalkService.attachment. */
+data class Media(val mime: String, val name: String, val size: Long, val width: Int, val height: Int)
+
+/** What a message holds. */
+sealed interface Body {
+    data class Text(val text: String) : Body
+    data class Photo(val media: Media, val caption: String) : Body
+    data class Video(val media: Media, val caption: String) : Body
+    data class File(val media: Media, val caption: String) : Body
+    /** [waveform]: 48 bars, 0 to 255. */
+    data class Voice(val media: Media, val durationMs: Long, val waveform: List<Int>) : Body
+    data class Sticker(val media: Media) : Body
+    data class Gif(val url: String, val width: Int, val height: Int, val title: String) : Body
+    data class Xkcd(val media: Media, val num: Int, val title: String, val alt: String) : Body
+    data class Card(val kind: String, val title: String, val sub: String, val url: String) : Body
+    /** A call happened in the chat (its line in the history). */
+    data class Call(val video: Boolean) : Body
+    data class Notice(val text: String) : Body
+    data object Deleted : Body
+    data object Unreadable : Body
+}
+
+/** The message a reply quotes. */
+data class Quote(val seq: Long, val senderName: String, val text: String)
+
+/** One emoji's reactions on a message; [mine] when the person's is among them. */
+data class Reaction(val emoji: String, val count: Int, val mine: Boolean)
+
+/**
+ * One message. [key] is stable from the moment it is sent on this device
+ * (the client id): the list's identity and the handle of every
+ * per-message call. [seq] is 0 until Hearth numbers it.
+ */
+data class Message(
+    val key: String,
+    val seq: Long,
+    val roomId: Long,
+    val senderId: Long,
+    val senderName: String,
+    val own: Boolean,
+    val bot: Boolean,
+    val sentAtMs: Long,
+    val body: Body,
+    val replyTo: Quote?,
+    val reactions: List<Reaction>,
+    val status: Status,
+    val edited: Boolean,
+    val canDeleteForEveryone: Boolean,
+)
+
+/** What joining a call needs: LiveKit's address and token, and the call's
+ *  end-to-end key (the raw 32 bytes, given to LiveKit as the shared key). */
+class CallJoin(
+    val callId: Long,
+    val roomId: Long,
+    val url: String,
+    val token: String,
+    val key: ByteArray,
+    val keyIndex: Int,
+    val video: Boolean,
+)
+
+/** Someone is calling. */
+data class CallInvite(val callId: Long, val roomId: Long, val callerId: Long, val callerName: String, val video: Boolean)
+
+/** A WebAuthn request for the person's passkey with Talk's PRF input
+ *  (the JSON Credential Manager takes). */
+data class PasskeyRequest(val requestJson: String)
+
+/** What the core tells the screens, from any thread. */
+sealed interface TalkEvent {
+    data object RoomsChanged : TalkEvent
+    data class RoomChanged(val roomId: Long) : TalkEvent
+    data class Typing(val roomId: Long, val names: List<String>) : TalkEvent
+    data class CallIncoming(val invite: CallInvite) : TalkEvent
+    data class CallChanged(val roomId: Long, val callId: Long, val active: Boolean) : TalkEvent
+    class CallKey(val callId: Long, val key: ByteArray, val keyIndex: Int) : TalkEvent
+    data class KeyChanged(val state: KeyState) : TalkEvent
+}
