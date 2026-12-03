@@ -18,6 +18,7 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeRight
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.danvics.hearth.Flows.WAIT
@@ -240,7 +241,13 @@ class NotesFlowTest {
     /** New note: the round New button on phones, the list's on tablets. */
     private fun newNote() {
         val tag = if (compose.onAllNodes(hasTestTag("notes-new")).fetchSemanticsNodes().isNotEmpty()) "notes-new" else "plus"
-        compose.until(tag)
+        // The phones' New hides while a list scrolls on: a scroll back
+        // brings it again, as a person's thumb would.
+        waitFor("new-button") {
+            if (compose.onAllNodes(hasTestTag(tag)).fetchSemanticsNodes().size == 1) return@waitFor true
+            runCatching { compose.onNodeWithTag("notes-rows").performTouchInput { swipeDown() } }
+            false
+        }
         compose.onNodeWithTag(tag).performClick()
         compose.until("note-editor")
     }
