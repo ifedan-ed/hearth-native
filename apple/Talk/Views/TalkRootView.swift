@@ -20,7 +20,7 @@ struct TalkRootView: View {
         let colours = HearthColours(primary: app.session.account?.primary ?? "")
         Group {
             if app.session.account == nil {
-                SignInView(model: app.session.signIn, origin: origin, title: "Hearth Talk", passkeys: false,
+                SignInView(model: app.session.signIn, origin: origin, title: "Hearth Talk", offersPasskeys: false,
                            handoff: HandoffOffer.whenHearthIsHere { openURL($0) })
             } else if app.keyState == .needsPasskey {
                 UnlockView()
