@@ -17,11 +17,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -48,6 +46,8 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.ImageBitmap
@@ -245,6 +245,9 @@ private fun InkBlock(line: Line, files: PageFiles, onDraw: (Line) -> Unit, onMen
     }
 }
 
+/** A table cell's width. */
+private val CELL = 132.dp
+
 /** A table, its cells edited in place. Under a table whose cell holds
  *  the caret: add and remove rows and columns. */
 @Composable
@@ -263,11 +266,18 @@ private fun TableBlock(
         Box(Modifier.horizontalScroll(rememberScrollState())) {
             Column(Modifier.border(1.dp, edge, RoundedCornerShape(8.dp)).clip(RoundedCornerShape(8.dp))) {
                 for ((r, row) in line.table.withIndex()) {
-                    Row(Modifier.height(IntrinsicSize.Min)) {
-                        for ((c, cell) in row.withIndex()) {
-                            TableCell(line.key, cell, model, fields, type, onFocus, Modifier.fillMaxHeight().width(132.dp))
-                            if (c < row.lastIndex) Box(Modifier.width(1.dp).fillMaxHeight().background(edge))
-                        }
+                    // The row is as tall as its tallest cell; the lines between
+                    // cells are drawn by the row, full height (cells are of
+                    // one width).
+                    Row(
+                        Modifier.drawBehind {
+                            for (c in 1 until row.size) {
+                                val x = (CELL * c).toPx()
+                                drawLine(edge, Offset(x, 0f), Offset(x, size.height), strokeWidth = 1.dp.toPx())
+                            }
+                        },
+                    ) {
+                        for (cell in row) TableCell(line.key, cell, model, fields, type, onFocus, Modifier.width(CELL))
                     }
                     if (r < line.table.lastIndex) HorizontalDivider(color = edge)
                 }
