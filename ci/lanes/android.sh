@@ -594,7 +594,10 @@ emulator_begin() {
   build
   rm -rf "$out/shots" "$out/budgets.txt"
   standin
-  trap 'kill $standin_pid 2>/dev/null || true; [ -n "${emu_pid:-}" ] && adb emu kill >/dev/null 2>&1; true' EXIT
+  # The lane's own status is kept: with set -e, a failing `adb emu kill`
+  # (the emulator already halted) at the end of an && list ended the
+  # trap, and the lane, with 1 after every step had passed.
+  trap 'rc=$?; kill $standin_pid 2>/dev/null || true; if [ -n "${emu_pid:-}" ]; then adb emu kill >/dev/null 2>&1 || true; fi; exit $rc' EXIT
   adb start-server >/dev/null
 }
 emulator_end() {
