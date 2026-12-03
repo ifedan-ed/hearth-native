@@ -112,7 +112,9 @@ struct SharingView: View {
             TextField("Add people", text: $find)
                 .autocorrectionDisabled()
                 #if os(iOS)
-                .textContentType(.emailAddress)
+                // A person's name (or address): .emailAddress made iOS
+                // take the field for a sign-in and offer passwords.
+                .textContentType(.name)
                 .textInputAutocapitalization(.never)
                 #endif
                 .onChange(of: find) { model.find(find) }

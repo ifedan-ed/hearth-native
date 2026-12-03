@@ -17,10 +17,15 @@ public enum LinkRoute: Equatable, Sendable {
     /// The emailed sign-in link (/app/signin/code#a=..&c=..&s=..), whole:
     /// the core reads it (sign_in_link).
     case signInLink(URL)
-    /// A screen of Hearth's that is not native yet (/files/library, /talk,
-    /// /mail, /calendar, /reader and below): its path and query, opened as
-    /// a web screen (the web ticket's seam).
+    /// A screen of Hearth's that is not native yet (/files/library,
+    /// /calendar, /reader and below): its path and query, opened as a web
+    /// screen (the web ticket's seam).
     case webScreen(String)
+    /// A Talk link (/talk and below): Talk is an app of its own, Hearth
+    /// Talk (Maintainer, 2026-12-03), never a screen of this one. Its path and
+    /// query, handed to Hearth Talk (its "hearthtalk:" scheme), or "Get
+    /// Hearth Talk" when it is not installed.
+    case talk(String)
 
     /// The folders a folder route opens, top first: "/a/b" is ["/a", "/a/b"]
     /// (the navigation stack above the top of Files).
@@ -71,12 +76,24 @@ public struct LinkRouter: Sendable {
             return .signInLink(url)
         // Mail is the phone's own app (2026-12-01): a /mail link is the
         // browser's (nil: the app hands it on).
-        case "talk", "calendar", "reader":
+        case "talk":
+            return .talk(path + (query.map { "?" + $0 } ?? ""))
+        case "calendar", "reader":
             return web
         default:
             return nil
         }
     }
+
+    /// Hearth Talk's own address for a Talk path ("hearthtalk:///talk/r/42"):
+    /// the app opens there, at that chat when it reads the path.
+    public static func talkAppURL(_ pathAndQuery: String) -> URL? {
+        URL(string: "hearthtalk://" + pathAndQuery)
+    }
+
+    /// Hearth's "Get the apps" page (Administration, Get the apps), where
+    /// Hearth Talk is downloaded.
+    public var getTheApps: URL { origin.appending(path: "admin").appending(path: "apps") }
 
     /// The address on Hearth of a web screen's path and query.
     public func webAddress(_ pathAndQuery: String) -> URL? {

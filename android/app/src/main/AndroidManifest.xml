@@ -165,6 +165,8 @@
          OpenTasks' provider, which takes Hearth's tasks when installed. -->
     <queries>
         <provider android:authorities="org.dmfs.tasks" />
+        <!-- Hearth Talk, an app of its own: Talk links are handed to it. -->
+        <package android:name="com.danvics.hearth.talk" />
         <intent>
             <action android:name="android.support.customtabs.action.CustomTabsService" />
         </intent>

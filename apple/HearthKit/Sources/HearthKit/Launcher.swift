@@ -70,10 +70,10 @@ public enum Launcher {
 /// everything. Just things people need to be on mobile", "Talk in mobile
 /// too"; 2026-11-30: "No notes? It's important."; 2026-12-01: Mail out of
 /// the app, the phone's own Mail app over ActiveSync; the Library a main
-/// place): Home and Files are native and always there; Notes, Talk and
-/// the reader's Library (everyone with Files has it; Hearth lists no app
-/// of its own for it) follow when the account has them: Notes native,
-/// Talk and the Library web places until their native screens
+/// place; Talk an app of its own): Home and Files are native and always
+/// there; Notes and the reader's Library (everyone with Files has it;
+/// Hearth lists no app of its own for it) follow when the account has
+/// them: Notes native, the Library a web place until its native screen
 /// (docs/plans/native-everything.md).
 /// Office documents, PDFs and books open from Files; contacts, calendars
 /// and tasks sync into the system's apps; the rest stays on the web.
@@ -82,7 +82,7 @@ public enum Navigation {
     /// app of Hearth's that brings it, where it opens, and its name when
     /// not that app's.
     static let order: [(id: String, needs: String, destination: AppDestination, name: String?)] = [
-        ("notes", "notes", .notes, nil), ("talk", "talk", .web(path: "/talk"), nil),
+        ("notes", "notes", .notes, nil),
         ("reader", "files", .web(path: "/files/library"), "Library"),
     ]
 
