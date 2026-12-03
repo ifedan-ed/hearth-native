@@ -25,11 +25,10 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class TalkFlowTest {
     @get:Rule val compose = createEmptyComposeRule()
-    @get:Rule val failed = Shots.OnFailure()
 
     @Test
     fun everyScreen() {
-        Shots.samples().use {
+        Shots.samples().use { Shots.guard("everyScreen") {
             compose.until("row:Grace Bello")
             Shots.shot("list")
 
@@ -57,11 +56,11 @@ class TalkFlowTest {
             compose.waitUntilAtLeastOneExists(hasText("On my way"), 5_000)
 
             // A long press: reactions, Reply, Copy, Forward, Delete.
-            compose.onNodeWithTag("msg:ada-107").performTouchInput { longClick() }
+            compose.onNode(hasText("On my way")).performTouchInput { longClick() }
             compose.until("actions")
             Shots.shot("chat-actions")
             compose.onNodeWithTag("react:👍").performClick()
-            compose.waitUntilAtLeastOneExists(hasTestTag("reaction:ada-107:👍"), 5_000)
+            compose.waitUntilAtLeastOneExists(hasTestTag("reaction:local-1:👍"), 5_000)
 
             // A photo full screen; a tap closes it.
             compose.onNodeWithTag("picture:ada-103").performClick()
@@ -104,6 +103,6 @@ class TalkFlowTest {
             compose.until("new-chat")
             compose.until("person:Ada Okafor")
             Shots.shot("new-chat")
-        }
+        } }
     }
 }

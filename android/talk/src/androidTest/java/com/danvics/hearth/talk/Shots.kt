@@ -39,9 +39,13 @@ object Shots {
         FileOutputStream(File(dir, "$prefix-$name.png")).use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
-    /** The screen as it was when a test failed: fail-<test>.png. */
-    class OnFailure : org.junit.rules.TestWatcher() {
-        override fun failed(e: Throwable, description: org.junit.runner.Description) = shot("fail-${description.methodName}")
+    /** Runs [flow] with the app open; a failure keeps the screen as it was
+     *  then (fail-[name].png) before it is thrown on. */
+    fun <T> guard(name: String, flow: () -> T): T = try {
+        flow()
+    } catch (e: Throwable) {
+        runCatching { shot("fail-$name") }
+        throw e
     }
 
     /** Whether this run is on a tablet (the list and the chat side by side). */

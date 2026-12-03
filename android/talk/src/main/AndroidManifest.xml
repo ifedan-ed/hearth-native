@@ -25,6 +25,11 @@
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
 
+    <!-- Hearth itself: whether it is signed in here (the sign-in handoff). -->
+    <queries>
+        <package android:name="com.danvics.hearth" />
+    </queries>
+
     <application
         android:name=".app.TalkApplication"
         android:allowBackup="false"

@@ -58,6 +58,8 @@ import com.danvics.hearth.platform.PasskeyPrompt
  * for the Hearth they were registered with: [passkeysOffered]); then the
  * second factor the account has. Labels and controls only. [mark] is
  * the app's own mark over the form (Hearth's or Hearth Talk's).
+ * [continueAs] is the name Hearth is signed in as on this device (Hearth
+ * Talk's handoff, Handoff); its button runs [onContinue]. Hearth passes null.
  */
 @Composable
 fun SignInScreen(
@@ -67,6 +69,8 @@ fun SignInScreen(
     server: String,
     onServerKept: () -> Unit,
     passkeysOffered: Boolean,
+    continueAs: String?,
+    onContinue: () -> Unit,
 ) {
     val ui by model.ui.collectAsState()
     ReportDrawn()
@@ -89,7 +93,14 @@ fun SignInScreen(
                     other != null -> OtherDeviceStep(ui, other, model)
                     ui.secondStep -> SecondStep(ui, model, passkeys)
                     email != null -> EmailCodeStep(ui, email, model)
-                    else -> FirstStep(ui, model, passkeys, server, onServerKept, passkeysOffered)
+                    else -> {
+                        if (continueAs != null) {
+                            Button(onClick = onContinue, enabled = !ui.busy, modifier = Modifier.fillMaxWidth().height(52.dp).testTag("continue-as")) {
+                                Text(stringResource(R.string.continue_as, continueAs))
+                            }
+                        }
+                        FirstStep(ui, model, passkeys, server, onServerKept, passkeysOffered)
+                    }
                 }
             }
         }

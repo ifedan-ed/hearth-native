@@ -67,6 +67,7 @@ fun TalkRoot(core: TalkCore, passkeys: PasskeyPrompt, answer: CallArgs?, onServe
                     server = core.origin,
                     onServerKept = onServerKept,
                     passkeysOffered = core.origin == BuildConfig.HEARTH_ORIGIN,
+                    continueAs = null, onContinue = {},
                 )
             }
             SessionState.UpdateRequired -> Unavailable()

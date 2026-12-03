@@ -142,6 +142,8 @@ fun HearthRoot(services: CoreServices, passkeys: PasskeyPrompt, links: LinkModel
                     onServerKept = { activity?.recreate() },
                     // Passkeys work for the Hearth the app's assetlinks name.
                     passkeysOffered = services.origin == BuildConfig.HEARTH_ORIGIN,
+                    // Hearth is where a handoff comes from, never where it goes.
+                    continueAs = null, onContinue = {},
                 )
             }
             SessionState.UpdateRequired -> UpdateRequired()

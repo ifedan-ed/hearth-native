@@ -25,7 +25,6 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class TalkSignInTest {
     @get:Rule val compose = createEmptyComposeRule()
-    @get:Rule val failed = Shots.OnFailure()
 
     @Test
     fun signsInWithHearthsSignIn() {
@@ -36,7 +35,7 @@ class TalkSignInTest {
             Shots.shot("server")
         }
         ServerChoice.choose(ctx, Shots.origin)
-        ActivityScenario.launch<TalkActivity>(Intent(ctx, TalkActivity::class.java)).use {
+        ActivityScenario.launch<TalkActivity>(Intent(ctx, TalkActivity::class.java)).use { Shots.guard("signin") {
             compose.until("login")
             Shots.shot("signin")
             compose.onNodeWithTag("login").performTextInput("demo")
@@ -57,7 +56,7 @@ class TalkSignInTest {
             compose.onNodeWithTag("settings-sign-out").performClick()
             compose.onNodeWithTag("sign-out-confirm").performClick()
             compose.until("login")
-        }
+        } }
         ctx.getSharedPreferences("server", android.content.Context.MODE_PRIVATE).edit().clear().commit()
     }
 }
