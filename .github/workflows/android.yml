@@ -46,7 +46,7 @@ jobs:
           HN_OUT: ${{ github.workspace }}/.work/out
         run: |
           export ANDROID_NDK_HOME=$ANDROID_NDK_LATEST_HOME
-          ci/lanes/android.sh build
+          ci/retry-net.sh ci/lanes/android.sh build
       - name: JVM tests
         env:
           HN_OUT: ${{ github.workspace }}/.work/out
@@ -105,7 +105,7 @@ jobs:
           HN_OUT: ${{ github.workspace }}/.work/out
         run: |
           export ANDROID_NDK_HOME=$ANDROID_NDK_LATEST_HOME
-          ci/lanes/android.sh build
+          ci/retry-net.sh ci/lanes/android.sh build
           cd core && cargo build -p hearth-core-standin --locked
       # The emulator's system image, kept between runs and checked whole:
       # sdkmanager's own download inside the emulator action came back
