@@ -80,6 +80,10 @@ class InkCanvasView(context: Context, private val model: InkModel, private val d
 
     private val latencies = ArrayList<Double>()
 
+    /** Strokes the front buffer finished and still holds (let go a frame
+     *  after the dry layer has them, or when the view goes). */
+    private val finished = HashSet<InProgressStrokeId>()
+
     init {
         addView(dry, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         addView(wet, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
@@ -88,8 +92,13 @@ class InkCanvasView(context: Context, private val model: InkModel, private val d
             override fun onStrokesFinished(strokes: Map<InProgressStrokeId, Stroke>) {
                 // The dry layer has the stroke from the core's outline by
                 // now; the front buffer's copy goes after its next frame.
-                val ids = strokes.keys
-                dry.postOnAnimation { if (wet.isAttachedToWindow) wet.removeFinishedStrokes(ids) }
+                val ids = strokes.keys.toSet()
+                finished.addAll(ids)
+                dry.postOnAnimation {
+                    if (!wet.isAttachedToWindow) return@postOnAnimation
+                    wet.removeFinishedStrokes(ids)
+                    finished.removeAll(ids)
+                }
             }
         })
     }
@@ -111,7 +120,8 @@ class InkCanvasView(context: Context, private val model: InkModel, private val d
      *  nothing of them is drawn after the view is gone. */
     fun release() {
         wet.cancelUnfinishedStrokes()
-        wet.removeFinishedStrokes(wet.finishedStrokes.keys)
+        wet.removeFinishedStrokes(finished.toSet())
+        finished.clear()
         strokeId = null
     }
 
