@@ -34,8 +34,12 @@ struct Avatar: View {
     @Environment(\.colours) private var colours
 
     var body: some View {
+        // Sized to the circle, not Dynamic Type: at the largest sizes the
+        // two initials outgrew the circle. The button holding it is read
+        // out by its own label.
         Text(Self.initials(name))
-            .font(size >= 48 ? .headline : .footnote.weight(.semibold))
+            .font(.system(size: size * 0.4, weight: .semibold))
+            .lineLimit(1)
             .foregroundStyle(Color(colours.accentSoftText))
             .frame(width: size, height: size)
             .background(Color(colours.accentSoft), in: Circle())

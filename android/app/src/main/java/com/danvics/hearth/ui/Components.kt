@@ -31,6 +31,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -96,9 +97,15 @@ fun SectionTitle(text: String, action: (@Composable () -> Unit)? = null) {
 fun Avatar(name: String, size: Dp = 32.dp) {
     val initials = name.split(' ', '.', '_', '@').filter { it.isNotBlank() }.take(2).joinToString("") { it.take(1).uppercase() }.ifEmpty { "?" }
     Box(Modifier.size(size).background(MaterialTheme.colorScheme.primaryContainer, CircleShape), contentAlignment = Alignment.Center) {
+        // Sized to the circle, not the font scale: at 2.0 the two initials
+        // outgrew a 32 dp circle and showed as one ("D"). The name is read
+        // out by the button that holds the avatar.
+        val style = if (size >= 48.dp) MaterialTheme.typography.titleMedium else MaterialTheme.typography.labelLarge
         Text(
             initials,
-            style = if (size >= 48.dp) MaterialTheme.typography.titleMedium else MaterialTheme.typography.labelLarge,
+            style = style,
+            fontSize = with(LocalDensity.current) { style.fontSize.value.dp.toSp() },
+            maxLines = 1,
             color = MaterialTheme.colorScheme.onPrimaryContainer,
         )
     }
