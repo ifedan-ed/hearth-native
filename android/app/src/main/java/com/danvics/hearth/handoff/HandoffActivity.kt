@@ -32,12 +32,14 @@ import com.danvics.hearth.app.HearthApplication
 import com.danvics.hearth.core.CoreException
 import com.danvics.hearth.shared.R as SharedR
 import com.danvics.hearth.signin.Handoff
+import com.danvics.hearth.ui.Avatar
 import com.danvics.hearth.ui.HearthTheme
 import kotlinx.coroutines.launch
 
 /**
  * Hearth's side of Hearth Talk's sign-in handoff (Handoff): a sheet with
- * the asking app's name, Allow and Cancel. Allow asks Hearth (the server),
+ * "Sign in to <app>", the account it signs in as (photo, name, server),
+ * Allow and Cancel. Allow asks Hearth (the server),
  * through this device's session, for a one-time code for the asking app's
  * own session (app_handoff) and returns it in the result; nothing else
  * leaves Hearth. Only apps holding the signature permission reach this
@@ -54,13 +56,22 @@ class HandoffActivity : ComponentActivity() {
             finishWith(null)
             return
         }
+        val host = java.net.URI(services.origin).host ?: services.origin
         val label = packageManager.getApplicationLabel(packageManager.getApplicationInfo(TALK, 0)).toString()
         setContent {
             HearthTheme(primary = signedIn.primary) {
                 var busy by remember { mutableStateOf(false) }
                 ModalBottomSheet(onDismissRequest = { finishWith(null) }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
                     Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 24.dp).testTag("handoff"), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                        Text(label, style = MaterialTheme.typography.titleLarge)
+                        Text(stringResource(R.string.sign_in_to, label), style = MaterialTheme.typography.titleLarge)
+                        // Who Talk will be signed in as, and where.
+                        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Avatar(signedIn.displayName, 40.dp)
+                            Column {
+                                Text(signedIn.displayName, style = MaterialTheme.typography.titleMedium)
+                                Text(host, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp, androidx.compose.ui.Alignment.End)) {
                             TextButton(onClick = { finishWith(null) }, enabled = !busy, modifier = Modifier.height(48.dp).testTag("handoff-cancel")) {
                                 Text(stringResource(SharedR.string.cancel))
