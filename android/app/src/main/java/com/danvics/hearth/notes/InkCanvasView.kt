@@ -60,7 +60,16 @@ class InkCanvasView(context: Context, private val model: InkModel, private val d
         setZOrderOnTop(true)
         holder.setFormat(PixelFormat.TRANSLUCENT)
     }
-    private val wetInk = WetInk { event -> shown.add((System.nanoTime() - event) / 1e6) }
+    private val wetInk = WetInk { event ->
+        shown.add((System.nanoTime() - event) / 1e6)
+        post(::frameDone)
+    }
+
+    // One front-buffer frame in flight at a time, and only the newest one
+    // waiting: a GL thread slower than the pen never builds a queue, so the
+    // stroke under the pen is never more than one frame behind it.
+    private var inFlight = false
+    private var waiting: WetFrame? = null
     private var renderer: GLFrontBufferedRenderer<WetFrame>? = null
 
     /** Latencies heard from the GL thread for the stroke under way. */
@@ -131,6 +140,7 @@ class InkCanvasView(context: Context, private val model: InkModel, private val d
     fun release() {
         renderer?.cancel()
         stroking = false
+        forgetFrames()
     }
 
     /** The saved strokes changed (an undo, a save's merge): drawn again. */
@@ -180,6 +190,7 @@ class InkCanvasView(context: Context, private val model: InkModel, private val d
             MotionEvent.ACTION_CANCEL -> {
                 if (stroking) renderer?.cancel()
                 stroking = false
+                forgetFrames()
                 endErase()
                 pinch = null
                 penDown = false
@@ -207,6 +218,7 @@ class InkCanvasView(context: Context, private val model: InkModel, private val d
         points.clear()
         wetCount = 0
         shown.clear()
+        forgetFrames()
         stroking = true
         add(e.getX(i), e.getY(i), e.getPressure(i), pen)
         render(e, null)
@@ -216,7 +228,7 @@ class InkCanvasView(context: Context, private val model: InkModel, private val d
      *  predictor's guess past its end (never kept: the next frame draws the
      *  stroke afresh). */
     private fun render(e: MotionEvent, predicted: MotionEvent?) {
-        val r = renderer ?: return
+        if (renderer == null) return
         var n = wetCount
         var pts = wet
         if (predicted != null) {
@@ -232,12 +244,36 @@ class InkCanvasView(context: Context, private val model: InkModel, private val d
         val argb = InkPaths.colour(InkStroke("", colour, penWidth, tool == InkTool.Highlighter, emptyList()), dark, textColour)
         val a = (argb ushr 24) / 255f
         val at = if (android.os.Build.VERSION.SDK_INT >= 34) e.eventTimeNanos else e.eventTime * 1_000_000L
-        r.renderFrontBufferedLayer(
+        submit(
             WetFrame(
                 if (pts === wet) wet.copyOf(3 * n) else pts, n,
                 ((argb shr 16) and 0xFF) / 255f * a, ((argb shr 8) and 0xFF) / 255f * a, (argb and 0xFF) / 255f * a, a, at,
             ),
         )
+    }
+
+    private fun submit(f: WetFrame) {
+        val r = renderer ?: return
+        if (inFlight) {
+            waiting = f
+            return
+        }
+        inFlight = true
+        r.renderFrontBufferedLayer(f)
+    }
+
+    /** The front buffer showed a frame: the newest waiting one goes next. */
+    private fun frameDone() {
+        inFlight = false
+        val next = waiting ?: return
+        waiting = null
+        if (stroking) submit(next)
+    }
+
+    /** No frame in flight or waiting (the stroke ended or went). */
+    private fun forgetFrames() {
+        inFlight = false
+        waiting = null
     }
 
     /** The radius the front buffer draws at a point, in the view's pixels:
@@ -302,6 +338,7 @@ class InkCanvasView(context: Context, private val model: InkModel, private val d
         pendingCommits++
         dry.postOnAnimation {
             dry.postOnAnimation {
+                forgetFrames()
                 renderer?.commit()
                 pendingCommits--
             }
@@ -316,6 +353,7 @@ class InkCanvasView(context: Context, private val model: InkModel, private val d
         if (!stroking || penDown) return
         renderer?.cancel()
         stroking = false
+        forgetFrames()
     }
 
     private fun moveErase(e: MotionEvent) {
