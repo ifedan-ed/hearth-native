@@ -40,7 +40,7 @@ final class HearthUITests: XCTestCase {
 
     // MARK: Flows
 
-    /// Sign in as demo: Home, Files, /Big, Notes, Talk and the Library in the app's
+    /// Sign in as demo: Home, Files, /Big, Notes and the Library in the app's
     /// frame, Settings, connect, sign out.
     func testDemo() throws {
         try requireStandin()
@@ -78,10 +78,12 @@ final class HearthUITests: XCTestCase {
         shot("demo", "05-big-scrolled")
         #endif
 
-        // Notes, Talk and the Library: Hearth's pages in the app's frame
-        // (the stand-in's plain page, which shows its path).
-        // Talk last: the covered foot and back are checked on its page next.
-        for (name, id) in [("Notes", "notes"), ("Library", "reader"), ("Talk", "talk")] {
+        // Notes and the Library: Hearth's pages in the app's frame (the
+        // stand-in's plain page, which shows its path); Talk is Hearth
+        // Talk, an app of its own, with no tab here.
+        // The Library last: the covered foot and back are checked on its page next.
+        XCTAssertFalse(app.tabBars.buttons["Talk"].exists || element("nav.talk").exists, "Talk is not Hearth's")
+        for (name, id) in [("Notes", "notes"), ("Library", "reader")] {
             if split {
                 sidebar("nav.\(id)")
             } else {
@@ -102,7 +104,7 @@ final class HearthUITests: XCTestCase {
         XCTAssertFalse(element("web.back").exists)
         app.links["Further"].tap()
         wait("web.back")
-        shot("demo", "06-talk-further")
+        shot("demo", "06-library-further")
         tap("web.back")
         XCTAssertTrue(element("web.back").waitForNonExistence(timeout: 10))
         #endif
@@ -228,11 +230,19 @@ final class HearthUITests: XCTestCase {
         tap("web.done")
         app.terminate()
 
-        launch(reset: false, link: "hearth:///talk")
+        launch(reset: false, link: "hearth:///calendar")
         wait("web.done")
         Thread.sleep(forTimeInterval: 2)
         shot("links", "03-web-screen")
         tap("web.done")
+        // A Talk link: Hearth Talk's (not installed on the simulator), so
+        // "Get Hearth Talk"; no web screen.
+        app.terminate()
+        launch(reset: false, link: "hearth:///talk/r/42")
+        wait("talk.sheet")
+        XCTAssertFalse(element("web.done").exists)
+        shot("links", "04-get-talk")
+        tap("talk.notnow")
         files()
     }
 
@@ -828,13 +838,13 @@ final class HearthUITests: XCTestCase {
             goTo("myFiles")
             tap("file.Documents")
             tap("file.Letters")
-            // Two deep, then another folder's row, a place, Home, a web place (Talk).
+            // Two deep, then another folder's row, a place, Home, a web place (the Library).
             sidebar("place./Documents")
             wait("file.Contract.pdf")
             sidebar("place.recent")
             sidebar("nav.home")
             wait("home")
-            sidebar("nav.talk")
+            sidebar("nav.reader")
             wait("web.page")
             XCTAssertEqual(app.state, .runningForeground, "round \(round): the app went down")
         }
@@ -864,9 +874,9 @@ final class HearthUITests: XCTestCase {
         wait("file.Shopping.txt", timeout: 30)
         shot("live", "02-notes")
         if split {
-            sidebar("nav.talk")
+            sidebar("nav.reader")
         } else {
-            app.tabBars.buttons["Talk"].tap()
+            app.tabBars.buttons["Library"].tap()
         }
         wait("web.page", timeout: 30)
     }

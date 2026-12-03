@@ -143,3 +143,21 @@ struct ProminentRow<Label: View>: View {
         .listRowInsets(EdgeInsets())
     }
 }
+
+/// A screen's main action outside a form (a sheet's): full width, the
+/// prominent style, as ProminentRow is in a form.
+struct ProminentButton: View {
+    let title: String
+    let id: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text(title).font(.body.weight(.semibold)).frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.borderedProminent)
+        .controlSize(.large)
+        .buttonBorderShape(.capsule)
+        .accessibilityIdentifier(id)
+    }
+}

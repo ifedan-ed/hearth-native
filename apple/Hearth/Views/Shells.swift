@@ -1,7 +1,9 @@
 // The signed-in frame (docs/design.md, "Navigation"). Phones: a tab bar
-// with Home, Files, Notes, Talk and Library; Settings from the account's
-// button. iPad and Mac: a sidebar with Home, Files' places, Notes, Talk,
-// Library and Settings. Mail is the phone's own app. The app opens on Home, never on a grid of apps; the
+// with Home, Files, Notes and Library; Settings from the account's
+// button. iPad and Mac: a sidebar with Home, Files' places, Notes,
+// Library and Settings. Mail is the phone's own app; Talk is Hearth Talk,
+// an app of its own (RootView's TalkHandoff hands it Talk links). The app
+// opens on Home, never on a grid of apps; the
 // web places are Hearth's pages in the app's own frame (WebPage.swift),
 // kept warm for the session.
 
