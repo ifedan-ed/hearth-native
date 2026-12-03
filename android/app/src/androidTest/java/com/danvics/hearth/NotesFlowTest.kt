@@ -27,7 +27,6 @@ import com.danvics.hearth.Flows.until
 import com.danvics.hearth.app.Timings
 import com.danvics.hearth.notes.InkLatency
 import com.danvics.hearth.notes.NotesModel
-import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -116,12 +115,16 @@ class NotesFlowTest {
             waitFor("web-edit") { compose.onAllNodes(hasText("From the web")).fetchSemanticsNodes().isNotEmpty() }
 
             // Typing at the end of an item; Return makes the next item.
-            val lastTask = compose.onAllNodes(tagStarts("field:")).fetchSemanticsNodes().size
             compose.onAllNodes(tagStarts("field:"))[3].performClick()
             compose.onAllNodes(tagStarts("field:"))[3].performTextInput(" and tea")
             compose.onAllNodes(tagStarts("field:"))[3].performTextInput("\n")
-            waitFor("return-in-list") { compose.onAllNodes(tagStarts("task:")).fetchSemanticsNodes().size >= 5 }
-            assertTrue(compose.onAllNodes(tagStarts("field:")).fetchSemanticsNodes().size > lastTask)
+            // The new, empty item comes after the line typed in (counted
+            // in the lines shown: the list may have scrolled the first away).
+            waitFor("return-in-list") {
+                val t = lineTexts()
+                val i = t.indexOf("Coffee beans and tea")
+                i >= 0 && t.getOrNull(i + 1) == ""
+            }
             typingFrames()
             Device.shot("note-typing")
             leaveNote()
@@ -214,11 +217,13 @@ class NotesFlowTest {
             compose.waitUntil(WAIT) { ok() }
         } catch (e: androidx.compose.ui.test.ComposeTimeoutException) {
             Device.shot("failed-$name")
-            val texts = compose.onAllNodes(tagStarts("field:")).fetchSemanticsNodes().map { n ->
-                n.config.getOrElseNullable(SemanticsProperties.EditableText) { null }?.text
-            }
-            throw AssertionError("$name: lines $texts", e)
+            throw AssertionError("$name: lines ${lineTexts()}", e)
         }
+    }
+
+    /** The text of each line's field shown, in order. */
+    private fun lineTexts(): List<String?> = compose.onAllNodes(tagStarts("field:")).fetchSemanticsNodes().map { n ->
+        n.config.getOrElseNullable(SemanticsProperties.EditableText) { null }?.text
     }
 
     /** New note: the round New button on phones, the list's on tablets. */
