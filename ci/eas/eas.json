@@ -1,0 +1,42 @@
+{
+  "cli": {
+    "version": ">= 27.0.0",
+    "appVersionSource": "local"
+  },
+  "build": {
+    "apple": {
+      "ios": {
+        "image": "macos-tahoe-26.5-xcode-26.6",
+        "resourceClass": "medium",
+        "config": "apple.yml",
+        "withoutCredentials": true
+      },
+      "environment": "development"
+    },
+    "quick": {
+      "extends": "apple",
+      "env": {
+        "HN_EAS_JOB": "quick"
+      }
+    },
+    "talk-iphone": {
+      "extends": "apple",
+      "env": {
+        "HN_EAS_JOB": "talk-iphone"
+      }
+    },
+    "full-iphone": {
+      "extends": "apple",
+      "env": {
+        "HN_EAS_JOB": "full-iphone"
+      }
+    },
+    "talk-adhoc": {
+      "extends": "apple",
+      "environment": "production",
+      "ios": {
+        "config": "ipa.yml"
+      }
+    }
+  }
+}
