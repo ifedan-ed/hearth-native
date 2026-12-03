@@ -231,11 +231,27 @@ async fn talk_end_to_end() {
     talk.left_call(call.call_id);
     talk.decline_call(room, call.call_id).await.unwrap();
 
+    // Talk's VoIP token, registered (an Android build here: no APNs
+    // environment), so Ben's call is pushed to it as Hearth would.
+    let token = "fcm-talk-token-0123456789".to_string();
+    talk.register_push(token.clone(), None).await.unwrap();
+    let tokens = post(&s.1, "/standin/talk/push", "{}")["tokens"].clone();
+    assert_eq!(tokens, serde_json::json!([{"kind": "voip", "token": token}]));
+    // An APNs environment from an Android build is refused, as by Hearth.
+    assert!(talk.register_push(token.clone(), Some("production".into())).await.is_err());
+
     // Ben calls: the invite, then joining gives the key Ben sealed.
     let rang = post(&s.1, "/standin/talk/ring", &format!("{{\"room\":{room}}}"));
     until("the call", || told.invites.lock().unwrap().iter().any(|i| i.caller_name == "Ben Okafor")).await;
     let invite = told.invites.lock().unwrap().last().cloned().unwrap();
     assert_eq!(invite.call_id, rang["call"].as_i64().unwrap());
+    // The push reached the VoIP token, and reads as the call (no key in it).
+    let pushes = post(&s.1, "/standin/talk/push", "{}")["pushes"].clone();
+    let payload = pushes[0]["payload"].as_str().unwrap().to_string();
+    assert!(!payload.contains("key"));
+    let pushed = call_push(payload).unwrap();
+    assert_eq!((pushed.call_id, pushed.room_id, pushed.state), (invite.call_id, room, CallPushState::Ring));
+    assert_eq!(pushed.caller_name, "Ben Okafor");
     let joined = talk.join_call(room, invite.call_id).await.unwrap();
     let want = base64::engine::general_purpose::STANDARD.decode(rang["key"].as_str().unwrap()).unwrap();
     assert_eq!(joined.key, want, "the key Ben sealed into the room");

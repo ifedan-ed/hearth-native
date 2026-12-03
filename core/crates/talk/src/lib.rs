@@ -15,6 +15,8 @@
 //!   room;
 //! - [`calls`]: a call's key sealed into the room, LiveKit's token from
 //!   Hearth;
+//! - [`push`]: the app's VoIP token for calls that ring a closed app,
+//!   and Hearth's call pushes read back;
 //! - [`voice`]: the web's WebM voice messages repackaged for Apple's
 //!   players.
 //!
@@ -33,6 +35,7 @@ pub mod events;
 pub mod keys;
 pub mod media;
 pub mod payload;
+pub mod push;
 pub mod send;
 pub mod sync;
 pub mod view;

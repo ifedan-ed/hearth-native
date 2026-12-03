@@ -112,3 +112,6 @@ talk-call-key
 talk-call-decline
 # The live event stream (server-sent events), read by the core
 events stream
+# Calls ringing a closed Talk app: its VoIP token (PushKit on Apple, its
+# FCM token on Android), pushed to straight from Hearth
+push-register
