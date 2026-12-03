@@ -190,7 +190,6 @@ extension SignedInView {
 /// sheet, "Get Hearth Talk", with the way to Hearth's Get the apps page.
 struct TalkHandoff: ViewModifier {
     @Environment(AppModel.self) private var app
-    @Environment(\.openURL) private var openURL
     @State private var offer = false
 
     func body(content: Content) -> some View {
