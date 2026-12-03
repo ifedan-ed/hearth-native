@@ -21,7 +21,7 @@ struct TalkApp: App {
             Group {
                 switch startup {
                 case .ready(let ready):
-                    TalkRootView(origin: ready.origin, push: ready.push)
+                    TalkRootView(origin: ready.origin)
                         .environment(ready.app)
                         .environment(\.calls, ready.calls)
                         .environment(\.photoSource, ready.photos)

@@ -11,8 +11,6 @@ import UIKit
 struct TalkRootView: View {
     /// The server the core was made with (the Server field's first value).
     let origin: URL
-    /// VoIP push (nil in a test build's sample chats).
-    let push: VoipPush?
     @Environment(TalkAppModel.self) private var app
     @Environment(\.openURL) private var openURL
 
@@ -49,18 +47,17 @@ struct TalkRootView: View {
             }
         }
         .task(id: app.session.account?.userId) { await app.openTalk() }
-        // A test's VoIP payload (Hearth's handoff answer is TalkApp's).
-        .onOpenURL { url in
-            #if HEARTH_TEST_SEAMS
-            // A test hands a VoIP push's payload in (the simulator gets no
-            // PushKit pushes): read as PushKit's would be.
-            if url.scheme == AppHandoff.talkScheme, url.host == "test-push",
-               let payload = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "payload" })?.value {
-                push?.handle(payload: payload)
-                return
+        #if HEARTH_TEST_SEAMS
+        // CallKit's last answer, for the UI tests (not drawn).
+        .overlay(alignment: .topLeading) {
+            if let outcome = CallKitOutcome.shared.last {
+                Color.clear.frame(width: 1, height: 1)
+                    .accessibilityElement()
+                    .accessibilityLabel(outcome)
+                    .accessibilityIdentifier("test.callkit")
             }
-            #endif
         }
+        #endif
     }
 }
 
@@ -140,7 +137,10 @@ struct MainView: View {
                 ChatListView(list: list, selection: Binding(get: { nil }, set: { open = $0 }))
                     .navigationTitle("Chats")
                     .toolbar { listToolbar }
-                    .navigationDestination(item: $open) { id in ChatScreen(roomId: id) }
+                    // B's chat has no tab bar: the composer is the foot.
+                    .navigationDestination(item: $open) { id in
+                        ChatScreen(roomId: id).toolbar(.hidden, for: .tabBar)
+                    }
             }
         }
     }

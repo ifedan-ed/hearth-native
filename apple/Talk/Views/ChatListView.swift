@@ -194,6 +194,9 @@ struct RowLineView: View {
     /// At most this many lines (two at the accessibility sizes).
     let lines: Int
     @Environment(\.colours) private var colours
+    /// The kind's icon follows the text size (twice at most).
+    @ScaledMetric(relativeTo: .callout) private var scaledIcon: CGFloat = 18
+    private var icon: CGFloat { min(scaledIcon, 36) }
 
     var body: some View {
         switch line {
@@ -205,10 +208,10 @@ struct RowLineView: View {
         case .message(let sender, let kind, let text, let status):
             HStack(spacing: 4) {
                 if let status {
-                    Ticks(status: status, colour: .secondary, read: Color(colours.accent), height: 12)
+                    Ticks(status: status, colour: .secondary, read: Color(colours.accent), height: icon * 12 / 18)
                 }
                 if let icon = Self.icon(kind) {
-                    HearthIcon(name: icon, size: 18).foregroundStyle(.secondary)
+                    HearthIcon(name: icon, size: self.icon).foregroundStyle(.secondary)
                 }
                 (sender.map { Text("\($0): ").foregroundStyle(.primary) } ?? Text(""))
                     + Text(text).foregroundStyle(.secondary)
