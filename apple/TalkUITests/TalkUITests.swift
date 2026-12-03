@@ -47,8 +47,10 @@ final class TalkUITests: XCTestCase {
         wait("settings.signout")
         shot("list", "04-settings")
         app.buttons["Search"].firstMatch.tap()
-        Thread.sleep(forTimeInterval: 0.8)
-        app.typeText("pitch")
+        let field = app.searchFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 10), "the search field")
+        field.tap()
+        field.typeText("pitch")
         Thread.sleep(forTimeInterval: 0.8)
         shot("list", "05-search")
     }
@@ -63,6 +65,9 @@ final class TalkUITests: XCTestCase {
         tap("composer.send")
         Thread.sleep(forTimeInterval: 1.2)
         shot("chat", "03-sent")
+        // The keyboard down, so the long press's menu has room.
+        app.swipeDown()
+        Thread.sleep(forTimeInterval: 0.6)
         element("message.a4").press(forDuration: 1.2)
         Thread.sleep(forTimeInterval: 0.8)
         shot("chat", "04-menu")
@@ -191,11 +196,19 @@ final class TalkUITests: XCTestCase {
         app.launchEnvironment["HEARTH_TEST_RESET"] = nil
         app.launchEnvironment["HEARTH_TEST_PUSH"] = payload
         app.launch()
+        // CallKit's answer to the report (the app's own record of it), then
+        // its ringing screen where the simulator shows one.
+        let outcome = element("test.callkit")
+        XCTAssertTrue(outcome.waitForExistence(timeout: 20), "the push was reported to CallKit")
+        XCTAssertEqual(outcome.label, "ringing Ben Okafor", "CallKit took the call from Ben")
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         let decline = springboard.buttons["Decline"]
-        XCTAssertTrue(decline.waitForExistence(timeout: 20), "CallKit rings")
-        shot("push", "01-ringing")
-        decline.tap()
+        if decline.waitForExistence(timeout: 10) {
+            shot("push", "01-ringing")
+            decline.tap()
+        } else {
+            shot("push", "01-reported")
+        }
     }
 
     /// A stand-in test control (POST), its JSON answer.

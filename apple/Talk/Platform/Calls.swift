@@ -10,6 +10,7 @@ import Observation
 import PushKit
 import SwiftUI
 import TalkKit
+import os
 
 /// Starts, answers and ends calls for the views, through CallKit.
 @MainActor
@@ -116,10 +117,18 @@ final class CallCenter: NSObject {
         update.localizedCallerName = invite.callerName
         update.hasVideo = invite.video
         provider.reportNewIncomingCall(with: uuid, update: update) { [weak self] error in
-            guard error != nil else { return }
-            Task { @MainActor in self?.current = nil; self?.pending = nil }
+            let outcome = error.map { "refused: \($0)" } ?? "ringing \(invite.callerName)"
+            Self.log.notice("CallKit incoming call \(invite.callId, privacy: .public): \(outcome, privacy: .public)")
+            Task { @MainActor in
+                CallKitOutcome.shared.last = outcome
+                guard error != nil else { return }
+                self?.current = nil
+                self?.pending = nil
+            }
         }
     }
+
+    nonisolated private static let log = Logger(subsystem: "com.danvics.hearth.talk", category: "calls")
 
     /// The call ended (either side): CallKit is told.
     func ended() {
@@ -266,4 +275,15 @@ final class SampleMedia: CallMedia, CallStage {
 extension EnvironmentValues {
     /// Starts and ends calls (CallKit, or a test build's sample calls).
     @Entry var calls: CallCenter?
+}
+
+/// What CallKit last answered when a call was reported: the system's
+/// incoming-call screen cannot be read by every test (the simulator), so
+/// test builds show this to the UI tests (TalkRootView) and the log keeps
+/// it in every build.
+@MainActor
+@Observable
+final class CallKitOutcome {
+    static let shared = CallKitOutcome()
+    var last: String?
 }

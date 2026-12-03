@@ -47,6 +47,17 @@ struct TalkRootView: View {
             }
         }
         .task(id: app.session.account?.userId) { await app.openTalk() }
+        #if HEARTH_TEST_SEAMS
+        // CallKit's last answer, for the UI tests (not drawn).
+        .overlay(alignment: .topLeading) {
+            if let outcome = CallKitOutcome.shared.last {
+                Color.clear.frame(width: 1, height: 1)
+                    .accessibilityElement()
+                    .accessibilityLabel(outcome)
+                    .accessibilityIdentifier("test.callkit")
+            }
+        }
+        #endif
     }
 }
 
