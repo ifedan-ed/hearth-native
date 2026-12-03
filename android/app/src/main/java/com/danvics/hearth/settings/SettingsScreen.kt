@@ -94,7 +94,7 @@ fun SettingsScreen(
                 update()
                 ListItem(
                     headlineContent = { Text(stringResource(R.string.version)) },
-                    trailingContent = { Text("${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})", color = MaterialTheme.colorScheme.onSurfaceVariant) },
+                    trailingContent = { Text("${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant) },
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                 )
                 // Sign out as a row in the danger colour, as Google's
