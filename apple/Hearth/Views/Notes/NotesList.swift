@@ -159,13 +159,9 @@ struct NotesList: View {
     }
 
     private var compose: some View {
-        Button {
+        NewNoteButton {
             Task { if let id = await notes.newNote() { open(id, true) } }
-        } label: {
-            Image("ic_note_compose")
         }
-        .accessibilityLabel("New Note")
-        .accessibilityIdentifier("notes.new")
     }
 
     private var empty: some View {

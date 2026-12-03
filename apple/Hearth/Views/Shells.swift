@@ -92,11 +92,6 @@ struct PhoneShell: View {
         if case .web(let path) = item.destination {
             AppWebScreen(key: "app.\(item.id)", path: path, title: item.name, places: places)
                 .toolbar {
-                    // Notes' New, where Home's and Files' "+" stand: just
-                    // before the account.
-                    if item.id == "notes" {
-                        ToolbarItem(placement: .primaryAction) { NewNoteButton { openNewNote(places, core: app.core) } }
-                    }
                     SettingsButton(shown: $settingsShown, account: account)
                 }
         }
@@ -260,11 +255,6 @@ struct SplitShell: View {
         case .app(let id):
             if let item = Navigation.webPlaces(account).first(where: { $0.id == id }), case .web(let path) = item.destination {
                 AppWebScreen(key: "app.\(id)", path: path, title: item.name, places: places)
-                    .toolbar {
-                        if id == "notes" {
-                            ToolbarItem(placement: .primaryAction) { NewNoteButton { openNewNote(places, core: app.core) } }
-                        }
-                    }
             }
         case .notes(let scope):
             if let notes = app.notes {
@@ -512,7 +502,8 @@ struct HomeToolbar: ToolbarContent {
 }
 
 /// Notes' New in the bar (the compose glyph, Notes' own), in the spot
-/// Home's and Files' "+" take: the last before the account.
+/// Home's and Files' "+" take: the last before the account (NotesList's
+/// bar).
 struct NewNoteButton: View {
     let action: () -> Void
 
