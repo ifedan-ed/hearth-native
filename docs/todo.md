@@ -2,6 +2,19 @@
 
 Work agreed but not started, newest first.
 
+- Hearth Talk, after its first test build (2026-12-03):
+  - Apple: talk (iphone)'s testChat (the reply bar's Cancel, fixed on
+    talk-apps-apple-6 20f5d53, run 47104088507) and the iPad Talk job
+    (not yet green: tabs, the composer's focus, the call's controls) to
+    green; the chat header's avatar wholly above the name capsule; the
+    call's controls on the system's material with on and off told apart
+    at a glance.
+  - Ringing a closed Android app: Firebase for com.danvics.hearth.talk
+    (Maintainer), then the FCM message into CallPush.received.
+  - The App Group group.com.danvics.hearth on Talk's App ID (Maintainer), then
+    "Continue as <name>" on iPhone; associated domains for passkeys.
+  - Stickers, GIFs and Copilot in a chat (the core first).
+
 - Android: Report a problem (the app keeps no problem records yet: record
   the core's and the providers' failures as Apple's Diagnostics does,
   then the same one-tap send through the core's send_report).
