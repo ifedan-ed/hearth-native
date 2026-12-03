@@ -65,9 +65,13 @@ android {
         // the mockups' people and photos from design/talk-samples) behind
         // the launch's `hearth.talk.samples` extra. The release build has
         // its own Samples (none).
+        // With them, plain http to the stand-in for the UI tests' calls to
+        // its test controls (src/samples' manifest and network config).
         for (b in listOf("debug", "benchmark")) {
             getByName(b).java.srcDir("src/samples/java")
             getByName(b).assets.srcDir("../../design/talk-samples")
+            getByName(b).res.srcDir("src/samples/res")
+            getByName(b).manifest.srcFile("src/samples/AndroidManifest.xml")
         }
     }
 
