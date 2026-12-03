@@ -226,7 +226,9 @@ committed:
     ci/lanes/android.sh test       JVM tests (the bindings against the stand-in)
     ci/lanes/android.sh emulator   UI tests and screenshots on a phone and a
                                    tablet emulator (light, dark, font scale 2.0),
-                                   the speed budgets and the transfer budgets
+                                   the speed budgets (on an emulator judged above
+                                   an empty activity's start, measured in the
+                                   same run) and the transfer budgets
                                    (64 MiB down at 40 MB/s, up at 25 MB/s, or
                                    the step fails); needs /dev/kvm
     ci/lanes/android.sh release    the release APK (arm64-v8a, R8), unsigned
