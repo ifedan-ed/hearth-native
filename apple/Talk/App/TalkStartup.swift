@@ -44,9 +44,6 @@ enum TalkStartup {
                 let talk = try CoreTalk(core: core)
                 return (talk, talk.events)
             }
-            // The session Hearth shares, read again at each return to the front.
-            let secrets = settings.secrets
-            app.session.keptCheck = { secrets.get(key: "session") != nil }
             app.onUnread = { count in Badge.set(count) }
             let calls = CallCenter(app: app, useCallKit: !samples) { () -> any CallMedia & CallStage in
                 if samples { return SampleMedia(sample: Samples.url) }

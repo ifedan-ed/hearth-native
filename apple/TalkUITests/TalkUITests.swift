@@ -115,6 +115,54 @@ final class TalkUITests: XCTestCase {
         shot("standin", "02-answered")
     }
 
+    /// One sign-in for both apps (the app handoff): Hearth signed in, Talk
+    /// offers "Continue as", Hearth confirms, Talk opens signed in; then
+    /// Hearth's sign-out ends Talk's session. Hearth is installed beside
+    /// Talk by ci/apple/talk-tests.sh.
+    func testHandoff() throws {
+        let hearth = XCUIApplication(bundleIdentifier: "com.danvics.hearth")
+        hearth.launchEnvironment["HEARTH_TEST_ORIGIN"] = env["HN_STANDIN_ORIGIN"]
+        hearth.launchEnvironment["HEARTH_TEST_RESET"] = "1"
+        hearth.launchEnvironment["HEARTH_TEST_NO_OFFER"] = "1"
+        hearth.launch()
+        let login = hearth.descendants(matching: .any).matching(identifier: "signin.login").firstMatch
+        XCTAssertTrue(login.waitForExistence(timeout: 20), "Hearth's sign-in")
+        login.tap()
+        login.typeText("demo")
+        let password = hearth.descendants(matching: .any).matching(identifier: "signin.password").firstMatch
+        password.tap()
+        password.typeText("demo")
+        hearth.descendants(matching: .any).matching(identifier: "signin.submit").firstMatch.tap()
+        XCTAssertTrue(hearth.descendants(matching: .any).matching(identifier: "home").firstMatch.waitForExistence(timeout: 20))
+
+        launch(reset: true, samples: false)
+        wait("signin.handoff")
+        shot("handoff", "01-continue-as")
+        tap("signin.handoff")
+        let allow = hearth.descendants(matching: .any).matching(identifier: "handoff.allow").firstMatch
+        XCTAssertTrue(allow.waitForExistence(timeout: 20), "Hearth asks to allow")
+        shot("handoff", "02-allow")
+        allow.tap()
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 20), "back in Talk")
+        wait("chat.Ben Okafor", timeout: 30)
+        shot("handoff", "03-signed-in")
+
+        // Hearth signs out: Talk's session ends with it.
+        hearth.activate()
+        hearth.descendants(matching: .any).matching(identifier: "settings.open").firstMatch.tap()
+        let signOut = hearth.descendants(matching: .any).matching(identifier: "settings.signout").firstMatch
+        for _ in 0..<6 where !signOut.isHittable { hearth.swipeUp() }
+        signOut.tap()
+        let confirm = hearth.descendants(matching: .any).matching(identifier: "settings.signout.confirm").firstMatch
+        if confirm.waitForExistence(timeout: 5) { confirm.tap() } else {
+            hearth.buttons.matching(NSPredicate(format: "label == 'Sign out' AND identifier != 'settings.signout'")).firstMatch.tap()
+        }
+        XCTAssertTrue(login.waitForExistence(timeout: 20), "Hearth signed out")
+        app.activate()
+        wait("signin.login", timeout: 30)
+        shot("handoff", "04-talk-signed-out")
+    }
+
     // MARK: Helpers
 
     /// Signed in (the stand-in's demo) on the sample chats, Ada's chat open.

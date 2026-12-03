@@ -215,19 +215,20 @@ struct TalkAppModelTests {
         #expect(model.session.account != nil && model.list?.pinned.count == 3 && model.unread == 4)
     }
 
-    @Test func followsHearthsSignOutWhenItComesToTheFront() async {
+    @Test func hearthsSignOutEndsTalksSession() async throws {
         let core = FakeCore()
         core.kept = account()
         core.restored = Restored(account: account(), offline: false)
-        let model = app(core, samples())
-        var kept = false
-        model.session.keptCheck = { kept }
-        await model.cameToFront()
-        #expect(model.session.phase == .signedOut && model.list == nil && core.calls.contains("sign out"))
-        // Hearth signs in again: Talk opens over that session.
-        kept = true
-        await model.cameToFront()
-        #expect(model.session.account != nil && model.list != nil)
+        let events = CoreEvents()
+        let talk = samples()
+        let model = TalkAppModel(core: core, coreEvents: events.stream) { _ in (talk, talk.events) }
+        let run = Task { await model.run() }
+        defer { run.cancel() }
+        // Hearth's app signed out: Talk's handed-over session answers 401,
+        // which the core reports as signed_out.
+        events.signedOut()
+        try await until { model.session.account == nil }
+        #expect(model.list == nil && model.talk == nil)
     }
 
     @Test func aCallComingInIsToldAndCanBeAnswered() async throws {

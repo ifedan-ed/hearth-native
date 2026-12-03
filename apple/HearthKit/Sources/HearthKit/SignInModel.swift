@@ -143,6 +143,12 @@ public final class SignInModel {
         }
     }
 
+    /// Hearth Talk: the code Hearth's app handed over (the app handoff),
+    /// exchanged for a session of Talk's own.
+    public func handoff(code: String) async {
+        await step { [core] in try await core.signInHandoff(code: code) }
+    }
+
     /// Back to the first stage; the core forgets the pending sign-in.
     public func cancel() {
         core.cancelSignIn()

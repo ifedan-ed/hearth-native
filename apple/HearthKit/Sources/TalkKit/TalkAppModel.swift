@@ -64,12 +64,13 @@ public final class TalkAppModel {
         }
     }
 
-    /// The app came to the front: Talk's live stream starts, and Hearth's
-    /// sign-in or sign-out meanwhile is followed.
+    /// The app came to the front: Talk's live stream starts, and the
+    /// account is read again (a session Hearth's sign-out ended answers
+    /// 401, and sign-in shows).
     public func cameToFront() async {
         inFront = true
-        await session.cameToFront()
         talk?.start()
+        await session.refreshAccount()
         list?.reload()
     }
 

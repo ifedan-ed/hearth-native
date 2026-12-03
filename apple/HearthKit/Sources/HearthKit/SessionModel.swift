@@ -1,6 +1,7 @@
-// The session both apps share: signed out or signed in, sign-in's steps,
-// and the session's end. Hearth's AppModel and Hearth Talk's TalkAppModel
-// each hold one and add their own places on top.
+// The session of an app: signed out or signed in, sign-in's steps, and
+// the session's end. Hearth's AppModel and Hearth Talk's TalkAppModel each
+// hold one (each app its own session; Talk's can be made by Hearth's app
+// handoff) and add their own places on top.
 
 import Foundation
 import HearthCore
@@ -8,13 +9,8 @@ import Observation
 
 /// Signed out or signed in, over the core. Made once per process. It never
 /// signs anyone out by itself: only the core's `signed_out` (Hearth
-/// answering 401), the person's own sign-out, or the other app's sign-out
-/// (the shared session gone from the Keychain) do.
-///
-/// Hearth and Hearth Talk keep one session between them (the shared
-/// Keychain group and App Group, docs/plans/native-everything.md, section
-/// 0): ``recheckKept()`` lets each app follow the other's sign-in and
-/// sign-out when it comes to the front.
+/// answering 401: also when Hearth's own app signed out and so ended the
+/// session it handed to Talk) or the person's own sign-out do.
 @MainActor
 @Observable
 public final class SessionModel {
@@ -37,10 +33,6 @@ public final class SessionModel {
     @ObservationIgnored public var onSignedIn: @MainActor (_ account: Account, _ changed: Bool) -> Void = { _, _ in }
     /// Told when the session ends (`wiped`: Hearth wiped this device).
     @ObservationIgnored public var onSignedOut: @MainActor (_ wiped: Bool) -> Void = { _ in }
-    /// Reads whether the shared session is still kept on the device (the
-    /// Keychain, which the app owns); nil where nothing shares it (the
-    /// tests). Read by ``cameToFront()``.
-    @ObservationIgnored public var keptCheck: (@MainActor () -> Bool)?
     /// Told when the check with Hearth at start could not be made (no
     /// network): the cold start's measurement is abandoned.
     @ObservationIgnored public var onRestoreFailed: @MainActor () -> Void = {}
@@ -97,34 +89,9 @@ public final class SessionModel {
         return true
     }
 
-    /// The app came to the front: follows the other app's sign-in or
-    /// sign-out (``recheckKept(kept:)`` with ``keptCheck``'s answer).
-    public func cameToFront() async {
-        guard let keptCheck else { return }
-        await recheckKept(kept: keptCheck())
-    }
-
-    /// The other app may have signed in or out meanwhile. `kept` says whether the shared session is still in the
-    /// Keychain (read by the app, which owns the Keychain). Signed in with
-    /// nothing kept: the other app signed out, so this one does too.
-    /// Signed out with a session kept: the other app signed in, and this
-    /// one opens over it.
-    public func recheckKept(kept: Bool) async {
-        switch (phase, kept) {
-        case (.signedIn, false):
-            await core.signOut()
-            signedOut(wiped: false)
-        case (.signedOut, true):
-            if let a = try? core.restoreKept() {
-                signedIn(a)
-                await restore()
-            }
-        default: break
-        }
-    }
-
-    /// Signs out at the person's request: Hearth ends the session, and the
-    /// device's copy goes, for both apps.
+    /// Signs out at the person's request: Hearth ends the session and the
+    /// device's copy goes (Talk's sign-out ends only Talk's; Hearth's also
+    /// ends the session it handed to Talk).
     public func signOut() async {
         await core.signOut()
         signedOut(wiped: false)

@@ -15,6 +15,10 @@
 	<!-- Talk's own data folder in the App Group (Hearth's is "Hearth"). -->
 	<key>HearthDataFolder</key>
 	<string>Talk</string>
+	<!-- Talk's own Keychain items in the shared group: its own session,
+	     never Hearth's (the app handoff makes it). -->
+	<key>HearthSecretsService</key>
+	<string>com.danvics.hearth.talk.core</string>
 	<!-- Hearth's App Store listing, opened from Settings when Hearth is
 	     not installed. -->
 	<key>HearthStoreId</key>
@@ -32,10 +36,23 @@
 	<string>Calls and voice notes.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Photos to send.</string>
-	<!-- Hearth's scheme, to open Hearth from Settings. -->
+	<!-- Hearth's scheme: Settings opens Hearth, sign-in asks Hearth's
+	     app for the handoff (AppHandoff). -->
 	<key>LSApplicationQueriesSchemes</key>
 	<array>
 		<string>hearth</string>
+	</array>
+	<!-- Talk's scheme: Hearth's app returns the handoff's code by it. -->
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.danvics.hearth.talk</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>hearthtalk</string>
+			</array>
+		</dict>
 	</array>
 </dict>
 </plist>

@@ -6,7 +6,8 @@
 #     which signs the flows in; the chats are the samples
 #     (HEARTH_TEST_TALK=samples, TalkUITests);
 #   - builds Talk and its UI tests once (build-for-testing), optimised,
-#     with the test settings of Config/CI.xcconfig;
+#     with the test settings of Config/CI.xcconfig, and Hearth beside it
+#     (testHandoff signs Talk in through Hearth's app);
 #   - runs them light and dark, at the default and the largest text size,
 #     a fresh stand-in for each, and keeps the screen at the end of each.
 #
@@ -55,6 +56,14 @@ step "build for testing ($device)"
   grep -E -A5 'error:|BUILD FAILED' "$out/logs/build-$device.log" | head -80
   exit 1
 }
+
+step "Hearth beside Talk ($device)"
+xcodebuild -project apple/Hearth.xcodeproj -scheme Hearth -configuration Release -destination "platform=iOS Simulator,id=$udid" \
+  -xcconfig apple/Config/CI.xcconfig -derivedDataPath "$dd" build >"$out/logs/build-hearth-$device.log" 2>&1 || {
+  grep -E -A5 'error:|BUILD FAILED' "$out/logs/build-hearth-$device.log" | head -40
+  exit 1
+}
+xcrun simctl install "$udid" "$dd/Build/Products/Release-iphonesimulator/Hearth.app"
 
 rc=0
 for c in light:default dark:default light:xxxl dark:xxxl; do

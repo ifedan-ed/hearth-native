@@ -6,17 +6,19 @@
 import HearthKit
 import SwiftUI
 import TalkKit
+import UIKit
 
 struct TalkRootView: View {
     /// The server the core was made with (the Server field's first value).
     let origin: URL
     @Environment(TalkAppModel.self) private var app
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
         let colours = HearthColours(primary: app.session.account?.primary ?? "")
         Group {
             if app.session.account == nil {
-                SignInView(model: app.session.signIn, origin: origin, title: "Hearth Talk")
+                SignInView(model: app.session.signIn, origin: origin, title: "Hearth Talk", handoff: handoffOffer)
             } else if app.keyState == .needsPasskey {
                 UnlockView()
             } else if let list = app.list {
@@ -44,6 +46,21 @@ struct TalkRootView: View {
             }
         }
         .task(id: app.session.account?.userId) { await app.openTalk() }
+        // Hearth's app returned the handoff's code (AppHandoff).
+        .onOpenURL { url in
+            guard let code = AppHandoff.code(in: url), app.session.account == nil else { return }
+            Task { await app.session.signIn.handoff(code: code) }
+        }
+    }
+}
+
+extension TalkRootView {
+    /// "Continue as <name>" when Hearth's app is installed and signed in
+    /// here (its name in the App Group; never its token).
+    fileprivate var handoffOffer: HandoffOffer? {
+        guard let name = GroupStore.get(AppHandoff.nameKey), !name.isEmpty,
+              UIApplication.shared.canOpenURL(AppHandoff.request) else { return nil }
+        return HandoffOffer(name: name) { openURL(AppHandoff.request) }
     }
 }
 
