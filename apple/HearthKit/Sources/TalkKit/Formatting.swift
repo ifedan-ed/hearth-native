@@ -18,14 +18,34 @@ public enum Durations {
     }
 }
 
-/// Times and days, as the list and the chat show them.
-public struct ChatTime: Sendable {
+/// Times and days, as the list and the chat show them. The formatters are
+/// made once (a formatter costs far more to make than to use: a chat's
+/// page formats a hundred times); formatting with them is thread-safe.
+public struct ChatTime: @unchecked Sendable {
     public let calendar: Calendar
     public let locale: Locale
+    private let clock: DateFormatter
+    private let weekdayName: DateFormatter
+    private let dayMonth: DateFormatter
+    private let longDate: DateFormatter
+    private let longDateYear: DateFormatter
 
     public init(calendar: Calendar = .current, locale: Locale = .current) {
         self.calendar = calendar
         self.locale = locale
+        func make(_ pattern: String) -> DateFormatter {
+            let f = DateFormatter()
+            f.calendar = calendar
+            f.timeZone = calendar.timeZone
+            f.locale = locale
+            f.dateFormat = pattern
+            return f
+        }
+        clock = make("HH:mm")
+        weekdayName = make("EEEE")
+        dayMonth = make("dd/MM")
+        longDate = make("d MMMM")
+        longDateYear = make("d MMMM yyyy")
     }
 
     /// The list's time column: the time today, "Yesterday", the weekday
@@ -33,10 +53,10 @@ public struct ChatTime: Sendable {
     public func listLabel(_ ms: Int64, now: Date) -> String {
         let date = Self.date(ms)
         switch daysBetween(date, now) {
-        case 0: return time(date)
+        case 0: return clock.string(from: date)
         case 1: return "Yesterday"
-        case 2...6: return weekday(date)
-        default: return format(date, "dd/MM")
+        case 2...6: return weekdayName.string(from: date)
+        default: return dayMonth.string(from: date)
         }
     }
 
@@ -47,13 +67,15 @@ public struct ChatTime: Sendable {
         switch daysBetween(date, now) {
         case 0: return "Today"
         case 1: return "Yesterday"
-        case 2...6: return weekday(date)
-        default: return format(date, calendar.isDate(date, equalTo: now, toGranularity: .year) ? "d MMMM" : "d MMMM yyyy")
+        case 2...6: return weekdayName.string(from: date)
+        default:
+            let thisYear = calendar.isDate(date, equalTo: now, toGranularity: .year)
+            return (thisYear ? longDate : longDateYear).string(from: date)
         }
     }
 
     /// The time in a bubble: 24-hour, as Hearth's web shows it.
-    public func time(_ ms: Int64) -> String { time(Self.date(ms)) }
+    public func time(_ ms: Int64) -> String { clock.string(from: Self.date(ms)) }
 
     /// Whether two moments fall on the same day.
     public func sameDay(_ a: Int64, _ b: Int64) -> Bool {
@@ -63,20 +85,8 @@ public struct ChatTime: Sendable {
     public static func date(_ ms: Int64) -> Date { Date(timeIntervalSince1970: Double(ms) / 1000) }
     public static func ms(_ date: Date) -> Int64 { Int64((date.timeIntervalSince1970 * 1000).rounded()) }
 
-    private func time(_ date: Date) -> String { format(date, "HH:mm") }
-    private func weekday(_ date: Date) -> String { format(date, "EEEE") }
-
     private func daysBetween(_ date: Date, _ now: Date) -> Int {
         calendar.dateComponents([.day], from: calendar.startOfDay(for: date), to: calendar.startOfDay(for: now)).day ?? 0
-    }
-
-    private func format(_ date: Date, _ pattern: String) -> String {
-        let f = DateFormatter()
-        f.calendar = calendar
-        f.timeZone = calendar.timeZone
-        f.locale = locale
-        f.dateFormat = pattern
-        return f.string(from: date)
     }
 }
 
