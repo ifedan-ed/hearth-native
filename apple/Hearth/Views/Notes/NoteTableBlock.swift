@@ -35,6 +35,8 @@ struct NoteTableBlock: View {
     let editable: Bool
     let changed: (NoteLine, _ resized: Bool) -> Void
     let removed: () -> Void
+    /// A cell took or gave up the caret (the note's Done shows meanwhile).
+    let editingChanged: (Bool) -> Void
     @State private var line: NoteLine
     /// The cell last focused (where Add Row and Add Column add, and what
     /// Delete Row and Delete Column remove).
@@ -47,11 +49,13 @@ struct NoteTableBlock: View {
         let column: Int
     }
 
-    init(attachment: NoteBlockAttachment, editable: Bool, changed: @escaping (NoteLine, Bool) -> Void, removed: @escaping () -> Void) {
+    init(attachment: NoteBlockAttachment, editable: Bool, changed: @escaping (NoteLine, Bool) -> Void,
+         removed: @escaping () -> Void, editingChanged: @escaping (Bool) -> Void) {
         self.attachment = attachment
         self.editable = editable
         self.changed = changed
         self.removed = removed
+        self.editingChanged = editingChanged
         _line = State(initialValue: attachment.line)
     }
 
@@ -68,7 +72,10 @@ struct NoteTableBlock: View {
             .frame(height: CGFloat(max(line.table.count, 1)) * NoteTableMetrics.row + 1)
             if editable { controls }
         }
-        .onChange(of: focused) { if let f = focused { focus = f } }
+        .onChange(of: focused) {
+            if let f = focused { focus = f }
+            editingChanged(focused != nil)
+        }
         // A table just put in: its first cell takes the caret.
         .onAppear {
             guard attachment.focusOnShow, editable else { return }

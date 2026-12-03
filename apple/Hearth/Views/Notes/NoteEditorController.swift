@@ -77,6 +77,12 @@ final class NoteEditorController: NSObject {
     var drawing: String?
     /// The blocks' views laid over their places, by attachment.
     @ObservationIgnored private var blockViews: [ObjectIdentifier: BlockView] = [:]
+    /// A table's cell has the caret (Done shows then too).
+    var cellEditing = false
+    /// The page's work while it is open: started once with the editor and
+    /// ended by close (a view's task would start it again each time the
+    /// screen came back, and a second run made a new note twice).
+    @ObservationIgnored private var running: Task<Void, Never>?
     /// The format panel is in the keyboard's place.
     private(set) var formatOpen = false
     #if os(iOS)
@@ -128,6 +134,8 @@ final class NoteEditorController: NSObject {
         text.host = self
         configure()
         load()
+        let page = session
+        running = Task { await page.run() }
         session.applyRemote = { [weak self] in self?.apply($0) }
         session.titleChanged = { [weak self] in self?.retitle($0) }
     }
@@ -233,9 +241,18 @@ final class NoteEditorController: NSObject {
     }
 
     /// Ends editing (the Done button).
+    /// Leaves the page: what is left is sent and saved, and the run ends.
+    /// Answers true when an empty new note was dropped.
+    func close() -> Bool {
+        let dropped = session.close()
+        running = nil
+        return dropped
+    }
+
     func done() {
         #if os(iOS)
-        textView.resignFirstResponder()
+        // The text view, or a table's cell.
+        textView.window?.endEditing(true)
         #else
         textView.window?.makeFirstResponder(nil)
         #endif

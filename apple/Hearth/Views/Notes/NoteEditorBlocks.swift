@@ -29,7 +29,8 @@ extension NoteEditorController: NoteBlockHost {
                                              removed: { [weak self, weak attachment] in
                                                  guard let self, let attachment else { return }
                                                  self.removeBlock(attachment)
-                                             }))
+                                             },
+                                             editingChanged: { [weak self] on in self?.cellEditing = on }))
         case .rule:
             content = AnyView(NoteRuleBlock())
         default:

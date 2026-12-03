@@ -77,7 +77,7 @@ struct NoteScreen: View {
         .confirmationDialog("Delete note", isPresented: $deleteAsked) {
             Button("Delete", role: .destructive) {
                 let page = controller?.session.id ?? id
-                controller?.session.close()
+                _ = controller?.close()
                 controller = nil
                 Task { await notes.delete(page) }
                 close()
@@ -85,13 +85,11 @@ struct NoteScreen: View {
             .accessibilityIdentifier("note.delete.confirm")
         }
         .onAppear(perform: open)
-        .task(id: controller == nil) {
-            guard let controller else { return }
-            await controller.session.run()
-        }
+        // The page is left only when the screen goes for good: a drawing,
+        // a picker or a sheet over it also makes it disappear for a while.
         .onDisappear {
-            guard let controller else { return }
-            if controller.session.close() { notes.reload() }
+            guard let controller, !presenting(controller) else { return }
+            if controller.close() { notes.reload() }
         }
     }
 
@@ -128,6 +126,11 @@ struct NoteScreen: View {
         }
     }
 
+    /// Something is shown over the note (it comes back after).
+    private func presenting(_ c: NoteEditorController) -> Bool {
+        c.drawing != nil || attach != nil || moveShown || deleteAsked
+    }
+
     /// The drawing open in the drawing editor.
     private func drawing(_ c: NoteEditorController) -> Binding<DrawingItem?> {
         Binding(get: { c.drawing.map(DrawingItem.init) }, set: { c.drawing = $0?.src })
@@ -141,7 +144,7 @@ struct NoteScreen: View {
                 .accessibilityIdentifier("note.share")
             more(c)
         }
-        if c.editing {
+        if c.editing || c.cellEditing {
             ToolbarSpacer(.fixed, placement: .topBarTrailing)
             ToolbarItem(placement: .topBarTrailing) {
                 Button(role: .confirm) { c.done() } label: { Image("ic_check") }

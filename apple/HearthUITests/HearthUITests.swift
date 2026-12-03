@@ -261,6 +261,10 @@ final class HearthUITests: XCTestCase {
         #if os(iOS)
         // A swipe towards the end pins the note: Pinned comes first.
         onScreen("note.row.Packing").swipeRight()
+        // A swipe from the test stops at the revealed action: its button
+        // pins (a person's full swipe pins at once).
+        let pin = app.buttons["Pin"].firstMatch
+        if pin.waitForExistence(timeout: 3) { pin.tap() }
         Thread.sleep(forTimeInterval: 1.5)
         shot("notes", "12-pinned")
         // A drawing: drawn with a finger, shown in the note as drawn.
