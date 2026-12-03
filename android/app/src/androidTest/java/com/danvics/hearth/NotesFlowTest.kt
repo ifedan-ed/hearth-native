@@ -118,13 +118,14 @@ class NotesFlowTest {
             compose.onAllNodes(tagStarts("field:"))[3].performClick()
             compose.onAllNodes(tagStarts("field:"))[3].performTextInput(" and tea")
             compose.onAllNodes(tagStarts("field:"))[3].performTextInput("\n")
-            // The new, empty item comes after the line typed in (counted
-            // in the lines shown: the list may have scrolled the first away).
+            // The new, empty item comes after the line typed in (read in the
+            // lines shown: the page may have scrolled the first ones away).
             waitFor("return-in-list") {
                 val t = lineTexts()
-                val i = t.indexOf("Coffee beans and tea")
-                i >= 0 && t.getOrNull(i + 1) == ""
+                val i = t.indexOf("From the web")
+                i > 0 && t[i - 1] == ""
             }
+            compose.onNodeWithTag("note-lines").performScrollToNode(hasText("Coffee beans and tea"))
             typingFrames()
             Device.shot("note-typing")
             leaveNote()
