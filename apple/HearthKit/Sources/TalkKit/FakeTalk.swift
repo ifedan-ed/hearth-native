@@ -328,7 +328,7 @@ struct Samples {
             Chat(id: 9, kind: .direct, name: "Grace Bello", picture: 1, peer: person(12),
                  last: Preview(kind: .voice, text: "0:42", durationMs: 42_000), lastAtMs: at(0, 8, 55), unread: 1),
             Chat(id: 4, kind: .direct, name: "Sam Adeyemi", picture: 0, peer: person(13),
-                 last: Preview(kind: .text, text: "Pitch is booked"), lastAtMs: at(0, 8, 31), typing: ["Sam"]),
+                 last: Preview(kind: .text, text: "On my way"), lastAtMs: at(0, 8, 31), typing: ["Sam"]),
             Chat(id: 13, kind: .direct, name: "Ngozi Eze", picture: 1, peer: person(14),
                  last: Preview(own: true, kind: .text, text: "Thanks, I'll bring the speaker", status: .read), lastAtMs: at(1, 19, 2)),
             Chat(id: 17, kind: .group, name: "Five-a-side", picture: 1,
