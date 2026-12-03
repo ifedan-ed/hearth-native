@@ -134,7 +134,7 @@ impl Files {
     /// Finds files and folders by name on Hearth; the answer is the
     /// [`List::Search`] list.
     pub async fn search_hearth(&self, api: &Client, q: &str) -> Result<bool, Error> {
-        let items = api.files_search(Some(q), Some(100)).await?.items;
+        let items = api.files_search(Some(q), Some(100), None).await?.items;
         let rows: Vec<ListRow> = items.iter().map(|i| plain(entry(i))).collect();
         Ok(self.store.replace_list(List::Search.key(), &rows)?)
     }
