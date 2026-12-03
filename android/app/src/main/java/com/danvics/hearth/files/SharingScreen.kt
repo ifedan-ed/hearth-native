@@ -86,14 +86,26 @@ fun SharingScreen(model: SharingModel, onClose: () -> Unit) {
             )
         },
     ) { padding ->
+        // Each list is read once per composition, and the list's blocks
+        // never come and go: an item read from the model's live list, or a
+        // block added while Sharing was busy, could disagree with the count
+        // the list was measured with (IndexOutOfBounds in the list's
+        // measure, seen as a link was made and a person added).
+        val links = model.links
+        val people = model.people
+        val found = model.found
+        val busy = model.busy
+        val problem = model.problem
         LazyColumn(Modifier.padding(padding).fillMaxSize().testTag("sharing")) {
-            if (model.busy) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
-            model.problem?.let { p ->
-                item { Text(p.ifEmpty { stringResource(R.string.error_offline) }, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(16.dp)) }
+            item(key = "busy") { if (busy) LinearProgressIndicator(Modifier.fillMaxWidth()) }
+            item(key = "problem") {
+                problem?.let { p ->
+                    Text(p.ifEmpty { stringResource(R.string.error_offline) }, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(16.dp))
+                }
             }
             item { Section(R.string.links) }
-            items(model.links.size) { i ->
-                val s = model.links[i]
+            items(links.size) { i ->
+                val s = links[i]
                 ShareRow(
                     title = s.withName.ifEmpty { stringResource(R.string.links) },
                     sub = listOfNotNull(
@@ -121,8 +133,8 @@ fun SharingScreen(model: SharingModel, onClose: () -> Unit) {
                 }
             }
             item { Section(R.string.people) }
-            items(model.people.size) { i ->
-                val s = model.people[i]
+            items(people.size) { i ->
+                val s = people[i]
                 ShareRow(
                     title = s.withName,
                     sub = kindLabel(s.kind)?.let { stringResource(it) },
@@ -141,8 +153,8 @@ fun SharingScreen(model: SharingModel, onClose: () -> Unit) {
                     DropdownMenuItem(text = { Text(stringResource(R.string.stop_sharing)) }, onClick = { model.unshare(s) }, modifier = Modifier.testTag("stop-sharing"))
                 }
             }
-            if (model.canShare) {
-                item {
+            item(key = "add-people") {
+                if (model.canShare) {
                     Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                         OutlinedTextField(
                             query, { query = it; model.find(it) }, singleLine = true,
@@ -152,18 +164,18 @@ fun SharingScreen(model: SharingModel, onClose: () -> Unit) {
                         RolePicker(newRole, model.roles(link = false), Modifier.testTag("new-role")) { newRole = it }
                     }
                 }
-                items(model.found.size) { i ->
-                    val r = model.found[i]
-                    ListItem(
-                        headlineContent = { Text(r.name) },
-                        supportingContent = (r.sub.ifEmpty { null } ?: kindLabel(r.kind)?.let { stringResource(it) })?.let { { Text(it) } },
-                        leadingContent = { Icon(painterResource(R.drawable.ic_people), null) },
-                        modifier = Modifier.clickable {
-                            model.shareWith(r, newRole)
-                            query = ""
-                        }.testTag("recipient:${r.name}"),
-                    )
-                }
+            }
+            items(if (model.canShare) found.size else 0) { i ->
+                val r = found[i]
+                ListItem(
+                    headlineContent = { Text(r.name) },
+                    supportingContent = (r.sub.ifEmpty { null } ?: kindLabel(r.kind)?.let { stringResource(it) })?.let { { Text(it) } },
+                    leadingContent = { Icon(painterResource(R.drawable.ic_people), null) },
+                    modifier = Modifier.clickable {
+                        model.shareWith(r, newRole)
+                        query = ""
+                    }.testTag("recipient:${r.name}"),
+                )
             }
         }
     }
