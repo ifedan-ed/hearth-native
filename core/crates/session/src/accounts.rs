@@ -56,7 +56,10 @@ impl Session {
     /// Makes the app password of a configuration profile and the
     /// profile's one-time address.
     pub async fn dav_profile(&self, device: &str) -> Result<DavProfile, Error> {
-        let r = self.api.native_dav_profile(&types::DavProfileInputBody { device: device_name(device), mailboxes: None }).await;
+        let r = self
+            .api
+            .native_dav_profile(&types::DavProfileInputBody { device: device_name(device), mailboxes: None })
+            .await;
         let p = self.guard(r)?;
         Ok(DavProfile { id: p.id, url: p.url, expires_in: p.expires_in.max(0) as u64 })
     }

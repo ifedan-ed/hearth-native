@@ -688,7 +688,8 @@ impl Hearth {
             !matches!(self.config.platform.as_str(), "ios" | "ipados" | "macos"),
         )?;
         *self.talk.lock().unwrap_or_else(|e| e.into_inner()) = Some(inner.clone());
-        let platform = if matches!(self.config.platform.as_str(), "ios" | "ipados" | "macos") { "ios" } else { "android" };
+        let platform =
+            if matches!(self.config.platform.as_str(), "ios" | "ipados" | "macos") { "ios" } else { "android" };
         Ok(Arc::new(Talk { inner, platform: platform.into(), hearth: Arc::downgrade(&self) }))
     }
 }

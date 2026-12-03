@@ -305,7 +305,8 @@ impl Talk {
     /// A call push to demo's VoIP tokens, as Hearth's APNs sender writes
     /// it (internal/push call.go): the room, the call, the caller; no key.
     fn push_call(&mut self, room: i64, call: i64, caller: &str, video: bool, state: &str) {
-        let tokens: Vec<String> = self.push_tokens.iter().filter(|(k, _)| k == "voip").map(|(_, t)| t.clone()).collect();
+        let tokens: Vec<String> =
+            self.push_tokens.iter().filter(|(k, _)| k == "voip").map(|(_, t)| t.clone()).collect();
         for token in tokens {
             let payload = json!({"aps": {}, "call": {"room": room, "call": call, "caller": caller, "video": video, "state": state}});
             self.pushes.push(json!({"token": token, "payload": payload.to_string()}));

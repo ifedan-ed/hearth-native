@@ -451,7 +451,11 @@ impl State {
             (Method::Post, "/api/v1/push/devices") if signed_in => {
                 let kind = body["kind"].as_str().unwrap_or("alert");
                 let ios = body["platform"] == "ios";
-                let env_ok = if ios { matches!(body["environment"].as_str(), Some("production" | "development")) } else { body["environment"].is_null() };
+                let env_ok = if ios {
+                    matches!(body["environment"].as_str(), Some("production" | "development"))
+                } else {
+                    body["environment"].is_null()
+                };
                 if !matches!(kind, "alert" | "voip") || !(ios || body["platform"] == "android") || !env_ok {
                     return problem(400, "bad_device", "Unknown platform, environment, kind or token");
                 }

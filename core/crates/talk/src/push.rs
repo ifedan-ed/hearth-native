@@ -98,7 +98,8 @@ mod tests {
         let apns = r#"{"aps":{},"call":{"room":7,"call":3,"caller":"Ben Okafor","video":true,"state":"ring"}}"#;
         // As its FCM sender's data message arrives (every value a string).
         let fcm = r#"{"kind":"call","room":"7","call":"3","caller":"Ben Okafor","video":"true","state":"ring"}"#;
-        let want = CallPush { room_id: 7, call_id: 3, caller_name: "Ben Okafor".into(), video: true, state: CallState::Ring };
+        let want =
+            CallPush { room_id: 7, call_id: 3, caller_name: "Ben Okafor".into(), video: true, state: CallState::Ring };
         assert_eq!(call_push(apns), Some(want.clone()));
         assert_eq!(call_push(fcm), Some(want));
         let end = call_push(r#"{"aps":{},"call":{"room":7,"call":3,"state":"end"}}"#).unwrap();
