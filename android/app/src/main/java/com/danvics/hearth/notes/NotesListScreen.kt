@@ -1,5 +1,6 @@
 package com.danvics.hearth.notes
 
+import com.danvics.hearth.shared.R as SharedR
 import android.text.format.DateFormat
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -374,7 +375,7 @@ fun FoldersList(model: NotesModel, onPick: (NoteScopeArg) -> Unit, onBack: (() -
         Column(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = Gutter)) {
             if (onBack != null || account != null) {
                 Row(Modifier.fillMaxWidth().height(52.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (onBack != null) BarIcon(R.drawable.ic_arrow_back, stringResource(R.string.back), "folders-back", onClick = onBack)
+                    if (onBack != null) BarIcon(R.drawable.ic_arrow_back, stringResource(SharedR.string.back), "folders-back", onClick = onBack)
                     Spacer(Modifier.weight(1f))
                     account?.invoke()
                 }

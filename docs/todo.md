@@ -2,6 +2,16 @@
 
 Work agreed but not started, newest first.
 
+- Hearth Talk, after its first test build (2026-12-03):
+  - Apple: testChat timed out once (light, largest text) evaluating the
+    UI query over the sticker's full-screen viewer (Expo build 7a4123ba):
+    find why the viewer's tree is slow there; the iPad Talk job to green.
+  - Ringing a closed Android app: Firebase for com.danvics.hearth.talk
+    (Maintainer), then the FCM message into CallPush.received.
+  - The App Group group.com.danvics.hearth on Talk's App ID (Maintainer), then
+    "Continue as <name>" on iPhone; associated domains for passkeys.
+  - Stickers, GIFs and Copilot in a chat (the core first).
+
 - Android: Report a problem (the app keeps no problem records yet: record
   the core's and the providers' failures as Apple's Diagnostics does,
   then the same one-tap send through the core's send_report).

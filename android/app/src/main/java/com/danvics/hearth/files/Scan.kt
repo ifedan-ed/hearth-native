@@ -1,5 +1,6 @@
 package com.danvics.hearth.files
 
+import com.danvics.hearth.shared.R as SharedR
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
@@ -201,6 +202,6 @@ fun ScanSaveDialog(model: FilesModel, scan: Scan, initialFolder: String, onDone:
                 onDone()
             }, modifier = Modifier.testTag("scan-save")) { Text(stringResource(R.string.save)) }
         },
-        dismissButton = { TextButton(onClick = onDone) { Text(stringResource(R.string.cancel)) } },
+        dismissButton = { TextButton(onClick = onDone) { Text(stringResource(SharedR.string.cancel)) } },
     )
 }

@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Hearth Talk's settings (Config/Hearth.xcconfig). Talk shares no
+	     group with Hearth: its Keychain group is its own and it names no
+	     App Group (its settings and data stay in its own container); one
+	     sign-in for both comes from Hearth's app handoff (AppHandoff). The
+	     standard keys are generated from the build settings
+	     (GENERATE_INFOPLIST_FILE). -->
+	<key>HearthOrigin</key>
+	<string>$(HEARTH_ORIGIN)</string>
+	<key>HearthKeychainGroup</key>
+	<string>$(TALK_KEYCHAIN_GROUP)</string>
+	<!-- Talk's data folder's name (Hearth's is "Hearth"). -->
+	<key>HearthDataFolder</key>
+	<string>Talk</string>
+	<!-- Talk's Keychain items: its own session (the app handoff or its
+	     own sign-in makes it), never Hearth's. -->
+	<key>HearthSecretsService</key>
+	<string>com.danvics.hearth.talk.core</string>
+	<!-- Hearth's App Store listing, opened from Settings when Hearth is
+	     not installed. -->
+	<key>HearthStoreId</key>
+	<string>$(HEARTH_STORE_ID)</string>
+	<!-- APNs' environment of this build, sent with the VoIP token. -->
+	<key>HearthApnsEnvironment</key>
+	<string>$(HEARTH_APNS_ENVIRONMENT)</string>
+	<!-- Calls: sound while the app is behind, VoIP push (PushKit), push. -->
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>audio</string>
+		<string>voip</string>
+		<string>remote-notification</string>
+	</array>
+	<key>NSCameraUsageDescription</key>
+	<string>Video calls and photos to send.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Calls and voice notes.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Photos to send.</string>
+	<!-- Hearth's scheme: Settings opens Hearth, sign-in asks Hearth's
+	     app for the handoff (AppHandoff). -->
+	<key>LSApplicationQueriesSchemes</key>
+	<array>
+		<string>hearth</string>
+	</array>
+	<!-- Talk's scheme: Hearth's app returns the handoff's code by it. -->
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.danvics.hearth.talk</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>hearthtalk</string>
+			</array>
+		</dict>
+	</array>
+</dict>
+</plist>

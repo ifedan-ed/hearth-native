@@ -1,5 +1,6 @@
 package com.danvics.hearth.notes
 
+import com.danvics.hearth.shared.R as SharedR
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
@@ -386,7 +387,7 @@ private fun TopBar(onBack: (() -> Unit)?, editing: Boolean, onShare: () -> Unit,
     val bg = MaterialTheme.colorScheme.background
     androidx.compose.material3.TopAppBar(
         title = {},
-        navigationIcon = { if (onBack != null) BarIcon(R.drawable.ic_arrow_back, stringResource(R.string.back), "note-back", onClick = onBack) },
+        navigationIcon = { if (onBack != null) BarIcon(R.drawable.ic_arrow_back, stringResource(SharedR.string.back), "note-back", onClick = onBack) },
         actions = {
             BarIcon(R.drawable.ic_share, stringResource(R.string.share), "note-share", onClick = onShare)
             BarIcon(R.drawable.ic_more, stringResource(R.string.more), "note-more", onClick = onMore)

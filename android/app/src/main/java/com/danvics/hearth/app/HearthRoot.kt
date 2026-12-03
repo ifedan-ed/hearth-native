@@ -141,13 +141,15 @@ fun HearthRoot(services: CoreServices, passkeys: PasskeyPrompt, links: LinkModel
                 }
                 val activity = androidx.activity.compose.LocalActivity.current
                 SignInScreen(
-                    model, passkeys,
+                    com.danvics.hearth.ui.AppIconLayers(R.drawable.ic_launcher_background, R.drawable.ic_launcher_foreground), model, passkeys,
                     server = services.origin,
                     // Another Hearth kept: the activity is made again over
                     // a core for it (HearthApplication.services).
                     onServerKept = { activity?.recreate() },
                     // Passkeys work for the Hearth the app's assetlinks name.
                     passkeysOffered = services.origin == BuildConfig.HEARTH_ORIGIN,
+                    // Hearth is where a handoff comes from, never where it goes.
+                    continueAs = null, onContinue = {},
                 )
             }
             SessionState.UpdateRequired -> UpdateRequired()

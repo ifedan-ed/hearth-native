@@ -1,5 +1,6 @@
 package com.danvics.hearth.notes
 
+import com.danvics.hearth.shared.R as SharedR
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -254,6 +255,6 @@ private fun LinkDialog(initial: String, onDone: (String) -> Unit, onDismiss: () 
         confirmButton = {
             androidx.compose.material3.TextButton(onClick = { onDone(state.text.toString().trim()) }, modifier = Modifier.testTag("link-ok")) { Text(stringResource(R.string.save)) }
         },
-        dismissButton = { androidx.compose.material3.TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
+        dismissButton = { androidx.compose.material3.TextButton(onClick = onDismiss) { Text(stringResource(SharedR.string.cancel)) } },
     )
 }

@@ -1,0 +1,43 @@
+# One Apple job on an EAS macOS worker (ci/eas-run.sh puts this file at
+# .eas/build/apple.yml of the upload; eas.json's profiles name it and the
+# job). The steps are ci/eas/job.sh's; this file only orders them and
+# keeps the core between builds, by the core's hash, as the workflow on
+# GitHub does: a Swift-only change never builds Rust.
+build:
+  name: Apple job
+  steps:
+    - eas/checkout
+    - run:
+        name: Worker, Xcode, tools
+        command: ci/eas/job.sh setup
+    - run:
+        name: Core hash
+        id: core
+        outputs: [hash]
+        command: set-output hash "$(cat ci/eas/core-hash.txt)"
+    # A miss or a cache error is only logged: the next step builds.
+    - eas/restore_cache:
+        name: Core from the cache
+        inputs:
+          key: apple-core-${ steps.core.hash }
+          path: .work/apple-core
+    - run:
+        name: Core
+        command: ci/eas/job.sh core
+    - eas/save_cache:
+        name: Core to the cache
+        inputs:
+          key: apple-core-${ steps.core.hash }
+          path: .work/apple-core
+    - run:
+        name: Job
+        command: ci/eas/job.sh run
+    - run:
+        name: Results
+        command: ci/eas/job.sh pack
+    - eas/upload_artifact:
+        name: Screenshots, results, logs
+        if: ${ always() }
+        inputs:
+          type: build-artifact
+          path: .work/eas-out.tgz

@@ -1,5 +1,6 @@
 package com.danvics.hearth.files
 
+import com.danvics.hearth.shared.R as SharedR
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -82,7 +83,7 @@ fun SharingScreen(model: SharingModel, onClose: () -> Unit) {
         topBar = {
             TopAppBar(
                 title = { Text(model.item.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                navigationIcon = { IconButton(onClick = onClose, modifier = Modifier.testTag("sharing-close")) { Icon(painterResource(R.drawable.ic_arrow_back), stringResource(R.string.back)) } },
+                navigationIcon = { IconButton(onClick = onClose, modifier = Modifier.testTag("sharing-close")) { Icon(painterResource(R.drawable.ic_arrow_back), stringResource(SharedR.string.back)) } },
             )
         },
     ) { padding ->
@@ -100,7 +101,7 @@ fun SharingScreen(model: SharingModel, onClose: () -> Unit) {
             item(key = "busy") { if (busy) LinearProgressIndicator(Modifier.fillMaxWidth()) }
             item(key = "problem") {
                 problem?.let { p ->
-                    Text(p.ifEmpty { stringResource(R.string.error_offline) }, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(16.dp))
+                    Text(p.ifEmpty { stringResource(SharedR.string.error_offline) }, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(16.dp))
                 }
             }
             item { Section(R.string.links) }
@@ -283,7 +284,7 @@ private fun LinkOptions(s: ShareEntry, onDone: (String?, String?) -> Unit, onDis
                 modifier = Modifier.testTag("link-options-ok"),
             ) { Text(stringResource(R.string.save)) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(SharedR.string.cancel)) } },
     )
 }
 

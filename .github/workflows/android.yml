@@ -1,6 +1,6 @@
-# The Android app (ci/lanes/android.sh): the build and the JVM tests, then
-# the UI tests and screenshots on GitHub's KVM emulator, a phone and a
-# tablet, each in light, dark and at font scale 2.0, against the stand-in
+# The Android apps, Hearth and Hearth Talk (ci/lanes/android.sh): the
+# build and the JVM tests, then the UI tests and screenshots on GitHub's
+# KVM emulator, a phone and a tablet, each in light, dark and at font scale 2.0, against the stand-in
 # Hearth. Builds from the mirror are test builds (Hearth's address there is
 # hearth.example); the release APK is built and signed from the Forgejo
 # copy only (ci/lanes/android.sh release, ci/android-sign.sh).
@@ -9,6 +9,11 @@ name: android
 on:
   push:
   workflow_dispatch:
+    inputs:
+      only:
+        description: "HN_ONLY for the emulator step (talk: Hearth Talk's flows alone)"
+        required: false
+        default: ""
 
 env:
   CARGO_TERM_COLOR: never
@@ -61,6 +66,8 @@ jobs:
           path: |
             .work/out
             android/app/build/reports
+            android/talk/build/reports
+            android/shared/build/reports
           retention-days: 14
 
   emulator:
@@ -136,6 +143,7 @@ jobs:
         env:
           HN_OUT: ${{ github.workspace }}/.work/out
           HN_DEVICE: ${{ matrix.device }}
+          HN_ONLY: ${{ inputs.only }}
         with:
           api-level: 35
           target: google_apis

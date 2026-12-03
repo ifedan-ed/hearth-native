@@ -1,5 +1,6 @@
 package com.danvics.hearth.files
 
+import com.danvics.hearth.shared.R as SharedR
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.Alignment
@@ -168,7 +169,7 @@ fun NameDialog(title: Int, confirm: Int, initial: String, onDone: (String) -> Un
             )
         },
         confirmButton = { TextButton(onClick = { onDone(value.text.trim()) }, enabled = ok, modifier = Modifier.testTag("name-ok")) { Text(stringResource(confirm)) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(SharedR.string.cancel)) } },
     )
 }
 
@@ -179,7 +180,7 @@ fun DeleteDialog(e: FileEntry, onDone: () -> Unit, onDismiss: () -> Unit) {
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.delete_confirm, e.name)) },
         confirmButton = { TextButton(onClick = onDone, modifier = Modifier.testTag("delete-ok")) { Text(stringResource(R.string.delete)) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(SharedR.string.cancel)) } },
     )
 }
 
@@ -215,7 +216,7 @@ fun FolderPicker(core: HearthInterface, title: Int, confirm: Int, exclude: Strin
                         leadingContent = {
                             if (stack.size > 1) {
                                 IconButton(onClick = { stack.removeAt(stack.lastIndex) }, modifier = Modifier.testTag("picker-up")) {
-                                    Icon(painterResource(R.drawable.ic_arrow_back), stringResource(R.string.back))
+                                    Icon(painterResource(R.drawable.ic_arrow_back), stringResource(SharedR.string.back))
                                 }
                             }
                         },
@@ -243,7 +244,7 @@ fun FolderPicker(core: HearthInterface, title: Int, confirm: Int, exclude: Strin
                 Text(stringResource(confirm))
             }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(SharedR.string.cancel)) } },
     )
 }
 

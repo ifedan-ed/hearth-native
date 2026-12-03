@@ -103,6 +103,10 @@ final class HearthUITests: XCTestCase {
         XCTAssertGreaterThan(Int(shown) ?? 0, 0, "covered foot: \(inset.label)")
         XCTAssertFalse(element("web.back").exists)
         app.links["Further"].tap()
+        // A tap while the place's page is still loading (its progress line
+        // under the bar) can be lost: once more if nothing followed it
+        // (EAS build 86a6902c, light at the default size).
+        if !element("web.back").waitForExistence(timeout: 8) { app.links["Further"].tap() }
         wait("web.back")
         shot("demo", "06-library-further")
         tap("web.back")

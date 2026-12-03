@@ -1,5 +1,6 @@
 package com.danvics.hearth.accounts
 
+import com.danvics.hearth.shared.R as SharedR
 import android.content.Intent
 import android.net.Uri
 import android.provider.CalendarContract
@@ -124,7 +125,7 @@ fun ContactsCalendarScreen(model: SystemAccountModel, onBack: (() -> Unit)?) {
                                 )
                             }
                         })
-                        is SystemAccountState.Failed -> ({ Text(s.message.ifEmpty { stringResource(R.string.error_offline) }, color = MaterialTheme.colorScheme.error) })
+                        is SystemAccountState.Failed -> ({ Text(s.message.ifEmpty { stringResource(SharedR.string.error_offline) }, color = MaterialTheme.colorScheme.error) })
                         else -> null
                     },
                     modifier = Modifier.testTag("accounts-state"),

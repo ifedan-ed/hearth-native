@@ -1,5 +1,6 @@
 package com.danvics.hearth.notes
 
+import com.danvics.hearth.shared.R as SharedR
 import android.util.Log
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
@@ -144,7 +145,7 @@ fun InkScreen(core: HearthInterface, files: PageFiles, src: String, work: Corout
                 Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 4.dp).height(64.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                BarIcon(R.drawable.ic_arrow_back, stringResource(R.string.back), "ink-back") { close.value() }
+                BarIcon(R.drawable.ic_arrow_back, stringResource(SharedR.string.back), "ink-back") { close.value() }
                 Spacer(Modifier.weight(1f))
                 if (m != null) {
                     BarIcon(R.drawable.ic_undo, stringResource(R.string.undo), "ink-undo", enabled = m.canUndo) { m.undo() }
