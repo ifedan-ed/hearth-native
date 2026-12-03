@@ -41,7 +41,7 @@ enum TalkStartup {
                     let talk = FakeTalk(sample: Samples.url)
                     return (talk, talk.events)
                 }
-                let talk = CoreTalk(core: core)
+                let talk = try CoreTalk(core: core)
                 return (talk, talk.events)
             }
             // The session Hearth shares, read again at each return to the front.
