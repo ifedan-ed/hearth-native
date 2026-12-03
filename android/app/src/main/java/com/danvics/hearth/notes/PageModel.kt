@@ -504,6 +504,14 @@ fun numbering(lines: List<Line>): IntArray {
     return out
 }
 
+/** The numbered items' numbers by their keys (other lines have none). */
+fun numbersByKey(lines: List<Line>): Map<Long, Int> {
+    val n = numbering(lines)
+    val out = HashMap<Long, Int>()
+    for ((i, l) in lines.withIndex()) if (n[i] != 0) out[l.key] = n[i]
+    return out
+}
+
 /** The page's words as plain text (sharing): the title, then each line,
  *  items with their marks. */
 fun plainText(title: String, lines: List<Line>): String = buildString {

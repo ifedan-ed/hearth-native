@@ -166,7 +166,10 @@ private fun Editor(
     var moving by remember { mutableStateOf(false) }
     var blockMenu by remember { mutableStateOf<Line?>(null) }
     var drawing by remember { mutableStateOf<String?>(null) }
-    val numbers by remember { derivedStateOf { numbering(page.lines) } }
+    // Each numbered item's number, by key. Read through a derived state per
+    // line (below), so a keystroke redraws only the line typed in, never
+    // every line on the screen.
+    val numbers = remember(page) { derivedStateOf { numbersByKey(page.lines) } }
     val editing = WindowInsets.isImeVisible || focused != null
     val columnDp = LocalConfiguration.current.screenWidthDp.coerceAtMost(PAGE_MAX.value.toInt()) - 40
 
@@ -276,7 +279,7 @@ private fun Editor(
                         TitleField(title, editor, page, type, titleFocus) { focused = TITLE }
                     }
                     items(page.lines, key = { it.key }, contentType = { if (it.hasText) 0 else it.kind.ordinal + 1 }) { line ->
-                        val n = page.lines.indexOf(line).let { if (it >= 0 && it < numbers.size) numbers[it] else 0 }
+                        val n by remember(line.key) { derivedStateOf { numbers.value[line.key] ?: 0 } }
                         if (line.hasText) {
                             TextLine(line, n, page, fields, type) { focused = it }
                         } else {
