@@ -208,6 +208,11 @@ struct NoteTextHost: NSViewRepresentable {
 
     func makeNSView(context: Context) -> NSScrollView { controller.scrollView }
     func updateNSView(_ view: NSScrollView, context: Context) {}
+
+    /// Whatever the column offers: a scroll view has no size of its own.
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSScrollView, context: Context) -> CGSize? {
+        CGSize(width: proposal.width ?? 400, height: proposal.height ?? 400)
+    }
 }
 #endif
 

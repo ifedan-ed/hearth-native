@@ -150,6 +150,12 @@ final class NoteEditorController: NSObject {
         tv.autoresizingMask = [.width]
         tv.textContainer?.widthTracksTextView = true
         tv.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+        // No width of its own: the text view takes the scroll view's, so the
+        // note never pushes the list beside it out of the window.
+        tv.minSize = NSSize(width: 0, height: 0)
+        tv.frame = NSRect(x: 0, y: 0, width: 400, height: 400)
+        scrollView.hasHorizontalScroller = false
+        scrollView.autohidesScrollers = true
         tv.delegate = self
         tv.textStorage?.delegate = self
         tv.setAccessibilityIdentifier("note.text")

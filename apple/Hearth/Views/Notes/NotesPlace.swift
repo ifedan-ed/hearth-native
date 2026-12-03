@@ -95,7 +95,7 @@ struct NotesSplit: View {
                     .background(Color(colours.page))
                 }
             }
-            .frame(maxWidth: .infinity)
+            .frame(minWidth: 0, maxWidth: .infinity)
         }
         .modifier(NotesNotice(notes: notes))
         .onChange(of: requests.pending, initial: true) {
