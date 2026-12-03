@@ -289,6 +289,11 @@ async fn a_new_note_reaches_hearth_and_an_empty_one_does_not() {
     // With a title and a line: made on Hearth, the id follows.
     let id = h.notes_new(Some(4102), false).await.unwrap();
     let (e, run) = open(&h, &id);
+    // A second run of the same page (a screen's task started again) does
+    // nothing: the page is made on Hearth once.
+    let again = e.clone();
+    let second = tokio::spawn(async move { again.run().await });
+    e.set_title("P".into());
     e.set_title("Packing list".into());
     e.edit(0, 1, vec![para("Passport")]).unwrap();
     until("made on Hearth", || !e.id().starts_with("local-")).await;
@@ -300,6 +305,8 @@ async fn a_new_note_reaches_hearth_and_an_empty_one_does_not() {
     let rows = h.notes_list(NoteScopeArg::Section { id: 4102 }, 10, 0, now(), 0).unwrap();
     let made = rows.iter().find(|r| r.title == "Packing list").expect("on Hearth");
     assert_eq!(made.snippet, "Passport");
+    assert_eq!(rows.iter().filter(|r| r.snippet == "Passport" || r.title == "P").count(), 1, "made once");
+    finish(second).await;
     // A Quick Note goes into Quick Notes, made on first use.
     h.notes_new(None, true).await.unwrap();
     let books = h.notes_books().unwrap();

@@ -43,6 +43,9 @@ pub struct PageSession {
     /// A local edit or title change was made (the loop sends it).
     edited: Notify,
     closed: AtomicBool,
+    /// A run loop is going (one per session: a second would create a page
+    /// made on the device twice, and send every edit twice).
+    running: AtomicBool,
 }
 
 /// The page's state in memory.
@@ -141,6 +144,7 @@ impl PageSession {
             }),
             edited: Notify::new(),
             closed: AtomicBool::new(false),
+            running: AtomicBool::new(false),
         }))
     }
 
@@ -320,7 +324,21 @@ impl PageSession {
     /// Answers when closed with everything sent and saved, or with
     /// Offline when Hearth could not be reached for what was left (it is
     /// kept on the device and sent by the next refresh).
+    ///
+    /// One run at a time: a second `run` while one is going answers at
+    /// once (a screen's task restarted by the platform must not start a
+    /// second loop: two loops made a new note on Hearth twice).
     pub async fn run(self: Arc<Self>, api: Client) -> Result<(), Error> {
+        if self.running.swap(true, Ordering::SeqCst) {
+            return Ok(());
+        }
+        struct Done<'a>(&'a AtomicBool);
+        impl Drop for Done<'_> {
+            fn drop(&mut self) {
+                self.0.store(false, Ordering::SeqCst);
+            }
+        }
+        let _done = Done(&self.running);
         let mut retry = RETRY_FIRST;
         let mut events: Option<hearth_core_api::EventStream> = None;
         let mut last_presence: Option<Instant> = None;
