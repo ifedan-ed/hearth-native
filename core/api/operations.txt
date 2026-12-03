@@ -21,6 +21,10 @@ signin-guest-code
 signin-guest-verify
 # A web screen signed in from the app's session (a one-time ticket)
 web-ticket
+# Hearth Talk signed in by the Hearth app on the same device (a one-time
+# code: Hearth makes it, Talk exchanges it for a session of its own)
+app-handoff
+app-handoff-exchange
 # The server's API version and the oldest builds it serves
 apps-native
 apps-native-report

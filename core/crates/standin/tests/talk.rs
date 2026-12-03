@@ -249,3 +249,37 @@ async fn talk_end_to_end() {
     h.sign_out().await;
     assert!(!secrets.0.lock().unwrap().keys().any(|k| k.starts_with("talk.")), "Talk's keys left with the account");
 }
+
+/// Hearth Talk signed in by the Hearth app (the app handoff): the code
+/// gives Talk a sign-in of its own, kept in its own secret store; Talk's
+/// sign-out leaves Hearth signed in; Hearth's sign-out ends Talk's.
+#[tokio::test(flavor = "multi_thread")]
+async fn talk_signed_in_by_hearth() {
+    let s = standin();
+    let (one, two, three) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let h = hearth(&s.1, one.path(), Arc::new(Mem::default()));
+    let SignInStep::SignedIn { .. } = h.sign_in("demo".into(), "demo".into()).await.unwrap() else { panic!() };
+
+    let talk_secrets = Arc::new(Mem::default());
+    let talk_app = hearth(&s.1, two.path(), talk_secrets.clone());
+    let code = h.app_handoff("talk".into()).await.unwrap();
+    let SignInStep::SignedIn { account } = talk_app.sign_in_handoff(code.clone()).await.unwrap() else { panic!() };
+    assert_eq!(account.username, "demo");
+    assert!(!talk_secrets.0.lock().unwrap().is_empty(), "the session is kept in Talk's own secret store");
+    let talk = talk_app.talk(Arc::new(Told::default())).unwrap();
+    assert_eq!(talk.open().await.unwrap(), TalkKeyState::Ready);
+    // A code works once.
+    let again = hearth(&s.1, three.path(), Arc::new(Mem::default()));
+    assert!(matches!(again.sign_in_handoff(code).await, Err(CoreError::Refused { status: 401, .. })));
+
+    // Talk's sign-out leaves Hearth signed in.
+    talk_app.sign_out().await;
+    h.refresh_account().await.unwrap();
+
+    // Hearth's sign-out ends Talk's session.
+    let code = h.app_handoff("talk".into()).await.unwrap();
+    let SignInStep::SignedIn { .. } = again.sign_in_handoff(code).await.unwrap() else { panic!() };
+    again.refresh_account().await.unwrap();
+    h.sign_out().await;
+    assert!(matches!(again.refresh_account().await, Err(CoreError::SignedOut)));
+}

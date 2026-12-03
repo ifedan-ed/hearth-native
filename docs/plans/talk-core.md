@@ -280,6 +280,21 @@ push yet), stickers from packs (Hearth lists no packs through the API
 the apps can use), GIFs (GIPHY's key is the server's), Copilot in a chat,
 threads (web only, as decided).
 
+## 7b. One sign-in for both apps (the app handoff)
+
+Approved by main (2026-12-03). The Hearth app, signed in, calls
+`Hearth.app_handoff("talk") -> code` (Hearth's POST /auth/app-handoff,
+Hearth branch app-handoff: 256 random bits, once, 60 seconds) and hands
+the code to Hearth Talk on the device; Talk calls
+`Hearth.sign_in_handoff(code) -> SignInStep`
+(/auth/app-handoff/exchange), which keeps a session of Talk's own in
+Talk's own secret store like any sign-in. Hearth's sign-out, or ending
+its session from the sessions list, ends Talk's (Talk hears 401
+unauthorized, so CoreObserver.signed_out); Talk's sign-out ends only
+Talk's. The two operations are in core/api/openapi.json from Hearth's
+branch (added beside the pinned copy; they reach live with its merge).
+The stand-in does the same (tests/talk.rs, talk_signed_in_by_hearth).
+
 ## 8. Budgets (tests that fail)
 
 - The chat list from the store, 200 rooms each with a last message:
