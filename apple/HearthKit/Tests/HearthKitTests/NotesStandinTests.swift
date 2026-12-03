@@ -38,11 +38,14 @@ struct NotesStandinTests {
         #expect(notes.groups.first?.title == "Today")
         #expect(notes.books.map(\.name).contains("Personal"))
 
+        // Never opened on this device: its lines come with the first sync
+        // of the page's run, handed over as changes from elsewhere.
         let session = try notes.open("p-groceries")
         #expect(session.title == "Groceries")
-        #expect(session.lines.first?.kind == .task)
         let pageRun = Task { await session.run() }
         defer { pageRun.cancel() }
+        try await eventually { session.lines.first?.kind == .task }
+        #expect(session.lines.first?.plain == "Bread")
         // An item added at the end, as Return and typing would.
         let count = session.lines.count
         session.edit(at: count, remove: 0, insert: [.make(.task, runs: [.plain("Tea")], depth: 1)])
