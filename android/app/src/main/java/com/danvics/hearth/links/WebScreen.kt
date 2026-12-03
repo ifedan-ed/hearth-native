@@ -1,5 +1,6 @@
 package com.danvics.hearth.links
 
+import com.danvics.hearth.shared.R as SharedR
 import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -73,7 +74,7 @@ fun WebScreen(
         problem != null -> Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
             HearthTopBar(title, onBack = onBack, actions = actions)
             Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-                EmptyState(R.drawable.ic_offline, problem.orEmpty().ifEmpty { stringResource(R.string.error_offline) }, modifier = Modifier)
+                EmptyState(R.drawable.ic_offline, problem.orEmpty().ifEmpty { stringResource(SharedR.string.error_offline) }, modifier = Modifier)
                 TextButton(onClick = { problem = null; attempt++ }, modifier = Modifier.testTag("web-retry")) { Text(stringResource(R.string.retry)) }
             }
         }

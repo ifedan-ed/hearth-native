@@ -1,5 +1,6 @@
 package com.danvics.hearth.ui
 
+import com.danvics.hearth.shared.R as SharedR
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -66,7 +67,7 @@ fun HearthTopBar(
         navigationIcon = {
             if (onBack != null) {
                 IconButton(onClick = onBack, modifier = Modifier.testTag(backTag)) {
-                    Icon(painterResource(R.drawable.ic_arrow_back), stringResource(R.string.back))
+                    Icon(painterResource(R.drawable.ic_arrow_back), stringResource(SharedR.string.back))
                 }
             }
         },

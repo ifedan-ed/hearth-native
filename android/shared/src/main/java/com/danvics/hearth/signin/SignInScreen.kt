@@ -47,7 +47,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
-import com.danvics.hearth.R
+import androidx.annotation.DrawableRes
+import com.danvics.hearth.shared.R
 import com.danvics.hearth.platform.PasskeyPrompt
 
 /**
@@ -55,15 +56,21 @@ import com.danvics.hearth.platform.PasskeyPrompt
  * there is checked and kept, then [onServerKept] starts the app again
  * over it), username or email and password, or a passkey (offered only
  * for the Hearth they were registered with: [passkeysOffered]); then the
- * second factor the account has. Labels and controls only.
+ * second factor the account has. Labels and controls only. [mark] is
+ * the app's own mark over the form (Hearth's or Hearth Talk's).
+ * [continueAs] is the name Hearth is signed in as on this device (Hearth
+ * Talk's handoff, Handoff); its button runs [onContinue]. Hearth passes null.
  */
 @Composable
 fun SignInScreen(
+    @DrawableRes mark: Int,
     model: SignInModel,
     passkeys: PasskeyPrompt,
     server: String,
     onServerKept: () -> Unit,
     passkeysOffered: Boolean,
+    continueAs: String?,
+    onContinue: () -> Unit,
 ) {
     val ui by model.ui.collectAsState()
     ReportDrawn()
@@ -79,14 +86,21 @@ fun SignInScreen(
             verticalArrangement = Arrangement.Center,
         ) {
             Column(Modifier.widthIn(max = 420.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Icon(painterResource(R.drawable.ic_launcher_monochrome), null, Modifier.size(88.dp).align(Alignment.CenterHorizontally), tint = MaterialTheme.colorScheme.primary)
+                Icon(painterResource(mark), null, Modifier.size(88.dp).align(Alignment.CenterHorizontally), tint = MaterialTheme.colorScheme.primary)
                 val other = ui.otherDevice
                 val email = ui.email
                 when {
                     other != null -> OtherDeviceStep(ui, other, model)
                     ui.secondStep -> SecondStep(ui, model, passkeys)
                     email != null -> EmailCodeStep(ui, email, model)
-                    else -> FirstStep(ui, model, passkeys, server, onServerKept, passkeysOffered)
+                    else -> {
+                        if (continueAs != null) {
+                            Button(onClick = onContinue, enabled = !ui.busy, modifier = Modifier.fillMaxWidth().height(52.dp).testTag("continue-as")) {
+                                Text(stringResource(R.string.continue_as, continueAs))
+                            }
+                        }
+                        FirstStep(ui, model, passkeys, server, onServerKept, passkeysOffered)
+                    }
                 }
             }
         }

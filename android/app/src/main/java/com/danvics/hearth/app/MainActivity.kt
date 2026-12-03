@@ -1,5 +1,6 @@
 package com.danvics.hearth.app
 
+import com.danvics.hearth.R
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -28,7 +29,7 @@ class MainActivity : ComponentActivity() {
         // No server typed yet: the Server screen; the activity is made
         // again once one is kept.
         val origin = LaunchOrigin.of(this, intent) ?: run {
-            setContent { com.danvics.hearth.signin.ServerScreen(onKept = ::recreate) }
+            setContent { com.danvics.hearth.signin.ServerScreen(R.drawable.ic_launcher_monochrome, onKept = ::recreate) }
             return
         }
         LaunchOrigin.remember(this, origin)

@@ -35,7 +35,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import com.danvics.hearth.R
+import androidx.annotation.DrawableRes
+import com.danvics.hearth.shared.R
 import com.danvics.hearth.ui.HearthTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -49,7 +50,7 @@ import kotlinx.coroutines.withContext
  * Server field offers it (the last one used).
  */
 @Composable
-fun ServerScreen(onKept: () -> Unit) {
+fun ServerScreen(@DrawableRes mark: Int, onKept: () -> Unit) {
     HearthTheme(primary = "") {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column(
@@ -58,7 +59,7 @@ fun ServerScreen(onKept: () -> Unit) {
                 verticalArrangement = Arrangement.Center,
             ) {
                 Column(Modifier.widthIn(max = 420.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Icon(painterResource(R.drawable.ic_launcher_monochrome), null, Modifier.size(88.dp).align(Alignment.CenterHorizontally), tint = MaterialTheme.colorScheme.primary)
+                    Icon(painterResource(mark), null, Modifier.size(88.dp).align(Alignment.CenterHorizontally), tint = MaterialTheme.colorScheme.primary)
                     ServerField(current = null, onKept = onKept, enabled = true, withContinue = true)
                 }
             }

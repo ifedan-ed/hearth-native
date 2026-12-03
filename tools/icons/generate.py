@@ -14,7 +14,8 @@ package/ folder). Writes, for every entry:
 
 The "talk" list goes the same way into Hearth Talk's own folders
 (android/talk/src/main/res/drawable, apple/Talk/Assets.xcassets/Icons):
-each app ships only the icons it draws.
+each app ships only the icons it draws. The "shared" list goes into
+Android's shared module alone (android/shared: sign-in).
 
 Every Fluent icon at 24 px is a single <path> in a 24x24 box; one that is
 not stops the script rather than being drawn wrong. Drawables named in
@@ -32,6 +33,8 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 TARGETS = {
     "icons": (ROOT / "android/app/src/main/res/drawable", ROOT / "apple/Hearth/Assets.xcassets/Icons"),
     "talk": (ROOT / "android/talk/src/main/res/drawable", ROOT / "apple/Talk/Assets.xcassets/Icons"),
+    # Android's shared library module (sign-in); no Apple folder.
+    "shared": (ROOT / "android/shared/src/main/res/drawable", None),
 }
 
 
@@ -80,13 +83,15 @@ def main() -> None:
     for key, (drawable, iconset) in TARGETS.items():
         # The Apple folder is the script's alone: rebuilt whole, so a name
         # dropped from the list leaves no stale icon behind.
-        shutil.rmtree(iconset, ignore_errors=True)
-        iconset.mkdir(parents=True)
-        (iconset / "Contents.json").write_text(json.dumps({"info": {"author": "xcode", "version": 1}, "properties": {"provides-namespace": False}}, indent=2) + "\n")
+        if iconset is not None:
+            shutil.rmtree(iconset, ignore_errors=True)
+            iconset.mkdir(parents=True)
+            (iconset / "Contents.json").write_text(json.dumps({"info": {"author": "xcode", "version": 1}, "properties": {"provides-namespace": False}}, indent=2) + "\n")
         for name, fluent in spec[key].items():
             data = path_of((icons_dir / f"{fluent}.svg").read_text(), fluent)
             android(drawable, name, fluent, data, spec["version"])
-            apple(iconset, name, data)
+            if iconset is not None:
+                apple(iconset, name, data)
         print(f"{key}: {len(spec[key])} icons written")
 
 if __name__ == "__main__":

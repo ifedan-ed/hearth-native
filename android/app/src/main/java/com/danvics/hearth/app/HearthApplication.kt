@@ -2,12 +2,8 @@ package com.danvics.hearth.app
 
 import android.app.Application
 import android.content.Context
-import android.os.Build
 import android.os.Trace
-import android.provider.Settings
 import com.danvics.hearth.BuildConfig
-import com.danvics.hearth.core.CoreConfig
-import com.danvics.hearth.core.Hearth
 import com.danvics.hearth.core.paletteOf
 import com.danvics.hearth.platform.CoreEvents
 import com.danvics.hearth.platform.KeystoreSealer
@@ -72,28 +68,14 @@ class HearthApplication : Application() {
      *  Server field, signed in). */
     fun hasKeptSession(): Boolean = secrets.get("session") != null
 
-    /** The device's name as the person set it (Settings, About), for
-     *  conflict copies' names and Hearth's list of app passwords; the
-     *  model when there is none. */
-    fun deviceName(): String =
-        Settings.Global.getString(contentResolver, Settings.Global.DEVICE_NAME)?.takeIf { it.isNotBlank() } ?: Build.MODEL
+    /** The device's name (Cores.deviceName). */
+    fun deviceName(): String = Cores.deviceName(this)
 
     private fun create(origin: String): CoreServices {
         Trace.beginSection("hearth.core.create")
         try {
             val events = CoreEvents()
-            // noBackupFilesDir: the store is a cache and the secrets'
-            // key cannot travel (the manifest turns backups off too).
-            val config = CoreConfig(
-                origin = origin,
-                // A folder for each server: the built-in Hearth keeps "core".
-                dataDir = File(noBackupFilesDir, com.danvics.hearth.signin.ServerAddress.folder(origin, BuildConfig.HEARTH_ORIGIN, "core")).path,
-                platform = "android",
-                build = BuildConfig.VERSION_CODE.toUInt(),
-                version = BuildConfig.VERSION_NAME,
-                deviceName = deviceName(),
-            )
-            val hearth = Hearth(config, secrets, events)
+            val hearth = Cores.make(this, origin, BuildConfig.HEARTH_ORIGIN, BuildConfig.VERSION_CODE, BuildConfig.VERSION_NAME, secrets, events)
             Timings.mark("start-core")
             val services = CoreServices(hearth, events, origin) { key -> com.danvics.hearth.core.Updater(hearth, key, packageName) }
             events.onFolderChanged = { path -> com.danvics.hearth.provider.DocumentsNotify.folder(this, path) }

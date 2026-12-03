@@ -102,6 +102,14 @@
             </intent-filter>
         </provider>
 
+        <!-- Hearth Talk's sign-in handoff (shared Handoff): the signed-in
+             name, for apps of Hearth's own signature only. -->
+        <provider
+            android:name=".handoff.HandoffProvider"
+            android:authorities="com.danvics.hearth.handoff"
+            android:exported="true"
+            android:readPermission="com.danvics.hearth.permission.HANDOFF" />
+
         <!-- The camera's picture for an upload. -->
         <provider
             android:name="androidx.core.content.FileProvider"
