@@ -73,7 +73,8 @@ object InkLatency {
 @Composable
 fun InkScreen(core: HearthInterface, files: PageFiles, src: String, work: CoroutineScope, onClose: () -> Unit) {
     val path = remember(src) { files.path(src) }
-    val model by produceState<InkModel?>(null, src) { value = files.ink(src)?.let(::InkModel) }
+    // Drawn here before (its save may still be on its way): as drawn.
+    val model by produceState<InkModel?>(null, src) { value = (InkSaves.latest(src) ?: files.ink(src))?.let(::InkModel) }
     val tools = remember { inkTools() }
     var tool by remember { mutableStateOf(InkTool.Pen) }
     var pen by remember { mutableStateOf(tools.pens.first()) }
