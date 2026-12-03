@@ -11,7 +11,12 @@ impl Files {
     /// the device or Hearth. None: Hearth has no preview of it.
     pub async fn thumbnail(&self, api: &Client, path: &str, px: u32) -> Result<Option<PathBuf>, Error> {
         let path = normal(path);
-        let e = self.store.entry(&path)?.ok_or(Error::NotCached)?;
+        // The folder's row, or a list's (a photo on Home's Recent whose
+        // folder was never opened had no picture: build 14).
+        let e = match self.store.entry(&path)? {
+            Some(e) => e,
+            None => self.store.listed_entry(&path)?.ok_or(Error::NotCached)?,
+        };
         if !e.has_preview {
             return Ok(None);
         }

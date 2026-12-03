@@ -573,7 +573,7 @@ private fun FolderList(model: FilesModel, rows: FolderRows, wide: Boolean, act: 
     val selected = model.selected?.takeIf { wide }
     LazyColumn(
         state = state,
-        contentPadding = underNewButton(wide),
+        contentPadding = UnderNewButton,
         modifier = Modifier
             .fillMaxSize()
             .testTag("folder-list")
@@ -610,10 +610,10 @@ private fun FolderContent(model: FilesModel, rows: FolderRows, wide: Boolean, ac
     }
 }
 
-/** Room under a tablet's list for Files' own New button, so the last row
- *  can be scrolled clear of it (its menu is not under the button). */
-private fun underNewButton(wide: Boolean) =
-    androidx.compose.foundation.layout.PaddingValues(bottom = if (wide) 88.dp else 0.dp)
+/** Room under the list for the New button (Files' own on a tablet, the
+ *  shell's floating one over a phone's content), so the last row can be
+ *  scrolled clear of it: its menu is never under the button. */
+private val UnderNewButton = androidx.compose.foundation.layout.PaddingValues(bottom = 88.dp)
 
 /** A list (favourites, recent, shared), its rows' second lines by kind. */
 @Composable
@@ -623,7 +623,7 @@ private fun ListContent(model: FilesModel, rows: ListRows, wide: Boolean, act: (
         return
     }
     val selected = model.selected?.takeIf { wide }
-    LazyColumn(Modifier.fillMaxSize().testTag("list"), contentPadding = underNewButton(wide)) {
+    LazyColumn(Modifier.fillMaxSize().testTag("list"), contentPadding = UnderNewButton) {
         items(count = rows.count) { i ->
             val r = rows.row(i) ?: return@items
             Item(model, r.entry, r.entry.id == selected?.id, act, subOf(model.place, r))
@@ -647,7 +647,7 @@ private fun EntryList(model: FilesModel, rows: List<FileEntry>, wide: Boolean, a
         return
     }
     val selected = model.selected?.takeIf { wide }
-    LazyColumn(Modifier.fillMaxSize().testTag("list"), contentPadding = underNewButton(wide)) {
+    LazyColumn(Modifier.fillMaxSize().testTag("list"), contentPadding = UnderNewButton) {
         items(rows.size) { i -> Item(model, rows[i], rows[i].path == selected?.path, act) }
     }
 }

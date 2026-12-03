@@ -208,8 +208,14 @@ impl Tree {
                 let px: u32 = q.get("w").and_then(|w| w.parse().ok()).unwrap_or(256).clamp(16, 512);
                 match self.nodes.get(&qpath()) {
                     Some(n) if !n.is_dir && has_preview(&qpath()) => {
-                        let c = (n.id * 47 % 200) as u8;
-                        let img = png::solid(px, px, [40 + c / 2, 90 + c / 3, 140 + c / 4]);
+                        // A picture per file (two colours from its id), a
+                        // page for documents.
+                        let img = if mime(&qpath(), false) == "application/pdf" {
+                            png::page(px, px)
+                        } else {
+                            let c = (n.id * 47 % 200) as u8;
+                            png::picture(px, px, [60 + c / 2, 120 + c / 4, 180 - c / 3], [230 - c / 3, 150 + c / 5, 90 + c / 2])
+                        };
                         let len = img.len();
                         Response::new(
                             200.into(),

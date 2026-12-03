@@ -85,16 +85,18 @@ fun HomeScreen(
     // On a tablet Home keeps a readable width, in the middle.
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(Modifier.widthIn(max = 840.dp).fillMaxSize().testTag("home"), contentPadding = PaddingValues(bottom = 88.dp)) {
-            item { TopSearchBar(onSearch) { account() } }
-            if (filesAppTip) item { FilesAppTip(onFilesApp, onDismissFilesApp) }
-            if (offer != null) item { offer() }
-            item {
+            // Keys throughout: rows replacing the held place must not take
+            // the place's slot (a frame showed a gap and a missing first row).
+            item(key = "search") { TopSearchBar(onSearch) { account() } }
+            if (filesAppTip) item(key = "files-app") { FilesAppTip(onFilesApp, onDismissFilesApp) }
+            if (offer != null) item(key = "offer") { offer() }
+            item(key = "recent-head") {
                 SectionTitle(stringResource(R.string.recent)) {
                     if (recent.count > 0) TextButton(onClick = onSeeAll, modifier = Modifier.testTag("see-all")) { Text(stringResource(R.string.see_all)) }
                 }
             }
             when {
-                recent.count > 0 -> items(minOf(recent.count, RECENT_ON_HOME)) { i ->
+                recent.count > 0 -> items(minOf(recent.count, RECENT_ON_HOME), key = { "recent:" + (recent.row(it)?.entry?.path ?: it) }) { i ->
                     val r = recent.row(i) ?: return@items
                     Box(
                         Modifier.drawWithContent {
@@ -108,18 +110,18 @@ fun HomeScreen(
                         },
                     ) { EntryRow(model.core, r.entry, selected = false, onOpen = onOpen, fetch = model.fetchOf(r.entry)) }
                 }
-                recent.known -> item { EmptyState(R.drawable.ic_clock, stringResource(R.string.nothing_here), modifier = Modifier.fillMaxWidth().heightIn(min = 240.dp)) }
+                recent.known -> item(key = "recent-empty") { EmptyState(R.drawable.ic_clock, stringResource(R.string.nothing_here), modifier = Modifier.fillMaxWidth().heightIn(min = 240.dp)) }
                 // Not read yet and nothing cached: the list's place is
                 // held, no spinner.
-                else -> item { Spacer(Modifier.height(240.dp)) }
+                else -> item(key = "recent-wait") { Spacer(Modifier.height(240.dp)) }
             }
             if (favourites.count > 0) {
-                item {
+                item(key = "favourites-head") {
                     SectionTitle(stringResource(R.string.favourites)) {
                         TextButton(onClick = onSeeFavourites, modifier = Modifier.testTag("see-favourites")) { Text(stringResource(R.string.see_all)) }
                     }
                 }
-                items(minOf(favourites.count, FAVOURITES_ON_HOME)) { i ->
+                items(minOf(favourites.count, FAVOURITES_ON_HOME), key = { "favourite:" + (favourites.row(it)?.entry?.path ?: it) }) { i ->
                     val r = favourites.row(i) ?: return@items
                     EntryRow(model.core, r.entry, selected = false, onOpen = onOpen, fetch = model.fetchOf(r.entry))
                 }
