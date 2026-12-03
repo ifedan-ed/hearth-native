@@ -100,7 +100,10 @@ fun InkScreen(core: HearthInterface, files: PageFiles, src: String, work: Corout
         }
     }
 
+    var closing by remember { mutableStateOf(false) }
     val close = rememberUpdatedState {
+        if (closing) return@rememberUpdatedState
+        closing = true
         m?.let {
             // The page shows what was drawn at once; the save follows.
             InkSaves.keep(src, it.drawing())
