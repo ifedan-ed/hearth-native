@@ -186,13 +186,16 @@ nothing is on the device).
   in its colour; folders filled in the folder blue), the name (16,
   ellipsised in the middle so the extension shows), the second line
   (muted: size and date, or who shared it) with the marks (kept offline,
-  favourite) before it, and the menu button (muted: Android's vertical
-  "⋮", Apple's horizontal "⋯", each platform's own; on Apple no chevron
-  beside it, and the Mac's compact rows keep the chevron instead). The
-  separator runs under the whole row to its trailing edge. A long press
-  on Apple lifts the item's picture above its menu (Files' preview).
-  Thumbnails carry a hairline edge, so a white page shows on a white list.
-  Dates leave out the current year ("28 Nov"; other years "28 Nov 2025").
+  favourite) before it, and on Android the menu button (muted, "⋮").
+  Apple's rows end clean, as Files' do: the menu is a long press, the
+  item's picture lifted above it (Files' preview), with the swipes; the
+  Mac's compact rows keep a folder's chevron and the right click. Names
+  take one line, shortened in the middle. The separator runs under the
+  whole row to its trailing edge. Rows in Favourites' own lists carry no
+  star. Thumbnails carry a hairline edge, so a white page shows on a white
+  list. Dates leave out the current year ("28 Nov"; other years
+  "28 Nov 2025"). Apple's Settings: action rows in the text colour with a
+  chevron, no accent-coloured link text; rows that remove something red.
 - Rows stand on whatever is behind them (clear, never white boxes on a
   grey page).
 - Places in Files: Android phones, soft pill chips under the bar (My

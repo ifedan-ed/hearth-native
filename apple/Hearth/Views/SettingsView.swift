@@ -56,6 +56,7 @@ struct SettingsView: View {
                 } label: {
                     Label { Text("Hearth in the Files app") } icon: { Image("ic_app_files") }
                 }
+                .buttonStyle(SettingsRowStyle())
                 .accessibilityIdentifier("settings.filesapp")
             }
             #endif
@@ -99,11 +100,13 @@ struct SettingsView: View {
                         .accessibilityIdentifier("settings.problems.sent")
                 case .offline:
                     ShareLink("Report a problem", item: Diagnostics.report())
+                        .buttonStyle(SettingsRowStyle())
                         .accessibilityIdentifier("settings.problems.share")
                 default:
                     Button("Report a problem") {
                         Task { await reporter.send(device: Self.deviceKind, text: Diagnostics.report()) }
                     }
+                    .buttonStyle(SettingsRowStyle())
                     .disabled(reporter.state == .sending)
                     .accessibilityIdentifier("settings.problems.send")
                 }
@@ -173,6 +176,7 @@ struct SettingsView: View {
 
     private var connectButton: some View {
         Button("Connect this device") { sync.connect(deviceName: Device.name, browser: browser) }
+            .buttonStyle(SettingsRowStyle())
             .accessibilityIdentifier("sync.connect")
     }
 }
@@ -237,5 +241,27 @@ extension SettingsView {
         #else
         "Mac"
         #endif
+    }
+}
+
+/// A Settings row that does something (opens the Files app, connects,
+/// reports): the label in the text colour and a chevron at its end, as the
+/// system's Settings draws its rows; no accent-coloured link text. Rows
+/// that remove something keep the destructive role's red.
+struct SettingsRowStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var enabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        HStack {
+            configuration.label
+                .foregroundStyle(enabled ? Color.primary : Color.secondary)
+            Spacer(minLength: 8)
+            Image(systemName: "chevron.forward")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(.tertiary)
+                .accessibilityHidden(true)
+        }
+        .contentShape(Rectangle())
+        .opacity(configuration.isPressed ? 0.5 : 1)
     }
 }
