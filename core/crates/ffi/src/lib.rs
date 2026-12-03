@@ -19,10 +19,12 @@ use std::sync::{Arc, Mutex};
 
 mod dav;
 mod files;
+mod pdf;
 mod talk;
 mod updates;
 pub use dav::*;
 pub use files::*;
+pub use pdf::*;
 pub use talk::*;
 pub use updates::*;
 
@@ -723,3 +725,6 @@ impl Hearth {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod pdf_tests;
