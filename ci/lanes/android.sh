@@ -287,6 +287,15 @@ speed() {
   adb shell input keyevent KEYCODE_BACK; sleep 1
   tap Welcome.txt || true; sleep 3
   adb shell input keyevent KEYCODE_BACK; sleep 1
+  # Notes: the list read on the tab's tap, a note opened, typing in it
+  # through the system's keyboard path (each keystroke to its frame).
+  tap Notes last || true; sleep 2
+  tap Groceries || true; sleep 3
+  tap "Coffee beans" || true; sleep 1
+  for w in and tea with honey and lemon; do adb shell input text "$w"; adb shell input keyevent 62; done
+  sleep 2
+  adb shell input keyevent KEYCODE_BACK; sleep 1
+  adb shell input keyevent KEYCODE_BACK; sleep 1
   adb logcat -d -s hearth.timing:I | sed -n 's/.*hearth.timing: //p' > "$out/speed.txt"
   # Signing in from nothing: the app's data cleared, the fields typed
   # (the UI tests' screenshots, kept in the app's own folder, are taken
@@ -307,10 +316,21 @@ speed() {
     $1 == "open-file" { printf "speed-open-file-ms %s\n", $2 }
     $1 == "thumb" { v = $NF + 0; t++; ts += v; if (v > tm) tm = v }
     $1 == "signin-to-home" { printf "speed-signin-to-home-ms %s\n", $2 }
+    $1 == "notes-list-first-rows" { printf "speed-notes-list-first-rows-ms %s (budget 100)\n", $2 }
+    $1 == "notes-open" { printf "speed-notes-open-ms %s (budget 100)\n", $2 }
+    $1 == "notes-keystroke" { v = $2 + 0; kn++; ks += v; if (v > km) km = v }
     END {
       for (k in n) printf "speed-tab-%s-mean-ms %.1f (max %.1f, %d taps; target 100)\n", k, s[k] / n[k], mx[k], n[k]
       if (t) printf "speed-thumbnail-mean-ms %.1f (max %.1f, %d)\n", ts / t, tm, t
+      if (kn) printf "speed-notes-keystroke-mean-ms %.1f (max %.1f, %d keys; budget 16)\n", ks / kn, km, kn
     }' "$out/speed.txt" | tee -a "$out/budgets.txt"
+  # Notes' budgets (plan 5.4) judged on this build: the list from the
+  # device and a note opened within 100 ms, a keystroke drawn within a frame.
+  awk '
+    /^speed-notes-list-first-rows-ms/ && $2 + 0 > 100 { print "notes list over budget: " $2; bad = 1 }
+    /^speed-notes-open-ms/ && $2 + 0 > 100 { print "notes open over budget: " $2; bad = 1 }
+    /^speed-notes-keystroke-mean-ms/ && $2 + 0 > 16 { print "notes keystroke over budget: " $2; bad = 1 }
+    END { exit bad }' "$out/budgets.txt" >&2 || failed+=(notes-budgets)
   # The debug build again, signed in, for the steps after.
   adb install -r -d "$apks/debug/app-debug.apk" >/dev/null
   instrument startup-prepare-again -e class com.danvics.hearth.StartupPrepare

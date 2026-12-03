@@ -287,6 +287,9 @@ class NotesModel(
         /** Typing stopped this long: Hearth is searched too. */
         const val SEARCH_AFTER_MS = 300L
 
+        /** A keystroke in a line to the frame that draws it. */
+        const val KEY_SPAN = "notes-keystroke"
+
         /** A row's tap to the note's first frame. */
         const val OPEN_SPAN = "notes-open"
 

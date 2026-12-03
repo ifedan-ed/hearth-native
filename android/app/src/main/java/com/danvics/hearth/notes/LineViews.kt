@@ -29,6 +29,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -108,6 +109,7 @@ private class LineInput(private val model: PageModel, private val key: Long) : I
         val old = originalText
         val now = asCharSequence()
         if (old.length == now.length && old.toString() == now.toString()) return
+        com.danvics.hearth.app.Timings.start(NotesModel.KEY_SPAN)
         val kept = model.type(key, changeOf(old, now, selection.max)) ?: return
         replace(0, length, kept)
         selection = TextRange(kept.length)
@@ -165,6 +167,11 @@ fun TextLine(
                 .then(if (code) Modifier.background(type.codeFill, RoundedCornerShape(8.dp)).padding(horizontal = 12.dp, vertical = 8.dp) else Modifier)
                 .focusRequester(fields.requester(line.key))
                 .onFocusChanged { if (it.isFocused) onFocus(line.key) }
+                // The keystroke's span ends with the frame that draws it.
+                .drawWithContent {
+                    drawContent()
+                    com.danvics.hearth.app.Timings.end(NotesModel.KEY_SPAN)
+                }
                 .onPreviewKeyEvent { e ->
                     if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                     when {
