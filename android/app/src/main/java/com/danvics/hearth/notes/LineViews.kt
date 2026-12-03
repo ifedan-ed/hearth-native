@@ -60,6 +60,36 @@ import com.danvics.hearth.core.NoteLineKind
 private val LEVEL = 26.dp
 
 /**
+ * A keystroke's two times, logged as the speed lane reads them
+ * (`hearth.timing`): to the frame that draws it (`notes-keystroke`, which
+ * includes waiting for that frame's vsync), and the work done for it
+ * inside that frame (`notes-keystroke-work`: from the later of the key and
+ * the frame's vsync to the line drawn). The work is what must fit in a
+ * frame for typing to keep the frame rate; the wait is the display's.
+ */
+object KeySpan {
+    private var start = 0L
+
+    fun begin() {
+        start = System.nanoTime()
+    }
+
+    fun drawn() {
+        val s = start
+        if (s == 0L) return
+        start = 0L
+        val now = System.nanoTime()
+        val frame = try {
+            android.view.Choreographer.getInstance().frameTimeNanos
+        } catch (e: IllegalStateException) {
+            s
+        }
+        android.util.Log.i("hearth.timing", "${NotesModel.KEY_SPAN} ${"%.1f".format((now - s) / 1e6)}")
+        android.util.Log.i("hearth.timing", "${NotesModel.KEY_SPAN}-work ${"%.1f".format((now - maxOf(s, frame)) / 1e6)}")
+    }
+}
+
+/**
  * Every text field of the open page by its key (lines' and cells'): its
  * state and its focus requester, made when the line is first shown and
  * kept while the page is open, so scrolling a line away and back keeps
@@ -109,7 +139,7 @@ private class LineInput(private val model: PageModel, private val key: Long) : I
         val old = originalText
         val now = asCharSequence()
         if (old.length == now.length && old.toString() == now.toString()) return
-        com.danvics.hearth.app.Timings.start(NotesModel.KEY_SPAN)
+        KeySpan.begin()
         val kept = model.type(key, changeOf(old, now, selection.max)) ?: return
         replace(0, length, kept)
         selection = TextRange(kept.length)
@@ -170,7 +200,7 @@ fun TextLine(
                 // The keystroke's span ends with the frame that draws it.
                 .drawWithContent {
                     drawContent()
-                    com.danvics.hearth.app.Timings.end(NotesModel.KEY_SPAN)
+                    KeySpan.drawn()
                 }
                 .onPreviewKeyEvent { e ->
                     if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
