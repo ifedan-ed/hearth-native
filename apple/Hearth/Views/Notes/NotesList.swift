@@ -35,7 +35,6 @@ struct NotesList: View {
             .scrollContentBackground(.hidden)
             .background(Color(colours.pageBackground))
             .navigationTitle(notes.title(of: scope))
-            .navigationSubtitle(NoteFormat.count(notes.count))
             #if os(iOS)
             .navigationBarTitleDisplayMode(.large)
             #endif
@@ -86,6 +85,16 @@ struct NotesList: View {
                     }
                 } header: {
                     header(group.title)
+                } footer: {
+                    // The count at the list's foot, as Apple Notes shows it.
+                    if group.id == notes.groups.last?.id, notes.count > 0 {
+                        Text(NoteFormat.count(notes.count))
+                            .font(.footnote)
+                            .foregroundStyle(Color(colours.muted))
+                            .frame(maxWidth: .infinity)
+                            .padding(.top, 12)
+                            .accessibilityIdentifier("notes.count")
+                    }
                 }
             }
         }
