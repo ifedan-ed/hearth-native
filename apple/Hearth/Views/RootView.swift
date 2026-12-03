@@ -190,7 +190,6 @@ extension SignedInView {
 /// sheet, "Get Hearth Talk", with the way to Hearth's Get the apps page.
 struct TalkHandoff: ViewModifier {
     @Environment(AppModel.self) private var app
-    @Environment(\.openURL) private var openURL
     @State private var offer = false
 
     func body(content: Content) -> some View {
@@ -199,7 +198,12 @@ struct TalkHandoff: ViewModifier {
                 guard case .talk(let path) = app.route else { return }
                 app.routeOpened()
                 guard let url = LinkRouter.talkAppURL(path) else { return }
-                openURL(url) { opened in if !opened { offer = true } }
+                // SystemLinks answers on the main actor. OpenURLAction's
+                // completion came on another thread on the Mac, and setting
+                // the sheet's state there crashed the app (testLinks).
+                Task { @MainActor in
+                    if !(await SystemLinks.open(url)) { offer = true }
+                }
             }
             .sheet(isPresented: $offer) {
                 GetTalkSheet(getTheApps: app.links.getTheApps) { offer = false }
@@ -228,6 +232,8 @@ struct GetTalkSheet: View {
         }
         .padding(24)
         .frame(maxWidth: 420)
+        // A container, so its buttons keep their own identifiers.
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("talk.sheet")
     }
 }
