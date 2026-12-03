@@ -16,11 +16,16 @@ import os
 enum GroupStore {
     private static let log = Logger(subsystem: "com.danvics.hearth", category: "group-store")
 
-    /// The file, in the App Group's container (nil without an App Group:
-    /// the Mac's test build).
+    /// The file: in the App Group's container for an app that names one
+    /// (Info.plist's HearthAppGroup: Hearth and its extensions); in the
+    /// app's own Application Support for one that does not (Hearth Talk,
+    /// which shares nothing with Hearth but the handoff's link). Nil when
+    /// the named group has no container (the Mac's test build).
     private static var url: URL? {
-        guard let group = Bundle.main.object(forInfoDictionaryKey: "HearthAppGroup") as? String, !group.isEmpty,
-              let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) else {
+        guard let group = Bundle.main.object(forInfoDictionaryKey: "HearthAppGroup") as? String, !group.isEmpty else {
+            return URL.applicationSupportDirectory.appending(path: "shared.json")
+        }
+        guard let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) else {
             return nil
         }
         return container.appending(path: "Library/Application Support/shared.json")

@@ -1,5 +1,6 @@
 package com.danvics.hearth
 
+import com.danvics.hearth.shared.R as SharedR
 import android.content.Context
 import android.content.Intent
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -42,7 +43,7 @@ class ServerScreenTest {
             Device.shot("server-empty")
             compose.onNodeWithTag("server").performTextInput("http://127.0.0.1:1")
             compose.onNodeWithTag("server-continue").performClick()
-            compose.waitUntilExactlyOneExists(hasText(ctx.getString(R.string.server_unreachable)), 30_000)
+            compose.waitUntilExactlyOneExists(hasText(ctx.getString(SharedR.string.server_unreachable)), 30_000)
             Device.shot("server-unreachable")
             compose.onNodeWithTag("server").performTextReplacement(Device.origin)
             compose.onNodeWithTag("server-continue").performClick()

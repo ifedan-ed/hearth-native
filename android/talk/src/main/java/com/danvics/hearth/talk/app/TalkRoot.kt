@@ -1,0 +1,184 @@
+package com.danvics.hearth.talk.app
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleStartEffect
+import com.danvics.hearth.core.CoreException
+import com.danvics.hearth.talk.call.LiveKitEngine
+import com.danvics.hearth.talk.model.CoreTalk
+import com.danvics.hearth.talk.model.KeyState
+import com.danvics.hearth.talk.model.TalkEvent
+import com.danvics.hearth.talk.platform.CallPush
+import com.danvics.hearth.talk.platform.Media
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.danvics.hearth.app.SessionModel
+import com.danvics.hearth.app.SessionState
+import com.danvics.hearth.platform.PasskeyPrompt
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import com.danvics.hearth.signin.Handoff
+import com.danvics.hearth.signin.SignInModel
+import com.danvics.hearth.signin.SignInScreen
+import com.danvics.hearth.talk.BuildConfig
+import com.danvics.hearth.talk.R
+import com.danvics.hearth.talk.ui.TalkTheme
+import com.danvics.hearth.talk.ui.talkColours
+
+/**
+ * The app over a real Hearth: Hearth's own sign-in (the shared module's,
+ * with Talk's mark) while signed out, then Talk. The session is Hearth's
+ * SessionModel: it never signs anyone out by itself. Signed in, Talk is
+ * the core's (CoreTalk).
+ */
+@Composable
+fun TalkRoot(core: TalkCore, passkeys: PasskeyPrompt, answer: CallArgs?, onServerKept: () -> Unit) {
+    val session: SessionModel = viewModel(key = "session-${core.origin}") { SessionModel(core.hearth, core.events) }
+    val state by session.session.collectAsState()
+    val signedIn = state as? SessionState.SignedIn
+    TalkTheme(primary = signedIn?.account?.primary.orEmpty()) {
+        when (val s = state) {
+            SessionState.SignedOut -> {
+                val model: SignInModel = viewModel(key = "signin-${core.origin}") { SignInModel(core.hearth, session) }
+                // Hearth signed in on this device: one tap, Hearth confirms,
+                // and its one-time code signs Talk in (Handoff). Without
+                // Hearth, or when it fails, the plain sign-in stays.
+                val context = LocalContext.current
+                var hearthName by remember { mutableStateOf<String?>(null) }
+                LaunchedEffect(Unit) { hearthName = withContext(Dispatchers.IO) { Handoff.signedInName(context) } }
+                val ask = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+                    r.data?.getStringExtra(Handoff.EXTRA_CODE)?.let(model::handoff)
+                }
+                SignInScreen(
+                    com.danvics.hearth.ui.AppIconLayers(R.drawable.ic_launcher_background, R.drawable.ic_launcher_foreground), model, passkeys,
+                    server = core.origin,
+                    onServerKept = onServerKept,
+                    passkeysOffered = core.origin == BuildConfig.HEARTH_ORIGIN,
+                    continueAs = hearthName,
+                    onContinue = { runCatching { ask.launch(Handoff.ask("talk")) } },
+                )
+            }
+            SessionState.UpdateRequired -> Unavailable()
+            is SessionState.SignedIn -> {
+                // One Talk per sign-in (the session's epoch).
+                val talk = remember(s.epoch) {
+                    try {
+                        CoreTalk.of(core.hearth)
+                    } catch (e: CoreException) {
+                        null
+                    }
+                }
+                if (talk == null) Unavailable() else SignedIn(talk, s.account.displayName, core.origin, passkeys, answer, session::signOut)
+            }
+        }
+    }
+}
+
+/**
+ * Signed in: the list draws from the store at once while the key opens
+ * (open()); the live stream runs while the app is in front. When this
+ * device has no key and Hearth keeps no sealed copy, the passkey opens it.
+ */
+@Composable
+private fun SignedIn(talk: CoreTalk, name: String, origin: String, passkeys: PasskeyPrompt, answer: CallArgs?, onSignOut: () -> Unit) {
+    val context = LocalContext.current
+    var key by remember { mutableStateOf(talk.keyState()) }
+    LaunchedEffect(talk) {
+        key = runCatching { talk.open() }.getOrDefault(key)
+        talk.events.collect { e -> if (e is TalkEvent.KeyChanged) key = e.state }
+    }
+    // The device's push token goes to Hearth after the sign-in and
+    // whenever it changes (CallPush; none until the app has Firebase).
+    LaunchedEffect(talk) {
+        CallPush.token(context)?.let { CallPush.tokens.value = it }
+        CallPush.tokens.collect { t -> if (t != null) runCatching { talk.registerPush(t) } }
+    }
+    LifecycleStartEffect(talk) {
+        talk.start()
+        onStopOrDispose { talk.stop() }
+    }
+    if (key == KeyState.NeedsPasskey) {
+        Unlock(talk, passkeys) { key = it }
+        return
+    }
+    val parts = remember(talk) {
+        TalkParts(
+            talk, name, null,
+            recent = { withContext(Dispatchers.IO) { Media.recent(context) } },
+            newCall = { LiveKitEngine(context).let { it to it } },
+        )
+    }
+    TalkShell(parts, origin.removePrefix("https://"), answer, onSignOut)
+}
+
+/** The passkey opens Talk's key (its PRF output, through Credential Manager). */
+@Composable
+private fun Unlock(talk: CoreTalk, passkeys: PasskeyPrompt, onState: (KeyState) -> Unit) {
+    val scope = rememberCoroutineScope()
+    var failed by remember { mutableStateOf(false) }
+    Column(
+        Modifier.fillMaxSize().background(talkColours.page).testTag("talk-unlock"),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+    ) {
+        Icon(painterResource(R.drawable.ic_key), null, Modifier.size(48.dp), tint = talkColours.muted)
+        Button(onClick = {
+            scope.launch {
+                failed = false
+                val answer = runCatching { passkeys.get(talk.passkeyRequest().requestJson) }.getOrNull()
+                val prf = answer?.let(Prf::of)
+                if (prf == null) {
+                    failed = answer != null
+                    return@launch
+                }
+                runCatching { talk.unlockWithPasskey(prf.first, prf.second) }.onSuccess(onState).onFailure { failed = true }
+            }
+        }, modifier = Modifier.padding(top = 24.dp).testTag("unlock")) { Text(stringResource(R.string.unlock)) }
+        if (failed) Text(stringResource(R.string.unlock_failed), color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 12.dp))
+    }
+}
+
+/** A passkey's answer read for Talk: its credential id and the PRF output. */
+internal object Prf {
+    /** (credential id in base64url, the PRF's first result) from the
+     *  WebAuthn response JSON, or null when the passkey gave no PRF output. */
+    fun of(json: String): Pair<String, ByteArray>? {
+        val o = org.json.JSONObject(json)
+        val first = o.optJSONObject("clientExtensionResults")?.optJSONObject("prf")?.optJSONObject("results")?.optString("first")
+        if (first.isNullOrEmpty()) return null
+        return o.getString("id") to android.util.Base64.decode(first, android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING)
+    }
+}
+
+/** Talk cannot run here yet. */
+@Composable
+private fun Unavailable() {
+    Box(Modifier.fillMaxSize().background(talkColours.page).testTag("talk-unavailable"), contentAlignment = Alignment.Center) {
+        Text(stringResource(R.string.talk_unavailable), color = talkColours.muted)
+    }
+}

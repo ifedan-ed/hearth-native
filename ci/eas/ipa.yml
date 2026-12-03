@@ -1,0 +1,29 @@
+# Hearth Talk's ad hoc IPA on an EAS macOS worker (ci/eas-run.sh, job
+# talk-adhoc; eas.json's profile of that name): the release workflow's
+# ios job. The core is always built here, never taken from the cache.
+build:
+  name: Talk ad hoc IPA
+  steps:
+    - eas/checkout
+    - run:
+        name: Worker, Xcode, tools
+        command: ci/eas/job.sh setup
+    - run:
+        name: Core
+        command: ci/eas/job.sh core
+    - run:
+        name: Signed IPA
+        command: ci/eas/ipa.sh talk adhoc
+    - eas/upload_artifact:
+        name: IPA
+        inputs:
+          type: application-archive
+          path: out/ios/*.ipa
+    - run:
+        name: Reports
+        command: tar -czf .work/eas-out.tgz out/ios/*.txt
+    - eas/upload_artifact:
+        name: Verification report, version
+        inputs:
+          type: build-artifact
+          path: .work/eas-out.tgz

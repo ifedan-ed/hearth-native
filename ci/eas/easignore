@@ -1,0 +1,13 @@
+# What never goes up to EAS (ci/eas-run.sh puts this at .easignore of the
+# upload, which is already only the commit's files and the PDF engine):
+# build output and scratch. (android/ stays: the signed build reads the
+# apps' versions from its build files.)
+/target/
+/core/target/
+/.work/
+/apple/Hearth.xcodeproj/
+/apple/HearthKit/.build/
+/apple/HearthKit/Frameworks/
+/fastlane/screenshots/
+/release/
+.DS_Store

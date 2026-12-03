@@ -1,5 +1,8 @@
 // The core's secret store over the Keychain: the session's token and the
-// kept account, in the access group the extensions will share (N1).
+// kept account, in the access group the extensions share (N1). Each app
+// keeps its items under a service of its own (Info.plist's
+// HearthSecretsService): Hearth Talk never reads Hearth's token; its own
+// session comes from the app handoff (AppHandoff) or its own sign-in.
 
 import Foundation
 import HearthCore
@@ -8,7 +11,8 @@ import Security
 
 final class KeychainStore: SecretStore {
     private let group: String
-    private static let service = "com.danvics.hearth.core"
+    /// The app's own service (Hearth and its extensions share one).
+    private static let service = Bundle.main.object(forInfoDictionaryKey: "HearthSecretsService") as? String ?? ""
     private static let log = Logger(subsystem: "com.danvics.hearth", category: "keychain")
 
     init(group: String) {

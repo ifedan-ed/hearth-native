@@ -53,10 +53,9 @@ struct AppModelTests {
         _ = root.entry(at: 220)
         core.rows["/"] = (0..<251).map { entry("/g\($0)") }
         events.folderChanged(path: "/")
-        // The reload runs on the app's own task: waited for (a fixed 50 ms
-        // was too short on a loaded test machine), two seconds at most.
-        for _ in 0..<200 where root.count != 251 { try? await Task.sleep(for: .milliseconds(10)) }
-        #expect(root.count == 251)
+        // Waits for the reload rather than a fixed time: the tests share
+        // the main actor, and a busy moment must not fail this one.
+        try? await until { root.count == 251 }
         let reads = core.pageReads
         #expect(root.entry(at: 220)?.name == "g220")
         #expect(core.pageReads == reads, "the pages on screen were read again with the reload")
@@ -123,7 +122,7 @@ struct MailedCodeTests {
         app.signIn.login = "ada"
         app.signIn.password = "pw"
         await app.signIn.submitCredentials()
-        try await Task.sleep(for: .milliseconds(50))
+        try await until { app.webScreen != nil }
         let screen = try #require(app.webScreen)
         #expect(app.route == nil)
         #expect(screen.exchange.absoluteString == "https://hearth.test/api/v1/auth/web-ticket/exchange")
