@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -320,7 +319,6 @@ private fun TableCell(table: Long, cell: Cell, model: PageModel, fields: Fields,
     BasicTextField(
         state = state,
         modifier = modifier
-            .heightIn(min = 44.dp)
             .padding(horizontal = 10.dp, vertical = 10.dp)
             .focusRequester(fields.requester(cell.key))
             .onFocusChanged { if (it.isFocused) onFocus(cell.key) }

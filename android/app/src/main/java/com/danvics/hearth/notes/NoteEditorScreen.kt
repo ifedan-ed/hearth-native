@@ -78,12 +78,17 @@ import com.danvics.hearth.files.rememberScanner
 import com.danvics.hearth.platform.NotesEvents
 import com.danvics.hearth.ui.hearthColours
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.filterNotNull
+import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
 /** The title's key in [Fields] (lines' and cells' keys start at 1). */
 private const val TITLE = 0L
+
+/** How many frames a caret's move waits for its line's field. */
+private const val FOCUS_FRAMES = 10
 
 /**
  * An open note, full page (Apple Notes' editor in Material's terms): the
@@ -173,22 +178,29 @@ private fun Editor(
     }
 
     // The caret goes where the model asks (a split, a join, a new line):
-    // the line scrolled into view first, so its field exists.
-    LaunchedEffect(page.focus) {
-        val f = page.focus ?: return@LaunchedEffect
-        page.focus = null
-        if (f.title) {
-            title.caretTo(if (f.caret == Int.MAX_VALUE) title.text.length else f.caret)
-            runCatching { titleFocus.requestFocus() }
-            return@LaunchedEffect
+    // the line scrolled into view first, so its field exists, and asked
+    // again over a few frames until the field is there to take it. One
+    // request at a time, each cleared when done (clearing it before would
+    // cancel the work under way).
+    LaunchedEffect(page) {
+        snapshotFlow { page.focus }.filterNotNull().collect { f ->
+            if (drawing != null) {
+                // Drawing: the keyboard stays down; the caret waits.
+            } else if (f.title) {
+                title.caretTo(if (f.caret == Int.MAX_VALUE) title.text.length else f.caret)
+                runCatching { titleFocus.requestFocus() }
+            } else {
+                val index = page.lines.indexOfFirst { it.key == f.key || it.table.any { row -> row.any { c -> c.key == f.key } } }
+                if (index >= 0 && list.layoutInfo.visibleItemsInfo.none { it.key == page.lines[index].key }) list.scrollToItem(index + 1)
+                for (frame in 0 until FOCUS_FRAMES) {
+                    withFrameNanos { }
+                    val state = fields.stateOrNull(f.key) ?: continue
+                    state.caretTo(if (f.caret == Int.MAX_VALUE) state.text.length else f.caret)
+                    if (runCatching { fields.requester(f.key).requestFocus() }.isSuccess) break
+                }
+            }
+            page.focus = null
         }
-        val index = page.lines.indexOfFirst { it.key == f.key || it.table.any { row -> row.any { c -> c.key == f.key } } }
-        if (index < 0) return@LaunchedEffect
-        if (list.layoutInfo.visibleItemsInfo.none { it.key == page.lines[index].key }) list.scrollToItem(index + 1)
-        withFrameNanos { }
-        val state = fields.stateOrNull(f.key) ?: return@LaunchedEffect
-        state.caretTo(if (f.caret == Int.MAX_VALUE) state.text.length else f.caret)
-        runCatching { fields.requester(f.key).requestFocus() }
     }
     // A new note opens with the caret in its title.
     LaunchedEffect(Unit) { if (fresh) page.focus = Focus(TITLE, 0, title = true) }
@@ -304,6 +316,12 @@ private fun Editor(
             }
         }
         drawing?.let { src ->
+            // The keyboard goes while drawing (the tools sit at the foot).
+            LaunchedEffect(src) {
+                formatOpen = false
+                focusManager.clearFocus()
+                focused = null
+            }
             InkScreen(notes.core, files, src, events.pageWork) { drawing = null }
         }
     }

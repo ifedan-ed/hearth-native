@@ -104,6 +104,7 @@ class NotesModel(
             events.renamed.collect { (from, to) ->
                 if (open == from) open = to
                 if (fresh == from) fresh = to
+                reload()
             }
         }
     }

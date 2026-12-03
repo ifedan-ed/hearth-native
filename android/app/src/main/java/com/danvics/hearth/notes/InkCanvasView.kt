@@ -89,7 +89,7 @@ class InkCanvasView(context: Context, private val model: InkModel, private val d
                 // The dry layer has the stroke from the core's outline by
                 // now; the front buffer's copy goes after its next frame.
                 val ids = strokes.keys
-                dry.postOnAnimation { wet.removeFinishedStrokes(ids) }
+                dry.postOnAnimation { if (wet.isAttachedToWindow) wet.removeFinishedStrokes(ids) }
             }
         })
     }
@@ -105,6 +105,14 @@ class InkCanvasView(context: Context, private val model: InkModel, private val d
         width0 = w.toFloat()
         clampPan()
         dry.invalidate()
+    }
+
+    /** Lets go of the front buffer's strokes (the screen is leaving):
+     *  nothing of them is drawn after the view is gone. */
+    fun release() {
+        wet.cancelUnfinishedStrokes()
+        wet.removeFinishedStrokes(wet.finishedStrokes.keys)
+        strokeId = null
     }
 
     /** The saved strokes changed (an undo, a save's merge): drawn again. */

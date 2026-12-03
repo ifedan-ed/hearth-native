@@ -146,6 +146,9 @@ fun InkScreen(core: HearthInterface, files: PageFiles, src: String, work: Corout
                                 view = v
                             }
                         },
+                        // Leaving: the front buffer's strokes let go before the
+                        // view leaves the window.
+                        onRelease = { v -> v.release() },
                         update = { v ->
                             v.tool = tool
                             v.colour = if (tool == InkTool.Highlighter) highlighter else pen

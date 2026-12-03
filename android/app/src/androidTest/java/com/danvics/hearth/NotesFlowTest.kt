@@ -1,6 +1,5 @@
 package com.danvics.hearth
 
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
@@ -17,7 +16,6 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.swipeRight
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.danvics.hearth.Flows.WAIT
@@ -156,14 +154,16 @@ class NotesFlowTest {
             compose.onNodeWithTag("bar-draw").performClick()
             compose.until("ink-canvas")
             compose.waitForIdle()
-            compose.onNodeWithTag("ink-canvas").performTouchInput {
-                for (k in 0 until 6) {
-                    val y = height * (0.15f + 0.1f * k)
-                    swipe(Offset(width * 0.15f, y), Offset(width * 0.8f, y + height * 0.05f), 300L)
-                }
+            // Strokes through the system's own input (real event times, so
+            // the latency is the one a finger meets).
+            val box = compose.onNodeWithTag("ink-canvas").fetchSemanticsNode().boundsInRoot
+            fun stroke(x0: Float, y0: Float, x1: Float, y1: Float) {
+                Device.readShell("input swipe ${(box.left + box.width * x0).toInt()} ${(box.top + box.height * y0).toInt()} ${(box.left + box.width * x1).toInt()} ${(box.top + box.height * y1).toInt()} 400")
             }
+            for (k in 0 until 6) stroke(0.15f, 0.15f + 0.1f * k, 0.8f, 0.2f + 0.1f * k)
             compose.onNodeWithTag("ink-highlighter").performClick()
-            compose.onNodeWithTag("ink-canvas").performTouchInput { swipe(Offset(width * 0.1f, height * 0.3f), Offset(width * 0.9f, height * 0.3f), 300L) }
+            stroke(0.1f, 0.3f, 0.9f, 0.3f)
+            compose.waitForIdle()
             Device.shot("ink")
             val lat = synchronized(InkLatency.samples) { InkLatency.samples.sorted() }
             if (lat.isNotEmpty()) {
@@ -171,7 +171,11 @@ class NotesFlowTest {
                 Device.record("ink-latency-max-ms", lat.last())
             }
             compose.onNodeWithTag("ink-done").performClick()
-            compose.waitUntil(WAIT) { compose.onAllNodes(tagStarts("ink:")).fetchSemanticsNodes().isNotEmpty() }
+            compose.waitUntil(WAIT) {
+                if (compose.onAllNodes(tagStarts("ink:")).fetchSemanticsNodes().isNotEmpty()) return@waitUntil true
+                runCatching { compose.onNodeWithTag("note-lines").performScrollToNode(tagStarts("ink:")) }
+                false
+            }
             Thread.sleep(2500)
             Device.shot("note-ink")
             leaveNote()
