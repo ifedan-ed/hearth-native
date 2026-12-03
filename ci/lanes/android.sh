@@ -494,11 +494,24 @@ links_check() {
   open_ "$origin/calendar/week"
   on_screen phone-links-web-calendar "/calendar/week"
   adb shell input keyevent KEYCODE_BACK
-  # A Talk link: Hearth Talk's, an app of its own (not on the emulator):
-  # "Get Hearth Talk", never a web screen here.
+  # A Talk link: Hearth Talk's, an app of its own, never a web screen
+  # here. With Hearth Talk installed (the lane installs it) the link starts
+  # it; without it, "Get Hearth Talk".
   open_ "$origin/talk/r/42"
-  on_screen phone-links-get-talk "Get Hearth Talk"
-  adb shell input keyevent KEYCODE_BACK
+  if adb shell pm path com.danvics.hearth.talk >/dev/null 2>&1; then
+    sleep 3
+    mkdir -p "$out/shots"
+    adb exec-out screencap -p > "$out/shots/phone-links-talk-app.png"
+    if adb shell dumpsys activity activities | grep -E "mResumedActivity|topResumedActivity" | grep -q "com.danvics.hearth.talk"; then
+      echo "phone-links-talk-app: Hearth Talk in front"
+    else
+      echo "phone-links-talk-app: Hearth Talk not in front" >&2; failed+=(phone-links-talk-app)
+    fi
+    adb shell am force-stop com.danvics.hearth.talk
+  else
+    on_screen phone-links-get-talk "Get Hearth Talk"
+    adb shell input keyevent KEYCODE_BACK
+  fi
   local host; host=$(sed -n 's|^val hearthOrigin = "https://\([^"]*\)"|\1|p' android/app/build.gradle.kts)
   {
     echo "\$ pm get-app-links $pkg"
