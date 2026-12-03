@@ -446,7 +446,8 @@ again when it comes to the front); its data folder is its own ("Talk").
 - Settings: the account, notifications, Hearth (the app, or its App Store
   page), sign out. The app's badge is Talk's unread count.
 - apple/HearthKit/Sources/TalkKit holds its logic (the list, a chat, a
-  call, the attach sheet, the app's state) and the sample chats
+  call, the attach sheet, the app's state), CoreTalk over the core's
+  Talk, and the sample chats
   (FakeTalk) that test builds show with HEARTH_TEST_TALK=samples; it is
   tested on Linux with HearthKit.
 - `ci/apple/talk-tests.sh iphone|ipad` runs TalkUITests on a simulator
