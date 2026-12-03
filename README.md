@@ -256,7 +256,10 @@ trusts only the key in `android/app/build.gradle.kts`.
 Chats and calls in an app of their own (android/talk, package
 com.danvics.hearth.talk), Jetpack Compose and Material 3, Android 10 and
 later, over the same core as Hearth and Hearth's own sign-in (the shared
-module). docs/design.md (Hearth Talk) has the look.
+module). With Hearth signed in on the phone, Talk's sign-in offers
+Continue as: Hearth asks (Sign in to Hearth Talk, Allow) and hands Talk a
+one-time code for a session of its own; Hearth's sign-out ends it.
+docs/design.md (Hearth Talk) has the look.
 
 - Chats: the search field with the account's photo, the pinned chats as
   large photos, then every chat with its photo, last message (the group's
