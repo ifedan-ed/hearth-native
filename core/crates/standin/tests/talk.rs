@@ -81,7 +81,24 @@ impl TalkObserver for Told {
     fn key_state(&self, _: TalkKeyState) {}
 }
 
+/// Counts the app being told it is signed out.
+#[derive(Default)]
+struct Ended(Mutex<u32>);
+impl CoreObserver for Ended {
+    fn folder_changed(&self, _: String) {}
+    fn signed_out(&self) {
+        *self.0.lock().unwrap() += 1;
+    }
+    fn wiped(&self) {}
+    fn transfers_changed(&self) {}
+    fn transfer_progress(&self, _: i64, _: i64, _: i64) {}
+}
+
 fn hearth(origin: &str, dir: &std::path::Path, secrets: Arc<Mem>) -> Arc<Hearth> {
+    hearth_told(origin, dir, secrets, Arc::new(Quiet))
+}
+
+fn hearth_told(origin: &str, dir: &std::path::Path, secrets: Arc<Mem>, observer: Arc<dyn CoreObserver>) -> Arc<Hearth> {
     let config = CoreConfig {
         origin: origin.into(),
         data_dir: dir.display().to_string(),
@@ -90,7 +107,7 @@ fn hearth(origin: &str, dir: &std::path::Path, secrets: Arc<Mem>) -> Arc<Hearth>
         version: "0.1.0".into(),
         device_name: "Test phone".into(),
     };
-    Hearth::new(config, secrets, Arc::new(Quiet)).unwrap()
+    Hearth::new(config, secrets, observer).unwrap()
 }
 
 /// Waits (up to 10 s) until `f` holds.
@@ -133,7 +150,7 @@ async fn talk_end_to_end() {
     let h = hearth(&s.1, dir.path(), secrets.clone());
     let SignInStep::SignedIn { .. } = h.sign_in("demo".into(), "demo".into()).await.unwrap() else { panic!() };
     let told = Arc::new(Told::default());
-    let talk = h.talk(told.clone()).unwrap();
+    let talk = h.clone().talk(told.clone()).unwrap();
     assert_eq!(talk.key_state(), TalkKeyState::Unavailable, "nothing kept yet");
 
     // Open: Hearth's sealed copy, the keys, the list.
@@ -233,7 +250,7 @@ async fn talk_end_to_end() {
     drop(h);
     let h = hearth(&s.1, dir.path(), secrets.clone());
     assert!(h.restore_kept().unwrap().is_some());
-    let talk = h.talk(told.clone()).unwrap();
+    let talk = h.clone().talk(told.clone()).unwrap();
     assert_eq!(talk.key_state(), TalkKeyState::Ready, "the keys open from the secret store, without Hearth");
     let last = talk.messages(room, None, 50).unwrap().pop().unwrap();
     assert_eq!((last.key.as_str(), last.status.clone()), (waiting.key.as_str(), TalkStatus::Sending));
@@ -266,20 +283,26 @@ async fn talk_signed_in_by_hearth() {
     let SignInStep::SignedIn { account } = talk_app.sign_in_handoff(code.clone()).await.unwrap() else { panic!() };
     assert_eq!(account.username, "demo");
     assert!(!talk_secrets.0.lock().unwrap().is_empty(), "the session is kept in Talk's own secret store");
-    let talk = talk_app.talk(Arc::new(Told::default())).unwrap();
+    let talk = talk_app.clone().talk(Arc::new(Told::default())).unwrap();
     assert_eq!(talk.open().await.unwrap(), TalkKeyState::Ready);
     // A code works once.
-    let again = hearth(&s.1, three.path(), Arc::new(Mem::default()));
+    let ended = Arc::new(Ended::default());
+    let again = hearth_told(&s.1, three.path(), Arc::new(Mem::default()), ended.clone());
     assert!(matches!(again.sign_in_handoff(code).await, Err(CoreError::Refused { status: 401, .. })));
 
     // Talk's sign-out leaves Hearth signed in.
     talk_app.sign_out().await;
     h.refresh_account().await.unwrap();
 
-    // Hearth's sign-out ends Talk's session.
+    // Hearth's sign-out ends Talk's session: Talk's own next call hears
+    // 401, and Talk's app is signed out by the core (told, its keys gone).
     let code = h.app_handoff("talk".into()).await.unwrap();
     let SignInStep::SignedIn { .. } = again.sign_in_handoff(code).await.unwrap() else { panic!() };
-    again.refresh_account().await.unwrap();
+    let talk = again.clone().talk(Arc::new(Told::default())).unwrap();
+    assert_eq!(talk.open().await.unwrap(), TalkKeyState::Ready);
     h.sign_out().await;
-    assert!(matches!(again.refresh_account().await, Err(CoreError::SignedOut)));
+    assert!(matches!(talk.sync_rooms().await, Err(CoreError::SignedOut)));
+    assert_eq!(*ended.0.lock().unwrap(), 1, "Talk's app told it is signed out");
+    assert!(again.account().is_none(), "the session forgotten");
+    assert!(again.clone().talk(Arc::new(Told::default())).is_err());
 }
