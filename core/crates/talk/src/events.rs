@@ -1,0 +1,258 @@
+//! Hearth's live stream (`/events`, type `talk`) into the store, the app
+//! told per room (docs/plans/talk-core.md, section 4).
+//!
+//! A new message carries its sealed bytes and its signer, so nothing is
+//! fetched to show it. The stream is a hint: every (re)connection starts
+//! with `hello`, after which the list is read again and the outbox
+//! flushed, so whatever happened while it was down is caught up.
+
+use crate::calls::CallInvite;
+use crate::sync::row_of;
+use crate::{Result, Talk};
+use hearth_core_api::{Error as ApiError, types};
+use hearth_core_store::now_ms;
+use serde::Deserialize;
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::time::Duration;
+
+/// How long someone shows as typing after their last signal.
+const TYPING_MS: i64 = 6000;
+/// The first wait before a dropped stream is opened again; it doubles up
+/// to [`RETRY_MAX`] while it keeps failing (as the web's).
+const RETRY: Duration = Duration::from_secs(1);
+const RETRY_MAX: Duration = Duration::from_secs(30);
+
+/// The live state kept in memory: who types, the stream, calls' keys.
+#[derive(Default)]
+pub(crate) struct Live {
+    /// When this device last said it is typing (Unix ms).
+    pub(crate) typing_sent: i64,
+    /// Per room: who types, until when.
+    pub(crate) typing: HashMap<i64, Vec<(i64, i64)>>,
+    /// The running stream.
+    pub(crate) stream: Option<tokio::task::AbortHandle>,
+    /// Calls' media keys opened from their notices, by (room, seq): the
+    /// key and its place in LiveKit's ring.
+    pub(crate) call_keys: HashMap<(i64, i64), ([u8; 32], u32)>,
+    /// The calls this device is in: call id -> (room, the call notice's
+    /// seq, the key's place now).
+    pub(crate) joined: HashMap<i64, (i64, i64, u32)>,
+}
+
+/// A `talk` event's data (Hearth's internal/talk event).
+#[derive(Debug, Deserialize)]
+pub(crate) struct TalkEvent {
+    pub(crate) t: String,
+    #[serde(default)]
+    pub(crate) room: i64,
+    #[serde(default)]
+    pub(crate) message: Option<types::TalkMessage>,
+    #[serde(default)]
+    pub(crate) user: i64,
+    #[serde(default)]
+    pub(crate) seq: i64,
+    #[serde(default)]
+    pub(crate) signer: Option<types::TalkSigner>,
+    #[serde(default)]
+    pub(crate) presence: Option<types::TalkPresenceState>,
+    #[serde(default)]
+    pub(crate) call: Option<types::TalkCall>,
+    #[serde(default)]
+    pub(crate) ring: bool,
+    #[serde(default)]
+    pub(crate) rekey: bool,
+}
+
+impl Talk {
+    /// Starts the live stream (the app in the foreground); nothing when
+    /// it runs already.
+    pub fn start(self: &Arc<Self>) {
+        let mut live = self.lock_live();
+        if live.stream.as_ref().is_some_and(|h| !h.is_finished()) {
+            return;
+        }
+        let me = self.clone();
+        live.stream = Some(self.rt.spawn(async move { me.run_stream().await }).abort_handle());
+    }
+
+    /// Stops the live stream (the app in the background).
+    pub fn stop(&self) {
+        if let Some(h) = self.lock_live().stream.take() {
+            h.abort();
+        }
+    }
+
+    async fn run_stream(self: Arc<Self>) {
+        let mut wait = RETRY;
+        loop {
+            match self.api.open_events(&self.api.events_request()).await {
+                Ok(mut s) => {
+                    while let Ok(ev) = s.next().await {
+                        wait = RETRY;
+                        match ev.kind.as_str() {
+                            "hello" => {
+                                let _ = self.sync_rooms().await;
+                                self.flush().await;
+                            }
+                            "talk" => {
+                                if let Ok(t) = serde_json::from_str::<TalkEvent>(&ev.data) {
+                                    let _ = self.take_event(t);
+                                }
+                            }
+                            "session_ended" => return,
+                            _ => {}
+                        }
+                    }
+                }
+                // Signed out, wiped or too old: the app's core object hears
+                // it on its own calls; the stream stops.
+                Err(ApiError::SignedOut | ApiError::Wiped | ApiError::UpdateRequired) => return,
+                Err(_) => {}
+            }
+            tokio::time::sleep(wait).await;
+            wait = (wait * 2).min(RETRY_MAX);
+        }
+    }
+
+    /// Takes one `talk` event into the store and tells the app.
+    pub(crate) fn take_event(self: &Arc<Self>, ev: TalkEvent) -> Result<()> {
+        match ev.t.as_str() {
+            "message" => {
+                let Some(m) = ev.message else { return Ok(()) };
+                if let Some(s) = &ev.signer {
+                    self.take_signers(std::slice::from_ref(s))?;
+                }
+                let row = row_of(&m);
+                let known = self.store.talk_room(row.room)?.is_some();
+                self.store.put_talk_messages(std::slice::from_ref(&row))?;
+                if row.kind == hearth_crypt::talk::kind::MESSAGE as i64 && row.reference == 0 {
+                    self.store.talk_room_arrived(row.room, row.seq, row.at, row.sender != self.me)?;
+                }
+                if row.kind == hearth_crypt::talk::kind::NOTICE as i64 {
+                    // A call's key is taken out as the notice opens.
+                    self.open_row(&row);
+                }
+                self.stop_typing(row.room, row.sender);
+                if !known {
+                    self.spawn_sync();
+                }
+                self.observer.room_changed(row.room);
+                self.observer.rooms_changed();
+            }
+            "read" => {
+                let r = self.store.talk_room(ev.room)?.unwrap_or_default();
+                if ev.user == self.me {
+                    let unread = if ev.seq >= r.last_seq { 0 } else { r.unread };
+                    self.store.set_talk_read(ev.room, ev.seq, unread)?;
+                    self.observer.rooms_changed();
+                } else {
+                    if r.peer == ev.user {
+                        self.store.set_talk_peer_read(ev.room, ev.seq)?;
+                    }
+                    self.store.set_talk_member_read(ev.room, ev.user, ev.seq)?;
+                    self.observer.room_changed(ev.room);
+                }
+            }
+            "typing" if ev.user != self.me => {
+                let until = now_ms() + TYPING_MS;
+                {
+                    let mut live = self.lock_live();
+                    let list = live.typing.entry(ev.room).or_default();
+                    list.retain(|(u, _)| *u != ev.user);
+                    list.push((ev.user, until));
+                }
+                self.tell_typing(ev.room);
+                // Told again when it runs out, so the line goes away.
+                let me = self.clone();
+                let room = ev.room;
+                self.rt.spawn(async move {
+                    tokio::time::sleep(Duration::from_millis(TYPING_MS as u64 + 50)).await;
+                    me.tell_typing(room);
+                });
+            }
+            "presence" => {
+                if let Some(p) = ev.presence {
+                    self.store.set_talk_online(p.user, p.state == "online")?;
+                    self.observer.rooms_changed();
+                }
+            }
+            "call" => {
+                let Some(c) = ev.call else { return Ok(()) };
+                let active = c.ended_at.is_none();
+                let json = serde_json::to_string(&c).ok().filter(|_| active);
+                self.store.set_talk_call(c.room, json.as_deref())?;
+                if ev.ring && active && c.started_by != self.me {
+                    let caller_name = self
+                        .store
+                        .talk_people()?
+                        .into_iter()
+                        .find(|p| p.user == c.started_by)
+                        .map(|p| p.name)
+                        .unwrap_or_default();
+                    self.observer.call_incoming(CallInvite {
+                        call_id: c.id,
+                        room_id: c.room,
+                        caller_id: c.started_by,
+                        caller_name,
+                        video: c.video,
+                    });
+                }
+                if !active {
+                    self.lock_live().joined.remove(&c.id);
+                } else if ev.rekey && self.lock_live().joined.contains_key(&c.id) {
+                    self.spawn_rekey(c.room, c.id);
+                }
+                self.observer.call_changed(c.room, c.id, active);
+                self.observer.rooms_changed();
+            }
+            "room" | "keys" => self.spawn_sync(),
+            _ => {}
+        }
+        Ok(())
+    }
+
+    /// Reads the list again in the background.
+    fn spawn_sync(self: &Arc<Self>) {
+        let me = self.clone();
+        self.rt.spawn(async move {
+            let _ = me.sync_rooms().await;
+        });
+    }
+
+    fn stop_typing(&self, room: i64, user: i64) {
+        let had = {
+            let mut live = self.lock_live();
+            live.typing.get_mut(&room).is_some_and(|l| {
+                let before = l.len();
+                l.retain(|(u, _)| *u != user);
+                l.len() != before
+            })
+        };
+        if had {
+            self.tell_typing(room);
+        }
+    }
+
+    fn tell_typing(&self, room: i64) {
+        let names = self.typing_names(room);
+        self.observer.typing(room, names);
+        self.observer.rooms_changed();
+    }
+
+    /// Who types in a room now, by name.
+    pub(crate) fn typing_names(&self, room: i64) -> Vec<String> {
+        let now = now_ms();
+        let users: Vec<i64> = {
+            let mut live = self.lock_live();
+            let Some(list) = live.typing.get_mut(&room) else { return Vec::new() };
+            list.retain(|(_, until)| *until > now);
+            list.iter().map(|(u, _)| *u).collect()
+        };
+        if users.is_empty() {
+            return Vec::new();
+        }
+        let people = self.store.talk_people().unwrap_or_default();
+        users.iter().filter_map(|u| people.iter().find(|p| p.user == *u).map(|p| p.name.clone())).collect()
+    }
+}

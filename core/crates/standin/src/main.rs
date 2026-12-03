@@ -41,6 +41,12 @@
 //!     reset (an account of its own, so tests running beside it are not
 //!     wiped).
 //!
+//!   - Talk (talk.rs): demo's keys released as Hearth's sealed copy, a
+//!     direct chat with Ben and a group, sealed with Hearth's own crypto;
+//!     sends, reads, typing, favourites, attachments, calls and the live
+//!     event stream (`GET /api/v1/events`); Ben answers what demo sends
+//!     and calls when a test asks (`POST /standin/talk/ring`).
+//!
 //! It is a test tool: a thread per request over one locked state, tokens
 //! kept in memory, no TLS.
 
@@ -54,6 +60,7 @@ mod files;
 mod png;
 mod releases;
 mod shares;
+mod talk;
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
@@ -111,9 +118,40 @@ fn handle(state: &Mutex<State>, mut req: Request) {
         let _ = w.flush();
         return;
     }
+    if *req.method() == Method::Get && url.path() == "/api/v1/events" {
+        let bearer = headers.iter().find(|(k, _)| k == "authorization").map(|(_, v)| v.as_str()).unwrap_or("");
+        if bearer == "Bearer s-demo" && state.sessions.contains("s-demo") {
+            let (tx, rx) = std::sync::mpsc::channel();
+            state.talk.open_stream(talk::DEMO, tx);
+            drop(state);
+            return stream_events(req, rx);
+        }
+    }
     let answer = state.answer(req.method(), &url, &headers, body);
     drop(state);
     let _ = req.respond(answer);
+}
+
+/// Writes an event stream on the raw connection, each event the moment it
+/// comes (tiny_http's own responses buffer chunked bodies), with a ping
+/// every 20 seconds as Hearth's; ends when the client goes.
+fn stream_events(req: Request, rx: std::sync::mpsc::Receiver<String>) {
+    use std::io::Write;
+    let mut w = req.into_writer();
+    let head = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nX-Hearth-API: 1\r\nConnection: close\r\n\r\n";
+    if w.write_all(head.as_bytes()).and_then(|_| w.flush()).is_err() {
+        return;
+    }
+    loop {
+        let text = match rx.recv_timeout(std::time::Duration::from_secs(20)) {
+            Ok(t) => t,
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => "event: ping\ndata: {}\n\n".to_string(),
+            Err(_) => return,
+        };
+        if w.write_all(text.as_bytes()).and_then(|_| w.flush()).is_err() {
+            return;
+        }
+    }
 }
 
 /// What a request is answered with.
@@ -165,6 +203,8 @@ struct State {
     releases: releases::Releases,
     /// Problem reports the apps sent (`GET /standin/reports` lists them).
     reports: Vec<Value>,
+    /// Talk: people with keys, rooms, sealed messages, streams.
+    talk: talk::Talk,
 }
 
 impl State {
@@ -191,6 +231,7 @@ impl State {
             self.dav.reset();
             self.wiped = false;
             self.down = false;
+            self.talk = talk::Talk::seeded();
             return json_answer(204, &Value::Null);
         }
         if *m == Method::Post && url.path() == "/standin/network" {
@@ -220,6 +261,27 @@ impl State {
         }
         if let Some(res) = self.releases.route(m, url.path(), &body, signed_in) {
             return res;
+        }
+        if url.path().starts_with("/standin/talk/")
+            && let Some((status, v)) = self.talk.control(url.path(), &body)
+        {
+            return json_answer(status, &v);
+        }
+        if bearer == "s-demo" && signed_in && url.path().starts_with("/api/v1/talk/") {
+            return match self.talk.route(m, url, talk::DEMO, &raw) {
+                Some((status, _, Some(bytes))) => {
+                    let len = bytes.len();
+                    Response::new(
+                        status.into(),
+                        vec![Header::from_bytes("Content-Type", "application/octet-stream").unwrap()],
+                        Box::new(std::io::Cursor::new(bytes)) as Box<dyn std::io::Read + Send>,
+                        Some(len),
+                        None,
+                    )
+                }
+                Some((status, v, None)) => json_answer(status, &v),
+                None => json_answer(404, &json!({"status": 404, "code": "not_found", "message": "Not here"})),
+            };
         }
         if signed_in && let Some(res) = self.tree.route(m, url, headers, raw) {
             return res;

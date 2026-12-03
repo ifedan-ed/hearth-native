@@ -1,0 +1,305 @@
+//! Files in a chat (docs/plans/talk-core.md, section 5): a photo, a file,
+//! a voice note or a comic is Hearth's sealed stream (64 KiB chunks, a
+//! fresh file key, no key block) uploaded as the room's attachment; the
+//! message carries its id and key, as the web's sealFile and openFile.
+//!
+//! Sending: the file is sealed to the account's staging folder at once
+//! (so the upload survives the app stopping) and the send waits in the
+//! outbox until the upload is done. Opening: the sealed bytes are fetched
+//! to the cache, opened chunk by chunk to a plain file beside them, and
+//! the sealed copy removed; later opens read the plain file.
+
+use crate::payload::{FileRef, Payload, Voice, Xkcd};
+use crate::view::Message;
+use crate::{Error, Result, Talk, b64, unb64};
+use hearth_core_api::RawRequest;
+use hearth_crypt::stream::{Header, StreamKey, plain_size};
+use hearth_crypt::talk::kind;
+use std::io::{Read, Write};
+use std::path::Path;
+use std::sync::Arc;
+
+/// The chunk size's exponent: 64 KiB, as the web's.
+const CHUNK_EXP: u8 = 16;
+/// The largest file sealed into a chat (Hearth keeps 26 MiB sealed;
+/// larger ones go through Files, as on the web).
+pub const MAX_FILE: u64 = 25 << 20;
+
+/// A comic Hearth's index found.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Comic {
+    /// Its number.
+    pub num: i64,
+    /// Its title.
+    pub title: String,
+    /// Its alt text.
+    pub alt: String,
+}
+
+impl Talk {
+    /// Sends a photo, video or file from the device, maybe with words.
+    #[allow(clippy::too_many_arguments)]
+    pub fn send_file(
+        self: &Arc<Self>,
+        room: i64,
+        path: &str,
+        mime: &str,
+        name: &str,
+        width: u32,
+        height: u32,
+        caption: &str,
+        reply_to: Option<&str>,
+    ) -> Result<Message> {
+        let (staged, key, size) = self.stage(Path::new(path))?;
+        let file = FileRef {
+            id: 0,
+            key: b64(&key),
+            mime: mime.to_string(),
+            name: name.to_string(),
+            size: size as i64,
+            w: (width > 0).then_some(width),
+            h: (height > 0).then_some(height),
+        };
+        let payload = Payload {
+            v: Some(1),
+            text: (!caption.is_empty()).then(|| caption.to_string()),
+            file: Some(file),
+            reply: self.quote(room, reply_to)?,
+            ..Default::default()
+        };
+        self.enqueue(room, kind::MESSAGE, 0, &payload, Some(staged))
+    }
+
+    /// Sends a voice note: the recording, its length and its loudness in
+    /// 48 steps (0 to 255), drawn before it is fetched.
+    pub fn send_voice(
+        self: &Arc<Self>,
+        room: i64,
+        path: &str,
+        mime: &str,
+        duration_ms: i64,
+        waveform: &[u8],
+    ) -> Result<Message> {
+        let (staged, key, _) = self.stage(Path::new(path))?;
+        let voice = Voice {
+            id: 0,
+            key: b64(&key),
+            mime: mime.to_string(),
+            dur: duration_ms as f64 / 1000.0,
+            wave: b64(waveform),
+        };
+        let payload = Payload { v: Some(1), voice: Some(voice), ..Default::default() };
+        self.enqueue(room, kind::MESSAGE, 0, &payload, Some(staged))
+    }
+
+    /// Comics from Hearth's xkcd index, by number or words.
+    pub async fn xkcd(&self, query: &str) -> Result<Vec<Comic>> {
+        let r = self.api.talk_xkcd(Some(query)).await?;
+        Ok(r.comics.into_iter().map(|c| Comic { num: c.num, title: c.title, alt: c.alt }).collect())
+    }
+
+    /// Sends an xkcd comic: its picture fetched through Hearth and sealed
+    /// into the chat like a sticker, with the comic's card.
+    pub async fn send_xkcd(self: &Arc<Self>, room: i64, comic: &Comic) -> Result<Message> {
+        let plain = self.dir.join("staging").join(format!("xkcd-{}", comic.num));
+        let ans = self.api.fetch_to(&self.api.talk_xkcd_picture_request(comic.num), &plain).await?;
+        if let Some(e) = ans.refusal() {
+            return Err(e.into());
+        }
+        let mime = ans.header("content-type").unwrap_or("image/png").to_string();
+        let staged = self.stage(&plain);
+        let _ = std::fs::remove_file(&plain);
+        let (staged, key, size) = staged?;
+        let pic =
+            FileRef { id: 0, key: b64(&key), mime, name: comic.title.clone(), size: size as i64, w: None, h: None };
+        let payload = Payload {
+            v: Some(1),
+            pic: Some(pic),
+            xkcd: Some(Xkcd { num: comic.num, title: comic.title.clone(), alt: comic.alt.clone() }),
+            ..Default::default()
+        };
+        self.enqueue(room, kind::MESSAGE, 0, &payload, Some(staged))
+    }
+
+    /// Seals a file to the staging folder under a fresh key: the staged
+    /// path, the key and the plain size.
+    fn stage(&self, src: &Path) -> Result<(String, [u8; 32], u64)> {
+        let size = std::fs::metadata(src).map_err(|e| Error::Local(e.to_string()))?.len();
+        if size > MAX_FILE {
+            return Err(Error::Local("larger than a chat takes (25 MB)".into()));
+        }
+        let key = *hearth_crypt::random_key()?;
+        let header = Header::random(CHUNK_EXP)?;
+        let dest = self.dir.join("staging").join(crate::hex(&rand::random::<[u8; 16]>()));
+        seal_file(src, &dest, &key, header).map_err(|e| Error::Local(e.to_string()))?;
+        Ok((dest.to_string_lossy().into_owned(), key, size))
+    }
+
+    /// Uploads a sealed file to the room: its attachment id.
+    pub(crate) async fn upload(&self, room: i64, sealed: &Path) -> Result<i64> {
+        let len = std::fs::metadata(sealed).map_err(|e| Error::Local(e.to_string()))?.len();
+        let mut req: RawRequest = self.api.talk_put_attachment_request(room);
+        req.headers.push(("Content-Type".into(), "application/octet-stream".into()));
+        let ans = self.api.send_file(&req, sealed, 0, len).await?;
+        // A stream operation has no generated answer type: Hearth's
+        // TalkIDOutputBody is {"id": n}.
+        #[derive(serde::Deserialize)]
+        struct Id {
+            id: i64,
+        }
+        let out: Id = ans.decode("talk-put-attachment")?;
+        Ok(out.id)
+    }
+
+    /// A message's file, opened: a plain file's path (fetched and opened
+    /// once, then from the cache).
+    pub async fn attachment(&self, room: i64, key: &str) -> Result<String> {
+        let m = self.message(room, key)?.ok_or(Error::Missing("the message"))?;
+        let media = m.body.media().ok_or(Error::Missing("a file"))?.clone();
+        let plain = self.dir.join("cache").join(format!("{room}-{}{}", media.id, extension(&media.mime, &media.name)));
+        if plain.exists() {
+            return Ok(plain.to_string_lossy().into_owned());
+        }
+        let sealed = plain.with_extension("sealed");
+        let ans = self.api.fetch_to(&self.api.talk_attachment_request(room, media.id), &sealed).await?;
+        if let Some(e) = ans.refusal() {
+            return Err(e.into());
+        }
+        let file_key: [u8; 32] = unb64(&media.key)?.try_into().map_err(|_| Error::Crypto)?;
+        let opened = open_file(&sealed, &plain, &file_key);
+        let _ = std::fs::remove_file(&sealed);
+        if opened.is_err() {
+            let _ = std::fs::remove_file(&plain);
+        }
+        opened?;
+        Ok(plain.to_string_lossy().into_owned())
+    }
+
+    /// A room's picture as a plain file (cached per version), or None.
+    pub async fn picture(&self, room: i64) -> Result<Option<String>> {
+        let Some(r) = self.store.talk_room(room)? else { return Ok(None) };
+        if r.picture == 0 {
+            return Ok(None);
+        }
+        let path = self.dir.join("cache").join(format!("picture-{room}-{}", r.picture));
+        if !path.exists() {
+            let part = path.with_extension("part");
+            let ans = self.api.fetch_to(&self.api.talk_picture_request(room, None, Some(r.picture)), &part).await?;
+            if let Some(e) = ans.refusal() {
+                let _ = std::fs::remove_file(&part);
+                return Err(e.into());
+            }
+            std::fs::rename(&part, &path).map_err(|e| Error::Local(e.to_string()))?;
+        }
+        Ok(Some(path.to_string_lossy().into_owned()))
+    }
+}
+
+/// Writes the payload's file id once its upload is done.
+pub(crate) fn set_id(p: &mut Payload, id: i64) {
+    for f in [p.file.as_mut(), p.pic.as_mut()].into_iter().flatten() {
+        f.id = id;
+    }
+    if let Some(v) = p.voice.as_mut() {
+        v.id = id;
+    }
+}
+
+/// A client id (32 hex digits) as its 16 bytes.
+pub(crate) fn unhex16(s: &str) -> Result<[u8; 16]> {
+    let mut out = [0u8; 16];
+    if s.len() != 32 {
+        return Err(Error::Crypto);
+    }
+    for (i, b) in out.iter_mut().enumerate() {
+        *b = u8::from_str_radix(&s[2 * i..2 * i + 2], 16).map_err(|_| Error::Crypto)?;
+    }
+    Ok(out)
+}
+
+/// A file name's extension for the cache (so the platform's viewers know
+/// the type): the name's own, else one from the type.
+fn extension(mime: &str, name: &str) -> String {
+    if let Some(ext) = Path::new(name).extension().and_then(|e| e.to_str()).filter(|e| e.len() <= 8) {
+        return format!(".{ext}");
+    }
+    let ext = match mime {
+        "image/png" => "png",
+        "image/jpeg" => "jpg",
+        "image/gif" => "gif",
+        "image/webp" => "webp",
+        "image/heic" => "heic",
+        "video/mp4" => "mp4",
+        "video/quicktime" => "mov",
+        "audio/mp4" => "m4a",
+        "audio/webm" => "webm",
+        "audio/ogg" => "ogg",
+        "application/pdf" => "pdf",
+        _ => return String::new(),
+    };
+    format!(".{ext}")
+}
+
+/// Seals `src` into `dest`: the header, then each chunk (the last one
+/// marked), as Hearth's sealed stream.
+pub fn seal_file(src: &Path, dest: &Path, key: &[u8; 32], header: Header) -> std::io::Result<()> {
+    let mut input = std::fs::File::open(src)?;
+    let mut out = std::io::BufWriter::new(std::fs::File::create(dest)?);
+    out.write_all(header.as_bytes())?;
+    let sk = StreamKey::new(key, header);
+    let size = sk.header().chunk_size();
+    let mut cur = vec![0u8; size];
+    let mut n = read_full(&mut input, &mut cur)?;
+    let mut index = 0u64;
+    loop {
+        // Read one ahead: a chunk is the last when nothing follows it.
+        let mut next = vec![0u8; size];
+        let m = if n == size { read_full(&mut input, &mut next)? } else { 0 };
+        let last = m == 0;
+        out.write_all(&sk.seal_chunk(index, last, &cur[..n]))?;
+        if last {
+            break;
+        }
+        cur = next;
+        n = m;
+        index += 1;
+    }
+    out.flush()
+}
+
+/// Opens a sealed stream from `src` into `dest`; any changed byte or a
+/// wrong key fails.
+pub fn open_file(src: &Path, dest: &Path, key: &[u8; 32]) -> Result<()> {
+    let sealed = std::fs::read(src).map_err(|e| Error::Local(e.to_string()))?;
+    let header = Header::parse(&sealed)?;
+    // A chat's file has no key block (a key id would mean a Files file).
+    if header.key_id().is_some() {
+        return Err(Error::Crypto);
+    }
+    let hl = header.len();
+    let plain = plain_size(sealed.len() as u64, header.exp(), hl)?;
+    let size = header.chunk_size();
+    let sk = StreamKey::new(key, header);
+    let count = plain.div_ceil(size as u64).max(1);
+    let mut out = std::io::BufWriter::new(std::fs::File::create(dest).map_err(|e| Error::Local(e.to_string()))?);
+    let mut at = hl;
+    for i in 0..count {
+        let len = (size as u64).min(plain - i * size as u64) as usize + 16;
+        let chunk = sealed.get(at..at + len).ok_or(Error::Crypto)?;
+        out.write_all(&sk.open_chunk(i, i + 1 == count, chunk)?).map_err(|e| Error::Local(e.to_string()))?;
+        at += len;
+    }
+    out.flush().map_err(|e| Error::Local(e.to_string()))
+}
+
+/// Reads until `buf` is full or the file ends: the bytes read.
+fn read_full(r: &mut impl Read, buf: &mut [u8]) -> std::io::Result<usize> {
+    let mut n = 0;
+    while n < buf.len() {
+        match r.read(&mut buf[n..])? {
+            0 => break,
+            k => n += k,
+        }
+    }
+    Ok(n)
+}
