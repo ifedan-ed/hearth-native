@@ -245,6 +245,8 @@
     <string name="bulleted_list">Bulleted list</string>
     <string name="numbered_list">Numbered list</string>
     <string name="quote">Quote</string>
+    <string name="link">Link</string>
+    <string name="address">Address</string>
     <string name="indent">Indent</string>
     <string name="outdent">Outdent</string>
     <string name="add_row">Add row</string>

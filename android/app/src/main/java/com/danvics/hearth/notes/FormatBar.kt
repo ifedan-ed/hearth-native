@@ -100,6 +100,13 @@ private fun BarButton(icon: Int, label: Int, tag: String, on: Boolean = false, o
 @Composable
 fun FormatPanel(model: PageModel, target: Target?, type: PageType, modifier: Modifier = Modifier) {
     val line = target?.let { model.line(it.key) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    // The link the caret is in, or the selection's first character's.
+    val link = if (target == null || line == null) "" else line.styled.marksAt(if (target.end > target.start) target.start else (target.start - 1).coerceAtLeast(0)).link
+    var linking by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
+    if (linking && target != null) {
+        LinkDialog(initial = link, onDone = { url -> model.setLink(target.key, target.start, target.end, url); linking = false }, onDismiss = { linking = false })
+    }
     Surface(
         modifier.fillMaxWidth().testTag("format-panel"),
         shape = RoundedCornerShape(24.dp),
@@ -123,6 +130,21 @@ fun FormatPanel(model: PageModel, target: Target?, type: PageType, modifier: Mod
                             target?.let { model.toggleMark(it.key, it.start, it.end, mark) }
                         }
                     }
+                    // A link over the selection (asked for in a dialog).
+                    PanelButton(R.drawable.ic_link, R.string.link, link.isNotEmpty(), "mark-link", Modifier.weight(1f)) {
+                        if (target != null && target.end > target.start) linking = true
+                    }
+                }
+            }
+            // The caret in a link: its address, a tap opens it.
+            if (link.isNotEmpty()) {
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 40.dp).clip(RoundedCornerShape(12.dp)).background(hearthColours.fill)
+                        .clickable { openLink(context, link) }.padding(horizontal = 12.dp).testTag("open-link"),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(painterResource(R.drawable.ic_link), null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                    Text(link, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 8.dp))
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -200,3 +222,35 @@ private fun PanelButton(icon: Int, label: Int, on: Boolean, tag: String, modifie
 /** The width of the editor's column on a wide screen (a page reads best
  *  at a measure, as Apple Notes centres it on an iPad in landscape). */
 internal val PAGE_MAX = 720.dp
+
+/** Opens [url] in the app for it (the browser for a web address). */
+private fun openLink(context: android.content.Context, url: String) {
+    val uri = android.net.Uri.parse(if (url.contains("://") || url.startsWith("mailto:")) url else "https://$url")
+    try {
+        context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, uri))
+    } catch (e: android.content.ActivityNotFoundException) {
+        // Nothing on the device opens it.
+    }
+}
+
+/** The address of a link over the selection; an empty one removes it. */
+@Composable
+private fun LinkDialog(initial: String, onDone: (String) -> Unit, onDismiss: () -> Unit) {
+    val state = androidx.compose.foundation.text.input.rememberTextFieldState(initial)
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.link)) },
+        text = {
+            androidx.compose.material3.OutlinedTextField(
+                state = state,
+                label = { Text(stringResource(R.string.address)) },
+                lineLimits = androidx.compose.foundation.text.input.TextFieldLineLimits.SingleLine,
+                modifier = Modifier.fillMaxWidth().testTag("link-field"),
+            )
+        },
+        confirmButton = {
+            androidx.compose.material3.TextButton(onClick = { onDone(state.text.toString().trim()) }, modifier = Modifier.testTag("link-ok")) { Text(stringResource(R.string.save)) }
+        },
+        dismissButton = { androidx.compose.material3.TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
+    )
+}
