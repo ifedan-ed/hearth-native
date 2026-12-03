@@ -110,7 +110,8 @@ public final class FakeTalk: TalkService, @unchecked Sendable {
 
     public func messages(roomId: Int64, beforeSeq: Int64?, limit: UInt32) throws -> [ChatMessage] {
         let all: [ChatMessage] = lock.withLock { log[roomId] ?? [] }
-        let older = beforeSeq.map { seq in all.filter { $0.seq != 0 && $0.seq < seq } } ?? all
+        var older = all
+        if let beforeSeq { older = all.filter { $0.seq != 0 && $0.seq < beforeSeq } }
         return Array(older.suffix(Int(limit)))
     }
 
