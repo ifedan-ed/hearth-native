@@ -1,0 +1,241 @@
+package com.danvics.hearth
+
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.ComposeTestRule
+import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextClearance
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
+import androidx.compose.ui.test.swipeRight
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.danvics.hearth.Flows.WAIT
+import com.danvics.hearth.Flows.password
+import com.danvics.hearth.Flows.until
+import com.danvics.hearth.app.Timings
+import com.danvics.hearth.notes.InkLatency
+import com.danvics.hearth.notes.NotesModel
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * Notes, native, signed in as demo against the stand-in's notes: the
+ * list and its groups, the folders, a note's sheet, a checklist ticked, a
+ * change made on the web arriving live, typing with Return in a list, a
+ * new note with the format panel, a table and a drawing, search, a swipe
+ * that pins. Every screen is kept (phone and tablet, light, dark, large
+ * text) and the budgets recorded: the list from the device, a note
+ * opened, a keystroke's frames, the ink's latency.
+ */
+@OptIn(ExperimentalTestApi::class)
+@RunWith(AndroidJUnit4::class)
+class NotesFlowTest {
+    @get:Rule val compose = createEmptyComposeRule()
+
+    @Before fun clean() {
+        Device.signedOut()
+        Device.resetStandin()
+    }
+
+    private fun tagStarts(prefix: String) = SemanticsMatcher("tag starts with $prefix") {
+        it.config.getOrElseNullable(SemanticsProperties.TestTag) { null }?.startsWith(prefix) == true
+    }
+
+    private fun ComposeTestRule.wide() = onAllNodes(hasTestTag("notes-panes")).fetchSemanticsNodes().isNotEmpty()
+
+    /** The note row [title], scrolled to and waited for. */
+    private fun ComposeTestRule.note(title: String) {
+        waitUntil(WAIT) {
+            if (onAllNodes(hasTestTag("note:$title")).fetchSemanticsNodes().isNotEmpty()) return@waitUntil true
+            runCatching { onNodeWithTag("notes-rows").performScrollToNode(hasTestTag("note:$title")) }
+            false
+        }
+    }
+
+    @Test
+    fun notesFromListToDrawing() {
+        Device.launch().use {
+            compose.until("login")
+            compose.password("demo", "demo")
+            compose.until("home")
+            compose.until("nav:notes")
+            compose.onNodeWithTag("nav:notes").performClick()
+            compose.until("notes-list")
+            compose.note("Groceries")
+            compose.waitForIdle()
+            Device.shot("notes-list")
+            Timings.last(NotesModel.LIST_SPAN)?.let { Device.record("notes-list-first-rows-debug", it) }
+
+            // The folders: every note, the notebooks with their sections.
+            if (compose.onAllNodes(hasTestTag("notes-folders")).fetchSemanticsNodes().isNotEmpty()) {
+                compose.onNodeWithTag("notes-folders").performClick()
+            }
+            compose.until("folder:Meetings")
+            Device.shot("notes-folders")
+            compose.onNodeWithTag("folder:Meetings").performClick()
+            compose.note("Team standup")
+            Device.shot("notes-section")
+            if (compose.onAllNodes(hasTestTag("notes-folders")).fetchSemanticsNodes().isNotEmpty()) {
+                compose.onNodeWithTag("notes-folders").performClick()
+            }
+            compose.until("folder:all")
+            compose.onNodeWithTag("folder:all").performClick()
+            compose.note("Books to read")
+
+            // A long press: the note's sheet.
+            compose.onNodeWithTag("note:Books to read").performTouchInput { longClick() }
+            compose.until("note-sheet")
+            Device.shot("notes-sheet")
+            Device.readShell("input keyevent 4")
+            compose.waitUntil(WAIT) { compose.onAllNodes(hasTestTag("note-sheet")).fetchSemanticsNodes().isEmpty() }
+
+            // A checklist opened; a box ticked.
+            compose.note("Groceries")
+            Timings.start(NotesModel.OPEN_SPAN)
+            compose.onNodeWithTag("note:Groceries").performClick()
+            compose.until("note-editor")
+            compose.waitUntil(WAIT) { compose.onAllNodes(tagStarts("task:")).fetchSemanticsNodes().size >= 4 }
+            Timings.last(NotesModel.OPEN_SPAN)?.let { Device.record("notes-open-debug", it) }
+            compose.onAllNodes(tagStarts("task:"))[1].performClick()
+            Device.shot("note-checklist")
+
+            // Someone types on the web: it arrives while the note is open.
+            Device.web("POST", "/standin/notes/web-edit", """{"page":"p-groceries","append":"From the web"}""")
+            compose.waitUntilAtLeastOneExists(hasText("From the web"), WAIT)
+
+            // Typing at the end of an item; Return makes the next item.
+            val lastTask = compose.onAllNodes(tagStarts("field:")).fetchSemanticsNodes().size
+            compose.onAllNodes(tagStarts("field:"))[3].performClick()
+            compose.onAllNodes(tagStarts("field:"))[3].performTextInput(" and tea")
+            compose.onAllNodes(tagStarts("field:"))[3].performTextInput("\n")
+            compose.waitUntil(WAIT) { compose.onAllNodes(tagStarts("task:")).fetchSemanticsNodes().size >= 5 }
+            assertTrue(compose.onAllNodes(tagStarts("field:")).fetchSemanticsNodes().size > lastTask)
+            typingFrames()
+            Device.shot("note-typing")
+            leaveNote()
+
+            // A new note: its title, a heading from the format panel, a
+            // checklist, a table.
+            newNote()
+            compose.until("note-title")
+            compose.onNodeWithTag("note-title").performTextInput("Packing")
+            compose.onNodeWithTag("note-title").performTextInput("\n")
+            compose.waitUntil(WAIT) { compose.onAllNodes(tagStarts("field:")).fetchSemanticsNodes().isNotEmpty() }
+            compose.onAllNodes(tagStarts("field:")).onFirst().performTextInput("Documents")
+            compose.onNodeWithTag("bar-format").performClick()
+            compose.until("format-panel")
+            compose.onNodeWithTag("style-heading").performClick()
+            Device.shot("note-format")
+            compose.onNodeWithTag("bar-format").performClick()
+            compose.onAllNodes(tagStarts("field:")).onFirst().performTextInput("\n")
+            compose.onNodeWithTag("bar-checklist").performClick()
+            compose.onAllNodes(tagStarts("field:")).onLast().performTextInput("Passport")
+            compose.onAllNodes(tagStarts("field:")).onLast().performTextInput("\n")
+            compose.onAllNodes(tagStarts("field:")).onLast().performTextInput("Charger")
+            compose.onNodeWithTag("bar-table").performClick()
+            compose.waitUntil(WAIT) { compose.onAllNodes(tagStarts("cell:")).fetchSemanticsNodes().size == 4 }
+            compose.onAllNodes(tagStarts("cell:"))[0].performTextInput("Bag")
+            compose.onAllNodes(tagStarts("cell:"))[1].performTextInput("Small")
+            compose.onAllNodes(tagStarts("cell:"))[1].performClick()
+            Device.shot("note-new")
+
+            // A drawing: strokes by finger, saved; the page shows it.
+            InkLatency.samples.clear()
+            compose.onNodeWithTag("bar-draw").performClick()
+            compose.until("ink-canvas")
+            compose.waitForIdle()
+            compose.onNodeWithTag("ink-canvas").performTouchInput {
+                for (k in 0 until 6) {
+                    val y = height * (0.15f + 0.1f * k)
+                    swipe(Offset(width * 0.15f, y), Offset(width * 0.8f, y + height * 0.05f), 300L)
+                }
+            }
+            compose.onNodeWithTag("ink-highlighter").performClick()
+            compose.onNodeWithTag("ink-canvas").performTouchInput { swipe(Offset(width * 0.1f, height * 0.3f), Offset(width * 0.9f, height * 0.3f), 300L) }
+            Device.shot("ink")
+            val lat = synchronized(InkLatency.samples) { InkLatency.samples.sorted() }
+            if (lat.isNotEmpty()) {
+                Device.record("ink-latency-median-ms", lat[lat.size / 2])
+                Device.record("ink-latency-max-ms", lat.last())
+            }
+            compose.onNodeWithTag("ink-done").performClick()
+            compose.waitUntil(WAIT) { compose.onAllNodes(tagStarts("ink:")).fetchSemanticsNodes().isNotEmpty() }
+            Thread.sleep(2500)
+            Device.shot("note-ink")
+            leaveNote()
+
+            // Search: the device's matches, then Hearth's.
+            if (compose.wide()) {
+                compose.onNodeWithTag("notes-search").performTextInput("tram")
+            } else {
+                compose.onNodeWithTag("search-anything").performClick()
+                compose.until("notes-search")
+                compose.onNodeWithTag("notes-search").performTextInput("tram")
+            }
+            compose.note("Weekend in Lisbon")
+            Device.shot("notes-search")
+            if (compose.wide()) {
+                compose.onNodeWithTag("notes-search").performTextClearance()
+            } else {
+                compose.onNodeWithTag("search-cancel").performClick()
+            }
+
+            // A swipe to the end pins a note.
+            compose.note("Books to read")
+            compose.onNodeWithTag("swipe:Books to read").performTouchInput { swipeRight() }
+            compose.waitUntilAtLeastOneExists(hasTestTag("group:Pinned"), WAIT)
+            Device.shot("notes-pinned")
+            Device.screencap("notes")
+        }
+    }
+
+    /** New note: the round New button on phones, the list's on tablets. */
+    private fun newNote() {
+        val tag = if (compose.onAllNodes(hasTestTag("notes-new")).fetchSemanticsNodes().isNotEmpty()) "notes-new" else "plus"
+        compose.until(tag)
+        compose.onNodeWithTag(tag).performClick()
+        compose.until("note-editor")
+    }
+
+    /** Back to the list (phones: the bar's back; tablets: the list is beside). */
+    private fun leaveNote() {
+        if (compose.onAllNodes(hasTestTag("note-back")).fetchSemanticsNodes().isNotEmpty()) {
+            Device.readShell("input keyevent 4")
+            compose.waitForIdle()
+            if (compose.onAllNodes(hasTestTag("note-back")).fetchSemanticsNodes().isNotEmpty()) compose.onNodeWithTag("note-back").performClick()
+        }
+        compose.until("notes-list")
+    }
+
+    /**
+     * Typing through the system's keyboard path (the shell's `input
+     * text`, one key at a time), its frames read from the system's own
+     * frame stats: the 90th percentile frame time while typing.
+     */
+    private fun typingFrames() {
+        val pkg = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext.packageName
+        Device.readShell("dumpsys gfxinfo $pkg reset")
+        for (w in listOf("bread", "butter", "eggs", "honey", "jam")) {
+            Device.readShell("input text $w")
+            Device.readShell("input keyevent 62")
+        }
+        compose.waitForIdle()
+        val stats = Device.readShell("dumpsys gfxinfo $pkg")
+        Regex("90th percentile: (\\d+)ms").find(stats)?.groupValues?.get(1)?.toDoubleOrNull()?.let { Device.record("notes-typing-frame-p90-ms-debug", it) }
+        Regex("Janky frames: (\\d+) \\(([\\d.]+)%\\)").find(stats)?.groupValues?.get(2)?.toDoubleOrNull()?.let { Device.record("notes-typing-janky-percent-debug", it) }
+    }
+}
