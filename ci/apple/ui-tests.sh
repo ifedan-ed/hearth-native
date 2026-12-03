@@ -214,6 +214,10 @@ budget_log "$since" >"$out/logs/budget-big-$device.log" 2>&1
 since=$(date "+%Y-%m-%d %H:%M:%S")
 for _ in 1 2 3 4 5; do start floor; done
 budget_log "$since" >"$out/logs/budget-floor-$device.log" 2>&1
+# /Documents once first, not counted: its rows were not yet on the
+# device, so the first start measured Hearth's answer (315 ms on the Mac,
+# run 47038582408), not a small folder's rows from the cache as /Big's are.
+start /Documents
 since=$(date "+%Y-%m-%d %H:%M:%S")
 for _ in 1 2 3 4 5; do start /Documents; done
 budget_log "$since" >"$out/logs/budget-small-$device.log" 2>&1
