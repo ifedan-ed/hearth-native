@@ -22,7 +22,7 @@
 # for the server.
 import_from_git(
   url: "https://github.com/ifedan-ed/app-release",
-  branch: "v0.1.3",
+  branch: "v0.1.4",
   path: "fastlane/Fastfile"
 )
 
