@@ -221,6 +221,7 @@ big_open() {
     # The app opens on Home; Files is one tap away.
     tap Files || true
     sleep 1
+    wait_past_anr
     adb shell uiautomator dump /data/local/tmp/ui.xml >/dev/null || true
     adb shell cat /data/local/tmp/ui.xml > "$out/big-open-ui.xml" || true
     local b; b=$(grep -o 'text="Big"[^>]*bounds="[^"]*"' "$out/big-open-ui.xml" | sed 's/.*bounds="\[\([0-9]*\),\([0-9]*\)\]\[\([0-9]*\),\([0-9]*\)\]"/\1 \2 \3 \4/' | head -1 || true)
@@ -362,7 +363,24 @@ open_() {
 # dump): the first such node, or with "last" the last one (the phones'
 # pill is drawn after the screen, so a tab named like a folder, Notes, is
 # the last node showing that text).
+# wait_past_anr: a system "<app> isn't responding" dialog on the screen
+# (GitHub's slow emulator makes the Pixel Launcher stop answering;
+# hide_error_dialogs does not hide that one on API 35, run 47038582455)
+# is answered Wait, so it stops covering the screen being checked.
+wait_past_anr() {
+  adb shell uiautomator dump /data/local/tmp/anr.xml >/dev/null 2>&1 || return 0
+  local x; x=$(adb shell cat /data/local/tmp/anr.xml)
+  grep -q "responding" <<<"$x" || return 0
+  local b; b=$(grep -o 'text="Wait"[^>]*bounds="[^"]*"' <<<"$x" | sed 's/.*bounds="\[\([0-9]*\),\([0-9]*\)\]\[\([0-9]*\),\([0-9]*\)\]"/\1 \2 \3 \4/' | head -1 || true)
+  [ -n "$b" ] || return 0
+  read -r x1 y1 x2 y2 <<<"$b"
+  echo "a system dialog said an app is not responding: answered Wait" >&2
+  adb shell input tap $(((x1 + x2) / 2)) $(((y1 + y2) / 2))
+  sleep 1
+}
+
 tap() {
+  wait_past_anr
   adb shell uiautomator dump /data/local/tmp/ui.xml >/dev/null 2>&1 || true
   local pick=head; [ "${2:-}" = last ] && pick=tail
   local b; b=$(adb shell cat /data/local/tmp/ui.xml | grep -o "text=\"$1\"[^>]*bounds=\"[^\"]*\"" | sed 's/.*bounds="\[\([0-9]*\),\([0-9]*\)\]\[\([0-9]*\),\([0-9]*\)\]"/\1 \2 \3 \4/' | $pick -1 || true)
@@ -394,6 +412,7 @@ mail_link_check() {
 on_screen() {
   local name=$1 text=$2
   sleep 3
+  wait_past_anr
   mkdir -p "$out/shots"
   adb exec-out screencap -p > "$out/shots/$name.png"
   # A web view's text may be a node's text or its description, and its
@@ -401,6 +420,7 @@ on_screen() {
   # (seen drawn but not yet in the tree on GitHub's emulator): read the
   # screen up to six times.
   for _ in 1 2 3 4 5 6; do
+    wait_past_anr
     adb shell uiautomator dump /data/local/tmp/ui.xml >/dev/null 2>&1 || true
     if adb shell cat /data/local/tmp/ui.xml | grep -q -E "(text|content-desc)=\"$text\""; then
       echo "$name: shows \"$text\""
