@@ -80,32 +80,34 @@ class FilesFlowTest {
             Device.shot("details")
             compose.backIfShown()
 
-            // Notes, Talk and the Library: Hearth's web screens in the
-            // app's frame, through a ticket (the stand-in's plain page).
-            compose.until("nav:talk")
+            // Notes and the Library: Hearth's web screens in the app's
+            // frame, through a ticket (the stand-in's plain page). Talk is
+            // Hearth Talk, an app of its own: no place here.
+            compose.until("nav:library")
+            assertTrue(compose.onAllNodes(hasTestTag("nav:talk")).fetchSemanticsNodes().isEmpty())
             // Each place shows its own page, through switches back and forth.
-            for ((tab, path) in listOf("talk" to "/talk", "notes" to "/notes", "library" to "/files/library", "talk" to "/talk")) {
+            for ((tab, path) in listOf("library" to "/files/library", "notes" to "/notes", "library" to "/files/library")) {
                 compose.onNodeWithTag("nav:$tab").performClick()
                 compose.webPage(path)
             }
-            Device.shot("talk-web")
+            Device.shot("library-web")
             // The page is told how much of its foot the app covers: none on
             // a phone, whose pill sits below the page, the gesture or button
             // bar on a tablet, where the page reaches the screen's foot.
-            val inset = Flows.inPage(scenario, "/talk", "getComputedStyle(document.documentElement).getPropertyValue('--app-bottom-inset').trim()").trim('"')
+            val inset = Flows.inPage(scenario, "/files/library", "getComputedStyle(document.documentElement).getPropertyValue('--app-bottom-inset').trim()").trim('"')
             assertTrue("covered foot: $inset", Regex("\\d+px").matches(inset))
             // Back in the bar walks the page's own history.
             val back = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext.getString(R.string.back)
             // A tap of a finger (a script's click has no user gesture, and
             // Chromium then leaves the page it left out of back's history).
-            val at = Flows.inPage(scenario, "/talk", "(()=>{const b=document.querySelector('a').getBoundingClientRect();return [(b.left+b.width/2)*devicePixelRatio,(b.top+b.height/2)*devicePixelRatio]})()")
+            val at = Flows.inPage(scenario, "/files/library", "(()=>{const b=document.querySelector('a').getBoundingClientRect();return [(b.left+b.width/2)*devicePixelRatio,(b.top+b.height/2)*devicePixelRatio]})()")
                 .trim('[', ']').split(',').map { it.trim().toFloat() }
-            compose.onNode(hasTestTag("web-page") and androidx.compose.ui.test.SemanticsMatcher.expectValue(com.danvics.hearth.links.WebPath, "/talk")).performTouchInput { click(androidx.compose.ui.geometry.Offset(at[0], at[1])) }
-            compose.webPage("/further/talk")
+            compose.onNode(hasTestTag("web-page") and androidx.compose.ui.test.SemanticsMatcher.expectValue(com.danvics.hearth.links.WebPath, "/files/library")).performTouchInput { click(androidx.compose.ui.geometry.Offset(at[0], at[1])) }
+            compose.webPage("/further/files/library")
             compose.waitUntilAtLeastOneExists(hasContentDescription(back), WAIT)
-            Device.shot("talk-further")
+            Device.shot("library-further")
             compose.onNode(hasContentDescription(back)).performClick()
-            compose.webPage("/talk")
+            compose.webPage("/files/library")
             // New note: Notes with its new page (the New button's sheet on
             // phones, Files' New menu on tablets).
             compose.files()

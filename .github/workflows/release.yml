@@ -117,8 +117,8 @@ jobs:
             maestro test flows/maestro/release-smoke.yaml --test-output-dir out/android/maestro --format junit --output out/android/maestro/report.xml
       # The signed APK used as a person would, against live Hearth with a
       # temporary account (the release environment's HN_LIVE_*): sign-in,
-      # Home, Files, a folder, Scan, an office document, a PDF, Library,
-      # Talk and Mail, light and dark, with Office's open times and the
+      # Home, Files, a folder, Scan, an office document, a PDF, Notes and
+      # the Library (Talk is Hearth Talk, an app of its own), light and dark, with Office's open times and the
       # web screens' console (ci/lanes/android.sh, live_walk). Its pictures
       # are sealed with the rest of out/android.
       - name: Live walk on the signed APK

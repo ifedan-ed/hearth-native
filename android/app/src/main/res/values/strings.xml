@@ -187,7 +187,8 @@
     <string name="library">Library</string>
     <string name="notes">Notes</string>
     <string name="new_note">New note</string>
-    <string name="talk">Talk</string>
+    <string name="get_hearth_talk">Get Hearth Talk</string>
+    <string name="get_the_apps">Get the apps</string>
     <string name="mail">Mail</string>
     <string name="upload_photos">Upload photos</string>
     <string name="see_all">See all</string>

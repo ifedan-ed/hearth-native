@@ -31,8 +31,9 @@ struct HomeView: View {
     @State private var filesAppTip = false
     @State private var query = ""
     private static let formats = Formats()
-    /// How many recent files Home lists before "See all".
-    private static let shown = 8
+    /// How many recent files Home lists before "See all": five, so the
+    /// favourites start above the fold.
+    private static let shown = 5
     /// How many favourites Home lists before "See all".
     private static let favouritesShown = 5
     /// Home's widest column (iPad, Mac).

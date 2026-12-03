@@ -100,18 +100,21 @@ icons match the web's meaning one to one (AppDestinations).
 
 The app opens on Home, never on a grid of apps. It holds what people need
 on a phone (Maintainer, 2026-11-29: "App must not have everything. Just things
-people need to be on mobile", "Talk in mobile too"; 2026-11-30: "No
-notes? It's important."; 2026-12-01: Mail out, the phone's own Mail app
-over ActiveSync; the Library a main place): Home, Files, Notes, Talk and
-the reader's Library, each when the account has the app. Office
+people need to be on mobile"; 2026-11-30: "No notes? It's important.";
+2026-12-01: Mail out, the phone's own Mail app over ActiveSync; the
+Library a main place; 2026-12-03: Talk out, Hearth Talk is an app of its
+own): Home, Files, Notes and the reader's Library, each when the account
+has the app. A Talk link opens Hearth Talk at that chat (its
+"hearthtalk:" scheme on Apple, its package on Android); when it is not
+installed, a small sheet, "Get Hearth Talk", whose Get the apps opens
+Hearth's Get the apps page. Office
 documents (to edit), PDFs and books open from Files and Home full screen.
 Contacts, calendars and tasks sync into the phone's own apps (Settings
 turns it on); everything else of Hearth stays in the browser.
 
 - Phones (polish-15: as Google's Files and Drive, Apple's Files): on
-  Android Material's bottom navigation bar with Home, Files, Notes, Talk
-  and Library (five: a sixth does not fit the narrowest phone, and iOS
-  would put the last two under More), the open one in the bar's
+  Android Material's bottom navigation bar with Home, Files, Notes and
+  Library, the open one in the bar's
   indicator with its icon filled, labels growing with the font size up
   to 1.3 times; the New button a floating action button at the content's
   bottom end above the bar (where something can be made), hiding while
@@ -152,7 +155,7 @@ buttons on the page for making things (New does that), no cards.
    shows). Android opens the Files app on Hearth's root; Apple registers
    the File Provider domain at sign-in so Hearth is under Locations.
 3. Recent: a heading with "See all" (Files' Recent), then the recent
-   files (eight) as plain list rows, pictures' thumbnails as the rows'
+   files (five, so the favourites start above the fold) as plain list rows, pictures' thumbnails as the rows'
    pictures. Drawn from the device's cache first; Hearth's answer follows
    behind. No spinner: the list's place is held until the first answer.
 4. Favourites: the same, the first five, shown only when there are any;
@@ -252,17 +255,16 @@ inside the app's frame, and must not read as a browser:
   the page's first paint; a 2 dp line in the accent under the bar while a
   page loads, never a spinner on a blank screen.
 - One view per place, kept for the session: going back to Mail shows it
-  as it was, at once. Notes, Talk and the Library start loading a moment after
+  as it was, at once. Notes and the Library start loading a moment after
   the first screen is up.
 - Pull to refresh (only when the touched pane is at its top), and the
   back gesture walks the page's history before leaving.
 - Links off this Hearth open in the browser.
 
-The web screens today: Notes, Talk, the Library, and files opened in Office,
+The web screens today: Notes, the Library, and files opened in Office,
 the PDF app and the reader, and share links. Native: sign-in, Home, Files
-(with its sheets, sharing and transfers), Settings. Talk's native screen
-and calls (CallKit, ConnectionService) and an unread badge on its tab are
-later work (docs/todo.md).
+(with its sheets, sharing and transfers), Settings. Talk is Hearth Talk,
+an app of its own (docs/plans/native-everything.md, section 1).
 
 ## Sign-in and the Server screen
 

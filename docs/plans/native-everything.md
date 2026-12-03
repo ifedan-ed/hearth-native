@@ -40,6 +40,16 @@ native apps.
   token both apps read through AccountManager, both apps signed with the
   same key). Signing out in one signs out both. Each app shows the
   other's place as a button that opens it (or its store page).
+- Talk is out of Hearth's app now, not when Hearth Talk ships (Maintainer,
+  2026-12-03, branch polish-15): no Talk tab or sidebar place and no Talk
+  web view in Hearth, on both platforms. A Talk link (and a chat's
+  notification) Hearth is given opens Hearth Talk at that chat (Apple:
+  its "hearthtalk:" scheme; Android: its package,
+  com.danvics.hearth.talk, with the link as the intent's data); when it
+  is not installed, a small "Get Hearth Talk" sheet whose Get the apps
+  opens Hearth's Get the apps page (/admin/apps, an administrator's page
+  today). Copilot's header button waits for the native Copilot
+  (section 7); build 15 has none.
 - Mail is not in either app: phones use their own Mail app over Hearth
   Mail's ActiveSync (the profile's Mail payload); Mail stays on the web.
 - New (the round button): New note, Quick capture, Scan, folder,
@@ -272,8 +282,8 @@ only. Planned the same day and dropped.
    screens (one builder each).
 3. Library and reader (after the PDF reader), Notes with Quick capture,
    Copilot, Scan, Send to Matrix.
-4. Mail out of the apps once the Mail payload is in the profile; Talk out
-   of Hearth's app once Hearth Talk ships.
+4. Mail out of the apps once the Mail payload is in the profile. Talk is
+   out of Hearth's app already (2026-12-03).
 
 Each part lands on main behind its place only when its screens, tests,
 budgets and pictures are done; the web place stays until then, so no

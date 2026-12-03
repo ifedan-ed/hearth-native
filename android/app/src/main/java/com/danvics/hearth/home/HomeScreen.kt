@@ -40,8 +40,9 @@ import com.danvics.hearth.ui.Gutter
 import com.danvics.hearth.ui.SectionTitle
 import com.danvics.hearth.ui.TopSearchBar
 
-/** How many recent files Home's card lists before "See all". */
-private const val RECENT_ON_HOME = 8
+/** How many recent files Home lists before "See all": five, so the
+ *  favourites start above the fold. */
+private const val RECENT_ON_HOME = 5
 
 /** How many favourites Home's card lists before "See all". */
 private const val FAVOURITES_ON_HOME = 5
