@@ -38,7 +38,7 @@ public final class CoreTalk: TalkService, @unchecked Sendable {
     public func syncRooms() async throws { try await talk.syncRooms() }
     public func picture(roomId: Int64) async -> URL? {
         // No picture and a failed fetch both draw the initials.
-        guard let found = try? await talk.picture(roomId: roomId), let path = found else { return nil }
+        guard let path = try? await talk.picture(roomId: roomId) else { return nil }
         return URL(fileURLWithPath: path)
     }
 
