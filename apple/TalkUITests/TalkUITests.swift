@@ -1,6 +1,7 @@
-// Hearth Talk's flows on the sample chats (HEARTH_TEST_TALK=samples),
-// signed in against the stand-in Hearth, with a screenshot of every
-// screen. ci/apple/talk-tests.sh starts the stand-in, sets the theme and
+// Hearth Talk's flows: the screens on the sample chats of the mockups
+// (HEARTH_TEST_TALK=samples), signed in against the stand-in Hearth, with
+// a screenshot of every screen; and the stand-in's own Talk through the
+// core (testStandinChat: Ben answers what is sent). ci/apple/talk-tests.sh starts the stand-in, sets the theme and
 // passes these through xcodebuild (TEST_RUNNER_ prefixed):
 //   HN_STANDIN_ORIGIN  the stand-in's address
 //   HN_SHOTS           the screenshots' folder, flow-step-device-theme-text.png
@@ -95,6 +96,25 @@ final class TalkUITests: XCTestCase {
         XCTAssertTrue(element("call").waitForNonExistence(timeout: 5), "the call screen closes")
     }
 
+    /// The core's Talk against the stand-in: the list from Hearth, a chat
+    /// opened, a message sent and Ben's answer arriving.
+    func testStandinChat() throws {
+        launch(reset: true, samples: false)
+        wait("signin.login")
+        type("signin.login", "demo")
+        type("signin.password", "demo")
+        tap("signin.submit")
+        wait("chat.Ben Okafor", timeout: 30)
+        shot("standin", "01-chats")
+        tap("chat.Ben Okafor")
+        wait("composer.field")
+        type("composer.field", "Hello Ben")
+        tap("composer.send")
+        let answer = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Got it: Hello Ben")).firstMatch
+        XCTAssertTrue(answer.waitForExistence(timeout: 30), "Ben answers")
+        shot("standin", "02-answered")
+    }
+
     // MARK: Helpers
 
     /// Signed in (the stand-in's demo) on the sample chats, Ada's chat open.
@@ -109,10 +129,12 @@ final class TalkUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 1)
     }
 
-    private func launch(reset: Bool) {
+    /// Starts the app on the stand-in; `samples`: the mockups' chats
+    /// instead of the core's Talk.
+    private func launch(reset: Bool, samples: Bool = true) {
         app = XCUIApplication()
         app.launchEnvironment["HEARTH_TEST_ORIGIN"] = env["HN_STANDIN_ORIGIN"]
-        app.launchEnvironment["HEARTH_TEST_TALK"] = "samples"
+        if samples { app.launchEnvironment["HEARTH_TEST_TALK"] = "samples" }
         if reset { app.launchEnvironment["HEARTH_TEST_RESET"] = "1" }
         if env["HN_TEXT"] == "xxxl" {
             app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
