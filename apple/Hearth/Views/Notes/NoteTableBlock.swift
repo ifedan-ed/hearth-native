@@ -69,6 +69,12 @@ struct NoteTableBlock: View {
             if editable { controls }
         }
         .onChange(of: focused) { if let f = focused { focus = f } }
+        // A table just put in: its first cell takes the caret.
+        .onAppear {
+            guard attachment.focusOnShow, editable else { return }
+            attachment.focusOnShow = false
+            DispatchQueue.main.async { focused = Cell(row: 0, column: 0) }
+        }
         .accessibilityIdentifier("note.block.table")
     }
 

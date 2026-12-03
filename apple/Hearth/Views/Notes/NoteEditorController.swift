@@ -32,9 +32,12 @@ typealias NoteEditActions = NSTextStorageEditActions
 /// budget's end).
 final class NoteTextView: UITextView {
     var firstLayout: (() -> Void)?
+    /// After every layout pass (scrolling too): the blocks' views follow.
+    var laidOut: (() -> Void)?
 
     override func layoutSubviews() {
         super.layoutSubviews()
+        laidOut?()
         if window != nil, let f = firstLayout {
             firstLayout = nil
             f()
@@ -44,9 +47,12 @@ final class NoteTextView: UITextView {
 #else
 final class NoteTextView: NSTextView {
     var firstLayout: (() -> Void)?
+    /// After every layout pass: the blocks' views follow.
+    var laidOut: (() -> Void)?
 
     override func layout() {
         super.layout()
+        laidOut?()
         if window != nil, let f = firstLayout {
             firstLayout = nil
             f()
@@ -69,6 +75,8 @@ final class NoteEditorController: NSObject {
     private(set) var caretMarks: NoteMarks = []
     /// A drawing to open in the drawing editor (its line's src).
     var drawing: String?
+    /// The blocks' views laid over their places, by attachment.
+    @ObservationIgnored private var blockViews: [ObjectIdentifier: BlockView] = [:]
     /// The format panel is in the keyboard's place.
     private(set) var formatOpen = false
     #if os(iOS)
@@ -174,6 +182,7 @@ final class NoteEditorController: NSObject {
         #endif
         tv.textLayoutManager?.delegate = self
         tv.firstLayout = { [weak self] in self?.session.shown() }
+        tv.laidOut = { [weak self] in self?.placeBlocks() }
     }
 
     /// The whole page written from the session.
@@ -826,6 +835,12 @@ final class NoteEditorController: NSObject {
         let insert = follows ? [block] : [block, .make(.paragraph)]
         replaceLines(at: at, remove: remove, insert: insert)
         selectedRange = NSRange(location: start(of: at + 2), length: 0)
+        // A new table's first cell takes the caret once it is shown.
+        let b = start(of: at + 1)
+        if block.kind == .table, b < storage.length,
+           let a = storage.attribute(.attachment, at: b, effectiveRange: nil) as? NoteBlockAttachment {
+            a.focusOnShow = true
+        }
         caretMoved()
     }
 
@@ -881,6 +896,60 @@ final class NoteEditorController: NSObject {
         guard let at = location(of: attachment) else { return nil }
         let p = paragraph(at: at)
         return p >= 1 ? p - 1 : nil
+    }
+
+    /// Lays each block's view over its attachment's place, for the
+    /// paragraphs TextKit has laid out; views of blocks no longer there
+    /// go. Run after every layout pass, so scrolling and edits follow.
+    func placeBlocks() {
+        guard let lm = textView.textLayoutManager else { return }
+        #if os(iOS)
+        let origin = CGPoint(x: textView.textContainerInset.left, y: textView.textContainerInset.top)
+        #else
+        let origin = textView.textContainerOrigin
+        #endif
+        #if os(iOS)
+        let container: NSTextContainer? = textView.textContainer
+        #else
+        let container = textView.textContainer
+        #endif
+        let padding = container?.lineFragmentPadding ?? 0
+        var seen = Set<ObjectIdentifier>()
+        lm.enumerateTextLayoutFragments(from: lm.documentRange.location, options: []) { f in
+            guard let p = f.textElement as? NSTextParagraph, p.attributedString.length > 0,
+                  let a = p.attributedString.attribute(.attachment, at: 0, effectiveRange: nil) as? NoteBlockAttachment
+            else { return true }
+            let id = ObjectIdentifier(a)
+            seen.insert(id)
+            let frame = f.layoutFragmentFrame
+            let top = f.textLineFragments.first?.typographicBounds.minY ?? 0
+            let width = max(40, (container?.size.width ?? frame.width) - padding * 2)
+            let rect = CGRect(x: origin.x + padding, y: origin.y + frame.minY + top, width: width,
+                              height: height(for: a, width: width))
+            let block = blockViews[id] ?? makeBlockView(a)
+            blockViews[id] = block
+            if block.view.frame != rect { block.view.frame = rect }
+            return true
+        }
+        for (id, block) in blockViews where !seen.contains(id) {
+            block.view.removeFromSuperview()
+            blockViews[id] = nil
+        }
+    }
+
+    /// A block's SwiftUI view hosted over the text.
+    private func makeBlockView(_ a: NoteBlockAttachment) -> BlockView {
+        let root = view(for: a)
+        #if os(iOS)
+        let host = UIHostingController(rootView: root)
+        host.view.backgroundColor = .clear
+        textView.addSubview(host.view)
+        return BlockView(view: host.view, host: host)
+        #else
+        let host = NSHostingView(rootView: root)
+        textView.addSubview(host)
+        return BlockView(view: host, host: host)
+        #endif
     }
 
     /// A drawing was saved: its block reads it again.
@@ -999,3 +1068,9 @@ extension NoteEditorController: NSTextViewDelegate, NSGestureRecognizerDelegate 
     }
 }
 #endif
+
+/// A block's view over the text, and what keeps it alive.
+struct BlockView {
+    let view: PlatformView
+    let host: AnyObject
+}

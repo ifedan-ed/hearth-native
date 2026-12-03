@@ -28,8 +28,10 @@ protocol NoteBlockHost: AnyObject {
     func resized(_ attachment: NoteBlockAttachment)
 }
 
-/// A block's attachment. It keeps its line (a table's cells change it in
-/// place) and what was learnt of its size.
+/// A block's attachment: it holds the block's place in the text (its
+/// size, from the host) and draws nothing itself. The block's view is laid
+/// over that place by the editor (NoteEditorController.placeBlocks):
+/// TextKit 2's attachment views left the place empty on iOS 26.
 final class NoteBlockAttachment: NSTextAttachment {
     /// The block's line as the page holds it now.
     var line: NoteLine
@@ -37,26 +39,30 @@ final class NoteBlockAttachment: NSTextAttachment {
     var aspect: CGFloat?
     /// A drawing's natural width in units, once known (drawn no wider).
     var naturalWidth: CGFloat?
+    /// A table just put in: its first cell takes the caret once shown.
+    var focusOnShow = false
     weak var host: NoteBlockHost?
 
     init(line: NoteLine, host: NoteBlockHost?) {
         self.line = line
         self.host = host
         super.init(data: nil, ofType: nil)
-        allowsTextAttachmentView = true
+        allowsTextAttachmentView = false
+        image = Self.blank
     }
 
     required init?(coder: NSCoder) {
         fatalError("not archived")
     }
 
-    override func viewProvider(for parentView: PlatformView?, location: any NSTextLocation,
-                               textContainer: NSTextContainer?) -> NSTextAttachmentViewProvider? {
-        let p = NoteBlockViewProvider(textAttachment: self, parentView: parentView,
-                                      textLayoutManager: textContainer?.textLayoutManager, location: location)
-        p.tracksTextAttachmentViewBounds = false
-        return p
-    }
+    /// A clear picture: the place is kept, nothing is drawn in it.
+    nonisolated(unsafe) private static let blank: PlatformImage = {
+        #if os(iOS)
+        UIGraphicsImageRenderer(size: CGSize(width: 1, height: 1)).image { _ in }
+        #else
+        NSImage(size: NSSize(width: 1, height: 1))
+        #endif
+    }()
 
     override func attachmentBounds(for attributes: [NSAttributedString.Key: Any], location: any NSTextLocation,
                                    textContainer: NSTextContainer?, proposedLineFragment: CGRect,
@@ -67,31 +73,6 @@ final class NoteBlockAttachment: NSTextAttachment {
         nonisolated(unsafe) let attachment = self
         let height = MainActor.assumeIsolated { attachment.host?.height(for: attachment, width: width) } ?? 44
         return CGRect(x: 0, y: 0, width: width, height: height)
-    }
-}
-
-/// Hosts a block's SwiftUI view in the text view.
-final class NoteBlockViewProvider: NSTextAttachmentViewProvider {
-    #if os(iOS)
-    private var controller: UIHostingController<AnyView>?
-    #endif
-
-    override func loadView() {
-        // Views are made on the main thread, where the host lives.
-        nonisolated(unsafe) let provider = self
-        MainActor.assumeIsolated {
-            guard let attachment = provider.textAttachment as? NoteBlockAttachment, let host = attachment.host else { return }
-            let root = host.view(for: attachment)
-            #if os(iOS)
-            let c = UIHostingController(rootView: root)
-            c.view.backgroundColor = .clear
-            c.sizingOptions = []
-            provider.controller = c
-            provider.view = c.view
-            #else
-            provider.view = NSHostingView(rootView: root)
-            #endif
-        }
     }
 }
 
