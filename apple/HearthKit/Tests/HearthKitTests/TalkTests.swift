@@ -248,23 +248,29 @@ struct TalkAppModelTests {
 }
 
 /// Plan section 1's budgets, over the sample service: the models' own
-/// share of each (the core's is held by its own tests, plan 8).
+/// share of each (the core's is held by its own tests, plan 8). The
+/// samples are made off the main actor, which the other suites' tests
+/// share (their short waits must not wait on 10,000 messages being made).
 @MainActor
 struct TalkBudgetTests {
-    @Test func theListOf200ChatsFromTheStoreUnder100ms() {
-        let talk = FakeTalk(generated: 200, now: talkNow)
+    nonisolated static func made(_ rooms: Int, _ messages: Int) async -> FakeTalk {
+        await Task.detached { FakeTalk(generated: rooms, messagesPerRoom: messages, now: talkNow) }.value
+    }
+
+    @Test func theListOf200ChatsFromTheStoreUnder100ms() async {
+        let talk = await Self.made(200, 1)
         let t = ContinuousClock().measure { _ = ChatListModel(talk: talk, time: talkTime, now: { talkNow }) }
         #expect(t < .milliseconds(100), "list: \(t)")
     }
 
-    @Test func aChatsLast50MessagesUnder100ms() {
-        let talk = FakeTalk(generated: 1, messagesPerRoom: 10_000, now: talkNow)
+    @Test func aChatsLast50MessagesUnder100ms() async {
+        let talk = await Self.made(1, 10_000)
         let t = ContinuousClock().measure { _ = ChatModel(talk: talk, roomId: 1, time: talkTime, now: { talkNow }) }
         #expect(t < .milliseconds(100), "chat: \(t)")
     }
 
-    @Test func aSendShownUnder16ms() {
-        let talk = FakeTalk(generated: 1, messagesPerRoom: 50, now: talkNow)
+    @Test func aSendShownUnder16ms() async {
+        let talk = await Self.made(1, 50)
         let chat = ChatModel(talk: talk, roomId: 1, time: talkTime, now: { talkNow })
         chat.draft = "Hello"
         let t = ContinuousClock().measure { chat.send() }
