@@ -141,6 +141,26 @@ turns it on); everything else of Hearth stays in the browser.
   accepted (decision D5); the New button is a toolbar button on Apple,
   where a floating round button is not the platform's way.
 
+## The system's search and quick actions
+
+The apps are reached from the system as its own apps are: no screen of
+the app is about it, and each action lands on the screen the same tap
+inside the app would.
+
+- Apple: Siri, Spotlight and the Shortcuts app offer Search Hearth (a
+  phrase; Files' search opens with it), Open Recent File (one of the
+  recent files, opened as a tap on its row) and, on iPhone and iPad, Scan
+  Document (the document camera, saving into the top folder); with Notes,
+  New Note and Quick Note. Spotlight also finds the recent and favourite
+  files themselves (up to 500), with the file's kind, folder, date and
+  thumbnail; a tap opens the file, or the folder in Files.
+- Android: a long press on Hearth's icon, and the launcher's search,
+  offer New note, Quick note, Scan and Search, then the four most recent
+  files. Their icons are Hearth's own (Fluent) on a white tile.
+- The labels are the action's name only ("Search", "Scan").
+- Only what is already on the device is shown to the system, and nothing
+  of it stays after sign-out or a wipe.
+
 ## Home
 
 Google's Drive and Files, Apple's Files and Notes are the model: no

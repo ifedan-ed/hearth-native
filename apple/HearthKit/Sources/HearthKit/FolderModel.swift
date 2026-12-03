@@ -163,10 +163,14 @@ public final class FilesModel {
     @ObservationIgnored private var homeModels: [Place: PlaceModel] = [:]
     @ObservationIgnored let core: any HearthProtocol
     @ObservationIgnored private let budgets: Budgets
+    /// Told when a place was read again from Hearth (the app model passes
+    /// it on to the system's search index).
+    @ObservationIgnored private let listsRead: @MainActor () -> Void
 
-    init(core: any HearthProtocol, budgets: Budgets) {
+    init(core: any HearthProtocol, budgets: Budgets, listsRead: @escaping @MainActor () -> Void = {}) {
         self.core = core
         self.budgets = budgets
+        self.listsRead = listsRead
         filesSort = (try? core.filesSort(scope: .files)) ?? .byName
         recentSort = (try? core.filesSort(scope: .recent)) ?? FileSort(key: .modified, descending: true, foldersFirst: true)
         search = SearchModel(core: core)
@@ -185,7 +189,7 @@ public final class FilesModel {
     /// A place other than My files, made on first use, in its sort.
     public func place(_ place: Place) -> PlaceModel {
         if let m = placeModels[place] { return m }
-        let m = PlaceModel(core: core, place: place) { [weak self] in self?.sort(for: place) }
+        let m = PlaceModel(core: core, place: place, refreshed: listsRead) { [weak self] in self?.sort(for: place) }
         placeModels[place] = m
         return m
     }
@@ -193,7 +197,7 @@ public final class FilesModel {
     /// A place as Home shows it: in Hearth's order.
     public func homePlace(_ place: Place) -> PlaceModel {
         if let m = homeModels[place] { return m }
-        let m = PlaceModel(core: core, place: place) { nil }
+        let m = PlaceModel(core: core, place: place, refreshed: listsRead) { nil }
         homeModels[place] = m
         return m
     }

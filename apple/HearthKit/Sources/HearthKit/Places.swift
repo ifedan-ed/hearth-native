@@ -94,10 +94,14 @@ public final class PlaceModel {
     @ObservationIgnored private var kept: [FileEntry] = []
     /// The order rows are read in (nil: Hearth's, as Home shows Recent).
     @ObservationIgnored private let sort: @MainActor () -> FileSort?
+    /// Told after the place was read again from Hearth.
+    @ObservationIgnored private let refreshed: @MainActor () -> Void
 
-    init(core: any HearthProtocol, place: Place, sort: @escaping @MainActor () -> FileSort? = { .byName }) {
+    init(core: any HearthProtocol, place: Place, refreshed: @escaping @MainActor () -> Void = {},
+         sort: @escaping @MainActor () -> FileSort? = { .byName }) {
         self.core = core
         self.place = place
+        self.refreshed = refreshed
         self.sort = sort
         reload()
     }
@@ -158,6 +162,7 @@ public final class PlaceModel {
                 _ = try await core.refreshList(list: list)
             }
             status = .idle
+            refreshed()
         } catch CoreError.Offline {
             status = .offline
         } catch {

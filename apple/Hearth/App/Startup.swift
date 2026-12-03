@@ -47,6 +47,13 @@ enum Startup {
             }
             let runner = TransferRunner(core: core, group: settings.appGroup)
             TransferRunner.shared = runner
+            // The system's search and quick actions (Spotlight's index of
+            // the recent and favourite files, the App Intents' way in).
+            // Nothing is indexed here: the first pass comes after the
+            // first frame, once the lists have settled.
+            let search = SystemSearch(app: app, core: core)
+            SystemSearch.shared = search
+            app.filesChanged = { search.filesChanged() }
             app.sessionChanged = { signedIn in
                 if signedIn {
                     FilesDomain.signedIn()
@@ -54,6 +61,7 @@ enum Startup {
                 } else {
                     FilesDomain.signedOut()
                     runner.stop()
+                    search.clear()
                 }
             }
             // A wiped device: the app deletes its own data (DeviceWipe).

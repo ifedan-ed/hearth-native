@@ -133,6 +133,15 @@ object Device {
         return ActivityScenario.launch(intent)
     }
 
+    /** Starts the app on the stand-in by one of its quick actions
+     *  (shortcuts/AppShortcuts: the launcher's shortcuts fire the same
+     *  intents); [path]: OPEN_FILE's file. */
+    fun launchAction(action: String, path: String? = null): ActivityScenario<MainActivity> {
+        val intent = Intent(instrumentation.targetContext, MainActivity::class.java).putExtra(LaunchOrigin.EXTRA, origin).setAction(action)
+        if (path != null) intent.putExtra(com.danvics.hearth.shortcuts.AppShortcuts.EXTRA_PATH, path)
+        return ActivityScenario.launch(intent)
+    }
+
     /** Brings the app back over the browser tab it opened, as the
      *  launcher would: the device's shell starts the activity, and as it is
      *  singleTask the running one comes to the front. (The app cannot

@@ -931,6 +931,14 @@ impl Hearth {
         Ok(self.signed_out_check(r)?.map(|p| p.display().to_string()))
     }
 
+    /// The thumbnails already on the device for `paths`, one answer each
+    /// in their order (none: no picture kept). Never asks Hearth: for
+    /// the system's search index.
+    pub fn thumbnails_kept(&self, paths: Vec<String>) -> Result<Vec<Option<String>>, CoreError> {
+        let kept = self.files()?.thumbnails_kept(&paths)?;
+        Ok(kept.into_iter().map(|p| p.map(|p| p.display().to_string())).collect())
+    }
+
     /// The shares of a file or folder.
     pub async fn shares_of(&self, path: String) -> Result<Vec<ShareEntry>, CoreError> {
         let f = self.files()?;

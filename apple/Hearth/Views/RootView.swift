@@ -44,6 +44,8 @@ struct RootView: View {
             if !app.open(url), url.scheme == "https" { openURL(url) }
         }
         .task { if let link = LaunchSettings.testLink { app.open(link) } }
+        // A result of the system's search: its link, opened the same way.
+        .modifier(SystemSearchResults())
         // A file opened in Office, the PDF app or the reader (or a Hearth
         // page from a link) covers the screen on iPhone and iPad, under the
         // app's bar with the file's name; on the Mac, a sheet.

@@ -4,6 +4,11 @@
 // /app/signin/*; never /api, /dav, /admin, /signin, /connect) or the app's own
 // "hearth:" scheme with the same path (hearth:///files/all/Docs), which
 // the simulators and tests use (universal links need the AASA verified).
+// The app's scheme alone also names what the system's search and quick
+// actions open (Spotlight's results, the App Shortcuts): a file
+// (hearth:///file/Docs/a.pdf), Files' search (hearth:///search?q=words)
+// and the scan (hearth:///scan). These are no pages of Hearth's, so an
+// https link never reaches them.
 
 import Foundation
 
@@ -26,6 +31,13 @@ public enum LinkRoute: Equatable, Sendable {
     /// query, handed to Hearth Talk (its "hearthtalk:" scheme), or "Get
     /// Hearth Talk" when it is not installed.
     case talk(String)
+    /// A file of Files, by its path: opened as a tap on its row opens it
+    /// (a result of the system's search, Open Recent File).
+    case file(String)
+    /// Files' search with a phrase (Search Hearth).
+    case search(String)
+    /// The document scan, into the top folder (Scan Document).
+    case scan
 
     /// The folders a folder route opens, top first: "/a/b" is ["/a", "/a/b"]
     /// (the navigation stack above the top of Files).
@@ -59,7 +71,16 @@ public struct LinkRouter: Sendable {
         guard let (path, query) = appPath(url) else { return nil }
         let parts = path.split(separator: "/", omittingEmptySubsequences: true).map(String.init)
         let web = LinkRoute.webScreen(path + (query.map { "?" + $0 } ?? ""))
+        // The app's own actions: its scheme only.
+        let own = url.scheme == Self.scheme
         switch parts.first {
+        case "file" where own && parts.count > 1:
+            return .file("/" + parts.dropFirst().map { $0.removingPercentEncoding ?? $0 }.joined(separator: "/"))
+        case "search" where own && parts.count == 1:
+            let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
+            return .search(items?.first { $0.name == "q" }?.value ?? "")
+        case "scan" where own && parts.count == 1:
+            return .scan
         case "files" where parts.count > 1 && parts[1] == "library":
             return web
         case "files":
@@ -83,6 +104,16 @@ public struct LinkRouter: Sendable {
         default:
             return nil
         }
+    }
+
+    /// The app's own link to a file or folder of Files at `path`: what a
+    /// result of the system's search carries, read back by ``route(_:)``
+    /// (a file opens; a folder is shown in Files).
+    public static func link(to path: String, isDir: Bool) -> URL? {
+        // Each name escaped as a path's part ("?", "#" and "%" among them);
+        // the slashes between them stay.
+        guard let escaped = path.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) else { return nil }
+        return URL(string: scheme + "://" + (isDir ? "/files/all" : "/file") + escaped)
     }
 
     /// Hearth Talk's own address for a Talk path ("hearthtalk:///talk/r/42"):

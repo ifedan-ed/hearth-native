@@ -172,6 +172,10 @@ Files:
   network is there and every few hours.
 - Send to Hearth from Android's share sheet (files or text, into a folder
   picked).
+- The launcher's shortcuts (a long press on Hearth's icon, and the
+  launcher's search): New note, Quick note, Scan and Search, and the four
+  most recent files, each opening in the app. Signing out removes the
+  files' shortcuts.
 - Hearth in Android's file picker and Files app (a DocumentsProvider):
   browse, search, thumbnails, open (files kept offline also with no
   network), write (saved over Hearth's file only if it is still the
@@ -356,6 +360,13 @@ iOS 26 and macOS 26, Swift 6 with strict concurrency.
   removed there is a favourite on Hearth too. iOS gives third-party
   providers no "keep downloaded", so that stays in the app. The Mac app
   has no Finder integration yet.
+- Siri, Spotlight and the Shortcuts app: Search Hearth (a phrase, shown
+  in Files' search), Open Recent File (one of the recent files) and, on
+  iPhone and iPad, Scan Document (the document camera).
+- Spotlight finds the recent and favourite files (up to 500: name, kind,
+  folder, date, and the thumbnail when the device already has one); a
+  result opens the file in Hearth. The index is made from what is on the
+  device and emptied at sign-out.
 - Send to Hearth: the share sheet of any app uploads to a chosen folder;
   the upload goes on after the sheet closes.
 - Settings: the account, offline files (storage used, only on Wi-Fi,

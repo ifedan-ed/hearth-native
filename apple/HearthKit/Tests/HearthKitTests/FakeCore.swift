@@ -47,7 +47,14 @@ final class FakeCore: HearthProtocol, @unchecked Sendable {
     func passkeyBegin() async throws -> PasskeyRequest { throw CoreError.Offline }
     func passkeyFinish(id: String, credentialJson: String) async throws -> SignInStep { throw CoreError.Offline }
     func refreshAccount() async throws -> Account { try kept.orThrow() }
-    func refreshFolder(path: String) async throws -> Bool { try refreshAnswer.get() }
+    /// What Hearth lists in a folder the device has not read yet: its
+    /// rows are on the device after that folder's refresh.
+    var onHearth: [String: [FileEntry]] = [:]
+    func refreshFolder(path: String) async throws -> Bool {
+        calls.append("refresh \(path)")
+        if let listed = onHearth[path] { rows[path] = listed }
+        return try refreshAnswer.get()
+    }
     func restore() async throws -> Restored { restored }
     func secondFactor(method: CodeMethod, code: String) async throws -> SignInStep {
         calls.append("code \(method) \(code)")
@@ -97,6 +104,8 @@ final class FakeCore: HearthProtocol, @unchecked Sendable {
     // Files beyond folders: lists, changes, transfers, sharing. The tests
     // set what they read and read `calls` for what was asked.
     var lists: [FileList: [ListEntry]] = [:]
+    /// No account: the lists cannot be read.
+    var signedOutLists = false
     var keptEntries: [FileEntry] = []
     var found: [FileEntry] = []
     var transferList: [TransferInfo] = []
@@ -133,6 +142,7 @@ final class FakeCore: HearthProtocol, @unchecked Sendable {
     func listCount(list: FileList) throws -> UInt64 { UInt64(lists[list]?.count ?? 0) }
     func listKnown(list: FileList) throws -> Bool { lists[list] != nil }
     func listPage(list: FileList, sort: FileSort?, offset: UInt64, limit: UInt64) throws -> [ListEntry] {
+        if signedOutLists { throw CoreError.SignedOut }
         let all = lists[list] ?? []
         let start = min(Int(offset), all.count)
         return Array(all[start..<min(start + Int(limit), all.count)])
@@ -176,6 +186,10 @@ final class FakeCore: HearthProtocol, @unchecked Sendable {
     func sharesOf(path: String) async throws -> [ShareEntry] { shares }
     func stagingDir() throws -> String { FileManager.default.temporaryDirectory.appendingPathComponent("fake-staging").path }
     func thumbnail(path: String, px: UInt32) async throws -> String? { nil }
+    /// The thumbnails kept on the device, by path; reading them never
+    /// asks Hearth.
+    var thumbnails: [String: String] = [:]
+    func thumbnailsKept(paths: [String]) throws -> [String?] { paths.map { thumbnails[$0] } }
     func transferStepDone(step: String, status: UInt16, headers: [Header], body: Data) throws {
         stepsDone.append((step, status))
         stepsOut.removeAll { $0 == step }

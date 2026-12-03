@@ -189,8 +189,17 @@ async fn files_end_to_end() {
 
     // Thumbnails.
     h.refresh_folder("/Photos".into()).await.unwrap();
+    // Nothing kept before a list fetched one; reading what is kept never
+    // asks Hearth.
+    let asked = vec!["/Photos/IMG_1000.jpg".to_string(), "/Welcome.txt".to_string(), "/Nowhere.jpg".to_string()];
+    assert_eq!(h.thumbnails_kept(asked.clone()).unwrap(), vec![None, None, None]);
     let t = h.thumbnail("/Photos/IMG_1000.jpg".into(), 96).await.unwrap().expect("a thumbnail");
     assert!(std::fs::read(&t).unwrap().starts_with(b"\x89PNG"));
+    // Kept now, and the largest size kept is the one answered.
+    assert_eq!(h.thumbnails_kept(asked.clone()).unwrap(), vec![Some(t.clone()), None, None]);
+    let large = h.thumbnail("/Photos/IMG_1000.jpg".into(), 240).await.unwrap().expect("a larger thumbnail");
+    assert_ne!(large, t);
+    assert_eq!(h.thumbnails_kept(asked).unwrap(), vec![Some(large), None, None]);
     assert!(
         h.thumbnail("/Welcome.txt".into(), 96).await.is_err() || h.file_entry("/Welcome.txt".into()).unwrap().is_none()
     );

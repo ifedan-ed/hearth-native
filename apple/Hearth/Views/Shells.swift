@@ -60,11 +60,24 @@ struct PhoneShell: View {
             .sheet(isPresented: $settingsShown) {
                 NavigationStack { SettingsView(account: account, core: app.core) }
             }
-            // A link to a folder: to Files first (its stack opens it).
+            // A link to a folder, or a search asked for from outside: to
+            // Files first (its stack opens it). A file and the scan (the
+            // system's search and quick actions) open over Files.
             .onChange(of: app.route, initial: true) {
-                if case .folder = app.route {
+                switch app.route {
+                case .folder?, .search?:
                     tab = .files
                     place = .myFiles
+                case .file?:
+                    tab = .files
+                    openSystemRoute(app: app, files: files, presenter: presenter)
+                case .scan?:
+                    // Over Home when Home is in front (its own sheets are
+                    // on screen already), else over Files.
+                    if tab != .home { tab = .files }
+                    openSystemRoute(app: app, files: files, presenter: tab == .home ? homePresenter : presenter)
+                default:
+                    break
                 }
             }
             .task {
@@ -85,6 +98,29 @@ struct PhoneShell: View {
                     SettingsButton(shown: $settingsShown, account: account)
                 }
         }
+    }
+}
+
+/// Opens what the system's search and quick actions ask for over the
+/// shell: a file as a tap on its row opens it (.file), or the document
+/// camera, scanning into the top folder (.scan; iPhone and iPad with a
+/// camera). The route is taken at once, so it opens only once.
+@MainActor
+func openSystemRoute(app: AppModel, files: FilesModel, presenter: Presenter) {
+    let route = app.route
+    app.routeOpened()
+    switch route {
+    case .file(let path)?:
+        Task {
+            guard let entry = await files.linkedFile(path) else { return }
+            await openEntry(entry, files: files, presenter: presenter, app: app)
+        }
+    case .scan?:
+        #if os(iOS)
+        if DocumentCamera.supported { presenter.scanInto = "/" }
+        #endif
+    default:
+        break
     }
 }
 
@@ -183,9 +219,19 @@ struct SplitShell: View {
             }
             .modifier(ItemPresentations(files: files, presenter: presenter))
             .environment(presenter)
-            // A link to a folder: from the top of Files (its stack opens it).
+            // A link to a folder, or a search asked for from outside: from
+            // the top of Files (its stack opens it). A file (the system's
+            // search, Open Recent File) opens over Files, where a file
+            // that is gone is told; the scan over what is shown.
             .onChange(of: app.route, initial: true) {
-                if case .folder = app.route { select.wrappedValue = .place(.myFiles) }
+                switch app.route {
+                case .folder?, .search?: select.wrappedValue = .place(.myFiles)
+                case .file?:
+                    select.wrappedValue = .place(.myFiles)
+                    openSystemRoute(app: app, files: files, presenter: presenter)
+                case .scan?: openSystemRoute(app: app, files: files, presenter: presenter)
+                default: break
+                }
             }
             .sheet(isPresented: $settingsShown) {
                 NavigationStack { SettingsView(account: account, core: app.core) }
@@ -308,11 +354,23 @@ struct FilesStack: View {
                     }
             }
         }
-        // A link to a folder opens it here, with the folders above it.
+        // A link to a folder opens it here, with the folders above it; a
+        // search asked for from outside (Search Hearth) shows its results
+        // over the top, the phrase in the field.
         .onChange(of: app.route, initial: true) {
-            guard root == "/", case .folder(let path) = app.route else { return }
-            stackPath.wrappedValue = LinkRoute.chain(path)
-            app.routeOpened()
+            guard root == "/" else { return }
+            switch app.route {
+            case .folder(let path)?:
+                stackPath.wrappedValue = LinkRoute.chain(path)
+                app.routeOpened()
+            case .search(let phrase)?:
+                stackPath.wrappedValue = []
+                query = phrase
+                files.search.search(phrase)
+                app.routeOpened()
+            default:
+                break
+            }
         }
         .task {
             // Test builds: open a folder once the start has settled, as a
