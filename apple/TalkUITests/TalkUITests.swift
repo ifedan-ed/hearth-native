@@ -72,7 +72,7 @@ final class TalkUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 0.8)
         shot("chat", "04-menu")
         app.buttons["Reply"].firstMatch.tap()
-        wait("composer.reply")
+        wait("composer.reply.cancel")
         shot("chat", "05-reply")
         tap("composer.reply.cancel")
         tap("sticker.a6")
