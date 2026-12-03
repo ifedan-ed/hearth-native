@@ -40,13 +40,13 @@ final class TalkUITests: XCTestCase {
         shot("list", "02-swipe")
         element("chat.Grace Bello").swipeRight()
         Thread.sleep(forTimeInterval: 0.6)
-        app.tabBars.buttons["Calls"].tap()
+        app.buttons["Calls"].firstMatch.tap()
         wait("calls")
         shot("list", "03-calls")
-        app.tabBars.buttons["Settings"].tap()
+        app.buttons["Settings"].firstMatch.tap()
         wait("settings.signout")
         shot("list", "04-settings")
-        app.tabBars.buttons["Search"].tap()
+        app.buttons["Search"].firstMatch.tap()
         Thread.sleep(forTimeInterval: 0.8)
         app.typeText("pitch")
         Thread.sleep(forTimeInterval: 0.8)
@@ -185,9 +185,12 @@ final class TalkUITests: XCTestCase {
         _ = try await standin("/standin/talk/ring", body: ["room": 1])
         pushes = try await standin("/standin/talk/push")
         let payload = try XCTUnwrap((pushes["pushes"] as? [[String: Any]] ?? []).last { $0["token"] as? String == token }?["payload"] as? String)
-        var link = URLComponents(string: "hearthtalk://test-push")!
-        link.queryItems = [URLQueryItem(name: "payload", value: payload)]
-        app.open(link.url!)
+        // The push reaches the app as PushKit's would (HEARTH_TEST_PUSH,
+        // read at start: a link opened by a test reaches a second copy).
+        app.terminate()
+        app.launchEnvironment["HEARTH_TEST_RESET"] = nil
+        app.launchEnvironment["HEARTH_TEST_PUSH"] = payload
+        app.launch()
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         let decline = springboard.buttons["Decline"]
         XCTAssertTrue(decline.waitForExistence(timeout: 20), "CallKit rings")

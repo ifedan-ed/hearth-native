@@ -19,7 +19,12 @@ struct CallView: View {
 
     var body: some View {
         ZStack {
-            backdrop
+            // The backdrop fills the screen without sizing it (a video or
+            // a large picture would push the controls off the screen).
+            Color.black
+                .overlay { backdrop }
+                .clipped()
+                .ignoresSafeArea()
             LinearGradient(colors: [.black.opacity(0.42), .clear], startPoint: .top, endPoint: .center)
                 .ignoresSafeArea()
             LinearGradient(colors: [.clear, .black.opacity(0.42)], startPoint: .center, endPoint: .bottom)

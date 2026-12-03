@@ -80,7 +80,8 @@ struct ComposerBar: View {
         .padding(.leading, 16)
         .padding(.trailing, 12)
         .frame(minHeight: side)
-        .glass(RoundedRectangle(cornerRadius: side / 2, style: .continuous))
+        // Plain glass: the interactive kind takes the touch the field needs.
+        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: side / 2, style: .continuous))
     }
 
     // MARK: Send or record
