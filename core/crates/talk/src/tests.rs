@@ -49,6 +49,7 @@ impl Observer for Told {
     fn call_changed(&self, _: i64, _: i64, _: bool) {}
     fn call_key(&self, _: i64, _: Vec<u8>, _: u32) {}
     fn key_state(&self, _: KeyState) {}
+    fn session_ended(&self, _: bool) {}
 }
 
 /// A device of the person with their keys open, and Ben's keyring to

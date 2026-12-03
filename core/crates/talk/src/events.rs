@@ -100,14 +100,24 @@ impl Talk {
                                     let _ = self.take_event(t);
                                 }
                             }
-                            "session_ended" => return,
+                            "session_ended" => {
+                                // Hearth ended this session (signed out
+                                // elsewhere, revoked, the Hearth app's own
+                                // sign-out for a handed-off Talk).
+                                self.observer.session_ended(false);
+                                return;
+                            }
                             _ => {}
                         }
                     }
                 }
-                // Signed out, wiped or too old: the app's core object hears
-                // it on its own calls; the stream stops.
-                Err(ApiError::SignedOut | ApiError::Wiped | ApiError::UpdateRequired) => return,
+                // Signed out or wiped: the app's core object signs out;
+                // too old: it hears that on its own calls. The stream stops.
+                Err(e @ (ApiError::SignedOut | ApiError::Wiped)) => {
+                    self.observer.session_ended(e == ApiError::Wiped);
+                    return;
+                }
+                Err(ApiError::UpdateRequired) => return,
                 Err(_) => {}
             }
             tokio::time::sleep(wait).await;
