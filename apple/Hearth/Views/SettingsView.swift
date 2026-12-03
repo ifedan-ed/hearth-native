@@ -54,9 +54,8 @@ struct SettingsView: View {
                 Button {
                     if let url = URL(string: "shareddocuments://") { UIApplication.shared.open(url) }
                 } label: {
-                    Label { Text("Hearth in the Files app") } icon: { Image("ic_app_files") }
+                    SettingsRowLabel { Label { Text("Hearth in the Files app") } icon: { Image("ic_app_files") } }
                 }
-                .buttonStyle(SettingsRowStyle())
                 .accessibilityIdentifier("settings.filesapp")
             }
             #endif
@@ -99,14 +98,12 @@ struct SettingsView: View {
                     Label("Sent", systemImage: "checkmark")
                         .accessibilityIdentifier("settings.problems.sent")
                 case .offline:
-                    ShareLink("Report a problem", item: Diagnostics.report())
-                        .buttonStyle(SettingsRowStyle())
+                    ShareLink(item: Diagnostics.report()) { SettingsRowLabel { Text("Report a problem") } }
                         .accessibilityIdentifier("settings.problems.share")
                 default:
-                    Button("Report a problem") {
+                    Button {
                         Task { await reporter.send(device: Self.deviceKind, text: Diagnostics.report()) }
-                    }
-                    .buttonStyle(SettingsRowStyle())
+                    } label: { SettingsRowLabel { Text("Report a problem") } }
                     .disabled(reporter.state == .sending)
                     .accessibilityIdentifier("settings.problems.send")
                 }
@@ -175,8 +172,7 @@ struct SettingsView: View {
     }
 
     private var connectButton: some View {
-        Button("Connect this device") { sync.connect(deviceName: Device.name, browser: browser) }
-            .buttonStyle(SettingsRowStyle())
+        Button { sync.connect(deviceName: Device.name, browser: browser) } label: { SettingsRowLabel { Text("Connect this device") } }
             .accessibilityIdentifier("sync.connect")
     }
 }
@@ -244,24 +240,25 @@ extension SettingsView {
     }
 }
 
-/// A Settings row that does something (opens the Files app, connects,
-/// reports): the label in the text colour and a chevron at its end, as the
-/// system's Settings draws its rows; no accent-coloured link text. Rows
-/// that remove something keep the destructive role's red.
-struct SettingsRowStyle: ButtonStyle {
+/// A Settings row's label for a row that does something (opens the Files
+/// app, connects, reports): the text colour and a chevron at its end, as
+/// the system's Settings draws its rows; no accent-coloured link text. A
+/// label inside the form's own button, not a button style of its own: a
+/// custom style in a form let one tap start Connect twice (a second sign-in
+/// sheet over the first, EAS e160b203 at the largest text). Rows that
+/// remove something keep the destructive role's red.
+struct SettingsRowLabel<Content: View>: View {
+    @ViewBuilder let content: Content
     @Environment(\.isEnabled) private var enabled
 
-    func makeBody(configuration: Configuration) -> some View {
+    var body: some View {
         HStack {
-            configuration.label
-                .foregroundStyle(enabled ? Color.primary : Color.secondary)
+            content.foregroundStyle(enabled ? Color.primary : Color.secondary)
             Spacer(minLength: 8)
             Image(systemName: "chevron.forward")
                 .font(.footnote.weight(.semibold))
                 .foregroundStyle(.tertiary)
                 .accessibilityHidden(true)
         }
-        .contentShape(Rectangle())
-        .opacity(configuration.isPressed ? 0.5 : 1)
     }
 }
