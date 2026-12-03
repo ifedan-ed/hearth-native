@@ -29,6 +29,14 @@ struct Col {
     comps: &'static [&'static str],
 }
 
+/// The id of each account's one Hearth Mail mailbox in the stand-in.
+const MAILBOX_ID: i64 = 41;
+
+/// The account's Hearth Mail address in the stand-in.
+fn mailbox(user: &str) -> String {
+    format!("{user}@mail.standin")
+}
+
 /// One resource.
 #[derive(Clone)]
 struct Res {
@@ -41,8 +49,9 @@ pub(crate) struct Dav {
     /// App passwords: id to (user, secret).
     passwords: BTreeMap<i64, (String, String)>,
     next_id: i64,
-    /// One-time profile tokens: token to app password id.
-    profiles: HashMap<String, i64>,
+    /// One-time profile tokens: token to app password id and the
+    /// mailboxes chosen for it.
+    profiles: HashMap<String, (i64, Vec<i64>)>,
     /// The app passwords a DAV client has signed in with (Hearth's
     /// lastUsedAt), so the apps can tell a profile installed from one only
     /// downloaded.
@@ -143,7 +152,9 @@ impl Dav {
         if !path.starts_with("/api/v1/native/dav-") {
             return None;
         }
-        if let (Method::Get, Some(token)) = (m, path.strip_prefix("/api/v1/native/dav-profile/")) {
+        if let (Method::Get, Some(token)) = (m, path.strip_prefix("/api/v1/native/dav-profile/"))
+            && token != "mailboxes"
+        {
             return Some(self.profile(token, host));
         }
         let Some(user) = user else {
@@ -158,10 +169,23 @@ impl Dav {
                     &json!({"id": id, "loginName": user, "password": secret, "davUrl": format!("http://{host}{ROOT}/")}),
                 )
             }
+            // Hearth's mail in profiles: the account's one Hearth Mail
+            // mailbox, its own (so chosen).
+            (Method::Get, "/api/v1/native/dav-profile/mailboxes") => {
+                json_answer(200, &json!({"mailboxes": [{"id": MAILBOX_ID, "address": mailbox(user), "chosen": true}]}))
+            }
             (Method::Post, "/api/v1/native/dav-profile") => {
+                let chosen: Vec<i64> =
+                    body["mailboxes"].as_array().into_iter().flatten().filter_map(Value::as_i64).collect();
+                if chosen.iter().any(|&m| m != MAILBOX_ID) {
+                    return Some(json_answer(
+                        422,
+                        &json!({"status": 422, "code": "invalid", "message": "That mailbox cannot go into the profile"}),
+                    ));
+                }
                 let (id, _) = self.make_password(user, device);
                 let token = format!("pt-{id}");
-                self.profiles.insert(token.clone(), id);
+                self.profiles.insert(token.clone(), (id, chosen));
                 json_answer(
                     201,
                     &json!({"id": id, "url": format!("http://{host}/api/v1/native/dav-profile/{token}"), "expiresIn": 600}),
@@ -197,9 +221,21 @@ impl Dav {
 
     /// The configuration profile behind a one-time token, as Hearth's.
     fn profile(&mut self, token: &str, host: &str) -> Answer {
-        let Some((user, secret)) = self.profiles.remove(token).and_then(|id| self.passwords.get(&id).cloned()) else {
+        let Some(((user, secret), chosen)) =
+            self.profiles.remove(token).and_then(|(id, chosen)| Some((self.passwords.get(&id).cloned()?, chosen)))
+        else {
             return json_answer(404, &json!({"status": 404, "code": "not_found", "message": "Not here"}));
         };
+        // Each chosen mailbox, an Exchange account (mail only).
+        let mail: String = chosen
+            .iter()
+            .map(|_| {
+                let address = mailbox(&user);
+                format!(
+                    "<dict><key>EmailAddress</key><string>{address}</string><key>Host</key><string>mail.standin</string><key>SSL</key><true/><key>UserName</key><string>{address}</string><key>Password</key><string>mail-{secret}</string><key>EnableMail</key><true/><key>EnableContacts</key><false/><key>EnableCalendars</key><false/><key>EnableReminders</key><false/><key>EnableNotes</key><false/><key>PayloadType</key><string>com.apple.eas.account</string><key>PayloadVersion</key><integer>1</integer><key>PayloadIdentifier</key><string>standin.dav.{user}.mail.{address}</string><key>PayloadUUID</key><string>6f1a2b3c-0000-4000-8000-000000000004</string><key>PayloadDisplayName</key><string>{address}</string></dict>"
+                )
+            })
+            .collect();
         let (hostname, port) = host.split_once(':').unwrap_or((host, "80"));
         let principal = format!("{ROOT}/principals/users/{user}/");
         let payload = |kind: &str, uuid: &str| {
@@ -209,7 +245,7 @@ impl Dav {
             )
         };
         let body = format!(
-            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\"><dict><key>PayloadContent</key><array>{}{}</array><key>PayloadDisplayName</key><string>Hearth</string><key>PayloadIdentifier</key><string>standin.dav.{user}</string><key>PayloadRemovalDisallowed</key><false/><key>PayloadType</key><string>Configuration</string><key>PayloadUUID</key><string>6f1a2b3c-0000-4000-8000-000000000001</string><key>PayloadVersion</key><integer>1</integer></dict></plist>\n",
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\"><dict><key>PayloadContent</key><array>{}{}{mail}</array><key>PayloadDisplayName</key><string>Hearth</string><key>PayloadIdentifier</key><string>standin.dav.{user}</string><key>PayloadRemovalDisallowed</key><false/><key>PayloadType</key><string>Configuration</string><key>PayloadUUID</key><string>6f1a2b3c-0000-4000-8000-000000000001</string><key>PayloadVersion</key><integer>1</integer></dict></plist>\n",
             payload("CardDAV", "6f1a2b3c-0000-4000-8000-000000000002"),
             payload("CalDAV", "6f1a2b3c-0000-4000-8000-000000000003"),
         );

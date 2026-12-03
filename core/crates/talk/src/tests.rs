@@ -309,6 +309,7 @@ fn budget_chat_list_from_the_store_100ms() {
     let took = t.elapsed();
     assert_eq!(rooms.len(), 200);
     assert!(rooms.iter().all(|r| r.last.as_ref().is_some_and(|l| l.text.starts_with("Last words"))));
+    eprintln!("budget: chat list of 200 rooms {took:?}");
     assert!(took < Duration::from_millis(100), "chat list took {took:?}");
 }
 

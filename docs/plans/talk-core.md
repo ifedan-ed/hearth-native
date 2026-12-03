@@ -171,9 +171,18 @@ does:
   or any relay, carrying only the room, the call and the caller's name
   (no key: the app joins and opens the key from the room as now);
 - a cancel push when the call ends or is answered elsewhere.
-PUSH_APNS_VOIP_TOPIC is com.danvics.hearth.talk.voip. The core adds
-`register_push(token, kind)` once Hearth has it live; until then calls
-ring while the app runs (the live stream's call_incoming).
+PUSH_APNS_VOIP_TOPIC is com.danvics.hearth.talk.voip. Live since
+2026-12-03 (Hearth main, talk-voip). The core:
+- `Talk.register_push(token, apns_environment)`: the VoIP token with
+  Hearth (push-register, kind voip; platform `ios` on every Apple
+  platform, `android` otherwise; the environment only on Apple). Call it
+  after each sign-in and whenever the platform gives a new token.
+- `call_push(payload) -> CallPush?` (a free function, so PushKit's
+  handler reports the call before anything else): the room, the call, the
+  caller, video and the state (Ring, Answered, End) from APNs' JSON or
+  FCM's data map; None for any other push.
+- The stand-in records the tokens and pushes Ben's calls to the VoIP ones
+  in Hearth's APNs format (`POST /standin/talk/push` lists them).
 
 Mute stays on the device for now (Hearth has no mute; a muted room still
 pushes).

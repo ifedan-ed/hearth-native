@@ -542,6 +542,50 @@ pub fn voice_playable(webm_path: String) -> Result<String, CoreError> {
     Ok(core_talk::media::voice_playable(&webm_path)?)
 }
 
+/// What a call push says happened.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum CallPushState {
+    /// A call started: report it to CallKit or ConnectionService.
+    Ring,
+    /// Answered on another of the person's devices: stop ringing.
+    Answered,
+    /// Declined or over: stop ringing.
+    End,
+}
+
+/// A call push from Hearth, read (it carries no key).
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct CallPush {
+    /// The room.
+    pub room_id: i64,
+    /// Hearth's call id.
+    pub call_id: i64,
+    /// Who calls (with Ring).
+    pub caller_name: String,
+    /// With video.
+    pub video: bool,
+    /// What happened.
+    pub state: CallPushState,
+}
+
+/// Reads a push's payload (APNs' JSON from PushKit, or FCM's data map as
+/// JSON): the call it is about, or None for any other push. Works without
+/// a Talk object, as a PushKit handler must report the call at once.
+#[uniffi::export]
+pub fn call_push(payload: String) -> Option<CallPush> {
+    core_talk::push::call_push(&payload).map(|p| CallPush {
+        room_id: p.room_id,
+        call_id: p.call_id,
+        caller_name: p.caller_name,
+        video: p.video,
+        state: match p.state {
+            core_talk::push::CallState::Ring => CallPushState::Ring,
+            core_talk::push::CallState::Answered => CallPushState::Answered,
+            core_talk::push::CallState::End => CallPushState::End,
+        },
+    })
+}
+
 /// What Talk tells the app, from any thread.
 #[uniffi::export(with_foreign)]
 pub trait TalkObserver: Send + Sync {
@@ -604,6 +648,9 @@ impl core_talk::Observer for Observer {
 #[derive(uniffi::Object)]
 pub struct Talk {
     inner: Arc<core_talk::Talk>,
+    /// Hearth's name of the push platform: `ios` on every Apple platform
+    /// (PushKit's tokens are APNs'), else `android`.
+    platform: String,
     /// The app's core object, told when one of Talk's calls finds the
     /// session gone (it signs the app out as its own calls do).
     hearth: Weak<Hearth>,
@@ -641,7 +688,9 @@ impl Hearth {
             !matches!(self.config.platform.as_str(), "ios" | "ipados" | "macos"),
         )?;
         *self.talk.lock().unwrap_or_else(|e| e.into_inner()) = Some(inner.clone());
-        Ok(Arc::new(Talk { inner, hearth: Arc::downgrade(&self) }))
+        let platform =
+            if matches!(self.config.platform.as_str(), "ios" | "ipados" | "macos") { "ios" } else { "android" };
+        Ok(Arc::new(Talk { inner, platform: platform.into(), hearth: Arc::downgrade(&self) }))
     }
 }
 
@@ -676,6 +725,16 @@ impl Talk {
     /// Lets this passkey open Talk on the next device by itself.
     pub async fn add_passkey_unlock(&self, credential_id: String, prf_output: Vec<u8>) -> Result<(), CoreError> {
         self.check(self.inner.add_passkey_unlock(&credential_id, &prf_output).await)
+    }
+
+    /// Registers this app's VoIP token so calls ring it while closed:
+    /// PushKit's token (hex) and its APNs environment (`production` or
+    /// `development`) on Apple, the Talk app's FCM token (no environment)
+    /// on Android. Hearth pushes straight to APNs and FCM, never through a
+    /// relay, and no key is ever in a push. Call it after each sign-in and
+    /// whenever the platform hands out a new token.
+    pub async fn register_push(&self, token: String, apns_environment: Option<String>) -> Result<(), CoreError> {
+        self.check(self.inner.register_push(&self.platform, &token, apns_environment.as_deref()).await)
     }
 
     /// Starts the live stream (the app in the foreground).

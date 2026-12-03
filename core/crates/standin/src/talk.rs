@@ -12,7 +12,9 @@
 //! Controls for tests: `POST /standin/talk/ring` `{"room": n}` makes Ben
 //! call (answers `{"call", "key"}`); `POST /standin/talk/big` adds the
 //! room "Archive" with 10,000 messages (for the scroll budget);
-//! `POST /standin/talk/typing` `{"room": n}` makes Ben type.
+//! `POST /standin/talk/typing` `{"room": n}` makes Ben type;
+//! `POST /standin/talk/push` lists demo's push tokens and the call pushes
+//! sent to the VoIP ones.
 //!
 //! The live stream (`GET /api/v1/events`) is written by hand on the raw
 //! connection (main.rs): events go out the moment they happen.
@@ -90,6 +92,10 @@ pub(crate) struct Talk {
     clock: i64,
     /// Open event streams: whose, and where their events go.
     streams: Vec<(i64, Sender<String>)>,
+    /// Demo's push tokens by kind, and the call pushes Hearth would have
+    /// sent to the VoIP ones (`POST /standin/talk/push`).
+    push_tokens: Vec<(String, String)>,
+    pushes: Vec<Value>,
 }
 
 /// The seeded history's times: fixed, a minute apart from 2026-12-01
@@ -176,6 +182,8 @@ impl Talk {
             next_call: 1,
             clock: 0,
             streams: Vec::new(),
+            push_tokens: Vec::new(),
+            pushes: Vec::new(),
         };
         let direct = t.add_room("direct", "", vec![DEMO, BEN], BEN);
         t.say(direct, BEN, kind::MESSAGE, 0, json!({"v": 1, "text": "Hi! Are you coming on Saturday?"}));
@@ -279,6 +287,30 @@ impl Talk {
     fn publish(&mut self, users: &[i64], ev: Value) {
         let text = format!("event: talk\ndata: {ev}\n\n");
         self.streams.retain(|(u, tx)| !users.contains(u) || tx.send(text.clone()).is_ok());
+    }
+
+    /// Keeps one of demo's push tokens (push-register).
+    pub(crate) fn register_push(&mut self, kind: &str, token: &str) {
+        self.push_tokens.retain(|(_, t)| t != token);
+        self.push_tokens.push((kind.into(), token.into()));
+    }
+
+    /// The tokens and the call pushes sent to the VoIP ones
+    /// (`POST /standin/talk/push`).
+    fn push_log(&self) -> Value {
+        let tokens: Vec<Value> = self.push_tokens.iter().map(|(k, t)| json!({"kind": k, "token": t})).collect();
+        json!({"tokens": tokens, "pushes": self.pushes})
+    }
+
+    /// A call push to demo's VoIP tokens, as Hearth's APNs sender writes
+    /// it (internal/push call.go): the room, the call, the caller; no key.
+    fn push_call(&mut self, room: i64, call: i64, caller: &str, video: bool, state: &str) {
+        let tokens: Vec<String> =
+            self.push_tokens.iter().filter(|(k, _)| k == "voip").map(|(_, t)| t.clone()).collect();
+        for token in tokens {
+            let payload = json!({"aps": {}, "call": {"room": room, "call": call, "caller": caller, "video": video, "state": state}});
+            self.pushes.push(json!({"token": token, "payload": payload.to_string()}));
+        }
     }
 
     /// An event stream opened for `user`: what it is sent.
@@ -640,8 +672,11 @@ impl Talk {
                 let signer = self.signer(BEN);
                 self.publish(&members, json!({"t": "message", "room": room, "message": Self::message_json(room, &notice), "signer": signer}));
                 let c = self.new_call(room, BEN, notice.seq, false);
+                let id = c["id"].as_i64().unwrap_or(0);
+                self.push_call(room, id, "Ben Okafor", false, "ring");
                 Some((200, json!({"call": c["id"], "key": B64.encode(key)})))
             }
+            "/standin/talk/push" => Some((200, self.push_log())),
             "/standin/talk/typing" => {
                 let room = body["room"].as_i64().unwrap_or(1);
                 self.publish(&[DEMO], json!({"t": "typing", "room": room, "user": BEN}));

@@ -26,6 +26,9 @@ members = [
     "crates/talk",
     # The accent colours of an instance's primary colour, as the web's.
     "crates/theme",
+    # PDFs: text, search, comments, forms and saving, with Hearth's own
+    # PDF engine (the code the web and the server run).
+    "crates/pdf",
     # Updates of a build installed outside the stores: the signed
     # manifest and the build's file, both checked.
     "crates/updates",
@@ -34,6 +37,10 @@ members = [
     # Not linked into the apps: a stand-in Hearth for their UI tests.
     "crates/standin",
 ]
+# The parity tests run the server's engine whole beside crates/pdf, in a
+# workspace of their own (pdf-parity/Cargo.toml) so the apps' lock file
+# and every build of the core stay free of the engine's other parts.
+exclude = ["pdf-parity"]
 
 [workspace.package]
 version = "0.1.0"
@@ -53,6 +60,7 @@ hearth-core-dav = { path = "crates/dav" }
 hearth-core-updates = { path = "crates/updates" }
 hearth-core-talk = { path = "crates/talk" }
 hearth-crypt = { path = "crates/crypt/core" }
+hearth-core-pdf = { path = "crates/pdf" }
 hearth-core-ffi = { path = "crates/ffi" }
 # rustls with ring, never OpenSSL: it cross-builds for iOS and Android with
 # no C library of the system, and ring needs no cmake (aws-lc-rs does).
@@ -75,6 +83,18 @@ rand = "0.9"
 # generator for the Windows app) and hearth/crypt's ffi are built on.
 uniffi = "0.32"
 wiremock = "0.6"
+
+# Hearth's PDF engine (projects/hearth-pdfcraft), at the commit in
+# crates/pdf/ENGINE_REV, unpacked into ../.engine/pdfcraft by
+# ci/pdf-engine.sh (GitHub: the mirror's pdf-engine/<commit> tag). Only the
+# crates below link into the apps: no renderer of pages, interface, OCR,
+# scripts or signing (docs/plans/pdf-native.md).
+pdfcraft-cos = { path = "../.engine/pdfcraft/crates/cos" }
+pdfcraft-model = { path = "../.engine/pdfcraft/crates/model" }
+pdfcraft-annot = { path = "../.engine/pdfcraft/crates/annot" }
+pdfcraft-forms = { path = "../.engine/pdfcraft/crates/forms" }
+pdfcraft-render = { path = "../.engine/pdfcraft/crates/render" }
+pdfcraft-testkit = { path = "../.engine/pdfcraft/crates/testkit" }
 
 [workspace.lints.rust]
 missing_docs = "warn"
@@ -101,3 +121,29 @@ codegen-units = 1
 strip = true
 opt-level = "s"
 panic = "unwind"
+
+# The PDF speed budgets (crates/pdf/tests/budgets.rs) are measured on
+# optimised code, as the apps run it (opt-level "s"), without LTO so the
+# test builds in minutes: `cargo test --profile budget -p hearth-core-pdf
+# --test budgets` (ci/lanes/core.sh). A debug build skips them.
+[profile.budget]
+inherits = "release"
+lto = false
+codegen-units = 16
+strip = false
+
+# The engine's own replacements of crates.io packages (its Cargo.toml,
+# [patch.crates-io]), for the packages the crates above use: a patch in the
+# engine's workspace does not reach a workspace that depends on it, and
+# without these the apps would build other code than the web runs.
+# ci/pdf-engine.sh check holds them equal to the engine's.
+[patch.crates-io]
+hayro = { git = "https://github.com/storytold/craft-libs", rev = "0a6e42b80bfd586aee6ee1144aa98cf1ea37a844" }
+hayro-interpret = { git = "https://github.com/storytold/craft-libs", rev = "0a6e42b80bfd586aee6ee1144aa98cf1ea37a844" }
+hayro-syntax = { git = "https://github.com/storytold/craft-libs", rev = "0a6e42b80bfd586aee6ee1144aa98cf1ea37a844" }
+hayro-jbig2 = { git = "https://github.com/storytold/craft-libs", rev = "0a6e42b80bfd586aee6ee1144aa98cf1ea37a844" }
+hayro-cmap = { git = "https://github.com/storytold/craft-libs", rev = "0a6e42b80bfd586aee6ee1144aa98cf1ea37a844" }
+hayro-postscript = { git = "https://github.com/storytold/craft-libs", rev = "0a6e42b80bfd586aee6ee1144aa98cf1ea37a844" }
+lopdf = { path = "../.engine/pdfcraft/vendor/lopdf" }
+vello_common = { path = "../.engine/pdfcraft/vendor/vello_common" }
+vello_cpu = { path = "../.engine/pdfcraft/vendor/vello_cpu" }

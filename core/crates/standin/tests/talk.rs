@@ -231,11 +231,27 @@ async fn talk_end_to_end() {
     talk.left_call(call.call_id);
     talk.decline_call(room, call.call_id).await.unwrap();
 
+    // Talk's VoIP token, registered (an Android build here: no APNs
+    // environment), so Ben's call is pushed to it as Hearth would.
+    let token = "fcm-talk-token-0123456789".to_string();
+    talk.register_push(token.clone(), None).await.unwrap();
+    let tokens = post(&s.1, "/standin/talk/push", "{}")["tokens"].clone();
+    assert_eq!(tokens, serde_json::json!([{"kind": "voip", "token": token}]));
+    // An APNs environment from an Android build is refused, as by Hearth.
+    assert!(talk.register_push(token.clone(), Some("production".into())).await.is_err());
+
     // Ben calls: the invite, then joining gives the key Ben sealed.
     let rang = post(&s.1, "/standin/talk/ring", &format!("{{\"room\":{room}}}"));
     until("the call", || told.invites.lock().unwrap().iter().any(|i| i.caller_name == "Ben Okafor")).await;
     let invite = told.invites.lock().unwrap().last().cloned().unwrap();
     assert_eq!(invite.call_id, rang["call"].as_i64().unwrap());
+    // The push reached the VoIP token, and reads as the call (no key in it).
+    let pushes = post(&s.1, "/standin/talk/push", "{}")["pushes"].clone();
+    let payload = pushes[0]["payload"].as_str().unwrap().to_string();
+    assert!(!payload.contains("key"));
+    let pushed = call_push(payload).unwrap();
+    assert_eq!((pushed.call_id, pushed.room_id, pushed.state), (invite.call_id, room, CallPushState::Ring));
+    assert_eq!(pushed.caller_name, "Ben Okafor");
     let joined = talk.join_call(room, invite.call_id).await.unwrap();
     let want = base64::engine::general_purpose::STANDARD.decode(rang["key"].as_str().unwrap()).unwrap();
     assert_eq!(joined.key, want, "the key Ben sealed into the room");
@@ -305,4 +321,36 @@ async fn talk_signed_in_by_hearth() {
     assert_eq!(*ended.0.lock().unwrap(), 1, "Talk's app told it is signed out");
     assert!(again.account().is_none(), "the session forgotten");
     assert!(again.clone().talk(Arc::new(Told::default())).is_err());
+}
+
+/// Each sign-in is a session of its own, as on Hearth: signing one out
+/// leaves the others; a handed-off session ends with its parent alone.
+#[tokio::test(flavor = "multi_thread")]
+async fn each_sign_in_is_its_own_session() {
+    let s = standin();
+    let dirs: Vec<_> = (0..3).map(|_| tempfile::tempdir().unwrap()).collect();
+    let first = hearth(&s.1, dirs[0].path(), Arc::new(Mem::default()));
+    let second = hearth(&s.1, dirs[1].path(), Arc::new(Mem::default()));
+    let child = hearth(&s.1, dirs[2].path(), Arc::new(Mem::default()));
+    for h in [&first, &second] {
+        let SignInStep::SignedIn { .. } = h.sign_in("demo".into(), "demo".into()).await.unwrap() else { panic!() };
+    }
+    let code = first.app_handoff("talk".into()).await.unwrap();
+    let SignInStep::SignedIn { .. } = child.sign_in_handoff(code).await.unwrap() else { panic!() };
+    // A handed-off session hands nothing on.
+    assert!(child.app_handoff("talk".into()).await.is_err());
+
+    // The child's sign-out leaves its parent.
+    child.sign_out().await;
+    first.refresh_account().await.unwrap();
+    // One direct session's sign-out leaves the other.
+    let code = first.app_handoff("talk".into()).await.unwrap();
+    let child = hearth(&s.1, dirs[2].path(), Arc::new(Mem::default()));
+    let SignInStep::SignedIn { .. } = child.sign_in_handoff(code).await.unwrap() else { panic!() };
+    second.sign_out().await;
+    first.refresh_account().await.unwrap();
+    child.refresh_account().await.unwrap();
+    // The parent's sign-out ends its child.
+    first.sign_out().await;
+    assert!(matches!(child.refresh_account().await, Err(CoreError::SignedOut)));
 }

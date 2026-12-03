@@ -260,7 +260,8 @@ impl Talk {
         kind: RoomKind,
         people: &HashMap<i64, hearth_core_store::TalkPersonRow>,
     ) -> Result<Option<Preview>> {
-        let messages = self.messages(r.id, None, 1)?;
+        let names = people.iter().map(|(k, v)| (*k, v.name.clone())).collect();
+        let messages = self.page(r.id, None, 1, &self.read_context(r, names)?)?;
         Ok(messages.into_iter().next_back().map(|m| Preview {
             sender_name: (kind == RoomKind::Group && !m.own)
                 .then(|| people.get(&m.sender_id).map(|p| p.name.clone()).unwrap_or_default()),
@@ -278,10 +279,17 @@ impl Talk {
     /// A page of a chat, oldest first: `limit` lines before `before_seq`
     /// (None: the newest, with the sends still waiting after them).
     pub fn messages(&self, room: i64, before_seq: Option<i64>, limit: u32) -> Result<Vec<Message>> {
+        let ctx = self.page_context(room)?;
+        self.page(room, before_seq, limit, &ctx)
+    }
+
+    /// [`Talk::messages`] with the page's context given: the chat list
+    /// reads every room's last line with one set of names, rather than
+    /// reading everyone's names again for each room.
+    fn page(&self, room: i64, before_seq: Option<i64>, limit: u32, ctx: &PageContext) -> Result<Vec<Message>> {
         let mut rows = self.store.talk_lines(room, before_seq, limit)?;
         rows.reverse();
         let refs = self.store.talk_refs(room, &rows.iter().map(|m| m.seq).collect::<Vec<_>>())?;
-        let ctx = self.page_context(room)?;
         let mut folds: HashMap<i64, Fold> = HashMap::new();
         for x in &refs {
             let o = self.open_row(x);
@@ -291,18 +299,14 @@ impl Talk {
             .iter()
             .map(|m| {
                 let o = self.open_row(m);
-                self.numbered_view(m, o.payload.as_ref(), folds.get(&m.seq), &ctx)
+                self.numbered_view(m, o.payload.as_ref(), folds.get(&m.seq), ctx)
             })
             .collect();
         if before_seq.is_none() {
             let waiting = self.store.talk_outbox(Some(room))?;
             let skip = waiting.len().saturating_sub(limit as usize);
             out.extend(
-                waiting
-                    .iter()
-                    .skip(skip)
-                    .filter(|o| o.kind == kind::MESSAGE as i64)
-                    .map(|o| self.waiting_view(o, &ctx)),
+                waiting.iter().skip(skip).filter(|o| o.kind == kind::MESSAGE as i64).map(|o| self.waiting_view(o, ctx)),
             );
             if out.len() > limit as usize {
                 out.drain(..out.len() - limit as usize);
@@ -324,18 +328,26 @@ impl Talk {
     /// What every message of a page needs: names and read points.
     fn page_context(&self, room: i64) -> Result<PageContext> {
         let r = self.store.talk_room(room)?.unwrap_or_default();
-        let people = self.people_map()?;
+        let names = self.people_map()?.into_iter().map(|(k, v)| (k, v.name)).collect();
+        self.read_context(&r, names)
+    }
+
+    /// A page's context from the room and names already read. A group's
+    /// read points are read only for a group.
+    fn read_context(&self, r: &TalkRoomRow, names: HashMap<i64, String>) -> Result<PageContext> {
+        if r.kind == "direct" {
+            return Ok(PageContext { names, read_to: r.peer_read });
+        }
         let others: Vec<i64> = self
             .store
-            .talk_members(room)?
+            .talk_members(r.id)?
             .into_iter()
             .filter(|m| m.user != self.me && !m.pending)
             .map(|m| m.read_seq)
             .collect();
-        // A direct chat's other person's read point; a group's: the lowest
-        // of the others' (read by everyone). Unknown members: none read.
-        let read_to = if r.kind == "direct" { r.peer_read } else { others.iter().copied().min().unwrap_or(0) };
-        Ok(PageContext { names: people.into_iter().map(|(k, v)| (k, v.name)).collect(), read_to })
+        // A group's read point is the lowest of the others' (read by
+        // everyone). Unknown members: none read.
+        Ok(PageContext { names, read_to: others.iter().copied().min().unwrap_or(0) })
     }
 
     fn numbered_view(
