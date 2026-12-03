@@ -1,0 +1,326 @@
+package com.danvics.hearth.talk.platform
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.IBinder
+import android.telecom.CallAudioState
+import android.telecom.Connection
+import android.telecom.ConnectionRequest
+import android.telecom.ConnectionService
+import android.telecom.DisconnectCause
+import android.telecom.PhoneAccount
+import android.telecom.PhoneAccountHandle
+import android.telecom.TelecomManager
+import android.util.Log
+import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
+import com.danvics.hearth.talk.R
+import com.danvics.hearth.talk.app.TalkActivity
+import com.danvics.hearth.talk.model.CallInvite
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+/**
+ * Hearth Talk's calls in the system's own call handling (a self-managed
+ * ConnectionService): the system knows a call is on (other apps' audio
+ * gives way, a cellular call can hold it, Bluetooth headsets answer and
+ * hang up), an incoming call rings with the full-screen call notification
+ * even on the lock screen, and the call's audio route (speaker, earpiece,
+ * headset) is the system's.
+ *
+ * Calls arrive from the core's call_incoming while the app runs. Ringing
+ * a closed app waits on Hearth's call push ([CallPush]).
+ */
+object Calls {
+    private const val TAG = "talk.calls"
+    private const val ACCOUNT = "hearth-talk"
+    const val CHANNEL_RING = "calls"
+    private const val CHANNEL_ONGOING = "ongoing"
+    private const val RING_ID = 41
+    const val ONGOING_ID = 42
+
+    /** Extras of the activity's intent that open a call. */
+    const val EXTRA_ROOM = "talk.call.room"
+    const val EXTRA_CALL = "talk.call.id"
+    const val EXTRA_VIDEO = "talk.call.video"
+    const val EXTRA_NAME = "talk.call.name"
+    const val EXTRA_ANSWER = "talk.call.answer"
+
+    /** The call the system knows of now (one at a time). */
+    private val current = MutableStateFlow<TalkConnection?>(null)
+    val connection: StateFlow<TalkConnection?> = current.asStateFlow()
+
+    private fun handle(context: Context) = PhoneAccountHandle(ComponentName(context, TalkConnectionService::class.java), ACCOUNT)
+
+    /** Registers the app's phone account (once per start; the system keeps it). */
+    fun register(context: Context) {
+        val telecom = context.getSystemService(TelecomManager::class.java) ?: return
+        val account = PhoneAccount.builder(handle(context), context.getString(R.string.app_name))
+            .setCapabilities(PhoneAccount.CAPABILITY_SELF_MANAGED or PhoneAccount.CAPABILITY_VIDEO_CALLING or PhoneAccount.CAPABILITY_SUPPORTS_VIDEO_CALLING)
+            .addSupportedUriScheme(SCHEME)
+            .build()
+        runCatching { telecom.registerPhoneAccount(account) }.onFailure { Log.w(TAG, "register", it) }
+        channels(context)
+    }
+
+    /** Tells the system a call is starting from here. */
+    fun outgoing(context: Context, roomId: Long, name: String, video: Boolean) {
+        val telecom = context.getSystemService(TelecomManager::class.java) ?: return
+        val extras = Bundle().apply {
+            putParcelable(TelecomManager.EXTRA_PHONE_ACCOUNT_HANDLE, handle(context))
+            putBundle(TelecomManager.EXTRA_OUTGOING_CALL_EXTRAS, Bundle().apply { putString(EXTRA_NAME, name); putBoolean(EXTRA_VIDEO, video) })
+            if (video) putInt(TelecomManager.EXTRA_START_CALL_WITH_VIDEO_STATE, android.telecom.VideoProfile.STATE_BIDIRECTIONAL)
+        }
+        if (!may(context, android.Manifest.permission.MANAGE_OWN_CALLS)) return
+        try {
+            telecom.placeCall(Uri.fromParts(SCHEME, roomId.toString(), null), extras)
+        } catch (e: SecurityException) {
+            Log.w(TAG, "placeCall", e)
+        }
+    }
+
+    /** Tells the system a call is ringing (the core's call_incoming). */
+    fun incoming(context: Context, invite: CallInvite) {
+        val telecom = context.getSystemService(TelecomManager::class.java) ?: return
+        val extras = Bundle().apply {
+            putParcelable(TelecomManager.EXTRA_PHONE_ACCOUNT_HANDLE, handle(context))
+            putBundle(TelecomManager.EXTRA_INCOMING_CALL_EXTRAS, Bundle().apply {
+                putLong(EXTRA_ROOM, invite.roomId); putLong(EXTRA_CALL, invite.callId)
+                putString(EXTRA_NAME, invite.callerName); putBoolean(EXTRA_VIDEO, invite.video)
+            })
+        }
+        if (!may(context, android.Manifest.permission.MANAGE_OWN_CALLS)) return
+        try {
+            telecom.addNewIncomingCall(handle(context), extras)
+        } catch (e: SecurityException) {
+            Log.w(TAG, "addNewIncomingCall", e)
+        }
+    }
+
+    /** The call is connected (the screen's model reached Live): the
+     *  system marks it active and the foreground service holds it. */
+    fun active(context: Context) {
+        current.value?.setActive()
+        context.startForegroundService(Intent(context, CallService::class.java))
+    }
+
+    /** The call is over: the system and the ongoing notification let go. */
+    fun ended(context: Context) {
+        current.value?.let {
+            it.setDisconnected(DisconnectCause(DisconnectCause.LOCAL))
+            it.destroy()
+        }
+        current.value = null
+        context.getSystemService(NotificationManager::class.java)?.cancel(RING_ID)
+        context.stopService(Intent(context, CallService::class.java))
+    }
+
+    /** The speaker on or off (the call's audio route). */
+    @Suppress("DEPRECATION")
+    fun speaker(on: Boolean) {
+        current.value?.setAudioRoute(if (on) CallAudioState.ROUTE_SPEAKER else CallAudioState.ROUTE_WIRED_OR_EARPIECE)
+    }
+
+    internal fun created(c: TalkConnection) {
+        current.value?.takeIf { it !== c }?.let { it.setDisconnected(DisconnectCause(DisconnectCause.CANCELED)); it.destroy() }
+        current.value = c
+    }
+
+    /** The full-screen call notification of a ringing call: Answer and Decline. */
+    internal fun ring(context: Context, c: TalkConnection) {
+        val open = { answer: Boolean, code: Int ->
+            PendingIntent.getActivity(
+                context, code,
+                Intent(context, TalkActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                    .putExtra(EXTRA_ROOM, c.roomId).putExtra(EXTRA_CALL, c.callId).putExtra(EXTRA_VIDEO, c.video)
+                    .putExtra(EXTRA_NAME, c.name).putExtra(EXTRA_ANSWER, answer),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            )
+        }
+        val decline = PendingIntent.getService(
+            context, 3, Intent(context, CallService::class.java).setAction(CallService.DECLINE),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val person = androidx.core.app.Person.Builder().setName(c.name).setImportant(true).build()
+        val n = NotificationCompat.Builder(context, CHANNEL_RING)
+            .setSmallIcon(R.drawable.ic_call)
+            .setContentTitle(c.name)
+            .setContentText(context.getString(if (c.video) R.string.incoming_video_call else R.string.incoming_call))
+            .setCategory(NotificationCompat.CATEGORY_CALL)
+            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setOngoing(true)
+            .setFullScreenIntent(open(false, 1), true)
+            .setStyle(NotificationCompat.CallStyle.forIncomingCall(person, decline, open(true, 2)).setIsVideo(c.video))
+            .build()
+        // Without notifications allowed, the system's own call screen is
+        // all there is (the self-managed call still rings through Telecom).
+        if (may(context, android.Manifest.permission.POST_NOTIFICATIONS)) {
+            context.getSystemService(NotificationManager::class.java)?.notify(RING_ID, n)
+        }
+    }
+
+    /** The ringing call's notification goes (answered or declined). */
+    fun stopRinging(context: Context) {
+        context.getSystemService(NotificationManager::class.java)?.cancel(RING_ID)
+    }
+
+    /** The ongoing call's notification (the foreground service's). */
+    internal fun ongoing(context: Context): Notification {
+        val c = current.value
+        val open = PendingIntent.getActivity(
+            context, 4, Intent(context, TalkActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_IMMUTABLE,
+        )
+        val hangUp = PendingIntent.getService(
+            context, 5, Intent(context, CallService::class.java).setAction(CallService.HANG_UP), PendingIntent.FLAG_IMMUTABLE,
+        )
+        val person = androidx.core.app.Person.Builder().setName(c?.name ?: context.getString(R.string.app_name)).build()
+        return NotificationCompat.Builder(context, CHANNEL_ONGOING)
+            .setSmallIcon(R.drawable.ic_call)
+            .setContentTitle(context.getString(R.string.ongoing_call))
+            .setContentIntent(open)
+            .setOngoing(true)
+            .setCategory(NotificationCompat.CATEGORY_CALL)
+            .setStyle(NotificationCompat.CallStyle.forOngoingCall(person, hangUp))
+            .build()
+    }
+
+    private fun channels(context: Context) {
+        val nm = context.getSystemService(NotificationManager::class.java) ?: return
+        nm.createNotificationChannel(NotificationChannel(CHANNEL_RING, context.getString(R.string.calls_channel), NotificationManager.IMPORTANCE_HIGH))
+        nm.createNotificationChannel(NotificationChannel(CHANNEL_ONGOING, context.getString(R.string.ongoing_call), NotificationManager.IMPORTANCE_LOW))
+    }
+
+    /** Whether the app holds [permission] (MANAGE_OWN_CALLS is granted at
+     *  install; notifications are the person's choice). */
+    private fun may(context: Context, permission: String) =
+        androidx.core.content.ContextCompat.checkSelfPermission(context, permission) == android.content.pm.PackageManager.PERMISSION_GRANTED
+
+    /** The URI scheme of Talk's calls in the system's call log ("talk:<room>"). */
+    private const val SCHEME = "talk"
+
+    /** What the screens hear from the system's side of a call. */
+    val requests = MutableStateFlow<Request?>(null)
+
+    /** The system asked for something the call screen must do. */
+    sealed interface Request {
+        /** Answer from a headset, a watch, or the notification. */
+        data class Answer(val roomId: Long, val callId: Long, val name: String, val video: Boolean) : Request
+        /** Hang up (a headset, the ongoing notification). */
+        data object HangUp : Request
+        /** Declined before it was answered. */
+        data class Decline(val roomId: Long, val callId: Long) : Request
+    }
+}
+
+/** One call as the system sees it. */
+class TalkConnection(
+    private val context: Context,
+    val roomId: Long,
+    val callId: Long,
+    val name: String,
+    val video: Boolean,
+) : Connection() {
+    init {
+        connectionProperties = PROPERTY_SELF_MANAGED
+        audioModeIsVoip = true
+        setCallerDisplayName(name, TelecomManager.PRESENTATION_ALLOWED)
+        setAddress(Uri.fromParts("talk", roomId.toString(), null), TelecomManager.PRESENTATION_ALLOWED)
+        videoState = if (video) android.telecom.VideoProfile.STATE_BIDIRECTIONAL else android.telecom.VideoProfile.STATE_AUDIO_ONLY
+    }
+
+    override fun onShowIncomingCallUi() = Calls.ring(context, this)
+
+    override fun onAnswer() {
+        Calls.stopRinging(context)
+        Calls.requests.value = Calls.Request.Answer(roomId, callId, name, video)
+    }
+
+    override fun onAnswer(videoState: Int) = onAnswer()
+
+    override fun onReject() {
+        Calls.stopRinging(context)
+        Calls.requests.value = Calls.Request.Decline(roomId, callId)
+        setDisconnected(DisconnectCause(DisconnectCause.REJECTED))
+        destroy()
+    }
+
+    override fun onDisconnect() {
+        Calls.requests.value = Calls.Request.HangUp
+    }
+
+    override fun onAbort() = onDisconnect()
+}
+
+/** The system's door to Talk's calls (TelecomManager binds it). */
+class TalkConnectionService : ConnectionService() {
+    override fun onCreateOutgoingConnection(account: PhoneAccountHandle?, request: ConnectionRequest): Connection {
+        val extras = request.extras ?: Bundle.EMPTY
+        val room = request.address?.schemeSpecificPart?.toLongOrNull() ?: 0
+        return TalkConnection(applicationContext, room, 0, extras.getString(Calls.EXTRA_NAME).orEmpty(), extras.getBoolean(Calls.EXTRA_VIDEO))
+            .also { it.setDialing(); Calls.created(it) }
+    }
+
+    override fun onCreateIncomingConnection(account: PhoneAccountHandle?, request: ConnectionRequest): Connection {
+        val x = request.extras?.getBundle(TelecomManager.EXTRA_INCOMING_CALL_EXTRAS) ?: request.extras ?: Bundle.EMPTY
+        return TalkConnection(applicationContext, x.getLong(Calls.EXTRA_ROOM), x.getLong(Calls.EXTRA_CALL), x.getString(Calls.EXTRA_NAME).orEmpty(), x.getBoolean(Calls.EXTRA_VIDEO))
+            .also { it.setRinging(); Calls.created(it) }
+    }
+
+    override fun onCreateOutgoingConnectionFailed(account: PhoneAccountHandle?, request: ConnectionRequest?) {
+        Log.w("talk.calls", "the system refused the outgoing call")
+    }
+
+    override fun onCreateIncomingConnectionFailed(account: PhoneAccountHandle?, request: ConnectionRequest?) {
+        Log.w("talk.calls", "the system refused the incoming call")
+    }
+}
+
+/**
+ * The call's foreground service (type phoneCall): keeps the microphone
+ * and camera while the call is behind other apps, with the ongoing call's
+ * notification (Hang up). Its actions come from the notifications.
+ */
+class CallService : Service() {
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            HANG_UP -> Calls.requests.value = Calls.Request.HangUp
+            DECLINE -> Calls.connection.value?.onReject()
+            else -> ServiceCompat.startForeground(
+                this, Calls.ONGOING_ID, Calls.ongoing(this),
+                if (Build.VERSION.SDK_INT >= 30) ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL else 0,
+            )
+        }
+        return START_NOT_STICKY
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    companion object {
+        const val HANG_UP = "talk.call.hangup"
+        const val DECLINE = "talk.call.decline"
+    }
+}
+
+/**
+ * Where a call push from Hearth will arrive (a high-priority FCM data
+ * message), to ring a closed app: Hearth sends no call push yet, and the
+ * app has no Firebase set-up (docs/progress.md, what is left). When it
+ * does, the FirebaseMessagingService's onMessageReceived hands the
+ * message's room, call, caller and video here, and the call rings as one
+ * from the core does.
+ */
+object CallPush {
+    fun received(context: Context, invite: CallInvite) = Calls.incoming(context, invite)
+}

@@ -285,6 +285,29 @@ impl Session {
         self.finish(boot)
     }
 
+    /// Signed in here: a one-time code that signs another Hearth app in on
+    /// this device (Hearth Talk), and the seconds it waits. The other app
+    /// exchanges it with [`Session::sign_in_handoff`] for a session of its
+    /// own, which ends when this one ends (Hearth's internal/auth
+    /// handoff.go).
+    pub async fn app_handoff(&self, client: &str, device_name: &str, platform: &str) -> Result<(String, u64), Error> {
+        let body = types::AppHandoffInputBody {
+            client: client.into(),
+            device_name: device_name.into(),
+            platform: platform.into(),
+        };
+        let out = self.guard(self.api.app_handoff(&body).await)?;
+        Ok((out.code, out.expires_in.max(0) as u64))
+    }
+
+    /// Signs in with a code another Hearth app made on this device: a
+    /// session of this app's own, kept like any sign-in.
+    pub async fn sign_in_handoff(&self, code: &str) -> Result<Step, Error> {
+        self.cancel();
+        let boot = self.api.app_handoff_exchange(&types::AppHandoffExchangeInputBody { code: code.into() }).await?;
+        self.finish(boot)
+    }
+
     /// Back to the start of signing in.
     pub fn cancel(&self) {
         *self.pending.lock().unwrap_or_else(|e| e.into_inner()) = None;

@@ -18,7 +18,8 @@
 //! offline), transfers (uploads and downloads), settings (the person's
 //! choices on the device), sort (the orders rows are read in) and dav
 //! (the contacts', calendars' and tasks' last agreed versions, for the
-//! system adapters).
+//! system adapters) and talk (Talk's rooms and sealed messages, the room
+//! keys sealed, the outbox).
 
 use rusqlite::Connection;
 use std::path::Path;
@@ -32,6 +33,7 @@ mod lists;
 mod pending;
 mod settings;
 mod sort;
+mod talk;
 mod transfers;
 
 pub use copies::Copy;
@@ -40,6 +42,7 @@ pub use entries::{Changes, Listing};
 pub use lists::ListRow;
 pub use pending::{Pending, PendingOp};
 pub use sort::{Sort, SortKey};
+pub use talk::{TalkMemberRow, TalkMessageRow, TalkOutboxRow, TalkPersonRow, TalkRoomRow};
 pub use transfers::{NewTransfer, Step, Transfer, TransferKind, TransferState};
 
 /// The migrations, in order. A new one is a new file and a new line.
@@ -48,6 +51,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0002_files_n1.sql"),
     include_str!("../migrations/0003_dav.sql"),
     include_str!("../migrations/0004_sort_settings.sql"),
+    include_str!("../migrations/0005_talk.sql"),
 ];
 
 /// A store error: SQLite's, said plainly.

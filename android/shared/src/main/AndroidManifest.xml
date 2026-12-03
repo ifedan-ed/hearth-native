@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What the shared module adds to both apps' manifests: the permission
+     that guards the sign-in handoff between Hearth and Hearth Talk (Handoff).
+     protectionLevel signature: only apps signed with Hearth's own key hold
+     it, so only the two apps can ask each other. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <permission
+        android:name="com.danvics.hearth.permission.HANDOFF"
+        android:protectionLevel="signature" />
+    <uses-permission android:name="com.danvics.hearth.permission.HANDOFF" />
+</manifest>

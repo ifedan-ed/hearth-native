@@ -5,4 +5,10 @@
     <style name="Theme.Hearth" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/window</item>
     </style>
+    <!-- Hearth Talk's handoff sheet: over whatever is behind it. -->
+    <style name="Theme.Hearth.Handoff" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:backgroundDimEnabled">false</item>
+    </style>
 </resources>

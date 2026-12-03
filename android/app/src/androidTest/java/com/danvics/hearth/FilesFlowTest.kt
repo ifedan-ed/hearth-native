@@ -1,5 +1,6 @@
 package com.danvics.hearth
 
+import com.danvics.hearth.shared.R as SharedR
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -95,7 +96,7 @@ class FilesFlowTest {
             val inset = Flows.inPage(scenario, "/talk", "getComputedStyle(document.documentElement).getPropertyValue('--app-bottom-inset').trim()").trim('"')
             assertTrue("covered foot: $inset", Regex("\\d+px").matches(inset))
             // Back in the bar walks the page's own history.
-            val back = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext.getString(R.string.back)
+            val back = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext.getString(SharedR.string.back)
             // A tap of a finger (a script's click has no user gesture, and
             // Chromium then leaves the page it left out of back's history).
             val at = Flows.inPage(scenario, "/talk", "(()=>{const b=document.querySelector('a').getBoundingClientRect();return [(b.left+b.width/2)*devicePixelRatio,(b.top+b.height/2)*devicePixelRatio]})()")

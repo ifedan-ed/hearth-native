@@ -1,5 +1,6 @@
 package com.danvics.hearth
 
+import com.danvics.hearth.shared.R as SharedR
 import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasContentDescription
@@ -124,7 +125,7 @@ object Flows {
     /** Taps the top bar's back arrow, when there is one (a phone's
      *  details page; a tablet shows them beside the list). */
     fun ComposeTestRule.backIfShown() {
-        val back = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext.getString(R.string.back)
+        val back = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext.getString(SharedR.string.back)
         if (onAllNodes(hasContentDescription(back)).fetchSemanticsNodes().isNotEmpty()) {
             onNode(hasContentDescription(back)).performClick()
         }

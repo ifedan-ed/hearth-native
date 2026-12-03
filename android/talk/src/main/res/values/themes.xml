@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The window's theme until Compose draws: the list's ground, no title
+     bar, so the first frame does not flash another colour. -->
+<resources>
+    <style name="Theme.Talk" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/window</item>
+    </style>
+</resources>
