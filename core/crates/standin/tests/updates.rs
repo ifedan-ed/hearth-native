@@ -35,7 +35,7 @@ fn standin() -> Standin {
     std::thread::spawn(move || {
         let _ = std::io::copy(&mut err, &mut std::io::stderr());
     });
-    Standin(child, format!("http://{listen}"))
+    Standin(child, listen)
 }
 
 impl Standin {
