@@ -199,13 +199,11 @@ struct TalkHandoff: ViewModifier {
                 guard case .talk(let path) = app.route else { return }
                 app.routeOpened()
                 guard let url = LinkRouter.talkAppURL(path) else { return }
-                // The answer may come on another thread (the Mac's
-                // NSWorkspace answers off the main one: setting the sheet's
-                // state there crashed the app, testLinks on the Mac); it is
-                // brought to the main actor before it touches the view.
-                openURL(url) { @Sendable opened in
-                    guard !opened else { return }
-                    Task { @MainActor in offer = true }
+                // SystemLinks answers on the main actor. OpenURLAction's
+                // completion came on another thread on the Mac, and setting
+                // the sheet's state there crashed the app (testLinks).
+                Task { @MainActor in
+                    if !(await SystemLinks.open(url)) { offer = true }
                 }
             }
             .sheet(isPresented: $offer) {
