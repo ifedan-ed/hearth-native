@@ -83,7 +83,7 @@ struct PlaceView: View {
             .listRowBackground(Color.clear)
         } else {
             FileRow(entry: row.entry, formats: Self.formats, files: files, presenter: presenter, app: app, detail: row.detail,
-                    chevron: Self.ownChevron, swipes: false)
+                    chevron: Self.ownChevron, swipes: false, star: model.place != .favourites)
                 .listRowInsets(EdgeInsets())
                 .listRowSeparator(.hidden)
                 .listRowBackground(Color.clear)

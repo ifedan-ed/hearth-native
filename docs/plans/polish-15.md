@@ -188,3 +188,9 @@ a round button beside it. So:
     buttons standing in the list; they are rows in the danger colour, as
     Google's settings end. Storage used takes the download icon (it had
     the check of a kept file), Version its number at the row's end.
+31. A. The row's "⋯" on iPhone and iPad (the most un-Apple thing left,
+    the lead's review): gone; the menu is a long press with the preview,
+    and the swipes, as Files. Favourites' own lists drop the star. Names
+    take one line, shortened in the middle (two broke mid-word at the
+    largest text). Settings' action rows in the text colour with a
+    chevron (they were accent-coloured link text).

@@ -75,7 +75,7 @@ struct HomeView: View {
                         ForEach(0..<min(favourites.count, Self.favouritesShown), id: \.self) { i in
                             if let row = favourites.row(at: i) {
                                 FileRow(entry: row.entry, formats: Self.formats, files: files, presenter: presenter, app: app,
-                                        swipes: false)
+                                        swipes: false, star: false)
                             }
                         }
                     }
