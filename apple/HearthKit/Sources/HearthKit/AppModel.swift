@@ -4,29 +4,29 @@ import Foundation
 import HearthCore
 import Observation
 
-/// Signed out or signed in, for the whole app. Made once per process over
-/// the core. It never signs anyone out by itself: only the core's
-/// `signed_out` (Hearth answering 401) or the person's own sign-out do.
+/// Signed out or signed in, for the whole app, and Hearth's places over
+/// the session. Made once per process over the core. The session itself
+/// (sign-in, sign-out, the kept account) is ``SessionModel``'s, which
+/// Hearth Talk's app model holds as well.
 @MainActor
 @Observable
 public final class AppModel {
-    public enum Phase: Equatable, Sendable {
-        case signedOut
-        case signedIn(Account)
-    }
+    public typealias Phase = SessionModel.Phase
 
-    public private(set) var phase: Phase
+    /// The session (sign-in, sign-out), shared in kind with Hearth Talk.
+    public let session: SessionModel
+    public var phase: Phase { session.phase }
     /// The model of the sign-in screen, new after each sign-out.
-    public private(set) var signIn: SignInModel
+    public var signIn: SignInModel { session.signIn }
     /// The signed-in account's folders; nil while signed out.
     public private(set) var files: FilesModel?
     /// The signed-in account's Contacts and Calendar setup; nil while
     /// signed out.
     public private(set) var contactsSetup: ContactsSetupModel?
     /// Hearth needs a newer build of the app.
-    public private(set) var updateRequired = false
+    public var updateRequired: Bool { session.updateRequired }
     /// The device's store could not be opened (a bug or a full disk).
-    public private(set) var storeError: String?
+    public var storeError: String? { session.storeError }
     /// A link to open, until the screen it goes to has opened it (a folder
     /// waits for sign-in; a public link needs none).
     public private(set) var route: LinkRoute?
@@ -67,35 +67,25 @@ public final class AppModel {
         self.budgets = budgets
         self.links = links
         self.store = store
-        var kept: Account?
-        do {
-            kept = try core.restoreKept()
-        } catch {
-            storeError = CoreErrors.message(error)
-        }
-        phase = kept.map(Phase.signedIn) ?? .signedOut
-        // The sign-in model calls back into this one, which needs every
-        // property set first: a model with no callback stands in for the
-        // moment.
-        signIn = SignInModel(core: core) { _ in }
-        signIn = makeSignIn()
-        if let kept {
+        session = SessionModel(core: core)
+        if let kept = session.account {
             files = FilesModel(core: core, budgets: budgets)
             contactsSetup = ContactsSetupModel(core: core, store: store, userId: kept.userId)
             budgets.coldStartBegan()
         }
+        session.onSignedIn = { [weak self] account, _ in self?.signedIn(account) }
+        session.onSignedOut = { [weak self] wiped in self?.signedOut(wiped: wiped) }
+        session.onRestoreFailed = { [weak self] in self?.budgets.coldStartAbandoned() }
     }
 
     /// The signed-in account, if any.
-    public var account: Account? {
-        if case .signedIn(let a) = phase { a } else { nil }
-    }
+    public var account: Account? { session.account }
 
     /// For the app's life (the root view's task): checks the kept session
     /// with Hearth and passes on what the core reports.
     public func run() async {
         await withDiscardingTaskGroup { group in
-            group.addTask { await self.restore() }
+            group.addTask { await self.session.restore() }
             group.addTask { await self.listen() }
         }
     }
@@ -147,41 +137,25 @@ public final class AppModel {
     /// Signs out at the person's request; Hearth ends the session and the
     /// device's copy of the account is removed.
     public func signOut() async {
-        await core.signOut()
-        signedOut()
+        await session.signOut()
     }
 
     /// Reads the account again (apps, colour).
     public func refreshAccount() async {
-        guard case .signedIn = phase, let a = try? await core.refreshAccount() else { return }
-        if case .signedIn = phase { phase = .signedIn(a) }
+        await session.refreshAccount()
     }
 
-    private func restore() async {
-        do {
-            let restored = try await core.restore()
-            switch (restored.account, phase) {
-            case (let a?, _): signedIn(a)
-            case (nil, .signedIn): signedOut()
-            case (nil, .signedOut): break
-            }
-        } catch CoreError.UpdateRequired {
-            updateRequired = true
-        } catch {
-            // Not reachable with no account kept: the sign-in screen says
-            // so when the person tries.
-            budgets.coldStartAbandoned()
-        }
+    /// The app came to the front: follows Hearth Talk's sign-in or
+    /// sign-out (SessionModel.cameToFront).
+    public func cameToFront() async {
+        await session.cameToFront()
     }
 
     private func listen() async {
         for await event in events {
+            if session.handle(event) { continue }
             switch event {
-            case .signedOut: signedOut()
-            case .wiped:
-                // The app's own (DeviceWipe), then what the model keeps.
-                wipe()
-                wiped()
+            case .signedOut, .wiped: break
             case .folderChanged(let path): files?.folderChanged(path)
             case .transfersChanged:
                 // A finished download changes a row's mark (on the device).
@@ -192,18 +166,10 @@ public final class AppModel {
         }
     }
 
-    private func makeSignIn() -> SignInModel {
-        SignInModel(core: core) { [weak self] in self?.signedIn($0) }
-    }
-
+    /// Another account signed in (or the first): its places.
     private func signedIn(_ account: Account) {
-        if case .signedIn(let current) = phase, current.userId == account.userId {
-            phase = .signedIn(account)
-            return
-        }
         files = FilesModel(core: core, budgets: budgets)
         contactsSetup = ContactsSetupModel(core: core, store: store, userId: account.userId)
-        phase = .signedIn(account)
         sessionChanged(true)
         if case .webScreen(let path) = route {
             route = nil
@@ -211,20 +177,18 @@ public final class AppModel {
         }
     }
 
-    /// Hearth wiped this device: what the app keeps per account (the
-    /// Contacts and Calendar setup's values) goes too, then sign-in. The
-    /// system's file roots go with the session (sessionChanged).
-    private func wiped() {
-        store.removeAll(prefix: ContactsSetupModel.storePrefix)
-        signedOut()
-    }
-
-    private func signedOut() {
+    /// The session ended. A wiped device (O9) first deletes the app's own
+    /// data (DeviceWipe) and what the model keeps per account (the
+    /// Contacts and Calendar setup's values); the system's file roots go
+    /// with the session (sessionChanged).
+    private func signedOut(wiped: Bool) {
+        if wiped {
+            wipe()
+            store.removeAll(prefix: ContactsSetupModel.storePrefix)
+        }
         budgets.coldStartAbandoned()
         files = nil
         contactsSetup = nil
-        signIn = makeSignIn()
-        phase = .signedOut
         sessionChanged(false)
     }
 }

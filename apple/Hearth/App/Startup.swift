@@ -52,6 +52,10 @@ enum Startup {
                     runner.stop()
                 }
             }
+            // The session Hearth Talk shares, read again at each return
+            // to the front.
+            let secrets = settings.secrets
+            app.session.keptCheck = { secrets.get(key: "session") != nil }
             // A wiped device: the app deletes its own data (DeviceWipe).
             app.wipe = { DeviceWipe.run() }
             if app.account != nil { FilesDomain.signedIn() }
