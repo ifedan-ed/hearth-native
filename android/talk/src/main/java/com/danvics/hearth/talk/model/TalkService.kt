@@ -1,0 +1,85 @@
+package com.danvics.hearth.talk.model
+
+import kotlinx.coroutines.flow.Flow
+
+/**
+ * Everything the screens ask of Talk: the core's Talk interface
+ * (docs/plans/talk-core.md, section 7) one to one, in the app's types.
+ * Reads are synchronous and come from the device's store (they must stay
+ * fast: the list and a chat draw from them in their first frame); anything
+ * that goes to Hearth suspends. Sends return the message at once
+ * (optimistic: sealed and queued) and their progress arrives as
+ * [TalkEvent.RoomChanged].
+ *
+ * Two implementations: CoreTalk over the core, and SampleTalk, the test
+ * builds' sample chats (the design's mockups as data), so the screens and
+ * their pictures exist without a Hearth.
+ */
+interface TalkService {
+    /** What the core reports: changes, typing, calls, the key. */
+    val events: Flow<TalkEvent>
+
+    // The key.
+    fun keyState(): KeyState
+    /** Opens the key from what is kept (or Hearth's sealed copy), then syncs. */
+    suspend fun open(): KeyState
+    fun passkeyRequest(): PasskeyRequest
+    suspend fun unlockWithPasskey(credentialId: String, prfOutput: ByteArray): KeyState
+
+    // The live stream, while the app is in front.
+    fun start()
+    fun stop()
+
+    // Chats.
+    /** Pinned first, then newest. */
+    fun rooms(): List<Room>
+    fun room(id: Long): Room?
+    fun searchRooms(query: String): List<Room>
+    fun unreadTotal(): Int
+    suspend fun syncRooms()
+    /** A chat's photo as a file on the device; null when it has none. */
+    suspend fun picture(roomId: Long): String?
+
+    // Messages.
+    /** Newest last; messages still sending after the newest. */
+    fun messages(roomId: Long, beforeSeq: Long?, limit: Int): List<Message>
+    suspend fun syncRoom(roomId: Long)
+    /** Fetches older messages into the store; false when there are no more. */
+    suspend fun loadOlder(roomId: Long): Boolean
+    fun sendText(roomId: Long, text: String, replyTo: String?): Message
+    fun sendFile(roomId: Long, path: String, mime: String, name: String, width: Int, height: Int, caption: String, replyTo: String?): Message
+    /** [mime] is audio/mp4 (AAC), as the web's voice notes. */
+    fun sendVoice(roomId: Long, path: String, mime: String, durationMs: Long, waveform: List<Int>): Message
+    fun edit(roomId: Long, key: String, text: String)
+    /** Toggles the person's [emoji] on the message. */
+    fun react(roomId: Long, key: String, emoji: String)
+    fun delete(roomId: Long, key: String, forEveryone: Boolean)
+    fun retry(roomId: Long, key: String)
+    fun discard(roomId: Long, key: String)
+    suspend fun forward(roomId: Long, key: String, to: List<Long>)
+    /** The attachment's bytes as a plain file on the device. */
+    suspend fun attachment(roomId: Long, key: String): String
+
+    // Marks.
+    /** Marks the chat read up to its newest message. */
+    fun markRead(roomId: Long)
+    fun typing(roomId: Long)
+    suspend fun setPinned(roomId: Long, on: Boolean)
+    fun setMuted(roomId: Long, on: Boolean)
+
+    // People.
+    suspend fun people(query: String): List<Person>
+    suspend fun openDirect(userId: Long): Long
+    suspend fun createGroup(name: String, userIds: List<Long>): Long
+
+    // Calls.
+    suspend fun startCall(roomId: Long, video: Boolean): CallJoin
+    suspend fun joinCall(roomId: Long, callId: Long): CallJoin
+    suspend fun declineCall(roomId: Long, callId: Long)
+    /** This device left the call (LiveKit disconnected). */
+    fun leftCall(callId: Long)
+
+    // Push.
+    /** Gives Hearth this device's push token (FCM), so calls ring a closed app. */
+    suspend fun registerPush(token: String)
+}

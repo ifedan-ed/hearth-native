@@ -4,31 +4,9 @@
     <string name="app_name">Hearth</string>
 
     <!-- Sign-in -->
-    <string name="sign_in">Sign in</string>
-    <string name="login">Username or email</string>
-    <string name="password">Password</string>
-    <string name="show_password">Show password</string>
-    <string name="hide_password">Hide password</string>
-    <string name="sign_in_passkey">Sign in with a passkey</string>
-    <string name="second_factor">Two-factor authentication</string>
-    <string name="factor_totp">Authenticator</string>
-    <string name="factor_backup">Backup code</string>
-    <string name="factor_passkey">Passkey</string>
-    <string name="code">Code</string>
-    <string name="verify">Verify</string>
-    <string name="use_passkey">Use passkey</string>
-    <string name="back">Back</string>
-    <string name="email_code">Email me a code</string>
-    <string name="email">Email</string>
-    <string name="send_code">Send code</string>
-    <string name="send_again">Send again</string>
-    <string name="other_device">Code for the other device</string>
-    <string name="sign_in_here">Sign in here</string>
     <string name="update_hearth">Update Hearth</string>
 
     <!-- Errors, in place -->
-    <string name="error_offline">Hearth is not reachable</string>
-    <string name="error_passkey">Passkey not available</string>
 
     <!-- The shell -->
     <string name="files">Files</string>
@@ -160,7 +138,6 @@
     <string name="connect_denied">Not approved</string>
     <string name="connect_expired">Expired</string>
     <string name="no_browser">No browser</string>
-    <string name="cancel">Cancel</string>
     <string name="sign_out">Sign out</string>
     <string name="sign_out_confirm">Sign out of Hearth?</string>
     <string name="version">Version</string>
@@ -179,11 +156,6 @@
     <string name="as_pdf">PDF</string>
     <string name="as_pictures">Pictures</string>
     <string name="change">Change</string>
-    <string name="server">Server</string>
-    <string name="not_an_address">Not a web address</string>
-    <string name="not_a_hearth">No Hearth at this address</string>
-    <string name="server_unreachable">This address cannot be reached</string>
-    <string name="continue_">Continue</string>
     <string name="library">Library</string>
     <string name="notes">Notes</string>
     <string name="new_note">New note</string>
@@ -211,6 +183,7 @@
     <string name="just_now">Just now</string>
     <string name="permission_needed">Allow access</string>
     <string name="allow">Allow</string>
+    <string name="sign_in_to">Sign in to %1$s</string>
     <string name="open_app_settings">Open settings</string>
     <string name="contacts">Contacts</string>
     <string name="calendar">Calendar</string>

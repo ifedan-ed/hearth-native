@@ -45,7 +45,7 @@ struct HearthApp: App {
                         if phase == .active, app.account != nil { await app.updates?.check() }
                     }
             case .server:
-                ServerView { startup = Startup.start() }
+                ServerView(title: "Hearth", handoff: nil) { startup = Startup.start() }
             case .failed(let message): StartupFailedView(message: message)
             case .floor(let budgets):
                 // As little as a window can show: what is above this in a
@@ -65,16 +65,6 @@ struct HearthApp: App {
         }
         #endif
     }
-}
-
-/// Starts the app again (the sign-in's Server field, once another server
-/// is kept).
-struct Restart {
-    let run: @MainActor () -> Void
-}
-
-extension EnvironmentValues {
-    @Entry var restart = Restart {}
 }
 
 /// When the updater asks again: the app in front, and who is signed in.

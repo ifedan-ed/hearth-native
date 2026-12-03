@@ -229,7 +229,7 @@ struct ContactsSetupTests {
         await app.contactsSetup?.add(deviceName: "iPad", opener: RecordingOpener())
         #expect(store.values["contacts-setup.7.password-id"] == "41")
         events.wiped()
-        try? await Task.sleep(for: .milliseconds(50))
+        try? await until { app.phase == .signedOut }
         #expect(app.phase == .signedOut && store.values.isEmpty)
     }
 

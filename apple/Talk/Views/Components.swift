@@ -1,0 +1,178 @@
+// Talk's small shared pieces: a chat's round picture (or initials), the
+// ticks, a voice note's waveform, the unread badge, a picture read from a
+// file. Each is drawn as direction B draws it (docs/design.md).
+
+import HearthKit
+import SwiftUI
+import TalkKit
+#if os(iOS)
+import UIKit
+#endif
+
+/// A chat's round picture: its photo when it has one, else its initials on
+/// the tone its id picks.
+struct ChatAvatar: View {
+    let chat: Chat
+    let size: CGFloat
+    @Environment(TalkAppModel.self) private var app
+    @State private var picture: URL?
+
+    var body: some View {
+        ZStack {
+            if let picture {
+                FileImage(url: picture, fill: true)
+            } else {
+                Initial(name: chat.name, tone: Initials.tone(id: chat.id), size: size)
+            }
+        }
+        .frame(width: size, height: size)
+        .clipShape(Circle())
+        .accessibilityHidden(true)
+        // Read again when the picture's version changes.
+        .task(id: chat.picture) {
+            guard chat.picture != 0, let talk = app.talk else { picture = nil; return }
+            picture = await talk.picture(roomId: chat.id)
+        }
+    }
+}
+
+/// A name's initials on its tone.
+struct Initial: View {
+    let name: String
+    let tone: Int
+    let size: CGFloat
+
+    var body: some View {
+        let (back, letters) = TalkTheme.tone(tone)
+        Text(Initials.of(name))
+            .font(.system(size: size * 0.36, weight: .semibold))
+            .foregroundStyle(letters)
+            .frame(width: size, height: size)
+            .background(back)
+    }
+}
+
+/// A picture from a file on the device, decoded off the main thread.
+struct FileImage: View {
+    let url: URL
+    /// Fill the frame (cropped) rather than fit inside it.
+    var fill = false
+    @State private var image: Image?
+
+    var body: some View {
+        Group {
+            if let image {
+                image.resizable().aspectRatio(contentMode: fill ? .fill : .fit)
+            } else {
+                Color.secondary.opacity(0.12)
+            }
+        }
+        .task(id: url) { image = await Self.load(url) }
+    }
+
+    private static func load(_ url: URL) async -> Image? {
+        await Task.detached(priority: .userInitiated) {
+            #if os(iOS)
+            guard let data = try? Data(contentsOf: url), let ui = UIImage(data: data)?.preparingForDisplay() else { return nil }
+            return Image(uiImage: ui)
+            #else
+            guard let ns = NSImage(contentsOf: url) else { return nil }
+            return Image(nsImage: ns)
+            #endif
+        }.value
+    }
+}
+
+/// The ticks of one's own message: one for sent, two for read (Hearth has
+/// no "delivered"), a clock while sending, a mark when it failed. Drawn as
+/// the mockups draw them: Fluent has no double tick.
+struct Ticks: View {
+    let status: MessageStatus
+    /// The colour of sent (and of read where read takes no colour of its own).
+    let colour: Color
+    /// Read's colour (white in a bubble, the accent in the list).
+    let read: Color
+    var height: CGFloat = 11
+
+    var body: some View {
+        switch status {
+        case .sending:
+            HearthIcon(name: "ic_clock", size: height + 2).foregroundStyle(colour)
+        case .failed:
+            HearthIcon(name: "ic_error", size: height + 3).foregroundStyle(.red)
+        case .sent:
+            TickShape(double: false)
+                .stroke(colour, style: StrokeStyle(lineWidth: 1.45 * height / 11, lineCap: .round, lineJoin: .round))
+                .frame(width: height * 11.5 / 11, height: height)
+        case .read:
+            TickShape(double: true)
+                .stroke(read, style: StrokeStyle(lineWidth: 1.45 * height / 11, lineCap: .round, lineJoin: .round))
+                .frame(width: height * 16 / 11, height: height)
+        }
+    }
+}
+
+/// One check, or two overlapping (the mockups' paths on a 16 x 11 grid).
+struct TickShape: Shape {
+    let double: Bool
+
+    func path(in rect: CGRect) -> Path {
+        let w: CGFloat = double ? 16 : 11.5
+        let sx = rect.width / w, sy = rect.height / 11
+        func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: rect.minX + x * sx, y: rect.minY + y * sy) }
+        var path = Path()
+        path.move(to: p(1, 6.2))
+        path.addLine(to: p(4, 9.2))
+        path.addLine(to: p(10.5, 1.8))
+        if double {
+            path.move(to: p(7.4, 8.6))
+            path.addLine(to: p(8.1, 9.2))
+            path.addLine(to: p(14.6, 1.8))
+        }
+        return path
+    }
+}
+
+/// A voice note's bars: the played part in `played`, the rest in `rest`.
+struct Waveform: View {
+    let bars: [UInt8]
+    /// How much has played, 0 to 1.
+    let progress: Double
+    let played: Color
+    let rest: Color
+
+    var body: some View {
+        Canvas { context, size in
+            guard !bars.isEmpty else { return }
+            let gap: CGFloat = 2
+            let width = max(1.5, (size.width - gap * CGFloat(bars.count - 1)) / CGFloat(bars.count))
+            for (i, v) in bars.enumerated() {
+                let h = max(3, size.height * CGFloat(v) / 255)
+                let x = CGFloat(i) * (width + gap)
+                let rect = CGRect(x: x, y: (size.height - h) / 2, width: width, height: h)
+                let on = Double(i) / Double(bars.count) < progress
+                context.fill(Path(roundedRect: rect, cornerRadius: width / 2), with: .color(on ? played : rest))
+            }
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+/// An unread count in a pill: the accent, or grey for a muted chat.
+struct UnreadBadge: View {
+    let count: UInt32
+    let muted: Bool
+    var ring: Color? = nil
+    @ScaledMetric private var height: CGFloat = 22
+
+    var body: some View {
+        Text("\(count)")
+            .font(.subheadline.weight(.semibold).monospacedDigit())
+            .foregroundStyle(.white)
+            .padding(.horizontal, 7)
+            .frame(minWidth: height, minHeight: height)
+            .background(muted ? AnyShapeStyle(TalkTheme.mutedBadge) : AnyShapeStyle(TintShapeStyle.tint), in: Capsule())
+            .overlay { if let ring { Capsule().stroke(ring, lineWidth: 3) } }
+            .accessibilityLabel("\(count) unread")
+    }
+}

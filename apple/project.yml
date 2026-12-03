@@ -29,13 +29,18 @@ settings:
 packages:
   HearthKit:
     path: HearthKit
+  # Hearth Talk's calls: LiveKit's Swift SDK, an exact release.
+  LiveKit:
+    url: https://github.com/livekit/client-sdk-swift
+    exactVersion: 2.20.1
 targets:
   Hearth:
     type: application
     supportedDestinations: [iOS, macOS]
     # Shared/: the core's settings, the Keychain and the background
-    # session, compiled into the app and each extension.
-    sources: [Hearth, Shared]
+    # session, compiled into the app and each extension. SharedUI/: the
+    # sign-in and what both apps draw with (Hearth Talk compiles it too).
+    sources: [Hearth, Shared, SharedUI]
     dependencies:
       - package: HearthKit
         products: [HearthKit, HearthCore, HearthDesign]
@@ -107,6 +112,109 @@ targets:
         CODE_SIGN_ENTITLEMENTS: ShareExtension/ShareExtension.entitlements
         TARGETED_DEVICE_FAMILY: "1,2"
         SKIP_INSTALL: YES
+  # Hearth Talk (docs/plans/native-everything.md, section 1): chats and
+  # calls in an app of its own over the same core, signed in with Hearth's
+  # session (the same Keychain group and App Group). iPhone and iPad; the
+  # Mac later.
+  Talk:
+    type: application
+    supportedDestinations: [iOS]
+    sources:
+      - Talk
+      - SharedUI
+      - Shared/GroupStore.swift
+      - Shared/KeychainStore.swift
+      - Shared/LaunchSettings.swift
+      - Shared/Device.swift
+    dependencies:
+      - package: HearthKit
+        products: [HearthKit, HearthCore, HearthDesign, TalkKit]
+      - package: LiveKit
+        product: LiveKit
+    postCompileScripts:
+      # The sample chats' pictures (design/talk-samples), in test builds
+      # alone (HEARTH_TEST_SEAMS): a release build never carries them.
+      - name: Talk samples
+        basedOnDependencyAnalysis: false
+        inputFiles:
+          - $(SRCROOT)/../design/talk-samples/person_ada.png
+          - $(SRCROOT)/../design/talk-samples/person_grace.png
+          - $(SRCROOT)/../design/talk-samples/person_me.png
+          - $(SRCROOT)/../design/talk-samples/person_ngozi.png
+          - $(SRCROOT)/../design/talk-samples/person_tunde.png
+          - $(SRCROOT)/../design/talk-samples/scene_beach.png
+          - $(SRCROOT)/../design/talk-samples/scene_cake.png
+          - $(SRCROOT)/../design/talk-samples/scene_city.png
+          - $(SRCROOT)/../design/talk-samples/scene_flowers.png
+          - $(SRCROOT)/../design/talk-samples/scene_food.png
+          - $(SRCROOT)/../design/talk-samples/scene_football.png
+          - $(SRCROOT)/../design/talk-samples/scene_mountains.png
+          - $(SRCROOT)/../design/talk-samples/scene_park.png
+          - $(SRCROOT)/../design/talk-samples/scene_sunset.png
+          - $(SRCROOT)/../design/talk-samples/sticker_sun.png
+          - $(SRCROOT)/../design/talk-samples/video_ada.png
+          - $(SRCROOT)/../design/talk-samples/video_me.png
+        outputFiles:
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/TalkSamples/person_ada.png
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/TalkSamples/person_grace.png
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/TalkSamples/person_me.png
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/TalkSamples/person_ngozi.png
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/TalkSamples/person_tunde.png
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/TalkSamples/scene_beach.png
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/TalkSamples/scene_cake.png
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/TalkSamples/scene_city.png
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/TalkSamples/scene_flowers.png
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/TalkSamples/scene_food.png
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/TalkSamples/scene_football.png
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/TalkSamples/scene_mountains.png
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/TalkSamples/scene_park.png
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/TalkSamples/scene_sunset.png
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/TalkSamples/sticker_sun.png
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/TalkSamples/video_ada.png
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/TalkSamples/video_me.png
+        script: |
+          case " $SWIFT_ACTIVE_COMPILATION_CONDITIONS " in
+            *" HEARTH_TEST_SEAMS "*) ;;
+            *) exit 0 ;;
+          esac
+          dest="$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/TalkSamples"
+          mkdir -p "$dest"
+          cp "$SRCROOT"/../design/talk-samples/*.png "$dest/"
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.danvics.hearth.talk
+        PRODUCT_NAME: HearthTalk
+        INFOPLIST_FILE: Talk/Info.plist
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: Hearth Talk
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.social-networking
+        # The same answer as Hearth's (rustls's standard algorithms, the
+        # app not offered in France; release/README.md).
+        INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: UIInterfaceOrientationPortrait
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
+        TARGETED_DEVICE_FAMILY: "1,2"
+        CODE_SIGN_ENTITLEMENTS: Talk/Talk-iOS.entitlements
+      # APNs' environment: the push entitlement and the token's registration.
+      configs:
+        Debug:
+          HEARTH_APNS_ENVIRONMENT: development
+        Release:
+          HEARTH_APNS_ENVIRONMENT: production
+  TalkUITests:
+    type: bundle.ui-testing
+    supportedDestinations: [iOS]
+    sources: [TalkUITests]
+    dependencies:
+      - target: Talk
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.danvics.hearth.talk.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: Talk
+        TARGETED_DEVICE_FAMILY: "1,2"
   HearthUITests:
     type: bundle.ui-testing
     supportedDestinations: [iOS, macOS]
@@ -128,3 +236,11 @@ schemes:
     test:
       config: Debug
       targets: [HearthUITests]
+  Talk:
+    build:
+      targets:
+        Talk: all
+        TalkUITests: [test]
+    test:
+      config: Debug
+      targets: [TalkUITests]
