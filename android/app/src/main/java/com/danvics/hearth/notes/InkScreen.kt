@@ -106,7 +106,17 @@ fun InkScreen(core: HearthInterface, files: PageFiles, src: String, work: Corout
             InkSaves.keep(src, it.drawing())
             work.launch(Dispatchers.Main) { save(it) }
         }
-        onClose()
+        // The front buffer lets go and the canvas leaves the screen first;
+        // the screen goes two frames later, so no frame of the render
+        // thread is still drawing into a surface that has gone.
+        val v = view
+        if (v == null) {
+            onClose()
+        } else {
+            v.release()
+            v.visibility = android.view.View.INVISIBLE
+            v.postOnAnimation { v.postOnAnimation { onClose() } }
+        }
     }
     BackHandler { close.value() }
     if (m != null) {
