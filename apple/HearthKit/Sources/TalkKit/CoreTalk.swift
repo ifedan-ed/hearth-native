@@ -37,7 +37,9 @@ public final class CoreTalk: TalkService, @unchecked Sendable {
     public func unreadTotal() -> UInt32 { (try? talk.unreadTotal()) ?? 0 }
     public func syncRooms() async throws { try await talk.syncRooms() }
     public func picture(roomId: Int64) async -> URL? {
-        (try? await talk.picture(roomId: roomId))??.map { URL(fileURLWithPath: $0) }
+        // No picture and a failed fetch both draw the initials.
+        guard let found = try? await talk.picture(roomId: roomId), let path = found else { return nil }
+        return URL(fileURLWithPath: path)
     }
 
     // MARK: Messages
@@ -135,7 +137,7 @@ public final class CoreTalk: TalkService, @unchecked Sendable {
     }
 
     static func chat(_ r: TalkRoom) -> Chat {
-        let kind: ChatKind = switch r.kind {
+        let roomKind: ChatKind = switch r.kind {
         case .direct: .direct
         case .group: .group
         case .own: .own
@@ -146,7 +148,7 @@ public final class CoreTalk: TalkService, @unchecked Sendable {
         }
         // The core lists a room's call only while it goes on.
         let call = r.call.map { CallInfo(id: $0.id, video: $0.video, startedBy: $0.startedBy, joined: $0.joined, active: true) }
-        return Chat(id: r.id, kind: kind, name: r.name, picture: r.picture, peer: r.peer.map(person), last: last,
+        return Chat(id: r.id, kind: roomKind, name: r.name, picture: r.picture, peer: r.peer.map(person), last: last,
                     lastAtMs: r.lastAtMs, unread: r.unread, pinned: r.pinned, muted: r.muted, typing: r.typing,
                     online: r.online, call: call, members: r.members)
     }
