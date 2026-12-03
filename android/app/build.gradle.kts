@@ -229,9 +229,7 @@ dependencies {
     implementation(libs.androidx.work)
     // Notes' drawings: the stroke under the pen in the front buffer, and
     // the motion predictor ahead of it.
-    implementation(libs.androidx.ink.authoring)
-    implementation(libs.androidx.ink.brush)
-    implementation(libs.androidx.ink.strokes)
+    implementation(libs.androidx.graphics.core)
     implementation(libs.androidx.input.motionprediction)
     implementation(libs.kotlinx.coroutines.android)
     implementation(platform(libs.compose.bom))

@@ -201,7 +201,8 @@ Notes (native, over hearth-core-notes; the same notes as Hearth's web):
   The format bar floats over the keyboard: Aa (the format panel),
   checklist, table, attach, draw.
 - Drawings: full screen, the stroke under the pen drawn in the display's
-  front buffer (androidx.ink) with motion prediction; saved strokes drawn
+  front buffer (graphics-core's GLFrontBufferedRenderer, drawn by the app)
+  with motion prediction; saved strokes drawn
   from the core's outlines, as the web draws them. A pen or one finger
   draws, two fingers scroll and zoom, palms are ignored; pen, highlighter
   and the eraser that cuts, the web's colours and widths, undo and redo.

@@ -299,11 +299,11 @@ private fun Head(model: NotesModel, onFolders: (() -> Unit)?, account: (@Composa
                 if (onFolders != null) {
                     // Every note (the root): the way to the folders, named as
                     // Apple Notes names it; inside a folder: back to them.
-                    if (model.scope == NoteScopeArg.All) FoldersButton(onFolders) else RoundIcon(R.drawable.ic_arrow_back, stringResource(R.string.folders), "notes-folders", onClick = onFolders)
+                    if (model.scope == NoteScopeArg.All) FoldersButton(onFolders) else BarIcon(R.drawable.ic_arrow_back, stringResource(R.string.folders), "notes-folders", onClick = onFolders)
                 }
                 Spacer(Modifier.weight(1f))
                 account?.invoke()
-                if (onNew != null) RoundIcon(R.drawable.ic_compose, stringResource(R.string.new_note), "notes-new", onClick = onNew)
+                if (onNew != null) BarIcon(R.drawable.ic_compose, stringResource(R.string.new_note), "notes-new", onClick = onNew)
             }
         }
         Text(
@@ -321,22 +321,13 @@ private fun Head(model: NotesModel, onFolders: (() -> Unit)?, account: (@Composa
     }
 }
 
-/** The root's way to the folders: the folder and "Folders", in a soft pill. */
+/** The root's way to the folders: a plain text button with the folder. */
 @Composable
 private fun FoldersButton(onClick: () -> Unit) {
-    Row(
-        Modifier
-            .heightIn(min = 44.dp)
-            .clip(CircleShape)
-            .background(hearthColours.fill)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp)
-            .testTag("notes-folders"),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(painterResource(R.drawable.ic_folder_line), null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurface)
+    androidx.compose.material3.TextButton(onClick = onClick, modifier = Modifier.testTag("notes-folders")) {
+        Icon(painterResource(R.drawable.ic_folder_line), null, Modifier.size(20.dp))
         Spacer(Modifier.width(8.dp))
-        Text(stringResource(R.string.folders), style = MaterialTheme.typography.labelLarge)
+        Text(stringResource(R.string.folders))
     }
 }
 
@@ -383,7 +374,7 @@ fun FoldersList(model: NotesModel, onPick: (NoteScopeArg) -> Unit, onBack: (() -
         Column(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = Gutter)) {
             if (onBack != null || account != null) {
                 Row(Modifier.fillMaxWidth().height(52.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (onBack != null) RoundIcon(R.drawable.ic_arrow_back, stringResource(R.string.back), "folders-back", onClick = onBack)
+                    if (onBack != null) BarIcon(R.drawable.ic_arrow_back, stringResource(R.string.back), "folders-back", onClick = onBack)
                     Spacer(Modifier.weight(1f))
                     account?.invoke()
                 }

@@ -141,17 +141,16 @@ fun InkScreen(core: HearthInterface, files: PageFiles, src: String, work: Corout
     Surface(Modifier.fillMaxSize().testTag("ink-screen"), color = MaterialTheme.colorScheme.background) {
         Column(Modifier.fillMaxSize()) {
             Row(
-                Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp),
+                Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 4.dp).height(64.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                RoundIcon(R.drawable.ic_arrow_back, stringResource(R.string.back), "ink-back") { close.value() }
+                BarIcon(R.drawable.ic_arrow_back, stringResource(R.string.back), "ink-back") { close.value() }
                 Spacer(Modifier.weight(1f))
                 if (m != null) {
-                    RoundIcon(R.drawable.ic_undo, stringResource(R.string.undo), "ink-undo", enabled = m.canUndo) { m.undo() }
-                    RoundIcon(R.drawable.ic_redo, stringResource(R.string.redo), "ink-redo", enabled = m.canRedo) { m.redo() }
+                    BarIcon(R.drawable.ic_undo, stringResource(R.string.undo), "ink-undo", enabled = m.canUndo) { m.undo() }
+                    BarIcon(R.drawable.ic_redo, stringResource(R.string.redo), "ink-redo", enabled = m.canRedo) { m.redo() }
                 }
-                DoneButton("ink-done") { close.value() }
+                BarIcon(R.drawable.ic_check, stringResource(R.string.done), "ink-done", tint = MaterialTheme.colorScheme.primary) { close.value() }
             }
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 if (m == null) {
@@ -198,21 +197,6 @@ fun InkScreen(core: HearthInterface, files: PageFiles, src: String, work: Corout
 
 /** A drawing is saved this long after the last stroke (the web's pace). */
 private const val SAVE_AFTER_MS = 1500L
-
-/** The round accent Done (Apple Notes' yellow check, in Hearth's accent). */
-@Composable
-fun DoneButton(tag: String, onClick: () -> Unit) {
-    Surface(
-        onClick = onClick,
-        modifier = Modifier.size(44.dp).testTag(tag),
-        shape = CircleShape,
-        color = MaterialTheme.colorScheme.primary,
-        contentColor = MaterialTheme.colorScheme.onPrimary,
-        shadowElevation = 2.dp,
-    ) {
-        Box(contentAlignment = Alignment.Center) { Icon(painterResource(R.drawable.ic_check), stringResource(R.string.done), Modifier.size(24.dp)) }
-    }
-}
 
 /** The drawing's tools in a floating pill: pen, highlighter, eraser, the
  *  tool's colours, and its width (a tap moves to the next of three). */

@@ -136,6 +136,10 @@ class NotesFlowTest {
             newNote()
             compose.until("note-title")
             compose.onNodeWithTag("note-title").performTextInput("Packing")
+            // Beside the list (tablets) the row takes the title as it is typed.
+            if (compose.onAllNodes(hasTestTag("notes-panes")).fetchSemanticsNodes().isNotEmpty()) {
+                waitFor("title-in-list") { compose.onAllNodes(hasTestTag("note:Packing")).fetchSemanticsNodes().isNotEmpty() }
+            }
             compose.onNodeWithTag("note-title").performTextInput("\n")
             waitFor("first-line") { compose.onAllNodes(tagStarts("field:")).fetchSemanticsNodes().isNotEmpty() }
             compose.onAllNodes(tagStarts("field:")).onFirst().performTextInput("Documents")

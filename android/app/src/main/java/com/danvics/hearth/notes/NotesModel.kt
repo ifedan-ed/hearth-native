@@ -227,6 +227,13 @@ class NotesModel(
         }
     }
 
+    /** The open note [id] was renamed as it is typed: its row shows the
+     *  new title at once (the device's row follows at the page's save). */
+    fun titled(id: String, title: String) {
+        rows = rows.map { if (it.id == id) it.copy(title = title) else it }
+        found = found.map { if (it.id == id) it.copy(title = title) else it }
+    }
+
     /** Pins or unpins [row] on this device. */
     fun pin(row: NoteRow, on: Boolean) {
         ended(Unit) { core.notesPin(row.id, on) }

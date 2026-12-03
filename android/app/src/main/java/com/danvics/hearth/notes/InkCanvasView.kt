@@ -5,16 +5,14 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Matrix
 import android.graphics.Paint
+import android.graphics.PixelFormat
 import android.view.MotionEvent
+import android.view.SurfaceView
 import android.view.View
 import android.widget.FrameLayout
+import androidx.graphics.lowlatency.GLFrontBufferedRenderer
 import androidx.input.motionprediction.MotionEventPredictor
-import androidx.ink.authoring.InProgressStrokeId
-import androidx.ink.authoring.InProgressStrokesFinishedListener
-import androidx.ink.authoring.InProgressStrokesView
-import androidx.ink.brush.Brush
-import androidx.ink.brush.StockBrushes
-import androidx.ink.strokes.Stroke
+import java.util.concurrent.ConcurrentLinkedQueue
 import com.danvics.hearth.core.InkPoint
 import com.danvics.hearth.core.InkStroke
 import com.danvics.hearth.core.inkStrokeId
@@ -27,13 +25,14 @@ enum class InkTool { Pen, Highlighter, Eraser }
 
 /**
  * Where a drawing is drawn on: a View, because the stroke under the pen
- * is drawn by androidx.ink's [InProgressStrokesView] into the display's
- * front buffer (the lowest latency Android has: the pixels change before
- * the next frame), fed with the motion predictor's guess of where the pen
- * is going. Saved strokes lie beneath in [Dry], drawn from the core's
- * outlines as the web draws them; when a stroke ends it is drawn there
- * and the front buffer's copy is let go a frame later, so it never
- * blinks.
+ * is drawn into the display's front buffer (androidx.graphics'
+ * GLFrontBufferedRenderer and [WetInk]: the pixels change before the next
+ * frame), with the motion predictor's guess of where the pen is going.
+ * Saved strokes lie beneath in [Dry], drawn from the core's outlines as
+ * the web draws them; when a stroke ends it is drawn there and the front
+ * buffer is cleared two frames later, so it never blinks. (androidx.ink's
+ * InProgressStrokesView did this before; the emulators' render thread
+ * crashed under it, and its switches are restricted to its library.)
  *
  * Touch, as the web's notes-ink-2: a pen always draws; one finger draws;
  * a second finger ends a finger's stroke and scrolls and zooms; while a
@@ -48,14 +47,24 @@ class InkCanvasView(context: Context, private val model: InkModel, private val d
     var colour = "#1d1d1f"
     var penWidth = 3.0
 
-    /** Each finished stroke's ink latency: the median, over its moves, of
-     *  the time from the system's input event to the stroke's update handed
-     *  to the front buffer (ms). androidx.ink's own presentation times are
-     *  restricted to its library group. */
+    /** Each finished stroke's ink latency: the median, over its frames, of
+     *  the time from the system's input event to the front buffer drawn
+     *  with it and handed to the display (ms). */
     var onLatency: ((Double) -> Unit)? = null
 
     private val dry = Dry(context, paper)
-    private val wet = InProgressStrokesView(context)
+
+    /** The front buffer's surface, over the window (the saved strokes show
+     *  through where it is clear). */
+    private val surface = SurfaceView(context).apply {
+        setZOrderOnTop(true)
+        holder.setFormat(PixelFormat.TRANSLUCENT)
+    }
+    private val wetInk = WetInk { event -> shown.add((System.nanoTime() - event) / 1e6) }
+    private var renderer: GLFrontBufferedRenderer<WetFrame>? = null
+
+    /** Latencies heard from the GL thread for the stroke under way. */
+    private val shown = ConcurrentLinkedQueue<Double>()
     private val predictor = MotionEventPredictor.newInstance(this)
     private val density = resources.displayMetrics.density
 
@@ -64,12 +73,15 @@ class InkCanvasView(context: Context, private val model: InkModel, private val d
     private var panX = 0f
     private var panY = 0f
 
-    // The stroke under way: its id in the front buffer, the pointer, its
-    // points in drawing units, and whether a pen draws it.
-    private var strokeId: InProgressStrokeId? = null
+    // The stroke under way: whether there is one, the pointer, its points
+    // in drawing units, and in the view's pixels with their radii (x, y,
+    // r) for the front buffer; and whether a pen draws it.
+    private var stroking = false
     private var pointer = -1
     private var penDown = false
     private val points = ArrayList<InkPoint>()
+    private var wet = FloatArray(3 * 256)
+    private var wetCount = 0
 
     // An erase under way: what it did so far, and the eraser's last place.
     private var erasing: InkOp? = null
@@ -78,40 +90,27 @@ class InkCanvasView(context: Context, private val model: InkModel, private val d
     // Two fingers: the span and centre they started from.
     private var pinch: FloatArray? = null
 
-    private val latencies = ArrayList<Double>()
+    /** Front-buffer clears still to come (a stroke ended; its dry copy is
+     *  being drawn first). */
+    private var pendingCommits = 0
 
-    /** Strokes finished here that androidx.ink has not handed back yet
-     *  (it hands them off after a pause of its own). */
-    private var awaitingHandoff = 0
-
-    /** Nothing of the front buffer is still on its way: the view may go.
-     *  (A hand-off arriving after the view had gone took the render thread
-     *  down; androidx.ink's flush and debounce settings are restricted to
-     *  its library group, so the screen waits for this instead.) */
-    val settled: Boolean get() = awaitingHandoff == 0 && !wet.hasUnfinishedStrokes()
-
-    /** Strokes the front buffer finished and still holds (let go a frame
-     *  after the dry layer has them, or when the view goes). */
-    private val finished = HashSet<InProgressStrokeId>()
+    /** Nothing of the front buffer is still on its way: the view may go. */
+    val settled: Boolean get() = pendingCommits == 0 && !stroking
 
     init {
         addView(dry, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
-        addView(wet, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
-        wet.eagerInit()
-        wet.addFinishedStrokesListener(object : InProgressStrokesFinishedListener {
-            override fun onStrokesFinished(strokes: Map<InProgressStrokeId, Stroke>) {
-                // The dry layer has the stroke from the core's outline by
-                // now; the front buffer's copy goes after its next frame.
-                val ids = strokes.keys.toSet()
-                awaitingHandoff = (awaitingHandoff - ids.size).coerceAtLeast(0)
-                finished.addAll(ids)
-                dry.postOnAnimation {
-                    if (!wet.isAttachedToWindow) return@postOnAnimation
-                    wet.removeFinishedStrokes(ids)
-                    finished.removeAll(ids)
-                }
-            }
-        })
+        addView(surface, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        renderer = GLFrontBufferedRenderer(surface, wetInk)
+    }
+
+    override fun onDetachedFromWindow() {
+        renderer?.release(true)
+        renderer = null
+        super.onDetachedFromWindow()
     }
 
     /** The scale that fits the drawing's width to the view. */
@@ -130,10 +129,8 @@ class InkCanvasView(context: Context, private val model: InkModel, private val d
     /** Lets go of the front buffer's strokes (the screen is leaving):
      *  nothing of them is drawn after the view is gone. */
     fun release() {
-        wet.cancelUnfinishedStrokes()
-        wet.removeFinishedStrokes(finished.toSet())
-        finished.clear()
-        strokeId = null
+        renderer?.cancel()
+        stroking = false
     }
 
     /** The saved strokes changed (an undo, a save's merge): drawn again. */
@@ -151,12 +148,12 @@ class InkCanvasView(context: Context, private val model: InkModel, private val d
                     // The hand holding a pen rests on the screen.
                     penDown -> Unit
                     pen -> {
-                        cancelFingerStroke(e)
+                        cancelFingerStroke()
                         begin(e, i)
                     }
                     else -> {
                         // A second finger: no drawing; scroll and zoom.
-                        cancelFingerStroke(e)
+                        cancelFingerStroke()
                         endErase()
                         startPinch(e)
                     }
@@ -166,23 +163,23 @@ class InkCanvasView(context: Context, private val model: InkModel, private val d
                 val p = pinch
                 when {
                     p != null && e.pointerCount >= 2 -> movePinch(e, p)
-                    strokeId != null -> moveStroke(e)
+                    stroking -> moveStroke(e)
                     erasing != null -> moveErase(e)
                 }
             }
             MotionEvent.ACTION_POINTER_UP -> {
                 val id = e.getPointerId(e.actionIndex)
-                if (id == pointer && strokeId != null) finish(e) else if (pinch != null && e.pointerCount - 1 < 2) pinch = null
+                if (id == pointer && stroking) finish(e) else if (pinch != null && e.pointerCount - 1 < 2) pinch = null
             }
             MotionEvent.ACTION_UP -> {
-                if (strokeId != null) finish(e)
+                if (stroking) finish(e)
                 endErase()
                 pinch = null
                 penDown = false
             }
             MotionEvent.ACTION_CANCEL -> {
-                strokeId?.let { wet.cancelStroke(it, e) }
-                strokeId = null
+                if (stroking) renderer?.cancel()
+                stroking = false
                 endErase()
                 pinch = null
                 penDown = false
@@ -208,22 +205,51 @@ class InkCanvasView(context: Context, private val model: InkModel, private val d
             return
         }
         points.clear()
+        wetCount = 0
+        shown.clear()
+        stroking = true
         add(e.getX(i), e.getY(i), e.getPressure(i), pen)
-        latencies.clear()
-        strokeId = wet.startStroke(e, pointer, brush(pen))
+        render(e, null)
     }
 
-    /** The front buffer's brush for the tool: androidx.ink's pressure pen
-     *  under a pen, its marker under a finger (a finger has no pressure;
-     *  the saved outline tapers it as the web does), its highlighter. */
-    private fun brush(pen: Boolean): Brush {
-        val argb = InkPaths.colour(InkStroke("", colour, penWidth, tool == InkTool.Highlighter, emptyList()), dark, textColour)
-        val family = when {
-            tool == InkTool.Highlighter -> StockBrushes.highlighter()
-            pen -> StockBrushes.pressurePen()
-            else -> StockBrushes.marker()
+    /** The front buffer drawn again: the stroke so far, then the
+     *  predictor's guess past its end (never kept: the next frame draws the
+     *  stroke afresh). */
+    private fun render(e: MotionEvent, predicted: MotionEvent?) {
+        val r = renderer ?: return
+        var n = wetCount
+        var pts = wet
+        if (predicted != null) {
+            val i = predicted.findPointerIndex(pointer)
+            if (i >= 0) {
+                pts = wet.copyOf(maxOf(wet.size, 3 * (n + 1)))
+                pts[3 * n] = predicted.getX(i)
+                pts[3 * n + 1] = predicted.getY(i)
+                pts[3 * n + 2] = radius(isPen(predicted, i), predicted.getPressure(i))
+                n++
+            }
         }
-        return Brush.createWithColorIntArgb(family, argb, (penWidth * scale).toFloat(), 0.1f)
+        val argb = InkPaths.colour(InkStroke("", colour, penWidth, tool == InkTool.Highlighter, emptyList()), dark, textColour)
+        val a = (argb ushr 24) / 255f
+        val at = if (android.os.Build.VERSION.SDK_INT >= 34) e.eventTimeNanos else e.eventTime * 1_000_000L
+        r.renderFrontBufferedLayer(
+            WetFrame(
+                if (pts === wet) wet.copyOf(3 * n) else pts, n,
+                ((argb shr 16) and 0xFF) / 255f * a, ((argb shr 8) and 0xFF) / 255f * a, (argb and 0xFF) / 255f * a, a, at,
+            ),
+        )
+    }
+
+    /** The radius the front buffer draws at a point, in the view's pixels:
+     *  near what the saved outline will be (a pen's pressure thins and
+     *  swells it; a finger's is even; a highlighter's its width). */
+    private fun radius(pen: Boolean, pressure: Float): Float {
+        val w = (penWidth * scale).toFloat()
+        return when {
+            tool == InkTool.Highlighter -> w / 2
+            pen -> w / 2 * (0.45f + 0.75f * pressure.coerceIn(0f, 1f))
+            else -> w / 2 * 0.92f
+        }
     }
 
     private fun moveStroke(e: MotionEvent) {
@@ -235,12 +261,10 @@ class InkCanvasView(context: Context, private val model: InkModel, private val d
         add(e.getX(i), e.getY(i), e.getPressure(i), pen)
         val predicted = predictor.predict()
         try {
-            wet.addToStroke(e, pointer, strokeId!!, predicted)
+            render(e, predicted)
         } finally {
             predicted?.recycle()
         }
-        val at = if (android.os.Build.VERSION.SDK_INT >= 34) e.eventTimeNanos else e.eventTime * 1_000_000L
-        latencies.add((System.nanoTime() - at) / 1e6)
     }
 
     /** A point in drawing units, unless it is where the last one is (a
@@ -254,6 +278,11 @@ class InkCanvasView(context: Context, private val model: InkModel, private val d
             return
         }
         points.add(p)
+        if (wet.size < 3 * (wetCount + 1)) wet = wet.copyOf(wet.size * 2)
+        wet[3 * wetCount] = x
+        wet[3 * wetCount + 1] = y
+        wet[3 * wetCount + 2] = radius(pen, pressure)
+        wetCount++
     }
 
     /** The stroke ends: into the model (one undo step), the drawing grown
@@ -261,25 +290,32 @@ class InkCanvasView(context: Context, private val model: InkModel, private val d
     private fun finish(e: MotionEvent) {
         val i = e.findPointerIndex(pointer)
         if (i >= 0) add(e.getX(i), e.getY(i), e.getPressure(i), isPen(e, i))
-        val id = strokeId ?: return
-        strokeId = null
+        if (!stroking) return
+        stroking = false
         val stroke = InkStroke(inkStrokeId(), colour, penWidth, tool == InkTool.Highlighter, points.toList())
         model.apply(InkOp(add = listOf(stroke)))
         val foot = points.maxOf { it.y } + penWidth
         if (foot > model.height - GROW_NEAR) model.grow(GROW_BY)
         dry.invalidate()
-        awaitingHandoff++
-        wet.finishStroke(e, pointer, id)
-        if (latencies.isNotEmpty()) onLatency?.invoke(latencies.sorted()[latencies.size / 2])
+        // The dry copy is drawn in the next frame; the front buffer is
+        // cleared the frame after, so the stroke never blinks out.
+        pendingCommits++
+        dry.postOnAnimation {
+            dry.postOnAnimation {
+                renderer?.commit()
+                pendingCommits--
+            }
+        }
+        val lat = shown.toList().sorted()
+        if (lat.isNotEmpty()) onLatency?.invoke(lat[lat.size / 2])
     }
 
     /** A finger's stroke under way ends without a mark (a second finger
      *  came: the person scrolls, or rests a palm). */
-    private fun cancelFingerStroke(e: MotionEvent) {
-        val id = strokeId ?: return
-        if (penDown) return
-        wet.cancelStroke(id, e)
-        strokeId = null
+    private fun cancelFingerStroke() {
+        if (!stroking || penDown) return
+        renderer?.cancel()
+        stroking = false
     }
 
     private fun moveErase(e: MotionEvent) {

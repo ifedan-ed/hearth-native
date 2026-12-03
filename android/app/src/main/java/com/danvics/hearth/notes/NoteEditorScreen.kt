@@ -276,7 +276,7 @@ private fun Editor(
                     contentPadding = PaddingValues(bottom = 96.dp),
                 ) {
                     item(key = "title") {
-                        TitleField(title, editor, page, type, titleFocus) { focused = TITLE }
+                        TitleField(title, editor, page, type, titleFocus, onTitle = { notes.titled(editor.id(), it) }) { focused = TITLE }
                     }
                     items(page.lines, key = { it.key }, contentType = { if (it.hasText) 0 else it.kind.ordinal + 1 }) { line ->
                         val n by remember(line.key) { derivedStateOf { numbers.value[line.key] ?: 0 } }
@@ -377,43 +377,28 @@ private fun rowOf(notes: NotesModel, editor: NoteEditorInterface): com.danvics.h
     )
 }
 
-/** The editor's bar: back (phones), then share and More in one pill, and
- *  the round accent Done while typing (Apple Notes' bar). */
+/** The editor's bar: Material's top app bar on the page's colour, plain
+ *  icon buttons (back on phones; share, more), and Done (a check in the
+ *  accent) while typing. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 private fun TopBar(onBack: (() -> Unit)?, editing: Boolean, onShare: () -> Unit, onMore: () -> Unit, onDone: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp).height(48.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (onBack != null) RoundIcon(R.drawable.ic_arrow_back, stringResource(R.string.back), "note-back", onClick = onBack)
-        Spacer(Modifier.weight(1f))
-        Surface(shape = CircleShape, color = hearthColours.fill, border = BorderStroke(0.dp, hearthColours.fill)) {
-            Row(Modifier.height(44.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                PillIcon(R.drawable.ic_share, R.string.share, "note-share", onShare)
-                PillIcon(R.drawable.ic_more, R.string.more, "note-more", onMore)
-            }
-        }
-        if (editing) {
-            Spacer(Modifier.size(10.dp))
-            DoneButton("note-done", onDone)
-        }
-    }
-}
-
-@Composable
-private fun PillIcon(icon: Int, label: Int, tag: String, onClick: () -> Unit) {
-    val text = stringResource(label)
-    Box(
-        Modifier.size(44.dp).clickable(onClick = onClick).testTag(tag),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(painterResource(icon), text, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.onSurface)
-    }
+    val bg = MaterialTheme.colorScheme.background
+    androidx.compose.material3.TopAppBar(
+        title = {},
+        navigationIcon = { if (onBack != null) BarIcon(R.drawable.ic_arrow_back, stringResource(R.string.back), "note-back", onClick = onBack) },
+        actions = {
+            BarIcon(R.drawable.ic_share, stringResource(R.string.share), "note-share", onClick = onShare)
+            BarIcon(R.drawable.ic_more, stringResource(R.string.more), "note-more", onClick = onMore)
+            if (editing) BarIcon(R.drawable.ic_check, stringResource(R.string.done), "note-done", tint = MaterialTheme.colorScheme.primary, onClick = onDone)
+        },
+        colors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(containerColor = bg, scrolledContainerColor = bg),
+    )
 }
 
 /** The title's typing: Return goes to the first line; anything else
  *  renames the page (the core sends it with the next save). */
-private class TitleInput(private val editor: NoteEditorInterface, private val page: PageModel) : InputTransformation {
+private class TitleInput(private val editor: NoteEditorInterface, private val page: PageModel, private val onTitle: (String) -> Unit) : InputTransformation {
     override fun TextFieldBuffer.transformInput() {
         val now = asCharSequence().toString()
         if ('\n' in now) {
@@ -421,17 +406,21 @@ private class TitleInput(private val editor: NoteEditorInterface, private val pa
             replace(0, length, kept)
             selection = TextRange(kept.length)
             editor.setTitle(kept)
+            onTitle(kept)
             page.enterFromTitle()
             return
         }
-        if (now != originalText.toString()) editor.setTitle(now)
+        if (now != originalText.toString()) {
+            editor.setTitle(now)
+            onTitle(now)
+        }
     }
 }
 
 /** The page's first line: its title, in the title style. */
 @Composable
-private fun TitleField(state: TextFieldState, editor: NoteEditorInterface, page: PageModel, type: PageType, focus: FocusRequester, onFocus: () -> Unit) {
-    val input = remember(editor) { TitleInput(editor, page) }
+private fun TitleField(state: TextFieldState, editor: NoteEditorInterface, page: PageModel, type: PageType, focus: FocusRequester, onTitle: (String) -> Unit, onFocus: () -> Unit) {
+    val input = remember(editor) { TitleInput(editor, page, onTitle) }
     Box(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 6.dp)) {
         if (state.text.isEmpty()) Text(stringResource(R.string.title), style = type.title.copy(color = type.muted))
         BasicTextField(
