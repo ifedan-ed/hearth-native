@@ -70,8 +70,14 @@ private val LEVEL = 26.dp
 object KeySpan {
     private var start = 0L
 
+    /** The vsync time of the first frame after the key (a frame callback
+     *  posted with the key runs at that frame's start). */
+    private var frame = 0L
+
     fun begin() {
         start = System.nanoTime()
+        frame = 0L
+        android.view.Choreographer.getInstance().postFrameCallback { vsync -> if (frame == 0L) frame = vsync }
     }
 
     fun drawn() {
@@ -79,13 +85,9 @@ object KeySpan {
         if (s == 0L) return
         start = 0L
         val now = System.nanoTime()
-        val frame = try {
-            android.view.Choreographer.getInstance().frameTimeNanos
-        } catch (e: IllegalStateException) {
-            s
-        }
+        val from = maxOf(s, frame)
         android.util.Log.i("hearth.timing", "${NotesModel.KEY_SPAN} ${"%.1f".format((now - s) / 1e6)}")
-        android.util.Log.i("hearth.timing", "${NotesModel.KEY_SPAN}-work ${"%.1f".format((now - maxOf(s, frame)) / 1e6)}")
+        android.util.Log.i("hearth.timing", "${NotesModel.KEY_SPAN}-work ${"%.1f".format((now - from) / 1e6)}")
     }
 }
 
