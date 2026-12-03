@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- Hearth Talk's app icon: a speech bubble in white on Hearth's accent,
+       the own bubble's gradient of direction B (docs/design.md, Hearth Talk).
+       Rendered to apple/Talk/Assets.xcassets/AppIcon.appiconset/icon-1024.png
+       and Android's launcher icon; the system rounds the corners. -->
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2a8ad7"/>
+      <stop offset="1" stop-color="#0f6cbd"/>
+    </linearGradient>
+  </defs>
+  <rect width="1024" height="1024" fill="url(#g)"/>
+  <path d="M512 236c-170 0-300 112-300 254 0 78 39 147 101 194-6 52-30 98-66 132 74-6 140-30 190-66 24 5 49 8 75 8 170 0 300-122 300-268S682 236 512 236z" fill="#ffffff"/>
+  <circle cx="404" cy="494" r="34" fill="#0f6cbd"/>
+  <circle cx="512" cy="494" r="34" fill="#0f6cbd"/>
+  <circle cx="620" cy="494" r="34" fill="#0f6cbd"/>
+</svg>

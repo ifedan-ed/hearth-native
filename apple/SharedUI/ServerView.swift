@@ -8,6 +8,10 @@ import HearthKit
 import SwiftUI
 
 struct ServerView: View {
+    /// The app's name, the screen's title ("Hearth", "Hearth Talk").
+    let title: String
+    /// Hearth Talk: "Continue with Hearth" (its answer brings the server).
+    let handoff: HandoffOffer?
     /// Starts the app again over the server kept.
     let done: @MainActor () -> Void
     @State private var field = ServerField()
@@ -17,6 +21,13 @@ struct ServerView: View {
     var body: some View {
         NavigationStack {
             Form {
+                if let handoff {
+                    Section {
+                        Button("Continue with Hearth", action: handoff.ask)
+                            .bold()
+                            .accessibilityIdentifier("signin.handoff")
+                    }
+                }
                 Section {
                     field.textField
                         .focused($focused)
@@ -39,7 +50,7 @@ struct ServerView: View {
             }
             .formStyle(.grouped)
             .disabled(field.checking)
-            .navigationTitle("Hearth")
+            .navigationTitle(title)
             .frame(maxWidth: 520)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }

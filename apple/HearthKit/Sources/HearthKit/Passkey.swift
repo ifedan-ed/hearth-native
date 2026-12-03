@@ -14,6 +14,9 @@ public struct PasskeyChallenge: Equatable, Sendable {
     public let allowedCredentials: [Data]
     /// `required`, `preferred` or `discouraged`, as Hearth asked.
     public let userVerification: String?
+    /// The PRF extension's first salt (`extensions.prf.eval.first`): Talk's
+    /// key is unlocked by the passkey's PRF output for it; nil for sign-in.
+    public let prfSalt: Data?
 
     /// Reads the options. Fails when the challenge or the relying party is
     /// missing: Hearth always sends both, and a guess would only fail later
@@ -21,10 +24,18 @@ public struct PasskeyChallenge: Equatable, Sendable {
     public init(json: String) throws {
         struct Options: Decodable {
             struct Credential: Decodable { let id: String }
+            struct Extensions: Decodable {
+                struct PRF: Decodable {
+                    struct Eval: Decodable { let first: String }
+                    let eval: Eval?
+                }
+                let prf: PRF?
+            }
             let challenge: String
             let rpId: String?
             let allowCredentials: [Credential]?
             let userVerification: String?
+            let extensions: Extensions?
         }
         let o = try JSONDecoder().decode(Options.self, from: Data(json.utf8))
         guard let challenge = Data(base64URL: o.challenge) else { throw PasskeyError.malformed("challenge") }
@@ -36,6 +47,12 @@ public struct PasskeyChallenge: Equatable, Sendable {
             return id
         }
         userVerification = o.userVerification
+        if let first = o.extensions?.prf?.eval?.first {
+            guard let salt = Data(base64URL: first) else { throw PasskeyError.malformed("prf") }
+            prfSalt = salt
+        } else {
+            prfSalt = nil
+        }
     }
 }
 
@@ -46,13 +63,17 @@ public struct PasskeyAssertion: Equatable, Sendable {
     public let authenticatorData: Data
     public let signature: Data
     public let userHandle: Data?
+    /// The PRF's output for the challenge's salt, when one was asked.
+    public let prfOutput: Data?
 
-    public init(credentialID: Data, clientDataJSON: Data, authenticatorData: Data, signature: Data, userHandle: Data?) {
+    public init(credentialID: Data, clientDataJSON: Data, authenticatorData: Data, signature: Data, userHandle: Data?,
+                prfOutput: Data? = nil) {
         self.credentialID = credentialID
         self.clientDataJSON = clientDataJSON
         self.authenticatorData = authenticatorData
         self.signature = signature
         self.userHandle = userHandle
+        self.prfOutput = prfOutput
     }
 
     /// The WebAuthn credential JSON the core sends to Hearth: binary
