@@ -201,8 +201,9 @@ private fun topSpace(line: Line): Dp = when (line.kind) {
  *  number, or a round checkbox (Apple Notes' circle) that ticks it. */
 @Composable
 private fun Marker(line: Line, number: Int, type: PageType, canEdit: Boolean, onTick: () -> Unit) {
+    // The column and the box grow with the text size, as the text does.
     val lineHeight = with(LocalDensity.current) { type.body.lineHeight.toDp() }
-    Box(Modifier.width(LEVEL).heightIn(min = lineHeight), contentAlignment = Alignment.CenterStart) {
+    Box(Modifier.width(maxOf(LEVEL, lineHeight + 4.dp)).heightIn(min = lineHeight), contentAlignment = Alignment.CenterStart) {
         when {
             line.cont -> Unit
             line.kind == NoteLineKind.TASK -> {
@@ -210,7 +211,7 @@ private fun Marker(line: Line, number: Int, type: PageType, canEdit: Boolean, on
                     painterResource(if (line.checked) R.drawable.ic_task_on else R.drawable.ic_task_off),
                     stringResource(R.string.checklist),
                     Modifier
-                        .size(22.dp)
+                        .size(lineHeight * 0.88f)
                         .toggleable(value = line.checked, enabled = canEdit, role = Role.Checkbox) { onTick() }
                         .testTag("task:${line.key}"),
                     tint = if (line.checked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
