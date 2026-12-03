@@ -632,19 +632,26 @@ impl Hearth {
         })
     }
 
+    /// The session is gone (a 401 found by Talk, here or in its background
+    /// work): forgotten, the account's data removed, the app told, as for
+    /// the core's own calls (signed_out_check).
+    pub(crate) fn session_gone(&self, wiped: bool) {
+        self.session.forget();
+        self.remove_files();
+        if wiped {
+            self.observer.wiped();
+        } else {
+            self.observer.signed_out();
+        }
+    }
+
     /// Tells the app when a call found the session gone or the device
     /// wiped. Either way nothing of the account stays in the core's folder;
     /// a wipe also has the app delete what it holds itself.
     fn signed_out_check<T, E: Into<CoreError>>(&self, r: Result<T, E>) -> Result<T, CoreError> {
         let r = r.map_err(Into::into);
         if let Err(e @ (CoreError::SignedOut | CoreError::Wiped)) = &r {
-            self.session.forget();
-            self.remove_files();
-            if matches!(e, CoreError::Wiped) {
-                self.observer.wiped();
-            } else {
-                self.observer.signed_out();
-            }
+            self.session_gone(matches!(e, CoreError::Wiped));
         }
         r
     }

@@ -94,6 +94,10 @@ pub trait Observer: Send + Sync {
     fn call_key(&self, call: i64, key: Vec<u8>, index: u32);
     /// The person's keys changed state (opened, need a passkey).
     fn key_state(&self, state: KeyState);
+    /// Talk's background work (the stream, the outbox) found the session
+    /// gone: Hearth answered 401, `wiped` for a remote wipe. The app's core
+    /// object signs the app out as for its own calls.
+    fn session_ended(&self, wiped: bool);
 }
 
 /// A message opened: what the view needs of its header and payload. None
