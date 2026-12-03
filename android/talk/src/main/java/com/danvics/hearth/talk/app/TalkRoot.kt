@@ -40,6 +40,9 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.danvics.hearth.app.SessionModel
 import com.danvics.hearth.app.SessionState
 import com.danvics.hearth.platform.PasskeyPrompt
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import com.danvics.hearth.signin.Handoff
 import com.danvics.hearth.signin.SignInModel
 import com.danvics.hearth.signin.SignInScreen
 import com.danvics.hearth.talk.BuildConfig
@@ -62,12 +65,22 @@ fun TalkRoot(core: TalkCore, passkeys: PasskeyPrompt, answer: CallArgs?, onServe
         when (val s = state) {
             SessionState.SignedOut -> {
                 val model: SignInModel = viewModel(key = "signin-${core.origin}") { SignInModel(core.hearth, session) }
+                // Hearth signed in on this device: one tap, Hearth confirms,
+                // and its one-time code signs Talk in (Handoff). Without
+                // Hearth, or when it fails, the plain sign-in stays.
+                val context = LocalContext.current
+                var hearthName by remember { mutableStateOf<String?>(null) }
+                LaunchedEffect(Unit) { hearthName = withContext(Dispatchers.IO) { Handoff.signedInName(context) } }
+                val ask = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+                    r.data?.getStringExtra(Handoff.EXTRA_CODE)?.let(model::handoff)
+                }
                 SignInScreen(
                     R.drawable.ic_talk_mark, model, passkeys,
                     server = core.origin,
                     onServerKept = onServerKept,
                     passkeysOffered = core.origin == BuildConfig.HEARTH_ORIGIN,
-                    continueAs = null, onContinue = {},
+                    continueAs = hearthName,
+                    onContinue = { runCatching { ask.launch(Handoff.ask("talk")) } },
                 )
             }
             SessionState.UpdateRequired -> Unavailable()

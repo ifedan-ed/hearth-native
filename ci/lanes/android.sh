@@ -198,8 +198,12 @@ talk_tests() {
   adb install -r -t "$talk_apks/androidTest/debug/talk-debug-androidTest.apk" >/dev/null
   # The permissions its flows use, granted as a person would.
   for perm in RECORD_AUDIO CAMERA POST_NOTIFICATIONS; do adb shell pm grant $talk_pkg android.permission.$perm 2>/dev/null || true; done
+  # Hearth too, for the handoff flow (signed in before each round).
+  adb install -r -t "$apks/debug/app-debug.apk" >/dev/null
+  adb install -r -t "$apks/androidTest/debug/app-debug-androidTest.apk" >/dev/null
   for m in light dark large; do
     mode $m
+    instrument "handoff-$name-$m" -e class com.danvics.hearth.HandoffSide#signIn
     use_runner=$talk_runner instrument "talk-$name-$m"
   done
   mode light
@@ -510,7 +514,7 @@ device_tests() {
   fi
   for m in light dark large; do
     mode $m
-    instrument "$name-$m" -e notClass com.danvics.hearth.StartupPrepare,com.danvics.hearth.MailedCodeStart,com.danvics.hearth.LiveFlow,com.danvics.hearth.LiveSignOut,com.danvics.hearth.LiveFiles,com.danvics.hearth.TransferBudget,com.danvics.hearth.DavSyncTest,com.danvics.hearth.DavShowcase,com.danvics.hearth.LiveDav
+    instrument "$name-$m" -e notClass com.danvics.hearth.StartupPrepare,com.danvics.hearth.HandoffSide,com.danvics.hearth.MailedCodeStart,com.danvics.hearth.LiveFlow,com.danvics.hearth.LiveSignOut,com.danvics.hearth.LiveFiles,com.danvics.hearth.TransferBudget,com.danvics.hearth.DavSyncTest,com.danvics.hearth.DavShowcase,com.danvics.hearth.LiveDav
   done
   mode light
   talk_tests "$name"
