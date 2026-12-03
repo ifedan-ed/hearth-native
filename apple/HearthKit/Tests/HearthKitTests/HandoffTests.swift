@@ -1,7 +1,9 @@
-// The app handoff's links (AppHandoff), and the whole handoff over two
-// real cores against the stand-in: Hearth's code signs Talk in with a
-// session of its own; Talk's sign-out leaves Hearth signed in; Hearth's
-// sign-out ends Talk's.
+// The app handoff's links (AppHandoff), and the handoff over two real
+// cores against the stand-in: Hearth's code signs Talk in with a session
+// of its own, once; Talk's sign-out leaves Hearth signed in. (Hearth's
+// sign-out ending Talk's is the core's test, talk_signed_in_by_hearth, and
+// the UI flow testHandoff: here it would sign out the stand-in's one demo
+// session the other suites use at the same time.)
 
 import Foundation
 import HearthCore
@@ -27,7 +29,7 @@ struct AppHandoffLinkTests {
 @MainActor
 @Suite(.enabled(if: standin != nil, "HN_STANDIN_ORIGIN names the stand-in Hearth"))
 struct AppHandoffStandinTests {
-    @Test func hearthSignsTalkInAndItsSignOutEndsBoth() async throws {
+    @Test func hearthSignsTalkInOnceAndTalksSignOutIsItsOwn() async throws {
         let (hearth, _) = try makeCore(MemorySecrets())
         let hearthSession = SessionModel(core: hearth)
         hearthSession.signIn.login = "demo"
@@ -48,13 +50,14 @@ struct AppHandoffStandinTests {
         await hearthSession.refreshAccount()
         #expect(hearthSession.account != nil)
 
-        // Signed in again by Hearth; Hearth's sign-out ends Talk's session.
-        await talk.signIn.handoff(code: try #require(AppHandoff.code(in: try await AppHandoff.allow(core: hearth))))
+        // A code works once.
+        let returned2 = try await AppHandoff.allow(core: hearth)
+        let code = try #require(AppHandoff.code(in: returned2))
+        await talk.signIn.handoff(code: code)
         #expect(talk.account != nil)
-        await hearthSession.signOut()
-        await talk.refreshAccount()
-        let run = Task { for await e in talkEvents.stream { talk.handle(e) } }
-        defer { run.cancel() }
-        try await until { talk.account == nil }
+        let (other, _) = try makeCore(MemorySecrets())
+        let again = SessionModel(core: other)
+        await again.signIn.handoff(code: code)
+        #expect(again.account == nil && again.signIn.error != nil)
     }
 }
