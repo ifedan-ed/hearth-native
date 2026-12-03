@@ -1,9 +1,7 @@
 // The core's transfer steps sent by a background URLSession: the system
 // sends them while the app is suspended or closed, and wakes the app with
-// the answers. Used by the app (its own session, and the share extension's
-// to collect the answers of what the sheet started) and by the share
-// extension (a session with the App Group's container, so its uploads go
-// on after the sheet closes).
+// the answers. The app's own session (the share extension that had one
+// of its own is gone: documents reach Hearth through the File Provider).
 
 import Foundation
 import HearthCore
@@ -13,9 +11,6 @@ import os
 final class BackgroundTransfers: NSObject, StepSender, URLSessionDataDelegate, URLSessionDownloadDelegate, @unchecked Sendable {
     /// The app's session.
     static let appSession = "com.danvics.hearth.transfers"
-    /// The share extension's session (the app reconnects to it for answers
-    /// that come after the sheet closed).
-    static let shareSession = "com.danvics.hearth.share"
 
     private static let log = Logger(subsystem: "com.danvics.hearth", category: "transfers")
     let identifier: String
@@ -31,9 +26,8 @@ final class BackgroundTransfers: NSObject, StepSender, URLSessionDataDelegate, U
     /// The system's "all events delivered" handler, for a wake-up.
     private var eventsDone: (() -> Void)?
 
-    /// A session by its identifier; `group` shares the container with the
-    /// app (the share extension's).
-    init(identifier: String, group: String?) {
+    /// A session by its identifier.
+    init(identifier: String) {
         self.identifier = identifier
         super.init()
         let c = URLSessionConfiguration.background(withIdentifier: identifier)
@@ -41,7 +35,6 @@ final class BackgroundTransfers: NSObject, StepSender, URLSessionDataDelegate, U
         // Sent as soon as possible, not when the system finds it convenient:
         // the person is waiting for these.
         c.isDiscretionary = false
-        c.sharedContainerIdentifier = group
         c.httpMaximumConnectionsPerHost = Int(StepPump.window)
         session = URLSession(configuration: c, delegate: self, delegateQueue: nil)
     }

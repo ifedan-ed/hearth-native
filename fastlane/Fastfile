@@ -29,8 +29,7 @@ TEAM_ID = "BCNM824X74"
 # The Apple app's targets and their bundle identifiers (apple/project.yml).
 APPLE_TARGETS = {
   "Hearth" => "com.danvics.hearth",
-  "HearthFiles" => "com.danvics.hearth.files",
-  "HearthShare" => "com.danvics.hearth.share"
+  "HearthFiles" => "com.danvics.hearth.files"
 }.freeze
 
 # hearthVersion and hearthBuild from the Android build file.
