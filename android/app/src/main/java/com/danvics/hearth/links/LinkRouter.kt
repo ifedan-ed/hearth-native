@@ -27,6 +27,10 @@ sealed interface LinkRoute {
      *  are in the fragment, which the core reads). */
     data class SignIn(val url: String) : LinkRoute
 
+    /** New note by the app's intent actions (not a link: NoteShortcuts'
+     *  NEW_NOTE and QUICK_NOTE); [quick]: a Quick Note. */
+    data class NewNote(val quick: Boolean) : LinkRoute
+
     /**
      * A Talk link, at [next] ("/talk/r/12"): Talk is an app of its own,
      * Hearth Talk (Maintainer, 2026-12-03), never a screen of this one; the

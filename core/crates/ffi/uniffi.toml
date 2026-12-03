@@ -13,3 +13,6 @@ cdylib_name = "hearth_core"
 [bindings.kotlin.rename]
 "CoreError.Refused.message" = "reason"
 "CoreError.Internal.message" = "detail"
+# The editor's close (end a page's run) would be AutoCloseable's close
+# on Kotlin's object (which frees it), and the two cannot both be declared.
+"NoteEditor.close" = "close_page"

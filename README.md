@@ -123,8 +123,8 @@ with `--release` its transfer budgets fail under their floor.
 
 Jetpack Compose and Material 3, Android 10 (API 29) and later. Sign-in
 (password, authenticator code, backup code, passkey through Credential
-Manager), Home (quick actions, recent files, favourites), Files, Notes, Talk and the
-reader's Library in the app's own frame, office documents (edited in
+Manager), Home (quick actions, recent files, favourites), Files, Notes
+(native), Talk and the reader's Library in the app's own frame, office documents (edited in
 Hearth Office), PDFs and books opened full screen, and Settings (account,
 Hearth in the Files app, offline files: storage used, only on Wi-Fi,
 remove all downloads; connecting the device for sync, signing out). On
@@ -176,6 +176,42 @@ Files:
   network), write (saved over Hearth's file only if it is still the
   version it started from, a conflict otherwise), create, rename, move,
   delete.
+
+Notes (native, over hearth-core-notes; the same notes as Hearth's web):
+- The list: the folder's name large with how many notes it holds, the
+  notes grouped (Pinned, Today, Previous 7 days, Previous 30 days, the
+  months, earlier years) in rounded cards of three-line rows (title; time
+  and first words; folder). Drawn from the device in the first frame,
+  Hearth's answer behind. A swipe to the end pins, to the start deletes; a
+  long press opens the note's sheet (Pin, Move to folder, Share, Delete).
+- Folders: every note, then each notebook with its sections and their
+  counts. Tablets show folders, list and note side by side (the folders
+  as a pane of their own on wide screens).
+- Search: the device's matches as one types, then Hearth's (every word).
+- The editor: the title, then the page's lines edited in place: body,
+  Title, Heading, Subheading and Monostyled; bold, italic, underline,
+  strikethrough; bulleted, numbered and checklists (round boxes to tick;
+  Return goes on with the list, Return on an empty item leaves it,
+  Backspace at an item's start makes it body text, indent and outdent);
+  quotes; tables edited in place (rows and columns added and removed);
+  links; pictures and files (the photo picker, the camera, the document
+  scanner, any file); drawings. Each change is sent to Hearth as it is
+  made and merges with the web's live editing; others' changes arrive
+  while the note is open; edits made offline are kept and merged later.
+  The format bar floats over the keyboard: Aa (the format panel),
+  checklist, table, attach, draw.
+- Drawings: full screen, the stroke under the pen drawn in the display's
+  front buffer (graphics-core's GLFrontBufferedRenderer, drawn by the app)
+  with motion prediction; saved strokes drawn
+  from the core's outlines, as the web draws them. A pen or one finger
+  draws, two fingers scroll and zoom, palms are ignored; pen, highlighter
+  and the eraser that cuts, the web's colours and widths, undo and redo.
+  Saved a moment after drawing stops, merged by stroke with what others
+  drew.
+- New note and Quick Note by the intent actions com.danvics.hearth.NEW_NOTE
+  and com.danvics.hearth.QUICK_NOTE: the launcher's shortcuts (a long
+  press on the icon) and shortcuts pinned to the home screen from
+  Folders. A new note left empty is dropped.
 
 Contacts and Calendar, with no other app needed:
 - Offered once on Home after sign-in, and in Settings, Contacts and
@@ -229,6 +265,8 @@ committed:
                                    same run) and the transfer budgets
                                    (64 MiB down at 40 MB/s, up at 25 MB/s, or
                                    the step fails); needs /dev/kvm
+                                   (HN_ONLY=notes: Notes' flow alone, both devices,
+                                   all three modes)
     ci/lanes/android.sh release    the release APK (arm64-v8a, R8), unsigned
     ci/lanes/android.sh live       the debug build against a real Hearth with a test
                                    account (HN_LIVE_ORIGIN, HN_LIVE_USER,

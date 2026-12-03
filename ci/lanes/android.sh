@@ -278,6 +278,64 @@ cold_start() {
   adb install -r -d "$apks/debug/app-debug.apk" >/dev/null
 }
 
+# Notes on the benchmark build (already running, signed in): the list
+# read on the tab's tap, a note opened from it, then typing in it through
+# the system's keyboard path (each keystroke to the frame that draws it).
+notes_steps() {
+  tap Notes last || true; sleep 2
+  tap Home last || true; sleep 1
+  tap Notes last || true; sleep 2
+  tap Groceries || true; sleep 3
+  # The page under its lines: a tap there puts the caret at the end of
+  # the last one.
+  local size; size=$(adb shell wm size | tr -d '\r' | sed -n 's/.*: \([0-9]*\)x\([0-9]*\)$/\1 \2/p' | tail -1)
+  read -r sw sh <<<"$size"
+  adb shell input tap $((sw * 3 / 4)) $((sh * 45 / 100)); sleep 1
+  for w in and tea with honey and lemon; do adb shell input text "$w"; adb shell input keyevent 62; done
+  sleep 2
+  adb shell input keyevent KEYCODE_BACK; sleep 1
+  adb shell input keyevent KEYCODE_BACK; sleep 1
+}
+
+# notes_budgets FILE: Notes' spans in FILE (hearth.timing lines) into
+# budgets.txt, judged (plan 5.4): the list from the device and a note
+# opened within 100 ms, a keystroke's work done within a frame (16 ms;
+# the time to its frame, vsync's wait included, is recorded beside it).
+notes_budgets() {
+  awk '
+    $1 == "notes-list-first-rows" { l = $2 }
+    $1 == "notes-open" { o = $2 }
+    $1 == "notes-keystroke" { v = $2 + 0; kn++; ks += v; if (v > km) km = v }
+    $1 == "notes-keystroke-work" { v = $2 + 0; wn++; ws += v; if (v > wm) wm = v }
+    END {
+      if (l != "") printf "speed-notes-list-first-rows-ms %s (budget 100)\n", l
+      if (o != "") printf "speed-notes-open-ms %s (budget 100)\n", o
+      if (kn) printf "speed-notes-keystroke-to-frame-mean-ms %.1f (max %.1f, %d keys)\n", ks / kn, km, kn
+      if (wn) printf "speed-notes-keystroke-work-mean-ms %.1f (max %.1f, %d keys; budget 16)\n", ws / wn, wm, wn
+    }' "$1" | tee -a "$out/budgets.txt" | awk '
+    /^speed-notes-list-first-rows-ms/ && $2 + 0 > 100 { bad = 1 }
+    /^speed-notes-open-ms/ && $2 + 0 > 100 { bad = 1 }
+    /^speed-notes-keystroke-work-mean-ms/ && $2 + 0 > 16 { bad = 1 }
+    END { exit bad }' || { failed+=(notes-budgets); echo "Notes over budget" >&2; }
+}
+
+# Notes' budgets alone (HN_ONLY=notes, the phone): signed in with the
+# stand-in's cache, then the benchmark build compiled as installed.
+notes_speed() {
+  step notes budgets
+  instrument notes-prepare -e class com.danvics.hearth.StartupPrepare
+  adb install -r -d "$apks/benchmark/app-benchmark.apk" >/dev/null
+  adb shell cmd package compile -f -m speed-profile $pkg >/dev/null
+  adb shell am force-stop $pkg
+  adb logcat -c
+  adb shell am start -W -n $pkg/.app.MainActivity --es hearth.origin "$origin" >/dev/null
+  sleep 4
+  notes_steps
+  adb logcat -d -s hearth.timing:I | sed -n 's/.*hearth.timing: //p' > "$out/notes-speed.txt"
+  notes_budgets "$out/notes-speed.txt"
+  adb install -r -d "$apks/debug/app-debug.apk" >/dev/null
+}
+
 # What a person feels after the start (docs/design.md, "Speed"), on the
 # benchmark build signed in with StartupPrepare's cache: each tab's tap
 # to its first frame (the app's "tab <place>" spans; target 100 ms), the
@@ -300,6 +358,7 @@ speed() {
   adb shell input keyevent KEYCODE_BACK; sleep 1
   tap Welcome.txt || true; sleep 3
   adb shell input keyevent KEYCODE_BACK; sleep 1
+  notes_steps
   adb logcat -d -s hearth.timing:I | sed -n 's/.*hearth.timing: //p' > "$out/speed.txt"
   # Signing in from nothing: the app's data cleared, the fields typed
   # (the UI tests' screenshots, kept in the app's own folder, are taken
@@ -324,6 +383,7 @@ speed() {
       for (k in n) printf "speed-tab-%s-mean-ms %.1f (max %.1f, %d taps; target 100)\n", k, s[k] / n[k], mx[k], n[k]
       if (t) printf "speed-thumbnail-mean-ms %.1f (max %.1f, %d)\n", ts / t, tm, t
     }' "$out/speed.txt" | tee -a "$out/budgets.txt"
+  notes_budgets "$out/speed.txt"
   # The debug build again, signed in, for the steps after.
   adb install -r -d "$apks/debug/app-debug.apk" >/dev/null
   instrument startup-prepare-again -e class com.danvics.hearth.StartupPrepare
@@ -612,6 +672,25 @@ emulator_() {
     dav_check
     pull_shots
     halt
+    emulator_end
+    return
+  fi
+  # HN_ONLY=notes: Notes' flow alone (NotesFlowTest), on the phone and the
+  # tablet in light, dark and large, with its screenshots and budgets.
+  if [ "${HN_ONLY:-}" = notes ]; then
+    for d in phone:pixel_7 tablet:pixel_tablet; do
+      step "notes on ${d%%:*}"
+      boot "${d%%:*}" "${d#*:}"
+      adb install -r -t "$apks/debug/app-debug.apk" >/dev/null
+      adb install -r -t "$apks/androidTest/debug/app-debug-androidTest.apk" >/dev/null
+      for m in light dark large; do
+        mode $m
+        instrument "${d%%:*}-$m" -e class com.danvics.hearth.NotesFlowTest
+      done
+      [ "${d%%:*}" = phone ] && notes_speed
+      pull_shots
+      halt
+    done
     emulator_end
     return
   fi
