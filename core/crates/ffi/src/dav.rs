@@ -55,6 +55,17 @@ pub struct DavProfileInfo {
     pub expires_in: u64,
 }
 
+/// A Hearth Mail mailbox the profile may carry.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct ProfileMailboxInfo {
+    /// Its id in Hearth's Mail (what `dav_profile` takes).
+    pub id: i64,
+    /// Its address (also its sign-in name on Hearth Mail).
+    pub address: String,
+    /// Ticked at first: the person's own mailbox.
+    pub chosen: bool,
+}
+
 /// An app password's state: gone (revoked), unused (made, no client has
 /// signed in with it yet) or used.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
@@ -88,10 +99,21 @@ impl Hearth {
         Ok(DavAccountInfo { id: a.id, dav_url: a.dav_url, username: a.username, password: a.password })
     }
 
+    /// The Hearth Mail mailboxes a profile may carry, the person's own
+    /// first and chosen; empty when Hearth offers none.
+    pub async fn dav_profile_mailboxes(&self) -> Result<Vec<ProfileMailboxInfo>, CoreError> {
+        let r = self.session.dav_profile_mailboxes().await;
+        Ok(self
+            .signed_out_check(r)?
+            .into_iter()
+            .map(|m| ProfileMailboxInfo { id: m.id, address: m.address, chosen: m.chosen })
+            .collect())
+    }
+
     /// Makes a configuration profile's app password and its one-time
-    /// address.
-    pub async fn dav_profile(&self, device: String) -> Result<DavProfileInfo, CoreError> {
-        let r = self.session.dav_profile(&device).await;
+    /// address, with a mail account for each of `mailboxes`.
+    pub async fn dav_profile(&self, device: String, mailboxes: Vec<i64>) -> Result<DavProfileInfo, CoreError> {
+        let r = self.session.dav_profile(&device, &mailboxes).await;
         let p = self.signed_out_check(r)?;
         Ok(DavProfileInfo { id: p.id, url: p.url, expires_in: p.expires_in })
     }

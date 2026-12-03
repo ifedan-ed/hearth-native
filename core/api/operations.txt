@@ -71,6 +71,7 @@ share-recipients
 # an Apple configuration profile carrying it; its state; its revoking
 native-dav-account-create
 native-dav-profile
+native-dav-profile-mailboxes
 native-dav-account
 native-dav-account-revoke
 

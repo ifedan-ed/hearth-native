@@ -371,6 +371,13 @@ iOS 26 and macOS 26, Swift 6 with strict concurrency.
   that open Calendar and Reminders (and Contacts on the Mac). Remove
   revokes the password at once; the profile itself is removed in Settings.
   The app has no contacts, calendar or tasks screens of its own.
+- Mail in the same profile, when Hearth offers it (Administration,
+  Mailboxes, Mail in phone profiles): a Mail section lists the person's
+  Hearth Mail mailboxes, their own on, each a switch. Each one on becomes
+  an Exchange account in Mail (push) with an app password of its own.
+  Update, once added, downloads a profile with the new choice; installing
+  it replaces the old one, whose passwords are revoked once the new
+  profile is in use.
 - Updates (ad hoc iPhone and iPad builds installed from Hearth): Hearth
   is checked for a newer signed build at start and once a day; Settings
   then shows Update available with Install, which opens Hearth's
