@@ -1,0 +1,417 @@
+package com.danvics.hearth.talk.chat
+
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsTopHeight
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import com.danvics.hearth.talk.R
+import com.danvics.hearth.talk.list.Pictures
+import com.danvics.hearth.talk.list.pictureKey
+import com.danvics.hearth.talk.model.Body
+import com.danvics.hearth.talk.model.Message
+import com.danvics.hearth.talk.model.Room
+import com.danvics.hearth.talk.model.Times
+import com.danvics.hearth.talk.platform.VoicePlayer
+import com.danvics.hearth.talk.platform.VoiceRecorder
+import com.danvics.hearth.talk.ui.Avatar
+import com.danvics.hearth.talk.ui.FilePicture
+import com.danvics.hearth.talk.ui.dayText
+import com.danvics.hearth.talk.ui.talkColours
+import kotlinx.coroutines.launch
+
+/** The reactions offered on a long press (the web's quick six). */
+val QuickReactions = listOf("👍", "❤️", "😂", "😮", "😢", "🙏")
+
+/**
+ * One chat (docs/design.md, Hearth Talk): the header (back, photo, name
+ * and presence, video and call), the column of messages on the chat's
+ * ground, and one floating bar: attach, the field with the camera inside,
+ * and the microphone (hold to record) that becomes Send while there is
+ * text. The bar rides on the keyboard (imePadding), so the field is never
+ * under it.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ChatScreen(
+    model: ChatModel,
+    times: Times,
+    pictures: Pictures,
+    rooms: () -> List<Room>,
+    showBack: Boolean,
+    onBack: () -> Unit,
+    onCall: (video: Boolean) -> Unit,
+    onAttach: () -> Unit,
+    onCamera: () -> Unit,
+) {
+    val ui by model.ui.collectAsState()
+    val c = talkColours
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val player = remember { VoicePlayer() }
+    val recorder = remember { VoiceRecorder(context) }
+    val playing by player.playing.collectAsState()
+    var acting by remember { mutableStateOf<Message?>(null) }
+    var forwarding by remember { mutableStateOf<Message?>(null) }
+    // A note playing stops when the chat goes.
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { player.stop() } }
+
+    val actions = remember(model) {
+        BubbleActions(
+            onLongPress = { acting = it },
+            onReply = model::replyTo,
+            onView = model::view,
+            onPlay = { m -> scope.launch { runCatching { player.toggle(scope, m.key, model.attachment(m)) } } },
+            onRetry = model::retry,
+            picture = { m -> runCatching { model.attachment(m) }.getOrNull() },
+        )
+    }
+    val list = rememberLazyListState()
+    // The newest is at the bottom (a reversed column); reaching the oldest
+    // shown asks for the next page.
+    val atTop by remember { derivedStateOf { list.layoutInfo.visibleItemsInfo.lastOrNull()?.index == list.layoutInfo.totalItemsCount - 1 } }
+    LaunchedEffect(atTop) { if (atTop) model.loadOlder() }
+    // A message sent goes to the bottom.
+    val newest = ui.items.lastOrNull()?.id
+    LaunchedEffect(newest) { if (list.firstVisibleItemIndex <= 2) list.scrollToItem(0) }
+
+    BackHandler(enabled = ui.viewing != null) { model.view(null) }
+    Box(Modifier.fillMaxSize().background(c.ground).testTag("chat")) {
+        val reversed = remember(ui.items) { ui.items.asReversed() }
+        LazyColumn(
+            Modifier.fillMaxSize().imePadding(),
+            state = list,
+            reverseLayout = true,
+            contentPadding = PaddingValues(top = 120.dp + statusBarHeight(), bottom = 104.dp + navBarHeight()),
+        ) {
+            items(reversed, key = { it.id }, contentType = { it::class }) { item ->
+                when (item) {
+                    is ChatItem.DayLine -> Text(
+                        dayText(item.day), fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = c.dayText, letterSpacing = 0.1.sp,
+                        textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 4.dp),
+                    )
+                    is ChatItem.Bubble -> BubbleItem(item, playing, actions, times::clock)
+                }
+            }
+        }
+        Header(ui, pictures, showBack, onBack, onCall)
+        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().imePadding()) {
+            ui.replyTo?.let { ReplyBar(it) { model.replyTo(null) } }
+            Composer(ui.draft, model::setDraft, model::send, onAttach, onCamera, recorder, onVoice = { n ->
+                model.sendVoice(n.file.path, n.durationMs, n.waveform)
+            })
+        }
+        ui.viewing?.let { Viewer(it, actions) { model.view(null) } }
+    }
+
+    acting?.let { m ->
+        @Suppress("DEPRECATION") val clipboard = LocalClipboardManager.current
+        ModalBottomSheet(onDismissRequest = { acting = null }, containerColor = c.low) {
+            ActionsSheet(
+                m,
+                onReact = { e -> model.react(m, e); acting = null },
+                onReply = { model.replyTo(m); acting = null },
+                onCopy = { (m.body as? Body.Text)?.let { clipboard.setText(AnnotatedString(it.text)) }; acting = null },
+                onForward = { forwarding = m; acting = null },
+                onDelete = { everyone -> model.delete(m, everyone); acting = null },
+            )
+        }
+    }
+    forwarding?.let { m ->
+        ModalBottomSheet(onDismissRequest = { forwarding = null }, containerColor = c.low) {
+            ForwardSheet(rooms(), pictures) { to -> model.forward(m, listOf(to.id)); forwarding = null }
+        }
+    }
+}
+
+@Composable
+private fun statusBarHeight() = with(androidx.compose.ui.platform.LocalDensity.current) { WindowInsets.statusBars.getTop(this).toDp() }
+
+@Composable
+private fun navBarHeight() = with(androidx.compose.ui.platform.LocalDensity.current) { WindowInsets.navigationBars.getBottom(this).toDp() }
+
+/** The chat's header over the column: back, photo, name and presence, video, call. */
+@Composable
+private fun Header(ui: ChatUi, pictures: Pictures, showBack: Boolean, onBack: () -> Unit, onCall: (Boolean) -> Unit) {
+    val c = talkColours
+    val room = ui.room ?: return
+    // Solid at the top, then a short fade, so the column slips under the
+    // header softly (the mockups' mask) rather than showing through it.
+    Column(Modifier.fillMaxWidth()) {
+        Column(Modifier.fillMaxWidth().background(c.header)) {
+            Spacer(Modifier.windowInsetsTopHeight(WindowInsets.statusBars))
+            Row(Modifier.fillMaxWidth().height(72.dp).padding(start = 4.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (showBack) {
+                    IconButton(onClick = onBack, modifier = Modifier.testTag("back")) {
+                        Icon(painterResource(R.drawable.ic_arrow_back), stringResource(com.danvics.hearth.shared.R.string.back), tint = c.text)
+                    }
+                } else Spacer(Modifier.width(12.dp))
+                Avatar(room.name, 44.dp, pictureKey(room), { pictures.of(room) })
+                Column(Modifier.weight(1f).padding(start = 14.dp)) {
+                    Text(room.name, fontSize = 18.sp, fontWeight = FontWeight.Medium, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    presenceText(ui.presence)?.let {
+                        Text(it, fontSize = 13.5.sp, fontWeight = FontWeight.Medium, color = c.accent, maxLines = 1, modifier = Modifier.testTag("presence"))
+                    }
+                }
+                IconButton(onClick = { onCall(true) }, modifier = Modifier.testTag("video-call")) {
+                    Icon(painterResource(R.drawable.ic_video), stringResource(R.string.video_call), tint = c.text)
+                }
+                IconButton(onClick = { onCall(false) }, modifier = Modifier.testTag("voice-call")) {
+                    Icon(painterResource(R.drawable.ic_call), stringResource(R.string.voice_call), tint = c.text)
+                }
+            }
+        }
+        Box(Modifier.fillMaxWidth().height(24.dp).background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(c.header, c.header.copy(alpha = 0f)))))
+    }
+}
+
+@Composable
+private fun presenceText(p: Presence): String? = when (p) {
+    Presence.None -> null
+    Presence.Online -> stringResource(R.string.online)
+    is Presence.Typing -> if (p.names.size == 1) stringResource(R.string.typing) else p.names.joinToString(", ") + " " + stringResource(R.string.typing)
+    is Presence.Members -> stringResource(R.string.members, p.count)
+}
+
+/** The message being answered, above the bar, with its close button. */
+@Composable
+private fun ReplyBar(m: Message, onCancel: () -> Unit) {
+    val c = talkColours
+    Row(
+        Modifier.padding(horizontal = 12.dp).padding(bottom = 6.dp).fillMaxWidth().shadow(2.dp, RoundedCornerShape(20.dp))
+            .background(c.high, RoundedCornerShape(20.dp)).padding(start = 12.dp, top = 8.dp, bottom = 8.dp).testTag("reply-bar"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.width(3.dp).height(36.dp).background(c.accent, RoundedCornerShape(3.dp)))
+        Column(Modifier.weight(1f).padding(start = 10.dp)) {
+            Text(m.senderName, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = c.accent, maxLines = 1)
+            Text(
+                (m.body as? Body.Text)?.text ?: (m.body as? Body.Photo)?.caption?.ifEmpty { stringResource(R.string.photo) } ?: stringResource(R.string.message),
+                fontSize = 14.sp, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+        }
+        IconButton(onClick = onCancel, modifier = Modifier.testTag("reply-cancel")) {
+            Icon(painterResource(R.drawable.ic_close), stringResource(R.string.cancel_reply), tint = c.muted)
+        }
+    }
+}
+
+/**
+ * The one bar: attach, the field (with the camera inside its end), and the
+ * microphone, held to record a voice note (let go sends it), which turns
+ * into Send while the field has text.
+ */
+@Composable
+private fun Composer(
+    draft: String, onDraft: (String) -> Unit, onSend: () -> Unit, onAttach: () -> Unit, onCamera: () -> Unit,
+    recorder: VoiceRecorder, onVoice: (com.danvics.hearth.talk.platform.VoiceNote) -> Unit,
+) {
+    val c = talkColours
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var recording by remember { mutableStateOf(false) }
+    val askMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    Row(
+        Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp).fillMaxWidth().heightIn(min = 60.dp)
+            .shadow(4.dp, RoundedCornerShape(30.dp), ambientColor = Color.Black.copy(alpha = 0.08f), spotColor = Color.Black.copy(alpha = 0.08f))
+            .background(c.high, RoundedCornerShape(30.dp)).padding(start = 6.dp, end = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconButton(onClick = onAttach, modifier = Modifier.size(44.dp, 48.dp).testTag("attach")) {
+            Icon(painterResource(R.drawable.ic_add), stringResource(R.string.attach), Modifier.size(26.dp), tint = c.muted)
+        }
+        Box(Modifier.weight(1f).padding(start = 4.dp, top = 8.dp, bottom = 8.dp), contentAlignment = Alignment.CenterStart) {
+            if (recording) {
+                Text(stringResource(R.string.recording), fontSize = 17.sp, color = MaterialTheme.colorScheme.error)
+            } else {
+                if (draft.isEmpty()) Text(stringResource(R.string.message), fontSize = 17.sp, color = c.muted)
+                BasicTextField(
+                    draft, onDraft, maxLines = 6,
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = c.text, fontSize = 17.sp),
+                    cursorBrush = SolidColor(c.accent),
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                    modifier = Modifier.fillMaxWidth().testTag("field"),
+                )
+            }
+        }
+        if (draft.isEmpty() && !recording) {
+            IconButton(onClick = onCamera, modifier = Modifier.size(44.dp, 48.dp).testTag("camera")) {
+                Icon(painterResource(R.drawable.ic_camera), stringResource(R.string.camera), tint = c.muted)
+            }
+        }
+        val sending = draft.isNotBlank()
+        Box(
+            Modifier.padding(start = 4.dp).size(44.dp).clip(CircleShape).background(if (recording) MaterialTheme.colorScheme.error else c.accentFill)
+                .testTag(if (sending) "send" else "mic")
+                .then(
+                    if (sending) Modifier.clickable(onClick = onSend)
+                    else Modifier.pointerInput(Unit) {
+                        awaitEachGesture {
+                            awaitFirstDown()
+                            val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+                            if (!granted) {
+                                askMic.launch(Manifest.permission.RECORD_AUDIO)
+                                waitForUpOrCancellation()
+                                return@awaitEachGesture
+                            }
+                            val started = runCatching { recorder.start(scope) }.isSuccess
+                            recording = started
+                            val up = waitForUpOrCancellation()
+                            recording = false
+                            if (!started) return@awaitEachGesture
+                            if (up != null) recorder.stop()?.let(onVoice) else recorder.cancel()
+                        }
+                    },
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                painterResource(if (sending) R.drawable.ic_send else R.drawable.ic_mic_on),
+                stringResource(if (sending) R.string.send else R.string.record),
+                Modifier.size(22.dp), tint = c.onAccentFill,
+            )
+        }
+    }
+}
+
+/** A long press's sheet: the quick reactions, then Reply, Copy, Forward, Delete. */
+@Composable
+private fun ActionsSheet(
+    m: Message, onReact: (String) -> Unit, onReply: () -> Unit, onCopy: () -> Unit, onForward: () -> Unit, onDelete: (Boolean) -> Unit,
+) {
+    val c = talkColours
+    Column(Modifier.fillMaxWidth().padding(bottom = 16.dp).testTag("actions")) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+            for (e in QuickReactions) {
+                val mine = m.reactions.any { it.mine && it.emoji == e }
+                Box(
+                    Modifier.size(48.dp).clip(CircleShape).background(if (mine) c.soft else c.high).clickable { onReact(e) }.testTag("react:$e"),
+                    contentAlignment = Alignment.Center,
+                ) { Text(e, fontSize = 24.sp) }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        SheetRow(R.drawable.ic_reply, R.string.reply, "action-reply", onClick = onReply)
+        if (m.body is Body.Text) SheetRow(R.drawable.ic_copy, R.string.copy, "action-copy", onClick = onCopy)
+        SheetRow(R.drawable.ic_forward, R.string.forward, "action-forward", onClick = onForward)
+        SheetRow(R.drawable.ic_delete, R.string.delete_for_me, "action-delete", danger = true) { onDelete(false) }
+        if (m.canDeleteForEveryone && m.body !is Body.Deleted) {
+            SheetRow(R.drawable.ic_delete, R.string.delete_for_everyone, "action-delete-all", danger = true) { onDelete(true) }
+        }
+    }
+}
+
+/** One 52 dp row of a sheet (docs/design.md, Sheets). */
+@Composable
+fun SheetRow(icon: Int, label: Int, tag: String, danger: Boolean = false, onClick: () -> Unit) {
+    val colour = if (danger) MaterialTheme.colorScheme.error else talkColours.text
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable(onClick = onClick).padding(horizontal = 16.dp).testTag(tag),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(painterResource(icon), null, tint = if (danger) colour else talkColours.muted)
+        Spacer(Modifier.width(16.dp))
+        Text(stringResource(label), style = MaterialTheme.typography.bodyLarge, color = colour)
+    }
+}
+
+/** Forward: the chats to send it to. */
+@Composable
+private fun ForwardSheet(rooms: List<Room>, pictures: Pictures, onPick: (Room) -> Unit) {
+    val c = talkColours
+    LazyColumn(Modifier.fillMaxWidth().testTag("forward")) {
+        item { Text(stringResource(R.string.forward), style = MaterialTheme.typography.titleMedium, color = c.text, modifier = Modifier.padding(16.dp)) }
+        items(rooms, key = { it.id }) { r ->
+            Row(
+                Modifier.fillMaxWidth().clickable { onPick(r) }.padding(horizontal = 16.dp, vertical = 8.dp).testTag("forward:${r.name}"),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Avatar(r.name, 40.dp, pictureKey(r), { pictures.of(r) })
+                Spacer(Modifier.width(16.dp))
+                Text(r.name, style = MaterialTheme.typography.bodyLarge, color = c.text)
+            }
+        }
+    }
+}
+
+/** A photo, sticker or comic full screen; a tap anywhere closes it. */
+@Composable
+private fun Viewer(m: Message, actions: BubbleActions, onClose: () -> Unit) {
+    Box(
+        Modifier.fillMaxSize().background(Color.Black).clickable(onClick = onClose).statusBarsPadding().testTag("viewer"),
+        contentAlignment = Alignment.Center,
+    ) {
+        val side = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.dp
+        FilePicture(
+            "full-${m.key}", side, Modifier.fillMaxWidth().height(side * 1.4f),
+            { actions.picture(m) }, contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+        )
+    }
+}

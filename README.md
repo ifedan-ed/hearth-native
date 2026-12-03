@@ -11,7 +11,8 @@ Hearth, the offline database, sync and transfers.
 
     core/       hearth-core, the Rust library (a Cargo workspace)
     apple/      the Apple app (iPhone, iPad, Mac)
-    android/    the Android app
+    android/    the Android apps: Hearth (app/), Hearth Talk (talk/) and
+                the library both use (shared/: the core, sign-in, theme)
     ci/         the scripts every build machine runs
     fastlane/   the release lanes (fastlane)
     flows/      UI flows shared by the phone apps (Maestro)
@@ -244,6 +245,42 @@ passkeys name. Debug and benchmark builds also take a Hearth from
 the launch intent's `hearth.origin` extra (the stand-in, for tests),
 and the updater a release key from `hearth.releaseKey`; a release build
 trusts only the key in `android/app/build.gradle.kts`.
+
+## Hearth Talk for Android
+
+Chats and calls in an app of their own (android/talk, package
+com.danvics.hearth.talk), Jetpack Compose and Material 3, Android 10 and
+later, over the same core as Hearth and Hearth's own sign-in (the shared
+module). docs/design.md (Hearth Talk) has the look.
+
+- Chats: the search field with the account's photo, the pinned chats as
+  large photos, then every chat with its photo, last message (the group's
+  sender, a voice note's length, ticks for one's own), time, unread count
+  or muted mark; swipe towards the end for Read, towards the start for Pin
+  and Mute. New chat searches Hearth's people.
+- A chat: bubbles with ticks (sent, read), day lines, quoted replies,
+  photos standing alone with their caption under them, voice notes with
+  their waveform, reactions, stickers and comics full screen on a tap
+  (a tap closes them); pull a bubble to reply; hold it to react, reply,
+  copy, forward or delete. One bar: attach, the field with the camera,
+  and the microphone (hold to record a voice note, AAC) that becomes Send.
+  The bar rides on the keyboard.
+- Attach: the newest photos (chosen in order), Camera, Photo library and
+  Files (the system's picker, where Hearth is one of the places).
+- Calls: LiveKit, end-to-end encrypted with the call's key from the core,
+  in the system's own call handling (a self-managed ConnectionService:
+  the full-screen incoming call, headsets, the audio route); the other
+  person full screen, one's own camera in the corner, microphone,
+  speaker, camera and end.
+- Settings: the account, notifications, Hearth (the app, or its page),
+  sign out.
+- Tablets: the list and the open chat side by side.
+
+Debug and benchmark builds open on sample chats (the design's mockups as
+data, design/talk-samples) when launched with the `hearth.talk.samples`
+extra; the UI tests and their screenshots use them until the stand-in
+serves Talk. `ci/lanes/android.sh` builds and tests both apps
+(`HN_ONLY=talk` runs Talk's flows alone).
 
 ## The Apple app
 

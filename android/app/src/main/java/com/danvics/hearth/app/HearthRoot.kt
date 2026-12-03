@@ -135,7 +135,7 @@ fun HearthRoot(services: CoreServices, passkeys: PasskeyPrompt, links: LinkModel
                 }
                 val activity = androidx.activity.compose.LocalActivity.current
                 SignInScreen(
-                    model, passkeys,
+                    R.drawable.ic_launcher_monochrome, model, passkeys,
                     server = services.origin,
                     // Another Hearth kept: the activity is made again over
                     // a core for it (HearthApplication.services).

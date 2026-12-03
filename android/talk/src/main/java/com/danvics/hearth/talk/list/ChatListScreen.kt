@@ -1,0 +1,345 @@
+package com.danvics.hearth.talk.list
+
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.AnchoredDraggableState
+import androidx.compose.foundation.gestures.DraggableAnchors
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.anchoredDraggable
+import androidx.compose.foundation.gestures.animateTo
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.danvics.hearth.talk.R
+import com.danvics.hearth.talk.model.Kind
+import com.danvics.hearth.talk.model.Room
+import com.danvics.hearth.talk.model.RoomKind
+import com.danvics.hearth.talk.model.Status
+import com.danvics.hearth.talk.ui.Avatar
+import com.danvics.hearth.talk.ui.Badge
+import com.danvics.hearth.talk.ui.Ticks
+import com.danvics.hearth.talk.ui.talkColours
+import com.danvics.hearth.talk.ui.whenText
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
+
+/**
+ * The chat list (docs/design.md, Hearth Talk; the B mockups): the search
+ * field with the account's photo, the large title, the pinned chats as a
+ * row of photos, then every other chat. A row swipes towards the end for
+ * Read and towards the start for Pin and Mute.
+ */
+@Composable
+fun ChatListScreen(
+    model: ChatListModel,
+    accountName: String,
+    accountPicture: (suspend () -> String?)?,
+    pictures: Pictures,
+    selected: Long?,
+    onOpen: (Room) -> Unit,
+    onAccount: () -> Unit,
+    contentPadding: PaddingValues,
+) {
+    val ui by model.ui.collectAsState()
+    Box(Modifier.fillMaxSize().background(talkColours.page)) {
+        LazyColumn(
+            Modifier.fillMaxSize().testTag("chat-list"),
+            contentPadding = PaddingValues(top = 0.dp, bottom = contentPadding.calculateBottomPadding() + 96.dp),
+        ) {
+            item(key = "top") {
+                Column(Modifier.statusBarsPadding()) {
+                    SearchField(ui.query, model::search, accountName, accountPicture, onAccount)
+                    if (!ui.searching) {
+                        Text(
+                            stringResource(R.string.chats), fontSize = 28.sp, lineHeight = 36.sp, color = talkColours.text,
+                            modifier = Modifier.padding(start = 24.dp, top = 16.dp, bottom = 12.dp),
+                        )
+                    }
+                }
+            }
+            if (!ui.searching && ui.pinned.isNotEmpty()) {
+                item(key = "pinned") { PinnedRow(ui.pinned, pictures, onOpen) }
+            }
+            if (ui.rows.isEmpty() && ui.pinned.isEmpty()) {
+                item(key = "empty") {
+                    Text(
+                        stringResource(if (ui.searching) R.string.no_results else R.string.no_chats),
+                        color = talkColours.muted, modifier = Modifier.fillMaxWidth().padding(top = 48.dp),
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    )
+                }
+            }
+            items(ui.rows, key = { it.room.id }) { row ->
+                SwipeRow(row.room, model) {
+                    RoomRowView(row, pictures, selected == row.room.id) { onOpen(row.room) }
+                }
+            }
+        }
+    }
+}
+
+/** How the screens get a chat's photo: the service's picture() (cached). */
+fun interface Pictures {
+    suspend fun of(room: Room): String?
+}
+
+/** The cache key of [room]'s photo, or null when it has none. */
+fun pictureKey(room: Room): String? = if (room.picture > 0) "room-${room.id}-${room.picture}" else null
+
+@Composable
+private fun SearchField(query: String, onQuery: (String) -> Unit, accountName: String, accountPicture: (suspend () -> String?)?, onAccount: () -> Unit) {
+    val c = talkColours
+    Row(
+        Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp).fillMaxWidth().height(56.dp)
+            .background(c.high, RoundedCornerShape(28.dp)).padding(start = 16.dp, end = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(painterResource(R.drawable.ic_search), null, Modifier.size(24.dp), tint = c.muted)
+        Spacer(Modifier.width(14.dp))
+        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+            if (query.isEmpty()) Text(stringResource(R.string.search_chats), color = c.muted, fontSize = 16.sp)
+            BasicTextField(
+                query, onQuery, singleLine = true,
+                textStyle = MaterialTheme.typography.bodyLarge.copy(color = c.text),
+                cursorBrush = SolidColor(c.accent),
+                modifier = Modifier.fillMaxWidth().testTag("search"),
+            )
+        }
+        if (query.isNotEmpty()) {
+            IconButton(onClick = { onQuery("") }) { Icon(painterResource(R.drawable.ic_close), stringResource(R.string.close), tint = c.muted) }
+        }
+        Box(Modifier.size(32.dp).clip(CircleShape).clickable(onClick = onAccount).testTag("account")) {
+            Avatar(accountName, 32.dp, accountPicture?.let { "account" }, { accountPicture?.invoke() })
+        }
+    }
+}
+
+/** The pinned chats: large photos with the first name under each and the
+ *  unread count on the photo's shoulder. */
+@Composable
+private fun PinnedRow(rows: List<RoomRow>, pictures: Pictures, onOpen: (Room) -> Unit) {
+    val c = talkColours
+    val spread = rows.size <= 3
+    LazyRow(
+        Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 20.dp),
+        contentPadding = PaddingValues(horizontal = 12.dp),
+        horizontalArrangement = if (spread) Arrangement.SpaceAround else Arrangement.spacedBy(4.dp),
+    ) {
+        items(rows, key = { "pin-${it.room.id}" }) { row ->
+            val r = row.room
+            Column(
+                Modifier.width(if (spread) 120.dp else 100.dp).clickable { onOpen(r) }.testTag("pinned:${r.name}"),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Box(Modifier.size(100.dp, 84.dp)) {
+                    Avatar(r.name, 84.dp, pictureKey(r), { pictures.of(r) }, Modifier.align(Alignment.Center))
+                    if (r.unread > 0) {
+                        Badge(
+                            r.unread, r.muted,
+                            Modifier.align(Alignment.TopEnd).offset(x = (-6).dp, y = (-2).dp)
+                                .background(c.page, RoundedCornerShape(14.dp)).padding(3.dp),
+                        )
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    row.shortName, fontSize = 13.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.2.sp, color = c.text,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+/** One chat's row: photo, name, time, the last message, unread or muted. */
+@Composable
+private fun RoomRowView(row: RoomRow, pictures: Pictures, selected: Boolean, onClick: () -> Unit) {
+    val c = talkColours
+    val r = row.room
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 82.dp)
+            .background(if (selected) c.indicator else c.page)
+            .clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 10.dp).testTag("row:${r.name}"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Avatar(r.name, 56.dp, pictureKey(r), { pictures.of(r) })
+        Spacer(Modifier.width(16.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    r.name, fontSize = 17.sp, fontWeight = FontWeight.Medium, color = c.text,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+                )
+                row.time?.let {
+                    Spacer(Modifier.width(8.dp))
+                    Text(whenText(it), fontSize = 12.5.sp, letterSpacing = 0.2.sp, color = if (r.unread > 0) c.accent else c.muted)
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                PreviewLine(r, Modifier.weight(1f))
+                if (r.muted) {
+                    Spacer(Modifier.width(6.dp))
+                    Icon(painterResource(R.drawable.ic_mute), stringResource(R.string.muted), Modifier.size(18.dp), tint = c.outline)
+                }
+                if (r.unread > 0) {
+                    Spacer(Modifier.width(6.dp))
+                    Badge(r.unread, r.muted)
+                }
+            }
+        }
+    }
+}
+
+/** The last message in one line: "typing…" in the accent, the sender in a
+ *  group, ticks for one's own, an icon for a voice note, sticker or file. */
+@Composable
+private fun PreviewLine(r: Room, modifier: Modifier) {
+    val c = talkColours
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        if (r.typing.isNotEmpty()) {
+            Text(stringResource(R.string.typing), fontSize = 15.sp, color = c.accent, maxLines = 1)
+            return@Row
+        }
+        val p = r.last ?: return@Row
+        if (p.own) {
+            when (p.status) {
+                Status.Sending -> Icon(painterResource(R.drawable.ic_clock), null, Modifier.size(16.dp), tint = c.muted)
+                is Status.Failed -> Icon(painterResource(R.drawable.ic_error), null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.error)
+                Status.Read -> Ticks(p.status, c.accent, height = 12.dp)
+                Status.Sent -> Ticks(p.status, c.muted, height = 12.dp)
+            }
+            Spacer(Modifier.width(4.dp))
+        }
+        if (p.senderName != null && r.kind == RoomKind.Group) {
+            Text("${p.senderName}: ", fontSize = 15.sp, color = c.text, maxLines = 1)
+        }
+        val icon = when (p.kind) {
+            Kind.Voice -> R.drawable.ic_mic
+            Kind.Sticker -> R.drawable.ic_sticker
+            Kind.File -> R.drawable.ic_document
+            Kind.Photo -> R.drawable.ic_image
+            Kind.Video -> R.drawable.ic_video
+            Kind.Gif -> R.drawable.ic_gif
+            Kind.Call -> R.drawable.ic_call
+            else -> null
+        }
+        if (icon != null) {
+            Icon(painterResource(icon), null, Modifier.size(18.dp), tint = c.muted)
+            Spacer(Modifier.width(4.dp))
+        }
+        Text(previewText(p), fontSize = 15.sp, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** The preview's words: a voice note's length, else the core's text. */
+@Composable
+private fun previewText(p: com.danvics.hearth.talk.model.Preview): String = when (p.kind) {
+    Kind.Voice -> com.danvics.hearth.talk.call.CallModel.duration(p.durationMs / 1000)
+    Kind.Deleted -> stringResource(R.string.deleted)
+    Kind.Unreadable -> stringResource(R.string.unreadable)
+    Kind.Photo -> p.text.ifEmpty { stringResource(R.string.photo) }
+    Kind.Sticker -> stringResource(R.string.sticker)
+    else -> p.text
+}
+
+private enum class Swipe { Closed, Read, Actions }
+
+/**
+ * A row that slides: towards the end it shows Read, towards the start
+ * Pin and Mute. Let go past half an action's width and it stays open;
+ * a tap on an action runs it and closes the row.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun SwipeRow(room: Room, model: ChatListModel, content: @Composable () -> Unit) {
+    val c = talkColours
+    val density = LocalDensity.current
+    val action = with(density) { 80.dp.toPx() }
+    val state = remember {
+        AnchoredDraggableState(
+            initialValue = Swipe.Closed,
+            anchors = DraggableAnchors {
+                Swipe.Read at action
+                Swipe.Closed at 0f
+                Swipe.Actions at -2 * action
+            },
+        )
+    }
+    val scope = rememberCoroutineScope()
+    fun run(what: () -> Unit) {
+        what()
+        scope.launch { state.animateTo(Swipe.Closed) }
+    }
+    Box(Modifier.fillMaxWidth()) {
+        Row(Modifier.matchParentSize()) {
+            SwipeAction(R.drawable.ic_mark_read, R.string.mark_read, c.accentFill, c.onAccentFill, "swipe-read:${room.name}") { run { model.markRead(room) } }
+            Spacer(Modifier.weight(1f))
+            SwipeAction(
+                if (room.muted) R.drawable.ic_unmute else R.drawable.ic_mute, if (room.muted) R.string.unmute else R.string.mute,
+                c.outline, androidx.compose.ui.graphics.Color.White, "swipe-mute:${room.name}",
+            ) { run { model.toggleMute(room) } }
+            SwipeAction(
+                if (room.pinned) R.drawable.ic_pin_off else R.drawable.ic_pin, if (room.pinned) R.string.unpin else R.string.pin,
+                c.soft, c.onSoft, "swipe-pin:${room.name}",
+            ) { run { model.togglePin(room) } }
+        }
+        Box(
+            Modifier.offset { IntOffset(state.requireOffset().roundToInt(), 0) }
+                .anchoredDraggable(state, Orientation.Horizontal),
+        ) { content() }
+    }
+}
+
+@Composable
+private fun SwipeAction(icon: Int, label: Int, fill: androidx.compose.ui.graphics.Color, ink: androidx.compose.ui.graphics.Color, tag: String, onClick: () -> Unit) {
+    Column(
+        Modifier.width(80.dp).fillMaxHeight().background(fill).clickable(onClick = onClick).testTag(tag),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+    ) {
+        Icon(painterResource(icon), null, tint = ink)
+        Spacer(Modifier.height(4.dp))
+        Text(stringResource(label), color = ink, style = MaterialTheme.typography.labelMedium)
+    }
+}

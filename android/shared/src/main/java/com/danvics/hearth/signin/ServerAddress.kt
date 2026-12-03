@@ -1,0 +1,90 @@
+package com.danvics.hearth.signin
+
+import android.content.Context
+import java.net.URI
+
+/**
+ * The Hearth server the app talks to, as the Server field takes it
+ * (Maintainer, 2026-11-30: "C", the store's app serves anyone who hosts
+ * Hearth; then "No address in Hearth, empty. Let me and they input.").
+ * The field starts empty; the last server used is offered after. What is
+ * typed becomes an origin (scheme, host, port; https unless http is
+ * typed), is checked to be a Hearth ([ServerCheck]), and keeps its own
+ * data folder, so two servers' caches never mix.
+ */
+object ServerAddress {
+    /** The origin for what was typed ("hearth.example.org",
+     *  "https://hearth.example.org/files/"): null when it is no web address. */
+    fun origin(typed: String): String? {
+        var text = typed.trim()
+        if (text.isEmpty() || text.contains(' ')) return null
+        if (!text.contains("://")) text = "https://$text"
+        val uri = try { URI(text) } catch (e: java.net.URISyntaxException) { return null }
+        val scheme = uri.scheme?.lowercase() ?: return null
+        if (scheme != "https" && scheme != "http") return null
+        val host = uri.host?.lowercase()?.takeIf { it.isNotEmpty() } ?: return null
+        if (!host.contains('.') && !host.contains(':') && host != "localhost") return null
+        return "$scheme://$host" + (if (uri.port >= 0) ":${uri.port}" else "")
+    }
+
+    /** What the field shows for an origin: https:// left out. */
+    fun shown(origin: String): String = origin.removePrefix("https://")
+
+    /** The data folder's name for [origin]: the built-in Hearth keeps the
+     *  folder it always had ([base]); another server gets one of its own. */
+    fun folder(origin: String, builtIn: String, base: String): String {
+        if (origin == builtIn) return base
+        return base + "-" + shown(origin).map { if (it.isLetterOrDigit() || it == '.' || it == '-') it else '-' }.joinToString("")
+    }
+}
+
+/** The server typed in the Server field, the last one used, kept on the
+ *  device; none until one is typed. Read by everything that makes the core. */
+object ServerChoice {
+    private const val PREFS = "server"
+    private const val KEY = "origin"
+
+    fun chosen(context: Context): String? =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, null)
+
+    /** Keeps [origin]; the activity is then made again over it. */
+    fun choose(context: Context, origin: String) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY, origin).commit()
+    }
+}
+
+/**
+ * Whether an address is a Hearth: its native apps' information
+ * (GET /api/v1/apps/native, which every Hearth answers without signing in
+ * with the API version and the builds it takes), asked before the
+ * address is kept. Blocking: called off the main thread.
+ */
+object ServerCheck {
+    enum class Answer { HEARTH, NOT_HEARTH, UNREACHABLE }
+
+    // Hearth's answer's two fields, read without a JSON library (the
+    // check is tested on the JVM, where Android's org.json is a stub).
+    private val api = Regex(""""api"\s*:\s*\d""")
+    private val minBuild = Regex(""""minBuild"\s*:\s*\{""")
+
+    internal fun isHearthsAnswer(body: String): Boolean = api.containsMatchIn(body) && minBuild.containsMatchIn(body)
+
+    fun check(origin: String): Answer {
+        val connection = try {
+            java.net.URI("$origin/api/v1/apps/native").toURL().openConnection() as java.net.HttpURLConnection
+        } catch (e: Exception) {
+            return Answer.NOT_HEARTH
+        }
+        return try {
+            connection.connectTimeout = 15_000
+            connection.readTimeout = 15_000
+            if (connection.responseCode != 200) return Answer.NOT_HEARTH
+            val body = connection.inputStream.use { it.readBytes().decodeToString() }
+            if (isHearthsAnswer(body)) Answer.HEARTH else Answer.NOT_HEARTH
+        } catch (e: java.io.IOException) {
+            Answer.UNREACHABLE
+        } finally {
+            connection.disconnect()
+        }
+    }
+}

@@ -1,0 +1,290 @@
+package com.danvics.hearth.talk.app
+
+import android.Manifest
+import android.net.Uri
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.VerticalDivider
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.danvics.hearth.talk.R
+import com.danvics.hearth.talk.attach.AttachModel
+import com.danvics.hearth.talk.attach.AttachSheet
+import com.danvics.hearth.talk.call.CallModel
+import com.danvics.hearth.talk.call.CallScreen
+import com.danvics.hearth.talk.call.LiveKitEngine
+import com.danvics.hearth.talk.chat.ChatModel
+import com.danvics.hearth.talk.chat.ChatScreen
+import com.danvics.hearth.talk.list.CallsScreen
+import com.danvics.hearth.talk.list.ChatListModel
+import com.danvics.hearth.talk.list.ChatListScreen
+import com.danvics.hearth.talk.list.NewChatScreen
+import com.danvics.hearth.talk.list.Pictures
+import com.danvics.hearth.talk.list.pictureKey
+import com.danvics.hearth.talk.model.TalkEvent
+import com.danvics.hearth.talk.model.Times
+import com.danvics.hearth.talk.platform.Calls
+import com.danvics.hearth.talk.platform.Media
+import com.danvics.hearth.talk.settings.SettingsScreen
+import com.danvics.hearth.talk.ui.talkColours
+import java.time.ZoneId
+import kotlinx.coroutines.launch
+
+/** Width from which the list and the open chat stand side by side. */
+private val WIDE = 600.dp
+
+/** The three places of the navigation bar. */
+enum class Place { Chats, Calls, Settings }
+
+/** A call on the screen: started here ([callId] null) or answered. */
+data class CallArgs(val roomId: Long, val name: String, val video: Boolean, val callId: Long?)
+
+/**
+ * The signed-in app: the navigation bar (Chats, Calls, Settings), the
+ * open chat over the list on a phone or beside it on a tablet, New chat,
+ * the attach sheet and the call. Calls go through the system's call
+ * handling (Calls); the core's incoming calls ring there.
+ */
+@Composable
+fun TalkShell(parts: TalkParts, server: String, answer: CallArgs?, onSignOut: () -> Unit) {
+    val tone = parts.tone
+    if (tone != null) {
+        androidx.compose.runtime.CompositionLocalProvider(com.danvics.hearth.talk.ui.LocalTone provides tone) { Shell(parts, server, answer, onSignOut) }
+    } else {
+        Shell(parts, server, answer, onSignOut)
+    }
+}
+
+@Composable
+private fun Shell(parts: TalkParts, server: String, answer: CallArgs?, onSignOut: () -> Unit) {
+    val talk = parts.talk
+    val context = LocalContext.current
+    val times = remember { Times(ZoneId.systemDefault(), System::currentTimeMillis) }
+    val list: ChatListModel = viewModel(key = "list") { ChatListModel(talk, times) }
+    val pictures = remember(talk) { Pictures { r -> talk.picture(r.id) } }
+    var place by rememberSaveable { mutableStateOf(Place.Chats) }
+    var open by rememberSaveable { mutableStateOf<Long?>(null) }
+    var newChat by rememberSaveable { mutableStateOf(false) }
+    var call by remember { mutableStateOf(answer) }
+
+    // The core's incoming calls ring in the system; its answers come back.
+    LaunchedEffect(talk) {
+        Calls.register(context)
+        talk.events.collect { e -> if (e is TalkEvent.CallIncoming) Calls.incoming(context, e.invite) }
+    }
+    val request by Calls.requests.collectAsState()
+    LaunchedEffect(request) {
+        when (val r = request) {
+            is Calls.Request.Answer -> call = CallArgs(r.roomId, r.name, r.video, r.callId)
+            is Calls.Request.Decline -> runCatching { talk.declineCall(r.roomId, r.callId) }
+            else -> Unit
+        }
+        if (request !is Calls.Request.HangUp) Calls.requests.value = null
+    }
+    LaunchedEffect(answer) { answer?.let { call = it } }
+
+    val startCall = { roomId: Long, name: String, video: Boolean ->
+        Calls.outgoing(context, roomId, name, video)
+        call = CallArgs(roomId, name, video, null)
+    }
+
+    call?.let { args ->
+        CallHost(parts, args, pictures) { call = null }
+        return
+    }
+    if (newChat) {
+        BackHandler { newChat = false }
+        NewChatScreen(talk, onBack = { newChat = false }) { id -> newChat = false; open = id; place = Place.Chats }
+        return
+    }
+
+    BoxWithConstraints(Modifier.fillMaxSize().background(talkColours.page)) {
+        val wide = maxWidth >= WIDE
+        val chat: @Composable (Long, Boolean) -> Unit = { id, showBack ->
+            val model: ChatModel = viewModel(key = "chat-$id") { ChatModel(talk, times, id) }
+            BackHandler(enabled = showBack) { open = null }
+            ChatHost(model, times, pictures, parts, list, showBack, onBack = { open = null }) { video ->
+                model.ui.value.room?.let { startCall(it.id, it.name, video) }
+            }
+        }
+        if (!wide && open != null) {
+            chat(open!!, true)
+            return@BoxWithConstraints
+        }
+        val bar = PaddingValues(bottom = 80.dp)
+        Row(Modifier.fillMaxSize()) {
+            Box(Modifier.then(if (wide) Modifier.width(380.dp) else Modifier.weight(1f)).fillMaxHeight()) {
+                when (place) {
+                    Place.Chats -> ChatListScreen(list, parts.accountName, parts.accountPicture, pictures, open, { open = it.id }, { place = Place.Settings }, bar)
+                    Place.Calls -> CallsScreen(list, pictures, bar, { r, video -> startCall(r.id, r.name, video) }) { r ->
+                        r.call?.let { c -> call = CallArgs(r.id, r.name, c.video, c.id) }
+                    }
+                    Place.Settings -> SettingsScreen(parts.accountName, parts.accountPicture, server, bar, onSignOut)
+                }
+                if (place == Place.Chats) {
+                    FloatingActionButton(
+                        onClick = { newChat = true },
+                        shape = RoundedCornerShape(20.dp),
+                        containerColor = talkColours.soft, contentColor = talkColours.onSoft,
+                        modifier = Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(end = 16.dp, bottom = 96.dp).size(64.dp).testTag("new-chat-button"),
+                    ) { Icon(painterResource(R.drawable.ic_compose), stringResource(R.string.new_chat)) }
+                }
+                NavBar(place, list, Modifier.align(Alignment.BottomCenter)) { place = it }
+            }
+            if (wide) {
+                VerticalDivider(color = talkColours.divider)
+                Box(Modifier.weight(1f).fillMaxHeight()) {
+                    open?.let { chat(it, false) } ?: Box(Modifier.fillMaxSize().background(talkColours.ground))
+                }
+            }
+        }
+    }
+}
+
+/** The navigation bar: Chats (with the unread total), Calls, Settings. */
+@Composable
+private fun NavBar(place: Place, list: ChatListModel, modifier: Modifier, onPlace: (Place) -> Unit) {
+    val c = talkColours
+    val ui by list.ui.collectAsState()
+    val unread = (ui.pinned + ui.rows).filter { !it.room.muted }.sumOf { it.room.unread }
+    NavigationBar(modifier.testTag("nav"), containerColor = c.container) {
+        for ((p, icons) in listOf(
+            Place.Chats to (R.drawable.ic_chats to R.drawable.ic_chats_on),
+            Place.Calls to (R.drawable.ic_calls to R.drawable.ic_calls_on),
+            Place.Settings to (R.drawable.ic_settings to R.drawable.ic_settings_on),
+        )) {
+            val on = p == place
+            NavigationBarItem(
+                selected = on, onClick = { onPlace(p) },
+                icon = {
+                    androidx.compose.material3.BadgedBox(badge = {
+                        if (p == Place.Chats && unread > 0 && !on) androidx.compose.material3.Badge(containerColor = c.accentFill) { Text(unread.toString()) }
+                    }) { Icon(painterResource(if (on) icons.second else icons.first), null) }
+                },
+                label = { Text(stringResource(when (p) { Place.Chats -> R.string.chats; Place.Calls -> R.string.calls; Place.Settings -> R.string.settings }), fontWeight = if (on) FontWeight.Bold else FontWeight.Medium) },
+                colors = NavigationBarItemDefaults.colors(
+                    indicatorColor = c.indicator, selectedIconColor = c.onIndicator, selectedTextColor = c.text,
+                    unselectedIconColor = c.muted, unselectedTextColor = c.muted,
+                ),
+                modifier = Modifier.testTag("nav:${p.name}"),
+            )
+        }
+    }
+}
+
+/** The chat with its attach sheet, camera, photo picker and file picker. */
+@Composable
+private fun ChatHost(
+    model: ChatModel, times: Times, pictures: Pictures, parts: TalkParts, list: ChatListModel,
+    showBack: Boolean, onBack: () -> Unit, onCall: (Boolean) -> Unit,
+) {
+    val context = LocalContext.current
+    var attaching by remember { mutableStateOf(false) }
+    val attach = remember { AttachModel(emptyList()) }
+    var shot by remember { mutableStateOf<java.io.File?>(null) }
+    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+        shot?.let { f -> if (ok) model.sendFile(Media.picked(f, "image/jpeg")) else f.delete() }
+        shot = null
+    }
+    fun send(uris: List<Uri>) = uris.forEach { u -> Media.copy(context, u)?.let(model::sendFile) }
+    val library = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { send(it) }
+    val files = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { send(it) }
+    val scope = rememberCoroutineScope()
+    val askPhotos = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        scope.launch { attach.setRecent(parts.recent()) }
+    }
+    val takePhoto = {
+        attaching = false
+        val (f, uri) = Media.cameraTarget(context)
+        shot = f
+        camera.launch(uri)
+    }
+    ChatScreen(
+        model, times, pictures, rooms = { (list.ui.value.pinned + list.ui.value.rows).map { it.room } },
+        showBack = showBack, onBack = onBack, onCall = onCall,
+        onAttach = { attaching = true }, onCamera = takePhoto,
+    )
+    if (attaching) {
+        LaunchedEffect(Unit) {
+            val recent = parts.recent()
+            attach.setRecent(recent)
+            // The strip needs the photos permission; asked once it is wanted.
+            if (recent.isEmpty() && !Media.maySeePhotos(context)) askPhotos.launch(Media.photosPermission)
+        }
+        AttachSheet(
+            attach, onDismiss = { attaching = false }, onCamera = takePhoto,
+            onLibrary = { attaching = false; library.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) },
+            onFiles = { attaching = false; files.launch(arrayOf("*/*")) },
+            onSend = { chosen ->
+                attaching = false
+                chosen.forEach { p ->
+                    val picked = if (p.startsWith("content://")) Media.copy(context, Uri.parse(p)) else Media.picked(java.io.File(p), "image/png")
+                    picked?.let(model::sendFile)
+                }
+            },
+        )
+    }
+}
+
+/** The call: its model over a new engine, and the system told as it goes. */
+@Composable
+private fun CallHost(parts: TalkParts, args: CallArgs, pictures: Pictures, onDone: () -> Unit) {
+    val context = LocalContext.current
+    val (engine, video) = remember(args) { parts.newCall() }
+    if (engine is LiveKitEngine) engine.route = Calls::speaker
+    val model: CallModel = viewModel(key = "call-${args.roomId}-${args.callId}") {
+        CallModel(parts.talk, engine, args.roomId, args.name, args.video, args.callId)
+    }
+    val ui by model.ui.collectAsState()
+    LaunchedEffect(ui.phase) {
+        if (ui.phase is com.danvics.hearth.talk.call.CallPhase.Live) Calls.active(context)
+    }
+    val request by Calls.requests.collectAsState()
+    LaunchedEffect(request) {
+        if (request == Calls.Request.HangUp) {
+            Calls.requests.value = null
+            model.hangUp()
+        }
+    }
+    val room = parts.talk.room(args.roomId)
+    CallScreen(model, video, room?.let(::pictureKey), { room?.let { pictures.of(it) } }) {
+        Calls.ended(context)
+        onDone()
+    }
+}
