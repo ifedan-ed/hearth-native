@@ -82,11 +82,10 @@ import com.danvics.hearth.updates.UpdateModel
 import com.danvics.hearth.updates.UpdateRow
 import com.danvics.hearth.signin.SignInScreen
 import com.danvics.hearth.ui.Avatar
-import com.danvics.hearth.ui.FloatingSearch
 import com.danvics.hearth.ui.HearthTheme
 import com.danvics.hearth.ui.NavItem
-import com.danvics.hearth.ui.PillBar
-import com.danvics.hearth.ui.PlusButton
+import com.danvics.hearth.ui.BottomBar
+import com.danvics.hearth.ui.NewButton
 import com.danvics.hearth.ui.Sidebar
 import java.net.URI
 import kotlinx.coroutines.Dispatchers
@@ -251,7 +250,11 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
     }
     val snackbar = remember { SnackbarHostState() }
     val prefs = remember { app.getSharedPreferences("shell", Context.MODE_PRIVATE) }
+    // The Files app's tip shows on one Home only: marked seen as it
+    // shows, so the next start has a plain Home (it stays for this one
+    // until closed).
     var filesAppCard by remember { mutableStateOf(!prefs.getBoolean(FILES_APP_SEEN, false)) }
+    LaunchedEffect(Unit) { if (filesAppCard) prefs.edit().putBoolean(FILES_APP_SEEN, true).apply() }
     val noApp = stringResource(R.string.no_app)
     val scope = rememberCoroutineScope()
     val openFilesApp: () -> Unit = { if (!SystemFiles.open(context)) scope.launch { snackbar.showSnackbar(noApp) } }
@@ -379,17 +382,15 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
     fun Content(key: String, onBack: (() -> Unit)?) {
         when (key) {
             Places.HOME -> HomeScreen(
-                files, newActions,
-                filesAppCard = filesAppCard,
+                files,
+                filesAppTip = filesAppCard,
                 onFilesApp = openFilesApp,
-                onDismissFilesApp = {
-                    filesAppCard = false
-                    prefs.edit().putBoolean(FILES_APP_SEEN, true).apply()
-                },
+                onDismissFilesApp = { filesAppCard = false },
                 onOpen = openEntry,
                 onSeeAll = { place = Places.FILES; files.show(Place.Recent) },
                 onSeeFavourites = { place = Places.FILES; files.show(Place.Favourites) },
-                headActions = accountButton,
+                onSearch = { place = Places.FILES; files.search("") },
+                account = accountButton,
                 offer = if (contactsCard) ({
                     ContactsCalendarCard(accounts, onDone = { contactsCard = false }, onDenied = { open(Places.CONTACTS_CALENDAR) })
                 }) else null,
@@ -451,24 +452,21 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
             } else {
                 // Back from another main place goes Home first, as Android's own apps do.
                 BackHandler(enabled = place != Places.HOME) { place = Places.HOME }
+                val plus: (() -> Unit)? = when (place) {
+                    Places.HOME, Places.FILES -> ({ newSheet = true })
+                    Places.NOTES -> newNote
+                    else -> null
+                }
                 Column(Modifier.fillMaxSize()) {
-                    Box(Modifier.weight(1f).drawWithContent { drawContent(); Timings.end(Timings.tab(place)) }) { Content(place, onBack = null) }
-                    PhoneFoot(
-                        items = items,
-                        selected = place,
-                        onSelect = select,
-                        search = (place == Places.HOME || (place == Places.FILES && files.query == null)),
-                        onSearch = { place = Places.FILES; files.search("") },
-                        plus = when (place) {
-                            Places.HOME, Places.FILES -> ({ newSheet = true })
-                            Places.NOTES -> newNote
-                            else -> null
-                        },
-                    )
+                    Box(Modifier.weight(1f).drawWithContent { drawContent(); Timings.end(Timings.tab(place)) }) {
+                        Content(place, onBack = null)
+                        if (plus != null) PhoneNew(plus, Modifier.align(Alignment.BottomEnd))
+                    }
+                    PhoneFoot(items = items, selected = place, onSelect = select)
                 }
             }
         }
-        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = if (wide) 16.dp else 140.dp))
+        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = if (wide) 16.dp else 88.dp))
     } }
 
     if (newSheet) NewSheet(newActions, onDismiss = { newSheet = false })
@@ -480,33 +478,22 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
     }
 }
 
-/** The phones' foot: the search field (where there is something to
- *  search), the pill of main places and the round New button (where
- *  something can be made). Hidden while the keyboard is up. */
+/** The phones' foot: Material's bottom navigation bar with the main
+ *  places. Hidden while the keyboard is up. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun PhoneFoot(
-    items: List<NavItem>,
-    selected: String,
-    onSelect: (NavItem) -> Unit,
-    search: Boolean,
-    onSearch: () -> Unit,
-    plus: (() -> Unit)?,
-) {
+private fun PhoneFoot(items: List<NavItem>, selected: String, onSelect: (NavItem) -> Unit) {
     if (WindowInsets.isImeVisible) return
-    Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp)) {
-        if (search) {
-            FloatingSearch(onSearch)
-            Spacer(Modifier.height(10.dp))
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            PillBar(items, selected, onSelect, Modifier.weight(1f))
-            if (plus != null) {
-                Spacer(Modifier.width(12.dp))
-                PlusButton(stringResource(R.string.new_), "plus", plus)
-            }
-        }
-    }
+    BottomBar(items, selected, onSelect)
+}
+
+/** The New button over the content's bottom end (where something can be
+ *  made), hidden with the keyboard as the bar is. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PhoneNew(onClick: () -> Unit, modifier: Modifier) {
+    if (WindowInsets.isImeVisible) return
+    NewButton(stringResource(R.string.new_), "plus", onClick, modifier.padding(16.dp))
 }
 
 /** Home's card about the Files app was dismissed (SharedPreferences "shell"). */

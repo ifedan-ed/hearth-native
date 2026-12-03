@@ -75,49 +75,6 @@ fun HearthTopBar(
     )
 }
 
-/**
- * A top-level screen's head (Home, More): its name large (32 sp), and its
- * [actions] grouped in one quiet pill at the right, as Dropbox and
- * OneDrive head their main screens.
- */
-@Composable
-fun LargeTitle(title: String, actions: (@Composable RowScope.() -> Unit)? = null) {
-    Row(
-        Modifier.fillMaxWidth().statusBarsPadding().padding(start = Gutter, end = Gutter, top = 12.dp, bottom = 8.dp).heightIn(min = 56.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(title, style = MaterialTheme.typography.displaySmall, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-        if (actions != null) {
-            Surface(shape = CircleShape, color = MaterialTheme.colorScheme.background, border = BorderStroke(1.dp, hearthColours.edge)) {
-                Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically, content = actions)
-            }
-        }
-    }
-}
-
-/**
- * A round quick action (Home's Upload photos, New folder): a 64 dp soft
- * circle with the icon, its label under it.
- */
-@Composable
-fun RoundAction(icon: Int, label: String, tag: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Column(
-        modifier
-            .widthIn(min = 72.dp)
-            .clickable(interactionSource = null, indication = ripple(bounded = false, radius = 40.dp), onClick = onClick)
-            .padding(vertical = 4.dp)
-            .testTag(tag),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        // The circle is painted, not clipped: no layer for the renderer.
-        Box(Modifier.size(64.dp).background(hearthColours.fill, CircleShape), contentAlignment = Alignment.Center) {
-            Icon(painterResource(icon), null, Modifier.size(26.dp), tint = MaterialTheme.colorScheme.onSurface)
-        }
-        Text(label, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center, maxLines = 2)
-    }
-}
-
 /** A soft card: the fill colour, 20 dp corners, no edge, no shadow. */
 @Composable
 fun SoftCard(modifier: Modifier = Modifier, content: @Composable () -> Unit) {

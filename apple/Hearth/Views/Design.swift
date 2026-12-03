@@ -1,6 +1,6 @@
 // Hearth's shared pieces on Apple (docs/design.md, "Components"): the
-// icons (Fluent, from Assets.xcassets/Icons, design/icons.json), the round
-// quick action, the soft card, the avatar, the kinds' colours. Every
+// icons (Fluent, from Assets.xcassets/Icons, design/icons.json), the
+// avatar, the kinds' colours, the app's mark and the prominent button. Every
 // screen builds from these and the colours, so a card or a row looks the
 // same everywhere and the same as on Android.
 
@@ -24,54 +24,6 @@ struct HearthIcon: View {
             .scaledToFit()
             .frame(width: size, height: size)
             .accessibilityHidden(true)
-    }
-}
-
-/// A round quick action (Home's Upload photos, New folder): a 64 pt soft
-/// circle with the icon, its label under it; at the accessibility text
-/// sizes a row (a 56 pt circle, the label beside it), so a column of them
-/// fits the screen.
-struct RoundAction: View {
-    let icon: String
-    let title: String
-    let id: String
-    let action: () -> Void
-    @Environment(\.colours) private var colours
-    @Environment(\.dynamicTypeSize) private var typeSize
-
-    var body: some View {
-        let row = typeSize.isAccessibilitySize
-        let layout = row ? AnyLayout(HStackLayout(spacing: 16)) : AnyLayout(VStackLayout(spacing: 8))
-        Button(action: action) {
-            layout {
-                HearthIcon(name: icon, size: 26)
-                    .foregroundStyle(Color(colours.text))
-                    .frame(width: row ? 56 : 64, height: row ? 56 : 64)
-                    .background(Color(colours.fill), in: Circle())
-                Text(title)
-                    .font(.subheadline)
-                    .foregroundStyle(Color(colours.text))
-                    .multilineTextAlignment(row ? .leading : .center)
-                    .lineLimit(row ? 3 : 2)
-                if row { Spacer(minLength: 0) }
-            }
-            .frame(maxWidth: .infinity, alignment: row ? .leading : .center)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier(id)
-    }
-}
-
-/// A soft card: the fill colour, 20 pt corners, no edge, no shadow.
-struct SoftCard<Content: View>: View {
-    @ViewBuilder let content: Content
-    @Environment(\.colours) private var colours
-
-    var body: some View {
-        content
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color(colours.fill), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
     }
 }
 

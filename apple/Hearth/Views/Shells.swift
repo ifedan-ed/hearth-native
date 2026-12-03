@@ -36,7 +36,7 @@ struct PhoneShell: View {
                         HomeView(account: account, files: files, presenter: homePresenter,
                                  seeAll: { place = .recent; tab = .files },
                                  seeFavourites: { place = .favourites; tab = .files })
-                        .toolbar { SettingsButton(shown: $settingsShown, account: account) }
+                        .toolbar { HomeToolbar(files: files, presenter: homePresenter, settingsShown: $settingsShown, account: account) }
                         .navigationDestination(for: String.self) {
                             FolderView(folder: files.folder($0), files: files, presenter: homePresenter)
                         }
@@ -215,9 +215,7 @@ struct SplitShell: View {
         case .home:
             HomeView(account: account, files: files, presenter: presenter,
                      seeAll: { select.wrappedValue = .place(.recent) }, seeFavourites: { select.wrappedValue = .place(.favourites) })
-                #if os(iOS)
-                .toolbar { SettingsButton(shown: $settingsShown, account: account) }
-                #endif
+                .toolbar { HomeToolbar(files: files, presenter: presenter, settingsShown: $settingsShown, account: account) }
                 .navigationDestination(for: String.self) {
                     FolderView(folder: files.folder($0), files: files, presenter: presenter)
                 }
@@ -468,6 +466,24 @@ struct OptionalPresentations: ViewModifier {
         } else {
             content
         }
+    }
+}
+
+/// Home's bar: New ("+", into one's top folder), then the account
+/// (phones and iPad; the Mac's Settings is its own window).
+struct HomeToolbar: ToolbarContent {
+    let files: FilesModel
+    let presenter: Presenter
+    @Binding var settingsShown: Bool
+    let account: Account
+
+    var body: some ToolbarContent {
+        ToolbarItem(placement: .primaryAction) {
+            NewMenu(dir: "/", files: files, presenter: presenter, mayCreate: true)
+        }
+        #if os(iOS)
+        SettingsButton(shown: $settingsShown, account: account)
+        #endif
     }
 }
 

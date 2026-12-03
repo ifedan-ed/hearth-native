@@ -161,3 +161,22 @@ Android:
 Not in this push, for the record: 17 (transfers' progress: with the
 transfers screen's rework), the Mac's table view and an icon grid on
 iPad (a view option of their own).
+
+## Round two: redesign, not patches
+
+Main's review of the first round's pictures (phone, largest text): the
+tab labels fit and the dates are shorter, but Home still reads as a web
+page: four big circles with wrapping labels, a permanent Files-app
+banner, a grey Recent card, a search field floating over the tab bar and
+a round button beside it. So:
+
+27. A. Home is rebuilt as Google's Drive and Files and Apple's Files and
+    Notes open. Android: a search bar at the top (the account's button
+    at its end), Material's bottom navigation bar, New as the floating
+    action button; Apple: the large title with search in the navigation
+    bar, "+" and the account in the toolbar. No quick-action circles
+    (upload, scan, a folder, a note are New's), no cards: Recent and
+    Favourites are plain list rows under bold headings with "See all".
+    The Files-app banner is a one-time tip row, shown on one Home only.
+28. A. Android's floating search field and pill bar are gone everywhere:
+    Files keeps the search button in its bar on phones too.
