@@ -290,6 +290,9 @@ docs/design.md (Hearth Talk) has the look.
   the full-screen incoming call, headsets, the audio route); the other
   person full screen, one's own camera in the corner, microphone,
   speaker, camera and end.
+  Calls ring a closed app from Hearth's call push (the FCM token given to
+  Hearth at sign-in; the push read by the core); the app's Firebase set-up
+  is still to come.
 - Settings: the account, notifications, Hearth (the app, or its page),
   sign out.
 - Tablets: the list and the open chat side by side.

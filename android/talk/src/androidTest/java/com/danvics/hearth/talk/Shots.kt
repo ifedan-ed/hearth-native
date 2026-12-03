@@ -48,6 +48,18 @@ object Shots {
         throw e
     }
 
+    /** A POST to the stand-in (its test controls); the answer's body. */
+    fun post(path: String, body: String): String {
+        val c = java.net.URL("$origin$path").openConnection() as java.net.HttpURLConnection
+        c.requestMethod = "POST"
+        c.doOutput = true
+        c.setRequestProperty("Content-Type", "application/json")
+        c.outputStream.use { it.write(body.toByteArray()) }
+        val text = (if (c.responseCode < 400) c.inputStream else c.errorStream)?.use { it.readBytes().toString(Charsets.UTF_8) }.orEmpty()
+        c.disconnect()
+        return text
+    }
+
     /** Whether this run is on a tablet (the list and the chat side by side). */
     val wide: Boolean get() = instrumentation.targetContext.resources.configuration.smallestScreenWidthDp >= 600
 }

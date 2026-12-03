@@ -116,6 +116,8 @@ class CoreTalk private constructor(private val talk: TalkInterface, private val 
     override suspend fun joinCall(roomId: Long, callId: Long) = talk.joinCall(roomId, callId).app()
     override suspend fun declineCall(roomId: Long, callId: Long) = talk.declineCall(roomId, callId)
     override fun leftCall(callId: Long) = talk.leftCall(callId)
+    // Android passes no APNs environment.
+    override suspend fun registerPush(token: String) = talk.registerPush(token, null)
 }
 
 // --- The core's records in the app's types ----------------------------------

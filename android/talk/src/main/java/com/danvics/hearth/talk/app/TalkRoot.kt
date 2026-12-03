@@ -22,6 +22,7 @@ import com.danvics.hearth.talk.call.LiveKitEngine
 import com.danvics.hearth.talk.model.CoreTalk
 import com.danvics.hearth.talk.model.KeyState
 import com.danvics.hearth.talk.model.TalkEvent
+import com.danvics.hearth.talk.platform.CallPush
 import com.danvics.hearth.talk.platform.Media
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -111,6 +112,12 @@ private fun SignedIn(talk: CoreTalk, name: String, origin: String, passkeys: Pas
     LaunchedEffect(talk) {
         key = runCatching { talk.open() }.getOrDefault(key)
         talk.events.collect { e -> if (e is TalkEvent.KeyChanged) key = e.state }
+    }
+    // The device's push token goes to Hearth after the sign-in and
+    // whenever it changes (CallPush; none until the app has Firebase).
+    LaunchedEffect(talk) {
+        CallPush.token(context)?.let { CallPush.tokens.value = it }
+        CallPush.tokens.collect { t -> if (t != null) runCatching { talk.registerPush(t) } }
     }
     LifecycleStartEffect(talk) {
         talk.start()
