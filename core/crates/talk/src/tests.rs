@@ -1,0 +1,369 @@
+//! The core's Talk on the device alone (no Hearth): what the store holds,
+//! what the views fold, the outbox across a restart, the device key, and
+//! the budgets of docs/plans/talk-core.md, section 8, as tests that fail.
+//! The talk with Hearth itself is tested end to end against the stand-in
+//! (crates/standin/tests/talk.rs); the crypto against the web's own
+//! (tests/web.rs).
+
+use crate::keys::KeptIdentity;
+use crate::payload::Body;
+use crate::view::Status;
+use crate::{KeyState, Observer, Talk, b64};
+use hearth_core_session::Secrets;
+use hearth_core_store::{Store, TalkMemberRow, TalkMessageRow, TalkPersonRow, TalkRoomRow};
+use hearth_crypt::identity::Identity;
+use hearth_crypt::talk::{self, Keyring, kind};
+use serde_json::{Value, json};
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+const ME: i64 = 1;
+const BEN: i64 = 4;
+
+#[derive(Default)]
+struct Mem(Mutex<HashMap<String, String>>);
+impl Secrets for Mem {
+    fn get(&self, k: &str) -> Option<String> {
+        self.0.lock().unwrap().get(k).cloned()
+    }
+    fn set(&self, k: &str, v: &str) {
+        self.0.lock().unwrap().insert(k.into(), v.into());
+    }
+    fn delete(&self, k: &str) {
+        self.0.lock().unwrap().remove(k);
+    }
+}
+
+#[derive(Default)]
+struct Told(Mutex<Vec<String>>);
+impl Observer for Told {
+    fn rooms_changed(&self) {
+        self.0.lock().unwrap().push("rooms".into());
+    }
+    fn room_changed(&self, room: i64) {
+        self.0.lock().unwrap().push(format!("room {room}"));
+    }
+    fn typing(&self, _: i64, _: Vec<String>) {}
+    fn call_incoming(&self, _: crate::CallInvite) {}
+    fn call_changed(&self, _: i64, _: i64, _: bool) {}
+    fn call_key(&self, _: i64, _: Vec<u8>, _: u32) {}
+    fn key_state(&self, _: KeyState) {}
+}
+
+/// A device of the person with their keys open, and Ben's keyring to
+/// write to them: the store, the secrets and the folder kept so a test
+/// can start the "app" again over them.
+struct Fixture {
+    rt: tokio::runtime::Runtime,
+    dir: tempfile::TempDir,
+    store: Arc<Store>,
+    secrets: Arc<Mem>,
+    told: Arc<Told>,
+    talk: Arc<Talk>,
+    ben: Keyring,
+}
+
+impl Fixture {
+    fn new() -> Fixture {
+        let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(1).enable_all().build().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let store = Arc::new(Store::open(&dir.path().join("store.sqlite")).unwrap());
+        let secrets = Arc::new(Mem::default());
+        let told = Arc::new(Told::default());
+        // The person's identity and Ben's, as made on their devices.
+        let unlock = *hearth_crypt::random_key().unwrap();
+        let me = Identity::generate().unwrap();
+        let ids = vec![KeptIdentity {
+            pgen: 1,
+            public: b64(&me.public_bundle()),
+            sealed: b64(&talk::seal_identity(&unlock, &me, ME as u64, 1).unwrap()),
+        }];
+        let ben_id = Identity::generate().unwrap();
+        let ben_public = ben_id.public_bundle();
+        let mut ben = Keyring::new(BEN as u64);
+        ben.add_identity(1, ben_id);
+        ben.add_person(ME as u64, 1, &me.public_bundle()).unwrap();
+        store.put_talk_signer(BEN, 1, &ben_public[5 + 1216..], "ben").unwrap();
+        store
+            .put_talk_people(&[
+                TalkPersonRow { user: BEN, name: "Ben Okafor".into(), username: "ben".into(), online: true },
+                TalkPersonRow { user: ME, name: "Demo Person".into(), username: "demo".into(), online: false },
+            ])
+            .unwrap();
+        let talk = Self::start(&rt, &dir, &store, &secrets, &told);
+        talk.keep(&unlock, ids, "tag").unwrap();
+        Fixture { rt, dir, store, secrets, told, talk, ben }
+    }
+
+    /// The "app" (re)started over the same store and secrets; Hearth is
+    /// never reachable (a closed port).
+    fn start(
+        rt: &tokio::runtime::Runtime,
+        dir: &tempfile::TempDir,
+        store: &Arc<Store>,
+        secrets: &Arc<Mem>,
+        told: &Arc<Told>,
+    ) -> Arc<Talk> {
+        let app = hearth_core_api::AppId { platform: "android".into(), build: 1 };
+        let api = hearth_core_api::Client::new("http://127.0.0.1:9", &app).unwrap();
+        Talk::new(
+            api,
+            store.clone(),
+            secrets.clone(),
+            ME,
+            dir.path().join("talk"),
+            told.clone(),
+            rt.handle().clone(),
+            true,
+        )
+        .unwrap()
+    }
+
+    /// A room Ben made (generation 1, its key opened and kept as the
+    /// device would).
+    fn room(&mut self, id: i64, kind: &str, name: &str) {
+        let g = self.ben.new_generation(id as u64, 1).unwrap();
+        self.talk.keep_room_key(id, 1, &g.key).unwrap();
+        self.talk
+            .with_ring(|r| {
+                r.add_room_key(id as u64, 1, zeroize::Zeroizing::new(*g.key));
+                Ok(())
+            })
+            .unwrap();
+        self.store
+            .put_talk_room(&TalkRoomRow {
+                id,
+                kind: kind.into(),
+                name: name.into(),
+                generation: 1,
+                peer: if kind == "direct" { BEN } else { 0 },
+                members: 2,
+                last_at: id,
+                ..TalkRoomRow::default()
+            })
+            .unwrap();
+    }
+
+    /// A message from `sender` (Ben or the person) sealed and kept as
+    /// Hearth would hand it over.
+    fn message(&self, room: i64, seq: i64, sender: i64, k: u8, reference: i64, payload: Value) -> TalkMessageRow {
+        let client: [u8; 16] = rand::random();
+        let text = payload.to_string();
+        let body = if sender == BEN {
+            self.ben.seal(k, room as u64, 1, reference as u64, client, text.as_bytes()).unwrap()
+        } else {
+            self.talk.with_ring(|r| Ok(r.seal(k, room as u64, 1, reference as u64, client, text.as_bytes())?)).unwrap()
+        };
+        TalkMessageRow {
+            room,
+            seq,
+            sender,
+            kind: k as i64,
+            reference,
+            generation: 1,
+            at: 1_000 + seq,
+            client: crate::hex(&client),
+            body,
+            hidden: false,
+        }
+    }
+}
+
+#[test]
+fn a_chat_folds_reactions_edits_deletions_and_ticks() {
+    let mut f = Fixture::new();
+    f.room(1, "direct", "");
+    let reply = json!({"v": 1, "text": "Yes, at one", "reply": {"seq": 1, "from": "Ben Okafor", "text": "Lunch?"}});
+    let rows = vec![
+        f.message(1, 1, BEN, kind::MESSAGE, 0, json!({"v": 1, "text": "Lunch?"})),
+        f.message(1, 2, ME, kind::MESSAGE, 0, reply),
+        f.message(1, 3, BEN, kind::REACTION, 2, json!({"v": 1, "emoji": "👍", "on": true})),
+        f.message(1, 4, ME, kind::REACTION, 2, json!({"v": 1, "emoji": "👍", "on": true})),
+        f.message(1, 5, ME, kind::REACTION, 2, json!({"v": 1, "emoji": "👍", "on": false})),
+        f.message(1, 6, ME, kind::EDIT, 2, json!({"v": 1, "text": "Yes, at half past one"})),
+        // An edit by someone other than the sender is not taken.
+        f.message(1, 7, BEN, kind::EDIT, 2, json!({"v": 1, "text": "forged"})),
+        f.message(1, 8, BEN, kind::MESSAGE, 0, json!({"v": 1, "text": "Oops"})),
+        f.message(1, 9, BEN, kind::DELETE, 8, json!({"v": 1})),
+    ];
+    f.store.put_talk_messages(&rows).unwrap();
+    f.store.set_talk_peer_read(1, 2).unwrap();
+
+    let page = f.talk.messages(1, None, 50).unwrap();
+    assert_eq!(page.iter().map(|m| m.seq).collect::<Vec<_>>(), [1, 2, 8], "lines only, oldest first");
+    let mine = &page[1];
+    assert!(mine.own && mine.edited);
+    assert_eq!(mine.body, Body::Text { text: "Yes, at half past one".into() });
+    assert_eq!(mine.reply_to.as_ref().map(|q| q.text.as_str()), Some("Lunch?"));
+    assert_eq!(mine.reactions.len(), 1);
+    assert_eq!((mine.reactions[0].count, mine.reactions[0].mine), (1, false), "the person's reaction was taken back");
+    assert_eq!(mine.status, Status::Read, "Ben read to 2");
+    assert_eq!(mine.sender_name, "Demo Person");
+    assert_eq!(page[2].body, Body::Deleted);
+    assert_eq!(page[0].sender_name, "Ben Okafor");
+
+    // The list's line is the newest, and the room is Ben's by name.
+    let rooms = f.talk.rooms().unwrap();
+    assert_eq!(rooms[0].name, "Ben Okafor");
+    assert_eq!(rooms[0].last.as_ref().unwrap().text, "Deleted");
+    assert!(rooms[0].online);
+
+    // A message of a generation this device never opened is unreadable,
+    // never an error.
+    let mut other = Keyring::new(BEN as u64);
+    other.add_identity(1, Identity::generate().unwrap());
+    other.new_generation(1, 2).unwrap();
+    let body = other.seal(kind::MESSAGE, 1, 2, 0, [7; 16], b"{\"v\":1,\"text\":\"x\"}").unwrap();
+    let row = TalkMessageRow { seq: 10, generation: 2, body, client: "07".repeat(16), ..rows[0].clone() };
+    f.store.put_talk_messages(&[row]).unwrap();
+    assert_eq!(f.talk.messages(1, None, 50).unwrap().last().unwrap().body, Body::Unreadable);
+}
+
+#[test]
+fn a_group_shows_read_only_when_every_other_member_read() {
+    let mut f = Fixture::new();
+    f.room(2, "group", "Trip");
+    f.store.put_talk_messages(&[f.message(2, 1, ME, kind::MESSAGE, 0, json!({"v": 1, "text": "Hi all"}))]).unwrap();
+    let members = |cara: i64| {
+        vec![
+            TalkMemberRow { user: ME, read_seq: 1, pending: false },
+            TalkMemberRow { user: BEN, read_seq: 1, pending: false },
+            TalkMemberRow { user: 5, read_seq: cara, pending: false },
+        ]
+    };
+    f.store.put_talk_members(2, &members(0)).unwrap();
+    assert_eq!(f.talk.messages(2, None, 10).unwrap()[0].status, Status::Sent);
+    f.store.put_talk_members(2, &members(1)).unwrap();
+    assert_eq!(f.talk.messages(2, None, 10).unwrap()[0].status, Status::Read);
+}
+
+#[test]
+fn a_send_shows_at_once_and_survives_a_restart_offline() {
+    let mut f = Fixture::new();
+    f.room(1, "direct", "");
+    let sent = f.talk.send_text(1, "On my way", None).unwrap();
+    assert_eq!(sent.status, Status::Sending);
+    assert_eq!(sent.body, Body::Text { text: "On my way".into() });
+    assert!(f.told.0.lock().unwrap().contains(&"room 1".to_string()), "the app is told before the network");
+    // The outbox holds no clear text: only the device key opens it.
+    let row = f.store.talk_outbox_one(&sent.key).unwrap().unwrap();
+    assert!(!String::from_utf8_lossy(&row.draft).contains("On my way"));
+
+    // Hearth is unreachable: the send waits. The app starts again over
+    // the same store and secrets: the keys open from the secret store and
+    // the send is still there, waiting, with the same key.
+    f.rt.block_on(f.talk.flush());
+    let again = Fixture::start(&f.rt, &f.dir, &f.store, &f.secrets, &f.told);
+    assert_eq!(again.key_state(), KeyState::Ready);
+    let page = again.messages(1, None, 50).unwrap();
+    assert_eq!(page.last().map(|m| (m.key.as_str(), m.status.clone())), Some((sent.key.as_str(), Status::Sending)));
+    assert_eq!(again.rooms().unwrap()[0].last.as_ref().unwrap().text, "On my way");
+
+    // Discarded, it is gone.
+    again.discard(1, &sent.key).unwrap();
+    assert!(again.messages(1, None, 50).unwrap().is_empty());
+    f.talk = again;
+}
+
+#[test]
+fn the_device_key_seals_and_another_does_not_open() {
+    let f = Fixture::new();
+    let sealed = f.talk.seal_local(b"room key");
+    assert_eq!(&**f.talk.open_local(&sealed).unwrap(), b"room key");
+    let mut changed = sealed.clone();
+    changed[20] ^= 1;
+    assert!(f.talk.open_local(&changed).is_err());
+    // Another device (another device key) cannot open it.
+    let other = Fixture::new();
+    assert!(other.talk.open_local(&sealed).is_err());
+}
+
+#[test]
+fn kept_keys_that_no_longer_open_are_forgotten_not_used() {
+    let f = Fixture::new();
+    // The kept identities no longer open with the kept unlock key
+    // (another sign-in's): the next start forgets Talk instead of failing.
+    f.secrets.set(&format!("talk.unlock.{ME}"), &b64(&[9u8; 32]));
+    let again = Fixture::start(&f.rt, &f.dir, &f.store, &f.secrets, &f.told);
+    assert_eq!(again.key_state(), KeyState::Unavailable);
+    assert!(f.secrets.get(&format!("talk.unlock.{ME}")).is_none());
+}
+
+/// The chat list from the store: 200 rooms, each with its last message
+/// opened, under 100 ms (opening every line included).
+#[test]
+fn budget_chat_list_from_the_store_100ms() {
+    let mut f = Fixture::new();
+    let mut rows = Vec::new();
+    for id in 1..=200 {
+        f.room(id, if id % 2 == 0 { "direct" } else { "group" }, &format!("Room {id}"));
+        rows.push(f.message(id, 1, BEN, kind::MESSAGE, 0, json!({"v": 1, "text": format!("Last words in room {id}")})));
+    }
+    f.store.put_talk_messages(&rows).unwrap();
+    // A start: nothing opened in memory yet.
+    let cold = Fixture::start(&f.rt, &f.dir, &f.store, &f.secrets, &f.told);
+    let t = Instant::now();
+    let rooms = cold.rooms().unwrap();
+    let took = t.elapsed();
+    assert_eq!(rooms.len(), 200);
+    assert!(rooms.iter().all(|r| r.last.as_ref().is_some_and(|l| l.text.starts_with("Last words"))));
+    assert!(took < Duration::from_millis(100), "chat list took {took:?}");
+}
+
+/// A chat's last 50 messages, opened and folded, from a room of 10,000
+/// with reactions: under 100 ms; a page from the middle (the scroll) too.
+#[test]
+fn budget_last_50_and_a_page_of_10000_100ms() {
+    let mut f = Fixture::new();
+    f.room(1, "direct", "");
+    let mut rows = Vec::new();
+    for seq in 1..=10_000 {
+        let who = if seq % 3 == 0 { ME } else { BEN };
+        rows.push(f.message(1, seq, who, kind::MESSAGE, 0, json!({"v": 1, "text": format!("Message {seq}")})));
+    }
+    for (i, seq) in (9_951..=10_000).enumerate() {
+        rows.push(f.message(
+            1,
+            10_001 + i as i64,
+            BEN,
+            kind::REACTION,
+            seq,
+            json!({"v": 1, "emoji": "❤️", "on": true}),
+        ));
+    }
+    f.store.put_talk_messages(&rows).unwrap();
+    let cold = Fixture::start(&f.rt, &f.dir, &f.store, &f.secrets, &f.told);
+    let t = Instant::now();
+    let page = cold.messages(1, None, 50).unwrap();
+    let took = t.elapsed();
+    assert_eq!(page.len(), 50);
+    assert_eq!(page.last().unwrap().body, Body::Text { text: "Message 10000".into() });
+    assert!(page.iter().all(|m| m.reactions.len() == 1));
+    assert!(took < Duration::from_millis(100), "last 50 took {took:?}");
+
+    let t = Instant::now();
+    let middle = cold.messages(1, Some(5_000), 50).unwrap();
+    let took = t.elapsed();
+    assert_eq!(middle.first().unwrap().seq, 4_950);
+    assert!(took < Duration::from_millis(100), "a page of 10,000 took {took:?}");
+}
+
+/// A send to the bubble shown: sealed under the device key, in the
+/// outbox, the app told, the row read back, under 16 ms.
+#[test]
+fn budget_send_shown_16ms() {
+    let mut f = Fixture::new();
+    f.room(1, "direct", "");
+    let rows: Vec<_> = (1..=50).map(|s| f.message(1, s, BEN, kind::MESSAGE, 0, json!({"v": 1, "text": "x"}))).collect();
+    f.store.put_talk_messages(&rows).unwrap();
+    // Warm, as a chat is when the person types in it.
+    f.talk.messages(1, None, 50).unwrap();
+    let mut worst = Duration::ZERO;
+    for i in 0..20 {
+        let t = Instant::now();
+        f.talk.send_text(1, &format!("Quick {i}"), None).unwrap();
+        worst = worst.max(t.elapsed());
+    }
+    assert!(worst < Duration::from_millis(16), "a send took {worst:?}");
+}

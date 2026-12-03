@@ -12,12 +12,18 @@ members = [
     "crates/store",
     # Signing in, staying signed in, and connecting the device for sync.
     "crates/session",
+    # Hearth's crypto crate, copied unchanged from Hearth (crypt/core;
+    # tools/crypt/sync.sh, HEARTH_REV): Talk's encryption, as the web's.
+    "crates/crypt/core",
     # Uploads and downloads that survive the app stopping.
     "crates/transfers",
     # Files: browsing, changes (offline too), lists, sharing, copies.
     "crates/files",
     # Contacts, calendars and tasks over CardDAV and CalDAV.
     "crates/dav",
+    # Hearth Talk: the person's keys, chats kept sealed, sending, the
+    # live events, calls' keys (docs/plans/talk-core.md).
+    "crates/talk",
     # The accent colours of an instance's primary colour, as the web's.
     "crates/theme",
     # Updates of a build installed outside the stores: the signed
@@ -45,6 +51,8 @@ hearth-core-transfers = { path = "crates/transfers" }
 hearth-core-theme = { path = "crates/theme" }
 hearth-core-dav = { path = "crates/dav" }
 hearth-core-updates = { path = "crates/updates" }
+hearth-core-talk = { path = "crates/talk" }
+hearth-crypt = { path = "crates/crypt/core" }
 hearth-core-ffi = { path = "crates/ffi" }
 # rustls with ring, never OpenSSL: it cross-builds for iOS and Android with
 # no C library of the system, and ring needs no cmake (aws-lc-rs does).
@@ -75,6 +83,16 @@ unreachable_pub = "warn"
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }
 undocumented_unsafe_blocks = "deny"
+
+# Tests seal and open thousands of messages (Talk's budgets): the
+# dependencies and Hearth's crypto crate are optimised even in test
+# builds, as Hearth's own crypt workspace does, so the budgets measure the
+# core's work rather than unoptimised AES and Ed25519.
+[profile.dev.package."*"]
+opt-level = 3
+
+[profile.dev.package.hearth-crypt]
+opt-level = 3
 
 [profile.release]
 # The size budget (plan 2.4): stripped, one codegen unit, LTO.

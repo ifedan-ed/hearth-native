@@ -27,6 +27,9 @@ use std::time::Duration;
 
 include!(concat!(env!("OUT_DIR"), "/generated.rs"));
 
+mod sse;
+pub use sse::{Event, EventStream, IDLE};
+
 /// The API version this core is built against (Hearth's `X-Hearth-API`).
 pub const API_VERSION: u32 = 1;
 
