@@ -1,23 +1,27 @@
 // Sign-in: username or email and password, or a passkey; then a second
-// factor when the account has one.
+// factor when the account has one. Shared by Hearth and Hearth Talk (one
+// session for both): compiled into each app from apple/SharedUI.
 
 import HearthKit
 import SwiftUI
 
 struct SignInView: View {
     @Bindable var model: SignInModel
+    /// The server the core was made with (the Server field's first value).
+    let origin: URL
+    /// The app's name, the screen's title ("Hearth", "Hearth Talk").
+    let title: String
     @State private var passkeys = PlatformPasskeys()
     @Environment(\.colours) private var colours
     @FocusState private var focus: Field?
     @Environment(\.restart) private var restart
-    @Environment(AppModel.self) private var app
     /// The Server field, offering the server in use (the last one typed).
     @State private var field = ServerField()
 
     private enum Field { case server, login, password, code }
 
     /// The server the core was made with (the field's starting value).
-    private var current: String? { ServerAddress.origin(app.links.origin.absoluteString) }
+    private var current: String? { ServerAddress.origin(origin.absoluteString) }
 
     var body: some View {
         NavigationStack {
@@ -39,7 +43,7 @@ struct SignInView: View {
             .formStyle(.grouped)
             .scrollContentBackground(.hidden)
             .disabled(model.busy)
-            .navigationTitle("Hearth")
+            .navigationTitle(title)
             // A readable column on iPad and Mac (a phone is narrower).
             .frame(maxWidth: 520)
             .frame(maxWidth: .infinity, maxHeight: .infinity)

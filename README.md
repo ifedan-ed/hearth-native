@@ -260,6 +260,8 @@ iOS 26 and macOS 26, Swift 6 with strict concurrency.
     apple/Shared/             compiled into the app and its extensions: the
                               core's settings, the Keychain, the background
                               URLSession
+    apple/SharedUI/           compiled into Hearth and Hearth Talk: sign-in
+                              and the Server field, passkeys, colours, icons
     apple/FileProvider/       the Files app's provider (iPhone and iPad)
     apple/ShareExtension/     Send to Hearth from the share sheet
     apple/HearthKit/          the logic below the views (Foundation and
@@ -270,6 +272,8 @@ iOS 26 and macOS 26, Swift 6 with strict concurrency.
                               sync connect, Contacts and Calendar's setup,
                               formatting, colours
     apple/HearthUITests/      the UI flows, screenshots and speed budgets
+    apple/Talk/               Hearth Talk (below)
+    apple/TalkUITests/        Hearth Talk's flows and screenshots
 
 - Opens on Home: round quick actions (upload photos, upload files, scan,
   new folder), Hearth in the Files app, recent files, favourites.
@@ -414,6 +418,40 @@ background session), `HEARTH_TEST_TRANSFER_BUDGET=1` (the transfer
 budgets at start) and `HEARTH_TEST_RELEASE_KEY=<key>` (the updater trusts
 the stand-in's test key). The app keeps the stand-in's address in the App
 Group in test builds, so its extensions use it too.
+
+## Hearth Talk (Apple)
+
+Chats and calls in an app of their own (com.danvics.hearth.talk), for
+iPhone and iPad, over the same core. It shares Hearth's sign-in: the
+session and the server are kept in the Keychain group and App Group both
+apps join, so signing in or out in one does it in the other (each looks
+again when it comes to the front); its data folder is its own ("Talk").
+
+- Chats: the pinned chats as large round photos, then the others with
+  the last message, time, unread count, muted mark and one's own ticks;
+  swipes to pin, mute and mark read; Read all; search (the tab bar's
+  search); New chat with someone on the Hearth.
+- A chat: bubbles in runs, day names, quoted replies, photos, voice notes
+  with their waveform, reactions, stickers and GIFs shown full screen on
+  a tap (a tap closes them); swipe a bubble to reply; a long press to
+  react, reply, copy, forward or delete; one bar for attach, the message,
+  the camera and the microphone (held to record) or Send, riding on the
+  keyboard.
+- Attach: recent photos, Camera, Photo library and Files (Hearth is in
+  the system's Files picker).
+- Calls: audio and video over LiveKit (2.20.1), end-to-end encrypted with
+  the call's key, shown as the phone's own calls (CallKit) with
+  mute, speaker, video and switch camera. VoIP push is registered; Hearth
+  does not send it yet.
+- Settings: the account, notifications, Hearth (the app, or its App Store
+  page), sign out. The app's badge is Talk's unread count.
+- apple/HearthKit/Sources/TalkKit holds its logic (the list, a chat, a
+  call, the attach sheet, the app's state) and the sample chats
+  (FakeTalk) that test builds show with HEARTH_TEST_TALK=samples; it is
+  tested on Linux with HearthKit.
+- `ci/apple/talk-tests.sh iphone|ipad` runs TalkUITests on a simulator
+  (the apple workflow's talk job), light and dark, at the largest text
+  size, and keeps every screen (artifacts apple-shots-talk-*).
 
 ## Release builds
 
