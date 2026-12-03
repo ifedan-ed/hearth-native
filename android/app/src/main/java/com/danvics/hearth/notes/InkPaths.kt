@@ -98,14 +98,18 @@ fun InkPicture(d: InkDrawing, modifier: Modifier) {
     }
 }
 
-/** How many times each drawing (by src) was saved in this process: a
- *  page's preview of it reads it again after each. */
+/**
+ * The drawings last drawn in this process, by src: the page's preview of
+ * a drawing shows what was drawn the moment its screen closes, not the
+ * file as it was before the save that is still on its way.
+ */
 object InkSaves {
-    private val versions = mutableStateMapOf<String, Int>()
+    private val latest = mutableStateMapOf<String, InkDrawing>()
 
-    fun version(src: String): Int = versions[src] ?: 0
+    /** The drawing as last drawn here, or null (then read from the file). */
+    fun latest(src: String): InkDrawing? = latest[src]
 
-    fun bump(src: String) {
-        versions[src] = version(src) + 1
+    fun keep(src: String, d: InkDrawing) {
+        latest[src] = d
     }
 }

@@ -90,7 +90,7 @@ fun InkScreen(core: HearthInterface, files: PageFiles, src: String, work: Corout
             val written = withContext(Dispatchers.IO) { core.notesSaveInk(path, drawing, added, erased) }
             withContext(Dispatchers.Main) {
                 model.saved(written)
-                InkSaves.bump(src)
+                InkSaves.keep(src, model.drawing())
                 view?.redraw()
             }
         } catch (e: CoreException) {
@@ -100,7 +100,11 @@ fun InkScreen(core: HearthInterface, files: PageFiles, src: String, work: Corout
     }
 
     val close = rememberUpdatedState {
-        m?.let { work.launch(Dispatchers.Main) { save(it) } }
+        m?.let {
+            // The page shows what was drawn at once; the save follows.
+            InkSaves.keep(src, it.drawing())
+            work.launch(Dispatchers.Main) { save(it) }
+        }
         onClose()
     }
     BackHandler { close.value() }

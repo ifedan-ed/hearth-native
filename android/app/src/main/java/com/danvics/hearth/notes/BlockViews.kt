@@ -230,8 +230,8 @@ private fun fileIcon(name: String): Int = when (name.substringAfterLast('.', "")
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun InkBlock(line: Line, files: PageFiles, onDraw: (Line) -> Unit, onMenu: (Line) -> Unit) {
-    val drawing by produceState<InkDrawing?>(null, line.src, InkSaves.version(line.src)) { value = files.ink(line.src) }
-    val d = drawing
+    val read by produceState<InkDrawing?>(null, line.src) { value = files.ink(line.src) }
+    val d = InkSaves.latest(line.src) ?: read
     val modifier = Modifier
         .fillMaxWidth()
         .clip(RoundedCornerShape(12.dp))
