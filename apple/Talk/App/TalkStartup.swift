@@ -41,7 +41,7 @@ enum TalkStartup {
                     let talk = FakeTalk(sample: Samples.url)
                     return (talk, talk.events)
                 }
-                let talk = try CoreTalk(core: core) { events.signedOut() }
+                let talk = try CoreTalk(core: core)
                 return (talk, talk.events)
             }
             app.onUnread = { count in Badge.set(count) }
