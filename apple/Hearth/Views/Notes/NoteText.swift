@@ -182,18 +182,15 @@ struct NoteText {
     }
 
     /// The title paragraph (with its line end unless it is the last).
-    func title(_ text: String, last: Bool) -> NSAttributedString {
+    func title(_ words: String, last: Bool) -> NSAttributedString {
         let p = NSMutableParagraphStyle()
         p.paragraphSpacing = 6
         let attrs: [NSAttributedString.Key: Any] = [
             .font: Self.titleFont, .foregroundColor: text, .paragraphStyle: p, .noteLine: TitleBox(),
             .noteMarks: 0,
         ]
-        return NSAttributedString(string: last ? textOf(text) : textOf(text) + "\n", attributes: attrs)
-    }
-
-    private func textOf(_ s: String) -> String {
-        s.replacingOccurrences(of: "\n", with: " ")
+        let one = words.replacingOccurrences(of: "\n", with: " ")
+        return NSAttributedString(string: last ? one : one + "\n", attributes: attrs)
     }
 
     /// A line as a paragraph, with its line end unless it is the page's
@@ -252,16 +249,15 @@ struct NoteText {
     /// What marks look like: the font's weight and slant, lines under and
     /// through, a highlight, a link's colour.
     func display(_ marks: NoteMarks, base: PlatformFont, link: String) -> [NSAttributedString.Key: Any] {
-        var a: [NSAttributedString.Key: Any] = [.font: Self.font(base, marks)]
-        a[.underlineStyle] = marks.contains(.underline) || !link.isEmpty ? NSUnderlineStyle.single.rawValue : nil
-        a[.strikethroughStyle] = marks.contains(.strike) ? NSUnderlineStyle.single.rawValue : nil
-        a[.foregroundColor] = link.isEmpty ? text : accent
+        var a: [NSAttributedString.Key: Any] = [.font: Self.font(base, marks), .foregroundColor: link.isEmpty ? text : accent]
+        if marks.contains(.underline) || !link.isEmpty { a[.underlineStyle] = NSUnderlineStyle.single.rawValue }
+        if marks.contains(.strike) { a[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
         if marks.contains(.highlight) {
             a[.backgroundColor] = PlatformColor.systemYellow.withAlphaComponent(0.35)
         } else if marks.contains(.code) {
             a[.backgroundColor] = muted.withAlphaComponent(0.14)
         }
-        return a.compactMapValues { $0 }
+        return a
     }
 
     /// A line's indents and spacing: lists step by level (their marker
@@ -323,8 +319,7 @@ struct NoteText {
     }
 
     static func sameMarks(_ a: NoteRun, _ b: NoteRun) -> Bool {
-        (a.bold, a.italic, a.underline, a.strike, a.code, a.highlight, a.link, a.extra)
-            == (b.bold, b.italic, b.underline, b.strike, b.code, b.highlight, b.link, b.extra)
+        NoteMarks(a) == NoteMarks(b) && a.link == b.link && a.extra == b.extra
     }
 }
 

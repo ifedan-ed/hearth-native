@@ -345,7 +345,7 @@ final class NoteEditorController: NSObject {
                 // A block's character left in text (or text in a block's
                 // paragraph): the paragraph is written again from its line.
                 let blockChars = para.string.contains("\u{FFFC}") && !line.runs.contains { !$0.chip.isEmpty }
-                if line.isBlock ? para.string != "\u{FFFC}" : blockChars { redraw.insert(p - 1) }
+                if (line.isBlock ? para.string != "\u{FFFC}" : blockChars) { redraw.insert(p - 1) }
                 let box = LineBox(line)
                 restyle(line, whole)
                 storage.addAttribute(.noteLine, value: box, range: whole)
@@ -356,6 +356,12 @@ final class NoteEditorController: NSObject {
         }
         let at = max(p0, 1) - 1
         let remove = replaced - (p0 == 0 ? 1 : 0)
+        guard remove >= 0, at + remove <= boxes.count else {
+            // The view and the lines disagree (a bug): the page is written
+            // again from the session, which keeps what the core holds.
+            DispatchQueue.main.async { [weak self] in self?.textSizeChanged() }
+            return
+        }
         boxes.replaceSubrange(at..<at + remove, with: newBoxes)
         if let newTitle { session.setTitle(newTitle) }
         if let fix = session.edit(at: at, remove: remove, insert: lines) { pending.append(fix) }
@@ -503,10 +509,9 @@ final class NoteEditorController: NSObject {
             changed.append(i)
         }
         for i in changed {
-            let b = start(of: i + 1)
-            let r = range(ofParagraphAt: b)
-            if let a = cs.location(origin, offsetBy: r.location), let b = cs.location(a, offsetBy: r.length),
-               let tr = NSTextRange(location: a, end: b) {
+            let r = range(ofParagraphAt: start(of: i + 1))
+            if let from = cs.location(origin, offsetBy: r.location), let to = cs.location(from, offsetBy: r.length),
+               let tr = NSTextRange(location: from, end: to) {
                 lm.invalidateLayout(for: tr)
             }
         }
@@ -609,8 +614,11 @@ final class NoteEditorController: NSObject {
     /// or Return makes a new line before it (at its start) or after it.
     private func atBlock(_ index: Int, paragraph p: Int, start paraStart: Int, _ range: NSRange, _ replacement: String) -> Bool {
         let blockRange = NSRange(location: paraStart, length: 1)
+        // A deletion reaching past the block: as typed (the lines it
+        // leaves are read back whole).
+        if replacement.isEmpty, range.length > 1 { return true }
         if replacement.isEmpty {
-            if selectedRange == blockRange || range.length > 1 {
+            if selectedRange == blockRange {
                 replaceLines(at: index, remove: 1, insert: [])
                 selectedRange = NSRange(location: min(start(of: p), storage.length), length: 0)
                 afterEdit()
@@ -712,13 +720,15 @@ final class NoteEditorController: NSObject {
                 stop.pointee = true
             }
         }
-        applying = true
-        storage.beginEditing()
+        var runs: [(NSRange, NoteMarks)] = []
         storage.enumerateAttribute(.noteMarks, in: sel) { v, r, _ in
             var m = NoteMarks(rawValue: v as? Int ?? 0)
             if allOn { m.remove(mark) } else { m.insert(mark) }
-            storage.addAttribute(.noteMarks, value: m.rawValue, range: r)
+            runs.append((r, m))
         }
+        applying = true
+        storage.beginEditing()
+        for (r, m) in runs { storage.addAttribute(.noteMarks, value: m.rawValue, range: r) }
         storage.endEditing()
         applying = false
         rereadSelected()
