@@ -55,7 +55,6 @@ struct ChatView: View {
                 }
                 Button("Delete for me", role: .destructive) { chat.delete(message, forEveryone: false) }
             }
-            .accessibilityIdentifier("chat")
     }
 
     // MARK: The column
@@ -224,6 +223,7 @@ struct MediaViewer: View {
         }
         .contentShape(Rectangle())
         .onTapGesture(perform: close)
+        .accessibilityElement(children: .ignore)
         .accessibilityIdentifier("media.viewer")
         .accessibilityAddTraits(.isButton)
         .accessibilityLabel("Close")

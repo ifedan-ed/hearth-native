@@ -93,7 +93,6 @@ struct SearchView: View {
         .searchable(text: $query, prompt: "Search")
         .onChange(of: query) { list.query = query }
         .onDisappear { list.query = "" }
-        .accessibilityIdentifier("search")
     }
 }
 
@@ -143,7 +142,6 @@ struct SettingsView: View {
             Button("Sign out", role: .destructive) { Task { await app.session.signOut() } }
                 .accessibilityIdentifier("settings.signout.confirm")
         }
-        .accessibilityIdentifier("settings")
     }
 
     /// The system's notification settings for this app.
@@ -179,7 +177,6 @@ struct UnlockView: View {
                 .accessibilityIdentifier("unlock.passkey")
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .accessibilityIdentifier("unlock")
     }
 }
 
@@ -217,7 +214,6 @@ struct NewChatSheet: View {
                 people = (try? await app.talk?.people(query: query)) ?? []
             }
         }
-        .accessibilityIdentifier("newchat")
     }
 
     private func open(_ person: Person) async {

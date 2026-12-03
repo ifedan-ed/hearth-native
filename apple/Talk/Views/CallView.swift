@@ -37,7 +37,6 @@ struct CallView: View {
                 app.callClosed()
             }
         }
-        .accessibilityIdentifier("call")
     }
 
     // MARK: Parts

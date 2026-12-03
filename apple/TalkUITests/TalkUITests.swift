@@ -93,7 +93,7 @@ final class TalkUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 1.2)
         shot("call", "01-video")
         tap("call.end")
-        XCTAssertTrue(element("call").waitForNonExistence(timeout: 5), "the call screen closes")
+        XCTAssertTrue(element("call.end").waitForNonExistence(timeout: 5), "the call screen closes")
     }
 
     /// The core's Talk against the stand-in: the list from Hearth, a chat

@@ -43,6 +43,9 @@ struct ChatListView: View {
                                 .tint(Color(colours.accent))
                         }
                     }
+                    // One element per row (an identifier on the row's
+                    // container would name each of its parts instead).
+                    .accessibilityElement(children: .combine)
                     .accessibilityIdentifier("chat.\(row.chat.name)")
             }
         }
@@ -56,6 +59,7 @@ struct ChatListView: View {
                     HearthIcon(name: "ic_chats", size: 48).foregroundStyle(.secondary)
                     Text("No chats").foregroundStyle(.secondary)
                 }
+                .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("chats.empty")
             }
         }
@@ -94,7 +98,6 @@ struct PinnedRow: View {
                 .accessibilityIdentifier("pinned.\(row.shortName)")
             }
         }
-        .accessibilityIdentifier("pinned")
     }
 }
 
