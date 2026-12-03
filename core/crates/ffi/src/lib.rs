@@ -19,9 +19,11 @@ use std::sync::{Arc, Mutex};
 
 mod dav;
 mod files;
+mod talk;
 mod updates;
 pub use dav::*;
 pub use files::*;
+pub use talk::*;
 pub use updates::*;
 
 uniffi::setup_scaffolding!();
@@ -385,6 +387,11 @@ pub fn palette_of(primary: String) -> Palette {
 pub struct Hearth {
     config: CoreConfig,
     session: Session,
+    /// The app's secret store, also handed to Talk for its keys.
+    secrets: Arc<dyn SecretStore>,
+    /// The account's Talk once the app asked for it: told on sign-out and
+    /// wipe, so its keys leave the secret store with the account.
+    talk: Mutex<Option<Arc<hearth_core_talk::Talk>>>,
     observer: Arc<dyn CoreObserver>,
     /// The signed-in account's files; none while signed out.
     files: Mutex<Option<(i64, Arc<Files>)>>,
@@ -405,8 +412,16 @@ impl Hearth {
         let api = Client::new(&config.origin, &AppId { platform: config.platform.clone(), build: config.build })?;
         std::fs::create_dir_all(&config.data_dir)
             .map_err(|e| CoreError::Internal { message: format!("data folder: {e}") })?;
-        let session = Session::new(api, Arc::new(Secrets(secrets)));
-        Ok(Arc::new(Hearth { config, session, observer, files: Mutex::new(None), metered: Default::default() }))
+        let session = Session::new(api, Arc::new(Secrets(secrets.clone())));
+        Ok(Arc::new(Hearth {
+            config,
+            session,
+            secrets,
+            talk: Mutex::new(None),
+            observer,
+            files: Mutex::new(None),
+            metered: Default::default(),
+        }))
     }
 
     /// The stored session, checked with Hearth when it answers.
@@ -644,6 +659,9 @@ impl Hearth {
     /// the device (one account at a time is signed in, and a store left
     /// by an earlier one is nobody's).
     fn remove_files(&self) {
+        if let Some(t) = self.talk.lock().unwrap_or_else(|e| e.into_inner()).take() {
+            t.sign_out();
+        }
         drop(self.files.lock().unwrap_or_else(|e| e.into_inner()).take());
         let Ok(dir) = std::fs::read_dir(&self.config.data_dir) else { return };
         for f in dir.flatten() {
@@ -657,6 +675,17 @@ impl Hearth {
                 }
             }
         }
+    }
+
+    /// The signed-in account's store (Files' and Talk's rows in one file).
+    fn account_store(&self, user_id: i64) -> Result<Arc<Store>, CoreError> {
+        self.open_files(user_id)?;
+        self.files
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .map(|(_, f)| f.shared_store())
+            .ok_or(CoreError::SignedOut)
     }
 
     fn files(&self) -> Result<Arc<Files>, CoreError> {

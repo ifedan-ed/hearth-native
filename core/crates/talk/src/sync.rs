@@ -1,0 +1,177 @@
+//! From Hearth into the store: the chat list (talk-rooms, with new key
+//! generations, people's signing keys and members waiting for keys), a
+//! chat's members (talk-room) and its pages (talk-messages). Each answer
+//! is written in one go and the app told once.
+
+use crate::keys::KEYS_TO;
+use crate::{Result, Talk, ms, unb64};
+use hearth_core_api::types;
+use hearth_core_store::{TalkMemberRow, TalkMessageRow, TalkPersonRow, TalkRoomRow};
+
+/// A chat's page size from Hearth (as the web's).
+pub const PAGE: u32 = 50;
+
+impl Talk {
+    /// Reads the chat list from Hearth.
+    pub async fn sync_rooms(&self) -> Result<()> {
+        let list = self.api.talk_rooms(Some(self.keys_to()?)).await?;
+        self.take_list(list).await
+    }
+
+    /// Takes a talk-rooms answer: keys first (so the rooms' last messages
+    /// open), then the rooms, then the members waiting for keys.
+    pub(crate) async fn take_list(&self, list: types::TalkList) -> Result<()> {
+        self.take_signers(&list.signers)?;
+        let failed = self.take_room_keys(&list.keys)?;
+        // The key number is moved on only once every key opened, so a key
+        // that failed is asked for again next time.
+        if failed == 0 {
+            self.store.set_setting(KEYS_TO, &list.keys_to.to_string())?;
+        }
+        let mut people = Vec::new();
+        let mut lasts = Vec::new();
+        let rows: Vec<TalkRoomRow> = list
+            .rooms
+            .iter()
+            .map(|r| {
+                if let Some(p) = &r.peer {
+                    people.push(TalkPersonRow {
+                        user: p.user,
+                        name: p.display_name.clone(),
+                        username: p.username.clone(),
+                        online: p.presence.as_ref().is_some_and(|s| s.state == "online"),
+                    });
+                }
+                if let Some(m) = &r.last {
+                    lasts.push(row_of(m));
+                }
+                room_row(r)
+            })
+            .collect();
+        self.store.put_talk_people(&people)?;
+        for p in &people {
+            self.store.set_talk_online(p.user, p.online)?;
+        }
+        self.store.put_talk_rooms(&rows)?;
+        self.store.put_talk_messages(&lasts)?;
+        self.observer.rooms_changed();
+        self.answer_requests(&list.requests).await;
+        Ok(())
+    }
+
+    /// Gives people waiting for a room's keys every generation this
+    /// device holds, wrapped for them (as the web's answerRequests). A
+    /// room where one generation is missing here is left to a member who
+    /// has them all.
+    async fn answer_requests(&self, reqs: &[types::TalkKeyRequest]) {
+        for q in reqs {
+            let Ok(Some(room)) = self.store.talk_room(q.room) else { continue };
+            let Ok(public) = unb64(&q.public) else { continue };
+            let wraps: Option<Vec<types::TalkGenWrap>> = (1..=room.generation)
+                .map(|g| {
+                    self.with_ring(|r| Ok(r.wrap_for(&public, q.room as u64, g as u32)?))
+                        .ok()
+                        .map(|w| types::TalkGenWrap { r#gen: g, wrap: crate::b64(&w) })
+                })
+                .collect();
+            if let Some(wraps) = wraps.filter(|w| !w.is_empty()) {
+                let _ = self.api.talk_answer_keys(q.room, q.user, &types::TalkAnswerInputBody { wraps }).await;
+            }
+        }
+    }
+
+    /// Reads a room's members (names, read points) from Hearth.
+    pub async fn sync_members(&self, room: i64) -> Result<()> {
+        let d = self.api.talk_room(room).await?;
+        self.store.put_talk_people(
+            &d.members
+                .iter()
+                .map(|m| TalkPersonRow {
+                    user: m.user,
+                    name: m.display_name.clone(),
+                    username: m.username.clone(),
+                    online: false,
+                })
+                .collect::<Vec<_>>(),
+        )?;
+        self.store.put_talk_members(
+            room,
+            &d.members
+                .iter()
+                .map(|m| TalkMemberRow { user: m.user, read_seq: m.read_seq, pending: m.pending })
+                .collect::<Vec<_>>(),
+        )?;
+        Ok(())
+    }
+
+    /// Reads a chat's newest page and its members from Hearth.
+    pub async fn sync_room(&self, room: i64) -> Result<()> {
+        let (members, page) =
+            tokio::join!(self.sync_members(room), self.api.talk_messages(room, None, None, Some(PAGE as i64)));
+        members?;
+        self.take_page(room, page?)?;
+        Ok(())
+    }
+
+    /// Reads the page before the oldest line held; false when there is
+    /// nothing older.
+    pub async fn load_older(&self, room: i64) -> Result<bool> {
+        let before = self.store.talk_min_line(room)?;
+        let page = self.api.talk_messages(room, before, None, Some(PAGE as i64)).await?;
+        let more = page.more;
+        self.take_page(room, page)?;
+        Ok(more)
+    }
+
+    /// Keeps a page of messages and tells the app.
+    pub(crate) fn take_page(&self, room: i64, page: types::TalkPage) -> Result<()> {
+        self.take_signers(&page.signers)?;
+        self.store.put_talk_messages(&page.messages.iter().map(row_of).collect::<Vec<_>>())?;
+        self.observer.room_changed(room);
+        Ok(())
+    }
+}
+
+/// A room as the store keeps it.
+fn room_row(r: &types::TalkRoomView) -> TalkRoomRow {
+    TalkRoomRow {
+        id: r.id,
+        kind: r.kind.clone(),
+        name: r.name.clone(),
+        generation: r.r#gen,
+        rotate: r.rotate,
+        favourite: r.favourite,
+        muted: false,
+        unread: r.unread,
+        read_seq: r.read_seq,
+        last_seq: r.last_seq,
+        last_at: ms(&r.last_at),
+        peer: r.peer.as_ref().map(|p| p.user).unwrap_or(0),
+        peer_read: r.peer_read.unwrap_or(0),
+        picture: r.picture.unwrap_or(0),
+        members: r.members,
+        call: r.call.as_ref().filter(|c| c.ended_at.is_none()).and_then(|c| serde_json::to_string(c).ok()),
+        joinable: r.link.as_deref().is_some_and(|l| !l.is_empty())
+            || r.open.org == Some(true)
+            || r.open.team.is_some_and(|t| t > 0),
+    }
+}
+
+/// A message as the store keeps it; its client id is read from the sealed
+/// header (bytes 38..54), never trusted from anywhere else.
+pub(crate) fn row_of(m: &types::TalkMessage) -> TalkMessageRow {
+    let body = unb64(&m.body).unwrap_or_default();
+    let client = body.get(38..54).map(crate::hex).unwrap_or_default();
+    TalkMessageRow {
+        room: m.room,
+        seq: m.seq,
+        sender: m.sender,
+        kind: m.kind,
+        reference: m.r#ref.unwrap_or(0),
+        generation: m.r#gen,
+        at: ms(&m.at),
+        client,
+        body,
+        hidden: false,
+    }
+}
