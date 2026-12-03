@@ -35,6 +35,9 @@ public final class TalkAppModel {
     @ObservationIgnored private let makeTalk: MakeTalk
     @ObservationIgnored private let coreEvents: AsyncStream<CoreEvent>
     @ObservationIgnored private var listening: Task<Void, Never>?
+    /// The app is in the foreground: Talk's live stream runs (also for an
+    /// account that signs in meanwhile).
+    @ObservationIgnored private var inFront = false
     /// Told of a call coming in (the system's call screen, CallKit).
     @ObservationIgnored public var onIncoming: @MainActor (IncomingCall) -> Void = { _ in }
     /// Told when the unread count changes (the app's badge).
@@ -64,6 +67,7 @@ public final class TalkAppModel {
     /// The app came to the front: Talk's live stream starts, and Hearth's
     /// sign-in or sign-out meanwhile is followed.
     public func cameToFront() async {
+        inFront = true
         await session.cameToFront()
         talk?.start()
         list?.reload()
@@ -71,6 +75,7 @@ public final class TalkAppModel {
 
     /// The app went behind: the live stream stops (push takes over).
     public func wentBehind() {
+        inFront = false
         talk?.stop()
     }
 
@@ -165,6 +170,7 @@ public final class TalkAppModel {
             self.talk = talk
             keyState = talk.keyState()
             list = ChatListModel(talk: talk)
+            if inFront { talk.start() }
             updateUnread()
             listening?.cancel()
             listening = Task { [weak self] in
