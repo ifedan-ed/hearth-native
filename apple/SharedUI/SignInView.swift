@@ -13,7 +13,7 @@ struct SignInView: View {
     let title: String
     /// Whether "Sign in with a passkey" is offered: Hearth's app has the
     /// associated domain passkeys need; Hearth Talk has none yet.
-    let passkeys: Bool
+    let offersPasskeys: Bool
     /// Hearth Talk with Hearth's app on this device: "Continue with Hearth"
     /// asks Hearth's app for the sign-in (AppHandoff). Nil in Hearth.
     let handoff: HandoffOffer?
@@ -107,7 +107,7 @@ struct SignInView: View {
                 .accessibilityIdentifier("signin.submit")
             // Passkeys work for the Hearth whose domain the app's
             // associated domains name (where they were registered) alone.
-            if passkeys && current == LaunchSettings.builtInServer {
+            if offersPasskeys && current == LaunchSettings.builtInServer {
                 Button("Sign in with a passkey", systemImage: "person.badge.key") {
                     Task { await model.passkey(using: passkeys) }
                 }

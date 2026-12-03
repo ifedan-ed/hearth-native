@@ -14,7 +14,7 @@ struct RootView: View {
         let colours = HearthColours(primary: app.account?.primary ?? "")
         Group {
             switch app.phase {
-            case .signedOut: SignInView(model: app.signIn, origin: app.links.origin, title: "Hearth", passkeys: true, handoff: nil)
+            case .signedOut: SignInView(model: app.signIn, origin: app.links.origin, title: "Hearth", offersPasskeys: true, handoff: nil)
             case .signedIn(let account): SignedInView(account: account, host: app.links.origin.host())
             }
         }
