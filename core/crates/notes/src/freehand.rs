@@ -6,38 +6,100 @@
 //! original line by line (including its float loops) and is held to it
 //! point for point by tests/fixtures/freehand.json, made by the library.
 //!
-//! Only what Hearth uses is ported: no tapers, round caps, linear easing.
+//! Only what Hearth uses is ported: round caps or tapers with the two
+//! easings Hearth names, linear pressure easing.
 
 use std::f64::consts::PI;
 
-/// The options Hearth's ink passes (ink.ts, outline()).
+/// An easing of a taper.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Ease {
+    /// `t * (2 - t)` (the library's start default; Hearth's finger ends).
+    OutQuad,
+    /// `(t - 1)^3 + 1` (the library's end default).
+    OutCubic,
+}
+
+impl Ease {
+    fn at(self, t: f64) -> f64 {
+        match self {
+            Ease::OutQuad => t * (2.0 - t),
+            Ease::OutCubic => {
+                let u = t - 1.0;
+                u * u * u + 1.0
+            }
+        }
+    }
+}
+
+/// The options of perfect-freehand Hearth uses.
 #[derive(Debug, Clone, Copy)]
 pub struct Options {
-    /// The stroke's width in drawing units.
+    /// The base diameter.
     pub size: f64,
-    /// How much pressure thins the line (0.55 for pens, 0 for
-    /// highlighters).
+    /// How much pressure thins the line.
     pub thinning: f64,
-    /// How much the outline's edges are softened (0.5).
+    /// How much the outline's edges are softened.
     pub smoothing: f64,
-    /// How much the line follows behind the pointer (0.45).
+    /// How much the line follows behind the pointer.
     pub streamline: f64,
     /// Pressure made up from speed (a finger or mouse gave none).
     pub simulate: bool,
     /// The stroke is finished (its last point is taken as it is).
     pub last: bool,
+    /// The start's taper length (0: none) and its easing.
+    pub taper_start: f64,
+    /// The start taper's easing.
+    pub ease_start: Ease,
+    /// The end's taper length (0: none).
+    pub taper_end: f64,
+    /// The end taper's easing.
+    pub ease_end: Ease,
 }
 
 impl Options {
-    /// Hearth's pen or highlighter of width `size`.
-    pub fn hearth(size: f64, highlighter: bool, simulate: bool) -> Options {
-        Options {
+    /// Hearth's options for a stroke of width `size` (web/src/screens/
+    /// notes/ink.ts, outlinePoints(), as Saber's pens look):
+    ///   - a highlighter: an even width, round ends;
+    ///   - a finger or mouse (`simulate`): thinned a little by speed,
+    ///     both ends tapered over a few widths;
+    ///   - a pen: thinned and swelled by pressure, short tapers.
+    ///
+    /// `live`: the stroke still being drawn (its end not tapered yet).
+    pub fn hearth(size: f64, highlighter: bool, simulate: bool, live: bool) -> Options {
+        let base = Options {
             size,
-            thinning: if highlighter { 0.0 } else { 0.55 },
-            smoothing: 0.5,
-            streamline: 0.45,
-            simulate,
-            last: true,
+            thinning: 0.0,
+            smoothing: 0.62,
+            streamline: 0.5,
+            simulate: false,
+            last: !live,
+            taper_start: 0.0,
+            ease_start: Ease::OutQuad,
+            taper_end: 0.0,
+            ease_end: Ease::OutCubic,
+        };
+        if highlighter {
+            return Options { streamline: 0.6, ..base };
+        }
+        if simulate {
+            return Options {
+                size: size * 0.92,
+                thinning: 0.2,
+                simulate: true,
+                taper_start: size * 3.0,
+                taper_end: if live { 0.0 } else { size * 5.0 },
+                ease_end: Ease::OutQuad,
+                ..base
+            };
+        }
+        let thinning = 0.65;
+        Options {
+            size: size * 1.2 / (1.0 + thinning),
+            thinning,
+            taper_start: size * 1.5,
+            taper_end: if live { 0.0 } else { size * 2.5 },
+            ..base
         }
     }
 }
@@ -218,7 +280,10 @@ pub fn outline(points: &[[f64; 3]], o: &Options) -> Vec<V> {
         if first_radius.is_none() {
             first_radius = Some(radius);
         }
-        radius = radius.max(MIN_RADIUS);
+        let start_strength = if running < o.taper_start { o.ease_start.at(running / o.taper_start) } else { 1.0 };
+        let end_strength =
+            if total - running < o.taper_end { o.ease_end.at((total - running) / o.taper_end) } else { 1.0 };
+        radius = (radius * start_strength.min(end_strength)).max(MIN_RADIUS);
 
         let next_vector = if !is_last { points[i + 1].vector } else { points[i].vector };
         let next_dpr = if !is_last { dpr(vector, next_vector) } else { 1.0 };
@@ -272,27 +337,36 @@ pub fn outline(points: &[[f64; 3]], o: &Options) -> Vec<V> {
 
     let first = points[0].point;
     let last = if points.len() > 1 { points[points.len() - 1].point } else { add(points[0].point, [1.0, 1.0]) };
-    if points.len() == 1 {
-        // No tapers: a lone point is always a dot.
-        return dot(first, first_radius.unwrap_or(radius));
-    }
+    let tapered = o.taper_start != 0.0 || o.taper_end != 0.0;
     let mut start_cap = Vec::new();
-    if let Some(&r0) = right.first() {
-        let step = 1.0 / START_CAP_SEGMENTS;
-        let mut t = step;
-        while t <= 1.0 {
-            start_cap.push(rot_around(r0, first, FIXED_PI * t));
-            t += step;
-        }
-    }
-    let direction = per(neg(points[points.len() - 1].vector));
     let mut end_cap = Vec::new();
-    let start = prj(last, direction, radius);
-    let step = 1.0 / END_CAP_SEGMENTS;
-    let mut t = step;
-    while t < 1.0 {
-        end_cap.push(rot_around(start, last, FIXED_PI * 3.0 * t));
-        t += step;
+    if points.len() == 1 {
+        if !tapered || o.last {
+            return dot(first, first_radius.unwrap_or(radius));
+        }
+    } else {
+        if o.taper_start == 0.0
+            && let Some(&r0) = right.first()
+        {
+            let step = 1.0 / START_CAP_SEGMENTS;
+            let mut t = step;
+            while t <= 1.0 {
+                start_cap.push(rot_around(r0, first, FIXED_PI * t));
+                t += step;
+            }
+        }
+        let direction = per(neg(points[points.len() - 1].vector));
+        if o.taper_end != 0.0 {
+            end_cap.push(last);
+        } else {
+            let start = prj(last, direction, radius);
+            let step = 1.0 / END_CAP_SEGMENTS;
+            let mut t = step;
+            while t < 1.0 {
+                end_cap.push(rot_around(start, last, FIXED_PI * 3.0 * t));
+                t += step;
+            }
+        }
     }
     right.reverse();
     left.extend(end_cap);
@@ -324,6 +398,7 @@ mod tests {
         s: f64,
         hl: bool,
         simulate: bool,
+        live: bool,
         p: Vec<[f64; 3]>,
         outline: Vec<[f64; 2]>,
     }
@@ -332,7 +407,7 @@ mod tests {
     fn matches_perfect_freehand() {
         let cases: Vec<Case> = serde_json::from_str(include_str!("../tests/fixtures/freehand.json")).unwrap();
         for (n, c) in cases.iter().enumerate() {
-            let got = outline(&c.p, &Options::hearth(c.s, c.hl, c.simulate));
+            let got = outline(&c.p, &Options::hearth(c.s, c.hl, c.simulate, c.live));
             assert_eq!(got.len(), c.outline.len(), "stroke {n}: point count");
             for (g, w) in got.iter().zip(&c.outline) {
                 assert!((g[0] - w[0]).abs() < 1e-9 && (g[1] - w[1]).abs() < 1e-9, "stroke {n}: {g:?} != {w:?}");

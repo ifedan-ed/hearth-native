@@ -112,8 +112,16 @@ impl Block {
 
 /// The document's blocks.
 pub fn flatten(doc: &Node) -> Vec<Block> {
-    let mut out = Vec::with_capacity(doc.content.len());
-    for n in &doc.content {
+    flatten_nodes(&doc.content).0
+}
+
+/// Top-level nodes' blocks, and where each node's blocks start (an edit
+/// rebuilds only the nodes around it: see PageSession::edit).
+pub fn flatten_nodes(nodes: &[Node]) -> (Vec<Block>, Vec<usize>) {
+    let mut out = Vec::with_capacity(nodes.len());
+    let mut starts = Vec::with_capacity(nodes.len());
+    for n in nodes {
+        starts.push(out.len());
         let mut mine = Vec::new();
         let ok = flat_node(n, 0, 0, &mut mine).is_some() && build(&mine) == std::slice::from_ref(n);
         if ok {
@@ -122,7 +130,7 @@ pub fn flatten(doc: &Node) -> Vec<Block> {
             out.push(Block { kind: Kind::Opaque, node: Some(n.clone()), ..Default::default() });
         }
     }
-    out
+    (out, starts)
 }
 
 /// Flattens one node at a list depth and quote level. None: it has no

@@ -174,7 +174,8 @@ impl Store {
     /// The notebooks in Hearth's order.
     pub fn note_books(&self) -> Result<Vec<NoteBook>, Error> {
         let conn = self.conn();
-        let mut st = conn.prepare_cached("SELECT id, name, color, path, shared, owner, can_edit FROM note_books ORDER BY pos")?;
+        let mut st =
+            conn.prepare_cached("SELECT id, name, color, path, shared, owner, can_edit FROM note_books ORDER BY pos")?;
         let rows = st.query_map([], |r| {
             Ok(NoteBook {
                 id: r.get(0)?,
@@ -193,7 +194,8 @@ impl Store {
     pub fn note_sections(&self) -> Result<Vec<NoteSection>, Error> {
         let conn = self.conn();
         let mut st = conn.prepare_cached("SELECT id, book, name, color FROM note_sections ORDER BY pos")?;
-        let rows = st.query_map([], |r| Ok(NoteSection { id: r.get(0)?, book: r.get(1)?, name: r.get(2)?, color: r.get(3)? }))?;
+        let rows = st
+            .query_map([], |r| Ok(NoteSection { id: r.get(0)?, book: r.get(1)?, name: r.get(2)?, color: r.get(3)? }))?;
         Ok(rows.collect::<Result<_, _>>()?)
     }
 
@@ -319,10 +321,8 @@ impl Store {
     /// The device's state after a local edit: kept at once, so a crash
     /// loses nothing typed.
     pub fn set_note_state(&self, id: &str, state: &[u8], dirty: bool) -> Result<(), Error> {
-        self.conn().execute(
-            "UPDATE note_bodies SET state = ?2, dirty = ?3 WHERE id = ?1",
-            params![id, state, dirty],
-        )?;
+        self.conn()
+            .execute("UPDATE note_bodies SET state = ?2, dirty = ?3 WHERE id = ?1", params![id, state, dirty])?;
         Ok(())
     }
 

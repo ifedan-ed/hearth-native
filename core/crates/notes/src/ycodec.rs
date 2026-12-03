@@ -26,7 +26,7 @@ use yrs::types::text::YChange;
 use yrs::updates::decoder::Decode;
 use yrs::updates::encoder::Encode;
 use yrs::{
-    Any, Doc, GetString, Options, OffsetKind, ReadTxn, StateVector, Text, Transact, TransactionMut, Update, Xml,
+    Any, Doc, GetString, OffsetKind, Options, ReadTxn, StateVector, Text, Transact, TransactionMut, Update, Xml,
     XmlElementPrelim, XmlElementRef, XmlFragment, XmlFragmentRef, XmlOut, XmlTextPrelim, XmlTextRef,
 };
 
@@ -96,6 +96,13 @@ impl YPage {
         self.doc.transact().state_vector().encode_v1()
     }
 
+    /// What this document holds beyond the state vector `sv` (empty:
+    /// from nothing), as one update.
+    pub fn diff_since(&self, sv: &[u8]) -> Vec<u8> {
+        let sv = StateVector::decode_v1(sv).unwrap_or_default();
+        self.doc.transact().encode_state_as_update_v1(&sv)
+    }
+
     /// Whether this document holds everything the state vector `sv`
     /// describes (a base the device built its edits on). When it does not,
     /// the device's edits name items this document never had: Hearth
@@ -132,11 +139,19 @@ impl YPage {
     ///
     /// [`read`]: YPage::read
     pub fn reconcile(&self, current: &Node, target: &Node) -> Vec<u8> {
-        if current.content == target.content {
+        self.reconcile_top(0, &current.content, &target.content)
+    }
+
+    /// [`YPage::reconcile`] for a run of the document's top-level nodes:
+    /// those from `at` on, `current` now, become `target` (the rest of the
+    /// document is not looked at: a keystroke costs the nodes around it,
+    /// not the page).
+    pub fn reconcile_top(&self, at: u32, current: &[Node], target: &[Node]) -> Vec<u8> {
+        if current == target {
             return Vec::new();
         }
         let mut txn = self.doc.transact_mut();
-        reconcile_children(&mut txn, &Parent::Fragment(self.frag.clone()), &current.content, &target.content);
+        reconcile_at(&mut txn, &Parent::Fragment(self.frag.clone()), at, current, target);
         txn.encode_update_v1()
     }
 }
@@ -257,10 +272,8 @@ fn read_text<T: ReadTxn>(txn: &T, t: &XmlTextRef) -> Vec<Node> {
     let mut out = Vec::new();
     for d in t.diff(txn, YChange::identity) {
         let yrs::Out::Any(Any::String(s)) = d.insert else { continue };
-        let mut marks: Vec<Mark> = d
-            .attributes
-            .map(|a| a.iter().filter_map(|(k, v)| mark_of(k, v)).collect())
-            .unwrap_or_default();
+        let mut marks: Vec<Mark> =
+            d.attributes.map(|a| a.iter().filter_map(|(k, v)| mark_of(k, v)).collect()).unwrap_or_default();
         marks.sort();
         out.push(Node::text(&s, marks));
     }
@@ -341,6 +354,12 @@ fn to_json(a: &Any) -> Value {
 
 /// Changes `parent`'s children from `cur` to `want` (see YPage::reconcile).
 fn reconcile_children(txn: &mut TransactionMut, parent: &Parent, cur: &[Node], want: &[Node]) {
+    reconcile_at(txn, parent, 0, cur, want)
+}
+
+/// [`reconcile_children`] for the children from index `base` on (`cur`
+/// being what is there).
+fn reconcile_at(txn: &mut TransactionMut, parent: &Parent, base: u32, cur: &[Node], want: &[Node]) {
     let a = items(cur);
     let b = items(want);
     // Equal items at the start and the end stay as they are.
@@ -358,7 +377,7 @@ fn reconcile_children(txn: &mut TransactionMut, parent: &Parent, cur: &[Node], w
     let paired = am.len().min(bm.len());
     let mut k = 0;
     while k < paired && same_shape(&am[k], &bm[k]) {
-        let at = (head + k) as u32;
+        let at = base + (head + k) as u32;
         match (parent.get(txn, at), &am[k], &bm[k]) {
             (Some(XmlOut::Element(e)), Item::Elem(x), Item::Elem(y)) => {
                 for key in x.attrs.keys() {
@@ -379,7 +398,7 @@ fn reconcile_children(txn: &mut TransactionMut, parent: &Parent, cur: &[Node], w
         }
         k += 1;
     }
-    let at = (head + k) as u32;
+    let at = base + (head + k) as u32;
     let gone = (am.len() - k) as u32;
     if gone > 0 {
         parent.remove(txn, at, gone);

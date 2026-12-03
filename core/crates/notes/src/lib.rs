@@ -7,17 +7,104 @@
 //!   - ycodec: its co-editing state (Yjs, as the web keeps it), so edits
 //!     on a phone are updates that merge with the web's;
 //!   - blocks: the flat list of lines the native editors draw, and back;
-//!   - merge: three-way merge of blocks, for edits made offline against a
-//!     page that changed meanwhile in a way updates cannot merge;
+//!   - lines: those blocks in the editors' shape (runs with flags, cells);
+//!   - merge: three-way merge of lines, for edits made offline against a
+//!     page whose co-editing state Hearth started anew meanwhile;
+//!   - session: one open page (its edits, Hearth's relay, saving);
+//!   - sync: the notebooks and pages, lists, search, pages made, moved,
+//!     deleted and pinned, files of a page;
 //!   - ink, freehand: drawings in Hearth's ink files;
-//!   - the rest: syncing with Hearth (tree, pages, offline queue), the
-//!     open page's session, the lists and search.
+//!   - list: the lists' date groups (Today, Previous 7 Days, ...).
 
 pub mod blocks;
 pub mod doc;
 pub mod freehand;
 pub mod ink;
+pub mod lines;
+pub mod list;
+pub mod merge;
+pub mod session;
+pub mod sync;
 pub mod ycodec;
+
+pub use session::PageSession;
+pub use sync::Notes;
+
+use hearth_core_api::{Error as ApiError, types};
+
+/// What the core tells the app about Notes, from any thread.
+pub trait NotesSink: Send + Sync {
+    /// The lists' rows changed: read them again if shown.
+    fn list_changed(&self);
+    /// An open page changed from elsewhere (take its changes), or was
+    /// brought up to date.
+    fn page_changed(&self, id: &str);
+    /// A page made on the device got Hearth's id.
+    fn page_renamed(&self, from: &str, to: &str);
+}
+
+/// What can go wrong.
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    /// A call to Hearth failed.
+    #[error(transparent)]
+    Api(#[from] ApiError),
+    /// The store failed.
+    #[error(transparent)]
+    Store(#[from] hearth_core_store::Error),
+    /// No such page on the device.
+    #[error("not on this device")]
+    NotFound,
+    /// The page may only be read.
+    #[error("read only")]
+    ReadOnly,
+    /// The page is not on Hearth yet (a file cannot be added to it).
+    #[error("not on Hearth yet")]
+    NotOnHearth,
+    /// Anything else (a broken state).
+    #[error("{0}")]
+    Internal(String),
+}
+
+/// Base64 as Hearth's JSON carries bytes (standard, padded).
+pub(crate) mod b64 {
+    use base64::Engine;
+    use base64::engine::general_purpose::STANDARD;
+
+    pub(crate) fn encode(b: &[u8]) -> String {
+        STANDARD.encode(b)
+    }
+
+    pub(crate) fn decode(s: &str) -> Result<Vec<u8>, super::Error> {
+        STANDARD.decode(s).map_err(|e| super::Error::Internal(format!("base64: {e}")))
+    }
+}
+
+/// Hearth's document type to the core's (the same JSON).
+pub(crate) fn from_api_doc(n: &types::Node) -> doc::Node {
+    serde_json::to_value(n)
+        .and_then(serde_json::from_value::<doc::Node>)
+        .map(doc::Node::normalized)
+        .unwrap_or_else(|_| doc::Node::empty_doc())
+}
+
+/// The core's document to Hearth's type.
+pub(crate) fn to_api_doc(n: &doc::Node) -> types::Node {
+    serde_json::to_value(n).and_then(serde_json::from_value).unwrap_or_default()
+}
+
+/// RFC 3339 to Unix milliseconds; 0 for a time Hearth did not send.
+pub(crate) fn millis(s: &str) -> i64 {
+    time::OffsetDateTime::parse(s, &time::format_description::well_known::Rfc3339)
+        .map(|t| (t.unix_timestamp_nanos() / 1_000_000) as i64)
+        .unwrap_or(0)
+}
+
+/// A list row's second line: the page's first words, one line.
+pub(crate) fn snippet_of(plain: &str) -> String {
+    let words: String = plain.split_whitespace().collect::<Vec<_>>().join(" ");
+    words.chars().take(160).collect()
+}
 
 #[cfg(test)]
 mod tests;

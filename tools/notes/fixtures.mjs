@@ -8,7 +8,8 @@
 //
 // What it writes, per syntax vector of Hearth's docs/notes-syntax:
 //   yjs/<name>.bin  the co-editing state the web makes from the vector's
-//                   document (prosemirrorJSONToYDoc, field "default"),
+//                   document (prosemirrorJSONToYDoc's conversion, field
+//                   "default", client id 1),
 //                   which the core must read back to the same document;
 //   freehand.json   perfect-freehand's outlines for a set of strokes, which
 //                   the core's port must match point for point.
@@ -28,7 +29,7 @@ import { TaskItem, TaskList } from '@tiptap/extension-list'
 import { TableKit } from '@tiptap/extension-table'
 import Highlight from '@tiptap/extension-highlight'
 import { Node as PMNode } from '@tiptap/pm/model'
-import { prosemirrorJSONToYDoc, yDocToProsemirrorJSON } from '@tiptap/y-tiptap'
+import { prosemirrorToYXmlFragment, yDocToProsemirrorJSON } from '@tiptap/y-tiptap'
 import * as Y from 'yjs'
 import { getStroke } from 'perfect-freehand'
 
@@ -104,7 +105,11 @@ let count = 0
 for (const f of fs.readdirSync(vectors).filter((f) => f.endsWith('.json')).sort()) {
   const json = JSON.parse(fs.readFileSync(path.join(vectors, f), 'utf8'))
   PMNode.fromJSON(schema, json).check()
-  const ydoc = prosemirrorJSONToYDoc(schema, json, 'default')
+  // prosemirrorJSONToYDoc's own conversion, on a document with a fixed
+  // client id so the fixtures are the same bytes on every run.
+  const ydoc = new Y.Doc()
+  ydoc.clientID = 1
+  prosemirrorToYXmlFragment(PMNode.fromJSON(schema, json), ydoc.getXmlFragment('default'))
   fs.writeFileSync(path.join(out, 'yjs', f.replace(/\.json$/, '.bin')), Y.encodeStateAsUpdate(ydoc))
   fs.copyFileSync(path.join(vectors, f), path.join(out, 'yjs', f))
   count++
@@ -112,18 +117,43 @@ for (const f of fs.readdirSync(vectors).filter((f) => f.endsWith('.json')).sort(
 
 // Strokes for the outline port: a pen with pressure, a finger (no
 // pressure: 0.5 throughout, simulated), a highlighter, a dot, a fast
-// zig-zag. The options are the web's (ink.ts, outline()).
+// zig-zag, a two-point dash, each finished and one still being drawn.
+// The options are the web's (ink.ts, outlinePoints(), as live since
+// notes-ink-2): copied here, so a change on the web shows as a failing
+// fixture until the port follows.
+function outlinePoints(s, simulate, live) {
+  const common = { smoothing: 0.62, streamline: 0.5, last: !live }
+  if (s.hl) return getStroke(s.p, { ...common, size: s.s, thinning: 0, streamline: 0.6, simulatePressure: false })
+  if (simulate) {
+    const thinning = 0.2
+    return getStroke(s.p, {
+      ...common, size: s.s * 0.92, thinning, simulatePressure: true,
+      start: { taper: s.s * 3, easing: (t) => t * (2 - t) },
+      end: { taper: live ? 0 : s.s * 5, easing: (t) => t * (2 - t) },
+    })
+  }
+  const thinning = 0.65
+  return getStroke(s.p, {
+    ...common, size: (s.s * 1.2) / (1 + thinning), thinning, simulatePressure: false,
+    start: { taper: s.s * 1.5 },
+    end: { taper: live ? 0 : s.s * 2.5 },
+  })
+}
 const line = (n, f) => Array.from({ length: n }, (_, i) => f(i))
 const strokes = [
-  { s: 4, hl: false, p: line(40, (i) => [10 + i * 5, 50 + Math.sin(i / 4) * 20, 0.3 + (i % 10) / 20]) },
-  { s: 2, hl: false, p: line(25, (i) => [100 + i * 3, 30 + i * 2, 0.5]) },
+  { s: 3, hl: false, p: line(40, (i) => [10 + i * 5, 50 + Math.sin(i / 4) * 20, 0.3 + (i % 10) / 20]) },
+  { s: 1.5, hl: false, p: line(25, (i) => [100 + i * 3, 30 + i * 2, 0.5]) },
   { s: 18, hl: true, p: line(30, (i) => [20 + i * 8, 120, 0.5]) },
-  { s: 7, hl: false, p: [[50, 50, 0.5]] },
-  { s: 4, hl: false, p: line(20, (i) => [200 + (i % 2) * 30, 10 + i * 6, 0.7]) },
+  { s: 5, hl: false, p: [[50, 50, 0.5]] },
+  { s: 5, hl: false, p: [[50, 50, 0.7]] },
+  { s: 3, hl: false, p: line(20, (i) => [200 + (i % 2) * 30, 10 + i * 6, 0.7]) },
+  { s: 3, hl: false, p: [[10, 10, 0.5], [60, 40, 0.5]] },
+  { s: 5, hl: false, p: line(60, (i) => [i * 4, 100 + Math.cos(i / 6) * 30, 0.5]) },
 ]
-const freehand = strokes.map((st) => {
+const freehand = []
+for (const st of strokes) {
   const simulate = st.p.every((p) => p[2] === 0.5)
-  return { ...st, simulate, outline: getStroke(st.p, { size: st.s, thinning: st.hl ? 0 : 0.55, smoothing: 0.5, streamline: 0.45, simulatePressure: simulate, last: true }) }
-})
+  for (const live of [false, true]) freehand.push({ ...st, simulate, live, outline: outlinePoints(st, simulate, live) })
+}
 fs.writeFileSync(path.join(out, 'freehand.json'), JSON.stringify(freehand))
 console.log(`wrote ${count} states and ${freehand.length} outlines`)

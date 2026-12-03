@@ -96,3 +96,5 @@ notes-page-updates
 notes-page-join
 notes-page-leave
 notes-search
+# The live event stream (server-sent events), read by the core
+events stream

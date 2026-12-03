@@ -23,6 +23,13 @@
 //!     their conditions, thumbnails, favourites, recent, search and
 //!     sharing (shares.rs); `POST /standin/reset` puts the tree back as it
 //!     started, for tests that change it;
+//!   - Notes (notes.rs): two notebooks of everyday pages changed at fixed
+//!     distances from the start (Today, last week, ...), pages made,
+//!     saved, renamed, moved and deleted, live co-editing as Hearth relays
+//!     it (Yjs states and numbered updates, presence, the event stream
+//!     `GET /api/v1/events`), files beside the pages, and
+//!     `POST /standin/notes/web-edit` `{"page", "append"}`: another person
+//!     adding a line on the web, relayed to the page's viewers;
 //!   - native releases for the in-app updater (releases.rs): nothing until
 //!     a test offers a build with `POST /standin/release` (and nothing
 //!     again after `{"case":"none"}`; `/standin/reset` leaves the offer, so
@@ -51,6 +58,7 @@ use tiny_http::{Header, Method, Request, Response, Server};
 
 mod dav;
 mod files;
+mod notes;
 mod png;
 mod releases;
 mod shares;
@@ -79,6 +87,7 @@ fn main() {
     });
     let state = Arc::new(Mutex::new(State {
         tree: files::Tree::fixed(),
+        notes: notes::Notes::fixed(),
         releases: apk.map(releases::Releases::new).unwrap_or_default(),
         reports: Vec::new(),
         ..State::default()
@@ -110,6 +119,19 @@ fn handle(state: &Mutex<State>, mut req: Request) {
         let _ = w.write_all(b"NO NETWORK\r\n\r\n");
         let _ = w.flush();
         return;
+    }
+    // Notes' event stream: written by hand outside the lock.
+    if *req.method() == Method::Get && url.path() == "/api/v1/events" {
+        let bearer = headers
+            .iter()
+            .find(|(k, _)| k == "authorization")
+            .map(|(_, v)| v.trim_start_matches("Bearer ").to_string());
+        if let Some(token) = bearer.filter(|t| state.sessions.contains(t)) {
+            let rx = state.notes.subscribe(&token);
+            drop(state);
+            notes::write_stream(req.into_writer(), rx);
+            return;
+        }
     }
     let answer = state.answer(req.method(), &url, &headers, body);
     drop(state);
@@ -161,6 +183,8 @@ struct State {
     tickets: HashSet<String>,
     /// Contacts, calendars and tasks over DAV, and the app passwords.
     dav: dav::Dav,
+    /// Notes: notebooks, pages, co-editing and the event stream.
+    notes: notes::Notes,
     /// The native builds offered to the in-app updater.
     releases: releases::Releases,
     /// Problem reports the apps sent (`GET /standin/reports` lists them).
@@ -189,6 +213,7 @@ impl State {
         if *m == Method::Post && url.path() == "/standin/reset" {
             self.tree = files::Tree::fixed();
             self.dav.reset();
+            self.notes.reset();
             self.wiped = false;
             self.down = false;
             return json_answer(204, &Value::Null);
@@ -211,6 +236,11 @@ impl State {
         if self.wiped && bearer == "s-wipe" && url.path().starts_with("/api/v1/") {
             let (status, answer) = problem(401, "device_wiped", "This device was wiped");
             return json_answer(status, &answer);
+        }
+        if (signed_in || url.path().starts_with("/standin/notes/"))
+            && let Some(res) = self.notes.route(m, url, &bearer, &raw)
+        {
+            return res;
         }
         let body: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
         let host = headers.iter().find(|(k, _)| k == "host").map(|(_, v)| v.as_str()).unwrap_or("127.0.0.1");

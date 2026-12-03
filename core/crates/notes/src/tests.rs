@@ -120,3 +120,100 @@ fn core_states_for_the_web() {
         std::fs::write(dir.join(format!("{name}.edit.json")), serde_json::to_vec(next).unwrap()).unwrap();
     }
 }
+
+#[test]
+fn every_vector_survives_the_editors_lines() {
+    use crate::lines::{block_of, line_of};
+    for (name, doc, _) in vectors() {
+        let blocks = flatten(&doc);
+        let back: Vec<_> = blocks.iter().map(|b| block_of(&line_of(b))).collect();
+        assert_eq!(build_doc(&back), doc, "{name}");
+    }
+}
+
+/// A store and sink for sessions in tests.
+struct NoSink;
+impl crate::NotesSink for NoSink {
+    fn list_changed(&self) {}
+    fn page_changed(&self, _: &str) {}
+    fn page_renamed(&self, _: &str, _: &str) {}
+}
+
+/// Random edits of every kind the editors make, on every vector: each
+/// edit rebuilds only the nodes around it, and the session checks (in a
+/// debug build) that this is what the whole page rebuilt gives; the Yjs
+/// state must read as the session's document after every edit.
+#[test]
+fn random_edits_stay_exact() {
+    use crate::blocks::{Block, Kind};
+    use crate::session::PageSession;
+    use hearth_core_store::{NotePageRow, Store};
+    use std::sync::Arc;
+    let mut seed: u64 = 0x2545_f491_4f6c_dd1d;
+    let mut rnd = move |n: usize| {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        (seed % n.max(1) as u64) as usize
+    };
+    let kinds = [Kind::Paragraph, Kind::Heading, Kind::Bullet, Kind::Ordered, Kind::Task, Kind::Code, Kind::Rule];
+    for (name, doc, state) in vectors() {
+        let store = Arc::new(Store::in_memory().unwrap());
+        let row = NotePageRow {
+            id: format!("p-{name}"),
+            section: 1,
+            title: name.clone(),
+            snippet: String::new(),
+            created: 0,
+            updated: 0,
+            level: 0,
+            placed: false,
+        };
+        store.put_note_page(&row).unwrap();
+        let body = hearth_core_store::NoteBody {
+            id: row.id.clone(),
+            base_doc: serde_json::to_string(&doc).unwrap(),
+            etag: String::new(),
+            path: String::new(),
+            can_edit: true,
+            base_sv: Vec::new(),
+            yseq: 0,
+            state: state.clone(),
+            acked: Vec::new(),
+            dirty: false,
+        };
+        store.put_note_body(&body).unwrap();
+        let s = PageSession::open(store, Arc::new(NoSink), &row).unwrap();
+        for _ in 0..40 {
+            let blocks = s.blocks();
+            let at = rnd(blocks.len() + 1);
+            let remove = rnd((blocks.len() - at).min(3) + 1);
+            let mut insert = Vec::new();
+            for _ in 0..rnd(3) {
+                let kind = kinds[rnd(kinds.len())];
+                let mut b = Block::paragraph(vec![Node::text("typed", vec![])]);
+                b.kind = kind;
+                if kind.is_item() {
+                    b.depth = 1 + rnd(3) as u32;
+                }
+                if kind == Kind::Heading {
+                    b.attrs.insert("level".into(), serde_json::json!(2));
+                }
+                if kind == Kind::Rule {
+                    b.inline.clear();
+                }
+                insert.push(b);
+            }
+            if let Some(b) = blocks.get(at).filter(|b| b.kind.has_text() && rnd(2) == 0) {
+                // Typing in a line: its first run grows.
+                let mut b = b.clone();
+                b.inline.push(Node::text("x", vec![]));
+                insert = vec![b];
+            }
+            s.edit(at, remove.min(blocks.len() - at), insert).unwrap();
+        }
+        // The Yjs state holds exactly the session's document.
+        let lines = s.blocks();
+        assert_eq!(crate::blocks::build_doc(&lines).normalized(), s.read_state(), "{name}");
+    }
+}

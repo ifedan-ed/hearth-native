@@ -18,6 +18,9 @@ base64.workspace = true
 ring.workspace = true
 sha2.workspace = true
 tiny_http = "0.12"
+# Notes' pages and their Yjs states, for the stand-in's web edit
+# (notes.rs).
+hearth-core-notes.workspace = true
 url.workspace = true
 
 [dev-dependencies]
@@ -27,6 +30,8 @@ hearth-core-ffi.workspace = true
 hearth-core-dav.workspace = true
 tokio.workspace = true
 tempfile = "3"
+# The tests' own calls to the stand-in's controls (tests/notes.rs).
+reqwest.workspace = true
 
 [lints]
 workspace = true

@@ -1,0 +1,818 @@
+//! One open page: what the editor draws (the title and the blocks), its
+//! edits turned into Yjs updates, and the work behind it while it is open
+//! ([`PageSession::run`]): bringing the page up to date with Hearth,
+//! sending the edits to Hearth's relay as they are made, taking the other
+//! editors' updates from Hearth's event stream, and saving the page's
+//! file a moment after typing stops, as the web editor does
+//! (web/src/screens/notes/collab.ts and PageEditor.tsx in Hearth).
+//!
+//! Everything the editor calls is synchronous and touches only memory:
+//! a keystroke never waits for the store or the network. The run loop
+//! keeps the store and Hearth in step behind it.
+
+use crate::blocks::{self, Block, Splice};
+use crate::doc::Node;
+use crate::merge::merge3;
+use crate::ycodec::YPage;
+use crate::{Error, NotesSink, b64, from_api_doc, millis, snippet_of, to_api_doc};
+use hearth_core_api::{Client, Error as ApiError, types};
+use hearth_core_store::{NoteBody, NotePageRow, Store};
+use std::collections::BTreeSet;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+use tokio::sync::Notify;
+
+/// How long after the last edit the page's file is written (the web's
+/// SAVE_AFTER).
+pub const SAVE_AFTER: Duration = Duration::from_millis(1500);
+
+/// How often presence is told again while the page is open (Hearth
+/// forgets a viewer after 70 s).
+const PRESENCE_EVERY: Duration = Duration::from_secs(30);
+
+/// How long the loop waits before trying Hearth again after it could
+/// not be reached (doubling up to a minute).
+const RETRY_FIRST: Duration = Duration::from_secs(2);
+
+/// An open page.
+pub struct PageSession {
+    store: Arc<Store>,
+    sink: Arc<dyn NotesSink>,
+    inner: Mutex<Inner>,
+    /// A local edit or title change was made (the loop sends it).
+    edited: Notify,
+    closed: AtomicBool,
+}
+
+/// The page's state in memory.
+struct Inner {
+    /// The page's id (changes once when a page made on the device gets
+    /// Hearth's).
+    id: String,
+    section: i64,
+    title: String,
+    /// The title changed and Hearth has not been told.
+    title_dirty: bool,
+    can_edit: bool,
+    path: String,
+    y: YPage,
+    /// The document the Yjs state holds (y.read(), kept rather than read
+    /// again after each edit).
+    doc: Node,
+    blocks: Vec<Block>,
+    /// Where each top-level node's blocks start.
+    tops: Vec<usize>,
+    /// Changes from elsewhere not yet taken by the editor.
+    remote: Vec<Splice>,
+    /// The document and file as last agreed with Hearth.
+    base_doc: Node,
+    etag: String,
+    base_sv: Vec<u8>,
+    /// Every relayed update up to seq is in `y`; `applied` holds numbers
+    /// above it that arrived out of order.
+    seq: i64,
+    applied: BTreeSet<i64>,
+    /// What Hearth's relay holds (a state vector).
+    acked: Vec<u8>,
+    /// Edits Hearth has not written into the file.
+    dirty: bool,
+    /// Edits not yet sent to the relay.
+    unsent: bool,
+    last_edit: Instant,
+    /// Hearth has a live co-editing state for this page that `y` follows.
+    live: bool,
+    /// The page has been brought up to date with Hearth in this session.
+    synced: bool,
+}
+
+impl PageSession {
+    /// The page from the device: its kept body, or (never opened here)
+    /// an empty page to be filled by the first sync.
+    pub(crate) fn open(
+        store: Arc<Store>,
+        sink: Arc<dyn NotesSink>,
+        row: &NotePageRow,
+    ) -> Result<Arc<PageSession>, Error> {
+        let body = store.note_body(&row.id)?;
+        let (y, base_doc, etag, path, can_edit, base_sv, seq, acked, dirty) = match body {
+            Some(b) => {
+                let y = YPage::from_state(&b.state).map_err(|e| Error::Internal(e.to_string()))?;
+                let base: Node = serde_json::from_str(&b.base_doc).unwrap_or_else(|_| Node::empty_doc());
+                (y, base, b.etag, b.path, b.can_edit, b.base_sv, b.yseq, b.acked, b.dirty)
+            }
+            None => {
+                let y = YPage::new();
+                let doc = Node::empty_doc();
+                if row.id.starts_with("local-") {
+                    y.seed(&doc);
+                }
+                (y, doc, String::new(), String::new(), true, Vec::new(), 0, Vec::new(), row.id.starts_with("local-"))
+            }
+        };
+        let doc = y.read();
+        let (blocks, tops) = blocks::flatten_nodes(&doc.content);
+        Ok(Arc::new(PageSession {
+            store,
+            sink,
+            inner: Mutex::new(Inner {
+                id: row.id.clone(),
+                section: row.section,
+                title: row.title.clone(),
+                title_dirty: false,
+                can_edit,
+                path,
+                y,
+                doc,
+                blocks,
+                tops,
+                remote: Vec::new(),
+                base_doc,
+                etag,
+                base_sv,
+                seq,
+                applied: BTreeSet::new(),
+                acked,
+                dirty,
+                unsent: dirty,
+                last_edit: Instant::now(),
+                live: false,
+                synced: false,
+            }),
+            edited: Notify::new(),
+            closed: AtomicBool::new(false),
+        }))
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, Inner> {
+        self.inner.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// The page's id now.
+    pub fn id(&self) -> String {
+        self.lock().id.clone()
+    }
+
+    /// The page's title.
+    pub fn title(&self) -> String {
+        self.lock().title.clone()
+    }
+
+    /// The person may edit the page.
+    pub fn can_edit(&self) -> bool {
+        self.lock().can_edit
+    }
+
+    /// The page's file in the person's Files (empty until Hearth has it).
+    pub fn path(&self) -> String {
+        self.lock().path.clone()
+    }
+
+    /// The page's blocks as they are now.
+    pub fn blocks(&self) -> Vec<Block> {
+        self.lock().blocks.clone()
+    }
+
+    /// Changes made elsewhere since the last call, in order, for the
+    /// editor to apply to what it shows.
+    pub fn take_remote(&self) -> Vec<Splice> {
+        std::mem::take(&mut self.lock().remote)
+    }
+
+    /// The editor replaced `remove` blocks at `at` with `insert`. Answers
+    /// a correction when the page holds the change in another form (a
+    /// list's depth evened out, a new list marked): the editor applies it
+    /// to stay in step.
+    pub fn edit(&self, at: usize, remove: usize, insert: Vec<Block>) -> Result<Option<Splice>, Error> {
+        let mut g = self.lock();
+        if !g.can_edit {
+            return Err(Error::ReadOnly);
+        }
+        if at + remove > g.blocks.len() {
+            return Err(Error::Internal(format!("edit {at}+{remove} past {} blocks", g.blocks.len())));
+        }
+        // A page always keeps a line (ProseMirror's document holds one
+        // block at least).
+        let insert =
+            if remove == g.blocks.len() && insert.is_empty() { vec![Block::paragraph(vec![])] } else { insert };
+        // Only the top-level nodes the edit touches, with one on each
+        // side (a new item may join the list before it; a removed line
+        // may join the lists around it), are built again: their blocks
+        // start and end at node boundaries the edit cannot move.
+        let inner = &mut *g;
+        let n = inner.tops.len();
+        let node_of = |b: usize| inner.tops.partition_point(|&s| s <= b).saturating_sub(1);
+        let (t0, t1) = if n == 0 {
+            (0, 0)
+        } else {
+            (node_of(at).saturating_sub(1), (node_of((at + remove).max(1) - 1).max(node_of(at)) + 2).min(n))
+        };
+        let b0 = inner.tops.get(t0).copied().unwrap_or(0);
+        let b1 = inner.tops.get(t1).copied().unwrap_or(inner.blocks.len());
+        let mut wanted: Vec<Block> = Vec::with_capacity(b1 - b0 - remove + insert.len());
+        wanted.extend_from_slice(&inner.blocks[b0..at]);
+        wanted.extend(insert);
+        wanted.extend_from_slice(&inner.blocks[at + remove..b1]);
+        let nodes: Vec<Node> = blocks::build(&wanted).into_iter().map(Node::normalized).collect();
+        let update = inner.y.reconcile_top(t0 as u32, &inner.doc.content[t0..t1], &nodes);
+        let (held, starts) = blocks::flatten_nodes(&nodes);
+        let mut fix = blocks::diff(&wanted, &held);
+        fix.at += b0;
+        // The node and block lists with the run replaced; the starts after
+        // it move by the change in length.
+        let grow = held.len() as isize - (b1 - b0) as isize;
+        inner.doc.content.splice(t0..t1, nodes);
+        inner.blocks.splice(b0..b1, held);
+        let after: Vec<usize> = inner.tops[t1..].iter().map(|&s| (s as isize + grow) as usize).collect();
+        inner.tops.truncate(t0);
+        inner.tops.extend(starts.into_iter().map(|s| s + b0));
+        inner.tops.extend(after);
+        #[cfg(debug_assertions)]
+        {
+            // The run rebuilt alone is what the whole page rebuilt gives.
+            let whole = blocks::build_doc(&inner.blocks).normalized();
+            debug_assert_eq!(whole.content, inner.doc.content, "an edit's run rebuilt alone differs");
+        }
+        if !update.is_empty() {
+            inner.dirty = true;
+            inner.unsent = true;
+            inner.last_edit = Instant::now();
+        }
+        drop(g);
+        self.edited.notify_one();
+        Ok((!fix.is_empty()).then_some(fix))
+    }
+
+    /// Renames the page (the editor's first line).
+    pub fn set_title(&self, title: &str) {
+        let mut g = self.lock();
+        if g.title == title {
+            return;
+        }
+        g.title = title.to_string();
+        g.title_dirty = true;
+        g.last_edit = Instant::now();
+        drop(g);
+        self.edited.notify_one();
+    }
+
+    /// Stops the run loop: it sends and saves what is left, then ends.
+    pub fn close(&self) {
+        self.closed.store(true, Ordering::SeqCst);
+        self.edited.notify_one();
+    }
+
+    /// The document as the Yjs state holds it (read from the state, not
+    /// the copy kept beside it), for tests.
+    #[cfg(test)]
+    pub(crate) fn read_state(&self) -> Node {
+        self.lock().y.read()
+    }
+
+    /// Whether the page was closed (its run has ended or is ending).
+    pub fn is_closed(&self) -> bool {
+        self.closed.load(Ordering::SeqCst)
+    }
+
+    /// Whether everything is with Hearth (nothing to send or save).
+    pub fn settled(&self) -> bool {
+        let g = self.lock();
+        !g.dirty && !g.unsent && !g.title_dirty && !g.id.starts_with("local-")
+    }
+
+    /// Keeps the page's state on the device (a crash loses nothing typed
+    /// before this).
+    pub(crate) fn persist(&self) -> Result<(), Error> {
+        let g = self.lock();
+        let body = NoteBody {
+            id: g.id.clone(),
+            base_doc: serde_json::to_string(&g.base_doc).unwrap_or_default(),
+            etag: g.etag.clone(),
+            path: g.path.clone(),
+            can_edit: g.can_edit,
+            base_sv: g.base_sv.clone(),
+            yseq: g.seq,
+            state: g.y.state(),
+            acked: g.acked.clone(),
+            dirty: g.dirty || g.unsent,
+        };
+        let plain = g.doc.plain_text();
+        let row = self.store.note_page(&g.id)?.map(|l| l.page);
+        drop(g);
+        self.store.put_note_body(&body)?;
+        if let Some(mut row) = row {
+            let snip = snippet_of(&plain);
+            let title = self.title();
+            if row.snippet != snip || row.title != title {
+                row.snippet = snip;
+                row.title = title.clone();
+                row.updated = millis_now();
+                self.store.put_note_page(&row)?;
+                self.sink.list_changed();
+            }
+            self.store.set_note_words(&body.id, &title, &plain)?;
+        }
+        Ok(())
+    }
+
+    /// The work behind the open page, until [`PageSession::close`]: the
+    /// first sync, sending edits, others' updates, presence and saves.
+    /// Answers when closed with everything sent and saved, or with
+    /// Offline when Hearth could not be reached for what was left (it is
+    /// kept on the device and sent by the next refresh).
+    pub async fn run(self: Arc<Self>, api: Client) -> Result<(), Error> {
+        let mut retry = RETRY_FIRST;
+        let mut events: Option<hearth_core_api::EventStream> = None;
+        let mut last_presence: Option<Instant> = None;
+        loop {
+            let closing = self.closed.load(Ordering::SeqCst);
+            match self.step(&api, closing).await {
+                Ok(()) => retry = RETRY_FIRST,
+                Err(Error::Api(ApiError::Offline)) => {
+                    self.persist()?;
+                    events = None;
+                    if closing {
+                        return Err(Error::Api(ApiError::Offline));
+                    }
+                    tokio::select! {
+                        _ = tokio::time::sleep(retry) => {}
+                        _ = self.edited.notified() => {}
+                    }
+                    retry = (retry * 2).min(Duration::from_secs(60));
+                    continue;
+                }
+                Err(e) => {
+                    self.persist()?;
+                    return Err(e);
+                }
+            }
+            if closing {
+                self.persist()?;
+                let id = self.id();
+                if !id.starts_with("local-") {
+                    let _ = api.notes_page_leave(&id).await;
+                }
+                return Ok(());
+            }
+            let id = self.id();
+            if id.starts_with("local-") {
+                // Nothing on Hearth to listen to yet: wait for an edit.
+                self.edited.notified().await;
+                continue;
+            }
+            if last_presence.is_none_or(|t| t.elapsed() >= PRESENCE_EVERY) {
+                // Joining is what makes Hearth send this device the page's
+                // updates; a stream opened after it carries them.
+                let _ = api.notes_page_join(&id).await;
+                last_presence = Some(Instant::now());
+            }
+            if events.is_none() {
+                events = api.open_events(&api.events_request()).await.ok();
+                // Updates sent while no stream was open.
+                self.catch_up(&api).await?;
+            }
+            let wait = self.next_wake();
+            tokio::select! {
+                _ = self.edited.notified() => {}
+                _ = tokio::time::sleep(wait) => {}
+                ev = next_event(&mut events) => match ev {
+                    Some(ev) => self.event(&api, &ev.kind, &ev.data).await?,
+                    None => events = None,
+                },
+            }
+        }
+    }
+
+    /// How long until the next thing to do: the save after the last edit,
+    /// or presence.
+    fn next_wake(&self) -> Duration {
+        let g = self.lock();
+        if g.dirty || g.title_dirty { SAVE_AFTER.saturating_sub(g.last_edit.elapsed()) } else { PRESENCE_EVERY }
+    }
+
+    /// One round: sync once, create the page on Hearth, send what is
+    /// unsent, rename, save when due (or now, when closing).
+    async fn step(&self, api: &Client, closing: bool) -> Result<(), Error> {
+        if self.lock().id.starts_with("local-") {
+            if !self.has_content() {
+                return Ok(());
+            }
+            self.create(api).await?;
+        }
+        if !self.lock().synced {
+            self.sync(api).await?;
+        }
+        if self.lock().unsent {
+            self.push(api).await?;
+        }
+        let due = {
+            let g = self.lock();
+            closing || g.last_edit.elapsed() >= SAVE_AFTER
+        };
+        if due && self.lock().title_dirty {
+            self.rename(api).await?;
+        }
+        if due && self.lock().dirty {
+            self.save(api).await?;
+        }
+        Ok(())
+    }
+
+    /// The page has a title or any words: a page made on the device is
+    /// made on Hearth only then (an empty new note is dropped, as Apple
+    /// Notes drops one).
+    fn has_content(&self) -> bool {
+        let g = self.lock();
+        !g.title.trim().is_empty()
+            || !g.doc.plain_text().trim().is_empty()
+            || g.blocks.iter().any(|b| !b.kind.has_text())
+    }
+
+    /// Makes a page made on the device on Hearth, with what it holds now.
+    async fn create(&self, api: &Client) -> Result<(), Error> {
+        let (local, section, title, doc) = {
+            let g = self.lock();
+            let title = if g.title.trim().is_empty() { first_line(&g.doc) } else { g.title.clone() };
+            (g.id.clone(), g.section, title, g.doc.clone())
+        };
+        let p = api
+            .notes_page_create(section, &types::NewNotePage { title: title.clone(), doc: Some(to_api_doc(&doc)) })
+            .await?;
+        self.store.rename_note_page(&local, &p.id)?;
+        {
+            let mut g = self.lock();
+            g.id = p.id.clone();
+            g.title = p.title.clone();
+            g.title_dirty = false;
+            g.path = p.path.clone();
+            g.etag = p.etag.clone();
+            g.can_edit = p.can_edit;
+            g.base_doc = from_api_doc(&p.doc);
+            // The file holds the document as sent: the state seeds
+            // Hearth's co-editing (sync), nothing is left to save.
+            g.dirty = false;
+            g.unsent = false;
+            g.synced = false;
+        }
+        self.store.put_note_page(&NotePageRow {
+            id: p.id.clone(),
+            section,
+            title: p.title,
+            snippet: snippet_of(&doc.plain_text()),
+            created: millis(&p.created),
+            updated: millis(&p.updated),
+            level: 0,
+            placed: false,
+        })?;
+        self.sink.page_renamed(&local, &p.id);
+        self.persist()?;
+        Ok(())
+    }
+
+    /// Brings the page up to date with Hearth, keeping the device's edits
+    /// (see the module of the crate, and merge.rs for the case where
+    /// Hearth's state is new).
+    async fn sync(&self, api: &Client) -> Result<(), Error> {
+        let id = self.id();
+        let p = api.notes_page(&id).await?;
+        let server_doc = from_api_doc(&p.doc);
+        // Hearth's live state with the updates after it, or none.
+        let theirs = match p.ystate.as_deref().map(b64::decode).transpose()? {
+            Some(state) => {
+                let y = YPage::from_state(&state).map_err(|e| Error::Internal(e.to_string()))?;
+                Some((y, p.yseq))
+            }
+            None => None,
+        };
+        // In memory, at once; the state Hearth must be given first (no
+        // live state yet) is answered.
+        let (init, old_blocks) = self.take_sync(&p, theirs, &server_doc)?;
+        if let Some(seed) = init {
+            let body = types::NYInitInputBody { etag: p.etag.clone(), state: b64::encode(&seed) };
+            match api.notes_page_ystate(&id, &body).await {
+                // Another editor started it first: the next round syncs
+                // again (the edits stay dirty).
+                Err(ApiError::Api { status: 409, .. }) => {
+                    self.lock().synced = false;
+                    return Ok(());
+                }
+                Err(e) => return Err(e.into()),
+                Ok(()) => self.lock().live = true,
+            }
+        }
+        let (live, id) = {
+            let mut g = self.lock();
+            let splice = blocks::diff(&old_blocks, &g.blocks);
+            if !splice.is_empty() {
+                g.remote.push(splice);
+            }
+            (g.live, g.id.clone())
+        };
+        if live {
+            self.catch_up(api).await?;
+        }
+        self.persist()?;
+        self.sink.page_changed(&id);
+        Ok(())
+    }
+
+    /// [`PageSession::sync`]'s work in memory: Hearth's page `p` (with its
+    /// live state `theirs`) taken in with the device's edits kept.
+    /// Answers the seed Hearth must be given when it has no live state
+    /// (and the page may be edited), and the blocks as they were before.
+    fn take_sync(
+        &self,
+        p: &types::NotePage,
+        theirs: Option<(YPage, i64)>,
+        server_doc: &Node,
+    ) -> Result<(Option<Vec<u8>>, Vec<Block>), Error> {
+        let mut g = self.lock();
+        g.path = p.path.clone();
+        g.can_edit = p.can_edit;
+        if !g.title_dirty {
+            g.title = p.title.clone();
+        }
+        let old_blocks = g.blocks.clone();
+        let mine_dirty = g.dirty || g.unsent;
+        let mut init = None;
+        // The state vector of what Hearth holds once this sync is done:
+        // the base later edits are checked against (YPage::covers), and
+        // what the relay already has.
+        let agreed = match theirs {
+            Some((ty, yseq)) if !mine_dirty || (!g.base_sv.is_empty() && ty.covers(&g.base_sv)) => {
+                // Updates merge: Hearth's state goes into ours (or, with
+                // nothing of ours waiting, replaces it).
+                let agreed = ty.state_vector();
+                if mine_dirty {
+                    g.y.apply(&ty.state()).map_err(|e| Error::Internal(e.to_string()))?;
+                } else {
+                    g.y = ty;
+                }
+                g.seq = yseq;
+                g.live = true;
+                agreed
+            }
+            Some((ty, yseq)) => {
+                // Hearth started a new state since our base: merge lines,
+                // and send the merge as an update of the new state.
+                let agreed = ty.state_vector();
+                let cur = ty.read();
+                let merged = merge_lines(&g.base_doc, &g.doc, &cur);
+                ty.reconcile(&cur, &merged);
+                g.y = ty;
+                g.seq = yseq;
+                g.live = true;
+                g.unsent = true;
+                g.dirty = true;
+                agreed
+            }
+            None => {
+                // No live state on Hearth: one is started from the file,
+                // as the web does (the first editor seeds it), with our
+                // edits on top as updates.
+                let fresh = YPage::new();
+                fresh.seed(server_doc);
+                let agreed = fresh.state_vector();
+                if p.can_edit {
+                    init = Some(fresh.state());
+                }
+                let target = if !mine_dirty {
+                    server_doc.clone()
+                } else if p.etag == g.etag {
+                    g.doc.clone()
+                } else {
+                    merge_lines(&g.base_doc, &g.doc, server_doc)
+                };
+                let cur = fresh.read();
+                fresh.reconcile(&cur, &target);
+                g.y = fresh;
+                g.seq = 0;
+                g.live = false;
+                g.unsent = mine_dirty;
+                g.dirty = mine_dirty;
+                agreed
+            }
+        };
+        g.applied.clear();
+        g.acked = agreed.clone();
+        g.base_sv = agreed;
+        g.etag = p.etag.clone();
+        g.base_doc = server_doc.clone();
+        g.doc = g.y.read();
+        (g.blocks, g.tops) = blocks::flatten_nodes(&g.doc.content);
+        g.synced = true;
+        Ok((init, old_blocks))
+    }
+
+    /// Sends the edits Hearth's relay does not have yet as one update.
+    async fn push(&self, api: &Client) -> Result<(), Error> {
+        let (id, update, sv, live) = {
+            let g = self.lock();
+            let update = g.y.diff_since(&g.acked);
+            (g.id.clone(), update, g.y.state_vector(), g.live)
+        };
+        if !live {
+            // No relay for this page (read only, or not started): the save
+            // carries the edits.
+            self.lock().unsent = false;
+            return Ok(());
+        }
+        match api.notes_page_update(&id, &types::NYUpdateInputBody { data: b64::encode(&update) }).await {
+            Ok(r) => {
+                let mut g = self.lock();
+                g.acked = sv;
+                g.unsent = g.y.state_vector() != g.acked;
+                mark(&mut g, r.seq);
+                Ok(())
+            }
+            Err(ApiError::Api { status: 409, .. }) => {
+                // The state was folded past us or started again: sync.
+                self.lock().synced = false;
+                Ok(())
+            }
+            Err(e) => Err(e.into()),
+        }
+    }
+
+    /// Writes the page's file from the document, with the state it came
+    /// from (Hearth folds it in, so new editors start there).
+    async fn save(&self, api: &Client) -> Result<(), Error> {
+        let (id, doc, state, seq, live) = {
+            let g = self.lock();
+            (g.id.clone(), g.doc.clone(), g.y.state(), g.seq, g.live)
+        };
+        let body = types::NoteSave {
+            doc: to_api_doc(&doc),
+            ystate: live.then(|| b64::encode(&state)),
+            yseq: live.then_some(seq),
+        };
+        match api.notes_page_save(&id, &body).await {
+            Ok(saved) => {
+                {
+                    let mut g = self.lock();
+                    g.etag = saved.etag;
+                    g.base_doc = doc;
+                    g.base_sv = state_vector_of(&state);
+                    // Edits made while the save was on its way stay dirty.
+                    g.dirty = g.doc != g.base_doc;
+                }
+                self.persist()?;
+                Ok(())
+            }
+            Err(ApiError::Api { status: 409, .. }) => {
+                // The file changed outside: sync merges, then saves again.
+                self.lock().synced = false;
+                Ok(())
+            }
+            Err(e) => Err(e.into()),
+        }
+    }
+
+    /// Tells Hearth the new title (the file is renamed).
+    async fn rename(&self, api: &Client) -> Result<(), Error> {
+        let (id, title) = {
+            let g = self.lock();
+            (g.id.clone(), g.title.clone())
+        };
+        let title = if title.trim().is_empty() { first_line(&self.lock().doc) } else { title };
+        let p = api
+            .notes_page_change(
+                &id,
+                &types::NotePageChange { title: Some(title.clone()), section_id: None, after: None },
+            )
+            .await?;
+        let mut g = self.lock();
+        if g.title == title {
+            g.title_dirty = false;
+        }
+        g.path = p.path;
+        g.etag = p.etag;
+        Ok(())
+    }
+
+    /// Fetches the relayed updates after the last one held.
+    async fn catch_up(&self, api: &Client) -> Result<(), Error> {
+        let (id, after, live) = {
+            let g = self.lock();
+            (g.id.clone(), g.seq, g.live)
+        };
+        if !live {
+            return Ok(());
+        }
+        match api.notes_page_updates(&id, Some(after)).await {
+            Ok(r) => {
+                for u in r.updates {
+                    self.remote_update(u.seq, &b64::decode(&u.data)?)?;
+                }
+                Ok(())
+            }
+            Err(ApiError::Api { status: 409, .. }) => {
+                self.lock().synced = false;
+                Ok(())
+            }
+            Err(e) => Err(e.into()),
+        }
+    }
+
+    /// Another editor's update: applied, and the change handed to the
+    /// editor.
+    fn remote_update(&self, seq: i64, data: &[u8]) -> Result<(), Error> {
+        let id = {
+            let mut g = self.lock();
+            if seq <= g.seq || g.applied.contains(&seq) {
+                return Ok(());
+            }
+            g.y.apply(data).map_err(|e| Error::Internal(e.to_string()))?;
+            mark(&mut g, seq);
+            let doc = g.y.read();
+            if doc == g.doc {
+                return Ok(());
+            }
+            g.doc = doc;
+            let (new_blocks, tops) = blocks::flatten_nodes(&g.doc.content);
+            let splice = blocks::diff(&g.blocks, &new_blocks);
+            g.blocks = new_blocks;
+            g.tops = tops;
+            g.remote.push(splice);
+            g.id.clone()
+        };
+        self.sink.page_changed(&id);
+        Ok(())
+    }
+
+    /// An event from Hearth's stream.
+    async fn event(&self, api: &Client, kind: &str, data: &str) -> Result<(), Error> {
+        let id = self.id();
+        let v: serde_json::Value = serde_json::from_str(data).unwrap_or_default();
+        if v.get("page").and_then(|p| p.as_str()) != Some(id.as_str()) {
+            return Ok(());
+        }
+        match kind {
+            "notes.update" => {
+                let seq = v.get("seq").and_then(|s| s.as_i64()).unwrap_or(0);
+                let data = b64::decode(v.get("data").and_then(|d| d.as_str()).unwrap_or(""))?;
+                self.remote_update(seq, &data)?;
+                // A hole left in the numbers is fetched.
+                if !self.lock().applied.is_empty() {
+                    self.catch_up(api).await?;
+                }
+            }
+            "notes.saved" => {
+                let etag = v.get("etag").and_then(|e| e.as_str()).unwrap_or("").to_string();
+                let mut g = self.lock();
+                if !g.dirty {
+                    g.etag = etag;
+                    g.base_doc = g.doc.clone();
+                    g.base_sv = g.y.state_vector();
+                }
+            }
+            "notes.reset" => self.lock().synced = false,
+            _ => {}
+        }
+        Ok(())
+    }
+}
+
+/// Records a relayed update's number and moves `seq` over any run now
+/// complete (collab.ts's mark).
+fn mark(g: &mut Inner, n: i64) {
+    if n <= g.seq {
+        return;
+    }
+    g.applied.insert(n);
+    while g.applied.remove(&(g.seq + 1)) {
+        g.seq += 1;
+    }
+}
+
+/// The three-way merge of documents by lines (merge.rs).
+fn merge_lines(base: &Node, ours: &Node, theirs: &Node) -> Node {
+    let m = merge3(&blocks::flatten(base), &blocks::flatten(ours), &blocks::flatten(theirs));
+    blocks::build_doc(&m).normalized()
+}
+
+/// The first line of a document, for a page made without a title.
+fn first_line(doc: &Node) -> String {
+    let t = doc.plain_text();
+    let line = t.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("New note");
+    line.chars().take(120).collect()
+}
+
+/// The state vector of a whole state.
+fn state_vector_of(state: &[u8]) -> Vec<u8> {
+    YPage::from_state(state).map(|y| y.state_vector()).unwrap_or_default()
+}
+
+fn millis_now() -> i64 {
+    hearth_core_store::now_ms()
+}
+
+/// The next event of an open stream, or None when it ended (or none is
+/// open: then this waits for ever, and the other branches of the loop
+/// decide).
+async fn next_event(s: &mut Option<hearth_core_api::EventStream>) -> Option<hearth_core_api::Event> {
+    match s {
+        Some(st) => st.next().await.ok(),
+        None => std::future::pending().await,
+    }
+}

@@ -58,7 +58,7 @@ pub const PEN_COLOURS: [&str; 5] = ["#1d1d1f", "#0070ad", "#c90000", "#066e03", 
 /// The highlighters' colours.
 pub const HIGHLIGHT_COLOURS: [&str; 5] = ["#ffd400", "#7bd148", "#ff7eb6", "#5ec8ff", "#ffa14a"];
 /// The pens' widths (thin, medium, thick).
-pub const PEN_WIDTHS: [f64; 3] = [2.0, 4.0, 7.0];
+pub const PEN_WIDTHS: [f64; 3] = [1.5, 3.0, 5.0];
 /// The highlighters' widths.
 pub const HIGHLIGHT_WIDTHS: [f64; 3] = [12.0, 18.0, 28.0];
 
@@ -107,7 +107,7 @@ fn tenth(n: f64) -> String {
 
 /// A stroke's outline as SVG path data, as the web's `outline()`.
 pub fn outline_path(s: &Stroke) -> String {
-    let pts = freehand::outline(&s.p, &Options::hearth(s.s, s.hl, simulated(s)));
+    let pts = freehand::outline(&s.p, &Options::hearth(s.s, s.hl, simulated(s), false));
     if pts.len() < 2 {
         return String::new();
     }
@@ -196,7 +196,13 @@ mod tests {
     use super::*;
 
     fn stroke(id: &str) -> Stroke {
-        Stroke { id: id.into(), c: "#1d1d1f".into(), s: 4.0, p: vec![[1.0, 1.0, 0.5], [20.0, 30.0, 0.5], [40.0, 35.0, 0.5]], hl: false }
+        Stroke {
+            id: id.into(),
+            c: "#1d1d1f".into(),
+            s: 4.0,
+            p: vec![[1.0, 1.0, 0.5], [20.0, 30.0, 0.5], [40.0, 35.0, 0.5]],
+            hl: false,
+        }
     }
 
     #[test]

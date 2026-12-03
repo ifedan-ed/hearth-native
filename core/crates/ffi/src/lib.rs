@@ -19,9 +19,11 @@ use std::sync::{Arc, Mutex};
 
 mod dav;
 mod files;
+mod notes;
 mod updates;
 pub use dav::*;
 pub use files::*;
+pub use notes::*;
 pub use updates::*;
 
 uniffi::setup_scaffolding!();
@@ -388,6 +390,10 @@ pub struct Hearth {
     observer: Arc<dyn CoreObserver>,
     /// The signed-in account's files; none while signed out.
     files: Mutex<Option<(i64, Arc<Files>)>>,
+    /// The signed-in account's notes; none while signed out.
+    notes: Mutex<Option<Arc<hearth_core_notes::Notes>>>,
+    /// Where Notes tells the app of changes (`notes_observe`).
+    notes_observer: Arc<Mutex<Option<Arc<dyn NotesObserver>>>>,
     /// The platform's last word on the network (metered or not), handed
     /// to each account's transfers as they open (`set_metered`).
     metered: std::sync::atomic::AtomicBool,
@@ -406,7 +412,15 @@ impl Hearth {
         std::fs::create_dir_all(&config.data_dir)
             .map_err(|e| CoreError::Internal { message: format!("data folder: {e}") })?;
         let session = Session::new(api, Arc::new(Secrets(secrets)));
-        Ok(Arc::new(Hearth { config, session, observer, files: Mutex::new(None), metered: Default::default() }))
+        Ok(Arc::new(Hearth {
+            config,
+            session,
+            observer,
+            files: Mutex::new(None),
+            notes: Mutex::new(None),
+            notes_observer: Default::default(),
+            metered: Default::default(),
+        }))
     }
 
     /// The stored session, checked with Hearth when it answers.
@@ -636,6 +650,9 @@ impl Hearth {
         let dir = self.account_dir(user_id);
         let transfers = Arc::new(Transfers::new(store.clone(), dir.clone(), self.config.device_name.clone()));
         transfers.set_metered(self.metered.load(std::sync::atomic::Ordering::Relaxed));
+        let sink = Arc::new(notes::Sink(self.notes_observer.clone()));
+        *self.notes.lock().unwrap_or_else(|e| e.into_inner()) =
+            Some(Arc::new(hearth_core_notes::Notes::new(store.clone(), dir.clone(), sink)));
         *f = Some((user_id, Arc::new(Files::new(store, transfers, dir))));
         Ok(())
     }
@@ -645,6 +662,7 @@ impl Hearth {
     /// by an earlier one is nobody's).
     fn remove_files(&self) {
         drop(self.files.lock().unwrap_or_else(|e| e.into_inner()).take());
+        drop(self.notes.lock().unwrap_or_else(|e| e.into_inner()).take());
         let Ok(dir) = std::fs::read_dir(&self.config.data_dir) else { return };
         for f in dir.flatten() {
             if f.file_name().to_string_lossy().starts_with("account-") {
@@ -657,6 +675,10 @@ impl Hearth {
                 }
             }
         }
+    }
+
+    fn notes(&self) -> Result<Arc<hearth_core_notes::Notes>, CoreError> {
+        self.notes.lock().unwrap_or_else(|e| e.into_inner()).clone().ok_or(CoreError::SignedOut)
     }
 
     fn files(&self) -> Result<Arc<Files>, CoreError> {
