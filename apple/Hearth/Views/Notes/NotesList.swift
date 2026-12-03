@@ -25,7 +25,7 @@ struct NotesList: View {
 
     var body: some View {
         list
-            .listStyle(.insetGrouped)
+            .notesListStyle()
             .scrollContentBackground(.hidden)
             .background(Color(colours.pageBackground))
             .navigationTitle(notes.title(of: scope))
@@ -235,7 +235,7 @@ struct NotesFolders: View {
                 }
             }
         }
-        .listStyle(.insetGrouped)
+        .notesListStyle()
         .scrollContentBackground(.hidden)
         .background(Color(colours.pageBackground))
         .navigationTitle("Folders")
@@ -277,5 +277,16 @@ struct NotesFolders: View {
 enum NotesLook {
     static func card(_ c: HearthColours) -> ThemedRGB {
         ThemedRGB(light: c.surface.light, dark: c.fill.dark)
+    }
+}
+
+extension View {
+    /// Rounded inset cards on iPhone and iPad; the Mac's inset list.
+    @ViewBuilder func notesListStyle() -> some View {
+        #if os(iOS)
+        listStyle(.insetGrouped)
+        #else
+        listStyle(.inset)
+        #endif
     }
 }
