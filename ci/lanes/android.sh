@@ -277,7 +277,7 @@ notes_steps() {
   # the last one.
   local size; size=$(adb shell wm size | tr -d '\r' | sed -n 's/.*: \([0-9]*\)x\([0-9]*\)$/\1 \2/p' | tail -1)
   read -r sw sh <<<"$size"
-  adb shell input tap $((sw * 3 / 4)) $((sh * 6 / 10)); sleep 1
+  adb shell input tap $((sw * 3 / 4)) $((sh * 45 / 100)); sleep 1
   for w in and tea with honey and lemon; do adb shell input text "$w"; adb shell input keyevent 62; done
   sleep 2
   adb shell input keyevent KEYCODE_BACK; sleep 1
