@@ -18,24 +18,23 @@ struct CallView: View {
     private var button: CGFloat { min(scaled, 62 * 1.3) }
 
     var body: some View {
-        ZStack {
-            // The backdrop fills the screen without sizing it (a video or
-            // a large picture would push the controls off the screen).
-            Color.black
-                .overlay { backdrop }
-                .clipped()
-                .ignoresSafeArea()
-            LinearGradient(colors: [.black.opacity(0.42), .clear], startPoint: .top, endPoint: .center)
-                .ignoresSafeArea()
-            LinearGradient(colors: [.clear, .black.opacity(0.42)], startPoint: .center, endPoint: .bottom)
-                .ignoresSafeArea()
-            VStack(alignment: .leading, spacing: 0) {
-                top
-                Spacer()
-                controls
+        // The name, the time and the controls inside the safe area; the
+        // video and its shades full-bleed behind, never sizing the screen.
+        VStack(alignment: .leading, spacing: 0) {
+            top
+            Spacer()
+            controls
+        }
+        .padding(.horizontal, 16)
+        .padding(.bottom, 12)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background {
+            ZStack {
+                Color.black.overlay { backdrop }.clipped()
+                LinearGradient(colors: [.black.opacity(0.42), .clear], startPoint: .top, endPoint: .center)
+                LinearGradient(colors: [.clear, .black.opacity(0.42)], startPoint: .center, endPoint: .bottom)
             }
-            .padding(.horizontal, 16)
-            .padding(.bottom, 12)
+            .ignoresSafeArea()
         }
         .foregroundStyle(.white)
         .environment(\.colorScheme, .dark)
@@ -52,15 +51,14 @@ struct CallView: View {
     /// The other side's video, else their picture dimmed and blurred.
     @ViewBuilder private var backdrop: some View {
         if call.remoteVideo, let video = calls?.stage?.remoteVideo {
-            video.ignoresSafeArea()
+            video
         } else if let chat = try? app.talk?.room(id: call.roomId) {
             ChatAvatar(chat: chat, size: 600)
                 .blur(radius: 40)
                 .overlay(Color.black.opacity(0.35))
-                .ignoresSafeArea()
                 .overlay { ChatAvatar(chat: chat, size: 120) }
         } else {
-            Color.black.ignoresSafeArea()
+            Color.black
         }
     }
 

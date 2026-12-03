@@ -137,7 +137,10 @@ struct MainView: View {
                 ChatListView(list: list, selection: Binding(get: { nil }, set: { open = $0 }))
                     .navigationTitle("Chats")
                     .toolbar { listToolbar }
-                    .navigationDestination(item: $open) { id in ChatScreen(roomId: id) }
+                    // B's chat has no tab bar: the composer is the foot.
+                    .navigationDestination(item: $open) { id in
+                        ChatScreen(roomId: id).toolbar(.hidden, for: .tabBar)
+                    }
             }
         }
     }
