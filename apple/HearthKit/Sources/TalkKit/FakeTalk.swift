@@ -177,7 +177,7 @@ public final class FakeTalk: TalkService, @unchecked Sendable {
         for target in to { _ = try add(roomId: target, body: m.body, replyTo: nil) }
     }
 
-    public func markRead(roomId: Int64) throws {
+    public func markRead(roomId: Int64) async throws {
         lock.withLock { chats[roomId] = chats[roomId]?.with(unread: 0) }
         events.yield(.roomsChanged)
     }
@@ -223,6 +223,7 @@ public final class FakeTalk: TalkService, @unchecked Sendable {
     }
 
     public func declineCall(roomId: Int64, callId: Int64) async throws {}
+    public func leftCall(callId: Int64) {}
 
     // MARK: Test controls
 

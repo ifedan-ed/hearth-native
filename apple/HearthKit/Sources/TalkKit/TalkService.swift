@@ -59,8 +59,9 @@ public protocol TalkService: AnyObject, Sendable {
     func retry(roomId: Int64, key: String) throws
     func discard(roomId: Int64, key: String) throws
     func forward(roomId: Int64, key: String, to: [Int64]) async throws
-    /// Marks the chat read up to its newest message.
-    func markRead(roomId: Int64) throws
+    /// Marks the chat read up to its newest message (Hearth is told).
+    func markRead(roomId: Int64) async throws
+    /// One is typing (Hearth is told; the core throttles).
     func typing(roomId: Int64)
     func setPinned(roomId: Int64, on: Bool) async throws
     func setMuted(roomId: Int64, on: Bool) throws
@@ -78,6 +79,9 @@ public protocol TalkService: AnyObject, Sendable {
     func startCall(roomId: Int64, video: Bool) async throws -> CallTicket
     func joinCall(roomId: Int64, callId: Int64) async throws -> CallTicket
     func declineCall(roomId: Int64, callId: Int64) async throws
+    /// This device left the call (LiveKit's room is left by the app): the
+    /// core stops turning its key.
+    func leftCall(callId: Int64)
 }
 
 /// Something Talk reported, in order, on the main actor.

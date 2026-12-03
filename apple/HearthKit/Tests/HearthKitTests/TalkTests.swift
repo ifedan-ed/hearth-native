@@ -61,7 +61,7 @@ struct ChatListModelTests {
         list.toggleMuted(grace)
         #expect(try! talk.room(id: grace.id)!.muted)
         #expect(talk.unreadTotal() == 3 + 0)  // Design is muted; Grace now too
-        list.markRead(list.pinned[0].chat)
+        await list.markRead(list.pinned[0].chat)
         #expect(list.pinned[0].chat.unread == 0)
     }
 }
