@@ -92,6 +92,11 @@ struct PhoneShell: View {
         if case .web(let path) = item.destination {
             AppWebScreen(key: "app.\(item.id)", path: path, title: item.name, places: places)
                 .toolbar {
+                    // Notes' New, where Home's and Files' "+" stand: just
+                    // before the account.
+                    if item.id == "notes" {
+                        ToolbarItem(placement: .primaryAction) { NewNoteButton { openNewNote(places, core: app.core) } }
+                    }
                     SettingsButton(shown: $settingsShown, account: account)
                 }
         }
@@ -255,6 +260,11 @@ struct SplitShell: View {
         case .app(let id):
             if let item = Navigation.webPlaces(account).first(where: { $0.id == id }), case .web(let path) = item.destination {
                 AppWebScreen(key: "app.\(id)", path: path, title: item.name, places: places)
+                    .toolbar {
+                        if id == "notes" {
+                            ToolbarItem(placement: .primaryAction) { NewNoteButton { openNewNote(places, core: app.core) } }
+                        }
+                    }
             }
         case .notes(let scope):
             if let notes = app.notes {
@@ -501,9 +511,22 @@ struct HomeToolbar: ToolbarContent {
     }
 }
 
-/// Files' bar, in one order (Files' own: the actions, then "more"):
-/// Transfers while there are any, New where things can be made, the "⋯"
-/// sort menu, the account last (phones and iPad).
+/// Notes' New in the bar (the compose glyph, Notes' own), in the spot
+/// Home's and Files' "+" take: the last before the account.
+struct NewNoteButton: View {
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Label { Text("New note") } icon: { Image("ic_compose") }
+        }
+        .accessibilityIdentifier("notes.new")
+    }
+}
+
+/// Files' bar, in one order: Transfers while there are any, the "⋯" sort
+/// menu, New ("+", where things can be made) and the account last, so New
+/// stands in the same spot on Home, Files and Notes (phones and iPad).
 struct FilesToolbar: ToolbarContent {
     let files: FilesModel
     let presenter: Presenter
@@ -516,12 +539,12 @@ struct FilesToolbar: ToolbarContent {
 
     var body: some ToolbarContent {
         TransfersButton(model: files.transfers, presenter: presenter)
+        ToolbarItem(placement: .primaryAction) { SortMenu(files: files, place: place) }
         if let dir {
             ToolbarItem(placement: .primaryAction) {
                 NewMenu(dir: dir, files: files, presenter: presenter, mayCreate: dir == "/" || files.mayCreate(in: dir))
             }
         }
-        ToolbarItem(placement: .primaryAction) { SortMenu(files: files, place: place) }
         #if os(iOS)
         SettingsButton(shown: $settingsShown, account: account)
         #endif

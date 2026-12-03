@@ -214,7 +214,12 @@ impl Tree {
                             png::page(px, px)
                         } else {
                             let c = (n.id * 47 % 200) as u8;
-                            png::picture(px, px, [60 + c / 2, 120 + c / 4, 180 - c / 3], [230 - c / 3, 150 + c / 5, 90 + c / 2])
+                            png::picture(
+                                px,
+                                px,
+                                [60 + c / 2, 120 + c / 4, 180 - c / 3],
+                                [230 - c / 3, 150 + c / 5, 90 + c / 2],
+                            )
                         };
                         let len = img.len();
                         Response::new(

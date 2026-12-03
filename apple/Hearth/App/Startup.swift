@@ -45,7 +45,7 @@ enum Startup {
             if let updater = try settings.makeUpdater(core: core) {
                 app.updates = UpdateModel(updater: updater) { url in await SystemLinks.open(url) }
             }
-            let runner = TransferRunner(core: core, group: settings.appGroup)
+            let runner = TransferRunner(core: core)
             TransferRunner.shared = runner
             app.sessionChanged = { signedIn in
                 if signedIn {

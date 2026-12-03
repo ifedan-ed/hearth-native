@@ -171,8 +171,6 @@ Files:
   app closed (a data-sync foreground service for long ones), and a
   catch-up with Hearth (changes made offline, kept folders) whenever a
   network is there and every few hours.
-- Send to Hearth from Android's share sheet (files or text, into a folder
-  picked).
 - Hearth in Android's file picker and Files app (a DocumentsProvider):
   browse, search, thumbnails, open (files kept offline also with no
   network), write (saved over Hearth's file only if it is still the
@@ -279,7 +277,6 @@ iOS 26 and macOS 26, Swift 6 with strict concurrency.
                               core's settings, the Keychain, the background
                               URLSession
     apple/FileProvider/       the Files app's provider (iPhone and iPad)
-    apple/ShareExtension/     Send to Hearth from the share sheet
     apple/HearthKit/          the logic below the views (Foundation and
                               Observation only, so it builds on Linux):
                               sign-in, Files (folders, places, search,
@@ -389,8 +386,6 @@ iOS 26 and macOS 26, Swift 6 with strict concurrency.
   removed there is a favourite on Hearth too. iOS gives third-party
   providers no "keep downloaded", so that stays in the app. The Mac app
   has no Finder integration yet.
-- Send to Hearth: the share sheet of any app uploads to a chosen folder;
-  the upload goes on after the sheet closes.
 - Settings: the account, offline files (storage used, only on Wi-Fi,
   remove all downloads), connecting the device for sync (Hearth's device
   grant, approved in the system browser), Contacts and Calendar, signing
