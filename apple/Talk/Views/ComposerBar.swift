@@ -19,7 +19,9 @@ struct ComposerBar: View {
     /// The microphone is held (the recording may still be starting).
     @State private var pressing = false
     @FocusState private var focused: Bool
-    @ScaledMetric(relativeTo: .body) private var side: CGFloat = 44
+    @ScaledMetric(relativeTo: .body) private var scaled: CGFloat = 44
+    /// The bar's round buttons grow with the text up to 1.5 times.
+    private var side: CGFloat { min(scaled, 44 * 1.5) }
 
     var body: some View {
         VStack(spacing: 8) {

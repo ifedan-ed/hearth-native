@@ -128,7 +128,11 @@ struct MainView: View {
                 if let open {
                     NavigationStack { ChatScreen(roomId: open).id(open) }
                 } else {
-                    HearthIcon(name: "ic_chats", size: 48).foregroundStyle(.tertiary)
+                    // No chat open: the chat's ground with the muted mark.
+                    HearthIcon(name: "ic_chats", size: 48)
+                        .foregroundStyle(.tertiary)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(TalkTheme.ground.ignoresSafeArea())
                 }
             }
         } else {
