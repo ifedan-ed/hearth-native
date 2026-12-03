@@ -413,6 +413,12 @@ impl PageSession {
             self.rename(api).await?;
         }
         if due && self.lock().dirty {
+            if closing {
+                // The last save of this session: others' updates still on
+                // their way are taken first, so the file it writes is as
+                // current as this device can make it.
+                self.catch_up(api).await?;
+            }
             self.save(api).await?;
         }
         Ok(())

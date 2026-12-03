@@ -292,7 +292,8 @@ async fn a_new_note_reaches_hearth_and_an_empty_one_does_not() {
     e.set_title("Packing list".into());
     e.edit(0, 1, vec![para("Passport")]).unwrap();
     until("made on Hearth", || !e.id().starts_with("local-")).await;
-    assert!(told.0.lock().unwrap().iter().any(|t| t.starts_with(&format!("renamed {id} "))));
+    until("told of the new id", || told.0.lock().unwrap().iter().any(|t| t.starts_with(&format!("renamed {id} "))))
+        .await;
     e.close();
     finish(run).await;
     h.notes_refresh().await.unwrap();
