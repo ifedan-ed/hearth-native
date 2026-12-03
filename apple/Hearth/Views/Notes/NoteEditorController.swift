@@ -69,6 +69,12 @@ final class NoteEditorController: NSObject {
     private(set) var caretMarks: NoteMarks = []
     /// A drawing to open in the drawing editor (its line's src).
     var drawing: String?
+    /// The format panel is in the keyboard's place.
+    private(set) var formatOpen = false
+    #if os(iOS)
+    /// The format panel's host, kept while it is shown.
+    @ObservationIgnored private var formatHost: UIHostingController<AnyView>?
+    #endif
     /// How many times each drawing was saved here (its block reads it
     /// again when this changes).
     private(set) var inkVersions: [String: Int] = [:]
@@ -246,6 +252,33 @@ final class NoteEditorController: NSObject {
         textView.window?.makeFirstResponder(textView)
         #endif
         selectedRange = NSRange(location: 0, length: 0)
+    }
+
+    /// Aa: the format panel in the keyboard's place, or the keyboard back
+    /// (iPhone and iPad; the Mac's is a popover).
+    func toggleFormat() {
+        #if os(iOS)
+        if formatOpen {
+            formatOpen = false
+            textView.inputView = nil
+            formatHost = nil
+            textView.reloadInputViews()
+            return
+        }
+        let host = UIHostingController(rootView: AnyView(FormatPanel(controller: self).environment(\.colours, colours)))
+        host.view.backgroundColor = .clear
+        // The keyboard's usual height; the panel scrolls nothing.
+        host.view.frame = CGRect(x: 0, y: 0, width: textView.bounds.width, height: 300)
+        host.view.autoresizingMask = [.flexibleWidth]
+        formatHost = host
+        formatOpen = true
+        textView.inputView = host.view
+        if textView.isFirstResponder {
+            textView.reloadInputViews()
+        } else {
+            textView.becomeFirstResponder()
+        }
+        #endif
     }
 
     /// The system's find bar over the note.
@@ -920,6 +953,12 @@ extension NoteEditorController: UITextViewDelegate, UIGestureRecognizerDelegate 
 
     func textViewDidEndEditing(_ textView: UITextView) {
         editing = false
+        // Done with the panel up: the keyboard is the next one again.
+        if formatOpen {
+            formatOpen = false
+            textView.inputView = nil
+            formatHost = nil
+        }
     }
 
     /// The tap is the checkbox's only on a checkbox; elsewhere the text

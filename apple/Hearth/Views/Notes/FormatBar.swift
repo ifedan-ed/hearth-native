@@ -19,13 +19,12 @@ enum NoteAttachKind: String, Identifiable {
 /// The floating bar: a capsule of five tools, glass, as Apple Notes'.
 struct FormatBar: View {
     let controller: NoteEditorController
-    @Binding var formatShown: Bool
     @Binding var attach: NoteAttachKind?
     @Environment(\.colours) private var colours
 
     var body: some View {
         HStack(spacing: 0) {
-            item("ic_note_format", "Format", "note.bar.format") { formatShown = true }
+            item("ic_note_format", "Format", "note.bar.format") { controller.toggleFormat() }
             item("ic_note_checklist", "Checklist", "note.bar.checklist") { controller.toggleList(.checklist) }
             item("ic_note_table", "Table", "note.bar.table") { controller.insertBlock(NoteLines.newTable()) }
             Menu {
@@ -96,10 +95,11 @@ struct AttachMenu: View {
     }
 }
 
-/// The format sheet.
-struct FormatSheet: View {
+/// The format panel: Apple Notes' Aa, shown in the keyboard's place (the
+/// text view's input view), so the text keeps the caret and the panel
+/// never sits behind the keyboard.
+struct FormatPanel: View {
     let controller: NoteEditorController
-    @Environment(\.dismiss) private var dismiss
     @Environment(\.colours) private var colours
 
     var body: some View {
@@ -107,14 +107,16 @@ struct FormatSheet: View {
             HStack {
                 Text("Format").font(.headline)
                 Spacer()
-                Button(role: .close) { dismiss() } label: { Image("ic_close") }
+                Button(role: .close) { controller.toggleFormat() } label: { Image("ic_close") }
                     .accessibilityIdentifier("format.close")
             }
             FormatControls(controller: controller)
         }
         .padding(.horizontal, 20)
         .padding(.top, 18)
-        .frame(maxHeight: .infinity, alignment: .top)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .background(Color(colours.page))
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("format.sheet")
     }
 }

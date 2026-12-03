@@ -19,7 +19,6 @@ struct NoteScreen: View {
     let close: () -> Void
     @State private var controller: NoteEditorController?
     @State private var failed: String?
-    @State private var formatShown = false
     @State private var moveShown = false
     @State private var deleteAsked = false
     @State private var attach: NoteAttachKind?
@@ -36,12 +35,6 @@ struct NoteScreen: View {
                 NoteTextHost(controller: controller)
                     .ignoresSafeArea(.container, edges: .bottom)
                     .onChange(of: typeSize) { controller.textSizeChanged() }
-                    .sheet(isPresented: $formatShown) {
-                        FormatSheet(controller: controller)
-                            .presentationDetents([.height(330)])
-                            .presentationBackgroundInteraction(.enabled)
-                            .environment(\.colours, colours)
-                    }
                     .modifier(NoteAttachments(kind: $attach, photos: $photos, controller: controller, notes: notes))
                     #if os(iOS)
                     .fullScreenCover(item: drawing(controller)) { item in
@@ -57,7 +50,7 @@ struct NoteScreen: View {
                     #endif
                     .toolbar { bar(controller) }
                     #if os(iOS)
-                    .safeAreaInset(edge: .bottom) { FormatBar(controller: controller, formatShown: $formatShown, attach: $attach) }
+                    .safeAreaInset(edge: .bottom) { FormatBar(controller: controller, attach: $attach) }
                     #endif
             } else if let failed {
                 ContentUnavailableView {
