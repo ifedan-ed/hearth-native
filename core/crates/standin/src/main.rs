@@ -49,7 +49,8 @@
 //!     wiped).
 //!
 //! It is a test tool: a thread per request over one locked state, tokens
-//! kept in memory, no TLS.
+//! kept in memory, no TLS. HEARTH_STANDIN_TRACE=1 prints each answer's
+//! method, path, status and time, and each event stream opened.
 
 use serde_json::{Value, json};
 use std::collections::HashSet;
@@ -133,13 +134,24 @@ fn handle(state: &Mutex<State>, mut req: Request) {
         if let Some(token) = bearer.filter(|t| state.sessions.contains(t)) {
             let rx = state.notes.subscribe(&token);
             drop(state);
+            if std::env::var_os("HEARTH_STANDIN_TRACE").is_some() {
+                eprintln!("hearth-standin: event stream for {token}");
+            }
             notes::write_stream(req.into_writer(), rx);
             return;
         }
     }
-    let answer = state.answer(req.method(), &url, &headers, body);
+    let method = req.method().clone();
+    let started = std::time::Instant::now();
+    let answer = state.answer(&method, &url, &headers, body);
     drop(state);
+    let status = answer.status_code().0;
     let _ = req.respond(answer);
+    // HEARTH_STANDIN_TRACE=1: each answer's method, path, status and time
+    // (finding which call a test waited on).
+    if std::env::var_os("HEARTH_STANDIN_TRACE").is_some() {
+        eprintln!("hearth-standin: {method} {} {status} {:?}", url.path(), started.elapsed());
+    }
 }
 
 /// What a request is answered with.
