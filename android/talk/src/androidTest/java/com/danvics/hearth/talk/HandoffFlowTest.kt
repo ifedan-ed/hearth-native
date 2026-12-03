@@ -53,7 +53,10 @@ class HandoffFlowTest {
             // Hearth signs out: Talk's handed-off session ends with it, at
             // Talk's next call to Hearth (New chat asks for people).
             hearthSignsOut()
-            compose.onNodeWithTag("new-chat-button").performClick()
+            // Talk's live stream may hear it first; otherwise its next call does.
+            if (compose.onAllNodes(androidx.compose.ui.test.hasTestTag("new-chat-button")).fetchSemanticsNodes().isNotEmpty()) {
+                runCatching { compose.onNodeWithTag("new-chat-button").performClick() }
+            }
             compose.waitUntilAtLeastOneExists(androidx.compose.ui.test.hasTestTag("login"), 60_000)
             Shots.shot("handoff-signed-out")
         } }

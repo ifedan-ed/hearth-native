@@ -5,7 +5,7 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -41,7 +41,8 @@ class TalkSignInTest {
             Shots.shot("signin")
             compose.onNodeWithTag("login").performTextInput("demo")
             compose.onNodeWithTag("password").performTextInput("demo")
-            compose.onNodeWithTag("sign-in").performScrollTo().performClick()
+            // Sent from the keyboard, as a person does (the button can sit under it).
+            compose.onNodeWithTag("password").performImeAction()
             compose.until("row:Ben Okafor")
             Shots.shot("standin-list")
             compose.onNodeWithTag("row:Ben Okafor").performClick()
