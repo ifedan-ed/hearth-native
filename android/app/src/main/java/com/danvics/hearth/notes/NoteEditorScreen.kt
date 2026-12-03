@@ -301,7 +301,10 @@ private fun Editor(
                 Modifier.align(Alignment.BottomCenter).widthIn(max = PAGE_MAX).fillMaxWidth().imePadding().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                if (formatOpen) FormatPanel(page, target(), type)
+                if (formatOpen) {
+                    val t = target()
+                    FormatPanel(page, t, t?.let { page.line(it.key) }, type)
+                }
                 FormatBar(
                     formatOpen = formatOpen,
                     onFormat = { formatOpen = !formatOpen },

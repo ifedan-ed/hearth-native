@@ -7,6 +7,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
@@ -105,21 +106,21 @@ class NotesFlowTest {
             Timings.start(NotesModel.OPEN_SPAN)
             compose.onNodeWithTag("note:Groceries").performClick()
             compose.until("note-editor")
-            compose.waitUntil(WAIT) { compose.onAllNodes(tagStarts("task:")).fetchSemanticsNodes().size >= 4 }
+            waitFor("tasks") { compose.onAllNodes(tagStarts("task:")).fetchSemanticsNodes().size >= 4 }
             Timings.last(NotesModel.OPEN_SPAN)?.let { Device.record("notes-open-debug", it) }
             compose.onAllNodes(tagStarts("task:"))[1].performClick()
             Device.shot("note-checklist")
 
             // Someone types on the web: it arrives while the note is open.
             Device.web("POST", "/standin/notes/web-edit", """{"page":"p-groceries","append":"From the web"}""")
-            compose.waitUntilAtLeastOneExists(hasText("From the web"), WAIT)
+            waitFor("web-edit") { compose.onAllNodes(hasText("From the web")).fetchSemanticsNodes().isNotEmpty() }
 
             // Typing at the end of an item; Return makes the next item.
             val lastTask = compose.onAllNodes(tagStarts("field:")).fetchSemanticsNodes().size
             compose.onAllNodes(tagStarts("field:"))[3].performClick()
             compose.onAllNodes(tagStarts("field:"))[3].performTextInput(" and tea")
             compose.onAllNodes(tagStarts("field:"))[3].performTextInput("\n")
-            compose.waitUntil(WAIT) { compose.onAllNodes(tagStarts("task:")).fetchSemanticsNodes().size >= 5 }
+            waitFor("return-in-list") { compose.onAllNodes(tagStarts("task:")).fetchSemanticsNodes().size >= 5 }
             assertTrue(compose.onAllNodes(tagStarts("field:")).fetchSemanticsNodes().size > lastTask)
             typingFrames()
             Device.shot("note-typing")
@@ -131,11 +132,12 @@ class NotesFlowTest {
             compose.until("note-title")
             compose.onNodeWithTag("note-title").performTextInput("Packing")
             compose.onNodeWithTag("note-title").performTextInput("\n")
-            compose.waitUntil(WAIT) { compose.onAllNodes(tagStarts("field:")).fetchSemanticsNodes().isNotEmpty() }
+            waitFor("first-line") { compose.onAllNodes(tagStarts("field:")).fetchSemanticsNodes().isNotEmpty() }
             compose.onAllNodes(tagStarts("field:")).onFirst().performTextInput("Documents")
             compose.onNodeWithTag("bar-format").performClick()
             compose.until("format-panel")
             compose.onNodeWithTag("style-heading").performClick()
+            compose.onNodeWithTag("style-heading").assertIsSelected()
             Device.shot("note-format")
             compose.onNodeWithTag("bar-format").performClick()
             compose.onAllNodes(tagStarts("field:")).onFirst().performTextInput("\n")
@@ -144,7 +146,11 @@ class NotesFlowTest {
             compose.onAllNodes(tagStarts("field:")).onLast().performTextInput("\n")
             compose.onAllNodes(tagStarts("field:")).onLast().performTextInput("Charger")
             compose.onNodeWithTag("bar-table").performClick()
-            compose.waitUntil(WAIT) { compose.onAllNodes(tagStarts("cell:")).fetchSemanticsNodes().size == 4 }
+            waitFor("table") {
+                if (compose.onAllNodes(tagStarts("cell:")).fetchSemanticsNodes().size == 4) return@waitFor true
+                runCatching { compose.onNodeWithTag("note-lines").performScrollToNode(tagStarts("cell:")) }
+                false
+            }
             compose.onAllNodes(tagStarts("cell:"))[0].performTextInput("Bag")
             compose.onAllNodes(tagStarts("cell:"))[1].performTextInput("Small")
             compose.onAllNodes(tagStarts("cell:"))[1].performClick()
@@ -172,8 +178,8 @@ class NotesFlowTest {
                 Device.record("ink-latency-max-ms", lat.last())
             }
             compose.onNodeWithTag("ink-done").performClick()
-            compose.waitUntil(WAIT) {
-                if (compose.onAllNodes(tagStarts("ink:")).fetchSemanticsNodes().isNotEmpty()) return@waitUntil true
+            waitFor("ink-block") {
+                if (compose.onAllNodes(tagStarts("ink:")).fetchSemanticsNodes().isNotEmpty()) return@waitFor true
                 runCatching { compose.onNodeWithTag("note-lines").performScrollToNode(tagStarts("ink:")) }
                 false
             }
@@ -191,13 +197,27 @@ class NotesFlowTest {
             compose.note("Books to read")
             compose.onNodeWithTag("swipe:Books to read").performTouchInput { swipeRight() }
             // Pinned heads the list (scrolled back to its top).
-            compose.waitUntil(WAIT) {
-                if (compose.onAllNodes(hasTestTag("group:Pinned")).fetchSemanticsNodes().isNotEmpty()) return@waitUntil true
+            waitFor("pinned") {
+                if (compose.onAllNodes(hasTestTag("group:Pinned")).fetchSemanticsNodes().isNotEmpty()) return@waitFor true
                 runCatching { compose.onNodeWithTag("notes-rows").performScrollToIndex(0) }
                 false
             }
             Device.shot("notes-pinned")
             Device.screencap("notes")
+        }
+    }
+
+    /** Waits for [ok]; on a timeout the screen is kept as failed-[name]
+     *  and the page's lines are named in the failure. */
+    private fun waitFor(name: String, ok: () -> Boolean) {
+        try {
+            compose.waitUntil(WAIT) { ok() }
+        } catch (e: androidx.compose.ui.test.ComposeTimeoutException) {
+            Device.shot("failed-$name")
+            val texts = compose.onAllNodes(tagStarts("field:")).fetchSemanticsNodes().map { n ->
+                n.config.getOrElseNullable(SemanticsProperties.EditableText) { null }?.text
+            }
+            throw AssertionError("$name: lines $texts", e)
         }
     }
 

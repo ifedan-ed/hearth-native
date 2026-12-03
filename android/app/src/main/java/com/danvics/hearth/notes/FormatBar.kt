@@ -97,11 +97,12 @@ private fun BarButton(icon: Int, label: Int, tag: String, on: Boolean = false, o
  * The format panel (Apple Notes' Aa): the text styles, each written in
  * its own style; bold, italic, underline and strikethrough; the lists,
  * indent and outdent, and quote. Buttons never take the focus, so the
- * keyboard stays up and each change shows at once in the line.
+ * keyboard stays up and each change shows at once in the line. [line]
+ * is the target's line as drawn (passed in, so a change to it redraws the
+ * panel's choices).
  */
 @Composable
-fun FormatPanel(model: PageModel, target: Target?, type: PageType, modifier: Modifier = Modifier) {
-    val line = target?.let { model.line(it.key) }
+fun FormatPanel(model: PageModel, target: Target?, line: Line?, type: PageType, modifier: Modifier = Modifier) {
     val context = androidx.compose.ui.platform.LocalContext.current
     // The link the caret is in, or the selection's first character's.
     val link = if (target == null || line == null) "" else line.styled.marksAt(if (target.end > target.start) target.start else (target.start - 1).coerceAtLeast(0)).link
@@ -117,7 +118,7 @@ fun FormatPanel(model: PageModel, target: Target?, type: PageType, modifier: Mod
     ) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                val now = target?.let { model.styleOf(it.key) }
+                val now = line?.let { model.styleOf(it.key) }
                 StyleChip(R.string.style_title, type.h1, now == TextStyle.Title, "style-title") { target?.let { model.setStyle(it.key, TextStyle.Title) } }
                 StyleChip(R.string.style_heading, type.h2, now == TextStyle.Heading, "style-heading") { target?.let { model.setStyle(it.key, TextStyle.Heading) } }
                 StyleChip(R.string.style_subheading, type.h3, now == TextStyle.Subheading, "style-subheading") { target?.let { model.setStyle(it.key, TextStyle.Subheading) } }
