@@ -93,14 +93,7 @@ fun SignInScreen(
                     other != null -> OtherDeviceStep(ui, other, model)
                     ui.secondStep -> SecondStep(ui, model, passkeys)
                     email != null -> EmailCodeStep(ui, email, model)
-                    else -> {
-                        if (continueAs != null) {
-                            Button(onClick = onContinue, enabled = !ui.busy, modifier = Modifier.fillMaxWidth().height(52.dp).testTag("continue-as")) {
-                                Text(stringResource(R.string.continue_as, continueAs))
-                            }
-                        }
-                        FirstStep(ui, model, passkeys, server, onServerKept, passkeysOffered)
-                    }
+                    else -> FirstStep(ui, model, passkeys, server, onServerKept, passkeysOffered, continueAs, onContinue)
                 }
             }
         }
@@ -115,6 +108,8 @@ private fun FirstStep(
     server: String,
     onServerKept: () -> Unit,
     passkeysOffered: Boolean,
+    continueAs: String?,
+    onContinue: () -> Unit,
 ) {
     var shown by rememberSaveable { mutableStateOf(false) }
     val focus = LocalFocusManager.current
@@ -128,6 +123,12 @@ private fun FirstStep(
         model.submitPassword()
     }
     Title(R.string.sign_in)
+    // Hearth signed in here: its account is the first choice, the form below.
+    if (continueAs != null) {
+        Button(onClick = onContinue, enabled = !ui.busy, modifier = Modifier.fillMaxWidth().height(52.dp).testTag("continue-as")) {
+            Text(stringResource(R.string.continue_as, continueAs))
+        }
+    }
     ServerField(current = server, onKept = onServerKept, enabled = !ui.busy)
     OutlinedTextField(
         shape = MaterialTheme.shapes.medium,
