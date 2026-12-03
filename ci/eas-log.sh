@@ -1,0 +1,23 @@
+#!/bin/bash
+# ci/eas-log.sh BUILD [LINES] - the last lines (default 60) of an EAS
+# job's log while it runs or after: the worker's time, the step, the
+# line. For a job that is taking long, or one that left no results.
+set -euo pipefail
+here="$(cd "$(dirname "$0")/.." && pwd)"
+id=${1:?usage: ci/eas-log.sh BUILD_ID [LINES]}
+lines=${2:-60}
+# shellcheck source=/dev/null
+. "$here/ci/eas/settings.sh"
+dir="$here/.work/eas/$id"
+mkdir -p "$dir"
+# eas-cli runs in, and reads its project from, a folder of its own (EAS_PROJECT_ROOT
+# below), not from the git checkout this sits in.
+project="$here/.work/eas/project"
+mkdir -p "$project"
+eas_project_files "$project"
+cd "$dir"
+view=$(cd "$project" && EAS_NO_VCS=1 EAS_PROJECT_ROOT="$project" eas build:view "$id" --json)
+echo "$(echo "$view" | jq -r .status)"
+# The log is one JSON object per line, in one file per phase.
+echo "$view" | jq -r '.logFiles[]' | while IFS= read -r url; do curl -fsSL --compressed "$url"; echo; done > log.jsonl
+jq -R -r 'fromjson? | [(.time // "")[11:19], (.buildStepDisplayName // .phase // ""), .msg] | @tsv' log.jsonl | tail -n "$lines"
