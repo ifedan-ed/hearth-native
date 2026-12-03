@@ -511,20 +511,22 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
                 // comes back as it scrolls back or settles at its end, where
                 // the lists leave room under it: it never sits over a row or
                 // a heading being scrolled to (Gmail's and Drive's way).
-                var newShown by remember(place) { mutableStateOf(true) }
+                // An open note covers the screen, as Apple Notes' editor
+                // does: no bar and no New button over it; New shows again
+                // when the note closes.
+                val noteOpen = place == Places.NOTES && notes?.open != null
+                var newShown by remember(place, noteOpen) { mutableStateOf(true) }
                 val hideOnScroll = remember(place) {
                     object : NestedScrollConnection {
                         override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
                             if (consumed.y < -1f) newShown = false
-                            if (consumed.y > 1f || available.y < -1f) newShown = true
+                            // Back up, at the end, or pulled at the top.
+                            if (consumed.y > 1f || available.y < -1f || available.y > 1f) newShown = true
                             return Offset.Zero
                         }
                     }
                 }
                 Column(Modifier.fillMaxSize()) {
-                    // An open note covers the screen, as Apple Notes' editor
-                    // does: no bar and no New button over it.
-                    val noteOpen = place == Places.NOTES && notes?.open != null
                     Box(Modifier.weight(1f).nestedScroll(hideOnScroll).drawWithContent { drawContent(); Timings.end(Timings.tab(place)) }) {
                         Content(place, onBack = null)
                         if (plus != null && !noteOpen) PhoneNew(plus, newShown, Modifier.align(Alignment.BottomEnd))
