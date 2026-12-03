@@ -88,7 +88,7 @@ fun TalkRoot(core: TalkCore, passkeys: PasskeyPrompt, answer: CallArgs?, onServe
                 // One Talk per sign-in (the session's epoch).
                 val talk = remember(s.epoch) {
                     try {
-                        CoreTalk.of(core.hearth) { session.signOut() }
+                        CoreTalk.of(core.hearth)
                     } catch (e: CoreException) {
                         null
                     }
