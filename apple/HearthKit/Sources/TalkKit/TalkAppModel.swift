@@ -211,8 +211,9 @@ public final class TalkAppModel {
             keyState = talk.keyState()
             list = ChatListModel(talk: talk)
             if inFront { talk.start() }
-            // A new sign-in: the device's VoIP token for this session.
-            Task { await registerPush() }
+            // A new sign-in: the device's VoIP token (when the system gave
+            // one already) for this session.
+            if pushToken != nil { Task { await registerPush() } }
             updateUnread()
             listening?.cancel()
             listening = Task { [weak self] in
