@@ -188,7 +188,15 @@ final class HearthUITests: XCTestCase {
             field.typeText("Lisbon")
             find("note.row.Weekend in Lisbon")
             shot("notes", "03-search")
-            if app.buttons["Cancel"].exists { app.buttons["Cancel"].tap() } else { app.buttons["Close"].firstMatch.tap() }
+            // The search ends by the system's own button, which differs by
+            // device (Cancel, Close), or by emptying the field (iPad's bar).
+            if app.buttons["Cancel"].exists {
+                app.buttons["Cancel"].tap()
+            } else if app.buttons["Close"].exists {
+                app.buttons["Close"].firstMatch.tap()
+            } else {
+                field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 6))
+            }
         }
         #endif
         find("note.row.Groceries")
