@@ -22,21 +22,17 @@ final class TransferRunner {
     let core: any HearthProtocol
     let pump: StepPump
     let session: BackgroundTransfers
-    /// The share extension's session, for answers to what it started.
-    let shareSession: BackgroundTransfers
     private var loop: Task<Void, Never>?
     private let log = Logger(subsystem: "com.danvics.hearth", category: "transfers")
     /// Test builds: every transfer through the background session
     /// (HEARTH_TEST_TRANSFERS=background), for its budget.
     let backgroundOnly: Bool
 
-    init(core: any HearthProtocol, group: String?) {
+    init(core: any HearthProtocol) {
         self.core = core
-        session = BackgroundTransfers(identifier: BackgroundTransfers.appSession, group: nil)
-        shareSession = BackgroundTransfers(identifier: BackgroundTransfers.shareSession, group: group)
+        session = BackgroundTransfers(identifier: BackgroundTransfers.appSession)
         pump = StepPump(core: core, sender: session)
         session.attach(pump)
-        shareSession.attach(StepPump(core: core, sender: shareSession))
         #if HEARTH_TEST_SEAMS
         backgroundOnly = ProcessInfo.processInfo.environment["HEARTH_TEST_TRANSFERS"] == "background"
         #else
@@ -137,13 +133,10 @@ final class TransferRunner {
     }
     #endif
 
-    /// The system woke the app for a session's events.
-    func woke(session identifier: String, done: @escaping () -> Void) {
-        if identifier == BackgroundTransfers.shareSession {
-            shareSession.wokeForEvents(done)
-        } else {
-            session.wokeForEvents(done)
-        }
+    /// The system woke the app for its session's events (the app has one
+    /// background session).
+    func woke(done: @escaping () -> Void) {
+        session.wokeForEvents(done)
     }
 }
 
@@ -160,7 +153,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
 
     func application(_ application: UIApplication, handleEventsForBackgroundURLSession identifier: String,
                      completionHandler: @escaping () -> Void) {
-        TransferRunner.shared?.woke(session: identifier, done: completionHandler)
+        TransferRunner.shared?.woke(done: completionHandler)
     }
 }
 #endif

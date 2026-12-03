@@ -219,7 +219,13 @@ nothing is on the device).
   the bar's "⋯" menu with the same choices (pickers and a toggle, the
   system's own).
 - Files' bar, in this order: Transfers (only once something was sent or
-  fetched), New (Apple), the "⋯" menu (Apple), the account last. Android
+  fetched), the "⋯" menu (Apple), New (Apple), the account last. On
+  Apple New stands in the same spot, the last before the account, on
+  Home, Files and Notes ("+"; Notes' is the compose glyph); none on the
+  Library (it comes with the native Library). Android's New is the
+  standard 56 dp floating button, 16 dp above the bottom bar, on the
+  same three. No share target: documents reach Hearth through the File
+  Provider and the DocumentsProvider only. Android
   phones search from the floating field alone; the bar's search button is
   the tablets'.
 - Haptics (Apple): a tick as a swipe crosses its threshold either way, a

@@ -76,20 +76,6 @@
             </intent-filter>
         </activity>
 
-        <!-- Send to Hearth from Android's share sheet. -->
-        <activity
-            android:name=".share.ShareActivity"
-            android:exported="true"
-            android:label="@string/app_name"
-            android:theme="@style/Theme.Hearth">
-            <intent-filter>
-                <action android:name="android.intent.action.SEND" />
-                <action android:name="android.intent.action.SEND_MULTIPLE" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <data android:mimeType="*/*" />
-            </intent-filter>
-        </activity>
-
         <!-- Hearth in the file picker and the Files app. -->
         <provider
             android:name=".provider.HearthDocumentsProvider"
