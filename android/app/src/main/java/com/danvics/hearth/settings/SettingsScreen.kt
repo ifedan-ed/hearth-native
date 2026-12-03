@@ -1,5 +1,6 @@
 package com.danvics.hearth.settings
 
+import com.danvics.hearth.shared.R as SharedR
 import android.content.ActivityNotFoundException
 import android.os.Build
 import androidx.activity.compose.BackHandler
@@ -115,7 +116,7 @@ fun SettingsScreen(
             confirmButton = {
                 TextButton(onClick = { confirm = false; onSignOut() }, Modifier.testTag("sign-out-confirm")) { Text(stringResource(R.string.sign_out)) }
             },
-            dismissButton = { TextButton(onClick = { confirm = false }) { Text(stringResource(R.string.cancel)) } },
+            dismissButton = { TextButton(onClick = { confirm = false }) { Text(stringResource(SharedR.string.cancel)) } },
         )
     }
 }
@@ -156,7 +157,7 @@ private fun SyncItem(connect: ConnectModel) {
             leadingContent = { CircularProgressIndicator(Modifier.padding(2.dp), strokeWidth = 2.dp) },
             headlineContent = { Text(stringResource(R.string.connecting)) },
             supportingContent = if (s.code.isNotEmpty()) ({ Text(s.code, style = MaterialTheme.typography.titleMedium) }) else null,
-            trailingContent = { TextButton(onClick = connect::cancel) { Text(stringResource(R.string.cancel)) } },
+            trailingContent = { TextButton(onClick = connect::cancel) { Text(stringResource(SharedR.string.cancel)) } },
         )
         else -> ListItem(
             leadingContent = { Icon(painterResource(R.drawable.ic_sync), null) },
@@ -165,7 +166,7 @@ private fun SyncItem(connect: ConnectModel) {
                 ConnectState.Denied -> ({ Text(stringResource(R.string.connect_denied)) })
                 ConnectState.Expired -> ({ Text(stringResource(R.string.connect_expired)) })
                 ConnectState.NoBrowser -> ({ Text(stringResource(R.string.no_browser)) })
-                is ConnectState.Failed -> ({ Text(s.message.ifEmpty { stringResource(R.string.error_offline) }) })
+                is ConnectState.Failed -> ({ Text(s.message.ifEmpty { stringResource(SharedR.string.error_offline) }) })
                 else -> null
             },
             modifier = Modifier.clickable(onClick = start).testTag("connect"),

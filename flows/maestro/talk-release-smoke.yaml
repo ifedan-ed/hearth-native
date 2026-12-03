@@ -1,0 +1,12 @@
+# Hearth Talk's release smoke flow (.github/workflows/release.yml, app
+# talk): the signed release APK, installed fresh, starts on its Server
+# screen (no server is assumed). It signs nobody in.
+appId: com.danvics.hearth.talk
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible: "Continue"
+    timeout: 30000
+- assertVisible: "Server"
+- takeScreenshot: talk-release-server
