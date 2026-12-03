@@ -107,6 +107,28 @@ jobs:
           export ANDROID_NDK_HOME=$ANDROID_NDK_LATEST_HOME
           ci/lanes/android.sh build
           cd core && cargo build -p hearth-core-standin --locked
+      # The emulator's system image, kept between runs and checked whole:
+      # sdkmanager's own download inside the emulator action came back
+      # torn once ("Error on ZipFile unknown archive", run 46997554250),
+      # left nothing installed and the whole lane red. Installed here with
+      # retries and a check of the image's files; the action then finds
+      # it installed and downloads nothing.
+      - uses: actions/cache@v4
+        with:
+          path: /usr/local/lib/android/sdk/system-images/android-35/google_apis/x86_64
+          key: android-system-image-35-google_apis-x86_64-v1
+      - name: System image
+        run: |
+          image=$ANDROID_HOME/system-images/android-35/google_apis/x86_64
+          sdk=$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager
+          for attempt in 1 2 3; do
+            [ -f "$image/system.img" ] && [ -f "$image/source.properties" ] && exit 0
+            rm -rf "$image"
+            yes | "$sdk" --install 'system-images;android-35;google_apis;x86_64' --channel=0 >/dev/null || true
+            echo "system image: attempt $attempt"
+            sleep 10
+          done
+          [ -f "$image/system.img" ] || { echo "the system image could not be installed" >&2; exit 1; }
       - name: UI tests on the emulator
         uses: reactivecircus/android-emulator-runner@v2
         env:

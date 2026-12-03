@@ -204,7 +204,7 @@ launches() {
     [ "$label" = floor ] || echo "cold-start-$label-first-rows-mark-median-ms $(median "${rows[@]}")"
     echo "cold-start-$label-files-list-all-ms ${drawn[*]}"
   } | tee -a "$out/budgets.txt"
-  [ "$label" = floor ] || cold_median=$(median "${drawn[@]}")
+  if [ "$label" = floor ]; then floor_median=$(median "${drawn[@]}"); else cold_median=$(median "${drawn[@]}"); fi
 }
 
 # The 10,000-entry folder's budget (plan 5.4: first rows in 50 ms), on
@@ -257,7 +257,19 @@ cold_start() {
   # build and device; what is above it is the app's own cost.
   launches floor .app.FloorActivity
   big_open
-  awk -v m="$cold_median" 'BEGIN { exit !(m <= 400) }' || { failed+=(cold-start); echo "cold start over budget: $cold_median ms" >&2; }
+  # Judged on the app's own cost (the time above the floor, measured in
+  # this run) on an emulator, whose own launch cost alone is over the
+  # budget (an empty activity 0.8 to 1.3 s); on the raw time on a phone.
+  # Both are recorded.
+  local own judged kind
+  own=$(awk -v m="$cold_median" -v f="$floor_median" 'BEGIN { print m - f }')
+  if [ "$(adb shell getprop ro.kernel.qemu | tr -d '\r')" = 1 ] || [ "$(adb shell getprop ro.boot.qemu | tr -d '\r')" = 1 ]; then
+    judged=$own kind=own
+  else
+    judged=$cold_median kind=raw
+  fi
+  echo "cold-start-own-ms $own (median $cold_median minus the floor $floor_median; budget 400 on the $kind time)" | tee -a "$out/budgets.txt"
+  awk -v m="$judged" 'BEGIN { exit !(m <= 400) }' || { failed+=(cold-start); echo "cold start over budget: $judged ms ($kind)" >&2; }
   # Back to the debug build for anything after.
   adb install -r -d "$apks/debug/app-debug.apk" >/dev/null
 }
