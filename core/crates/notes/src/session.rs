@@ -413,6 +413,12 @@ impl PageSession {
             self.rename(api).await?;
         }
         if due && self.lock().dirty {
+            if closing {
+                // The last save of this session: others' updates still on
+                // their way are taken first, so the file it writes is as
+                // current as this device can make it.
+                self.catch_up(api).await?;
+            }
             self.save(api).await?;
         }
         Ok(())
@@ -430,10 +436,10 @@ impl PageSession {
 
     /// Makes a page made on the device on Hearth, with what it holds now.
     async fn create(&self, api: &Client) -> Result<(), Error> {
-        let (local, section, title, doc) = {
+        let (local, section, title, typed, doc) = {
             let g = self.lock();
             let title = if g.title.trim().is_empty() { first_line(&g.doc) } else { g.title.clone() };
-            (g.id.clone(), g.section, title, g.doc.clone())
+            (g.id.clone(), g.section, title, g.title.clone(), g.doc.clone())
         };
         let p = api
             .notes_page_create(section, &types::NewNotePage { title: title.clone(), doc: Some(to_api_doc(&doc)) })
@@ -442,16 +448,22 @@ impl PageSession {
         {
             let mut g = self.lock();
             g.id = p.id.clone();
-            g.title = p.title.clone();
-            g.title_dirty = false;
+            // Hearth's title (it may have made the name unique), unless
+            // the person changed it while the page was on its way.
+            if g.title == typed {
+                g.title = p.title.clone();
+                g.title_dirty = false;
+            }
             g.path = p.path.clone();
             g.etag = p.etag.clone();
             g.can_edit = p.can_edit;
             g.base_doc = from_api_doc(&p.doc);
-            // The file holds the document as sent: the state seeds
-            // Hearth's co-editing (sync), nothing is left to save.
-            g.dirty = false;
-            g.unsent = false;
+            // The file holds the document as sent. Edits made while it was
+            // on its way are still to save (sync seeds Hearth's state from
+            // the file and puts them on top).
+            let moved = g.doc != doc;
+            g.dirty = moved;
+            g.unsent = moved;
             g.synced = false;
         }
         self.store.put_note_page(&NotePageRow {

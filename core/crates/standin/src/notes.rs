@@ -406,9 +406,14 @@ impl Notes {
                 let written = p.doc != body["doc"];
                 p.doc = body["doc"].clone();
                 if let Some(s) = body["ystate"].as_str() {
-                    p.ystate = Some(unb64(s));
+                    // As Hearth folds (FoldNoteYState): only a state at
+                    // least as new as the one kept, and never past the
+                    // last update numbered; the updates it holds go.
                     let seq = body["yseq"].as_i64().unwrap_or(0);
-                    p.yseq = p.yseq.max(seq);
+                    if p.ystate.is_some() && p.yseq <= seq && seq <= p.last.max(p.yseq) {
+                        p.ystate = Some(unb64(s));
+                        p.yseq = seq;
+                    }
                     p.updates.retain(|(n, _)| *n > seq);
                 }
                 if written {

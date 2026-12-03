@@ -76,7 +76,11 @@ fn main() {
         eprintln!("hearth-standin: {listen}: {e}");
         std::process::exit(1);
     });
-    eprintln!("hearth-standin: listening on {listen}");
+    // The address bound, port included: `--listen 127.0.0.1:0` takes a
+    // free port, and the tests read it from this line (choosing a port
+    // themselves and starting the binary on it raced with each other).
+    let bound = server.server_addr().to_ip().map(|a| a.to_string()).unwrap_or(listen);
+    eprintln!("hearth-standin: listening on {bound}");
     // The Android build the releases offer: a real APK when given (the
     // system's installer then has a package to confirm), else fixed bytes.
     let apk = args.iter().position(|a| a == "--release-apk").and_then(|i| args.get(i + 1)).map(|p| {
