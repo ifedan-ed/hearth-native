@@ -124,6 +124,11 @@ public final class AppModel {
         webScreen = nil
     }
 
+    /// Something the app tried failed: shown once, in the core's words.
+    public func failed(_ error: any Error) {
+        notice = CoreErrors.message(error)
+    }
+
     /// The notice was shown.
     public func noticeSeen() {
         notice = nil
@@ -143,12 +148,6 @@ public final class AppModel {
     /// Reads the account again (apps, colour).
     public func refreshAccount() async {
         await session.refreshAccount()
-    }
-
-    /// The app came to the front: follows Hearth Talk's sign-in or
-    /// sign-out (SessionModel.cameToFront).
-    public func cameToFront() async {
-        await session.cameToFront()
     }
 
     private func listen() async {

@@ -38,11 +38,6 @@ struct HearthApp: App {
                         }
                     }
                     .task { await TransferBudget.runIfAsked(app) }
-                    // Hearth Talk shares the session: its sign-in or
-                    // sign-out is followed when Hearth comes to the front.
-                    .onChange(of: phase) {
-                        if phase == .active { Task { await app.cameToFront() } }
-                    }
                     // The updater asks at start, at a sign-in and whenever
                     // the app comes to the front (the core asks Hearth at
                     // most once a day); only signed in, as Hearth answers.

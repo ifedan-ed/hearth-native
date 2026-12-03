@@ -11,6 +11,10 @@
 	<!-- The data folder's name in the App Group (Hearth Talk's is "Talk"). -->
 	<key>HearthDataFolder</key>
 	<string>Hearth</string>
+	<!-- The Keychain items' service: the session kept by Hearth and its
+	     extensions (Hearth Talk keeps its own). -->
+	<key>HearthSecretsService</key>
+	<string>com.danvics.hearth.core</string>
 	<key>NSExtension</key>
 	<dict>
 		<key>NSExtensionPointIdentifier</key>

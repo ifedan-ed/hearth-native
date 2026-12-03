@@ -427,10 +427,14 @@ Group in test builds, so its extensions use it too.
 ## Hearth Talk (Apple)
 
 Chats and calls in an app of their own (com.danvics.hearth.talk), for
-iPhone and iPad, over the same core. It shares Hearth's sign-in: the
-session and the server are kept in the Keychain group and App Group both
-apps join, so signing in or out in one does it in the other (each looks
-again when it comes to the front); its data folder is its own ("Talk").
+iPhone and iPad, over the same core. One sign-in for both: with Hearth
+signed in on the device, Talk offers "Continue as <name>"; Hearth asks to
+allow it and returns a one-time code by Talk's URL scheme, which Talk
+exchanges for a session of its own (kept under its own Keychain service;
+it never reads Hearth's). Talk's sign-out ends only Talk's session;
+Hearth's ends both. Without Hearth, Talk has the same sign-in screens.
+The server is shared through the App Group; Talk's data folder is its
+own ("Talk").
 
 - Chats: the pinned chats as large round photos, then the others with
   the last message, time, unread count, muted mark and one's own ticks;
