@@ -55,15 +55,6 @@ class ShortcutsTest {
 
     private fun fileShortcuts() = ShortcutManagerCompat.getDynamicShortcuts(context).map { it.id }
 
-    /** Waits for [ok], twenty seconds at most. */
-    private fun waitFor(what: String, ok: () -> Boolean) {
-        val until = System.currentTimeMillis() + Flows.WAIT
-        while (!ok()) {
-            check(System.currentTimeMillis() < until) { what }
-            Thread.sleep(200)
-        }
-    }
-
     /** A scan as the scanner hands it. */
     private fun fakeScan(): Scan {
         val dir = File(context.cacheDir, "scan-test").apply { mkdirs() }
@@ -83,7 +74,9 @@ class ShortcutsTest {
             compose.files()
             compose.row("Documents")
             // After the first screen has settled: the newest recent files.
-            waitFor("no shortcuts to the recent files") { fileShortcuts().isNotEmpty() }
+            // Waited for through the test's clock: the app's own wait
+            // before publishing runs on it.
+            compose.waitUntil(Flows.WAIT) { fileShortcuts().isNotEmpty() }
             val ids = fileShortcuts()
             assertTrue("$ids", ids.size <= RecentShortcuts.MAX && ids.all { it.startsWith("file:/") })
 
@@ -94,7 +87,7 @@ class ShortcutsTest {
             compose.until("sign-out-confirm")
             compose.onNodeWithTag("sign-out-confirm").performClick()
             compose.until("login")
-            waitFor("the shortcuts stayed after sign-out") { fileShortcuts().isEmpty() }
+            compose.waitUntil(Flows.WAIT) { fileShortcuts().isEmpty() }
         }
     }
 
