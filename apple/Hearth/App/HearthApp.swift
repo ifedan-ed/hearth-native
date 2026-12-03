@@ -38,6 +38,11 @@ struct HearthApp: App {
                         }
                     }
                     .task { await TransferBudget.runIfAsked(app) }
+                    // Hearth Talk shares the session: its sign-in or
+                    // sign-out is followed when Hearth comes to the front.
+                    .onChange(of: phase) {
+                        if phase == .active { Task { await app.cameToFront() } }
+                    }
                     // The updater asks at start, at a sign-in and whenever
                     // the app comes to the front (the core asks Hearth at
                     // most once a day); only signed in, as Hearth answers.
@@ -45,7 +50,7 @@ struct HearthApp: App {
                         if phase == .active, app.account != nil { await app.updates?.check() }
                     }
             case .server:
-                ServerView { startup = Startup.start() }
+                ServerView(title: "Hearth") { startup = Startup.start() }
             case .failed(let message): StartupFailedView(message: message)
             }
         }
@@ -61,16 +66,6 @@ struct HearthApp: App {
         }
         #endif
     }
-}
-
-/// Starts the app again (the sign-in's Server field, once another server
-/// is kept).
-struct Restart {
-    let run: @MainActor () -> Void
-}
-
-extension EnvironmentValues {
-    @Entry var restart = Restart {}
 }
 
 /// When the updater asks again: the app in front, and who is signed in.

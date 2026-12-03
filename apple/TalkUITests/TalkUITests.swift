@@ -1,0 +1,164 @@
+// Hearth Talk's flows on the sample chats (HEARTH_TEST_TALK=samples),
+// signed in against the stand-in Hearth, with a screenshot of every
+// screen. ci/apple/talk-tests.sh starts the stand-in, sets the theme and
+// passes these through xcodebuild (TEST_RUNNER_ prefixed):
+//   HN_STANDIN_ORIGIN  the stand-in's address
+//   HN_SHOTS           the screenshots' folder, flow-step-device-theme-text.png
+//   HN_DEVICE          iphone or ipad
+//   HN_THEME           light or dark
+//   HN_TEXT            default or xxxl (the largest accessibility size)
+
+import XCTest
+
+@MainActor
+final class TalkUITests: XCTestCase {
+    private let env = ProcessInfo.processInfo.environment
+    private var app: XCUIApplication!
+    private var device: String { env["HN_DEVICE"] ?? "local" }
+
+    override func setUp() async throws {
+        continueAfterFailure = false
+        try XCTSkipIf(env["HN_STANDIN_ORIGIN"] == nil, "HN_STANDIN_ORIGIN names the stand-in")
+    }
+
+    /// Signs in with Hearth's sign-in (shared), then the chat list: the
+    /// pinned row, the rows, a swipe's actions, search, Calls, Settings.
+    func testListAndPlaces() throws {
+        launch(reset: true)
+        wait("signin.login")
+        shot("signin", "01-signin")
+        type("signin.login", "demo")
+        type("signin.password", "demo")
+        tap("signin.submit")
+        wait("pinned.Ada")
+        Thread.sleep(forTimeInterval: 1)
+        shot("list", "01-chats")
+        // A row's swipe: Mute (and Read when unread).
+        element("chat.Grace Bello").swipeLeft()
+        Thread.sleep(forTimeInterval: 0.6)
+        shot("list", "02-swipe")
+        element("chat.Grace Bello").swipeRight()
+        Thread.sleep(forTimeInterval: 0.6)
+        app.tabBars.buttons["Calls"].tap()
+        wait("calls")
+        shot("list", "03-calls")
+        app.tabBars.buttons["Settings"].tap()
+        wait("settings.signout")
+        shot("list", "04-settings")
+        app.tabBars.buttons["Search"].tap()
+        Thread.sleep(forTimeInterval: 0.8)
+        app.typeText("pitch")
+        Thread.sleep(forTimeInterval: 0.8)
+        shot("list", "05-search")
+    }
+
+    /// A chat: the column, sending, a reply by swipe, the long press's menu,
+    /// a sticker full screen (a tap closes it), the attach sheet.
+    func testChat() throws {
+        openAda()
+        shot("chat", "01-chat")
+        type("composer.field", "On my way")
+        shot("chat", "02-typing")
+        tap("composer.send")
+        Thread.sleep(forTimeInterval: 1.2)
+        shot("chat", "03-sent")
+        element("message.a4").press(forDuration: 1.2)
+        Thread.sleep(forTimeInterval: 0.8)
+        shot("chat", "04-menu")
+        app.buttons["Reply"].firstMatch.tap()
+        wait("composer.reply")
+        shot("chat", "05-reply")
+        tap("composer.reply.cancel")
+        tap("sticker.a6")
+        wait("media.viewer")
+        Thread.sleep(forTimeInterval: 0.5)
+        shot("chat", "06-sticker")
+        element("media.viewer").tap()
+        XCTAssertTrue(element("media.viewer").waitForNonExistence(timeout: 5), "a tap closes the sticker")
+        tap("composer.attach")
+        wait("attach.camera")
+        tap("attach.recent.food")
+        Thread.sleep(forTimeInterval: 0.8)
+        shot("attach", "01-attach")
+    }
+
+    /// A video call from the chat's top: the other side, the self view,
+    /// mute on; then ended.
+    func testCall() throws {
+        openAda()
+        tap("chat.video")
+        wait("call.end")
+        tap("call.mute")
+        Thread.sleep(forTimeInterval: 1.2)
+        shot("call", "01-video")
+        tap("call.end")
+        XCTAssertTrue(element("call").waitForNonExistence(timeout: 5), "the call screen closes")
+    }
+
+    // MARK: Helpers
+
+    /// Signed in (the stand-in's demo) on the sample chats, Ada's chat open.
+    private func openAda() {
+        launch(reset: true)
+        wait("signin.login")
+        type("signin.login", "demo")
+        type("signin.password", "demo")
+        tap("signin.submit")
+        tap("pinned.Ada")
+        wait("composer.field")
+        Thread.sleep(forTimeInterval: 1)
+    }
+
+    private func launch(reset: Bool) {
+        app = XCUIApplication()
+        app.launchEnvironment["HEARTH_TEST_ORIGIN"] = env["HN_STANDIN_ORIGIN"]
+        app.launchEnvironment["HEARTH_TEST_TALK"] = "samples"
+        if reset { app.launchEnvironment["HEARTH_TEST_RESET"] = "1" }
+        if env["HN_TEXT"] == "xxxl" {
+            app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        }
+        app.launch()
+    }
+
+    private func element(_ id: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(identifier: id).firstMatch
+    }
+
+    private func wait(_ id: String, timeout: TimeInterval = 15, file: StaticString = #filePath, line: UInt = #line) {
+        if !element(id).waitForExistence(timeout: timeout) {
+            shot("failed", id)
+            XCTFail("\(id) did not appear", file: file, line: line)
+        }
+    }
+
+    private func tap(_ id: String) {
+        let e = element(id)
+        if !e.waitForExistence(timeout: 10) { shot("failed", id) }
+        XCTAssertTrue(e.exists, "\(id) did not appear")
+        e.tap()
+    }
+
+    private func type(_ id: String, _ text: String) {
+        let e = element(id)
+        if !e.waitForExistence(timeout: 10) { shot("failed", id) }
+        e.tap()
+        e.typeText(text)
+    }
+
+    /// Writes the screen to HN_SHOTS and attaches it to the results.
+    private func shot(_ flow: String, _ step: String) {
+        let shot = XCUIScreen.main.screenshot()
+        let name = "talk-\(flow)-\(step)-\(device)-\(env["HN_THEME"] ?? "light")-\(env["HN_TEXT"] ?? "default")"
+        let attachment = XCTAttachment(screenshot: shot)
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+        guard let dir = env["HN_SHOTS"] else { return }
+        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        do {
+            try shot.pngRepresentation.write(to: URL(fileURLWithPath: dir).appendingPathComponent("\(name).png"))
+        } catch {
+            XCTFail("screenshot \(name): \(error)")
+        }
+    }
+}
