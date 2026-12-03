@@ -212,10 +212,9 @@ budgets included); the mirror publishes the new `pdf-engine/` tag.
   of the core's lock file and the library. It reaches the core with
   Hearth's pin (section 9: Hearth's PDF checks, then both pins move
   together). Until then the mirror's model-name check skips that one
-  crate name in Cargo.lock files only (tools/export/lock-crate-names.awk,
-  tested by lock-crate-names.test.sh: the word anywhere else, a longer
-  name, and real model names still trip it); the exception goes when the
-  pin moves.
+  crate name in Cargo.lock files only (tools/export/public-allow.txt,
+  applied by public-scan.py and tested by public-mirror.test.sh); the
+  exception goes when the pin moves.
 - The web's highlights and ink become engine steps (`pdf-edit`
   `comment_add`), so a comment is the same bytes wherever it is made: one
   engine path. After the app's PDF screen works, and the web must not get
