@@ -323,7 +323,7 @@ private fun SearchField(model: NotesModel, modifier: Modifier) {
     // Back while searching: the field is emptied with the search.
     LaunchedEffect(model.query) { if (model.query == null && state.text.isNotEmpty()) state.clearText() }
     Row(
-        modifier.height(44.dp).background(hearthColours.fill, CircleShape).padding(horizontal = 14.dp),
+        modifier.heightIn(min = 44.dp).background(hearthColours.fill, CircleShape).padding(horizontal = 14.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(painterResource(R.drawable.ic_search), null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
