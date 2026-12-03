@@ -57,6 +57,10 @@ enum TalkStartup {
             if let token = ProcessInfo.processInfo.environment["HEARTH_TEST_PUSH_TOKEN"] {
                 Task { await app.received(pushToken: token, environment: "development") }
             }
+            // A VoIP push's payload, handled as PushKit's would be.
+            if let payload = ProcessInfo.processInfo.environment["HEARTH_TEST_PUSH"], let push {
+                Task { push.handle(payload: payload) }
+            }
             #endif
             return .ready(Ready(app: app, origin: origin, calls: calls, photos: samples ? SamplePhotos() : LibraryPhotos(),
                                 push: push))

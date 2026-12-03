@@ -18,19 +18,23 @@ struct CallView: View {
     private var button: CGFloat { min(scaled, 62 * 1.3) }
 
     var body: some View {
-        ZStack {
-            backdrop
-            LinearGradient(colors: [.black.opacity(0.42), .clear], startPoint: .top, endPoint: .center)
-                .ignoresSafeArea()
-            LinearGradient(colors: [.clear, .black.opacity(0.42)], startPoint: .center, endPoint: .bottom)
-                .ignoresSafeArea()
-            VStack(alignment: .leading, spacing: 0) {
-                top
-                Spacer()
-                controls
+        // The name, the time and the controls inside the safe area; the
+        // video and its shades full-bleed behind, never sizing the screen.
+        VStack(alignment: .leading, spacing: 0) {
+            top
+            Spacer()
+            controls
+        }
+        .padding(.horizontal, 16)
+        .padding(.bottom, 12)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background {
+            ZStack {
+                Color.black.overlay { backdrop }.clipped()
+                LinearGradient(colors: [.black.opacity(0.42), .clear], startPoint: .top, endPoint: .center)
+                LinearGradient(colors: [.clear, .black.opacity(0.42)], startPoint: .center, endPoint: .bottom)
             }
-            .padding(.horizontal, 16)
-            .padding(.bottom, 12)
+            .ignoresSafeArea()
         }
         .foregroundStyle(.white)
         .environment(\.colorScheme, .dark)
@@ -47,15 +51,14 @@ struct CallView: View {
     /// The other side's video, else their picture dimmed and blurred.
     @ViewBuilder private var backdrop: some View {
         if call.remoteVideo, let video = calls?.stage?.remoteVideo {
-            video.ignoresSafeArea()
+            video
         } else if let chat = try? app.talk?.room(id: call.roomId) {
             ChatAvatar(chat: chat, size: 600)
                 .blur(radius: 40)
                 .overlay(Color.black.opacity(0.35))
-                .ignoresSafeArea()
                 .overlay { ChatAvatar(chat: chat, size: 120) }
         } else {
-            Color.black.ignoresSafeArea()
+            Color.black
         }
     }
 
@@ -107,11 +110,14 @@ struct CallView: View {
 
     private var controls: some View {
         HStack {
-            control("ic_mic_off", "Mute", on: call.muted, id: "call.mute") { Task { await call.toggleMuted() } }
+            // One rule for every control: on is filled white with a dark
+            // glyph, off is glass with a white one; mute and video slash
+            // their glyph when the sound or the camera is off.
+            control(call.muted ? "ic_mic_off" : "ic_mic_on", "Mute", on: call.muted, id: "call.mute") { Task { await call.toggleMuted() } }
             Spacer()
             control("ic_speaker", "Speaker", on: call.speaker, id: "call.speaker") { call.toggleSpeaker() }
             Spacer()
-            control(call.camera ? "ic_video_on" : "ic_video_off", "Video", on: false, id: "call.video") { Task { await call.toggleCamera() } }
+            control(call.camera ? "ic_video_on" : "ic_video_off", "Video", on: call.camera, id: "call.video") { Task { await call.toggleCamera() } }
             Spacer()
             Button { calls?.end() } label: {
                 HearthIcon(name: "ic_call_end", size: 30)
@@ -124,7 +130,8 @@ struct CallView: View {
         }
         .padding(.horizontal, 14)
         .frame(height: button + 26)
-        .glassEffect(.regular.tint(.black.opacity(0.25)), in: Capsule())
+        // The system's glass: the video shows through, as B's bar.
+        .glassEffect(.regular, in: Capsule())
     }
 
     /// A round control: a soft white fill, or solid white with a dark icon

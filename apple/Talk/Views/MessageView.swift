@@ -254,14 +254,19 @@ struct VoiceNote: View {
             // Every second bar of Hearth's 48: B draws 24.
             Waveform(bars: stride(from: 0, to: waveform.count, by: 2).map { waveform[$0] }, progress: player.progress,
                      played: own ? .white : Color(colours.accent), rest: own ? TalkTheme.waveOwn : TalkTheme.waveOther)
-                .frame(width: 150, height: 26)
+                .frame(minWidth: 80, maxWidth: 150)
+                .frame(height: 26)
             Text(Durations.clock(ms: duration)).font(.footnote.monospacedDigit())
+                .lineLimit(1)
+                .fixedSize()
                 .foregroundStyle(own ? TalkTheme.ownMeta : TalkTheme.otherMeta)
             HStack(spacing: 3) {
                 Text(time).font(.caption2.monospacedDigit())
                 if let status { Ticks(status: status, colour: TalkTheme.ownMeta, read: .white, height: 10) }
             }
             .foregroundStyle(own ? TalkTheme.ownMeta : TalkTheme.otherMeta)
+            .lineLimit(1)
+            .fixedSize()
             .padding(.leading, 6)
         }
     }

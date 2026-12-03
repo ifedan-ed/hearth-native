@@ -24,6 +24,14 @@ struct ChatView: View {
     var body: some View {
         column
             .background(TalkTheme.ground.ignoresSafeArea())
+            // A soft wash of the ground under the floating top, so the photo,
+            // the name and the buttons read over any message behind them.
+            .overlay(alignment: .top) {
+                LinearGradient(colors: [TalkTheme.edge, TalkTheme.edge.opacity(0)], startPoint: .init(x: 0.5, y: 0.55), endPoint: .bottom)
+                    .frame(height: 150)
+                    .ignoresSafeArea(edges: .top)
+                    .allowsHitTesting(false)
+            }
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 ComposerBar(chat: chat, attach: { attaching = true }, camera: { camera = true })
             }
@@ -153,7 +161,8 @@ struct ChatTitle: View {
     @Environment(\.colours) private var colours
 
     var body: some View {
-        VStack(spacing: -6) {
+        // The photo wholly above the name's capsule (B's order).
+        VStack(spacing: 2) {
             if let c = chat.chat {
                 ChatAvatar(chat: c, size: 44)
             }
