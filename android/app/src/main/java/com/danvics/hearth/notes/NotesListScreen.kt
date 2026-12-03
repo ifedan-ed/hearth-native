@@ -65,6 +65,9 @@ import com.danvics.hearth.ui.EmptyState
 import com.danvics.hearth.ui.Gutter
 import com.danvics.hearth.ui.hearthColours
 
+/** Runs of white space (a snippet's line breaks among them). */
+private val SPACES = Regex("\\s+")
+
 /** A card's corners (Apple Notes' rounded groups, Hearth's 20 dp cards). */
 private val CARD = 20.dp
 
@@ -267,8 +270,10 @@ private fun NoteRowView(row: NoteRow, h24: Boolean, divider: Boolean, selected: 
             Row {
                 Text(stamp, style = MaterialTheme.typography.bodyMedium, color = muted, maxLines = 1)
                 Spacer(Modifier.width(8.dp))
+                // The page's words on one line (a checklist's items one after
+                // another), as many as fit.
                 Text(
-                    row.snippet.ifBlank { stringResource(R.string.no_text) },
+                    remember(row.snippet) { row.snippet.replace(SPACES, " ").trim() }.ifBlank { stringResource(R.string.no_text) },
                     style = MaterialTheme.typography.bodyMedium, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -291,7 +296,11 @@ private fun Head(model: NotesModel, onFolders: (() -> Unit)?, account: (@Composa
     Column(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = Gutter)) {
         if (onFolders != null || account != null || onNew != null) {
             Row(Modifier.fillMaxWidth().height(52.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (onFolders != null) RoundIcon(R.drawable.ic_arrow_back, stringResource(R.string.folders), "notes-folders", onClick = onFolders)
+                if (onFolders != null) {
+                    // Every note (the root): the way to the folders, named as
+                    // Apple Notes names it; inside a folder: back to them.
+                    if (model.scope == NoteScopeArg.All) FoldersButton(onFolders) else RoundIcon(R.drawable.ic_arrow_back, stringResource(R.string.folders), "notes-folders", onClick = onFolders)
+                }
                 Spacer(Modifier.weight(1f))
                 account?.invoke()
                 if (onNew != null) RoundIcon(R.drawable.ic_compose, stringResource(R.string.new_note), "notes-new", onClick = onNew)
@@ -309,6 +318,25 @@ private fun Head(model: NotesModel, onFolders: (() -> Unit)?, account: (@Composa
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.testTag("notes-count"),
         )
+    }
+}
+
+/** The root's way to the folders: the folder and "Folders", in a soft pill. */
+@Composable
+private fun FoldersButton(onClick: () -> Unit) {
+    Row(
+        Modifier
+            .heightIn(min = 44.dp)
+            .clip(CircleShape)
+            .background(hearthColours.fill)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp)
+            .testTag("notes-folders"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(painterResource(R.drawable.ic_folder_line), null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurface)
+        Spacer(Modifier.width(8.dp))
+        Text(stringResource(R.string.folders), style = MaterialTheme.typography.labelLarge)
     }
 }
 

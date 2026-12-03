@@ -78,7 +78,7 @@ public enum Navigation {
     /// The web places, in the bar's order: the place, the app of Hearth's
     /// that brings it, its web path, and its name when not that app's.
     static let places: [(id: String, needs: String, path: String, name: String?)] = [
-        ("notes", "notes", "/notes", nil), ("talk", "talk", "/talk", nil),
+        ("notes", "notes", "/notes", nil),
         ("reader", "files", "/files/library", "Library"),
     ]
 

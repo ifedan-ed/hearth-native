@@ -23,16 +23,17 @@ public enum Place: String, CaseIterable, Hashable, Sendable {
         }
     }
 
-    /// Its SF Symbol.
-    public var symbol: String {
+    /// Its icon in Hearth's set (design/icons.json, Fluent): the sidebar
+    /// and the empty list draw the places in the same set as the rest.
+    public var icon: String {
         switch self {
-        case .myFiles: "folder"
-        case .recent: "clock"
-        case .favourites: "star"
-        case .sharedWithMe: "person.2"
-        case .sharedByMe: "person.crop.circle.badge.checkmark"
-        case .links: "link"
-        case .offline: "arrow.down.circle"
+        case .myFiles: "ic_app_files"
+        case .recent: "ic_clock"
+        case .favourites: "ic_star_outline"
+        case .sharedWithMe: "ic_people"
+        case .sharedByMe: "ic_share"
+        case .links: "ic_link"
+        case .offline: "ic_make_offline"
         }
     }
 

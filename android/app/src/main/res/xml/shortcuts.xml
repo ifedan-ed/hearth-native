@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- A long press on Hearth's icon: New note and Quick Note (notes/NoteShortcuts.kt
-     names the same action and extra). -->
+     names the same actions). -->
 <shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
     <shortcut
         android:shortcutId="new-note"
@@ -8,11 +8,9 @@
         android:icon="@drawable/shortcut_new_note"
         android:shortcutShortLabel="@string/new_note">
         <intent
-            android:action="com.danvics.hearth.action.NEW_NOTE"
+            android:action="com.danvics.hearth.NEW_NOTE"
             android:targetPackage="com.danvics.hearth"
-            android:targetClass="com.danvics.hearth.app.MainActivity">
-            <extra android:name="quick" android:value="false" />
-        </intent>
+            android:targetClass="com.danvics.hearth.app.MainActivity" />
     </shortcut>
     <shortcut
         android:shortcutId="quick-note"
@@ -20,10 +18,8 @@
         android:icon="@drawable/shortcut_quick_note"
         android:shortcutShortLabel="@string/quick_note">
         <intent
-            android:action="com.danvics.hearth.action.NEW_NOTE"
+            android:action="com.danvics.hearth.QUICK_NOTE"
             android:targetPackage="com.danvics.hearth"
-            android:targetClass="com.danvics.hearth.app.MainActivity">
-            <extra android:name="quick" android:value="true" />
-        </intent>
+            android:targetClass="com.danvics.hearth.app.MainActivity" />
     </shortcut>
 </shortcuts>

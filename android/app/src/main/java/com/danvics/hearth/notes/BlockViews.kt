@@ -226,17 +226,18 @@ private fun fileIcon(name: String): Int = when (name.substringAfterLast('.', "")
 }
 
 /** A drawing on the page as Hearth's web draws it (its own outlines,
- *  scaled to fit the column); a tap opens it to draw. */
+ *  scaled to fit the column), straight on the page; a tap opens it to
+ *  draw. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun InkBlock(line: Line, files: PageFiles, onDraw: (Line) -> Unit, onMenu: (Line) -> Unit) {
     val read by produceState<InkDrawing?>(null, line.src) { value = files.ink(line.src) }
     val d = InkSaves.latest(line.src) ?: read
+    // The ink sits on the page as Apple Notes shows it: no card around it,
+    // the drawing's area alone is the tap target.
     val modifier = Modifier
         .fillMaxWidth()
-        .clip(RoundedCornerShape(12.dp))
-        .border(BorderStroke(1.dp, hearthColours.edge), RoundedCornerShape(12.dp))
-        .combinedClickable(onClick = { onDraw(line) }, onLongClick = { onMenu(line) })
+        .combinedClickable(interactionSource = null, indication = null, onClick = { onDraw(line) }, onLongClick = { onMenu(line) })
         .testTag("ink:${line.src}")
     if (d == null) {
         Box(modifier.height(120.dp))
@@ -245,8 +246,8 @@ private fun InkBlock(line: Line, files: PageFiles, onDraw: (Line) -> Unit, onMen
     }
 }
 
-/** A table cell's width. */
-private val CELL = 132.dp
+/** The narrowest a table's cell gets before the table scrolls sideways. */
+private val CELL_MIN = 96.dp
 
 /** A table, its cells edited in place. Under a table whose cell holds
  *  the caret: add and remove rows and columns. */
@@ -263,23 +264,34 @@ private fun TableBlock(
     val edge = MaterialTheme.colorScheme.outline
     val cellAt = line.table.withIndex().firstNotNullOfOrNull { (r, row) -> row.indexOfFirst { it.key == focused }.takeIf { it >= 0 }?.let { r to it } }
     Column {
-        Box(Modifier.horizontalScroll(rememberScrollState())) {
-            Column(Modifier.border(1.dp, edge, RoundedCornerShape(8.dp)).clip(RoundedCornerShape(8.dp))) {
+        // Cells share the page's width; past a few columns each keeps a
+        // readable width and the table scrolls sideways.
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val columns = line.table.firstOrNull()?.size ?: 1
+            val cell = maxOf(maxWidth / columns, CELL_MIN)
+            val wide = cell * columns > maxWidth
+            Column(
+                Modifier
+                    .then(if (wide) Modifier.horizontalScroll(rememberScrollState()) else Modifier)
+                    .border(1.dp, edge, RoundedCornerShape(8.dp))
+                    .clip(RoundedCornerShape(8.dp)),
+            ) {
                 for ((r, row) in line.table.withIndex()) {
-                    // The row is as tall as its tallest cell; the lines between
-                    // cells are drawn by the row, full height (cells are of
-                    // one width).
+                    // Each row draws its own hairlines (the line above it and
+                    // those between its cells, its full height), so they meet
+                    // without gaps whatever the rows' heights.
                     Row(
                         Modifier.drawBehind {
+                            val w = 1.dp.toPx()
+                            if (r > 0) drawLine(edge, Offset(0f, 0f), Offset(size.width, 0f), strokeWidth = w)
                             for (c in 1 until row.size) {
-                                val x = (CELL * c).toPx()
-                                drawLine(edge, Offset(x, 0f), Offset(x, size.height), strokeWidth = 1.dp.toPx())
+                                val x = (cell * c).toPx()
+                                drawLine(edge, Offset(x, 0f), Offset(x, size.height), strokeWidth = w)
                             }
                         },
                     ) {
-                        for (cell in row) TableCell(line.key, cell, model, fields, type, onFocus, Modifier.width(CELL))
+                        for (c in row) TableCell(line.key, c, model, fields, type, onFocus, Modifier.width(cell))
                     }
-                    if (r < line.table.lastIndex) HorizontalDivider(color = edge)
                 }
             }
         }

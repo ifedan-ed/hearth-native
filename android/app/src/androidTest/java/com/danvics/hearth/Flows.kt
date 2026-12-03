@@ -101,6 +101,18 @@ object Flows {
     /** Waits up to [wait] ms for the row named [name] of the list shown
      *  (longer for one an upload makes), scrolling the list to it (at the largest text a folder's last rows are below the
      *  screen, and a lazy list has not made them). */
+    /** Brings a phone's New button back after a swipe hid it (it hides
+     *  while the content scrolls on, and returns as it scrolls back): a
+     *  short swipe down on the list. Nothing on a tablet (Files' own New
+     *  stays). */
+    fun ComposeTestRule.revealNew() {
+        val present = { tag: String -> onAllNodes(hasTestTag(tag), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        if (present("plus") || present("new")) return
+        val list = listOf("folder-list", "list", "home").firstOrNull(present) ?: return
+        onNode(hasTestTag(list)).performTouchInput { swipe(Offset(centerX, top + 200f), Offset(centerX, top + 500f), 300L) }
+        waitForIdle()
+    }
+
     fun ComposeTestRule.row(name: String, wait: Long = WAIT) {
         val tag = "row:$name"
         // Most rows are on screen as soon as the list is: scrolling is only

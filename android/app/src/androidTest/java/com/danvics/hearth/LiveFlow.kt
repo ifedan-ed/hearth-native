@@ -59,7 +59,7 @@ class LiveFlow {
             compose.backIfShown()
             compose.row("Documents")
 
-            compose.onNodeWithTag("nav:talk").performClick()
+            compose.onNodeWithTag("nav:library").performClick()
             compose.until("web-page")
             // The ticket's exchange and the web app's first page.
             Thread.sleep(8_000)

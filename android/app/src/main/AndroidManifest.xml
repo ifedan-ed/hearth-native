@@ -76,23 +76,13 @@
             </intent-filter>
             <!-- New note and Quick Note (notes/NoteShortcuts.kt). -->
             <intent-filter>
-                <action android:name="com.danvics.hearth.action.NEW_NOTE" />
+                <action android:name="com.danvics.hearth.NEW_NOTE" />
+                <action android:name="com.danvics.hearth.QUICK_NOTE" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity>
 
-        <!-- Quick Settings: a Quick Note from anywhere. -->
-        <service
-            android:name=".notes.QuickNoteTile"
-            android:exported="true"
-            android:icon="@drawable/ic_quick_note"
-            android:label="@string/quick_note"
-            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
-            <intent-filter>
-                <action android:name="android.service.quicksettings.action.QS_TILE" />
-            </intent-filter>
-        </service>
 
         <!-- Send to Hearth from Android's share sheet. -->
         <activity
@@ -183,6 +173,8 @@
          OpenTasks' provider, which takes Hearth's tasks when installed. -->
     <queries>
         <provider android:authorities="org.dmfs.tasks" />
+        <!-- Hearth Talk, an app of its own: Talk links are handed to it. -->
+        <package android:name="com.danvics.hearth.talk" />
         <intent>
             <action android:name="android.support.customtabs.action.CustomTabsService" />
         </intent>

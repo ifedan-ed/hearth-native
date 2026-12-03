@@ -37,7 +37,8 @@ class LinkRouterTest {
         assertEquals(LinkRoute.Web("/files/library"), r.route("https://hearth.example/files/library"))
         assertEquals(LinkRoute.Web("/files/library/b/12"), r.route("https://hearth.example/files/library/b/12"))
         assertEquals(LinkRoute.Web("/files/library"), r.route("https://hearth.example/reader"))
-        assertEquals(LinkRoute.Web("/talk/r/42"), r.route("https://hearth.example/talk/r/42"))
+        // Talk is Hearth Talk's (an app of its own): handed to it, never a web screen here.
+        assertEquals(LinkRoute.Talk("/talk/r/42?m=7"), r.route("https://hearth.example/talk/r/42?m=7"))
         // Mail is the phone's own app: its links stay the browser's.
         assertNull(r.route("https://hearth.example/mail?open=3%3AM1a"))
         assertEquals(LinkRoute.Web("/calendar/week/2026-11-28"), r.route("https://hearth.example/calendar/week/2026-11-28"))

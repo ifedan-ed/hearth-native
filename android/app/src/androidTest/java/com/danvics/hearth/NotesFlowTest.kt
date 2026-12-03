@@ -207,6 +207,15 @@ class NotesFlowTest {
                 false
             }
             Device.shot("notes-pinned")
+
+            // A Quick Note from outside (the intent the launcher's shortcuts
+            // and the system's search send): Notes with a new note open.
+            val pkg = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext.packageName
+            Device.readShell("am start -a com.danvics.hearth.QUICK_NOTE -n $pkg/.app.MainActivity")
+            compose.until("note-editor")
+            compose.until("note-title")
+            Device.shot("quick-note")
+            leaveNote()
             Device.screencap("notes")
         }
     }

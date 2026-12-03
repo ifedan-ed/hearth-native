@@ -209,9 +209,10 @@ Notes (native, over hearth-core-notes; the same notes as Hearth's web):
   and the eraser that cuts, the web's colours and widths, undo and redo.
   Saved a moment after drawing stops, merged by stroke with what others
   drew.
-- New note and Quick Note from the launcher's shortcuts (a long press on
-  the icon), pinned to the home screen from Folders, and a Quick Settings
-  tile. A new note left empty is dropped.
+- New note and Quick Note by the intent actions com.danvics.hearth.NEW_NOTE
+  and com.danvics.hearth.QUICK_NOTE: the launcher's shortcuts (a long
+  press on the icon) and shortcuts pinned to the home screen from
+  Folders. A new note left empty is dropped.
 
 Contacts and Calendar, with no other app needed:
 - Offered once on Home after sign-in, and in Settings, Contacts and

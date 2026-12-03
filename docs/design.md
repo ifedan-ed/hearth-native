@@ -100,26 +100,35 @@ icons match the web's meaning one to one (AppDestinations).
 
 The app opens on Home, never on a grid of apps. It holds what people need
 on a phone (Maintainer, 2026-11-29: "App must not have everything. Just things
-people need to be on mobile", "Talk in mobile too"; 2026-11-30: "No
-notes? It's important."; 2026-12-01: Mail out, the phone's own Mail app
-over ActiveSync; the Library a main place): Home, Files, Notes, Talk and
-the reader's Library, each when the account has the app. Office
+people need to be on mobile"; 2026-11-30: "No notes? It's important.";
+2026-12-01: Mail out, the phone's own Mail app over ActiveSync; the
+Library a main place; 2026-12-03: Talk out, Hearth Talk is an app of its
+own): Home, Files, Notes and the reader's Library, each when the account
+has the app. A Talk link opens Hearth Talk at that chat (its
+"hearthtalk:" scheme on Apple, its package on Android); when it is not
+installed, a small sheet, "Get Hearth Talk", whose Get the apps opens
+Hearth's Get the apps page. Office
 documents (to edit), PDFs and books open from Files and Home full screen.
 Contacts, calendars and tasks sync into the phone's own apps (Settings
 turns it on); everything else of Hearth stays in the browser.
 
-- Phones: at the foot, a white pill with Home, Files, Notes, Talk and
-  Library (five: a sixth does not fit the narrowest phone, and iOS would
-  put the last two under More), the open one in a grey pill of its own
-  with its icon filled;
-  beside it the round New button (accent, 64 dp); above them, where there
-  is something to search (Home, Files), the search field. They float with
-  a hairline edge (the New button with a light shadow) and hide while the
-  keyboard is up. The New button makes things where one is: in Files into
-  the folder shown, on Home into one's top folder, in Notes a new note;
-  its sheet (and Files' New menu on tablets and
-  Apple) starts with New note when the account has Notes.
-  Settings opens from the account's button in the bars.
+- Phones (polish-15: as Google's Files and Drive, Apple's Files): on
+  Android Material's bottom navigation bar with Home, Files, Notes and
+  Library, the open one in the bar's
+  indicator with its icon filled, labels growing with the font size up
+  to 1.3 times; the New button a floating action button at the content's
+  bottom end above the bar (where something can be made), hiding while
+  the content scrolls on and back as it scrolls back or reaches its end
+  (the lists leave 88 dp under their last row for it). Search is at
+  the top: Home's search bar (the account's button at its end), Files'
+  bar's search button; nothing floats over the foot but New. On Apple
+  the system's tab bar, New ("+") and the account in the navigation bar,
+  search in the navigation bar (searchable). The New button makes things
+  where one is: in Files into the folder shown, on Home into one's top
+  folder, in Notes a new note; its sheet (and Files' New menu on tablets
+  and Apple) starts with New note when the account has Notes. Settings
+  opens from the account's button in the bars. Bars and New hide while
+  the keyboard is up.
 - Tablets (600 dp and wider): a sidebar (264 dp) with Hearth's name, the
   same places, and Settings at the foot. Files keeps its places column and
   details pane beside its list.
@@ -134,23 +143,23 @@ turns it on); everything else of Hearth stays in the browser.
 
 ## Home
 
-Dropbox's Home is the model: calm, roomy, large type.
+Google's Drive and Files, Apple's Files and Notes are the model: no
+buttons on the page for making things (New does that), no cards.
 
-1. The large title "Home", the account's avatar (Settings) in a pill at
-   the right.
-2. Four round quick actions: Upload photos, Upload files, Scan, New
-   folder (64 dp soft circles, the label under each). Take photo is in the
-   New button's sheet.
-3. Once, until dismissed: a card for Hearth in the system's Files app,
-   with Open (Android opens the Files app on Hearth's root; Apple
-   registers the File Provider domain at sign-in so Hearth is under
-   Locations).
-4. Recent: a soft card with the recent files (eight), "See all" opening
-   Files' Recent. Drawn from the device's cache first; Hearth's answer
-   follows behind. No spinner: the card keeps its height until the first
-   answer.
-5. Favourites: a soft card with the first five favourites and "See all"
-   (Files' Favourites), shown only when there are any; Hearth's order.
+1. Android: the search bar at the top (a full-width pill in the fill
+   colour: the search icon, "Search", the account's button at its end;
+   a tap opens Files' search). Apple: the large title "Home" with search
+   in the navigation bar, New ("+") and the account in the toolbar.
+2. Once: a tip row for Hearth in the system's Files app, with Open and a
+   close button, on the first Home after sign-in only (marked seen as it
+   shows). Android opens the Files app on Hearth's root; Apple registers
+   the File Provider domain at sign-in so Hearth is under Locations.
+3. Recent: a heading with "See all" (Files' Recent), then the recent
+   files (five, so the favourites start above the fold) as plain list rows, pictures' thumbnails as the rows'
+   pictures. Drawn from the device's cache first; Hearth's answer follows
+   behind. No spinner: the list's place is held until the first answer.
+4. Favourites: the same, the first five, shown only when there are any;
+   Hearth's order.
 
 ## Contacts and Calendar (Apple)
 
@@ -177,14 +186,21 @@ nothing is on the device).
   in its colour; folders filled in the folder blue), the name (16,
   ellipsised in the middle so the extension shows), the second line
   (muted: size and date, or who shared it) with the marks (kept offline,
-  favourite) before it, and the menu button (muted).
+  favourite) before it, and the menu button (muted: Android's vertical
+  "⋮", Apple's horizontal "⋯", each platform's own; on Apple no chevron
+  beside it, and the Mac's compact rows keep the chevron instead). The
+  separator runs under the whole row to its trailing edge. A long press
+  on Apple lifts the item's picture above its menu (Files' preview).
+  Thumbnails carry a hairline edge, so a white page shows on a white list.
+  Dates leave out the current year ("28 Nov"; other years "28 Nov 2025").
 - Rows stand on whatever is behind them (clear, never white boxes on a
   grey page).
-- Places in Files: soft pill chips under the bar (phones, Android and
-  iPhone: My files, Recent, Favourites, Shared, Offline), no outline, the
-  open one in the accent's soft fill; Shared's three lists as tabs
-  (Android) or a segmented control (iPhone) under them; a column or the
-  sidebar on tablets.
+- Places in Files: Android phones, soft pill chips under the bar (My
+  files, Recent, Favourites, Shared, Offline), the open one in the
+  accent's soft fill, Shared's three lists as tabs under them; iPhone, a
+  menu at the bar's start (the open place's icon; the seven places, the
+  open one checked) with the place's name as the bar's title; a column
+  or the sidebar on tablets.
 - Marks before the second line: kept offline (Fluent's filled check
   circle in the accent; Apple: the filled arrow-down circle), a small
   ring filling with the download while a kept file is on its way (empty
@@ -200,8 +216,14 @@ nothing is on the device).
   its arrow, "Name ↑", as the web's column heads) opening a menu: Name,
   Date modified, Size, Kind (the one chosen again turns its direction),
   Ascending, Descending, Folders first, each with a check when on. Apple,
-  the toolbar's Sort menu with the same choices (pickers and a toggle,
-  the system's own).
+  the bar's "⋯" menu with the same choices (pickers and a toggle, the
+  system's own).
+- Files' bar, in this order: Transfers (only once something was sent or
+  fetched), New (Apple), the "⋯" menu (Apple), the account last. Android
+  phones search from the floating field alone; the bar's search button is
+  the tablets'.
+- Haptics (Apple): a tick as a swipe crosses its threshold either way, a
+  success when its action runs.
 
 ## Sheets
 
@@ -233,17 +255,23 @@ inside the app's frame, and must not read as a browser:
   the page's first paint; a 2 dp line in the accent under the bar while a
   page loads, never a spinner on a blank screen.
 - One view per place, kept for the session: going back to Mail shows it
-  as it was, at once. Notes, Talk and the Library start loading a moment after
+  as it was, at once. Notes and the Library start loading a moment after
   the first screen is up.
 - Pull to refresh (only when the touched pane is at its top), and the
   back gesture walks the page's history before leaving.
 - Links off this Hearth open in the browser.
 
-The web screens today: Notes, Talk, the Library, and files opened in Office,
+The web screens today: Notes, the Library, and files opened in Office,
 the PDF app and the reader, and share links. Native: sign-in, Home, Files
-(with its sheets, sharing and transfers), Settings. Talk's native screen
-and calls (CallKit, ConnectionService) and an unread badge on its tab are
-later work (docs/todo.md).
+(with its sheets, sharing and transfers), Settings. Talk is Hearth Talk,
+an app of its own (docs/plans/native-everything.md, section 1).
+
+## Sign-in and the Server screen
+
+The app's icon (80, in the platform's rounded square) and "Hearth" over
+the fields; Apple: the grouped form on its grouped ground (cells for the
+fields), no bar title; the main action (Sign in, Continue) a full-width
+prominent button. Home keeps a 720 pt column on iPad and the Mac.
 
 ## Empty states
 

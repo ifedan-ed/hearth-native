@@ -19,6 +19,7 @@ import com.danvics.hearth.Flows.password
 import com.danvics.hearth.Flows.openRow
 import com.danvics.hearth.Flows.files
 import com.danvics.hearth.Flows.row
+import com.danvics.hearth.Flows.revealNew
 import com.danvics.hearth.Flows.until
 import com.danvics.hearth.files.TestSeams
 import org.junit.After
@@ -58,10 +59,20 @@ class FilesActionsTest {
     /** New: the round button by the pill on a phone (its sheet), Files'
      *  own button on a tablet (its menu). Both offer the same tags. */
     private fun tapNew() {
+        compose.revealNew()
         compose.waitUntil(WAIT) {
             listOf("new", "plus").any { compose.onAllNodes(hasTestTag(it), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
         }
         tap(if (compose.onAllNodes(hasTestTag("new"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()) "new" else "plus")
+    }
+
+    /** Search: the field floating over the pill on a phone, the bar's
+     *  button on a tablet. */
+    private fun tapSearch() {
+        compose.waitUntil(WAIT) {
+            listOf("search", "search-anything").any { compose.onAllNodes(hasTestTag(it), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        }
+        tap(if (compose.onAllNodes(hasTestTag("search"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()) "search" else "search-anything")
     }
 
     /** A place's chip: on a phone the chips scroll sideways. */
@@ -113,7 +124,7 @@ class FilesActionsTest {
             place("MyFiles")
             compose.row("Documents")
 
-            tap("search")
+            tapSearch()
             compose.onNodeWithTag("search-field").performTextInput("photo")
             compose.row("Photos")
             Device.shot("search")

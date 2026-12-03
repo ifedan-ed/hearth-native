@@ -3,11 +3,10 @@ package com.danvics.hearth.settings
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ListItem
+import androidx.compose.foundation.clickable
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -42,7 +41,7 @@ fun OfflineSection(core: HearthInterface, wake: () -> Unit) {
     var wifiOnly by remember { mutableStateOf(read { core.offlineWifiOnly() } ?: false) }
     var confirm by rememberSaveable { mutableStateOf(false) }
     ListItem(
-        leadingContent = { androidx.compose.material3.Icon(painterResource(R.drawable.ic_on_device), null) },
+        leadingContent = { androidx.compose.material3.Icon(painterResource(R.drawable.ic_download), null) },
         headlineContent = { Text(stringResource(R.string.storage_used)) },
         trailingContent = { Text(EntryText.size(used), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant) },
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
@@ -65,12 +64,15 @@ fun OfflineSection(core: HearthInterface, wake: () -> Unit) {
         },
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
     )
-    OutlinedButton(
-        onClick = { confirm = true },
-        enabled = used > 0,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).testTag("remove-downloads"),
-        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
-    ) { Text(stringResource(R.string.remove_all_downloads)) }
+    // A row like the others, in the danger colour (Google's Settings: an
+    // action is a row, not a button standing in the list).
+    val danger = if (used > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+    ListItem(
+        leadingContent = { androidx.compose.material3.Icon(painterResource(R.drawable.ic_delete), null, tint = danger) },
+        headlineContent = { Text(stringResource(R.string.remove_all_downloads), color = danger) },
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+        modifier = Modifier.clickable(enabled = used > 0) { confirm = true }.testTag("remove-downloads"),
+    )
     if (confirm) {
         AlertDialog(
             onDismissRequest = { confirm = false },

@@ -12,6 +12,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.sp
 import com.danvics.hearth.core.NoteLineKind
@@ -56,8 +57,14 @@ data class PageType(
 @Composable
 fun pageType(): PageType {
     val text = MaterialTheme.colorScheme.onSurface
+    // Text centred in its line's height (not Material's proportional
+    // placement), so a bullet, number or checkbox centred on the line sits
+    // on the text's middle.
     fun t(size: Int, line: Int, weight: FontWeight = FontWeight.Normal, family: FontFamily = FontFamily.Default) =
-        TextStyle(fontSize = size.sp, lineHeight = line.sp, fontWeight = weight, fontFamily = family, color = text)
+        TextStyle(
+            fontSize = size.sp, lineHeight = line.sp, fontWeight = weight, fontFamily = family, color = text,
+            lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None),
+        )
     val dark = androidx.compose.foundation.isSystemInDarkTheme()
     return PageType(
         title = t(28, 36, FontWeight.Bold),

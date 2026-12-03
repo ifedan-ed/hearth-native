@@ -183,6 +183,21 @@ fn lists_pending_and_transfers_are_kept() {
 }
 
 #[test]
+fn a_file_only_a_list_holds_is_found_for_its_thumbnail() {
+    let s = Store::in_memory().unwrap();
+    let mut photo = entry("/Photos", "IMG_1.jpg", false);
+    photo.has_preview = true;
+    let row = ListRow { entry: photo.clone(), owner: String::new(), role: String::new(), share_id: 0, at_ms: 9 };
+    s.replace_list("recent", &[row]).unwrap();
+    // Its folder was never read: no folder row, but the list's.
+    assert!(s.entry("/Photos/IMG_1.jpg").unwrap().is_none());
+    assert_eq!(s.listed_entry("/Photos/IMG_1.jpg").unwrap(), Some(photo));
+    assert_eq!(s.listed_entry("/Photos/IMG_2.jpg").unwrap(), None);
+    // A share not in one's files yet has no path: never matched.
+    assert_eq!(s.listed_entry("").unwrap(), None);
+}
+
+#[test]
 fn cached_copies_go_first_and_oldest_first() {
     let s = Store::in_memory().unwrap();
     let c = |p: &str, kept: bool, at: i64| Copy {

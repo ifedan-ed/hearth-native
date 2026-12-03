@@ -2,14 +2,16 @@ package com.danvics.hearth.files
 
 import java.time.Instant
 import java.time.ZoneId
+import java.time.chrono.IsoChronology
 import java.time.format.DateTimeFormatter
+import java.time.format.DateTimeFormatterBuilder
 import java.time.format.FormatStyle
 import java.util.Locale
 
 /**
  * How a row's size and date read: the web's own forms (web/src/screens/
  * files/paths.ts: 1024-based units, one decimal under 10), and the
- * locale's medium date.
+ * locale's medium date (without this year's year).
  */
 object EntryText {
     private val units = arrayOf("B", "KB", "MB", "GB", "TB")
@@ -27,14 +29,38 @@ object EntryText {
         return "$n ${units[i]}"
     }
 
-    /** The formatter of the last locale and zone asked for: rows ask for
-     *  the same one thousands of times, and making one is not cheap. */
-    @Volatile private var dates: Triple<Locale, ZoneId, DateTimeFormatter>? = null
+    /** The two formatters (this year's, other years') of the last locale
+     *  and zone asked for: rows ask for the same ones thousands of times,
+     *  and making one is not cheap. */
+    private class Dates(val locale: Locale, val zone: ZoneId, val full: DateTimeFormatter, val thisYear: DateTimeFormatter)
+    @Volatile private var dates: Dates? = null
 
-    /** The day of a change, in the locale's medium form (`28 Nov 2026`). */
-    fun date(mtimeMs: Long, locale: Locale = Locale.getDefault(), zone: ZoneId = ZoneId.systemDefault()): String {
-        val d = dates?.takeIf { it.first == locale && it.second == zone }
-            ?: Triple(locale, zone, DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale).withZone(zone)).also { dates = it }
-        return d.third.format(Instant.ofEpochMilli(mtimeMs))
+    /** The day of a change, in the locale's medium form (`28 Nov 2026`),
+     *  without the year when it is this year's (`28 Nov`), as Google's
+     *  Files and Gmail write it. */
+    fun date(
+        mtimeMs: Long,
+        locale: Locale = Locale.getDefault(),
+        zone: ZoneId = ZoneId.systemDefault(),
+        now: Instant = Instant.now(),
+    ): String {
+        val d = dates?.takeIf { it.locale == locale && it.zone == zone } ?: makeDates(locale, zone).also { dates = it }
+        val at = Instant.ofEpochMilli(mtimeMs)
+        val sameYear = at.atZone(zone).year == now.atZone(zone).year
+        return (if (sameYear) d.thisYear else d.full).format(at)
     }
+
+    private fun makeDates(locale: Locale, zone: ZoneId): Dates {
+        val medium = DateTimeFormatterBuilder.getLocalizedDateTimePattern(FormatStyle.MEDIUM, null, IsoChronology.INSTANCE, locale)
+        return Dates(
+            locale, zone,
+            DateTimeFormatter.ofPattern(medium, locale).withZone(zone),
+            DateTimeFormatter.ofPattern(withoutYear(medium), locale).withZone(zone),
+        )
+    }
+
+    /** A date pattern with its year taken out, and the separators left
+     *  hanging by it (`MMM d, y` to `MMM d`, `y/MM/dd` to `MM/dd`). */
+    internal fun withoutYear(pattern: String): String =
+        pattern.replace(Regex("[\\s,]*y+[.年]?"), "").trim { it.isWhitespace() || it in ",/-." }
 }
