@@ -1,0 +1,703 @@
+//! The stand-in's Talk (docs/plans/talk-core.md, section 9): enough of
+//! Hearth's Talk for the apps' UI tests and the core's end-to-end test,
+//! with real keys and real sealed messages made by Hearth's own crypto
+//! crate, so the core opens them exactly as it opens Hearth's.
+//!
+//! People: demo (1, the signed-in person), Ben Okafor (4) and Cara Diaz
+//! (5), each with Talk keys made at start; demo's unlock key is released
+//! as Hearth's sealed copy. Rooms: a direct chat with Ben and the group
+//! "Weekend trip", with a few messages each. Ben answers every message
+//! sent to a room he is in ("Got it") and reads it, so ticks turn to Read.
+//!
+//! Controls for tests: `POST /standin/talk/ring` `{"room": n}` makes Ben
+//! call (answers `{"call", "key"}`); `POST /standin/talk/big` adds the
+//! room "Archive" with 10,000 messages (for the scroll budget);
+//! `POST /standin/talk/typing` `{"room": n}` makes Ben type;
+//! `POST /standin/talk/push` lists demo's push tokens and the call pushes
+//! sent to the VoIP ones.
+//!
+//! The live stream (`GET /api/v1/events`) is written by hand on the raw
+//! connection (main.rs): events go out the moment they happen.
+
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD as B64;
+use hearth_crypt::identity::Identity;
+use hearth_crypt::talk::{self, Keyring, kind};
+use serde_json::{Value, json};
+use sha2::Digest;
+use std::collections::{HashMap, HashSet};
+use std::sync::mpsc::Sender;
+use tiny_http::Method;
+
+/// The signed-in person and the two others.
+pub(crate) const DEMO: i64 = 1;
+const BEN: i64 = 4;
+const CARA: i64 = 5;
+/// Hearth's device tag for the stand-in's session.
+const TAG: &str = "standin-tag";
+
+struct Person {
+    id: i64,
+    username: &'static str,
+    name: &'static str,
+    unlock: [u8; 32],
+    public: Vec<u8>,
+    sealed: Vec<u8>,
+    ring: Keyring,
+}
+
+#[derive(Clone)]
+struct Msg {
+    seq: i64,
+    sender: i64,
+    kind: u8,
+    reference: i64,
+    generation: u32,
+    at: String,
+    body: Vec<u8>,
+    client: [u8; 16],
+}
+
+struct Gen {
+    creator: i64,
+    commitment: Vec<u8>,
+    signature: Vec<u8>,
+    /// Each member's wrap and its key number (talk-rooms' keysAfter).
+    wraps: HashMap<i64, (Vec<u8>, i64)>,
+}
+
+struct Room {
+    id: i64,
+    kind: &'static str,
+    name: String,
+    members: Vec<i64>,
+    generation: u32,
+    rotate: bool,
+    gens: HashMap<u32, Gen>,
+    messages: Vec<Msg>,
+    reads: HashMap<i64, i64>,
+    favourite: HashSet<i64>,
+    call: Option<Value>,
+    attachments: HashMap<i64, Vec<u8>>,
+}
+
+/// Talk's state.
+pub(crate) struct Talk {
+    people: Vec<Person>,
+    rooms: Vec<Room>,
+    key_number: i64,
+    next_room: i64,
+    next_attachment: i64,
+    next_call: i64,
+    clock: i64,
+    /// Open event streams: whose, and where their events go.
+    streams: Vec<(i64, Sender<String>)>,
+    /// Demo's push tokens by kind, and the call pushes Hearth would have
+    /// sent to the VoIP ones (`POST /standin/talk/push`).
+    push_tokens: Vec<(String, String)>,
+    pushes: Vec<Value>,
+}
+
+/// The seeded history's times: fixed, a minute apart from 2026-12-01
+/// 09:00 UTC, so the pictures stay the same.
+fn now_text(n: i64) -> String {
+    time_text(1_796_115_600 + n * 60)
+}
+
+/// What happens during a test (a send, Ben's answer, a call) is stamped
+/// with the real time, `later` seconds from now: answers come after what
+/// they answer, in time order and under the right day.
+fn real_text(later: i64) -> String {
+    let now =
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+    time_text(now + later)
+}
+
+/// A Unix time as RFC 3339 in UTC.
+fn time_text(t: i64) -> String {
+    let (d, s) = (t.div_euclid(86_400), t.rem_euclid(86_400));
+    let (y, m, day) = civil(d);
+    format!("{y:04}-{m:02}-{day:02}T{:02}:{:02}:{:02}Z", s / 3600, s % 3600 / 60, s % 60)
+}
+
+/// Days since 1970-01-01 as a date (Howard Hinnant's civil_from_days).
+fn civil(z: i64) -> (i64, i64, i64) {
+    let z = z + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    (yoe + era * 400 + i64::from(m <= 2), m, d)
+}
+
+fn random<const N: usize>() -> [u8; N] {
+    let mut out = [0u8; N];
+    for c in out.chunks_mut(32) {
+        let k = hearth_crypt::random_key().expect("random");
+        c.copy_from_slice(&k[..c.len()]);
+    }
+    out
+}
+
+impl Default for Talk {
+    fn default() -> Self {
+        Talk::seeded()
+    }
+}
+
+impl Talk {
+    /// The people, their keys and the rooms tests start from.
+    pub(crate) fn seeded() -> Talk {
+        let mut people: Vec<Person> =
+            [(DEMO, "demo", "Demo Person"), (BEN, "ben", "Ben Okafor"), (CARA, "cara", "Cara Diaz")]
+                .into_iter()
+                .map(|(id, username, name)| {
+                    let unlock = random::<32>();
+                    let identity = Identity::generate().expect("keys");
+                    let sealed = talk::seal_identity(&unlock, &identity, id as u64, 1).expect("seal");
+                    let public = identity.public_bundle();
+                    let mut ring = Keyring::new(id as u64);
+                    ring.add_identity(1, identity);
+                    Person { id, username, name, unlock, public, sealed, ring }
+                })
+                .collect();
+        // Everyone knows everyone's signing key.
+        let all: Vec<(i64, Vec<u8>)> = people.iter().map(|p| (p.id, p.public.clone())).collect();
+        for p in &mut people {
+            for (id, public) in &all {
+                if *id != p.id {
+                    p.ring.add_person(*id as u64, 1, public).expect("public bundle");
+                }
+            }
+        }
+        let mut t = Talk {
+            people,
+            rooms: Vec::new(),
+            key_number: 0,
+            next_room: 1,
+            next_attachment: 1,
+            next_call: 1,
+            clock: 0,
+            streams: Vec::new(),
+            push_tokens: Vec::new(),
+            pushes: Vec::new(),
+        };
+        let direct = t.add_room("direct", "", vec![DEMO, BEN], BEN);
+        t.say(direct, BEN, kind::MESSAGE, 0, json!({"v": 1, "text": "Hi! Are you coming on Saturday?"}));
+        t.say(direct, DEMO, kind::MESSAGE, 0, json!({"v": 1, "text": "Yes, see you at ten."}));
+        t.say(direct, BEN, kind::REACTION, 2, json!({"v": 1, "emoji": "👍", "on": true}));
+        t.say(direct, BEN, kind::MESSAGE, 0, json!({"v": 1, "text": "Great, I'll bring the map."}));
+        let group = t.add_room("group", "Weekend trip", vec![DEMO, BEN, CARA], CARA);
+        t.say(group, CARA, kind::MESSAGE, 0, json!({"v": 1, "text": "The train leaves at 9:40."}));
+        t.say(group, BEN, kind::MESSAGE, 0, json!({"v": 1, "text": "I'll bring snacks."}));
+        for r in &mut t.rooms {
+            let last = r.messages.last().map(|m| m.seq).unwrap_or(0);
+            r.reads.insert(BEN, last);
+            r.reads.insert(CARA, last);
+            // Demo has read the direct chat up to its own message only.
+            r.reads.insert(DEMO, if r.kind == "direct" { 2 } else { 0 });
+        }
+        t
+    }
+
+    fn person(&self, id: i64) -> &Person {
+        self.people.iter().find(|p| p.id == id).expect("a stand-in person")
+    }
+
+    fn person_mut(&mut self, id: i64) -> &mut Person {
+        self.people.iter_mut().find(|p| p.id == id).expect("a stand-in person")
+    }
+
+    fn room(&mut self, id: i64) -> Option<&mut Room> {
+        self.rooms.iter_mut().find(|r| r.id == id)
+    }
+
+    /// A room with generation 1 made by `creator` and wrapped for all.
+    fn add_room(&mut self, kind: &'static str, name: &str, members: Vec<i64>, creator: i64) -> i64 {
+        let id = self.next_room;
+        self.next_room += 1;
+        self.rooms.push(Room {
+            id,
+            kind,
+            name: name.into(),
+            members: members.clone(),
+            generation: 0,
+            rotate: false,
+            gens: HashMap::new(),
+            messages: Vec::new(),
+            reads: HashMap::new(),
+            favourite: HashSet::new(),
+            call: None,
+            attachments: HashMap::new(),
+        });
+        let g = self.person_mut(creator).ring.new_generation(id as u64, 1).expect("generation");
+        let mut wraps = HashMap::new();
+        for m in &members {
+            let w = talk::wrap_room_key(&self.person(*m).public, &g.key, id as u64, 1).expect("wrap");
+            self.key_number += 1;
+            wraps.insert(*m, (w, self.key_number));
+            if *m != creator {
+                self.person_mut(*m).ring.add_room_key(id as u64, 1, zeroize::Zeroizing::new(*g.key));
+            }
+        }
+        let room = self.room(id).expect("just added");
+        room.generation = 1;
+        room.gens.insert(1, Gen { creator, commitment: g.commitment.to_vec(), signature: g.signature.to_vec(), wraps });
+        id
+    }
+
+    /// Seals a payload as `who` in the room's generation and stores it,
+    /// at the seeded history's next time.
+    fn say(&mut self, room: i64, who: i64, k: u8, reference: i64, payload: Value) -> Msg {
+        self.clock += 1;
+        let at = now_text(self.clock);
+        self.say_at(room, who, k, reference, payload, at)
+    }
+
+    /// [`Talk::say`] at a given time.
+    fn say_at(&mut self, room: i64, who: i64, k: u8, reference: i64, payload: Value, at: String) -> Msg {
+        let generation = self.room(room).expect("room").generation;
+        let client = random::<16>();
+        let body = self
+            .person(who)
+            .ring
+            .seal(k, room as u64, generation, reference as u64, client, payload.to_string().as_bytes())
+            .expect("seal");
+        let r = self.room(room).expect("room");
+        let m = Msg { seq: r.messages.len() as i64 + 1, sender: who, kind: k, reference, generation, at, body, client };
+        r.messages.push(m.clone());
+        m
+    }
+
+    fn message_json(room: i64, m: &Msg) -> Value {
+        json!({"room": room, "seq": m.seq, "sender": m.sender, "kind": m.kind, "ref": m.reference,
+               "gen": m.generation, "at": m.at, "body": B64.encode(&m.body)})
+    }
+
+    fn signer(&self, id: i64) -> Value {
+        let p = self.person(id);
+        json!({"user": id, "pgen": 1, "key": B64.encode(&p.public[5 + 1216..]),
+               "fingerprint": hearth_crypt::hex(&sha2::Sha256::digest(&p.public))})
+    }
+
+    /// Tells everyone in `users` with an open stream.
+    fn publish(&mut self, users: &[i64], ev: Value) {
+        let text = format!("event: talk\ndata: {ev}\n\n");
+        self.streams.retain(|(u, tx)| !users.contains(u) || tx.send(text.clone()).is_ok());
+    }
+
+    /// Keeps one of demo's push tokens (push-register).
+    pub(crate) fn register_push(&mut self, kind: &str, token: &str) {
+        self.push_tokens.retain(|(_, t)| t != token);
+        self.push_tokens.push((kind.into(), token.into()));
+    }
+
+    /// The tokens and the call pushes sent to the VoIP ones
+    /// (`POST /standin/talk/push`).
+    fn push_log(&self) -> Value {
+        let tokens: Vec<Value> = self.push_tokens.iter().map(|(k, t)| json!({"kind": k, "token": t})).collect();
+        json!({"tokens": tokens, "pushes": self.pushes})
+    }
+
+    /// A call push to demo's VoIP tokens, as Hearth's APNs sender writes
+    /// it (internal/push call.go): the room, the call, the caller; no key.
+    fn push_call(&mut self, room: i64, call: i64, caller: &str, video: bool, state: &str) {
+        let tokens: Vec<String> =
+            self.push_tokens.iter().filter(|(k, _)| k == "voip").map(|(_, t)| t.clone()).collect();
+        for token in tokens {
+            let payload = json!({"aps": {}, "call": {"room": room, "call": call, "caller": caller, "video": video, "state": state}});
+            self.pushes.push(json!({"token": token, "payload": payload.to_string()}));
+        }
+    }
+
+    /// An event stream opened for `user`: what it is sent.
+    pub(crate) fn open_stream(&mut self, user: i64, tx: Sender<String>) {
+        let _ = tx.send("event: hello\ndata: {}\n\n".into());
+        self.streams.push((user, tx));
+    }
+
+    fn room_view(&self, r: &Room, user: i64) -> Value {
+        let lines: Vec<&Msg> = r.messages.iter().filter(|m| m.kind == kind::MESSAGE && m.reference == 0).collect();
+        let read = r.reads.get(&user).copied().unwrap_or(0);
+        let unread = lines.iter().filter(|m| m.seq > read && m.sender != user).count();
+        let last =
+            r.messages.iter().rev().find(|m| (m.kind == kind::MESSAGE || m.kind == kind::NOTICE) && m.reference == 0);
+        let peer = (r.kind == "direct").then(|| r.members.iter().copied().find(|m| *m != user)).flatten();
+        json!({
+            "id": r.id, "kind": r.kind, "name": r.name, "gen": r.generation, "rotate": r.rotate,
+            "favourite": r.favourite.contains(&user), "unread": unread, "readSeq": read,
+            "lastSeq": last.map(|m| m.seq).unwrap_or(0), "lastAt": last.map(|m| m.at.clone()).unwrap_or_else(|| now_text(0)),
+            "last": last.map(|m| Self::message_json(r.id, m)), "members": r.members.len(), "msgs": lines.len(),
+            "peer": peer.map(|p| { let q = self.person(p); json!({"user": p, "username": q.username, "displayName": q.name,
+                "presence": {"user": p, "state": "online"}}) }),
+            "peerRead": peer.map(|p| r.reads.get(&p).copied().unwrap_or(0)),
+            "picture": 0, "open": {}, "call": r.call, "role": "member", "copilot": false,
+            "scheduled": 0, "scheduledStale": 0, "threadUnread": 0, "waiting": false,
+        })
+    }
+
+    /// Answers Talk's operations for `user`; None when the path is not
+    /// Talk's.
+    pub(crate) fn route(
+        &mut self,
+        m: &Method,
+        url: &url::Url,
+        user: i64,
+        raw: &[u8],
+    ) -> Option<(u16, Value, Option<Vec<u8>>)> {
+        let path = url.path();
+        let q = |k: &str| url.query_pairs().find(|(n, _)| n == k).map(|(_, v)| v.into_owned());
+        let body: Value = serde_json::from_slice(raw).unwrap_or(Value::Null);
+        let parts: Vec<&str> = path.trim_start_matches("/api/v1/talk/").split('/').collect();
+        let ok = |v: Value| Some((200, v, None));
+        match (m, parts.as_slice()) {
+            (Method::Post, ["unlock"]) => {
+                let p = self.person(user);
+                ok(json!({"unlock": B64.encode(p.unlock), "tag": TAG,
+                          "identities": [{"pgen": 1, "public": B64.encode(&p.public), "sealed": B64.encode(&p.sealed)}]}))
+            }
+            (Method::Get, ["identities"]) => {
+                let p = self.person(user);
+                ok(json!({"tag": TAG, "wraps": [],
+                          "identities": [{"pgen": 1, "public": B64.encode(&p.public), "sealed": B64.encode(&p.sealed)}]}))
+            }
+            (Method::Get, ["people", "keys"]) => {
+                let ids: Vec<i64> = q("ids").unwrap_or_default().split(',').filter_map(|s| s.parse().ok()).collect();
+                let keys: Vec<Value> = ids
+                    .iter()
+                    .filter(|i| self.people.iter().any(|p| p.id == **i))
+                    .map(|i| {
+                        let p = self.person(*i);
+                        json!({"user": i, "pgen": 1, "public": B64.encode(&p.public),
+                               "fingerprint": hearth_crypt::hex(&sha2::Sha256::digest(&p.public))})
+                    })
+                    .collect();
+                ok(json!({"keys": keys}))
+            }
+            (Method::Get, ["rooms"]) => {
+                let after: i64 = q("keysAfter").and_then(|v| v.parse().ok()).unwrap_or(0);
+                let mut keys = Vec::new();
+                let mut keys_to = 0;
+                for r in self.rooms.iter().filter(|r| r.members.contains(&user)) {
+                    for (g, rec) in &r.gens {
+                        if let Some((w, n)) = rec.wraps.get(&user) {
+                            keys_to = keys_to.max(*n);
+                            if *n > after {
+                                keys.push(json!({"room": r.id, "gen": g, "wrap": B64.encode(w), "creator": rec.creator,
+                                    "creatorPgen": 1, "commitment": B64.encode(&rec.commitment), "signature": B64.encode(&rec.signature)}));
+                            }
+                        }
+                    }
+                }
+                let rooms: Vec<Value> =
+                    self.rooms.iter().filter(|r| r.members.contains(&user)).map(|r| self.room_view(r, user)).collect();
+                let signers: Vec<Value> = self.people.iter().map(|p| self.signer(p.id)).collect();
+                ok(
+                    json!({"rooms": rooms, "keys": keys, "keysTo": keys_to, "requests": [], "signers": signers, "calls": true,
+                    "me": {"ready": true, "tag": TAG, "sealedCopy": true, "newKeysSealedCopy": true, "pgen": 1,
+                           "switches": {"lastSeen": true, "online": true, "typing": true, "requireTwoFactor": false}}}),
+                )
+            }
+            (Method::Post, ["rooms"]) => {
+                let members: Vec<i64> =
+                    body["members"].as_array().into_iter().flatten().filter_map(Value::as_i64).collect();
+                let k = if body["kind"] == "direct" { "direct" } else { "group" };
+                if k == "direct"
+                    && let Some(r) = self
+                        .rooms
+                        .iter()
+                        .find(|r| r.kind == "direct" && r.members.contains(&user) && r.members.contains(&members[0]))
+                {
+                    return ok(json!({"id": r.id}));
+                }
+                let id = self.next_room;
+                self.next_room += 1;
+                let mut all = vec![user];
+                all.extend(members.iter().copied().filter(|m| *m != user));
+                let name = body["name"].as_str().unwrap_or("").to_string();
+                self.rooms.push(Room {
+                    id,
+                    kind: k,
+                    name,
+                    members: all.clone(),
+                    generation: 0,
+                    rotate: false,
+                    gens: HashMap::new(),
+                    messages: Vec::new(),
+                    reads: HashMap::new(),
+                    favourite: HashSet::new(),
+                    call: None,
+                    attachments: HashMap::new(),
+                });
+                self.publish(&all, json!({"t": "room", "room": id}));
+                ok(json!({"id": id}))
+            }
+            (Method::Get, ["rooms", room]) => {
+                let room: i64 = room.parse().ok()?;
+                let r = self.rooms.iter().find(|r| r.id == room)?;
+                let members: Vec<Value> = r
+                    .members
+                    .iter()
+                    .map(|u| {
+                        let p = self.person(*u);
+                        json!({"user": u, "username": p.username, "displayName": p.name, "role": "member",
+                               "pending": false, "guest": false, "readSeq": r.reads.get(u).copied().unwrap_or(0)})
+                    })
+                    .collect();
+                ok(json!({"members": members}))
+            }
+            (Method::Get, ["rooms", room, "messages"]) => {
+                let room: i64 = room.parse().ok()?;
+                let before: i64 = q("before").and_then(|v| v.parse().ok()).unwrap_or(i64::MAX);
+                let after: i64 = q("after").and_then(|v| v.parse().ok()).unwrap_or(0);
+                let limit: usize = q("limit").and_then(|v| v.parse().ok()).unwrap_or(50);
+                let r = self.rooms.iter().find(|r| r.id == room)?;
+                let mut page: Vec<&Msg> = r.messages.iter().filter(|m| m.seq < before && m.seq > after).collect();
+                let more = page.len() > limit;
+                // Newest first unless reading forward from `after`.
+                page = if q("after").is_some() {
+                    page.into_iter().take(limit).collect()
+                } else {
+                    page.into_iter().rev().take(limit).collect()
+                };
+                let messages: Vec<Value> = page.iter().map(|m| Self::message_json(room, m)).collect();
+                let senders: HashSet<i64> = page.iter().map(|m| m.sender).collect();
+                let signers: Vec<Value> = senders.iter().map(|s| self.signer(*s)).collect();
+                ok(json!({"messages": messages, "more": more, "signers": signers}))
+            }
+            (Method::Post, ["rooms", room, "messages"]) => self.send(user, room.parse().ok()?, &body),
+            (Method::Put, ["rooms", room, "read"]) => {
+                let room: i64 = room.parse().ok()?;
+                let seq = body["seq"].as_i64().unwrap_or(0);
+                let r = self.room(room)?;
+                let e = r.reads.entry(user).or_insert(0);
+                *e = (*e).max(seq);
+                let (members, got) = (r.members.clone(), *e);
+                self.publish(&members, json!({"t": "read", "room": room, "user": user, "seq": got}));
+                ok(json!({"seq": got}))
+            }
+            (Method::Post, ["rooms", room, "typing"]) => {
+                let room: i64 = room.parse().ok()?;
+                let others: Vec<i64> = self.room(room)?.members.iter().copied().filter(|m| *m != user).collect();
+                self.publish(&others, json!({"t": "typing", "room": room, "user": user}));
+                Some((204, Value::Null, None))
+            }
+            (Method::Put, ["rooms", room, "favourite"]) => {
+                let r = self.room(room.parse().ok()?)?;
+                if body["on"].as_bool().unwrap_or(false) {
+                    r.favourite.insert(user);
+                } else {
+                    r.favourite.remove(&user);
+                }
+                Some((204, Value::Null, None))
+            }
+            (Method::Put, ["presence"]) => Some((204, Value::Null, None)),
+            (Method::Post, ["rooms", room, "attachments"]) => {
+                let id = self.next_attachment;
+                self.next_attachment += 1;
+                self.room(room.parse().ok()?)?.attachments.insert(id, raw.to_vec());
+                ok(json!({"id": id}))
+            }
+            (Method::Get, ["rooms", room, "attachments", id]) => {
+                let bytes = self.room(room.parse().ok()?)?.attachments.get(&id.parse().ok()?)?.clone();
+                Some((200, Value::Null, Some(bytes)))
+            }
+            (Method::Post, ["rooms", room, "calls"]) => {
+                let room: i64 = room.parse().ok()?;
+                let seq = body["seq"].as_i64().unwrap_or(0);
+                let video = body["video"].as_bool().unwrap_or(false);
+                let r = self.rooms.iter().find(|r| r.id == room)?;
+                if !r.messages.iter().any(|m| m.seq == seq && m.sender == user && m.kind == kind::NOTICE) {
+                    return Some((422, json!({"status": 422, "code": "talk_bad_call", "message": "Not a call"}), None));
+                }
+                let c = self.new_call(room, user, seq, video);
+                ok(json!({"call": c, "url": "wss://livekit.standin", "token": format!("lk-{user}-{}", c["id"])}))
+            }
+            (Method::Post, ["rooms", room, "calls", call, "join"]) => {
+                let room: i64 = room.parse().ok()?;
+                let call: i64 = call.parse().ok()?;
+                let r = self.room(room)?;
+                let c = r.call.as_mut().filter(|c| c["id"] == call)?;
+                c["joined"].as_array_mut()?.push(json!(user));
+                c["answeredAt"] = json!(real_text(0));
+                let c = c.clone();
+                let members = r.members.clone();
+                self.publish(&members, json!({"t": "call", "room": room, "call": c}));
+                ok(json!({"call": c, "url": "wss://livekit.standin", "token": format!("lk-{user}-{call}")}))
+            }
+            (Method::Post, ["rooms", room, "calls", call, "decline"]) => {
+                let room: i64 = room.parse().ok()?;
+                let call: i64 = call.parse().ok()?;
+                let r = self.room(room)?;
+                let mut c = r.call.take().filter(|c| c["id"] == call)?;
+                c["endedAt"] = json!(real_text(0));
+                let members = r.members.clone();
+                self.publish(&members, json!({"t": "call", "room": room, "call": c, "declined": user}));
+                Some((204, Value::Null, None))
+            }
+            _ => None,
+        }
+    }
+
+    fn new_call(&mut self, room: i64, by: i64, seq: i64, video: bool) -> Value {
+        let id = self.next_call;
+        self.next_call += 1;
+        let r = self.room(room).expect("room");
+        let c = json!({"id": id, "room": room, "startSeq": seq, "keySeq": 0, "startedBy": by, "video": video,
+                       "joined": [by], "people": r.members, "startedAt": real_text(0)});
+        r.call = Some(c.clone());
+        let members = r.members.clone();
+        self.publish(&members, json!({"t": "call", "room": room, "call": c, "ring": true}));
+        c
+    }
+
+    /// talk-send: the header checked, a new generation taken, the message
+    /// stored once per client id, everyone told; Ben answers.
+    fn send(&mut self, user: i64, room: i64, body: &Value) -> Option<(u16, Value, Option<Vec<u8>>)> {
+        let bytes = B64.decode(body["body"].as_str().unwrap_or("")).ok()?;
+        let (head, _, _) = talk::parse_message(&bytes).ok()?;
+        if head.sender != user as u64 || head.room != room as u64 {
+            return Some((422, json!({"status": 422, "code": "talk_bad_message", "message": "Not yours"}), None));
+        }
+        if let Some(g) = body.get("generation").filter(|g| g.is_object()) {
+            self.take_generation(user, room, g)?;
+        }
+        let r = self.room(room)?;
+        if head.generation != r.generation || r.rotate {
+            return Some((
+                409,
+                json!({"status": 409, "code": "talk_stale_keys", "message": "The keys moved on"}),
+                None,
+            ));
+        }
+        if let Some(m) = r.messages.iter().find(|m| m.sender == user && m.client == head.client) {
+            return ok_sent(m, true);
+        }
+        let m = Msg {
+            seq: r.messages.len() as i64 + 1,
+            sender: user,
+            kind: head.kind,
+            reference: head.reference as i64,
+            generation: head.generation,
+            at: real_text(0),
+            body: bytes,
+            client: head.client,
+        };
+        r.messages.push(m.clone());
+        let members = r.members.clone();
+        let signer = self.signer(user);
+        self.publish(
+            &members,
+            json!({"t": "message", "room": room, "message": Self::message_json(room, &m), "signer": signer}),
+        );
+        if m.kind == kind::MESSAGE && members.contains(&BEN) && user != BEN {
+            self.ben_answers(room, &m);
+        }
+        ok_sent(&m, false)
+    }
+
+    /// A new generation sent with a message: kept, and Ben (and Cara) open
+    /// theirs so they can answer.
+    fn take_generation(&mut self, user: i64, room: i64, g: &Value) -> Option<()> {
+        let generation = g["gen"].as_u64()? as u32;
+        let commitment = B64.decode(g["commitment"].as_str()?).ok()?;
+        let signature = B64.decode(g["signature"].as_str()?).ok()?;
+        let mut wraps = HashMap::new();
+        for w in g["wraps"].as_array()? {
+            let to = w["user"].as_i64()?;
+            let wrap = B64.decode(w["wrap"].as_str()?).ok()?;
+            self.key_number += 1;
+            wraps.insert(to, (wrap.clone(), self.key_number));
+            if to != user {
+                let commit: [u8; 32] = commitment.clone().try_into().ok()?;
+                let _ = self.person_mut(to).ring.open_generation(
+                    &wrap,
+                    room as u64,
+                    generation,
+                    user as u64,
+                    1,
+                    &commit,
+                    &signature,
+                );
+            }
+        }
+        let r = self.room(room)?;
+        r.generation = generation;
+        r.rotate = false;
+        r.gens.insert(generation, Gen { creator: user, commitment, signature, wraps });
+        Some(())
+    }
+
+    /// Ben reads the message and answers it.
+    fn ben_answers(&mut self, room: i64, m: &Msg) {
+        let text = self
+            .person(BEN)
+            .ring
+            .open(&m.body)
+            .ok()
+            .and_then(|(_, p)| serde_json::from_slice::<Value>(&p).ok())
+            .and_then(|p| p["text"].as_str().map(str::to_string))
+            .unwrap_or_default();
+        let r = self.room(room).expect("room");
+        r.reads.insert(BEN, m.seq);
+        let members = r.members.clone();
+        self.publish(&members, json!({"t": "read", "room": room, "user": BEN, "seq": m.seq}));
+        let words = if text.is_empty() { "Got it".to_string() } else { format!("Got it: {text}") };
+        let answer = self.say_at(room, BEN, kind::MESSAGE, 0, json!({"v": 1, "text": words}), real_text(1));
+        let signer = self.signer(BEN);
+        self.publish(
+            &members,
+            json!({"t": "message", "room": room, "message": Self::message_json(room, &answer), "signer": signer}),
+        );
+    }
+
+    /// The stand-in's own controls (`/standin/talk/...`).
+    pub(crate) fn control(&mut self, path: &str, body: &Value) -> Option<(u16, Value)> {
+        match path {
+            "/standin/talk/ring" => {
+                let room = body["room"].as_i64().unwrap_or(1);
+                let key = random::<32>();
+                let notice = self.say_at(
+                    room,
+                    BEN,
+                    kind::NOTICE,
+                    0,
+                    json!({"v": 1, "notice": "call", "video": false, "key": B64.encode(key)}),
+                    real_text(0),
+                );
+                let members = self.room(room)?.members.clone();
+                let signer = self.signer(BEN);
+                self.publish(&members, json!({"t": "message", "room": room, "message": Self::message_json(room, &notice), "signer": signer}));
+                let c = self.new_call(room, BEN, notice.seq, false);
+                let id = c["id"].as_i64().unwrap_or(0);
+                self.push_call(room, id, "Ben Okafor", false, "ring");
+                Some((200, json!({"call": c["id"], "key": B64.encode(key)})))
+            }
+            "/standin/talk/push" => Some((200, self.push_log())),
+            "/standin/talk/typing" => {
+                let room = body["room"].as_i64().unwrap_or(1);
+                self.publish(&[DEMO], json!({"t": "typing", "room": room, "user": BEN}));
+                Some((204, Value::Null))
+            }
+            "/standin/talk/big" => {
+                if let Some(r) = self.rooms.iter().find(|r| r.name == "Archive") {
+                    return Some((200, json!({"room": r.id})));
+                }
+                let room = self.add_room("group", "Archive", vec![DEMO, BEN], BEN);
+                for i in 1..=10_000 {
+                    let who = if i % 3 == 0 { DEMO } else { BEN };
+                    self.say(room, who, kind::MESSAGE, 0, json!({"v": 1, "text": format!("Message {i}")}));
+                }
+                Some((200, json!({"room": room})))
+            }
+            _ => None,
+        }
+    }
+}
+
+fn ok_sent(m: &Msg, again: bool) -> Option<(u16, Value, Option<Vec<u8>>)> {
+    Some((200, json!({"seq": m.seq, "at": m.at, "again": again}), None))
+}

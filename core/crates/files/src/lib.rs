@@ -87,6 +87,11 @@ impl Files {
         &self.store
     }
 
+    /// The store shared (Talk's rows live in the same file per account).
+    pub fn shared_store(&self) -> Arc<Store> {
+        self.store.clone()
+    }
+
     /// The transfers.
     pub fn transfers(&self) -> &Transfers {
         &self.transfers

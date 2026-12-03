@@ -34,6 +34,18 @@ pub struct DavProfile {
     pub expires_in: u64,
 }
 
+/// A Hearth Mail mailbox the profile may carry, as an Exchange account
+/// in the system's Mail app.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProfileMailbox {
+    /// The mailbox's id in Hearth's Mail.
+    pub id: i64,
+    /// Its address (also its sign-in name on Hearth Mail).
+    pub address: String,
+    /// Ticked at first: the person's own mailbox.
+    pub chosen: bool,
+}
+
 /// An app password's state as Hearth reports it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DavAccountState {
@@ -53,12 +65,28 @@ impl Session {
         Ok(DavAccount { id: a.id, dav_url: a.dav_url, username: a.login_name, password: a.password })
     }
 
+    /// The Hearth Mail mailboxes a profile may carry (none when Hearth
+    /// has mail in profiles switched off).
+    pub async fn dav_profile_mailboxes(&self) -> Result<Vec<ProfileMailbox>, Error> {
+        let r = self.api.native_dav_profile_mailboxes().await;
+        let out = self.guard(r)?;
+        Ok(out
+            .mailboxes
+            .into_iter()
+            .map(|m| ProfileMailbox { id: m.id, address: m.address, chosen: m.chosen })
+            .collect())
+    }
+
     /// Makes the app password of a configuration profile and the
-    /// profile's one-time address.
-    pub async fn dav_profile(&self, device: &str) -> Result<DavProfile, Error> {
+    /// profile's one-time address; each of `mailboxes` (ids from
+    /// `dav_profile_mailboxes`) goes into the profile as a mail account.
+    pub async fn dav_profile(&self, device: &str, mailboxes: &[i64]) -> Result<DavProfile, Error> {
         let r = self
             .api
-            .native_dav_profile(&types::DavProfileInputBody { device: device_name(device), mailboxes: None })
+            .native_dav_profile(&types::DavProfileInputBody {
+                device: device_name(device),
+                mailboxes: (!mailboxes.is_empty()).then(|| mailboxes.to_vec()),
+            })
             .await;
         let p = self.guard(r)?;
         Ok(DavProfile { id: p.id, url: p.url, expires_in: p.expires_in.max(0) as u64 })

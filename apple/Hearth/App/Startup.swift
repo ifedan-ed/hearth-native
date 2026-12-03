@@ -15,6 +15,9 @@ enum Startup {
     /// No server typed yet: the app asks for one (ServerView).
     case server
     case failed(String)
+    /// The floor (HEARTH_TEST_FLOOR, test builds): an empty window, no
+    /// core; its first appearance is logged against the process's start.
+    case floor(Budgets)
 
     @MainActor
     static func start() -> Startup {
@@ -23,6 +26,7 @@ enum Startup {
         let budgets = Budgets(sinceProcessStart: ProcessClock.sinceStart) { measurement in
             log.notice("\(measurement.line, privacy: .public)")
         }
+        if LaunchSettings.testFloor { return .floor(budgets) }
         LaunchSettings.keepServerOfEarlierInstall()
         do {
             let began = ContinuousClock.now

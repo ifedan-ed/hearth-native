@@ -5,7 +5,8 @@ calendars, contacts, notes and office documents: SwiftUI on iPhone, iPad
 and Mac, Jetpack Compose on Android, and later WinUI 3 on Windows and
 GTK 4 on Linux. Every app links one shared Rust library, hearth-core,
 which does everything that is not drawing: signing in, every call to
-Hearth, the offline database, sync and transfers.
+Hearth, the offline database, sync and transfers, and reading and
+changing PDFs with Hearth's own PDF engine.
 
 ## Layout
 
@@ -23,19 +24,39 @@ Hearth, the offline database, sync and transfers.
 | --- | --- |
 | hearth-core-api | Hearth's HTTP API. Its types and calls are generated at build time from Hearth's OpenAPI document (`core/api/openapi.json`, for the operations listed in `core/api/operations.txt`); unknown members and enum values in answers are read past, so an installed app keeps working with a newer server |
 | hearth-core-store | The offline database: one SQLite file per account, WAL mode, forward-only migrations; a cache of what is on the server; folder pages, lists and searches in any of Files' sorts (name, date modified, size, kind; either way; folders first or mixed), each an index range; the person's settings on the device |
-| hearth-core-session | Signing in (password, authenticator code, backup code, passkey, a mailed code and its link), staying signed in, one-time tickets that sign a web screen in, connecting the device for sync with Hearth's device grant, and the app password of the system's contacts and calendars account (or of an Apple configuration profile), checked and revoked |
+| hearth-core-session | Signing in (password, authenticator code, backup code, passkey, a mailed code and its link, a code from the Hearth app that signs Hearth Talk in on the same device), staying signed in, one-time tickets that sign a web screen in, connecting the device for sync with Hearth's device grant, and the app password of the system's contacts and calendars account (or of an Apple configuration profile), checked and revoked |
 | hearth-core-transfers | Uploads and downloads that go on when the app is closed: each step committed before the next; one PUT up to 10 MiB, Hearth's chunked upload above; sent by the core itself or handed to the platform's background transfer as complete requests; every write carries the condition the person's view had (If-Match, or no overwrite for a new name), and a file changed on Hearth meanwhile becomes a conflict to settle (keep both, replace, discard) |
 | hearth-core-files | Files on the device: folders from the cache, listed again with Hearth's validator (a 304 when unchanged); make, rename, move, delete and favourite, queued while offline and sent in order; favourites, recent, shared with and by one, links, search on the device (names) and on Hearth; sharing with Hearth's roles; opening, keeping files and folders offline and catching up (on Wi-Fi only if chosen), removing every download; the sort kept per device (one for Recent, one for the rest); thumbnails; the cache's change numbers for the system's file browsers |
 | hearth-core-dav | Contacts, calendars and tasks over CardDAV and CalDAV for the system's own stores: the client (address books and calendars, changes since a sync token, multiget, writes conditioned on the ETag), vCard and iCalendar read into the fields an address book or calendar holds and written back without losing what they do not hold, and the two-way sync of a collection (the device's changes up, a refused write merged three ways and sent again, Hearth's changes down, kept in one transaction once the platform has stored them) |
 | hearth-core-notes | Notes on the device: notebooks, sections and pages cached; the page's document as Hearth stores it (ProseMirror's JSON) and its co-editing state as the web keeps it (Yjs, through yrs), so edits made on the device are Yjs updates that merge with the web's; the flat lines the native editors draw, converted both ways without loss; edits made offline kept and merged when Hearth answers; search on the device; Hearth's ink files (the outlines drawn as the web draws them). `tools/notes/fixtures.sh` makes the compatibility fixtures with the web editor's own libraries and checks the core's states with them |
+| hearth-crypt | Hearth's own crypto crate (Talk's and end-to-end folders' formats), kept as an unchanged copy of Hearth's `crypt/core` at the commit in `core/crates/crypt/HEARTH_REV`: refreshed only with `tools/crypt/sync.sh`, checked with `ci/crypt-check.sh` |
+| hearth-core-talk | Hearth Talk on the device: the person's keys opened as the web opens them (a passkey's PRF output, or Hearth's sealed copy, or new keys) and kept in the platform's secret store; rooms, members, messages, reactions, read marks, typing and presence kept in the store with messages sealed as Hearth sends them (never their clear text) and room keys sealed under a device key; the chat list and pages opened and folded on reading; sends shown at once through an outbox that survives the app stopping and the network going, each sealed in the room's key generation (a new one made when due); files, photos, voice notes and comics sealed into the chat and opened from it (the web's older WebM voice notes repackaged as CAF for Apple's players, no decoding); Hearth's live event stream into the store; calls' keys sealed into the room and LiveKit's token from Hearth |
 | hearth-core-theme | The accent colours of an instance's primary colour, derived as the web derives them |
 | hearth-core-updates | Updates of a build installed from Hearth rather than a store: Hearth's manifest of the newest build, taken only when its Ed25519 signature verifies with the key built into the app, it names this platform and app, and its build is higher than the running one; the build's file kept only when its size and SHA-256 are the signed ones |
+| hearth-core-pdf | PDFs with Hearth's PDF engine (projects/hearth-pdfcraft at `core/crates/pdf/ENGINE_REV`, the commit Hearth's server and web run): page sizes, each page's text with its glyphs' boxes, selection, search over every page with hits handed out in page order as they are found, comments (highlight, underline, ink, note) and form fields read and added or filled as the server's edits make them, saved as an incremental update. The apps draw the pages with the platform's renderer |
 | hearth-core-ffi | The UniFFI interface the apps call (Swift, Kotlin; C# through uniffi-bindgen-cs) |
-| hearth-core-standin | A stand-in server with fixed data for the apps' UI tests and speed budgets (and signed test releases for the updater, with a test key of its own) |
+| hearth-core-standin | A stand-in server with fixed data for the apps' UI tests and speed budgets (and signed test releases for the updater, with a test key of its own); Talk with real keys and sealed messages (a direct chat with Ben, a group), its live event stream, Ben answering and calling on request (`/standin/talk/ring`, `/standin/talk/typing`, `/standin/talk/big` for 10,000 messages); Notes with live co-editing as Hearth relays it (`/standin/notes/web-edit`, `/standin/notes/many`) |
 
 Calls that reach the network are async. Reads of the offline store are
 synchronous and paged, so a screen draws its first rows from the device
 before any answer arrives.
+
+Talk's crypto is checked against the web's own: `tools/crypt/build-web.sh`
+builds Hearth's WebAssembly crypto, `node tools/crypt/web-vectors.mjs
+.work/webcrypt/pkg core/crates/talk/tests/web-vectors.json` writes
+messages, wraps and a file sealed by it (made-up people and words), which
+the core's tests open (`crates/talk/tests/web.rs`); with
+`HN_WRITE_VECTORS=1` the same test writes `core-vectors.json`, sealed by
+the core, and `node tools/crypt/web-check.mjs .work/webcrypt/pkg
+core/crates/talk/tests/core-vectors.json` opens it with the web's code.
+`tools/talk/web-voice.mjs` records a voice message with Chrome's MediaRecorder as the
+web does; `crates/talk/tests/voice.rs` repackages it (into `HN_VOICE_OUT` when set:
+the Apple workflow's core job), and the Apple workflow plays the result on
+an iPhone simulator (`ci/apple/voice-probe.sh`).
+
+The vector files hold made-up keys; `.gitleaks.toml` exempts exactly those
+files from the public mirror's secret scan, and `ci/gitleaks-check.sh`
+(run by the mirror before its scan) proves a key anywhere else still fails.
 
 ## Design tokens
 
@@ -48,15 +69,23 @@ instance's colour and come from the core's `palette_of`.
 ## Building and testing
 
 The compiler is pinned in `core/rust-toolchain.toml` (Rust 1.100.0).
+The PDF engine is read from `.engine/pdfcraft` at the commit in
+`core/crates/pdf/ENGINE_REV`: `ci/pdf-engine.sh unpack` puts it there
+from the engine's checkout next to this one (or `PDF_ENGINE_CHECKOUT`);
+GitHub's jobs check out the copy's `pdf-engine/<commit>` tag
+(`.github/actions/pdf-engine`).
 
+    ci/pdf-engine.sh unpack
     cd core
     cargo test --workspace
     cargo clippy --workspace --all-targets -- -D warnings
+    cargo test --manifest-path pdf-parity/Cargo.toml       # PDF edits = the server's, byte for byte
+    cargo test --profile budget -p hearth-core-pdf --features corpus --test budgets
 
 The lanes in `ci/lanes/` run the same steps in a pinned container
 (`ci/images/`):
 
-    ci/lanes/core.sh          formatting, lints, tests, bindings, size budget
+    ci/lanes/core.sh          formatting, lints, tests, PDF parity and budgets, bindings, size budget
     ci/lanes/android.sh       the Android app: build, JVM tests, emulator, release
     ci/lanes/swift.sh         HearthKit (the Apple app's logic) on Linux
 
@@ -197,7 +226,9 @@ committed:
     ci/lanes/android.sh test       JVM tests (the bindings against the stand-in)
     ci/lanes/android.sh emulator   UI tests and screenshots on a phone and a
                                    tablet emulator (light, dark, font scale 2.0),
-                                   the speed budgets and the transfer budgets
+                                   the speed budgets (on an emulator judged above
+                                   an empty activity's start, measured in the
+                                   same run) and the transfer budgets
                                    (64 MiB down at 40 MB/s, up at 25 MB/s, or
                                    the step fails); needs /dev/kvm
     ci/lanes/android.sh release    the release APK (arm64-v8a, R8), unsigned
@@ -343,6 +374,13 @@ iOS 26 and macOS 26, Swift 6 with strict concurrency.
   that open Calendar and Reminders (and Contacts on the Mac). Remove
   revokes the password at once; the profile itself is removed in Settings.
   The app has no contacts, calendar or tasks screens of its own.
+- Mail in the same profile, when Hearth offers it (Administration,
+  Mailboxes, Mail in phone profiles): a Mail section lists the person's
+  Hearth Mail mailboxes, their own on, each a switch. Each one on becomes
+  an Exchange account in Mail (push) with an app password of its own.
+  Update, once added, downloads a profile with the new choice; installing
+  it replaces the old one, whose passwords are revoked once the new
+  profile is in use.
 - Updates (ad hoc iPhone and iPad builds installed from Hearth): Hearth
   is checked for a newer signed build at start and once a day; Settings
   then shows Update available with Install, which opens Hearth's

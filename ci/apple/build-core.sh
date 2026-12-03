@@ -19,7 +19,7 @@
 #
 # Writes to $HN_OUT (default .work/apple-core): HearthCoreFFI.xcframework.zip,
 # HearthCoreFFI.xcframework.zip.sha256, HearthCore.swift, hearth-standin,
-# core-hash.txt. ci/apple/use-core.sh puts them into apple/HearthKit.
+# web-voice.caf, core-hash.txt. ci/apple/use-core.sh puts them into apple/HearthKit.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 root=$PWD
@@ -58,6 +58,12 @@ cp "$work/swift/HearthCore.swift" "$out/"
 step stand-in
 cargo build -p hearth-core-standin --release --locked --target aarch64-apple-darwin
 cp "$target/aarch64-apple-darwin/release/hearth-standin" "$out/"
+
+# A voice message the web recorded in WebM, repackaged by the core for
+# Apple's players (crates/talk/tests/voice.rs writes it to HN_VOICE_OUT):
+# the quick job plays it on an iPhone simulator (ci/apple/voice-probe.sh).
+step voice message
+HN_VOICE_OUT="$out/web-voice.caf" cargo test -p hearth-core-talk --test voice --release --locked --target aarch64-apple-darwin
 
 step xcframework
 mkdir -p "$work/headers" "$work/macos"

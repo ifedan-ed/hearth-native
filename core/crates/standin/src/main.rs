@@ -48,12 +48,21 @@
 //!     reset (an account of its own, so tests running beside it are not
 //!     wiped).
 //!
+//!   - the app handoff: a signed-in app's `POST /auth/app-handoff` code
+//!     signs Hearth Talk in through `/auth/app-handoff/exchange`, a session
+//!     of its own that acts as its parent's and ends with it;
+//!   - Talk (talk.rs): demo's keys released as Hearth's sealed copy, a
+//!     direct chat with Ben and a group, sealed with Hearth's own crypto;
+//!     sends, reads, typing, favourites, attachments, calls and the live
+//!     event stream (`GET /api/v1/events`); Ben answers what demo sends
+//!     and calls when a test asks (`POST /standin/talk/ring`).
+//!
 //! It is a test tool: a thread per request over one locked state, tokens
 //! kept in memory, no TLS. HEARTH_STANDIN_TRACE=1 prints each answer's
 //! method, path, status and time, and each event stream opened.
 
 use serde_json::{Value, json};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use tiny_http::{Header, Method, Request, Response, Server};
 
@@ -63,6 +72,7 @@ mod notes;
 mod png;
 mod releases;
 mod shares;
+mod talk;
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
@@ -95,6 +105,7 @@ fn main() {
         notes: notes::Notes::fixed(),
         releases: apk.map(releases::Releases::new).unwrap_or_default(),
         reports: Vec::new(),
+        sessions: web_session(),
         ..State::default()
     }));
     for req in server.incoming_requests() {
@@ -125,20 +136,29 @@ fn handle(state: &Mutex<State>, mut req: Request) {
         let _ = w.flush();
         return;
     }
-    // Notes' event stream: written by hand outside the lock.
+    // The event stream, written by hand outside the lock: Talk's events
+    // (demo's sessions) and Notes' (the pages this session has joined) go
+    // down one stream, as Hearth's one stream carries both.
     if *req.method() == Method::Get && url.path() == "/api/v1/events" {
         let bearer = headers
             .iter()
             .find(|(k, _)| k == "authorization")
-            .map(|(_, v)| v.trim_start_matches("Bearer ").to_string());
-        if let Some(token) = bearer.filter(|t| state.sessions.contains(t)) {
-            let rx = state.notes.subscribe(&token);
+            .map(|(_, v)| v.trim_start_matches("Bearer ").to_string())
+            .unwrap_or_default();
+        let parent = state.parent_of(&bearer).unwrap_or_default();
+        if let Some(user) = state.sessions.get(&parent).cloned() {
+            let (tx, rx) = std::sync::mpsc::channel();
+            if user == "demo" {
+                state.talk.open_stream(talk::DEMO, tx.clone());
+            } else {
+                let _ = tx.send("event: hello\ndata: {}\n\n".to_string());
+            }
+            state.notes.add_stream(&bearer, tx);
             drop(state);
             if std::env::var_os("HEARTH_STANDIN_TRACE").is_some() {
-                eprintln!("hearth-standin: event stream for {token}");
+                eprintln!("hearth-standin: event stream for {user}");
             }
-            notes::write_stream(req.into_writer(), rx);
-            return;
+            return stream_events(req, rx);
         }
     }
     let method = req.method().clone();
@@ -151,6 +171,28 @@ fn handle(state: &Mutex<State>, mut req: Request) {
     // (finding which call a test waited on).
     if std::env::var_os("HEARTH_STANDIN_TRACE").is_some() {
         eprintln!("hearth-standin: {method} {} {status} {:?}", url.path(), started.elapsed());
+    }
+}
+
+/// Writes an event stream on the raw connection, each event the moment it
+/// comes (tiny_http's own responses buffer chunked bodies), with a ping
+/// every 20 seconds as Hearth's; ends when the client goes.
+fn stream_events(req: Request, rx: std::sync::mpsc::Receiver<String>) {
+    use std::io::Write;
+    let mut w = req.into_writer();
+    let head = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nX-Hearth-API: 1\r\nConnection: close\r\n\r\n";
+    if w.write_all(head.as_bytes()).and_then(|_| w.flush()).is_err() {
+        return;
+    }
+    loop {
+        let text = match rx.recv_timeout(std::time::Duration::from_secs(20)) {
+            Ok(t) => t,
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => "event: ping\ndata: {}\n\n".to_string(),
+            Err(_) => return,
+        };
+        if w.write_all(text.as_bytes()).and_then(|_| w.flush()).is_err() {
+            return;
+        }
     }
 }
 
@@ -178,8 +220,11 @@ fn json_answer(status: u16, v: &Value) -> Answer {
 struct State {
     /// The file tree and the shares.
     tree: files::Tree,
-    /// App sessions signed in (token "s-<user>").
-    sessions: HashSet<String>,
+    /// Sessions: token -> the user. Each app sign-in gets its own
+    /// ("s-<user>-<n>"), as on Hearth; "s-demo" is the web's (web_session).
+    sessions: HashMap<String, String>,
+    /// Sign-ins made, for unique tokens.
+    signins: u32,
     /// Polls of the open device grant.
     polls: u32,
     /// Mailed-code starts: the n of the next state "st-<n>". Counted apart
@@ -205,6 +250,22 @@ struct State {
     releases: releases::Releases,
     /// Problem reports the apps sent (`GET /standin/reports` lists them).
     reports: Vec<Value>,
+    /// Talk: people with keys, rooms, sealed messages, streams.
+    talk: talk::Talk,
+    /// Hearth Talk signed in by the Hearth app (the app handoff).
+    handoffs: Handoffs,
+}
+
+/// The app handoff as Hearth has it (internal/auth handoff.go): one-time
+/// codes made by an app session, and the sessions they gave, each living
+/// only while the session that made its code does.
+#[derive(Default)]
+struct Handoffs {
+    made: u32,
+    /// code -> the app session that made it.
+    codes: std::collections::HashMap<String, String>,
+    /// a handed-off session's token -> its parent's.
+    children: std::collections::HashMap<String, String>,
 }
 
 impl State {
@@ -232,6 +293,8 @@ impl State {
             self.notes.reset();
             self.wiped = false;
             self.down = false;
+            self.talk = talk::Talk::seeded();
+            self.sessions.extend(web_session());
             return json_answer(204, &Value::Null);
         }
         if *m == Method::Post && url.path() == "/standin/network" {
@@ -243,18 +306,37 @@ impl State {
             self.wiped = true;
             return json_answer(204, &Value::Null);
         }
-        let bearer = headers
+        let token = headers
             .iter()
             .find(|(k, _)| k == "authorization")
             .map(|(_, v)| v.trim_start_matches("Bearer ").to_string())
             .unwrap_or_default();
-        let signed_in = self.sessions.contains(&bearer);
+        // A handed-off session (Hearth Talk's) acts as its parent's, ends on
+        // its own sign-out, and with its parent.
+        if let Some(parent) = self.handoffs.children.get(&token).cloned() {
+            if *m == Method::Post && url.path() == "/api/v1/auth/signout" {
+                self.handoffs.children.remove(&token);
+                return json_answer(204, &Value::Null);
+            }
+            if !self.sessions.contains_key(&parent) {
+                self.handoffs.children.remove(&token);
+                let (status, answer) = problem(401, "unauthorized", "Sign in");
+                return json_answer(status, &answer);
+            }
+        }
+        // Who the request is: "s-<user>" for any of a user's sessions (the
+        // routes below speak of people, not of sessions), or the token as
+        // it is ("p-twofa", a sign-in half done). Sign-out and the handoff
+        // act on the token itself.
+        let session = self.parent_of(&token).unwrap_or_default();
+        let signed_in = self.sessions.contains_key(&session);
+        let bearer = self.sessions.get(&session).map(|u| format!("s-{u}")).unwrap_or_else(|| session.clone());
         if self.wiped && bearer == "s-wipe" && url.path().starts_with("/api/v1/") {
             let (status, answer) = problem(401, "device_wiped", "This device was wiped");
             return json_answer(status, &answer);
         }
         if (signed_in || url.path().starts_with("/standin/notes/"))
-            && let Some(res) = self.notes.route(m, url, &bearer, &raw)
+            && let Some(res) = self.notes.route(m, url, &token, &raw)
         {
             return res;
         }
@@ -267,10 +349,31 @@ impl State {
         if let Some(res) = self.releases.route(m, url.path(), &body, signed_in) {
             return res;
         }
+        if url.path().starts_with("/standin/talk/")
+            && let Some((status, v)) = self.talk.control(url.path(), &body)
+        {
+            return json_answer(status, &v);
+        }
+        if bearer == "s-demo" && signed_in && url.path().starts_with("/api/v1/talk/") {
+            return match self.talk.route(m, url, talk::DEMO, &raw) {
+                Some((status, _, Some(bytes))) => {
+                    let len = bytes.len();
+                    Response::new(
+                        status.into(),
+                        vec![Header::from_bytes("Content-Type", "application/octet-stream").unwrap()],
+                        Box::new(std::io::Cursor::new(bytes)) as Box<dyn std::io::Read + Send>,
+                        Some(len),
+                        None,
+                    )
+                }
+                Some((status, v, None)) => json_answer(status, &v),
+                None => json_answer(404, &json!({"status": 404, "code": "not_found", "message": "Not here"})),
+            };
+        }
         if signed_in && let Some(res) = self.tree.route(m, url, headers, raw) {
             return res;
         }
-        let (status, answer) = self.route(m, url.path(), &body, &bearer);
+        let (status, answer) = self.route(m, url.path(), &body, &bearer, &token);
         json_answer(status, &answer)
     }
 
@@ -311,8 +414,10 @@ impl State {
         None
     }
 
-    fn route(&mut self, m: &Method, path: &str, body: &Value, bearer: &str) -> (u16, Value) {
-        let signed_in = self.sessions.contains(bearer);
+    /// `bearer` is who asks ("s-<user>" when signed in), `token` the very
+    /// session's token.
+    fn route(&mut self, m: &Method, path: &str, body: &Value, bearer: &str, token: &str) -> (u16, Value) {
+        let signed_in = self.parent_of(token).is_some_and(|t| self.sessions.contains_key(&t));
         match (m, path) {
             (Method::Post, "/api/v1/auth/signin") => {
                 let (login, pw) = (body["login"].as_str().unwrap_or(""), body["password"].as_str().unwrap_or(""));
@@ -337,11 +442,36 @@ impl State {
                     problem(401, "bad_code", "Wrong code")
                 }
             }
+            (Method::Post, "/api/v1/auth/app-handoff") if signed_in => {
+                if self.handoffs.children.contains_key(token) {
+                    // A handed-off session hands nothing on, as on Hearth.
+                    return problem(403, "app_only", "Only the Hearth app may do this");
+                }
+                if body["client"] != "talk" {
+                    return problem(422, "invalid", "client must be talk");
+                }
+                self.handoffs.made += 1;
+                let code = format!("handoff-{}-{}", self.handoffs.made, "x".repeat(32));
+                self.handoffs.codes.insert(code.clone(), token.to_string());
+                (201, json!({"code": code, "expiresIn": 60}))
+            }
+            (Method::Post, "/api/v1/auth/app-handoff/exchange") => {
+                let code = body["code"].as_str().unwrap_or("");
+                match self.handoffs.codes.remove(code).and_then(|p| self.sessions.get(&p).cloned().map(|u| (p, u))) {
+                    Some((parent, user)) => {
+                        let child = format!("{code}-session");
+                        self.handoffs.children.insert(child.clone(), parent);
+                        (200, boot(&child, Some(&user), &[]))
+                    }
+                    None => problem(401, "handoff_refused", "Sign in again"),
+                }
+            }
             (Method::Post, "/api/v1/auth/signout") => {
-                self.sessions.remove(bearer);
+                // This session alone; a handed-off one of it ends with it.
+                self.sessions.remove(token);
                 (204, Value::Null)
             }
-            (Method::Get, "/api/v1/auth/me") if signed_in => (200, boot(bearer, Some(&bearer[2..]), &[])),
+            (Method::Get, "/api/v1/auth/me") if signed_in => (200, boot(token, Some(&bearer[2..]), &[])),
             // The mailed code: demo@example.org gets 123456; the start's
             // state is "st-<n>", and a verify with another state is refused
             // as Hearth refuses it.
@@ -374,6 +504,24 @@ impl State {
                 }
             }
             (Method::Get, "/standin/reports") => (200, json!({"reports": self.reports})),
+            // Push registration as Hearth checks it (internal/push): a kind,
+            // an iPhone's environment, none for Android. The Talk app's VoIP
+            // token is what Ben's calls are pushed to (talk.rs; `POST
+            // /standin/talk/push` lists them).
+            (Method::Post, "/api/v1/push/devices") if signed_in => {
+                let kind = body["kind"].as_str().unwrap_or("alert");
+                let ios = body["platform"] == "ios";
+                let env_ok = if ios {
+                    matches!(body["environment"].as_str(), Some("production" | "development"))
+                } else {
+                    body["environment"].is_null()
+                };
+                if !matches!(kind, "alert" | "voip") || !(ios || body["platform"] == "android") || !env_ok {
+                    return problem(400, "bad_device", "Unknown platform, environment, kind or token");
+                }
+                self.talk.register_push(kind, body["token"].as_str().unwrap_or(""));
+                (204, Value::Null)
+            }
             (Method::Get, "/api/v1/apps/native") => {
                 (200, json!({"api": 1, "minBuild": {"ios": 0, "macos": 0, "android": 0}}))
             }
@@ -408,11 +556,28 @@ impl State {
         }
     }
 
+    /// The session a token stands for: its own, or its parent's when it
+    /// was handed off (None: no token).
+    fn parent_of(&self, token: &str) -> Option<String> {
+        if token.is_empty() {
+            return None;
+        }
+        Some(self.handoffs.children.get(token).cloned().unwrap_or_else(|| token.to_string()))
+    }
+
     fn signed_in(&mut self, user: &str) -> (u16, Value) {
-        let token = format!("s-{user}");
-        self.sessions.insert(token.clone());
+        self.signins += 1;
+        let token = format!("s-{user}-{}", self.signins);
+        self.sessions.insert(token.clone(), user.to_string());
         (200, boot(&token, Some(user), &[]))
     }
+}
+
+/// "The web": a session of demo's that the tests use to change things as
+/// Hearth's web would (token `s-demo`, always there, never one an app
+/// gets: each app sign-in has a session of its own).
+fn web_session() -> HashMap<String, String> {
+    HashMap::from([("s-demo".to_string(), "demo".to_string())])
 }
 
 fn problem(status: u16, code: &str, message: &str) -> (u16, Value) {

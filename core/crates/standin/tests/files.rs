@@ -214,8 +214,8 @@ async fn files_end_to_end() {
 }
 
 /// What the web does on the stand-in as the same person (another device):
-/// one request with the session the stand-in gave the app (`s-demo`),
-/// answered with its status line and body.
+/// one request with the stand-in's web session (`s-demo`), answered with
+/// its status line and body.
 fn web(origin: &str, method: &str, path: &str, body: &str) -> String {
     use std::io::{Read, Write};
     let host = origin.trim_start_matches("http://");

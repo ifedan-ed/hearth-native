@@ -53,5 +53,6 @@ struct ValueTests {
         #expect(BudgetMeasurement.folderFirstRows(entries: 10_000, .microseconds(12_500), toView: .milliseconds(9),
                                                   pagesRead: 1).line
             == "budget folder-first-rows entries=10000 ms=12.5 view-ms=9.0 pages=1")
+        #expect(BudgetMeasurement.floor(.milliseconds(250)).line == "budget floor ms=250.0")
     }
 }

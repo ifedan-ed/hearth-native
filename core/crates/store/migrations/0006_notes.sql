@@ -1,4 +1,4 @@
--- 0005: Notes on the device: the notebooks and sections (folders), the
+-- 0006: Notes on the device: the notebooks and sections (folders), the
 -- pages' rows for the lists, each opened page's document and co-editing
 -- state, changes waiting for Hearth, pins, and the words for search.
 

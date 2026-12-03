@@ -321,7 +321,7 @@ async fn the_apple_profile_downloads_once() {
     let s = standin();
     let dir = tempfile::tempdir().unwrap();
     let h = signed_in(&s.1, dir.path()).await;
-    let p = h.dav_profile("Test phone".into()).await.unwrap();
+    let p = h.dav_profile("Test phone".into(), vec![]).await.unwrap();
     let fetch = |url: String| async move {
         let out = Command::new("curl")
             .args(["-s", "-o", "-", "-w", "\n%{http_code} %{content_type}", &url])
@@ -384,4 +384,28 @@ async fn tasks_from_every_list_and_events_apart() {
     }
     titles.sort();
     assert_eq!(titles, vec!["Buy stamps", "Planning", "Renew passport"]);
+}
+
+/// The account's Hearth Mail mailbox is offered (its own, chosen), goes
+/// into the profile as an Exchange account when chosen, and a mailbox not
+/// offered is refused.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_apple_profile_carries_chosen_mailboxes() {
+    let s = standin();
+    let dir = tempfile::tempdir().unwrap();
+    let h = signed_in(&s.1, dir.path()).await;
+    let offered = h.dav_profile_mailboxes().await.unwrap();
+    assert_eq!(offered.len(), 1);
+    assert!(offered[0].chosen && offered[0].address == "demo@mail.standin", "{:?}", offered[0].address);
+    let p = h.dav_profile("Test phone".into(), vec![offered[0].id]).await.unwrap();
+    let out = Command::new("curl").args(["-s", &p.url]).output().unwrap();
+    let body = String::from_utf8_lossy(&out.stdout);
+    assert!(body.contains("com.apple.eas.account") && body.contains("<string>demo@mail.standin</string>"), "{body}");
+    let without = h.dav_profile("Test phone".into(), vec![]).await.unwrap();
+    let out = Command::new("curl").args(["-s", &without.url]).output().unwrap();
+    assert!(!String::from_utf8_lossy(&out.stdout).contains("com.apple.eas.account"));
+    assert!(matches!(
+        h.dav_profile("Test phone".into(), vec![offered[0].id + 1]).await,
+        Err(CoreError::Refused { status: 422, .. })
+    ));
 }
