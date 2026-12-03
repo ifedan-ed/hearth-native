@@ -56,7 +56,7 @@ class TalkFlowTest {
             compose.onNodeWithTag("field").performTextInput("On my way")
             compose.until("send")
             Shots.shot("chat-typing")
-            compose.onNodeWithTag("send").performClick()
+            Shots.send(compose)
             compose.waitUntilAtLeastOneExists(hasText("On my way"), 5_000)
 
             // A long press: reactions, Reply, Copy, Forward, Delete.

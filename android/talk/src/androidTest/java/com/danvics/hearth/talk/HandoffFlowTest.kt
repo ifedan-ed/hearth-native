@@ -33,6 +33,9 @@ class HandoffFlowTest {
     @get:Rule val compose = createEmptyComposeRule()
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
 
+    /** Talk signed out, whatever an earlier flow left. */
+    @org.junit.Before fun clean() = Shots.signedOut()
+
     @Test
     fun continueAsHearth() {
         val ctx = instrumentation.targetContext

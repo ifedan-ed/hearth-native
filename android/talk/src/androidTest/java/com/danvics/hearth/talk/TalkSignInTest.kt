@@ -34,6 +34,9 @@ class TalkSignInTest {
 
     @get:Rule val compose = createEmptyComposeRule()
 
+    /** Signed out, whatever an earlier flow left (one failure never cascades). */
+    @org.junit.Before fun clean() = Shots.signedOut()
+
     @Test
     fun signsInWithHearthsSignIn() {
         val ctx = InstrumentationRegistry.getInstrumentation().targetContext
@@ -57,7 +60,7 @@ class TalkSignInTest {
             compose.onNodeWithTag("row:Ben Okafor").performClick()
             compose.until("chat")
             compose.onNodeWithTag("field").performTextInput("Hello Ben")
-            compose.onNodeWithTag("send").performClick()
+            Shots.send(compose)
             compose.waitUntilAtLeastOneExists(androidx.compose.ui.test.hasText("Got it: Hello Ben"), 30_000)
             Shots.shot("standin-chat")
 

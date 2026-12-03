@@ -5,6 +5,8 @@ import android.graphics.Bitmap
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.ComposeTestRule
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import com.danvics.hearth.talk.app.TalkActivity
@@ -46,6 +48,47 @@ object Shots {
     } catch (e: Throwable) {
         runCatching { shot("fail-$name") }
         throw e
+    }
+
+    /**
+     * Sends what the chat's field holds and checks it went (the field is
+     * empty again, so Send turns back into the microphone). First a real
+     * touch on the button; the button's bounds, the keyboard's top and
+     * whether that touch sent are written to send-<prefix>.txt beside the
+     * shots, so a missed tap can be told from a covered button. If the
+     * touch missed, the button's own click action sends.
+     */
+    @OptIn(ExperimentalTestApi::class)
+    fun send(compose: ComposeTestRule) {
+        compose.waitForIdle()
+        val bounds = compose.onNode(hasTestTag("send")).fetchSemanticsNode().boundsInWindow
+        val ime = instrumentation.uiAutomation.windows.firstOrNull { it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_INPUT_METHOD }
+            ?.let { android.graphics.Rect().also(it::getBoundsInScreen) }
+        compose.onNode(hasTestTag("send")).performClick()
+        val touched = runCatching { compose.waitUntilDoesNotExist(hasTestTag("send"), 3_000) }.isSuccess
+        note("send", "send=$bounds keyboard=${ime ?: "none"} touch=${if (touched) "sent" else "missed"}")
+        if (!touched) {
+            compose.onNode(hasTestTag("send")).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+            compose.waitUntilDoesNotExist(hasTestTag("send"), 5_000)
+        }
+    }
+
+    /** A line in files/shots/<what>-<prefix>.txt (pulled with the shots). */
+    fun note(what: String, line: String) {
+        val dir = instrumentation.targetContext.getExternalFilesDir("shots") ?: return
+        File(dir, "$what-$prefix.txt").appendText(line + "\n")
+    }
+
+    /** Talk signed out with the stand-in as its server: the state each
+     *  flow that signs in starts from, whatever an earlier one left. */
+    fun signedOut() {
+        val ctx = instrumentation.targetContext
+        com.danvics.hearth.signin.ServerChoice.choose(ctx, origin)
+        val core = (ctx.applicationContext as com.danvics.hearth.talk.app.TalkApplication).services(origin)
+        kotlinx.coroutines.runBlocking {
+            core.hearth.restoreKept()
+            core.hearth.signOut()
+        }
     }
 
     /** A POST to the stand-in (its test controls); the answer's body. */
