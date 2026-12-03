@@ -10,7 +10,6 @@ use hearth_core_dav::client::{Client as DavClient, Condition, Credentials, Kind}
 use std::collections::HashMap;
 use std::process::{Child, Command};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
 struct Standin(Child, String);
 impl Drop for Standin {
