@@ -12,6 +12,7 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
@@ -189,7 +190,12 @@ class NotesFlowTest {
             // A swipe to the end pins a note.
             compose.note("Books to read")
             compose.onNodeWithTag("swipe:Books to read").performTouchInput { swipeRight() }
-            compose.waitUntilAtLeastOneExists(hasTestTag("group:Pinned"), WAIT)
+            // Pinned heads the list (scrolled back to its top).
+            compose.waitUntil(WAIT) {
+                if (compose.onAllNodes(hasTestTag("group:Pinned")).fetchSemanticsNodes().isNotEmpty()) return@waitUntil true
+                runCatching { compose.onNodeWithTag("notes-rows").performScrollToIndex(0) }
+                false
+            }
             Device.shot("notes-pinned")
             Device.screencap("notes")
         }
