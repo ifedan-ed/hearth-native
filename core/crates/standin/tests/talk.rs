@@ -322,3 +322,35 @@ async fn talk_signed_in_by_hearth() {
     assert!(again.account().is_none(), "the session forgotten");
     assert!(again.clone().talk(Arc::new(Told::default())).is_err());
 }
+
+/// Each sign-in is a session of its own, as on Hearth: signing one out
+/// leaves the others; a handed-off session ends with its parent alone.
+#[tokio::test(flavor = "multi_thread")]
+async fn each_sign_in_is_its_own_session() {
+    let s = standin();
+    let dirs: Vec<_> = (0..3).map(|_| tempfile::tempdir().unwrap()).collect();
+    let first = hearth(&s.1, dirs[0].path(), Arc::new(Mem::default()));
+    let second = hearth(&s.1, dirs[1].path(), Arc::new(Mem::default()));
+    let child = hearth(&s.1, dirs[2].path(), Arc::new(Mem::default()));
+    for h in [&first, &second] {
+        let SignInStep::SignedIn { .. } = h.sign_in("demo".into(), "demo".into()).await.unwrap() else { panic!() };
+    }
+    let code = first.app_handoff("talk".into()).await.unwrap();
+    let SignInStep::SignedIn { .. } = child.sign_in_handoff(code).await.unwrap() else { panic!() };
+    // A handed-off session hands nothing on.
+    assert!(child.app_handoff("talk".into()).await.is_err());
+
+    // The child's sign-out leaves its parent.
+    child.sign_out().await;
+    first.refresh_account().await.unwrap();
+    // One direct session's sign-out leaves the other.
+    let code = first.app_handoff("talk".into()).await.unwrap();
+    let child = hearth(&s.1, dirs[2].path(), Arc::new(Mem::default()));
+    let SignInStep::SignedIn { .. } = child.sign_in_handoff(code).await.unwrap() else { panic!() };
+    second.sign_out().await;
+    first.refresh_account().await.unwrap();
+    child.refresh_account().await.unwrap();
+    // The parent's sign-out ends its child.
+    first.sign_out().await;
+    assert!(matches!(child.refresh_account().await, Err(CoreError::SignedOut)));
+}

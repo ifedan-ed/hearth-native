@@ -54,7 +54,7 @@
 //! kept in memory, no TLS.
 
 use serde_json::{Value, json};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use tiny_http::{Header, Method, Request, Response, Server};
 
@@ -91,6 +91,7 @@ fn main() {
         tree: files::Tree::fixed(),
         releases: apk.map(releases::Releases::new).unwrap_or_default(),
         reports: Vec::new(),
+        sessions: web_session(),
         ..State::default()
     }));
     for req in server.incoming_requests() {
@@ -123,8 +124,8 @@ fn handle(state: &Mutex<State>, mut req: Request) {
     }
     if *req.method() == Method::Get && url.path() == "/api/v1/events" {
         let bearer = headers.iter().find(|(k, _)| k == "authorization").map(|(_, v)| v.as_str()).unwrap_or("");
-        let bearer = state.parent_of(bearer.trim_start_matches("Bearer ")).unwrap_or_default();
-        if bearer == "s-demo" && state.sessions.contains("s-demo") {
+        let parent = state.parent_of(bearer.trim_start_matches("Bearer ")).unwrap_or_default();
+        if state.sessions.get(&parent).is_some_and(|u| u == "demo") {
             let (tx, rx) = std::sync::mpsc::channel();
             state.talk.open_stream(talk::DEMO, tx);
             drop(state);
@@ -182,8 +183,11 @@ fn json_answer(status: u16, v: &Value) -> Answer {
 struct State {
     /// The file tree and the shares.
     tree: files::Tree,
-    /// App sessions signed in (token "s-<user>").
-    sessions: HashSet<String>,
+    /// Sessions: token -> the user. Each app sign-in gets its own
+    /// ("s-<user>-<n>"), as on Hearth; "s-demo" is the web's (web_session).
+    sessions: HashMap<String, String>,
+    /// Sign-ins made, for unique tokens.
+    signins: u32,
     /// Polls of the open device grant.
     polls: u32,
     /// Mailed-code starts: the n of the next state "st-<n>". Counted apart
@@ -250,6 +254,7 @@ impl State {
             self.wiped = false;
             self.down = false;
             self.talk = talk::Talk::seeded();
+            self.sessions.extend(web_session());
             return json_answer(204, &Value::Null);
         }
         if *m == Method::Post && url.path() == "/standin/network" {
@@ -273,14 +278,19 @@ impl State {
                 self.handoffs.children.remove(&token);
                 return json_answer(204, &Value::Null);
             }
-            if !self.sessions.contains(&parent) {
+            if !self.sessions.contains_key(&parent) {
                 self.handoffs.children.remove(&token);
                 let (status, answer) = problem(401, "unauthorized", "Sign in");
                 return json_answer(status, &answer);
             }
         }
-        let bearer = self.parent_of(&token).unwrap_or_default();
-        let signed_in = self.sessions.contains(&bearer);
+        // Who the request is: "s-<user>" for any of a user's sessions (the
+        // routes below speak of people, not of sessions), or the token as
+        // it is ("p-twofa", a sign-in half done). Sign-out and the handoff
+        // act on the token itself.
+        let session = self.parent_of(&token).unwrap_or_default();
+        let signed_in = self.sessions.contains_key(&session);
+        let bearer = self.sessions.get(&session).map(|u| format!("s-{u}")).unwrap_or_else(|| session.clone());
         if self.wiped && bearer == "s-wipe" && url.path().starts_with("/api/v1/") {
             let (status, answer) = problem(401, "device_wiped", "This device was wiped");
             return json_answer(status, &answer);
@@ -318,7 +328,7 @@ impl State {
         if signed_in && let Some(res) = self.tree.route(m, url, headers, raw) {
             return res;
         }
-        let (status, answer) = self.route(m, url.path(), &body, &bearer);
+        let (status, answer) = self.route(m, url.path(), &body, &bearer, &token);
         json_answer(status, &answer)
     }
 
@@ -359,8 +369,10 @@ impl State {
         None
     }
 
-    fn route(&mut self, m: &Method, path: &str, body: &Value, bearer: &str) -> (u16, Value) {
-        let signed_in = self.sessions.contains(bearer);
+    /// `bearer` is who asks ("s-<user>" when signed in), `token` the very
+    /// session's token.
+    fn route(&mut self, m: &Method, path: &str, body: &Value, bearer: &str, token: &str) -> (u16, Value) {
+        let signed_in = self.parent_of(token).is_some_and(|t| self.sessions.contains_key(&t));
         match (m, path) {
             (Method::Post, "/api/v1/auth/signin") => {
                 let (login, pw) = (body["login"].as_str().unwrap_or(""), body["password"].as_str().unwrap_or(""));
@@ -386,32 +398,35 @@ impl State {
                 }
             }
             (Method::Post, "/api/v1/auth/app-handoff") if signed_in => {
+                if self.handoffs.children.contains_key(token) {
+                    // A handed-off session hands nothing on, as on Hearth.
+                    return problem(403, "app_only", "Only the Hearth app may do this");
+                }
                 if body["client"] != "talk" {
                     return problem(422, "invalid", "client must be talk");
                 }
                 self.handoffs.made += 1;
                 let code = format!("handoff-{}-{}", self.handoffs.made, "x".repeat(32));
-                self.handoffs.codes.insert(code.clone(), bearer.to_string());
+                self.handoffs.codes.insert(code.clone(), token.to_string());
                 (201, json!({"code": code, "expiresIn": 60}))
             }
             (Method::Post, "/api/v1/auth/app-handoff/exchange") => {
                 let code = body["code"].as_str().unwrap_or("");
-                match self.handoffs.codes.remove(code).filter(|p| self.sessions.contains(p)) {
-                    Some(parent) => {
-                        let token = format!("{code}-session");
-                        self.handoffs.children.insert(token.clone(), parent.clone());
-                        let mut b = boot(&parent, Some(&parent[2..]), &[]);
-                        b["token"] = json!(token);
-                        (200, b)
+                match self.handoffs.codes.remove(code).and_then(|p| self.sessions.get(&p).cloned().map(|u| (p, u))) {
+                    Some((parent, user)) => {
+                        let child = format!("{code}-session");
+                        self.handoffs.children.insert(child.clone(), parent);
+                        (200, boot(&child, Some(&user), &[]))
                     }
                     None => problem(401, "handoff_refused", "Sign in again"),
                 }
             }
             (Method::Post, "/api/v1/auth/signout") => {
-                self.sessions.remove(bearer);
+                // This session alone; a handed-off one of it ends with it.
+                self.sessions.remove(token);
                 (204, Value::Null)
             }
-            (Method::Get, "/api/v1/auth/me") if signed_in => (200, boot(bearer, Some(&bearer[2..]), &[])),
+            (Method::Get, "/api/v1/auth/me") if signed_in => (200, boot(token, Some(&bearer[2..]), &[])),
             // The mailed code: demo@example.org gets 123456; the start's
             // state is "st-<n>", and a verify with another state is refused
             // as Hearth refuses it.
@@ -506,10 +521,18 @@ impl State {
     }
 
     fn signed_in(&mut self, user: &str) -> (u16, Value) {
-        let token = format!("s-{user}");
-        self.sessions.insert(token.clone());
+        self.signins += 1;
+        let token = format!("s-{user}-{}", self.signins);
+        self.sessions.insert(token.clone(), user.to_string());
         (200, boot(&token, Some(user), &[]))
     }
+}
+
+/// "The web": a session of demo's that the tests use to change things as
+/// Hearth's web would (token `s-demo`, always there, never one an app
+/// gets: each app sign-in has a session of its own).
+fn web_session() -> HashMap<String, String> {
+    HashMap::from([("s-demo".to_string(), "demo".to_string())])
 }
 
 fn problem(status: u16, code: &str, message: &str) -> (u16, Value) {
