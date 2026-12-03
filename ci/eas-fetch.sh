@@ -42,11 +42,11 @@ seconds() { jq -r --arg k "$1" '.metrics[$k] / 1000 | round' build.json; }
   echo "started $(jq -r .createdAt build.json), ended $(jq -r .completedAt build.json)"
 } | tee times.txt
 
-# A signed build's app file (job talk-adhoc), under the name EAS gave it.
+# A signed build's app file (job talk-adhoc); named below, once the
+# results say what the lane called it.
 app=$(jq -r '.artifacts.applicationArchiveUrl // empty' build.json)
 if [ -n "$app" ]; then
-  curl -fsSL "$app" -o "$(basename "${app%%\?*}")" || { echo "could not download the app file" >&2; exit 2; }
-  ls -l "$dir"/*.ipa
+  curl -fsSL "$app" -o app.ipa || { echo "could not download the app file" >&2; exit 2; }
 fi
 url=$(jq -r '.artifacts.buildArtifactsUrl // empty' build.json)
 [ -n "$url" ] || { echo "build $id left no results (ci/eas-log.sh $id)" >&2; exit 2; }
@@ -55,6 +55,13 @@ curl -fsSL "$url" -o eas-out.tgz || { echo "could not download the results" >&2;
 # test jobs: talk-ui, apple-ui, the build logs; out/ for a signed
 # build: ios/); they come out directly in this folder.
 tar -xzf eas-out.tgz --strip-components=1 && rm eas-out.tgz
+# EAS stores the app file under a name of its own; the lane's name is
+# its verification report's (ios/<app>-<version>-<build>.ipa.verify.txt).
+if [ -f app.ipa ]; then
+  report=$(ls ios/*.ipa.verify.txt) || { echo "no verification report beside the IPA" >&2; exit 2; }
+  mv app.ipa "${report%.verify.txt}"
+  ls -l "$dir"/ios
+fi
 # The test jobs record their own exit status (ci/eas/job.sh).
 [ -f eas-status ] && echo "the job's own exit status: $(cat eas-status)"
 find "$dir" -name '*.png' | sort

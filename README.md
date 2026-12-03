@@ -432,10 +432,13 @@ scripts, Xcode and simulator; `ci/eas/`):
     ci/eas-fetch.sh <build id>             into .work/eas/<build id>/
     ci/eas-log.sh <build id>               the log while it runs
 
-It uploads the checkout's commit and the PDF engine straight to EAS and
-needs an Expo account's settings in `release/eas.env` (`EAS_OWNER`,
-`EAS_SLUG`, `EAS_PROJECT_ID`, `EAS_TOKEN_FILE`, `EAS_CLI`). This is CI
-only: the apps contain nothing of Expo.
+`talk-adhoc` in place of the job makes Hearth Talk's signed ad hoc IPA
+with the release lane, from signing material held as secret variables of
+the EAS project. Each run uploads the checkout's commit and the PDF
+engine straight to EAS and needs an Expo account's settings in
+`release/eas.env` (`EAS_OWNER`, `EAS_SLUG`, `EAS_PROJECT_ID`,
+`EAS_TOKEN_FILE`, `EAS_CLI`). This is CI only: the apps contain nothing
+of Expo.
 
 Test builds alone (Debug, and CI's builds with `apple/Config/CI.xcconfig`)
 read the UI tests' settings from the launch
