@@ -306,9 +306,12 @@ impl Transfers {
 
     /// Queues a download of `remote` into `dest` (`purpose`: `open`,
     /// `keep` or `save`, for what happens when it is done). A download of
-    /// the same file already waiting is reused.
+    /// the same file into the same place already waiting is reused; one
+    /// into another place is a download of its own (a file being fetched
+    /// as a copy and saved to a chosen place gets both: reusing the first
+    /// never wrote the second).
     pub fn download(&self, remote: &str, dest: &Path, size: i64, etag: &str, purpose: &str) -> Result<i64, Error> {
-        if let Some(t) = self.store.queued_download(remote)? {
+        if let Some(t) = self.store.queued_download(remote, &dest.display().to_string())? {
             return Ok(t.id);
         }
         Ok(self.store.add_transfer(&NewTransfer {
@@ -366,8 +369,20 @@ impl Transfers {
             }
             let runs = claimed.into_iter().map(|t| self.drive(api, t, start, budget, progress));
             let results = futures_join(runs).await;
+            // Every claim is given back before any result is looked at:
+            // one transfer's error ends the run, and the others of its
+            // round once stayed claimed in this process, never tried
+            // again until the app was started anew.
+            let mut failed = None;
+            for (id, _) in &results {
+                if let Err(e) = self.unclaim(*id) {
+                    failed.get_or_insert(e);
+                }
+            }
+            if let Some(e) = failed {
+                return Err(e);
+            }
             for (id, r) in results {
-                self.unclaim(id)?;
                 match r? {
                     Next::Finished(f) => report.finished.push(*f),
                     Next::Offline => report.offline = true,
@@ -422,7 +437,9 @@ impl Transfers {
                 let dest = PathBuf::from(&t.local);
                 let partial = part_file(&dest);
                 let have = std::fs::metadata(&partial).map(|m| m.len() as i64).unwrap_or(0);
-                let range = (have > 0 && have < t.size).then(|| format!("bytes={have}-"));
+                // A part is gone on with only under the ETag it is known
+                // to be of (checked against the answer below).
+                let range = (have > 0 && have < t.size && !t.etag.is_empty()).then(|| format!("bytes={have}-"));
                 if range.is_none() {
                     let _ = std::fs::remove_file(&partial);
                     // Ranges of an earlier try went with their part file.
@@ -434,7 +451,23 @@ impl Transfers {
                 let req = api.files_download_request(Some(&t.remote), None, None, range.as_deref());
                 let (id, size) = (t.id, t.size);
                 let base = if range.is_some() { have } else { 0 };
-                api.fetch_to_with(&req, &partial, &|n| self.tell(progress, id, base + n as i64, size)).await
+                let answer = api.fetch_to_with(&req, &partial, &|n| self.tell(progress, id, base + n as i64, size)).await;
+                // The rest of a part: only if it is the rest of the same
+                // file. Changed on Hearth between the tries (another
+                // ETag, or none to tell by), the old head and the new
+                // tail are no file at all: from the start, as the new one.
+                if range.is_some()
+                    && let Ok(a) = &answer
+                    && a.status == 206
+                {
+                    let etag = a.header("etag").map(|e| e.trim_matches('"').to_string()).unwrap_or_default();
+                    if etag.is_empty() || etag != t.etag {
+                        let size =
+                            a.header("content-range").and_then(|r| r.rsplit('/').next()?.parse().ok()).unwrap_or(t.size);
+                        return self.changed_on_hearth(t, etag, size);
+                    }
+                }
+                answer
             }
             Part::Put => {
                 let req = self.put_request(api, t);

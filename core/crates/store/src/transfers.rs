@@ -252,12 +252,13 @@ impl Store {
     }
 
     /// The queued download of `remote`, if one is waiting.
-    pub fn queued_download(&self, remote: &str) -> Result<Option<Transfer>, Error> {
+    pub fn queued_download(&self, remote: &str, local: &str) -> Result<Option<Transfer>, Error> {
         let conn = self.conn();
         let mut st = conn.prepare_cached(&format!(
-            "SELECT {COLS} FROM transfers WHERE kind = 'download' AND remote = ?1 AND state = 'queued' LIMIT 1"
+            "SELECT {COLS} FROM transfers
+             WHERE kind = 'download' AND remote = ?1 AND local = ?2 AND state = 'queued' LIMIT 1"
         ))?;
-        Ok(st.query_row([remote], transfer_of).optional()?)
+        Ok(st.query_row([remote, local], transfer_of).optional()?)
     }
 
     /// Writes a transfer's progress and state (one step's commit).
