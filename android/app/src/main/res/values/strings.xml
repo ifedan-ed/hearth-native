@@ -4,31 +4,9 @@
     <string name="app_name">Hearth</string>
 
     <!-- Sign-in -->
-    <string name="sign_in">Sign in</string>
-    <string name="login">Username or email</string>
-    <string name="password">Password</string>
-    <string name="show_password">Show password</string>
-    <string name="hide_password">Hide password</string>
-    <string name="sign_in_passkey">Sign in with a passkey</string>
-    <string name="second_factor">Two-factor authentication</string>
-    <string name="factor_totp">Authenticator</string>
-    <string name="factor_backup">Backup code</string>
-    <string name="factor_passkey">Passkey</string>
-    <string name="code">Code</string>
-    <string name="verify">Verify</string>
-    <string name="use_passkey">Use passkey</string>
-    <string name="back">Back</string>
-    <string name="email_code">Email me a code</string>
-    <string name="email">Email</string>
-    <string name="send_code">Send code</string>
-    <string name="send_again">Send again</string>
-    <string name="other_device">Code for the other device</string>
-    <string name="sign_in_here">Sign in here</string>
     <string name="update_hearth">Update Hearth</string>
 
     <!-- Errors, in place -->
-    <string name="error_offline">Hearth is not reachable</string>
-    <string name="error_passkey">Passkey not available</string>
 
     <!-- The shell -->
     <string name="files">Files</string>
@@ -160,7 +138,6 @@
     <string name="connect_denied">Not approved</string>
     <string name="connect_expired">Expired</string>
     <string name="no_browser">No browser</string>
-    <string name="cancel">Cancel</string>
     <string name="sign_out">Sign out</string>
     <string name="sign_out_confirm">Sign out of Hearth?</string>
     <string name="version">Version</string>
@@ -179,11 +156,6 @@
     <string name="as_pdf">PDF</string>
     <string name="as_pictures">Pictures</string>
     <string name="change">Change</string>
-    <string name="server">Server</string>
-    <string name="not_an_address">Not a web address</string>
-    <string name="not_a_hearth">No Hearth at this address</string>
-    <string name="server_unreachable">This address cannot be reached</string>
-    <string name="continue_">Continue</string>
     <string name="library">Library</string>
     <string name="notes">Notes</string>
     <string name="new_note">New note</string>
@@ -214,8 +186,62 @@
     <string name="just_now">Just now</string>
     <string name="permission_needed">Allow access</string>
     <string name="allow">Allow</string>
+    <string name="sign_in_to">Sign in to %1$s</string>
     <string name="open_app_settings">Open settings</string>
     <string name="contacts">Contacts</string>
     <string name="calendar">Calendar</string>
     <string name="tasks">Tasks</string>
+    <!-- Notes (native) -->
+    <string name="quick_note">Quick note</string>
+    <string name="pinned">Pinned</string>
+    <string name="today">Today</string>
+    <string name="previous_7_days">Previous 7 days</string>
+    <string name="previous_30_days">Previous 30 days</string>
+    <string name="no_notes">No notes</string>
+    <string name="no_note_open">No note open</string>
+    <string name="no_text">No additional text</string>
+    <string name="folders">Folders</string>
+    <string name="all_notes">All notes</string>
+    <string name="title">Title</string>
+    <string name="format">Format</string>
+    <string name="checklist">Checklist</string>
+    <string name="table">Table</string>
+    <string name="attach">Attach</string>
+    <string name="attach_file">Attach file</string>
+    <string name="draw">Draw</string>
+    <string name="style_title">Title</string>
+    <string name="style_heading">Heading</string>
+    <string name="style_subheading">Subheading</string>
+    <string name="style_body">Body</string>
+    <string name="style_mono">Monostyled</string>
+    <string name="bold">Bold</string>
+    <string name="italic">Italic</string>
+    <string name="underline">Underline</string>
+    <string name="strikethrough">Strikethrough</string>
+    <string name="bulleted_list">Bulleted list</string>
+    <string name="numbered_list">Numbered list</string>
+    <string name="quote">Quote</string>
+    <string name="link">Link</string>
+    <string name="address">Address</string>
+    <string name="indent">Indent</string>
+    <string name="outdent">Outdent</string>
+    <string name="add_row">Add row</string>
+    <string name="add_column">Add column</string>
+    <string name="delete_row">Delete row</string>
+    <string name="delete_column">Delete column</string>
+    <string name="pin">Pin</string>
+    <string name="pin_new_note">New note on the Home screen</string>
+    <string name="pin_quick_note">Quick note on the Home screen</string>
+    <string name="unpin">Unpin</string>
+    <string name="move_to_folder">Move to folder</string>
+    <string name="share">Share</string>
+    <string name="pen">Pen</string>
+    <string name="highlighter">Highlighter</string>
+    <string name="eraser">Eraser</string>
+    <string name="undo">Undo</string>
+    <string name="redo">Redo</string>
+    <plurals name="notes_n">
+        <item quantity="one">%1$d note</item>
+        <item quantity="other">%1$d notes</item>
+    </plurals>
 </resources>

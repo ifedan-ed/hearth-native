@@ -43,7 +43,10 @@ struct HomeView: View {
         let recent = files.homePlace(.recent)
         let favourites = files.homePlace(.favourites)
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 0) {
+            // A plain stack: Home holds a dozen rows at most, and every one
+            // is in the tree (lazily, the favourites below the fold at the
+            // largest text were not there to be found).
+            VStack(alignment: .leading, spacing: 0) {
                 #if os(iOS)
                 if filesAppTip { filesAppRow }
                 #endif
@@ -66,13 +69,13 @@ struct HomeView: View {
                     Color.clear.frame(height: 240)
                 }
                 if favourites.count > 0 {
-                    Group {
+                    VStack(alignment: .leading, spacing: 0) {
                         SectionHead(title: "Favourites", seeAll: seeFavourites, id: "home.favourites.seeall")
                             .padding(.top, 12)
                         ForEach(0..<min(favourites.count, Self.favouritesShown), id: \.self) { i in
                             if let row = favourites.row(at: i) {
                                 FileRow(entry: row.entry, formats: Self.formats, files: files, presenter: presenter, app: app,
-                                        swipes: false)
+                                        swipes: false, star: false)
                             }
                         }
                     }

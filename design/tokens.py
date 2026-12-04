@@ -26,7 +26,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 TOKENS = ROOT / "design" / "tokens.json"
 SWIFT = ROOT / "apple" / "HearthKit" / "Sources" / "HearthDesign" / "Tokens.swift"
-KOTLIN = ROOT / "android" / "app" / "src" / "main" / "java" / "com" / "danvics" / "hearth" / "design" / "Tokens.kt"
+KOTLIN = ROOT / "android" / "shared" / "src" / "main" / "java" / "com" / "danvics" / "hearth" / "design" / "Tokens.kt"
 
 # The web's colour tokens that the apps use (the accents excluded).
 COLOURS = [

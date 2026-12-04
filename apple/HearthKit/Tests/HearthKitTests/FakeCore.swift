@@ -239,6 +239,123 @@ final class FakeCore: HearthProtocol, @unchecked Sendable {
         calls.append("dav revoke \(id)")
         davStates[id] = .gone
     }
+
+    // Notes: the lists' rows by scope, the pages' editors by id; the
+    // tests read `calls` for what was asked.
+    var noteBooks: [NoteBookInfo] = []
+    var noteRows: [NotesScope: [NoteRow]] = [:]
+    var noteFound: [NoteRow] = []
+    var noteFoundOnHearth: [NoteRow] = []
+    var noteEditors: [String: FakeNoteEditor] = [:]
+    var newNoteId = "local-1"
+    private(set) var notesObserver: (any NotesObserver)?
+    private(set) var listReads = 0
+    func notesObserve(observer: any NotesObserver) { notesObserver = observer }
+    func notesBooks() throws -> [NoteBookInfo] { noteBooks }
+    func notesList(scope: NoteScopeArg, limit: UInt32, offset: UInt32, nowMs: Int64, utcOffsetMin: Int32) throws -> [NoteRow] {
+        listReads += 1
+        let all = noteRows[NotesScope(scope)] ?? []
+        let start = min(Int(offset), all.count)
+        return Array(all[start..<min(start + Int(limit), all.count)])
+    }
+    func notesCount(scope: NoteScopeArg) throws -> UInt32 { UInt32(noteRows[NotesScope(scope)]?.count ?? 0) }
+    func notesRow(id: String, nowMs: Int64, utcOffsetMin: Int32) throws -> NoteRow? {
+        noteRows.values.flatMap { $0 }.first { $0.id == id }
+    }
+    func notesSearch(query: String, nowMs: Int64, utcOffsetMin: Int32) throws -> [NoteRow] { noteFound }
+    func notesSearchHearth(query: String, nowMs: Int64, utcOffsetMin: Int32) async throws -> [NoteRow] {
+        calls.append("notes search \(query)")
+        return noteFoundOnHearth
+    }
+    func notesRefresh() async throws { calls.append("notes refresh") }
+    func notesNew(section: Int64?, quick: Bool) async throws -> String {
+        calls.append("notes new \(section.map(String.init) ?? "-") \(quick)")
+        return newNoteId
+    }
+    func notesOpen(id: String) throws -> NoteEditor {
+        guard let e = noteEditors[id] else { throw CoreError.Offline }
+        return e
+    }
+    func notesDelete(id: String) async throws { calls.append("notes delete \(id)") }
+    func notesMove(id: String, section: Int64) async throws { calls.append("notes move \(id) \(section)") }
+    func notesPin(id: String, on: Bool) throws { calls.append("notes pin \(id) \(on)") }
+    func notesAddFile(page: String, local: String, name: String) async throws -> String { "../_resources/\(name)" }
+    func notesFile(path: String) async throws -> String { "/tmp\(path)" }
+    func notesNewInk(page: String, column: Double) async throws -> String { "../_resources/ink.ink.svg" }
+    func notesReadInk(path: String) async throws -> InkDrawing { InkDrawing(width: 400, height: 280, strokes: []) }
+    func notesSaveInk(path: String, drawing: InkDrawing, added: [String], erased: [String]) async throws -> InkDrawing {
+        calls.append("ink save \(added) \(erased)")
+        return drawing
+    }
+}
+
+extension NotesScope {
+    /// The model's scope of a core argument (the fake's rows are kept by it).
+    init(_ arg: NoteScopeArg) {
+        switch arg {
+        case .all: self = .all
+        case .notebook(let id): self = .notebook(id)
+        case .section(let id): self = .section(id)
+        }
+    }
+}
+
+/// An open page in memory: its lines, the edits it was given, and a
+/// correction or remote changes set per test.
+final class FakeNoteEditor: NoteEditor, @unchecked Sendable {
+    var pageId: String
+    var pageTitle: String
+    var pageLines: [NoteLine]
+    var editable = true
+    /// The next edit's answer.
+    var correction: NoteSplice?
+    var remote: [NoteSplice] = []
+    private(set) var edits: [(UInt32, UInt32, [NoteLine])] = []
+    private(set) var closed = false
+
+    init(id: String, title: String, lines: [NoteLine]) {
+        pageId = id
+        pageTitle = title
+        pageLines = lines
+        super.init(noHandle: NoteEditor.NoHandle())
+    }
+
+    required init(unsafeFromHandle handle: UInt64) {
+        fatalError("a fake has no handle")
+    }
+
+    override func id() -> String { pageId }
+    override func title() -> String { pageTitle }
+    override func canEdit() -> Bool { editable }
+    override func path() -> String { "/Notebooks/A/S/\(pageTitle).md" }
+    override func lines() -> [NoteLine] { pageLines }
+    override func edit(at: UInt32, remove: UInt32, insert: [NoteLine]) throws -> NoteSplice? {
+        edits.append((at, remove, insert))
+        pageLines.replaceSubrange(Int(at)..<Int(at + remove), with: insert)
+        if let c = correction {
+            correction = nil
+            pageLines.replaceSubrange(Int(c.at)..<Int(c.at + c.remove), with: c.insert)
+            return c
+        }
+        return nil
+    }
+    override func setTitle(title: String) { pageTitle = title }
+    override func takeRemote() -> [NoteSplice] {
+        defer { remote = [] }
+        return remote
+    }
+    override func run() async throws {}
+    override func close() -> Bool {
+        closed = true
+        return false
+    }
+    override func filePath(src: String) -> String { "/Notebooks/A/\(src)" }
+}
+
+/// A row of a list.
+func noteRow(_ id: String, _ group: NoteGroup, title: String = "", pinned: Bool = false) -> NoteRow {
+    NoteRow(id: id, title: title.isEmpty ? id : title, snippet: "", updatedMs: 0, createdMs: 0, sectionId: 1,
+            section: "Notes", notebookId: 1, notebook: "Personal", pinned: pinned, group: group, stamp: .date)
 }
 
 /// The app's per-account settings in memory.

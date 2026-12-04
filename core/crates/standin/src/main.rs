@@ -23,6 +23,13 @@
 //!     their conditions, thumbnails, favourites, recent, search and
 //!     sharing (shares.rs); `POST /standin/reset` puts the tree back as it
 //!     started, for tests that change it;
+//!   - Notes (notes.rs): two notebooks of everyday pages changed at fixed
+//!     distances from the start (Today, last week, ...), pages made,
+//!     saved, renamed, moved and deleted, live co-editing as Hearth relays
+//!     it (Yjs states and numbered updates, presence, the event stream
+//!     `GET /api/v1/events`), files beside the pages, and
+//!     `POST /standin/notes/web-edit` `{"page", "append"}`: another person
+//!     adding a line on the web, relayed to the page's viewers;
 //!   - native releases for the in-app updater (releases.rs): nothing until
 //!     a test offers a build with `POST /standin/release` (and nothing
 //!     again after `{"case":"none"}`; `/standin/reset` leaves the offer, so
@@ -51,7 +58,8 @@
 //!     and calls when a test asks (`POST /standin/talk/ring`).
 //!
 //! It is a test tool: a thread per request over one locked state, tokens
-//! kept in memory, no TLS.
+//! kept in memory, no TLS. HEARTH_STANDIN_TRACE=1 prints each answer's
+//! method, path, status and time, and each event stream opened.
 
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
@@ -60,6 +68,7 @@ use tiny_http::{Header, Method, Request, Response, Server};
 
 mod dav;
 mod files;
+mod notes;
 mod png;
 mod releases;
 mod shares;
@@ -78,7 +87,11 @@ fn main() {
         eprintln!("hearth-standin: {listen}: {e}");
         std::process::exit(1);
     });
-    eprintln!("hearth-standin: listening on {listen}");
+    // The address bound, port included: `--listen 127.0.0.1:0` takes a
+    // free port, and the tests read it from this line (choosing a port
+    // themselves and starting the binary on it raced with each other).
+    let bound = server.server_addr().to_ip().map(|a| a.to_string()).unwrap_or(listen);
+    eprintln!("hearth-standin: listening on {bound}");
     // The Android build the releases offer: a real APK when given (the
     // system's installer then has a package to confirm), else fixed bytes.
     let apk = args.iter().position(|a| a == "--release-apk").and_then(|i| args.get(i + 1)).map(|p| {
@@ -89,6 +102,7 @@ fn main() {
     });
     let state = Arc::new(Mutex::new(State {
         tree: files::Tree::fixed(),
+        notes: notes::Notes::fixed(),
         releases: apk.map(releases::Releases::new).unwrap_or_default(),
         reports: Vec::new(),
         sessions: web_session(),
@@ -122,19 +136,42 @@ fn handle(state: &Mutex<State>, mut req: Request) {
         let _ = w.flush();
         return;
     }
+    // The event stream, written by hand outside the lock: Talk's events
+    // (demo's sessions) and Notes' (the pages this session has joined) go
+    // down one stream, as Hearth's one stream carries both.
     if *req.method() == Method::Get && url.path() == "/api/v1/events" {
-        let bearer = headers.iter().find(|(k, _)| k == "authorization").map(|(_, v)| v.as_str()).unwrap_or("");
-        let parent = state.parent_of(bearer.trim_start_matches("Bearer ")).unwrap_or_default();
-        if state.sessions.get(&parent).is_some_and(|u| u == "demo") {
+        let bearer = headers
+            .iter()
+            .find(|(k, _)| k == "authorization")
+            .map(|(_, v)| v.trim_start_matches("Bearer ").to_string())
+            .unwrap_or_default();
+        let parent = state.parent_of(&bearer).unwrap_or_default();
+        if let Some(user) = state.sessions.get(&parent).cloned() {
             let (tx, rx) = std::sync::mpsc::channel();
-            state.talk.open_stream(talk::DEMO, tx);
+            if user == "demo" {
+                state.talk.open_stream(talk::DEMO, tx.clone());
+            } else {
+                let _ = tx.send("event: hello\ndata: {}\n\n".to_string());
+            }
+            state.notes.add_stream(&bearer, tx);
             drop(state);
+            if std::env::var_os("HEARTH_STANDIN_TRACE").is_some() {
+                eprintln!("hearth-standin: event stream for {user}");
+            }
             return stream_events(req, rx);
         }
     }
-    let answer = state.answer(req.method(), &url, &headers, body);
+    let method = req.method().clone();
+    let started = std::time::Instant::now();
+    let answer = state.answer(&method, &url, &headers, body);
     drop(state);
+    let status = answer.status_code().0;
     let _ = req.respond(answer);
+    // HEARTH_STANDIN_TRACE=1: each answer's method, path, status and time
+    // (finding which call a test waited on).
+    if std::env::var_os("HEARTH_STANDIN_TRACE").is_some() {
+        eprintln!("hearth-standin: {method} {} {status} {:?}", url.path(), started.elapsed());
+    }
 }
 
 /// Writes an event stream on the raw connection, each event the moment it
@@ -207,6 +244,8 @@ struct State {
     tickets: HashSet<String>,
     /// Contacts, calendars and tasks over DAV, and the app passwords.
     dav: dav::Dav,
+    /// Notes: notebooks, pages, co-editing and the event stream.
+    notes: notes::Notes,
     /// The native builds offered to the in-app updater.
     releases: releases::Releases,
     /// Problem reports the apps sent (`GET /standin/reports` lists them).
@@ -251,6 +290,7 @@ impl State {
         if *m == Method::Post && url.path() == "/standin/reset" {
             self.tree = files::Tree::fixed();
             self.dav.reset();
+            self.notes.reset();
             self.wiped = false;
             self.down = false;
             self.talk = talk::Talk::seeded();
@@ -294,6 +334,11 @@ impl State {
         if self.wiped && bearer == "s-wipe" && url.path().starts_with("/api/v1/") {
             let (status, answer) = problem(401, "device_wiped", "This device was wiped");
             return json_answer(status, &answer);
+        }
+        if (signed_in || url.path().starts_with("/standin/notes/"))
+            && let Some(res) = self.notes.route(m, url, &token, &raw)
+        {
+            return res;
         }
         let body: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
         let host = headers.iter().find(|(k, _)| k == "host").map(|(_, v)| v.as_str()).unwrap_or("127.0.0.1");

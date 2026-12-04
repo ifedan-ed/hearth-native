@@ -75,8 +75,8 @@
                 <data android:pathPrefix="/app/signin/" />
             </intent-filter>
             <!-- The quick actions (shortcuts/AppShortcuts.kt): the
-                 launcher's shortcuts in res/xml/shortcuts.xml and the
-                 recent files' own. -->
+                 launcher's shortcuts in res/xml/shortcuts.xml, Notes' pinned
+                 shortcuts and the recent files' own. -->
             <intent-filter>
                 <action android:name="com.danvics.hearth.NEW_NOTE" />
                 <action android:name="com.danvics.hearth.QUICK_NOTE" />
@@ -86,20 +86,6 @@
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
-        </activity>
-
-        <!-- Send to Hearth from Android's share sheet. -->
-        <activity
-            android:name=".share.ShareActivity"
-            android:exported="true"
-            android:label="@string/app_name"
-            android:theme="@style/Theme.Hearth">
-            <intent-filter>
-                <action android:name="android.intent.action.SEND" />
-                <action android:name="android.intent.action.SEND_MULTIPLE" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <data android:mimeType="*/*" />
-            </intent-filter>
         </activity>
 
         <!-- Hearth in the file picker and the Files app. -->
@@ -113,6 +99,27 @@
                 <action android:name="android.content.action.DOCUMENTS_PROVIDER" />
             </intent-filter>
         </provider>
+
+        <!-- Hearth Talk's sign-in handoff (shared Handoff): the signed-in
+             name, for apps of Hearth's own signature only. -->
+        <provider
+            android:name=".handoff.HandoffProvider"
+            android:authorities="com.danvics.hearth.handoff"
+            android:exported="true"
+            android:readPermission="com.danvics.hearth.permission.HANDOFF" />
+
+        <!-- The handoff's sheet (Allow, Cancel), for Hearth Talk alone. -->
+        <activity
+            android:name=".handoff.HandoffActivity"
+            android:exported="true"
+            android:permission="com.danvics.hearth.permission.HANDOFF"
+            android:excludeFromRecents="true"
+            android:theme="@style/Theme.Hearth.Handoff">
+            <intent-filter>
+                <action android:name="com.danvics.hearth.action.HANDOFF" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
 
         <!-- The camera's picture for an upload. -->
         <provider

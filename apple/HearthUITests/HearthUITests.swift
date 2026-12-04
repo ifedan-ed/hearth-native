@@ -78,12 +78,12 @@ final class HearthUITests: XCTestCase {
         shot("demo", "05-big-scrolled")
         #endif
 
-        // Notes and the Library: Hearth's pages in the app's frame (the
-        // stand-in's plain page, which shows its path); Talk is Hearth
-        // Talk, an app of its own, with no tab here.
-        // The Library last: the covered foot and back are checked on its page next.
+        // The Library: Hearth's page in the app's frame (the stand-in's
+        // plain page, which shows its path). Notes is native (testNotes);
+        // Talk is Hearth Talk, an app of its own, with no tab here. The
+        // covered foot and back are checked on the Library's page next.
         XCTAssertFalse(app.tabBars.buttons["Talk"].exists || element("nav.talk").exists, "Talk is not Hearth's")
-        for (name, id) in [("Notes", "notes"), ("Library", "reader")] {
+        for (name, id) in [("Library", "reader")] {
             if split {
                 sidebar("nav.\(id)")
             } else {
@@ -103,12 +103,16 @@ final class HearthUITests: XCTestCase {
         XCTAssertGreaterThan(Int(shown) ?? 0, 0, "covered foot: \(inset.label)")
         XCTAssertFalse(element("web.back").exists)
         app.links["Further"].tap()
+        // A tap while the place's page is still loading (its progress line
+        // under the bar) can be lost: once more if nothing followed it
+        // (EAS build 86a6902c, light at the default size).
+        if !element("web.back").waitForExistence(timeout: 8) { app.links["Further"].tap() }
         wait("web.back")
         shot("demo", "06-library-further")
         tap("web.back")
         XCTAssertTrue(element("web.back").waitForNonExistence(timeout: 10))
         #endif
-        // New's New note: Notes with its new page.
+        // New's New note: Notes with a new note open.
         toFiles()
         #if os(iOS)
         // The stack may still be in /Big from above (at the largest text
@@ -117,8 +121,15 @@ final class HearthUITests: XCTestCase {
         #endif
         tap("new.menu")
         tap("new.note")
-        XCTAssertTrue(app.webViews.staticTexts["/notes/new"].waitForExistence(timeout: 15), "New note did not open Notes' new page")
+        wait("note.screen")
         shot("demo", "06-new-note")
+        #if os(iOS)
+        // An open note covers the tabs, as Apple Notes' editor does: back
+        // to Notes' list first (Done, then the bar's back), so Files'
+        // tab is there to tap.
+        if element("note.done").exists { tap("note.done") }
+        if !split { app.navigationBars.buttons.element(boundBy: 0).tap() }
+        #endif
         // An office document opens in Hearth Office, full screen with its
         // name in the bar; Done returns to Files (its top: on iOS the stack
         // is still in /Big from above).
@@ -154,6 +165,134 @@ final class HearthUITests: XCTestCase {
         confirmSignOut()
         wait("signin.login")
         shot("demo", "09-signed-out")
+    }
+
+    /// Notes, native: the list grouped by date, the folders, search, a note
+    /// open, typing in a checklist (Return continues it), a change made on
+    /// the web arriving live, the format sheet, a table, Done, a new note
+    /// that reaches the list, a pin by swipe, a drawing.
+    func testNotes() throws {
+        try requireStandin()
+        // Every step's picture is wanted even when an earlier check fails.
+        continueAfterFailure = true
+        launch(reset: true)
+        signIn("demo", "demo")
+        wait("home")
+        toNotes()
+        find("note.row.Groceries")
+        Thread.sleep(forTimeInterval: 1)
+        shot("notes", "01-list")
+        #if os(iOS)
+        if !split {
+            // The folders, from the bar's start: every note, the notebooks'
+            // sections; choosing one makes it the list.
+            tap("notes.folders.open")
+            wait("notes.folders")
+            shot("notes", "02-folders")
+            tap("notes.folder.All Notes")
+            find("note.row.Groceries")
+        }
+        // Search: the device's words at once.
+        let field = app.searchFields.firstMatch
+        if field.waitForExistence(timeout: 5) {
+            field.tap()
+            field.typeText("Lisbon")
+            find("note.row.Weekend in Lisbon")
+            shot("notes", "03-search")
+            // The search ends by the system's own button, which differs by
+            // device (Cancel, Close), or by emptying the field (iPad's bar).
+            if app.buttons["Cancel"].exists {
+                app.buttons["Cancel"].tap()
+            } else if app.buttons["Close"].exists {
+                app.buttons["Close"].firstMatch.tap()
+            } else {
+                field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 6))
+            }
+        }
+        #endif
+        find("note.row.Groceries")
+        tap("note.row.Groceries")
+        wait("note.text")
+        Thread.sleep(forTimeInterval: 1)
+        shot("notes", "04-note")
+        // Typing at the end of the checklist: Return makes the next item.
+        let text = element("note.text")
+        text.tap()
+        #if os(iOS)
+        text.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.6)).tap()
+        #endif
+        text.typeText("\nEggs")
+        XCTAssertTrue(poll { (text.value as? String ?? "").contains("Eggs") }, "typed words not shown")
+        shot("notes", "05-typing")
+        // Another person adds a line on the web: it arrives while open.
+        _ = standinCall("POST", "/standin/notes/web-edit", #"{"page":"p-groceries","append":"Butter from the web"}"#)
+        XCTAssertTrue(poll(seconds: 20) { (text.value as? String ?? "").contains("Butter from the web") }, "the web's edit did not arrive")
+        shot("notes", "06-remote")
+        // The format sheet.
+        tap("note.bar.format")
+        #if os(iOS)
+        wait("format.sheet")
+        shot("notes", "07-format")
+        // A missing close button is reported, and the flow goes on to the
+        // table and the drawing (a tap on nothing would end the test).
+        if element("format.close").waitForExistence(timeout: 5) {
+            element("format.close").tap()
+        } else {
+            XCTFail("format.close did not appear")
+            tap("note.bar.format")
+        }
+        #else
+        Thread.sleep(forTimeInterval: 1)
+        shot("notes", "07-format")
+        app.typeKey(.escape, modifierFlags: [])
+        #endif
+        // A table, edited in place.
+        tap("note.bar.table")
+        wait("note.block.table")
+        Thread.sleep(forTimeInterval: 1)
+        shot("notes", "08-table")
+        #if os(iOS)
+        if element("note.done").exists { tap("note.done") }
+        Thread.sleep(forTimeInterval: 1)
+        shot("notes", "09-done")
+        // Back to the list; a new note with a title and a line.
+        if !split { app.navigationBars.buttons.element(boundBy: 0).tap() }
+        #endif
+        tap("notes.new")
+        wait("note.text")
+        Thread.sleep(forTimeInterval: 1)
+        app.typeText("Packing\nPassport")
+        Thread.sleep(forTimeInterval: 1)
+        shot("notes", "10-new")
+        #if os(iOS)
+        if !split { app.navigationBars.buttons.element(boundBy: 0).tap() }
+        #endif
+        find("note.row.Packing")
+        shot("notes", "11-list-after")
+        #if os(iOS)
+        // A swipe towards the end pins the note: Pinned comes first.
+        onScreen("note.row.Packing").swipeRight()
+        // A swipe from the test stops at the revealed action: its button
+        // pins (a person's full swipe pins at once).
+        let pin = app.buttons["Pin"].firstMatch
+        if pin.waitForExistence(timeout: 3) { pin.tap() }
+        Thread.sleep(forTimeInterval: 1.5)
+        shot("notes", "12-pinned")
+        // A drawing: drawn with a finger, shown in the note as drawn.
+        tap("note.row.Packing")
+        wait("note.text")
+        tap("note.bar.draw")
+        wait("ink.canvas", timeout: 20)
+        let canvas = element("ink.canvas")
+        canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.2))
+            .press(forDuration: 0.05, thenDragTo: canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.35)))
+        Thread.sleep(forTimeInterval: 1)
+        shot("notes", "13-drawing")
+        tap("ink.done")
+        wait("note.block.ink")
+        Thread.sleep(forTimeInterval: 2)
+        shot("notes", "14-drawing-in-note")
+        #endif
     }
 
     /// A password, then a wrong and a right authenticator code.
@@ -593,6 +732,14 @@ final class HearthUITests: XCTestCase {
         launch(reset: true)
         signIn("demo", "demo")
         files()
+        // Notes on the device for the Notes budgets: 2,000 more notes
+        // listed, and the note the budgets open, kept.
+        _ = standinCall("POST", "/standin/notes/many", #"{"count":2000}"#)
+        toNotes()
+        find("note.row.Groceries")
+        tap("note.row.Groceries")
+        wait("note.text")
+        Thread.sleep(forTimeInterval: 2)
         app.terminate()
     }
 
@@ -1343,10 +1490,10 @@ final class HearthUITests: XCTestCase {
         XCTAssertTrue(row.waitForExistence(timeout: 10), "file.\(name) did not appear")
         row.rightClick()
         #else
+        // A long press, as Files' rows: the menu with the item's picture.
         find("file.\(name)")
         scrollTo(onScreen("file.\(name)"))
-        wait("file.\(name).menu")
-        onScreen("file.\(name).menu").tap()
+        onScreen("file.\(name)").press(forDuration: 1.0)
         #endif
     }
 
@@ -1473,6 +1620,17 @@ final class HearthUITests: XCTestCase {
     }
 
     /// To Home: its tab on a phone, the sidebar's first item.
+    /// Opens Notes: its tab on phones, the sidebar's item on iPad and the
+    /// Mac.
+    private func toNotes() {
+        if split {
+            sidebar("nav.notes")
+        } else {
+            app.tabBars.buttons["Notes"].tap()
+        }
+        wait("notes.list")
+    }
+
     private func home() {
         if split {
             sidebar("nav.home")

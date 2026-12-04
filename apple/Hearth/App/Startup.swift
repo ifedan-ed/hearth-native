@@ -45,7 +45,7 @@ enum Startup {
             if let updater = try settings.makeUpdater(core: core) {
                 app.updates = UpdateModel(updater: updater) { url in await SystemLinks.open(url) }
             }
-            let runner = TransferRunner(core: core, group: settings.appGroup)
+            let runner = TransferRunner(core: core)
             TransferRunner.shared = runner
             // The system's search and quick actions (Spotlight's index of
             // the recent and favourite files, the App Intents' way in).
@@ -66,6 +66,8 @@ enum Startup {
             }
             // A wiped device: the app deletes its own data (DeviceWipe).
             app.wipe = { DeviceWipe.run() }
+            // Notes in Spotlight.
+            app.notesIndexer = NoteSpotlight()
             if app.account != nil { FilesDomain.signedIn() }
             let resumed = ContinuousClock.now
             // Where the start's own time goes (settings and the core; the

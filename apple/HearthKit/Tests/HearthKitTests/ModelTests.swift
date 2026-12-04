@@ -53,8 +53,9 @@ struct AppModelTests {
         _ = root.entry(at: 220)
         core.rows["/"] = (0..<251).map { entry("/g\($0)") }
         events.folderChanged(path: "/")
-        try? await Task.sleep(for: .milliseconds(50))
-        #expect(root.count == 251)
+        // Waits for the reload rather than a fixed time: the tests share
+        // the main actor, and a busy moment must not fail this one.
+        try? await until { root.count == 251 }
         let reads = core.pageReads
         #expect(root.entry(at: 220)?.name == "g220")
         #expect(core.pageReads == reads, "the pages on screen were read again with the reload")
@@ -121,7 +122,7 @@ struct MailedCodeTests {
         app.signIn.login = "ada"
         app.signIn.password = "pw"
         await app.signIn.submitCredentials()
-        try await Task.sleep(for: .milliseconds(50))
+        try await until { app.webScreen != nil }
         let screen = try #require(app.webScreen)
         #expect(app.route == nil)
         #expect(screen.exchange.absoluteString == "https://hearth.test/api/v1/auth/web-ticket/exchange")
@@ -225,13 +226,15 @@ struct LauncherAndSyncTests {
         // Notes and the Library, whatever the account's order; nothing else
         // (Mail is the phone's own app, Talk is Hearth Talk). The Library
         // comes with Files (Hearth lists no app for it).
-        let places = Navigation.webPlaces(a)
+        let places = Navigation.places(a)
         #expect(places.map(\.id) == ["notes", "reader"])
         #expect(places.last?.destination == .web(path: "/files/library"))
         #expect(places.last?.name == "Library")
-        #expect(places.first?.destination == .web(path: "/notes"))
-        #expect(Navigation.webPlaces(account(apps: ["files", "notes"])).map(\.id) == ["notes", "reader"])
-        #expect(Navigation.webPlaces(account(apps: ["calendar", "mail"])).isEmpty)
+        // Notes is native; the others are web pages, kept warm.
+        #expect(places.first?.destination == .notes)
+        #expect(Navigation.webPlaces(a).map(\.id) == ["reader"])
+        #expect(Navigation.places(account(apps: ["files", "notes"])).map(\.id) == ["notes", "reader"])
+        #expect(Navigation.places(account(apps: ["calendar", "mail"])).isEmpty)
         #expect(Navigation.hasNotes(a))
         #expect(!Navigation.hasNotes(account(apps: ["files"])))
     }

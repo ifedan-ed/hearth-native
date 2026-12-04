@@ -9,6 +9,14 @@ import AppIntents
 
 struct HearthShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
+        // Notes.
+        AppShortcut(intent: NewNoteIntent(),
+                    phrases: ["New note in \(.applicationName)", "Make a note in \(.applicationName)",
+                              "Create a \(.applicationName) note"],
+                    shortTitle: "New Note", systemImageName: "square.and.pencil")
+        AppShortcut(intent: QuickNoteIntent(),
+                    phrases: ["Quick note in \(.applicationName)", "New quick note in \(.applicationName)"],
+                    shortTitle: "Quick Note", systemImageName: "note.text.badge.plus")
         // Files.
         AppShortcut(intent: SearchHearthIntent(),
                     phrases: ["Search \(.applicationName)", "Search in \(.applicationName)",
@@ -23,6 +31,5 @@ struct HearthShortcuts: AppShortcutsProvider {
                               "Scan to \(.applicationName)"],
                     shortTitle: "Scan", systemImageName: "doc.viewfinder")
         #endif
-        // Notes: New Note and Quick Note go here, one AppShortcut each.
     }
 }

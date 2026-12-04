@@ -1,5 +1,5 @@
 // The app's part in the system's search and quick actions: Spotlight's
-// index of the recent and favourite files (CoreSpotlight under
+// index of the recent and favourite files (notes are NoteSpotlight's) (CoreSpotlight under
 // HearthKit's SearchIndexer, which decides what is indexed and when), a
 // tap on a result handed to the app's link routing, and the app model
 // the App Intents (Intents/) reach when Siri, Spotlight or the Shortcuts
@@ -48,8 +48,9 @@ final class SystemSearch {
 /// Spotlight's index, for the indexer: each file with its name, kind,
 /// folder, change date and the thumbnail the device already has.
 struct SpotlightIndex: SystemIndex {
-    /// The items' group in the index.
-    private static let domain = "files"
+    /// The items' group in the index: the files' own, so clearing them
+    /// leaves Notes' (NoteSpotlight) alone.
+    private static let domain = "com.danvics.hearth.files"
 
     func put(_ files: [IndexedFile]) async throws {
         let items = files.map { file in
@@ -63,7 +64,7 @@ struct SpotlightIndex: SystemIndex {
     }
 
     func removeAll() async throws {
-        try await done { CSSearchableIndex.default().deleteAllSearchableItems(completionHandler: $0) }
+        try await done { CSSearchableIndex.default().deleteSearchableItems(withDomainIdentifiers: [Self.domain], completionHandler: $0) }
     }
 
     /// What a result shows.
@@ -100,14 +101,19 @@ struct SpotlightIndex: SystemIndex {
     }
 }
 
-/// A tap on one of Hearth's results in the system's search: the result's
-/// identifier is the app's own link to the file or folder
-/// (LinkRouter.link), so it goes where every link goes.
+/// A tap on one of Hearth's results in the system's search, the one
+/// handler for every kind: a note opens in Notes (NoteSpotlight's
+/// identifiers); a file's or folder's identifier is the app's own link to
+/// it (LinkRouter.link), so it goes where every link goes.
 struct SystemSearchResults: ViewModifier {
     @Environment(AppModel.self) private var app
 
     func body(content: Content) -> some View {
         content.onContinueUserActivity(CSSearchableItemActionType) { activity in
+            if let note = NoteSpotlight.noteId(of: activity) {
+                NoteRequests.shared.ask(.open(note))
+                return
+            }
             guard let identifier = activity.userInfo?[CSSearchableItemActivityIdentifier] as? String,
                   let link = URL(string: identifier) else { return }
             app.open(link)

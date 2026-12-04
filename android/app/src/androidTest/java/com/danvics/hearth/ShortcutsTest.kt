@@ -2,7 +2,6 @@ package com.danvics.hearth
 
 import android.net.Uri
 import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -33,7 +32,7 @@ import org.junit.runner.RunWith
  * ones are published from shortcuts.xml; each action's intent (what a
  * shortcut fires) opens its place: Files' search, the scan's save dialog
  * (a stand-in scan: Google's scanner is a screen a test cannot drive),
- * Notes, a recent file. Signing out removes the files' shortcuts.
+ * a new note, a recent file. Signing out removes the files' shortcuts.
  */
 @OptIn(ExperimentalTestApi::class)
 @RunWith(AndroidJUnit4::class)
@@ -113,11 +112,11 @@ class ShortcutsTest {
         }
         TestSeams.scan = null
 
-        // New note and Quick note: Notes' place.
+        // New note and Quick note: Notes, with a new note in the editor.
         for (action in listOf(AppShortcuts.NEW_NOTE, AppShortcuts.QUICK_NOTE)) {
             Device.launchAction(action).use {
-                compose.until("nav:notes")
-                compose.onNodeWithTag("nav:notes").assertIsSelected()
+                compose.until("note-editor")
+                compose.until("note-title")
             }
         }
 

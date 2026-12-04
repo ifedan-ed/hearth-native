@@ -7,12 +7,14 @@ import SwiftUI
 struct RootView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.openURL) private var openURL
+    /// Hearth Talk asked for a sign-in (AppHandoff): the confirm sheet.
+    @State private var handoffAsked = false
 
     var body: some View {
         let colours = HearthColours(primary: app.account?.primary ?? "")
         Group {
             switch app.phase {
-            case .signedOut: SignInView(model: app.signIn)
+            case .signedOut: SignInView(model: app.signIn, origin: app.links.origin, title: "Hearth", offersPasskeys: true, handoff: nil)
             case .signedIn(let account): SignedInView(account: account, host: app.links.origin.host())
             }
         }
@@ -41,10 +43,23 @@ struct RootView: View {
         // A link of Hearth's the app has no place for (/mail: the phone's
         // own Mail app and the web keep Mail) goes on to the browser.
         .onOpenURL { url in
+            // Hearth Talk asks to be signed in (signed in here only).
+            if AppHandoff.isRequest(url) {
+                if app.account != nil { handoffAsked = true }
+                return
+            }
             if !app.open(url), url.scheme == "https" { openURL(url) }
         }
         .task { if let link = LaunchSettings.testLink { app.open(link) } }
-        // A result of the system's search: its link, opened the same way.
+        .confirmationDialog("Sign in to Hearth Talk as \(app.account?.displayName ?? "")", isPresented: $handoffAsked,
+                            titleVisibility: .visible) {
+            Button("Allow") { Task { await handOff() } }
+                .accessibilityIdentifier("handoff.allow")
+            Button("Cancel", role: .cancel) {}
+                .accessibilityIdentifier("handoff.cancel")
+        }
+        // A result of the system's search: a note opens in Notes, a file
+        // or folder through its link (SystemSearchResults).
         .modifier(SystemSearchResults())
         // A file opened in Office, the PDF app or the reader (or a Hearth
         // page from a link) covers the screen on iPhone and iPad, under the
@@ -65,6 +80,16 @@ struct RootView: View {
         .modifier(TalkHandoff())
         .onAppear { app.budgets.step("root") }
         .task { await app.run() }
+    }
+
+    /// Allowed: a one-time code from Hearth, returned to Hearth Talk by its
+    /// URL scheme (on this device only).
+    private func handOff() async {
+        do {
+            openURL(try await AppHandoff.allow(core: app.core, server: app.links.origin.absoluteString))
+        } catch {
+            app.failed(error)
+        }
     }
 }
 
@@ -192,7 +217,6 @@ extension SignedInView {
 /// sheet, "Get Hearth Talk", with the way to Hearth's Get the apps page.
 struct TalkHandoff: ViewModifier {
     @Environment(AppModel.self) private var app
-    @Environment(\.openURL) private var openURL
     @State private var offer = false
 
     func body(content: Content) -> some View {
@@ -201,7 +225,12 @@ struct TalkHandoff: ViewModifier {
                 guard case .talk(let path) = app.route else { return }
                 app.routeOpened()
                 guard let url = LinkRouter.talkAppURL(path) else { return }
-                openURL(url) { opened in if !opened { offer = true } }
+                // SystemLinks answers on the main actor. OpenURLAction's
+                // completion came on another thread on the Mac, and setting
+                // the sheet's state there crashed the app (testLinks).
+                Task { @MainActor in
+                    if !(await SystemLinks.open(url)) { offer = true }
+                }
             }
             .sheet(isPresented: $offer) {
                 GetTalkSheet(getTheApps: app.links.getTheApps) { offer = false }
@@ -230,6 +259,8 @@ struct GetTalkSheet: View {
         }
         .padding(24)
         .frame(maxWidth: 420)
+        // A container, so its buttons keep their own identifiers.
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("talk.sheet")
     }
 }

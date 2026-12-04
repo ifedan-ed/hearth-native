@@ -8,6 +8,42 @@ Compose over one Rust core). This plan replaces every web place except
 Office's editor, screen by screen, on iPhone, iPad and Mac (SwiftUI) and
 Android (Compose), and says what the core and Hearth must add first.
 
+## Where each ask stands (2026-12-03)
+
+Every native ask of Maintainer's, with its state. Done: in a build he has.
+Build 15: being built for it now. Next: the build after. Later: needs
+Hearth's side first or is queued behind the above.
+
+| Ask | State |
+| --- | --- |
+| Fully native, SwiftUI and Compose over one Rust core | Done for Files, Home, Settings, sign-in; Notes in build 15; Library, PDF and Copilot screens next. Office editing stays the editor's web view |
+| Files: offline copies, favourites, sort, sharing, transfers | Done (build 14) |
+| Hearth in the phone's Files app and every app's picker (File Provider, DocumentsProvider) | Done |
+| No share target that imports files into Hearth | Build 15 (the share extension and Android's share target removed) |
+| Contacts, Calendar, Tasks and Hearth Mail set up in the phone's own apps; Mail not in the app | Done |
+| Server typed at sign-in, empty at first | Done |
+| Talk out of the Hearth app; bar is Home, Files, Notes, Library | Build 15 (on branch polish-15) |
+| Hearth Talk, an app of its own (chats, calls through the system's call screen) | Test build today: Android APK and iPhone ad hoc. Calls ring while the app is open; ringing a closed Android phone waits for Firebase |
+| Push straight from Hearth to APNs and FCM, never Expo | Done on Hearth's side and in the core; APNs in the Talk build; FCM waits for the Firebase project |
+| Apple-quality look (the build 14 critique, docs/plans/polish-15.md) | Build 15 |
+| New as part of each screen's own bar, normal size, same place on every tab | Build 15 |
+| Notes like Apple Notes (list by date, full-page editor, keyboard bar, checklists, tables, attachments) | Build 15 |
+| Handwriting kept as ink, a finger draws, Saber quality | Build 15 (first version); judged on the phone, improved next |
+| New Note and Quick Note; quick-capture inbox | Build 15: Quick Note into its own section. Next: capture from the share sheet, links with title and picture, voice |
+| Siri, Spotlight and the Shortcuts app (New Note, Quick Note, Search Hearth, Open recent file, Scan document); notes and recent files in iOS search; Android app shortcuts | Build 16: all five in one App Shortcuts provider; notes and the recent and favourite files in Spotlight; Android: New note, Quick note, Scan, Search and the four newest recent files |
+| Tasks natively in the Android app (quick add as Todoist's, Inbox, sections, offline); iPhone keeps Reminders | Next (build 16) |
+| PDF: native reader, annotate, forms, sign, edit text, synced with the web | Next: the engine is in the core (same edits as the web, proven byte for byte); the screens are not started |
+| Library as a main tab, kept fast | Done as a tab; its screens are still the web's |
+| Library natively, the reader with read-aloud in the background | Next, after the PDF reader |
+| Copilot as a button at the top with its native screen | Next: no native Copilot screen exists yet, so no button in build 15 |
+| Scan, arrange, save as PDF made obvious | Scan exists (build 14); the arrange grid and save sheet next |
+| Report a problem taken by Hearth | Done on Apple; Android next |
+| Send to Matrix (a file or its link to a room) | Later: needs Hearth's side |
+| Guest meeting links for calls | Later: needs Hearth's side |
+| Mac, iPad and Android tablet | Kept working; their own polish (Mac table view, iPad grid) later |
+| Passwords and AutoFill | Not in the apps (Maintainer, 2026-12-03) |
+| Windows (WinUI) and Linux (GTK) apps | Later |
+
 Rules for every part:
 
 - Everything reads from the core's store first and draws at once (also
@@ -245,7 +281,8 @@ included) and Android's DocumentsProvider. Edits made in other apps save
 back to Hearth (the providers' writes, as the core's conditional
 uploads). No "Open in Hearth" and no share target that imports new files
 into the app: the share extension (apple/ShareExtension) and Android's
-share target go. In Hearth Talk the attach sheet is Camera, Photo
+share target (ShareActivity) are gone (polish-15, 2026-12-03); sending
+a file out of Hearth (the item's Send a copy) stays. In Hearth Talk the attach sheet is Camera, Photo
 library and Files (Hearth reached through Files). Queued after the Talk
 design directions, with the native Files, Notes, Library, PDF and
 Copilot screens.

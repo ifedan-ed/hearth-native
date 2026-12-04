@@ -1,0 +1,95 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Every word Hearth Talk shows: labels and controls only (AGENTS.md).
+     Sign-in's words are the shared module's. -->
+<resources>
+    <string name="app_name">Hearth Talk</string>
+
+    <!-- Places -->
+    <string name="chats">Chats</string>
+    <string name="calls">Calls</string>
+    <string name="settings">Settings</string>
+
+    <!-- The list -->
+    <string name="search_chats">Search chats</string>
+    <string name="new_chat">New chat</string>
+    <string name="typing">typing…</string>
+    <string name="typing_one">%1$s is typing…</string>
+    <string name="yesterday">Yesterday</string>
+    <string name="today">Today</string>
+    <string name="photo">Photo</string>
+    <string name="video">Video</string>
+    <string name="sticker">Sticker</string>
+    <string name="gif">GIF</string>
+    <string name="voice_message">Voice message</string>
+    <string name="call">Call</string>
+    <string name="video_call">Video call</string>
+    <string name="deleted">Deleted</string>
+    <string name="unreadable">Cannot be read</string>
+    <string name="you">You</string>
+    <string name="pin">Pin</string>
+    <string name="unpin">Unpin</string>
+    <string name="mute">Mute</string>
+    <string name="unmute">Unmute</string>
+    <string name="mark_read">Read</string>
+    <string name="muted">Muted</string>
+    <string name="no_chats">No chats</string>
+    <string name="no_results">No results</string>
+    <string name="search_people">Search people</string>
+
+    <!-- The chat -->
+    <string name="online">online</string>
+    <string name="members">%1$d members</string>
+    <string name="message">Message</string>
+    <string name="attach">Attach</string>
+    <string name="camera">Camera</string>
+    <string name="record">Hold to record</string>
+    <string name="send">Send</string>
+    <string name="reply">Reply</string>
+    <string name="copy">Copy</string>
+    <string name="forward">Forward</string>
+    <string name="delete">Delete</string>
+    <string name="delete_for_me">Delete for me</string>
+    <string name="delete_for_everyone">Delete for everyone</string>
+    <string name="retry">Retry</string>
+    <string name="react">React</string>
+    <string name="copied">Copied</string>
+    <string name="close">Close</string>
+    <string name="play">Play</string>
+    <string name="pause">Pause</string>
+    <string name="cancel_reply">Cancel reply</string>
+    <string name="recording">Recording</string>
+    <string name="slide_cancel">Release to send</string>
+    <string name="unlock">Unlock</string>
+    <string name="unlock_failed">Could not unlock</string>
+    <string name="talk_unavailable">Talk is not available</string>
+
+    <!-- Attach -->
+    <string name="photo_library">Photo library</string>
+    <string name="files">Files</string>
+
+    <!-- Calls -->
+    <string name="voice_call">Call</string>
+    <string name="join">Join</string>
+    <string name="answer">Answer</string>
+    <string name="decline">Decline</string>
+    <string name="end_call">End call</string>
+    <string name="microphone">Microphone</string>
+    <string name="speaker">Speaker</string>
+    <string name="camera_on">Camera</string>
+    <string name="flip_camera">Flip camera</string>
+    <string name="connecting">Connecting…</string>
+    <string name="call_ended">Call ended</string>
+    <string name="incoming_call">Incoming call</string>
+    <string name="incoming_video_call">Incoming video call</string>
+    <string name="calls_channel">Calls</string>
+    <string name="messages_channel">Messages</string>
+    <string name="ongoing_call">Ongoing call</string>
+
+    <!-- Settings -->
+    <string name="account">Account</string>
+    <string name="notifications">Notifications</string>
+    <string name="open_hearth">Hearth</string>
+    <string name="sign_out">Sign out</string>
+    <string name="sign_out_confirm">Sign out of Hearth and Hearth Talk?</string>
+    <string name="version">Version</string>
+</resources>

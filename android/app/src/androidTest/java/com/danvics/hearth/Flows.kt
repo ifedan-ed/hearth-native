@@ -1,5 +1,6 @@
 package com.danvics.hearth
 
+import com.danvics.hearth.shared.R as SharedR
 import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasContentDescription
@@ -72,6 +73,23 @@ object Flows {
         }
     }
 
+    /** Waits for the place tagged [tag] in the navigation (phones' bar or
+     *  tablets' sidebar), closing a keyboard left open by the sign-in that
+     *  would hide the phones' bar, and taps it. */
+    fun ComposeTestRule.goTo(tag: String) {
+        try {
+            waitUntil(WAIT) {
+                if (onAllNodes(hasTestTag(tag)).fetchSemanticsNodes().size == 1) return@waitUntil true
+                if (keyboardShown()) shell("input keyevent 4")
+                false
+            }
+        } catch (e: ComposeTimeoutException) {
+            Device.shot("failed-" + tag.replace(':', '-'))
+            throw e
+        }
+        onNodeWithTag(tag).performClick()
+    }
+
     /** Whether the system's keyboard is shown (the input method service's own state). */
     private fun keyboardShown(): Boolean = shell("dumpsys input_method").contains("mInputShown=true")
 
@@ -136,7 +154,7 @@ object Flows {
     /** Taps the top bar's back arrow, when there is one (a phone's
      *  details page; a tablet shows them beside the list). */
     fun ComposeTestRule.backIfShown() {
-        val back = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext.getString(R.string.back)
+        val back = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext.getString(SharedR.string.back)
         if (onAllNodes(hasContentDescription(back)).fetchSemanticsNodes().isNotEmpty()) {
             onNode(hasContentDescription(back)).performClick()
         }

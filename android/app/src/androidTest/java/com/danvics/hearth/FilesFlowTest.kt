@@ -1,5 +1,6 @@
 package com.danvics.hearth
 
+import com.danvics.hearth.shared.R as SharedR
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -80,15 +81,15 @@ class FilesFlowTest {
             Device.shot("details")
             compose.backIfShown()
 
-            // Notes and the Library: Hearth's web screens in the app's
-            // frame, through a ticket (the stand-in's plain page). Talk is
+            // The Library: Hearth's web screen in the app's frame, through a
+            // ticket (the stand-in's plain page). Notes is native; Talk is
             // Hearth Talk, an app of its own: no place here.
             compose.until("nav:library")
             assertTrue(compose.onAllNodes(hasTestTag("nav:talk")).fetchSemanticsNodes().isEmpty())
             // Each place shows its own page, through switches back and forth.
-            for ((tab, path) in listOf("library" to "/files/library", "notes" to "/notes", "library" to "/files/library")) {
+            for ((tab, path) in listOf("library" to "/files/library", "files" to null, "library" to "/files/library")) {
                 compose.onNodeWithTag("nav:$tab").performClick()
-                compose.webPage(path)
+                if (path != null) compose.webPage(path)
             }
             Device.shot("library-web")
             // The page is told how much of its foot the app covers: none on
@@ -97,7 +98,7 @@ class FilesFlowTest {
             val inset = Flows.inPage(scenario, "/files/library", "getComputedStyle(document.documentElement).getPropertyValue('--app-bottom-inset').trim()").trim('"')
             assertTrue("covered foot: $inset", Regex("\\d+px").matches(inset))
             // Back in the bar walks the page's own history.
-            val back = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext.getString(R.string.back)
+            val back = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext.getString(SharedR.string.back)
             // A tap of a finger (a script's click has no user gesture, and
             // Chromium then leaves the page it left out of back's history).
             val at = Flows.inPage(scenario, "/files/library", "(()=>{const b=document.querySelector('a').getBoundingClientRect();return [(b.left+b.width/2)*devicePixelRatio,(b.top+b.height/2)*devicePixelRatio]})()")
@@ -108,16 +109,18 @@ class FilesFlowTest {
             Device.shot("library-further")
             compose.onNode(hasContentDescription(back)).performClick()
             compose.webPage("/files/library")
-            // New note: Notes with its new page (the New button's sheet on
-            // phones, Files' New menu on tablets).
+            // New note: Notes with a new note in the native editor (the New
+            // button's sheet on phones, Files' New menu on tablets).
             compose.files()
             compose.row("Documents")
             val newTag = if (compose.onAllNodes(hasTestTag("new"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()) "new" else "plus"
             compose.onNodeWithTag(newTag, useUnmergedTree = true).performClick()
             compose.until("new-note")
             compose.onNodeWithTag("new-note", useUnmergedTree = true).performClick()
-            compose.webPage("/notes/new")
+            compose.until("note-editor")
             Device.shot("new-note")
+            // Left empty, the new note is dropped (Apple Notes' way).
+            compose.backIfShown()
             // An office document opens in Hearth Office, full screen, with
             // its name in the bar; back returns to Files.
             compose.files()

@@ -1,0 +1,304 @@
+// Hearth Talk's flows: the screens on the sample chats of the mockups
+// (HEARTH_TEST_TALK=samples), signed in against the stand-in Hearth, with
+// a screenshot of every screen; and the stand-in's own Talk through the
+// core (testStandinChat: Ben answers what is sent). ci/apple/talk-tests.sh starts the stand-in, sets the theme and
+// passes these through xcodebuild (TEST_RUNNER_ prefixed):
+//   HN_STANDIN_ORIGIN  the stand-in's address
+//   HN_SHOTS           the screenshots' folder, flow-step-device-theme-text.png
+//   HN_DEVICE          iphone or ipad
+//   HN_THEME           light or dark
+//   HN_TEXT            default or xxxl (the largest accessibility size)
+
+import XCTest
+
+@MainActor
+final class TalkUITests: XCTestCase {
+    private let env = ProcessInfo.processInfo.environment
+    private var app: XCUIApplication!
+    private var device: String { env["HN_DEVICE"] ?? "local" }
+
+    override func setUp() async throws {
+        continueAfterFailure = false
+        try XCTSkipIf(env["HN_STANDIN_ORIGIN"] == nil, "HN_STANDIN_ORIGIN names the stand-in")
+    }
+
+    /// Signs in with Hearth's sign-in (shared), then the chat list: the
+    /// pinned row, the rows, a swipe's actions, search, Calls, Settings.
+    func testListAndPlaces() throws {
+        launch(reset: true)
+        wait("signin.login")
+        shot("signin", "01-signin")
+        type("signin.login", "demo")
+        type("signin.password", "demo")
+        tap("signin.submit")
+        wait("pinned.Ada")
+        Thread.sleep(forTimeInterval: 1)
+        shot("list", "01-chats")
+        // A row's swipe: Mute (and Read when unread).
+        element("chat.Grace Bello").swipeLeft()
+        Thread.sleep(forTimeInterval: 0.6)
+        shot("list", "02-swipe")
+        element("chat.Grace Bello").swipeRight()
+        Thread.sleep(forTimeInterval: 0.6)
+        app.buttons["Calls"].firstMatch.tap()
+        wait("calls")
+        shot("list", "03-calls")
+        app.buttons["Settings"].firstMatch.tap()
+        reveal(element("settings.signout"), in: app)
+        shot("list", "04-settings")
+        app.buttons["Search"].firstMatch.tap()
+        let field = app.searchFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 10), "the search field")
+        field.tap()
+        field.typeText("pitch")
+        Thread.sleep(forTimeInterval: 0.8)
+        shot("list", "05-search")
+    }
+
+    /// A chat: the column, sending, a reply by swipe, the long press's menu,
+    /// a sticker full screen (a tap closes it), the attach sheet.
+    func testChat() throws {
+        openAda()
+        shot("chat", "01-chat")
+        type("composer.field", "On my way")
+        shot("chat", "02-typing")
+        tap("composer.send")
+        Thread.sleep(forTimeInterval: 1.2)
+        shot("chat", "03-sent")
+        // The keyboard down, so the long press's menu has room.
+        app.swipeDown()
+        Thread.sleep(forTimeInterval: 0.6)
+        element("message.a4").press(forDuration: 1.2)
+        Thread.sleep(forTimeInterval: 0.8)
+        shot("chat", "04-menu")
+        app.buttons["Reply"].firstMatch.tap()
+        wait("composer.reply.cancel")
+        shot("chat", "05-reply")
+        tap("composer.reply.cancel")
+        tap("sticker.a6")
+        wait("media.viewer")
+        Thread.sleep(forTimeInterval: 0.5)
+        shot("chat", "06-sticker")
+        element("media.viewer").tap()
+        XCTAssertTrue(element("media.viewer").waitForNonExistence(timeout: 5), "a tap closes the sticker")
+        tap("composer.attach")
+        wait("attach.camera")
+        tap("attach.recent.food")
+        Thread.sleep(forTimeInterval: 0.8)
+        shot("attach", "01-attach")
+    }
+
+    /// A video call from the chat's top: the other side, the self view,
+    /// mute on; then ended.
+    func testCall() throws {
+        openAda()
+        tap("chat.video")
+        wait("call.end")
+        tap("call.mute")
+        Thread.sleep(forTimeInterval: 1.2)
+        shot("call", "01-video")
+        tap("call.end")
+        XCTAssertTrue(element("call.end").waitForNonExistence(timeout: 5), "the call screen closes")
+    }
+
+    /// The core's Talk against the stand-in: the list from Hearth, a chat
+    /// opened, a message sent and Ben's answer arriving.
+    func testStandinChat() throws {
+        launch(reset: true, samples: false)
+        wait("signin.login")
+        type("signin.login", "demo")
+        type("signin.password", "demo")
+        tap("signin.submit")
+        wait("chat.Ben Okafor", timeout: 30)
+        shot("standin", "01-chats")
+        tap("chat.Ben Okafor")
+        wait("composer.field")
+        type("composer.field", "Hello Ben")
+        tap("composer.send")
+        let answer = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Got it: Hello Ben")).firstMatch
+        XCTAssertTrue(answer.waitForExistence(timeout: 30), "Ben answers")
+        shot("standin", "02-answered")
+    }
+
+    /// One sign-in for both apps (the app handoff): Hearth signed in, Talk
+    /// offers "Continue as", Hearth confirms, Talk opens signed in; then
+    /// Hearth's sign-out ends Talk's session. Hearth is installed beside
+    /// Talk by ci/apple/talk-tests.sh.
+    func testHandoff() throws {
+        let hearth = XCUIApplication(bundleIdentifier: "com.danvics.hearth")
+        hearth.launchEnvironment["HEARTH_TEST_ORIGIN"] = env["HN_STANDIN_ORIGIN"]
+        hearth.launchEnvironment["HEARTH_TEST_RESET"] = "1"
+        hearth.launchEnvironment["HEARTH_TEST_NO_OFFER"] = "1"
+        hearth.launch()
+        let login = hearth.descendants(matching: .any).matching(identifier: "signin.login").firstMatch
+        XCTAssertTrue(login.waitForExistence(timeout: 20), "Hearth's sign-in")
+        login.tap()
+        login.typeText("demo")
+        let password = hearth.descendants(matching: .any).matching(identifier: "signin.password").firstMatch
+        password.tap()
+        password.typeText("demo")
+        hearth.descendants(matching: .any).matching(identifier: "signin.submit").firstMatch.tap()
+        XCTAssertTrue(hearth.descendants(matching: .any).matching(identifier: "home").firstMatch.waitForExistence(timeout: 20))
+
+        launch(reset: true, samples: false)
+        wait("signin.handoff")
+        shot("handoff", "01-continue-as")
+        tap("signin.handoff")
+        let allow = hearth.descendants(matching: .any).matching(identifier: "handoff.allow").firstMatch
+        XCTAssertTrue(allow.waitForExistence(timeout: 20), "Hearth asks to allow")
+        shot("handoff", "02-allow")
+        allow.tap()
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 20), "back in Talk")
+        wait("chat.Ben Okafor", timeout: 30)
+        shot("handoff", "03-signed-in")
+
+        // Hearth signs out: Talk's session ends with it.
+        hearth.activate()
+        hearth.descendants(matching: .any).matching(identifier: "settings.open").firstMatch.tap()
+        let signOut = hearth.descendants(matching: .any).matching(identifier: "settings.signout").firstMatch
+        reveal(signOut, in: hearth)
+        signOut.tap()
+        let confirm = hearth.descendants(matching: .any).matching(identifier: "settings.signout.confirm").firstMatch
+        if confirm.waitForExistence(timeout: 5) { confirm.tap() } else {
+            hearth.buttons.matching(NSPredicate(format: "label == 'Sign out' AND identifier != 'settings.signout'")).firstMatch.tap()
+        }
+        XCTAssertTrue(login.waitForExistence(timeout: 20), "Hearth signed out")
+        app.activate()
+        wait("signin.login", timeout: 30)
+        shot("handoff", "04-talk-signed-out")
+    }
+
+    /// A call rings a closed app (VoIP push): the token registered at
+    /// sign-in, Ben's ring pushed by the stand-in, its payload read by the
+    /// core and reported to CallKit. The simulator gets no PushKit pushes,
+    /// so the test hands the stand-in's payload to the app.
+    func testPushRings() async throws {
+        // A made-up token of the length APNs gives (64 hex digits).
+        let token = String(repeating: "ab", count: 32)
+        app = XCUIApplication()
+        app.launchEnvironment["HEARTH_TEST_ORIGIN"] = env["HN_STANDIN_ORIGIN"]
+        app.launchEnvironment["HEARTH_TEST_RESET"] = "1"
+        app.launchEnvironment["HEARTH_TEST_PUSH_TOKEN"] = token
+        app.launch()
+        type("signin.login", "demo")
+        type("signin.password", "demo")
+        tap("signin.submit")
+        wait("chat.Ben Okafor", timeout: 30)
+        var pushes = try await standin("/standin/talk/push")
+        let tokens = (pushes["tokens"] as? [[String: Any]] ?? []).compactMap { $0["token"] as? String }
+        XCTAssertTrue(tokens.contains(token), "the VoIP token is registered")
+        _ = try await standin("/standin/talk/ring", body: ["room": 1])
+        pushes = try await standin("/standin/talk/push")
+        let payload = try XCTUnwrap((pushes["pushes"] as? [[String: Any]] ?? []).last { $0["token"] as? String == token }?["payload"] as? String)
+        // The push reaches the app as PushKit's would (HEARTH_TEST_PUSH,
+        // read at start: a link opened by a test reaches a second copy).
+        app.terminate()
+        app.launchEnvironment["HEARTH_TEST_RESET"] = nil
+        app.launchEnvironment["HEARTH_TEST_PUSH"] = payload
+        app.launch()
+        // CallKit's answer to the report (the app's own record of it), then
+        // its ringing screen where the simulator shows one.
+        let outcome = element("test.callkit")
+        XCTAssertTrue(outcome.waitForExistence(timeout: 20), "the push was reported to CallKit")
+        XCTAssertEqual(outcome.label, "ringing Ben Okafor", "CallKit took the call from Ben")
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let decline = springboard.buttons["Decline"]
+        if decline.waitForExistence(timeout: 10) {
+            shot("push", "01-ringing")
+            decline.tap()
+        } else {
+            shot("push", "01-reported")
+        }
+    }
+
+    /// A stand-in test control (POST), its JSON answer.
+    private func standin(_ path: String, body: [String: Any] = [:]) async throws -> [String: Any] {
+        var r = URLRequest(url: URL(string: env["HN_STANDIN_ORIGIN"]! + path)!)
+        r.httpMethod = "POST"
+        r.httpBody = try JSONSerialization.data(withJSONObject: body)
+        r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        let (data, _) = try await URLSession.shared.data(for: r)
+        return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
+    }
+
+    // MARK: Helpers
+
+    /// Signed in (the stand-in's demo) on the sample chats, Ada's chat open.
+    private func openAda() {
+        launch(reset: true)
+        wait("signin.login")
+        type("signin.login", "demo")
+        type("signin.password", "demo")
+        tap("signin.submit")
+        tap("pinned.Ada")
+        wait("composer.field")
+        Thread.sleep(forTimeInterval: 1)
+    }
+
+    /// Starts the app on the stand-in; `samples`: the mockups' chats
+    /// instead of the core's Talk.
+    private func launch(reset: Bool, samples: Bool = true) {
+        app = XCUIApplication()
+        app.launchEnvironment["HEARTH_TEST_ORIGIN"] = env["HN_STANDIN_ORIGIN"]
+        if samples { app.launchEnvironment["HEARTH_TEST_TALK"] = "samples" }
+        if reset { app.launchEnvironment["HEARTH_TEST_RESET"] = "1" }
+        if env["HN_TEXT"] == "xxxl" {
+            app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        }
+        app.launch()
+    }
+
+    private func element(_ id: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(identifier: id).firstMatch
+    }
+
+    /// Scrolls `app`'s list up until `e` exists and can be tapped (a row
+    /// below the fold at the largest text sizes, made only once shown).
+    private func reveal(_ e: XCUIElement, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+        _ = e.waitForExistence(timeout: 5)
+        let list = app.collectionViews.firstMatch.exists ? app.collectionViews.firstMatch : app.scrollViews.firstMatch
+        for _ in 0..<15 where !(e.exists && e.isHittable) {
+            list.swipeUp()
+        }
+        if !(e.exists && e.isHittable) { shot("failed", "reveal") }
+        XCTAssertTrue(e.exists && e.isHittable, "\(e) is reachable", file: file, line: line)
+    }
+
+    private func wait(_ id: String, timeout: TimeInterval = 15, file: StaticString = #filePath, line: UInt = #line) {
+        if !element(id).waitForExistence(timeout: timeout) {
+            shot("failed", id)
+            XCTFail("\(id) did not appear", file: file, line: line)
+        }
+    }
+
+    private func tap(_ id: String) {
+        let e = element(id)
+        if !e.waitForExistence(timeout: 10) { shot("failed", id) }
+        XCTAssertTrue(e.exists, "\(id) did not appear")
+        e.tap()
+    }
+
+    private func type(_ id: String, _ text: String) {
+        let e = element(id)
+        if !e.waitForExistence(timeout: 10) { shot("failed", id) }
+        e.tap()
+        e.typeText(text)
+    }
+
+    /// Writes the screen to HN_SHOTS and attaches it to the results.
+    private func shot(_ flow: String, _ step: String) {
+        let shot = XCUIScreen.main.screenshot()
+        let name = "talk-\(flow)-\(step)-\(device)-\(env["HN_THEME"] ?? "light")-\(env["HN_TEXT"] ?? "default")"
+        let attachment = XCTAttachment(screenshot: shot)
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+        guard let dir = env["HN_SHOTS"] else { return }
+        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        do {
+            try shot.pngRepresentation.write(to: URL(fileURLWithPath: dir).appendingPathComponent("\(name).png"))
+        } catch {
+            XCTFail("screenshot \(name): \(error)")
+        }
+    }
+}

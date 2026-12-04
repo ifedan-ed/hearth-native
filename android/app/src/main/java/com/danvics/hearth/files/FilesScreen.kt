@@ -1,5 +1,6 @@
 package com.danvics.hearth.files
 
+import com.danvics.hearth.shared.R as SharedR
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
@@ -257,7 +258,7 @@ private fun ListPane(
                     title = { Text(title(model), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     navigationIcon = {
                         if (place == Place.MyFiles && model.stack.size > 1) {
-                            IconButton(onClick = { model.back(wide) }) { Icon(painterResource(R.drawable.ic_arrow_back), stringResource(R.string.back)) }
+                            IconButton(onClick = { model.back(wide) }) { Icon(painterResource(R.drawable.ic_arrow_back), stringResource(SharedR.string.back)) }
                         }
                     },
                     actions = {
@@ -705,7 +706,7 @@ private fun EntryPage(model: FilesModel, e: FileEntry, act: (FileEntry, Action) 
             Column {
                 TopAppBar(
                     title = { Text(e.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    navigationIcon = { IconButton(onClick = onBack) { Icon(painterResource(R.drawable.ic_arrow_back), stringResource(R.string.back)) } },
+                    navigationIcon = { IconButton(onClick = onBack) { Icon(painterResource(R.drawable.ic_arrow_back), stringResource(SharedR.string.back)) } },
                 )
                 if (model.fetching != null) LinearProgressIndicator(Modifier.fillMaxWidth().testTag("fetching"))
             }

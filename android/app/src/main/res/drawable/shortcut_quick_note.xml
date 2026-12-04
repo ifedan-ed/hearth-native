@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The launcher's shortcut icon: the Fluent icon (generated) on a white
-     tile, as launchers draw shortcut icons. -->
+<!-- The launcher's shortcut icon: the Fluent icon (generated) on Hearth's
+     white tile, as launchers draw shortcut icons. -->
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
     <background android:drawable="@android:color/white" />
     <foreground>
-        <inset android:drawable="@drawable/ic_app_notes" android:inset="32%" />
+        <inset android:drawable="@drawable/ic_quick_note" android:inset="32%" />
     </foreground>
 </adaptive-icon>

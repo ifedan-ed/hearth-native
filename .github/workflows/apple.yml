@@ -4,9 +4,13 @@
 #   core   the core for Apple as one XCFramework (ci/apple/build-core.sh),
 #          cached by the core's hash: a Swift-only change never builds Rust
 #   quick  the app built for iOS and macOS, HearthKit's tests on macOS
-#   full   the UI tests on an iPhone and an iPad simulator and on the Mac,
+#   full   (main, and by hand) the UI tests on an iPhone and an iPad
+#          simulator and on the Mac,
 #          light and dark, the largest text size; the speed budgets; the
 #          screenshots as an artifact (ci/apple-shots.sh fetches them)
+#   talk   Hearth Talk built and its UI tests on an iPhone and an iPad
+#          simulator (ci/apple/talk-tests.sh), light and dark, the largest
+#          text size; the screenshots as an artifact (apple-shots-talk-*)
 #   live   (run by hand) the sign-in and Files list against a real Hearth,
 #          from repository secrets set for the run and deleted after
 name: apple
@@ -14,6 +18,17 @@ name: apple
 on:
   push:
   workflow_dispatch:
+    inputs:
+      # A run by hand may limit the UI tests to some devices (a JSON list,
+      # e.g. ["iphone"]) and leave out the live check, so the macOS
+      # runners do only what is needed.
+      devices:
+        description: The devices of the full job, as a JSON list
+        default: '["iphone", "ipad", "mac"]'
+      live:
+        description: Run the live check
+        type: boolean
+        default: true
 
 concurrency:
   group: apple-${{ github.ref }}
@@ -104,6 +119,11 @@ jobs:
             -destination 'generic/platform=iOS' -derivedDataPath .work/derived \
             CODE_SIGNING_ALLOWED=NO build > .work/build-ios.log 2>&1 || { grep -E -A5 'error:' .work/build-ios.log | head -80; exit 1; }
           grep -c 'warning:' .work/build-ios.log || true
+      - name: Build Hearth Talk for iOS
+        run: |
+          xcodebuild -project apple/Hearth.xcodeproj -scheme Talk -configuration Debug \
+            -destination 'generic/platform=iOS' -derivedDataPath .work/derived \
+            CODE_SIGNING_ALLOWED=NO build > .work/build-talk.log 2>&1 || { grep -E -A5 'error:' .work/build-talk.log | head -80; exit 1; }
       - name: Build for macOS
         run: |
           xcodebuild -project apple/Hearth.xcodeproj -scheme Hearth -configuration Debug \
@@ -138,13 +158,17 @@ jobs:
           cd apple/HearthKit
           HN_STANDIN_ORIGIN=http://127.0.0.1:18991 swift run -c release provider-probe
 
+  # Hearth's whole UI suite: on main and by hand (workflow_dispatch). A
+  # branch's push runs its area's tests (the test rule: the full suite
+  # runs nightly), so the macOS runners go to the change at hand.
   full:
+    if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
     needs: quick
     runs-on: macos-26
     strategy:
       fail-fast: false
       matrix:
-        device: [iphone, ipad, mac]
+        device: ${{ fromJSON(inputs.devices || '["iphone", "ipad", "mac"]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/pdf-engine
@@ -180,8 +204,45 @@ jobs:
             .work/apple-ui/logs
           retention-days: 14
 
+  talk:
+    needs: quick
+    runs-on: macos-26
+    strategy:
+      fail-fast: false
+      matrix:
+        device: [iphone, ipad]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: apple-core
+          path: .work/apple-core
+      - name: Set up
+        run: |
+          sudo xcode-select -s "$XCODE"
+          ci/apple/use-core.sh
+          brew install xcodegen
+          (cd apple && xcodegen generate)
+          chmod +x .work/apple-core/hearth-standin
+      - name: Talk UI tests and screenshots
+        run: ci/apple/talk-tests.sh ${{ matrix.device }}
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: apple-shots-talk-${{ matrix.device }}
+          path: .work/talk-ui/shots
+          retention-days: 14
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: apple-results-talk-${{ matrix.device }}
+          path: |
+            .work/talk-ui/results
+            .work/talk-ui/logs
+          retention-days: 14
+
   live:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && inputs.live
     needs: quick
     runs-on: macos-26
     strategy:

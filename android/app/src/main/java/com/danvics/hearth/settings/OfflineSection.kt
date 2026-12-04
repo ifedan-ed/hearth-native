@@ -1,5 +1,6 @@
 package com.danvics.hearth.settings
 
+import com.danvics.hearth.shared.R as SharedR
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
@@ -84,7 +85,7 @@ fun OfflineSection(core: HearthInterface, wake: () -> Unit) {
                     used = read { core.copiesSize().sum() } ?: 0L
                 }, Modifier.testTag("remove-downloads-confirm")) { Text(stringResource(R.string.remove)) }
             },
-            dismissButton = { TextButton(onClick = { confirm = false }) { Text(stringResource(R.string.cancel)) } },
+            dismissButton = { TextButton(onClick = { confirm = false }) { Text(stringResource(SharedR.string.cancel)) } },
         )
     }
 }

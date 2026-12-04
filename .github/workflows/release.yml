@@ -21,6 +21,10 @@ name: release
 on:
   workflow_dispatch:
     inputs:
+      app:
+        description: hearth or talk (Hearth Talk)
+        required: true
+        default: hearth
       platforms:
         description: android, ios, or android,ios
         required: true
@@ -34,9 +38,13 @@ on:
         required: true
         default: "false"
       play:
-        description: also upload an AAB to Google Play's internal track
+        description: also upload an AAB to Google Play (a draft on play_track)
         required: true
         default: "false"
+      play_track:
+        description: the Play track for the AAB (internal, alpha, beta or production)
+        required: true
+        default: production
 
 concurrency:
   group: release
@@ -82,9 +90,14 @@ jobs:
           ANDROID_CERT_SHA256: ${{ vars.ANDROID_CERT_SHA256 }}
         run: |
           export ANDROID_NDK_HOME=$ANDROID_NDK_LATEST_HOME
-          bundle exec fastlane android release
-      - name: Google Play internal track
+          bundle exec fastlane android release app:${{ inputs.app }}
+      # The app's AAB to a Play track (play_track) as a draft, sent for
+      # review by Maintainer in the Console. A refused upload does not hold
+      # back the checked APK: the AAB and Play's answer
+      # (out/android/play-upload.txt) are sealed with the rest.
+      - name: Google Play
         if: inputs.play == 'true'
+        continue-on-error: true
         env:
           HEARTH_RELEASE_HOST: ${{ secrets.HEARTH_RELEASE_HOST }}
           ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
@@ -95,7 +108,7 @@ jobs:
         run: |
           export ANDROID_NDK_HOME=$ANDROID_NDK_LATEST_HOME
           git checkout -- android/app/build.gradle.kts
-          bundle exec fastlane android play_internal
+          bundle exec fastlane android play app:${{ inputs.app }} track:${{ inputs.play_track }}
       - name: KVM for the emulator
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -105,6 +118,7 @@ jobs:
           curl -fsSL "https://get.maestro.mobile.dev" | MAESTRO_VERSION=2.13.0 bash
           echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
       - name: Smoke flow on the signed APK
+        if: inputs.app == 'hearth'
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
@@ -121,7 +135,19 @@ jobs:
       # the Library (Talk is Hearth Talk, an app of its own), light and dark, with Office's open times and the
       # web screens' console (ci/lanes/android.sh, live_walk). Its pictures
       # are sealed with the rest of out/android.
+      # Hearth Talk's signed APK installs and starts on its sign-in screen.
+      - name: Talk smoke flow on the signed APK
+        if: inputs.app == 'talk'
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          script: |
+            adb install -r out/android/talk-*.apk
+            maestro test flows/maestro/talk-release-smoke.yaml --test-output-dir out/android/maestro --format junit --output out/android/maestro/report.xml
       - name: Live walk on the signed APK
+        if: inputs.app == 'hearth'
         # The walk reports; it does not hold back a signed build.
         continue-on-error: true
         uses: reactivecircus/android-emulator-runner@v2
@@ -146,7 +172,7 @@ jobs:
         uses: ifedan-ed/app-release/actions/seal@c0d6c1b0c9fb50b68ddaea68d2c4d3ed257bb06f
         with:
           path: out/android
-          name: hearth-android
+          name: ${{ inputs.app }}-android
           recipient: ${{ vars.RELEASE_AGE_RECIPIENT }}
 
   ios:
@@ -175,10 +201,10 @@ jobs:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
-        run: bundle exec fastlane ios release type:${{ inputs.ios_type }} renew:${{ inputs.ios_renew }}
+        run: bundle exec fastlane ios release app:${{ inputs.app }} type:${{ inputs.ios_type }} renew:${{ inputs.ios_renew }}
       - if: always()
         uses: ifedan-ed/app-release/actions/seal@c0d6c1b0c9fb50b68ddaea68d2c4d3ed257bb06f
         with:
           path: out/ios
-          name: hearth-ios
+          name: ${{ inputs.app }}-ios
           recipient: ${{ vars.RELEASE_AGE_RECIPIENT }}

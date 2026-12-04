@@ -2,14 +2,16 @@
 # image: native
 # kvm: yes
 #
-# ci/lanes/android.sh [build|test|emulator|attached|release|live|all] - the Android app:
-#   build     the debug, benchmark and test APKs for the emulator (x86_64),
-#             and lint
+# ci/lanes/android.sh [build|test|emulator|attached|release|live|store|all] - the Android apps
+# (Hearth, android/app; Hearth Talk, android/talk; both over android/shared):
+#   build     the debug, benchmark and test APKs of both apps for the
+#             emulator (x86_64), and lint
 #   test      the JVM tests (the bindings over the host's core, against
 #             the stand-in Hearth)
-#   emulator  the UI tests on a phone and a tablet AVD, each in light, dark
-#             and at font scale 2.0, against the stand-in started here; the
-#             screenshots; and on the phone the speed budgets (plan 5.4):
+#   emulator  the UI tests of both apps on a phone and a tablet AVD, each in
+#             light, dark and at font scale 2.0, against the stand-in
+#             started here; the screenshots (Talk's: talk-<device>-<mode>-*);
+#             and on the phone the speed budgets (plan 5.4):
 #             the cold start to the Files list from the cache, measured
 #             with am start on the benchmark build, and the transfer
 #             budgets (a 64 MiB download and upload through the core)
@@ -19,6 +21,8 @@
 #             phone or tablet names it; GitHub's emulator runner)
 #   live      the debug build against a real Hearth with a temporary
 #             account (HN_LIVE_*; see live() below)
+#   store     Google Play's listing screenshots of both apps against a
+#             real Hearth's review account (HN_LIVE_*; see store() below)
 #   all       (default) build, test, emulator, release, in that order
 #
 # Run on the test machine with `testrun native <checkout> android [step]`, on
@@ -26,14 +30,17 @@
 # emulator runs through android-emulator-runner), or anywhere the native
 # image runs with /dev/kvm.
 #
-# Writes to $HN_OUT (default .work/out): apks/, unit/, shots/ (every
-# screenshot, <device>-<mode>-<name>.png), instrument-*.txt, budgets.txt,
+# Writes to $HN_OUT (default .work/out): apks/, unit/, shots/<HN_ONLY or
+# all>/ (every screenshot, <device>-<mode>-<name>.png), instrument-*.txt, budgets.txt,
 # release/.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 root=$PWD
 out=${HN_OUT:-$root/.work/out}
 mkdir -p "$out"
+# Each run's pictures in a folder of its own (shots/<HN_ONLY, or all>), so
+# a run of one step (talk, handoff) never clears another's.
+shots=$out/shots/${HN_ONLY:-all}
 export CARGO_BUILD_JOBS=${HN_JOBS:-$(nproc)}
 step() { echo "== $* ($(date +%H:%M:%S))"; }
 
@@ -41,10 +48,14 @@ step() { echo "== $* ($(date +%H:%M:%S))"; }
 # shared by every checkout that runs there, and the copy of a checkout
 # keeps its files' times, so a crate built later from another branch
 # would otherwise pass for up to date (the workspace's crates rebuild,
-# about a minute; their dependencies do not).
-find core/crates -type f -exec touch {} +
+# about a minute; their dependencies do not). The API's document and its
+# list of operations too: the API crate's build script generates its
+# types from them, and a stale copy built from another branch's document
+# breaks the build.
+find core/crates core/api -type f -exec touch {} +
 target=${CARGO_TARGET_DIR:-$root/core/target}
 apks=android/app/build/outputs/apk
+talk_apks=android/talk/build/outputs/apk
 
 # Gradle as the image has it (8.14.3, no wrapper jar in git).
 gradle_() {
@@ -54,11 +65,18 @@ gradle_() {
 
 build() {
   step build
-  gradle_ x86_64 assembleDebug assembleBenchmark assembleDebugAndroidTest lintDebug
+  local rc=0
+  # --continue: every module's lint report is written, failing or not.
+  gradle_ x86_64 --continue assembleDebug assembleBenchmark assembleDebugAndroidTest lintDebug || rc=$?
   rm -rf "$out/apks" && mkdir -p "$out/apks"
+  for m in app talk shared; do
+    cp "android/$m/build/reports/lint-results-debug.html" "$out/apks/$m-lint-results-debug.html" 2>/dev/null || true
+    cp "android/$m/build/reports/lint-results-debug.txt" "$out/apks/$m-lint-results-debug.txt" 2>/dev/null || true
+  done
+  [ $rc = 0 ] || return $rc
   cp "$apks/debug/app-debug.apk" "$apks/benchmark/app-benchmark.apk" \
     "$apks/androidTest/debug/app-debug-androidTest.apk" "$out/apks/"
-  cp android/app/build/reports/lint-results-debug.html "$out/apks/" 2>/dev/null || true
+  cp "$talk_apks/debug/talk-debug.apk" "$talk_apks/androidTest/debug/talk-debug-androidTest.apk" "$out/apks/"
   ls -l "$out/apks"
 }
 
@@ -68,6 +86,7 @@ unit() {
   gradle_ x86_64 testDebugUnitTest || rc=$?
   rm -rf "$out/unit" && mkdir -p "$out/unit"
   cp -r android/app/build/test-results/testDebugUnitTest/. "$out/unit/" 2>/dev/null || true
+  cp -r android/talk/build/test-results/testDebugUnitTest/. "$out/unit/" 2>/dev/null || true
   return $rc
 }
 
@@ -76,6 +95,7 @@ release() {
   gradle_ arm64-v8a assembleRelease
   rm -rf "$out/release" && mkdir -p "$out/release"
   cp "$apks/release/app-release-unsigned.apk" "$out/release/"
+  cp "$talk_apks/release/talk-release-unsigned.apk" "$out/release/"
   cp android/app/build/outputs/mapping/release/mapping.txt "$out/release/" 2>/dev/null || true
   sed -n 's/^val hearth\(Version\|Build\) = "\{0,1\}\([^"]*\)"\{0,1\}$/\1=\2/p' android/app/build.gradle.kts > "$out/release/version.txt"
   ls -l "$out/release"; cat "$out/release/version.txt"
@@ -87,6 +107,8 @@ image="system-images;android-35;google_apis;x86_64"
 origin=http://127.0.0.1:18990
 pkg=com.danvics.hearth
 runner=$pkg.test/androidx.test.runner.AndroidJUnitRunner
+talk_pkg=com.danvics.hearth.talk
+talk_runner=$talk_pkg.test/androidx.test.runner.AndroidJUnitRunner
 failed=()
 
 standin() {
@@ -106,12 +128,23 @@ standin() {
 # headless with KVM, animations off, the stand-in reachable at $origin.
 # HN_GPU: the emulator's renderer (swiftshader_indirect unless set; the
 # release walk's Office pages have taken that one down).
+# DISPLAY (optional, WIDTHxHEIGHT@DENSITY) replaces the device's own
+# screen: Play's listing wants sizes no stock profile has (a 9:16 phone,
+# a 7-inch tablet).
 boot() {
-  local name=$1 device=$2
+  local name=$1 device=$2 display=${3:-}
   export ANDROID_AVD_HOME=$HOME/.android/avd
   mkdir -p "$ANDROID_AVD_HOME"
   echo no | avdmanager create avd -f -n "$name" -k "$image" -d "$device" >/dev/null
   printf 'hw.ramSize=3072\nhw.keyboard=yes\ndisk.dataPartition.size=4G\n' >> "$ANDROID_AVD_HOME/$name.avd/config.ini"
+  if [ -n "$display" ]; then
+    local size=${display%@*} w h
+    w=${size%x*}; h=${size#*x}
+    sed -i '/^hw.lcd.width=/d; /^hw.lcd.height=/d; /^hw.lcd.density=/d; /^skin.name=/d; /^skin.path=/d; /^hw.initialOrientation=/d' \
+      "$ANDROID_AVD_HOME/$name.avd/config.ini"
+    printf 'hw.lcd.width=%s\nhw.lcd.height=%s\nhw.lcd.density=%s\nskin.name=%s\nskin.path=_no_skin\nhw.initialOrientation=%s\n' \
+      "$w" "$h" "${display#*@}" "$size" "$([ "$w" -gt "$h" ] && echo landscape || echo portrait)" >> "$ANDROID_AVD_HOME/$name.avd/config.ini"
+  fi
   emulator -avd "$name" -no-window -no-audio -no-boot-anim -no-snapshot -gpu "${HN_GPU:-swiftshader_indirect}" \
     -accel on -cores 4 > "$out/emulator-$name.log" 2>&1 &
   emu_pid=$!
@@ -134,6 +167,8 @@ prepare() {
   # A slow runner makes other apps (the launcher) "not responding"; their
   # dialogs would cover the screens being checked.
   adb shell settings put global hide_error_dialogs 1
+  # A 24-hour clock, as the design's pictures show times.
+  adb shell settings put system time_12_24 24
   adb shell input keyevent 82 || true
   adb shell 'echo "chrome --no-first-run --disable-fre --no-default-browser-check" > /data/local/tmp/chrome-command-line'
   adb shell am set-debug-app --persistent com.android.chrome >/dev/null 2>&1 || true
@@ -160,15 +195,37 @@ instrument() {
   local prefix=$1; shift
   local log=$out/instrument-$prefix.txt
   adb logcat -c 2>/dev/null || true
-  adb shell am instrument -w -e hearthOrigin "$origin" -e shots "$prefix" "$@" "$runner" | tr -d '\r' | tee "$log"
+  adb shell am instrument -w -e hearthOrigin "$origin" -e shots "$prefix" "$@" "${use_runner:-$runner}" | tr -d '\r' | tee "$log"
   grep -q '^OK (' "$log" || { failed+=("$prefix"); echo "UI tests failed: $prefix" >&2; adb logcat -d > "$out/logcat-$prefix.txt" 2>/dev/null || true; }
 }
 
 pull_shots() {
-  mkdir -p "$out/shots"
-  adb pull "/sdcard/Android/data/$pkg/files/shots/." "$out/shots/" >/dev/null 2>&1 || true
-  adb pull /data/local/tmp/hearth-shots/. "$out/shots/" >/dev/null 2>&1 || true
-  adb shell rm -rf "/sdcard/Android/data/$pkg/files/shots" /data/local/tmp/hearth-shots
+  mkdir -p "$shots"
+  for p in $pkg $talk_pkg; do
+    adb pull "/sdcard/Android/data/$p/files/shots/." "$shots/" >/dev/null 2>&1 || true
+    adb shell rm -rf "/sdcard/Android/data/$p/files/shots"
+  done
+  adb pull /data/local/tmp/hearth-shots/. "$shots/" >/dev/null 2>&1 || true
+  adb shell rm -rf /data/local/tmp/hearth-shots
+}
+
+# talk_tests NAME: Hearth Talk's UI tests on the device adb sees, in light,
+# dark and at the largest text, screenshots talk-NAME-<mode>-*.png.
+talk_tests() {
+  local name=$1
+  adb install -r -t "$talk_apks/debug/talk-debug.apk" >/dev/null
+  adb install -r -t "$talk_apks/androidTest/debug/talk-debug-androidTest.apk" >/dev/null
+  # The permissions its flows use, granted as a person would.
+  for perm in RECORD_AUDIO CAMERA POST_NOTIFICATIONS; do adb shell pm grant $talk_pkg android.permission.$perm 2>/dev/null || true; done
+  # Hearth too, for the handoff flow (signed in before each round).
+  adb install -r -t "$apks/debug/app-debug.apk" >/dev/null
+  adb install -r -t "$apks/androidTest/debug/app-debug-androidTest.apk" >/dev/null
+  for m in light dark large; do
+    mode $m
+    instrument "handoff-$name-$m" -e class com.danvics.hearth.HandoffSide#signIn
+    use_runner=$talk_runner instrument "talk-$name-$m"
+  done
+  mode light
 }
 
 # Milliseconds from am start's "Fully drawn ... +1s23ms" line.
@@ -275,6 +332,64 @@ cold_start() {
   adb install -r -d "$apks/debug/app-debug.apk" >/dev/null
 }
 
+# Notes on the benchmark build (already running, signed in): the list
+# read on the tab's tap, a note opened from it, then typing in it through
+# the system's keyboard path (each keystroke to the frame that draws it).
+notes_steps() {
+  tap Notes last || true; sleep 2
+  tap Home last || true; sleep 1
+  tap Notes last || true; sleep 2
+  tap Groceries || true; sleep 3
+  # The page under its lines: a tap there puts the caret at the end of
+  # the last one.
+  local size; size=$(adb shell wm size | tr -d '\r' | sed -n 's/.*: \([0-9]*\)x\([0-9]*\)$/\1 \2/p' | tail -1)
+  read -r sw sh <<<"$size"
+  adb shell input tap $((sw * 3 / 4)) $((sh * 45 / 100)); sleep 1
+  for w in and tea with honey and lemon; do adb shell input text "$w"; adb shell input keyevent 62; done
+  sleep 2
+  adb shell input keyevent KEYCODE_BACK; sleep 1
+  adb shell input keyevent KEYCODE_BACK; sleep 1
+}
+
+# notes_budgets FILE: Notes' spans in FILE (hearth.timing lines) into
+# budgets.txt, judged (plan 5.4): the list from the device and a note
+# opened within 100 ms, a keystroke's work done within a frame (16 ms;
+# the time to its frame, vsync's wait included, is recorded beside it).
+notes_budgets() {
+  awk '
+    $1 == "notes-list-first-rows" { l = $2 }
+    $1 == "notes-open" { o = $2 }
+    $1 == "notes-keystroke" { v = $2 + 0; kn++; ks += v; if (v > km) km = v }
+    $1 == "notes-keystroke-work" { v = $2 + 0; wn++; ws += v; if (v > wm) wm = v }
+    END {
+      if (l != "") printf "speed-notes-list-first-rows-ms %s (budget 100)\n", l
+      if (o != "") printf "speed-notes-open-ms %s (budget 100)\n", o
+      if (kn) printf "speed-notes-keystroke-to-frame-mean-ms %.1f (max %.1f, %d keys)\n", ks / kn, km, kn
+      if (wn) printf "speed-notes-keystroke-work-mean-ms %.1f (max %.1f, %d keys; budget 16)\n", ws / wn, wm, wn
+    }' "$1" | tee -a "$out/budgets.txt" | awk '
+    /^speed-notes-list-first-rows-ms/ && $2 + 0 > 100 { bad = 1 }
+    /^speed-notes-open-ms/ && $2 + 0 > 100 { bad = 1 }
+    /^speed-notes-keystroke-work-mean-ms/ && $2 + 0 > 16 { bad = 1 }
+    END { exit bad }' || { failed+=(notes-budgets); echo "Notes over budget" >&2; }
+}
+
+# Notes' budgets alone (HN_ONLY=notes, the phone): signed in with the
+# stand-in's cache, then the benchmark build compiled as installed.
+notes_speed() {
+  step notes budgets
+  instrument notes-prepare -e class com.danvics.hearth.StartupPrepare
+  adb install -r -d "$apks/benchmark/app-benchmark.apk" >/dev/null
+  adb shell cmd package compile -f -m speed-profile $pkg >/dev/null
+  adb shell am force-stop $pkg
+  adb logcat -c
+  adb shell am start -W -n $pkg/.app.MainActivity --es hearth.origin "$origin" >/dev/null
+  sleep 4
+  notes_steps
+  adb logcat -d -s hearth.timing:I | sed -n 's/.*hearth.timing: //p' > "$out/notes-speed.txt"
+  notes_budgets "$out/notes-speed.txt"
+  adb install -r -d "$apks/debug/app-debug.apk" >/dev/null
+}
+
 # What a person feels after the start (docs/design.md, "Speed"), on the
 # benchmark build signed in with StartupPrepare's cache: each tab's tap
 # to its first frame (the app's "tab <place>" spans; target 100 ms), the
@@ -297,6 +412,7 @@ speed() {
   adb shell input keyevent KEYCODE_BACK; sleep 1
   tap Welcome.txt || true; sleep 3
   adb shell input keyevent KEYCODE_BACK; sleep 1
+  notes_steps
   adb logcat -d -s hearth.timing:I | sed -n 's/.*hearth.timing: //p' > "$out/speed.txt"
   # Signing in from nothing: the app's data cleared, the fields typed
   # (the UI tests' screenshots, kept in the app's own folder, are taken
@@ -321,6 +437,7 @@ speed() {
       for (k in n) printf "speed-tab-%s-mean-ms %.1f (max %.1f, %d taps; target 100)\n", k, s[k] / n[k], mx[k], n[k]
       if (t) printf "speed-thumbnail-mean-ms %.1f (max %.1f, %d)\n", ts / t, tm, t
     }' "$out/speed.txt" | tee -a "$out/budgets.txt"
+  notes_budgets "$out/speed.txt"
   # The debug build again, signed in, for the steps after.
   adb install -r -d "$apks/debug/app-debug.apk" >/dev/null
   instrument startup-prepare-again -e class com.danvics.hearth.StartupPrepare
@@ -345,7 +462,7 @@ transfer_budgets() {
   origin=http://127.0.0.1:18991 instrument transfer-budget -e class com.danvics.hearth.TransferBudget
   adb shell "pkill -x hearth-standin; rm -f /data/local/tmp/hearth-standin" || true
   pull_shots
-  local f=$out/shots/budgets-transfer-budget.txt
+  local f=$shots/budgets-transfer-budget.txt
   [ -f "$f" ] || { failed+=(transfer-budgets); echo "no transfer budgets recorded" >&2; return 0; }
   local d u; d=$(sed -n 's/^transfer-download-64mib-median-mbs //p' "$f"); u=$(sed -n 's/^transfer-upload-64mib-median-mbs //p' "$f")
   echo "transfer-download-64mib-median ${d} MB/s (floor 40); upload ${u} MB/s (floor 25)" | tee -a "$out/budgets.txt"
@@ -369,7 +486,8 @@ open_() {
 # is answered Wait, so it stops covering the screen being checked.
 wait_past_anr() {
   adb shell uiautomator dump /data/local/tmp/anr.xml >/dev/null 2>&1 || return 0
-  local x; x=$(adb shell cat /data/local/tmp/anr.xml)
+  # The dump can fail without saying so (no file): nothing to answer then.
+  local x; x=$(adb shell cat /data/local/tmp/anr.xml 2>/dev/null) || return 0
   grep -q "responding" <<<"$x" || return 0
   local b; b=$(grep -o 'text="Wait"[^>]*bounds="[^"]*"' <<<"$x" | sed 's/.*bounds="\[\([0-9]*\),\([0-9]*\)\]\[\([0-9]*\),\([0-9]*\)\]"/\1 \2 \3 \4/' | head -1 || true)
   [ -n "$b" ] || return 0
@@ -413,8 +531,8 @@ on_screen() {
   local name=$1 text=$2
   sleep 3
   wait_past_anr
-  mkdir -p "$out/shots"
-  adb exec-out screencap -p > "$out/shots/$name.png"
+  mkdir -p "$shots"
+  adb exec-out screencap -p > "$shots/$name.png"
   # A web view's text may be a node's text or its description, and its
   # first page can reach the accessibility tree a while after it draws
   # (seen drawn but not yet in the tree on GitHub's emulator): read the
@@ -453,11 +571,24 @@ links_check() {
   open_ "$origin/calendar/week"
   on_screen phone-links-web-calendar "/calendar/week"
   adb shell input keyevent KEYCODE_BACK
-  # A Talk link: Hearth Talk's, an app of its own (not on the emulator):
-  # "Get Hearth Talk", never a web screen here.
+  # A Talk link: Hearth Talk's, an app of its own, never a web screen
+  # here. With Hearth Talk installed (the lane installs it) the link starts
+  # it; without it, "Get Hearth Talk".
   open_ "$origin/talk/r/42"
-  on_screen phone-links-get-talk "Get Hearth Talk"
-  adb shell input keyevent KEYCODE_BACK
+  if adb shell pm path com.danvics.hearth.talk >/dev/null 2>&1; then
+    sleep 3
+    mkdir -p "$out/shots"
+    adb exec-out screencap -p > "$out/shots/phone-links-talk-app.png"
+    if adb shell dumpsys activity activities | grep -E "mResumedActivity|topResumedActivity" | grep -q "com.danvics.hearth.talk"; then
+      echo "phone-links-talk-app: Hearth Talk in front"
+    else
+      echo "phone-links-talk-app: Hearth Talk not in front" >&2; failed+=(phone-links-talk-app)
+    fi
+    adb shell am force-stop com.danvics.hearth.talk
+  else
+    on_screen phone-links-get-talk "Get Hearth Talk"
+    adb shell input keyevent KEYCODE_BACK
+  fi
   local host; host=$(sed -n 's|^val hearthOrigin = "https://\([^"]*\)"|\1|p' android/app/build.gradle.kts)
   {
     echo "\$ pm get-app-links $pkg"
@@ -467,7 +598,7 @@ links_check() {
   } | tee "$out/app-links.txt"
   adb shell am start -W -a android.intent.action.VIEW -c android.intent.category.BROWSABLE -d "https://$host/files/all/Documents" | tr -d '\r' | tee -a "$out/app-links.txt"
   sleep 4
-  adb exec-out screencap -p > "$out/shots/phone-links-built-in-host.png"
+  adb exec-out screencap -p > "$shots/phone-links-built-in-host.png"
 }
 
 # Hearth in the system's Files app (signed in as demo, StartupPrepare):
@@ -493,6 +624,12 @@ files_app_check() {
 # The UI tests and screenshots on the device adb sees, named NAME.
 device_tests() {
   local name=$1
+  # HN_ONLY=talk: Hearth Talk's flows alone.
+  if [ "${HN_ONLY:-}" = talk ]; then
+    talk_tests "$name"
+    pull_shots
+    return 0
+  fi
   adb install -r -t "$apks/debug/app-debug.apk" >/dev/null
   adb install -r -t "$apks/androidTest/debug/app-debug-androidTest.apk" >/dev/null
   # First, while the stand-in has started no mailed code.
@@ -507,9 +644,10 @@ device_tests() {
   fi
   for m in light dark large; do
     mode $m
-    instrument "$name-$m" -e notClass com.danvics.hearth.StartupPrepare,com.danvics.hearth.MailedCodeStart,com.danvics.hearth.LiveFlow,com.danvics.hearth.LiveSignOut,com.danvics.hearth.LiveFiles,com.danvics.hearth.TransferBudget,com.danvics.hearth.DavSyncTest,com.danvics.hearth.DavShowcase,com.danvics.hearth.LiveDav
+    instrument "$name-$m" -e notClass com.danvics.hearth.StartupPrepare,com.danvics.hearth.HandoffSide,com.danvics.hearth.MailedCodeStart,com.danvics.hearth.LiveFlow,com.danvics.hearth.LiveSignOut,com.danvics.hearth.LiveFiles,com.danvics.hearth.TransferBudget,com.danvics.hearth.DavSyncTest,com.danvics.hearth.DavShowcase,com.danvics.hearth.LiveDav
   done
   mode light
+  talk_tests "$name"
   [ "$name" = phone ] && cold_start && speed && files_app_check && links_check && transfer_budgets
   [ "$name" = phone ] && dav_check
   pull_shots
@@ -542,7 +680,7 @@ system_apps() {
   on_screen "$name-system-contacts" "$contact"
   # The contact opened: its screen kept (Google Contacts' first-visit tip
   # keeps uiautomator from reading it, so the list above is the check).
-  tap "$contact" && { sleep 3; adb exec-out screencap -p > "$out/shots/$name-system-contact.png"; }
+  tap "$contact" && { sleep 3; adb exec-out screencap -p > "$shots/$name-system-contact.png"; }
   adb shell input keyevent KEYCODE_HOME
   adb shell "am start -W -a android.intent.action.VIEW -d content://com.android.calendar/time/$at" >/dev/null
   past_intro
@@ -584,14 +722,17 @@ emulator_begin() {
   # Always through Gradle: APKs left by an earlier run on the same
   # machine would be tested otherwise (it rebuilds only what changed).
   build
-  rm -rf "$out/shots" "$out/budgets.txt"
+  rm -rf "$shots" "$out/budgets.txt"
   standin
-  trap 'kill $standin_pid 2>/dev/null || true; [ -n "${emu_pid:-}" ] && adb emu kill >/dev/null 2>&1; true' EXIT
+  # The lane's own status is kept: with set -e, a failing `adb emu kill`
+  # (the emulator already halted) at the end of an && list ended the
+  # trap, and the lane, with 1 after every step had passed.
+  trap 'rc=$?; kill $standin_pid 2>/dev/null || true; if [ -n "${emu_pid:-}" ]; then adb emu kill >/dev/null 2>&1 || true; fi; exit $rc' EXIT
   adb start-server >/dev/null
 }
 emulator_end() {
-  cat "$out/shots"/budgets-*.txt >> "$out/budgets.txt" 2>/dev/null || true
-  echo "screenshots: $(ls "$out/shots" | grep -c '\.png$')"
+  cat "$shots"/budgets-*.txt >> "$out/budgets.txt" 2>/dev/null || true
+  echo "screenshots: $(ls "$shots" | grep -c '\.png$')"
   cat "$out/budgets.txt" 2>/dev/null || true
   if [ ${#failed[@]} -gt 0 ]; then echo "failed: ${failed[*]}" >&2; return 1; fi
 }
@@ -609,6 +750,25 @@ emulator_() {
     dav_check
     pull_shots
     halt
+    emulator_end
+    return
+  fi
+  # HN_ONLY=notes: Notes' flow alone (NotesFlowTest), on the phone and the
+  # tablet in light, dark and large, with its screenshots and budgets.
+  if [ "${HN_ONLY:-}" = notes ]; then
+    for d in phone:pixel_7 tablet:pixel_tablet; do
+      step "notes on ${d%%:*}"
+      boot "${d%%:*}" "${d#*:}"
+      adb install -r -t "$apks/debug/app-debug.apk" >/dev/null
+      adb install -r -t "$apks/androidTest/debug/app-debug-androidTest.apk" >/dev/null
+      for m in light dark large; do
+        mode $m
+        instrument "${d%%:*}-$m" -e class com.danvics.hearth.NotesFlowTest
+      done
+      [ "${d%%:*}" = phone ] && notes_speed
+      pull_shots
+      halt
+    done
     emulator_end
     return
   fi
@@ -654,8 +814,9 @@ live() {
   : "${HN_LIVE_ORIGIN:?}" "${HN_LIVE_USER:?}" "${HN_LIVE_PASSWORD:?}"
   [ "${HN_ONLY:-}" = dav ] && { live_dav; return; }
   [ "${HN_ONLY:-}" = walk ] && { live_walk; return; }
+  [ "${HN_ONLY:-}" = handoff ] && { live_handoff; return; }
   build
-  rm -rf "$out/shots" "$out/budgets.txt"
+  rm -rf "$shots" "$out/budgets.txt"
   adb start-server >/dev/null
   local secret=$root/.work/hearth-live
   for d in phone:pixel_7 tablet:pixel_tablet; do
@@ -689,8 +850,34 @@ live() {
     [ "$name" = phone ] && [ -n "${HN_LIVE_RELEASE_APK:-}" ] && release_links
     halt
   done
-  cat "$out/shots"/budgets-*.txt >> "$out/budgets.txt" 2>/dev/null || true
+  cat "$shots"/budgets-*.txt >> "$out/budgets.txt" 2>/dev/null || true
   cat "$out/budgets.txt" 2>/dev/null || true
+  if [ ${#failed[@]} -gt 0 ]; then echo "failed: ${failed[*]}" >&2; return 1; fi
+}
+
+# live, HN_ONLY=handoff: one sign-in for both apps against the real Hearth
+# on a phone: Hearth signed in as the temporary account, Hearth Talk's
+# Continue as and Hearth's Allow, then Hearth's sign-out ending Talk's
+# session (HandoffFlowTest), shots live-handoff-*.
+live_handoff() {
+  build
+  rm -rf "$shots"
+  adb start-server >/dev/null
+  local secret=$root/.work/hearth-live
+  boot phone pixel_7
+  adb install -r -t "$apks/debug/app-debug.apk" >/dev/null
+  adb install -r -t "$apks/androidTest/debug/app-debug-androidTest.apk" >/dev/null
+  adb install -r -t "$talk_apks/debug/talk-debug.apk" >/dev/null
+  adb install -r -t "$talk_apks/androidTest/debug/talk-debug-androidTest.apk" >/dev/null
+  ( umask 077; printf '%s\n%s\n' "$HN_LIVE_USER" "$HN_LIVE_PASSWORD" > "$secret" )
+  adb push "$secret" /data/local/tmp/hearth-live >/dev/null
+  rm -f "$secret"
+  mode light
+  origin=$HN_LIVE_ORIGIN instrument live-handoff-hearth -e class com.danvics.hearth.HandoffSide#signInLive
+  origin=$HN_LIVE_ORIGIN use_runner=$talk_runner instrument live-handoff -e class com.danvics.hearth.talk.HandoffFlowTest
+  adb shell rm -f /data/local/tmp/hearth-live
+  pull_shots
+  halt
   if [ ${#failed[@]} -gt 0 ]; then echo "failed: ${failed[*]}" >&2; return 1; fi
 }
 
@@ -701,7 +888,7 @@ live() {
 # after the signed build, GitHub's android-emulator-runner).
 live_walk() {
   : "${HN_LIVE_RELEASE_APK:?}"
-  rm -rf "$out/shots" "$out/budgets.txt"
+  rm -rf "$shots" "$out/budgets.txt"
   adb start-server >/dev/null
   if [ -n "${HN_ATTACHED:-}" ]; then
     release_links
@@ -719,7 +906,7 @@ live_walk() {
 # Hearth's side); the system's Contacts and Calendar apps' screens kept.
 live_dav() {
   build
-  rm -rf "$out/shots"
+  rm -rf "$shots"
   adb start-server >/dev/null
   local secret=$root/.work/hearth-live
   boot phone pixel_7
@@ -755,8 +942,8 @@ release_links() {
     adb shell am start -W -a android.intent.action.VIEW -c android.intent.category.BROWSABLE -d "https://$host/files/all/Documents" | tr -d '\r'
   } | tee "$out/release-app-links.txt"
   sleep 5
-  mkdir -p "$out/shots"
-  adb exec-out screencap -p > "$out/shots/phone-release-link.png"
+  mkdir -p "$shots"
+  adb exec-out screencap -p > "$shots/phone-release-link.png"
   release_walk
   adb uninstall $pkg >/dev/null
 }
@@ -799,7 +986,7 @@ release_walk() {
       # document: the kept page and the editor it keeps ready settle.
       sleep "${HN_SETTLE:-60}"
     fi
-    local p=$out/shots/phone-release-$m
+    local p=$shots/phone-release-$m
     tap Home || true; sleep 3; adb exec-out screencap -p > "$p-home.png"
     # Scan: Google's scanner opens (it is Play services' own screen; what
     # it saves is ScanTest's), pictured, then closed.
@@ -843,13 +1030,137 @@ release_walk() {
   echo "release-live-cold-start-ms ${drawn[*]}" | tee -a "$out/budgets.txt"
 }
 
+
+# --- Google Play's listing screenshots ---------------------------------------
+
+# store: the pictures for Google Play's listing of both apps, taken from a
+# real Hearth (HN_LIVE_ORIGIN) signed in as the review account
+# (HN_LIVE_USER, HN_LIVE_PASSWORD: appreview-ios, which holds made-up
+# files and chats only; never printed), light, the status bar in the
+# system's demo mode. Three screens, the sizes Play asks for: a 9:16 phone
+# (1080x1920), a 7-inch tablet held sideways (1920x1200; upright, at 600
+# dp, Hearth's three panes leave the file list a sliver) and a 10-inch
+# tablet (2560x1600). The debug builds, typed in as a person would (Server, then
+# the account). Pictures: shots/store/<app>-<device>-<screen>.png; the
+# chosen ones are copied into fastlane/play/<app>/en-US/images.
+store() {
+  : "${HN_LIVE_ORIGIN:?}" "${HN_LIVE_USER:?}" "${HN_LIVE_PASSWORD:?}"
+  build
+  shots=$out/shots/store
+  rm -rf "$shots" && mkdir -p "$shots"
+  adb start-server >/dev/null
+  for d in phone:pixel_7:1080x1920@420 tablet7:pixel_tablet:1920x1200@320 tablet10:pixel_tablet:2560x1600@320; do
+    local name=${d%%:*} rest=${d#*:}
+    # HN_STORE_DEVICES (phone, tablet7, tablet10; space-separated): only
+    # these screens, to take one size again.
+    [[ " ${HN_STORE_DEVICES:-phone tablet7 tablet10} " == *" $name "* ]] || continue
+    step "store $name (${rest#*:})"
+    boot "$name" "${rest%%:*}" "${rest#*:}"
+    demo_status
+    mode light
+    adb install -r -t "$apks/debug/app-debug.apk" >/dev/null
+    store_hearth "$name"
+    # Talk alone on the device: its own Server and sign-in (with Hearth
+    # installed it would offer Continue as instead).
+    adb uninstall $pkg >/dev/null
+    adb install -r -t "$talk_apks/debug/talk-debug.apk" >/dev/null
+    store_talk "$name"
+    halt
+  done
+  ls "$shots"
+  if [ ${#failed[@]} -gt 0 ]; then echo "failed: ${failed[*]}" >&2; return 1; fi
+}
+
+# The system's demo mode: a fixed clock, full signal and battery, no
+# notifications, so the pictures show the app and nothing of the machine.
+demo_status() {
+  adb shell settings put global sysui_demo_allowed 1
+  local b="adb shell am broadcast -a com.android.systemui.demo"
+  $b -e command enter >/dev/null
+  $b -e command clock -e hhmm 0941 >/dev/null
+  $b -e command battery -e level 100 -e plugged false >/dev/null
+  $b -e command network -e wifi show -e level 4 -e mobile show -e datatype none -e level 4 >/dev/null
+  $b -e command notifications -e visible false >/dev/null
+}
+
+# shot APP DEVICE SCREEN: the screen as it is now.
+shot() {
+  sleep "${4:-3}"
+  adb exec-out screencap -p > "$shots/$1-$2-$3.png"
+}
+
+# store_signin PACKAGE: the app started fresh, then the sign-in form as a
+# person fills it with the keyboard's own actions: the server and Next
+# (the app checks it, then shows the account's fields), the account and
+# Next (to the password, which a phone's keyboard would otherwise cover),
+# the password and Go. A screen without the fields is kept as
+# <package>-signin-<device>.png.
+store_signin() {
+  local host=${HN_LIVE_ORIGIN#https://}
+  adb shell am force-stop "$1"
+  adb shell monkey -p "$1" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
+  sleep 6
+  # Again once the app is up: the first time can come before System UI
+  # listens.
+  demo_status
+  tap Server || { shot "$1" "$2" signin 0; return 1; }
+  sleep 2; adb shell input text "$host"; adb shell input keyevent KEYCODE_ENTER
+  sleep 6
+  tap "Username or email" || { shot "$1" "$2" signin 0; return 1; }
+  sleep 2; adb shell input text "$HN_LIVE_USER"; adb shell input keyevent KEYCODE_ENTER
+  sleep 2; adb shell input text "$HN_LIVE_PASSWORD"; adb shell input keyevent KEYCODE_ENTER
+  sleep 12
+}
+
+# back DEVICE: in Talk, the system's Back where a chat was opened over the
+# list (phones); tablets show both side by side, and Back would leave the
+# app.
+back() {
+  [ "$1" = phone ] || return 0
+  adb shell input keyevent KEYCODE_BACK
+  sleep 2
+}
+
+# store_hearth DEVICE: Hearth's screens. Taps that find nothing leave the
+# screen as it was, and the picture shows it (looked at before use).
+# Notes and the Library are left out: the review account has none.
+store_hearth() {
+  local d=$1
+  store_signin $pkg "$d" || { echo "store: Hearth's sign-in not found on $d" >&2; failed+=("store-hearth-$d"); return 0; }
+  tap Home || true; shot hearth "$d" 1-home
+  tap Files || true; shot hearth "$d" 2-files
+  tap Photos && shot hearth "$d" 3-photos 5
+  adb shell input keyevent KEYCODE_BACK; sleep 2
+  tap "Community fair" && shot hearth "$d" 4-folder
+  # Office opens full screen on every device; Back closes it.
+  tap "Fair budget.xlsx" && { shot hearth "$d" 5-office 45; adb shell input keyevent KEYCODE_BACK; sleep 3; }
+  adb shell input keyevent KEYCODE_BACK; sleep 2
+  tap Travel && sleep 3 && tap "Lisbon trip.pdf" && { shot hearth "$d" 6-pdf 10; adb shell input keyevent KEYCODE_BACK; sleep 3; }
+  return 0
+}
+
+# store_talk DEVICE: Hearth Talk's screens: the list, a group chat, a
+# direct chat.
+store_talk() {
+  local d=$1
+  store_signin $talk_pkg "$d" || { echo "store: Talk's sign-in not found on $d" >&2; failed+=("store-talk-$d"); return 0; }
+  shot talk "$d" 1-list 5
+  tap "Weekend hike" && shot talk "$d" 2-chat 5
+  back "$d"
+  tap "Ada Okafor" && shot talk "$d" 3-direct 5
+  back "$d"
+  tap "Community fair" && shot talk "$d" 4-group 5
+  return 0
+}
+
 case "${1:-all}" in
   build) build ;;
   test) unit ;;
   emulator) emulator_ ;;
   attached) attached ;;
   live) live ;;
+  store) store ;;
   release) release ;;
   all) build; unit; emulator_; release ;;
-  *) echo "usage: ci/lanes/android.sh [build|test|emulator|attached|release|live|all]" >&2; exit 2 ;;
+  *) echo "usage: ci/lanes/android.sh [build|test|emulator|attached|release|live|store|all]" >&2; exit 2 ;;
 esac

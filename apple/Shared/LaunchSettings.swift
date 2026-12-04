@@ -33,6 +33,11 @@ import AppKit
 ///   HEARTH_TEST_OPEN=PATH open that folder at start (the budget of a
 ///                        folder's first rows, measured with no UI test
 ///                        attached: ci/apple/ui-tests.sh)
+///   HEARTH_TEST_NOTE=ID  open Notes and that note at start (the budget of
+///                        opening a note, measured with no UI test
+///                        attached); "list": Notes' list alone (its budget)
+///   HEARTH_TEST_TYPE=N   then type N letters into it, one at a time (the
+///                        typing budget)
 ///   HEARTH_TEST_FLOOR=1  start as the floor: an empty window, no core
 ///                        (the cold start's machine cost, measured in the
 ///                        same run: ci/apple/ui-tests.sh)
@@ -162,7 +167,6 @@ struct LaunchSettings {
     /// Keeps `origin` as the server. The app then starts again over it
     /// (HearthApp's Restart).
     static func choose(server origin: String) throws {
-        _ = try value("HearthAppGroup")
         GroupStore.set("server-origin", origin)
     }
 
@@ -206,11 +210,18 @@ struct LaunchSettings {
         /// extensions (N1): a data folder for each server (the built-in
         /// Hearth's is the one it always had).
         static func device(_ origin: String) throws -> Storage {
-            let group = try LaunchSettings.value("HearthAppGroup")
-            guard let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) else {
-                throw Failure.appGroup(group)
+            // The App Group's container when the app names one (Hearth and
+            // its extensions); else the app's own (Hearth Talk).
+            let container: URL
+            if let group = try? LaunchSettings.value("HearthAppGroup") {
+                guard let shared = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) else {
+                    throw Failure.appGroup(group)
+                }
+                container = shared
+            } else {
+                container = URL.libraryDirectory.deletingLastPathComponent()
             }
-            let folder = ServerAddress.folder(for: origin, builtIn: try LaunchSettings.value("HearthOrigin"), base: "Hearth")
+            let folder = ServerAddress.folder(for: origin, builtIn: try LaunchSettings.value("HearthOrigin"), base: try LaunchSettings.value("HearthDataFolder"))
             return Storage(dataDir: container.appending(path: "Library/Application Support/\(folder)", directoryHint: .isDirectory),
                            secrets: KeychainStore(group: try LaunchSettings.value("HearthKeychainGroup")))
         }
@@ -277,6 +288,25 @@ struct LaunchSettings {
         ProcessInfo.processInfo.environment["HEARTH_TEST_OPEN"]
         #else
         nil
+        #endif
+    }
+
+    /// The note to open at start (HEARTH_TEST_NOTE), test builds only.
+    static var testOpenNote: String? {
+        #if HEARTH_TEST_SEAMS
+        ProcessInfo.processInfo.environment["HEARTH_TEST_NOTE"]
+        #else
+        nil
+        #endif
+    }
+
+    /// How many letters to type into that note (HEARTH_TEST_TYPE), test
+    /// builds only.
+    static var testTypes: Int {
+        #if HEARTH_TEST_SEAMS
+        Int(ProcessInfo.processInfo.environment["HEARTH_TEST_TYPE"] ?? "") ?? 0
+        #else
+        0
         #endif
     }
 

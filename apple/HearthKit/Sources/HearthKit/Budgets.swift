@@ -26,6 +26,14 @@ public enum BudgetMeasurement: Equatable, Sendable {
     /// 5.4 as N1 adds it: 40 MB/s down, 25 MB/s up against the stand-in).
     case transfer(upload: Bool, bytes: Int64, Duration)
 
+    /// Notes' list read from the device and grouped (budget: 100 ms).
+    case notesList(rows: Int, Duration)
+    /// From asking for a note to its first lines drawn (budget: 100 ms).
+    case noteOpen(lines: Int, Duration)
+    /// A run of keystrokes in a note: the median and the slowest but one
+    /// in twenty of each one's handling (budget: a frame, 16 ms).
+    case noteTyping(keys: Int, median: Duration, p95: Duration)
+
     /// The line the app logs and CI reads (ci/apple/ui-tests.sh). No names
     /// or paths: only what was measured.
     public var line: String {
@@ -34,6 +42,10 @@ public enum BudgetMeasurement: Equatable, Sendable {
         case .folderFirstRows(let n, let d, let view, let pages):
             "budget folder-first-rows entries=\(n) ms=\(Self.ms(d)) view-ms=\(view.map(Self.ms) ?? "-") pages=\(pages)"
         case .startStep(let name, let d): "budget start-step \(name) ms=\(Self.ms(d))"
+        case .notesList(let n, let d): "budget notes-list rows=\(n) ms=\(Self.ms(d))"
+        case .noteOpen(let n, let d): "budget note-open lines=\(n) ms=\(Self.ms(d))"
+        case .noteTyping(let n, let median, let p95):
+            "budget note-typing keys=\(n) median-ms=\(Self.ms(median)) p95-ms=\(Self.ms(p95))"
         case .floor(let d): "budget floor ms=\(Self.ms(d))"
         case .transfer(let up, let bytes, let d):
             "budget transfer \(up ? "up" : "down") bytes=\(bytes) ms=\(Self.ms(d)) mbs=\(String(format: "%.1f", Self.megabytesPerSecond(bytes, d)))"
@@ -73,6 +85,31 @@ public final class Budgets {
     public init(sinceProcessStart: @escaping () -> Duration?, report: @escaping (BudgetMeasurement) -> Void) {
         self.sinceProcessStart = sinceProcessStart
         self.report = report
+    }
+
+    /// How many keystrokes make one typing measurement.
+    static let typingRun = 40
+    private var keystrokes: [Duration] = []
+
+    /// Notes' list was read and grouped.
+    func notesListed(rows: Int, in d: Duration) {
+        report(.notesList(rows: rows, d))
+    }
+
+    /// A note's first lines were drawn.
+    func noteOpened(lines: Int, in d: Duration) {
+        report(.noteOpen(lines: lines, d))
+    }
+
+    /// A keystroke was handled; every ``typingRun`` of them are reported
+    /// as one measurement (a line per key would flood the log).
+    func noteTyped(in d: Duration) {
+        keystrokes.append(d)
+        guard keystrokes.count >= Self.typingRun else { return }
+        let sorted = keystrokes.sorted()
+        keystrokes = []
+        report(.noteTyping(keys: sorted.count, median: sorted[sorted.count / 2],
+                           p95: sorted[min(sorted.count - 1, sorted.count * 95 / 100)]))
     }
 
     /// A transfer measured (the budgets' test seam).

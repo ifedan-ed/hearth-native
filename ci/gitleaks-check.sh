@@ -11,16 +11,36 @@ GITLEAKS=ghcr.io/gitleaks/gitleaks:v8.28.0
 work="$root/.work/gitleaks-check"
 # A key of the shape the generic rule catches, made fresh each run (never
 # written into this file, which the scan reads too).
-key="\"key\": \"$(python3 -I -c 'import secrets, string; print("".join(secrets.choice(string.ascii_letters + string.digits) for _ in range(36)))')\""
+newkey() {
+  key="\"key\": \"$(python3 -I -c 'import secrets, string; print("".join(secrets.choice(string.ascii_letters + string.digits) for _ in range(36)))')\""
+}
 
-scan() { # scan FILE -> gitleaks's exit: 0 nothing found, 1 a leak found
+scan() { # scan FILE [CONFIG] -> gitleaks's exit: 0 nothing found, 1 a leak found
+  local config="${2:-$root/.gitleaks.toml}"
   rm -rf "$work" && mkdir -p "$work/repo/$(dirname "$1")"
-  cp "$root/.gitleaks.toml" "$work/repo/"
+  [ "$config" = none ] || cp "$config" "$work/repo/.gitleaks.toml"
   printf '{\n %s\n}\n' "$key" > "$work/repo/$1"
   git -C "$work/repo" init -q && git -C "$work/repo" add -A
   git -C "$work/repo" -c user.name=check -c user.email=check@example.org commit -qm check
   docker run --rm -v "$work/repo:/repo:ro" "$GITLEAKS" git /repo --no-banner >/dev/null 2>&1
 }
+
+# The generic rule has its own allowlist (stopwords such as "user", a few
+# patterns), which lets about one random key in a hundred through: such a
+# key would make every "must be caught" case below fail and the "passes"
+# case pass for nothing. So the key is first proven caught by gitleaks's
+# own rules alone (no .gitleaks.toml), drawing a fresh one if not; a check
+# that cannot get a caught key refuses.
+tries=0
+while :; do
+  newkey
+  rc=0
+  scan core/crates/talk/src/keys.json none || rc=$?
+  [ "$rc" = 1 ] && break
+  [ "$rc" = 0 ] || { echo "FAIL: gitleaks did not run (exit $rc)"; rm -rf "$work"; exit 2; }
+  tries=$((tries + 1))
+  [ "$tries" -lt 10 ] || { echo "FAIL: no key the default rules catch in $tries tries"; rm -rf "$work"; exit 2; }
+done
 
 fail=0
 expect() { # expect WANT FILE WHAT: the scan of FILE must exit WANT
