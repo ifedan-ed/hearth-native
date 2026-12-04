@@ -15,7 +15,12 @@ import java.io.File
  * - every sign-out, by the person or by Hearth: the web screens' session
  *   and stored data ([webSession], Hearth alone has web screens) and the
  *   app's caches ([caches]: the web views' HTTP cache, photos taken for an
- *   upload or a chat, voice notes and files staged for sending);
+ *   upload or a chat, voice notes and files staged for sending). The
+ *   caches go once for each session that ends ([sessionBegan],
+ *   [sessionEnded]), in whichever process and at whichever start the app
+ *   first shows signed out: never again while it waits signed out, when
+ *   what is in the cache is the next person's (a file shared to the app
+ *   before signing in);
  * - a remote wipe ([wiped]): those, then the settings and the sealed
  *   secrets with their Keystore key.
  *
@@ -41,6 +46,22 @@ object AppData {
             context.externalCacheDir?.listFiles()?.forEach { it.deleteRecursively() }
         }
     }
+
+    /** A session is here: its end will clear the caches. Cheap enough to
+     *  call at every start signed in. */
+    fun sessionBegan(context: Context) {
+        step("session mark") { mark(context).createNewFile() }
+    }
+
+    /** The app is signed out: the caches of the session that ended go,
+     *  once. With no session since the last time, nothing is touched. */
+    fun sessionEnded(context: Context) {
+        if (mark(context).delete()) caches(context)
+    }
+
+    /** The mark of a session seen, in the app's own files (never in a
+     *  backup, never in the caches it stands for). */
+    private fun mark(context: Context): File = File(context.noBackupFilesDir, "session-seen")
 
     /** A wiped device: the caches, the app's settings, and the sealed
      *  secrets with their key. (The caller clears the web session too

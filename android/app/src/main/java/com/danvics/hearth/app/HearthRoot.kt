@@ -134,7 +134,7 @@ fun HearthRoot(services: CoreServices, passkeys: PasskeyPrompt, links: LinkModel
                     SystemFiles.announce(app)
                     withContext(Dispatchers.IO) {
                         com.danvics.hearth.platform.AppData.webSession()
-                        com.danvics.hearth.platform.AppData.caches(app)
+                        com.danvics.hearth.platform.AppData.sessionEnded(app)
                         // Signed out (by the person, or by Hearth): Hearth's
                         // contacts and calendars leave the device too. Off
                         // the main thread: a removal may wait for a sync
@@ -159,6 +159,9 @@ fun HearthRoot(services: CoreServices, passkeys: PasskeyPrompt, links: LinkModel
             is SessionState.SignedIn -> {
                 // Already signed in: a mailed sign-in link has nothing to do.
                 LaunchedEffect(link) { (link as? LinkRoute.SignIn)?.let(links::done) }
+                // This session's end clears the app's caches (AppData).
+                val app = LocalContext.current.applicationContext
+                LaunchedEffect(s.epoch) { withContext(Dispatchers.IO) { com.danvics.hearth.platform.AppData.sessionBegan(app) } }
                 Shell(s, services, session, links)
             }
         }

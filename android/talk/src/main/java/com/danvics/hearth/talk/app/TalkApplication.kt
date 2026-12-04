@@ -50,7 +50,7 @@ internal object TalkWipe {
     fun signedOut(context: Context) {
         context.getSystemService(NotificationManager::class.java)?.cancelAll()
         OnCall.args.value = null
-        AppData.caches(context)
+        AppData.sessionEnded(context)
     }
 
     fun wiped(context: Context, secrets: SealedSecretStore) {

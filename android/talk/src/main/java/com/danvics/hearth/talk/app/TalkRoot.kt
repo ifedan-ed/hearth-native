@@ -99,6 +99,9 @@ fun TalkRoot(core: TalkCore, passkeys: PasskeyPrompt, onServerKept: () -> Unit) 
             }
             SessionState.UpdateRequired -> Unavailable()
             is SessionState.SignedIn -> {
+                // This session's end clears the app's caches (TalkWipe).
+                val app = LocalContext.current.applicationContext
+                LaunchedEffect(s.epoch) { withContext(Dispatchers.IO) { com.danvics.hearth.platform.AppData.sessionBegan(app) } }
                 // One Talk per sign-in (the session's epoch).
                 val talk = remember(s.epoch) {
                     try {
