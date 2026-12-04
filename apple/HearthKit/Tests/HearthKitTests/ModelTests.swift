@@ -36,7 +36,9 @@ struct AppModelTests {
         try? await Task.sleep(for: .milliseconds(50))
         #expect(app.account != nil)
         events.signedOut()
-        try? await Task.sleep(for: .milliseconds(50))
+        // Waited for, not a fixed pause: the event goes through the run
+        // loop's task, which a busy machine may start late.
+        for _ in 0..<100 where app.phase != .signedOut { try? await Task.sleep(for: .milliseconds(50)) }
         #expect(app.phase == .signedOut && app.files == nil)
         run.cancel()
     }
