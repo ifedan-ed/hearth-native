@@ -57,7 +57,10 @@ targets:
       # reach Hearth through the File Provider only; plan sections 4, 7b).
       - target: HearthFiles
         destinationFilters: [iOS]
+      # iPhone and iPad only, as the target itself is: without the filter
+      # the Mac build embeds it and asks for its provisioning profile.
       - target: HearthCapture
+        destinationFilters: [iOS]
       # The EPUB reader (Views/Library): iPhone and iPad only (Readium's
       # toolkit is UIKit's); the Mac opens books in Hearth's web reader.
       - package: Readium
