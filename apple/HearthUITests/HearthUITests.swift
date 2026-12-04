@@ -554,6 +554,118 @@ final class HearthUITests: XCTestCase {
         #endif
     }
 
+    /// Sharing into Hearth from another app, end to end (iPhone and iPad):
+    /// a photo shared from Photos into the Hearth Notes extension with
+    /// a typed title, saved while Hearth cannot be reached; the app then
+    /// shows the page in Quick Notes from the App Group's store (the
+    /// extension's own), sends it, and the server holds the page with its
+    /// picture. ui-tests.sh puts a picture in the simulator's Photos.
+    func testShareFromPhotos() throws {
+        try requireStandin()
+        #if os(macOS)
+        throw XCTSkip("the share extension is iPhone and iPad's")
+        #else
+        launch(reset: true)
+        signIn("demo", "demo")
+        files()
+        app.terminate()
+
+        // Saved offline: only the shared store holds it.
+        _ = standinCall("POST", "/standin/network", #"{"up":false}"#)
+        let photos = XCUIApplication(bundleIdentifier: "com.apple.mobileslideshow")
+        photos.launch()
+        dismissWelcome(photos)
+        // The newest picture (the grid's last), opened.
+        let pictures = photos.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Photo'"))
+        if !pictures.firstMatch.waitForExistence(timeout: 20) { shot("share", "failed-no-photo") }
+        XCTAssertTrue(pictures.firstMatch.exists, "Photos shows no picture")
+        pictures.element(boundBy: pictures.count - 1).tap()
+        XCTAssertTrue(systemButton(photos, ["Share"], timeout: 15), "no Share in Photos")
+
+        // Hearth Notes in the share sheet's row of apps, or under More.
+        let target = shareTarget(in: photos)
+        if !target.exists { shot("share", "failed-no-target") }
+        XCTAssertTrue(target.exists, "the share sheet offers no Hearth Notes")
+        shot("share", "01-sheet")
+        target.tap()
+
+        // The extension's sheet, with the picture.
+        let text = inShare("capture.text", photos)
+        if !text.waitForExistence(timeout: 30) { shot("share", "failed-no-capture") }
+        XCTAssertTrue(text.exists, "the extension's sheet did not open")
+        XCTAssertTrue(inShare("capture.picture", photos).waitForExistence(timeout: 10), "the shared picture is not in the sheet")
+        text.tap()
+        text.typeText("Shared from Photos")
+        shot("share", "02-capture")
+        inShare("capture.save", photos).tap()
+        XCTAssertTrue(text.waitForNonExistence(timeout: 20), "the extension's sheet did not close")
+        XCTAssertTrue(notePage("Shared from Photos").isEmpty, "the page reached the server while it was offline")
+
+        // In the app, from the App Group's store; then sent.
+        launch(reset: false)
+        files()
+        toNotes()
+        find("note.row.Shared from Photos")
+        shot("share", "03-in-hearth")
+        _ = standinCall("POST", "/standin/network", #"{"up":true}"#)
+        // Notes' refresh sends what waits.
+        app.terminate()
+        launch(reset: false)
+        files()
+        toNotes()
+        var page: [String: Any] = [:]
+        let deadline = Date().addingTimeInterval(60)
+        while Date() < deadline {
+            page = notePage("Shared from Photos")
+            if String(describing: page["doc"] ?? "").contains("image") { break }
+            Thread.sleep(forTimeInterval: 2)
+        }
+        XCTAssertEqual((page["section"] as? [String: Any])?["name"] as? String, "Quick Notes", "the page on the server")
+        XCTAssertTrue(String(describing: page["doc"] ?? "").contains("image"), "the page's picture on the server")
+        #endif
+    }
+
+    #if os(iOS)
+    /// The share sheet's Hearth Notes: in its row of apps (swiped along),
+    /// else in More's list.
+    private func shareTarget(in host: XCUIApplication) -> XCUIElement {
+        let sheet = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let named = NSPredicate(format: "label == 'Hearth Notes'")
+        let target = { () -> XCUIElement in
+            let mine = host.descendants(matching: .any).matching(named).firstMatch
+            return mine.exists ? mine : sheet.descendants(matching: .any).matching(named).firstMatch
+        }
+        _ = host.descendants(matching: .any).matching(named).firstMatch.waitForExistence(timeout: 10)
+        // The row of apps, found by an app the simulator always offers.
+        let row = host.descendants(matching: .any)
+            .matching(NSPredicate(format: "label IN {'Messages', 'Mail', 'Notes', 'Reminders', 'Freeform'}")).firstMatch
+        for _ in 0..<4 where !(target().exists && target().isHittable) && row.exists { row.swipeLeft() }
+        if target().exists && target().isHittable { return target() }
+        systemButton(host, ["More"], timeout: 5)
+        _ = target().waitForExistence(timeout: 10)
+        return target()
+    }
+
+    /// An element of the share extension's sheet: shown inside the app
+    /// that shared, or as the extension's own.
+    private func inShare(_ id: String, _ host: XCUIApplication) -> XCUIElement {
+        let hosted = host.descendants(matching: .any).matching(identifier: id).firstMatch
+        if hosted.waitForExistence(timeout: 3) { return hosted }
+        return XCUIApplication(bundleIdentifier: "com.danvics.hearth.share").descendants(matching: .any)
+            .matching(identifier: id).firstMatch
+    }
+    #endif
+
+    /// The server's page titled `title` (the stand-in's search, then the
+    /// page), or empty when it has none.
+    private func notePage(_ title: String) -> [String: Any] {
+        let q = title.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? title
+        let hits = (try? JSONSerialization.jsonObject(with: standinCall("GET", "/api/v1/notes/search?q=\(q)"))) as? [String: Any]
+        guard let id = (hits?["pages"] as? [[String: Any]])?.first(where: { $0["title"] as? String == title })?["id"] as? String
+        else { return [:] }
+        return (try? JSONSerialization.jsonObject(with: standinCall("GET", "/api/v1/notes/pages/\(id)"))) as? [String: Any] ?? [:]
+    }
+
     /// An upload (the test seam's file, as a picked one), the same name
     /// again: a conflict in Transfers, kept both.
     func testUploadConflict() throws {

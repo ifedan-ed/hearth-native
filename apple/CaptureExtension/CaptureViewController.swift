@@ -27,7 +27,10 @@ final class CaptureViewController: UIViewController {
         let items = extensionContext?.inputItems as? [NSExtensionItem] ?? []
         let root: AnyView
         if let core {
-            let draft = await Self.draft(of: items)
+            // The items stay on the main actor; their words and providers
+            // (Sendable) go to the reading.
+            let typed = items.compactMap { $0.attributedContentText?.string }
+            let draft = await Self.draft(typed: typed, providers: items.flatMap { $0.attachments ?? [] })
             root = AnyView(CaptureView(draft, full: false, save: { [weak self] in self?.save($0, core: core) },
                                        cancel: { [weak self] in self?.cancel() }))
         } else {
@@ -62,24 +65,21 @@ final class CaptureViewController: UIViewController {
         extensionContext?.cancelRequest(withError: CocoaError(.userCancelled))
     }
 
-    /// What the items carry: their words (the text typed in the sheet, a
-    /// shared text), their web addresses, their pictures (copied: the
+    /// What was shared: the words typed in the sheet, then what the
+    /// providers carry: shared text, web addresses, pictures (copied: the
     /// provider's files go when its call returns).
-    nonisolated static func draft(of items: [NSExtensionItem]) async -> NoteCapture {
-        var pieces: [String] = []
+    nonisolated static func draft(typed: [String], providers: [NSItemProvider]) async -> NoteCapture {
+        var pieces = typed
         var pictures: [URL] = []
-        for item in items {
-            if let typed = item.attributedContentText?.string { pieces.append(typed) }
-            for p in item.attachments ?? [] {
-                if p.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
-                    if let f = await picture(of: p) { pictures.append(f) }
-                } else if p.hasItemConformingToTypeIdentifier(UTType.url.identifier),
-                          let url = try? await p.loadItem(forTypeIdentifier: UTType.url.identifier) as? URL {
-                    pieces.append(url.absoluteString)
-                } else if p.hasItemConformingToTypeIdentifier(UTType.plainText.identifier),
-                          let text = try? await p.loadItem(forTypeIdentifier: UTType.plainText.identifier) as? String {
-                    pieces.append(text)
-                }
+        for p in providers {
+            if p.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
+                if let f = await picture(of: p) { pictures.append(f) }
+            } else if p.hasItemConformingToTypeIdentifier(UTType.url.identifier),
+                      let url = try? await p.loadItem(forTypeIdentifier: UTType.url.identifier) as? URL {
+                pieces.append(url.absoluteString)
+            } else if p.hasItemConformingToTypeIdentifier(UTType.plainText.identifier),
+                      let text = try? await p.loadItem(forTypeIdentifier: UTType.plainText.identifier) as? String {
+                pieces.append(text)
             }
         }
         var draft = NoteCapture.shared(pieces)
