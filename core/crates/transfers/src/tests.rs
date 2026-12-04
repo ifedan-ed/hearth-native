@@ -1,19 +1,34 @@
 //! The machine against a fake Hearth that keeps what it is sent: one-PUT
-//! and chunked uploads, conflicts and their settling, downloads resumed,
-//! the platform's steps, and a Hearth that is not there.
+//! and chunked uploads (several chunks at once, progress as bytes move,
+//! going on with the chunks Hearth has after a stop), conflicts and their
+//! settling, downloads resumed, the platform's steps, and a Hearth that is
+//! not there.
 
 use super::*;
 use hearth_core_api::AppId;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use wiremock::{Mock, MockServer, Request, Respond, ResponseTemplate, matchers::any};
 
 /// What the fake Hearth holds: files by path (bytes, etag) and chunked
-/// uploads' chunks.
+/// uploads' chunks; what it was sent; and the faults a test asks for.
 #[derive(Default)]
 struct Hearth {
     files: HashMap<String, (Vec<u8>, String)>,
-    uploads: HashMap<String, (String, HashMap<i64, Vec<u8>>)>,
+    /// Chunked uploads: (destination, size, chunks).
+    uploads: HashMap<String, (String, i64, HashMap<i64, Vec<u8>>)>,
     n: u64,
+    /// Chunked uploads started.
+    starts: usize,
+    /// Chunks received (each PUT, sent again or not).
+    chunk_puts: Vec<i64>,
+    /// When each chunk arrived.
+    chunk_times: Vec<std::time::Instant>,
+    /// Chunks kept but answered 502 once (an answer lost on the way back).
+    lose_answer: HashSet<i64>,
+    /// A chunk dropped once after it was kept (cut short on Hearth's disk).
+    drop_once: Option<i64>,
+    /// Time each chunk's answer waits.
+    chunk_delay: Duration,
 }
 
 #[derive(Clone, Default)]
@@ -67,7 +82,9 @@ impl Respond for Fake {
             ("POST", "/files/uploads") => {
                 let b: serde_json::Value = serde_json::from_slice(&r.body).unwrap();
                 let id = b["id"].as_str().unwrap().to_string();
-                h.uploads.insert(id.clone(), (b["path"].as_str().unwrap().into(), HashMap::new()));
+                h.starts += 1;
+                let size = b["size"].as_i64().unwrap();
+                h.uploads.insert(id.clone(), (b["path"].as_str().unwrap().into(), size, HashMap::new()));
                 ResponseTemplate::new(201).set_body_json(
                     serde_json::json!({"id": id, "path": b["path"], "size": b["size"], "chunks": [], "created": ""}),
                 )
@@ -75,13 +92,36 @@ impl Respond for Fake {
             ("PUT", _) if parts.len() == 4 && parts[1] == "files" && parts[2] == "uploads" => problem(404, "x"),
             ("PUT", _) if parts.len() == 5 && parts[2] == "uploads" => {
                 let n: i64 = parts[4].parse().unwrap();
+                h.chunk_puts.push(n);
+                h.chunk_times.push(std::time::Instant::now());
+                let delay = h.chunk_delay;
+                let lost = h.lose_answer.remove(&n);
+                let dropped = h.drop_once == Some(n);
+                if dropped {
+                    h.drop_once = None;
+                }
                 let Some(up) = h.uploads.get_mut(parts[3]) else { return problem(404, "not_found") };
-                up.1.insert(n, r.body.clone());
-                ResponseTemplate::new(204)
+                if !dropped {
+                    up.2.insert(n, r.body.clone());
+                }
+                if lost {
+                    return problem(502, "bad_gateway");
+                }
+                ResponseTemplate::new(204).set_delay(delay)
+            }
+            ("GET", _) if parts.len() == 4 && parts[2] == "uploads" => {
+                let Some((path, size, chunks)) = h.uploads.get(parts[3]) else { return problem(404, "not_found") };
+                let list: Vec<_> = chunks.iter().map(|(n, b)| serde_json::json!({"n": n, "size": b.len()})).collect();
+                ResponseTemplate::new(200).set_body_json(
+                    serde_json::json!({"id": parts[3], "path": path, "size": size, "chunks": list, "created": ""}),
+                )
             }
             ("POST", _) if parts.len() == 5 && parts[4] == "finish" => {
                 let b: serde_json::Value = serde_json::from_slice(&r.body).unwrap();
-                let Some((own, chunks)) = h.uploads.get(parts[3]) else { return problem(404, "not_found") };
+                let Some((own, size, chunks)) = h.uploads.get(parts[3]) else { return problem(404, "not_found") };
+                if chunks.values().map(|c| c.len() as i64).sum::<i64>() != *size {
+                    return problem(409, "upload_incomplete");
+                }
                 let dest = b["path"].as_str().map(String::from).unwrap_or(own.clone());
                 if let Some(want) = if_match
                     && h.files.get(&dest).map(|f| f.1.clone()) != Some(want)
@@ -116,7 +156,7 @@ fn bytes(n: usize) -> Vec<u8> {
     (0..n).map(|i| (i * 7 % 251) as u8).collect()
 }
 
-fn none(_: i64, _: i64, _: i64) {}
+fn none(_: &Moving) {}
 
 #[tokio::test]
 async fn a_small_upload_is_one_put_and_a_new_name_never_replaces() {
@@ -180,7 +220,7 @@ async fn a_large_upload_goes_in_chunks_and_a_stop_loses_nothing() {
         }
         assert!(runs < 10);
     }
-    assert_eq!(runs, 5, "start, three chunks, finish");
+    assert_eq!(runs, 3, "start, the three chunks at once, finish");
     assert_eq!(fake.0.lock().unwrap().files["/big.bin"].0, data);
     assert_eq!(t.store.transfer(id).unwrap().unwrap().done_bytes, data.len() as i64);
 }
@@ -197,11 +237,19 @@ async fn downloads_resume_where_they_stopped() {
     t.download("/v.bin", &dest, data.len() as i64, "ev", "keep").unwrap();
     let seen = Arc::new(Mutex::new(Vec::new()));
     let s2 = seen.clone();
-    let r = t.run(&api, Duration::from_secs(10), None, &move |_, d, _| s2.lock().unwrap().push(d)).await.unwrap();
+    let r =
+        t.run(&api, Duration::from_secs(10), None, &move |m: &Moving| s2.lock().unwrap().push(m.done)).await.unwrap();
     assert_eq!(r.finished.len(), 1);
     assert_eq!(std::fs::read(&dest).unwrap(), data);
     assert_eq!(r.finished[0].transfer.etag, "ev");
     assert!(seen.lock().unwrap().iter().all(|d| *d >= 1 << 20), "progress counts what was there");
+}
+
+/// What a background URLSession does with a step: send the file, hand
+/// back the answer.
+async fn send(api: &Client, s: &PlatformStep) -> RawAnswer {
+    let body = s.body_file.as_ref().unwrap();
+    api.send_file(&s.request, body, 0, std::fs::metadata(body).unwrap().len()).await.unwrap()
 }
 
 #[tokio::test]
@@ -213,28 +261,162 @@ async fn the_platform_sends_the_same_steps() {
     t.upload(&f, true, "/p.bin", "", false).unwrap();
     let mut finished = None;
     for _ in 0..6 {
-        let steps = t.next_steps(&api, 4).unwrap();
-        assert!(t.next_steps(&api, 4).unwrap().is_empty(), "a step out holds its transfer");
-        let Some(s) = steps.into_iter().next() else { break };
-        // What a background URLSession does: send the file, hand back.
-        let answer = api
-            .send_file(
-                &s.request,
-                s.body_file.as_ref().unwrap(),
-                0,
-                std::fs::metadata(s.body_file.as_ref().unwrap()).unwrap().len(),
-            )
-            .await
-            .unwrap();
-        if let Some(fin) = t.step_done(&s.step, &answer).unwrap() {
-            finished = Some(fin);
+        let steps = t.next_steps(&api, 8).unwrap();
+        assert!(t.next_steps(&api, 8).unwrap().is_empty(), "steps out hold their transfer");
+        if steps.is_empty() {
+            break;
         }
-        assert!(t.step_done(&s.step, &answer).unwrap().is_none(), "an answer applies once");
+        for s in &steps {
+            let answer = send(&api, s).await;
+            if let Some(fin) = t.step_done(&s.step, &answer).unwrap() {
+                finished = Some(fin);
+            }
+            assert!(t.step_done(&s.step, &answer).unwrap().is_none(), "an answer applies once");
+        }
     }
     assert!(finished.is_some());
     assert_eq!(fake.0.lock().unwrap().files["/p.bin"].0, data);
     assert!(!f.exists());
     assert_eq!(std::fs::read_dir(dir.path().join("steps")).unwrap().count(), 0, "step files are cleaned");
+}
+
+#[tokio::test]
+async fn the_platform_gets_the_chunks_at_once_and_a_failed_one_back_with_its_time() {
+    let (_s, fake, api, t, dir) = setup().await;
+    let data = bytes(3 * CHUNK as usize - 5);
+    let f = dir.path().join("v.mp4");
+    std::fs::write(&f, &data).unwrap();
+    let id = t.upload(&f, false, "/v.mp4", "", false).unwrap();
+    let start = t.next_steps(&api, 8).unwrap();
+    assert_eq!(start.len(), 1);
+    t.step_done(&start[0].step, &send(&api, &start[0]).await).unwrap();
+
+    let chunks = t.next_steps(&api, 8).unwrap();
+    assert_eq!(chunks.len(), 3, "every chunk out at once (up to {CHUNKS_AT_ONCE})");
+    assert!(chunks.iter().all(|s| s.begin_at_ms == 0));
+    // The platform's count of bytes sent is the transfer's progress.
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let s2 = seen.clone();
+    t.step_progress(&chunks[0].step, 4096, &move |m: &Moving| s2.lock().unwrap().push(m.done)).unwrap();
+    assert_eq!(seen.lock().unwrap().as_slice(), &[4096]);
+
+    // Hearth restarting: the first chunk's answer is a 502.
+    t.step_done(&chunks[0].step, &RawAnswer { status: 502, ..Default::default() }).unwrap();
+    let again = t.next_steps(&api, 8).unwrap();
+    assert_eq!(again.len(), 1, "the failed chunk is handed back at once, not left until the app opens");
+    assert!(again[0].begin_at_ms > now_ms(), "with the time the platform starts it");
+    for s in chunks[1..].iter().chain(&again) {
+        t.step_done(&s.step, &send(&api, s).await).unwrap();
+    }
+    assert_eq!(t.store.transfer(id).unwrap().unwrap().done_bytes, data.len() as i64);
+    let finish = t.next_steps(&api, 8).unwrap();
+    assert_eq!(finish.len(), 1);
+    assert!(t.step_done(&finish[0].step, &send(&api, &finish[0]).await).unwrap().is_some());
+    let h = fake.0.lock().unwrap();
+    assert_eq!(h.files["/v.mp4"].0, data);
+    assert_eq!(h.chunk_puts.len(), 3, "the failed chunk (never sent here) once, the others once");
+}
+
+#[tokio::test]
+async fn chunks_of_one_upload_go_at_once_with_progress_as_bytes_move() {
+    let (_s, fake, api, t, dir) = setup().await;
+    fake.0.lock().unwrap().chunk_delay = Duration::from_millis(600);
+    let data = bytes(3 * CHUNK as usize + 1);
+    let f = dir.path().join("film.mp4");
+    std::fs::write(&f, &data).unwrap();
+    t.upload(&f, false, "/film.mp4", "", false).unwrap();
+    let before_confirmed = Arc::new(Mutex::new(Vec::new()));
+    let speeds = Arc::new(Mutex::new(Vec::new()));
+    let (store, b2, s2) = (t.store.clone(), before_confirmed.clone(), speeds.clone());
+    let tick = move |m: &Moving| {
+        if store.confirmed_chunks(m.transfer).unwrap().is_empty() {
+            b2.lock().unwrap().push(m.done);
+        }
+        s2.lock().unwrap().push(m.per_second);
+    };
+    let began = std::time::Instant::now();
+    let r = t.run(&api, Duration::from_secs(30), None, &tick).await.unwrap();
+    assert_eq!(r.finished.len(), 1);
+    assert!(began.elapsed() < Duration::from_millis(1800), "four chunks of 600 ms one by one take 2.4 s");
+    let h = fake.0.lock().unwrap();
+    assert_eq!(h.files["/film.mp4"].0, data);
+    let spread = *h.chunk_times.iter().max().unwrap() - *h.chunk_times.iter().min().unwrap();
+    assert!(spread < Duration::from_millis(300), "the chunks were sent together: {spread:?} apart");
+    assert!(
+        before_confirmed.lock().unwrap().iter().any(|d| *d > 0),
+        "bytes under way show before Hearth confirms a chunk"
+    );
+    assert!(speeds.lock().unwrap().iter().any(|s| *s > 0), "a speed");
+}
+
+#[tokio::test]
+async fn a_stopped_upload_goes_on_with_the_chunks_hearth_has() {
+    let (_s, fake, api, t, dir) = setup().await;
+    // Hearth keeps chunk 3, but its answer is lost (a restart, the
+    // network going): the device does not know Hearth has it.
+    fake.0.lock().unwrap().lose_answer.insert(3);
+    let data = bytes(3 * CHUNK as usize + 77);
+    let f = dir.path().join("clip.mov");
+    std::fs::write(&f, &data).unwrap();
+    let id = t.upload(&f, false, "/clip.mov", "", false).unwrap();
+    let r = t.run(&api, Duration::from_secs(10), None, &none).await.unwrap();
+    assert!(r.waiting && !r.offline, "Hearth answered: the sender comes back for it");
+    let row = t.store.transfer(id).unwrap().unwrap();
+    assert_eq!(row.state, TransferState::Queued);
+    assert_eq!(row.done_bytes, 3 * CHUNK + 77 - CHUNK, "the chunks confirmed are counted");
+
+    // The app opens again: Hearth is asked which chunks it has.
+    t.wake().unwrap();
+    let r = t.run(&api, Duration::from_secs(10), None, &none).await.unwrap();
+    assert_eq!(r.finished.len(), 1);
+    let h = fake.0.lock().unwrap();
+    assert_eq!(h.files["/clip.mov"].0, data);
+    assert_eq!(h.starts, 1, "never from the start");
+    assert_eq!(h.chunk_puts.len(), 4, "no chunk sent twice: {:?}", h.chunk_puts);
+    assert_eq!(h.files.len(), 1, "one file, no copy");
+}
+
+#[tokio::test]
+async fn a_finish_that_finds_a_chunk_missing_sends_it_again_not_a_conflict() {
+    let (_s, fake, api, t, dir) = setup().await;
+    fake.0.lock().unwrap().drop_once = Some(2);
+    let data = bytes(2 * CHUNK as usize + 3);
+    let f = dir.path().join("a.bin");
+    std::fs::write(&f, &data).unwrap();
+    let id = t.upload(&f, false, "/a.bin", "", false).unwrap();
+    t.run(&api, Duration::from_secs(10), None, &none).await.unwrap();
+    let row = t.store.transfer(id).unwrap().unwrap();
+    assert_eq!(row.state, TransferState::Queued, "an incomplete upload is not a name taken: {}", row.error);
+    t.wake().unwrap();
+    let r = t.run(&api, Duration::from_secs(10), None, &none).await.unwrap();
+    assert_eq!(r.finished.len(), 1);
+    let h = fake.0.lock().unwrap();
+    assert_eq!(h.files["/a.bin"].0, data);
+    let mut sent = h.chunk_puts.clone();
+    sent.sort();
+    assert_eq!(sent, vec![1, 2, 2, 3], "only the missing chunk again");
+}
+
+#[tokio::test]
+async fn an_upload_from_before_counts_its_chunks() {
+    // Build 15 counted chunks in next_chunk: those count as sent.
+    let (_s, fake, api, t, dir) = setup().await;
+    let data = bytes(2 * CHUNK as usize + 9);
+    let f = dir.path().join("old.bin");
+    std::fs::write(&f, &data).unwrap();
+    let id = t.upload(&f, false, "/old.bin", "", false).unwrap();
+    let start = t.next_steps(&api, 1).unwrap();
+    t.step_done(&start[0].step, &send(&api, &start[0]).await).unwrap();
+    let chunk1 = t.next_steps(&api, 1).unwrap();
+    t.step_done(&chunk1[0].step, &send(&api, &chunk1[0]).await).unwrap();
+    let mut row = t.store.transfer(id).unwrap().unwrap();
+    t.store.forget_chunks(id).unwrap();
+    row.next_chunk = 2;
+    t.store.save_transfer(&row).unwrap();
+    assert_eq!(t.part_of(&row).unwrap(), Part::Chunk(2));
+    let r = t.run(&api, Duration::from_secs(10), None, &none).await.unwrap();
+    assert_eq!(r.finished.len(), 1);
+    assert_eq!(fake.0.lock().unwrap().files["/old.bin"].0, data);
 }
 
 #[tokio::test]

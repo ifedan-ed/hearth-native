@@ -1,7 +1,7 @@
 //! hearth-standin: a stand-in Hearth for the apps' UI tests, screenshots
 //! and speed budgets, so CI never needs the live server or real data.
 //!
-//!   hearth-standin --listen 127.0.0.1:18990 [--release-apk PATH]
+//!   hearth-standin --listen 127.0.0.1:18990 [--release-apk PATH] [--state DIR]
 //!
 //! It answers the few operations the apps call in their shape of Hearth's
 //! API (the core reads them with the same generated types), from fixed
@@ -57,6 +57,12 @@
 //!     event stream (`GET /api/v1/events`); Ben answers what demo sends
 //!     and calls when a test asks (`POST /standin/talk/ring`).
 //!
+//!   - Hearth restarting (keep.rs): with `--state DIR` the sessions and the
+//!     chunked uploads under way outlive the process, so a test stops it
+//!     mid-upload and starts it again; `POST /standin/slow`
+//!     `{"chunk_ms": N}` slows each chunk's answer, `GET
+//!     /standin/received` counts the chunks this process was sent.
+//!
 //! It is a test tool: a thread per request over one locked state, tokens
 //! kept in memory, no TLS. HEARTH_STANDIN_TRACE=1 prints each answer's
 //! method, path, status and time, and each event stream opened.
@@ -68,6 +74,7 @@ use tiny_http::{Header, Method, Request, Response, Server};
 
 mod dav;
 mod files;
+mod keep;
 mod notes;
 mod png;
 mod releases;
@@ -100,12 +107,18 @@ fn main() {
             std::process::exit(1);
         })
     });
+    if let Some(dir) = args.iter().position(|a| a == "--state").and_then(|i| args.get(i + 1)) {
+        keep::keep_in(std::path::Path::new(dir));
+    }
+    let mut sessions = web_session();
+    sessions.extend(keep::sessions());
     let state = Arc::new(Mutex::new(State {
-        tree: files::Tree::fixed(),
+        tree: files::Tree::fixed().with_uploads(keep::uploads()),
         notes: notes::Notes::fixed(),
         releases: apk.map(releases::Releases::new).unwrap_or_default(),
         reports: Vec::new(),
-        sessions: web_session(),
+        signins: sessions.len() as u32,
+        sessions,
         ..State::default()
     }));
     for req in server.incoming_requests() {
@@ -125,6 +138,10 @@ fn handle(state: &Mutex<State>, mut req: Request) {
         .iter()
         .map(|h| (h.field.as_str().as_str().to_ascii_lowercase(), h.value.as_str().to_string()))
         .collect();
+    // A chunk's wait and count, before the lock (keep.rs).
+    if *req.method() == Method::Put && url.path().starts_with("/api/v1/files/uploads/") {
+        keep::chunk_arrived();
+    }
     let mut state = state.lock().unwrap_or_else(|e| e.into_inner());
     if state.down && !url.path().starts_with("/standin/") {
         drop(state);
@@ -301,6 +318,14 @@ impl State {
             let up: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
             self.down = !up["up"].as_bool().unwrap_or(true);
             return json_answer(204, &Value::Null);
+        }
+        if *m == Method::Post && url.path() == "/standin/slow" {
+            let v: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
+            keep::set_chunk_wait(v["chunk_ms"].as_u64().unwrap_or(0));
+            return json_answer(204, &Value::Null);
+        }
+        if *m == Method::Get && url.path() == "/standin/received" {
+            return json_answer(200, &json!({"chunks": keep::chunks_received()}));
         }
         if *m == Method::Post && url.path() == "/standin/wipe" {
             self.wiped = true;
@@ -569,6 +594,7 @@ impl State {
         self.signins += 1;
         let token = format!("s-{user}-{}", self.signins);
         self.sessions.insert(token.clone(), user.to_string());
+        keep::save_sessions(&self.sessions);
         (200, boot(&token, Some(user), &[]))
     }
 }

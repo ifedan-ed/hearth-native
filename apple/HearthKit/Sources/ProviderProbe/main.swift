@@ -26,7 +26,7 @@ final class Quiet: CoreObserver, @unchecked Sendable {
     func signedOut() {}
     func wiped() {}
     func transfersChanged() {}
-    func transferProgress(id: Int64, done: Int64, size: Int64) {}
+    func transferProgress(id: Int64, done: Int64, size: Int64, perSecond: Int64) {}
 }
 
 /// This process's physical footprint, what iOS counts against an

@@ -44,6 +44,7 @@ import com.danvics.hearth.core.TransferState
 fun TransfersScreen(model: TransfersModel, onClose: () -> Unit) {
     BackHandler(onBack = onClose)
     val progress by model.progress.collectAsState()
+    val speed by model.speed.collectAsState()
     Scaffold(
         topBar = {
             TopAppBar(
@@ -64,7 +65,7 @@ fun TransfersScreen(model: TransfersModel, onClose: () -> Unit) {
             items(model.refused.size) { i -> Refused(model.refused[i]) { model.drop(it) } }
             items(model.transfers.size) { i ->
                 val t = model.transfers[i]
-                Transfer(t, progress[t.id] ?: t.done, model)
+                Transfer(t, maxOf(progress[t.id] ?: 0L, t.done), speed[t.id] ?: 0L, model)
             }
         }
     }
@@ -72,7 +73,7 @@ fun TransfersScreen(model: TransfersModel, onClose: () -> Unit) {
 
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-private fun Transfer(t: TransferInfo, done: Long, model: TransfersModel) {
+private fun Transfer(t: TransferInfo, done: Long, perSecond: Long, model: TransfersModel) {
     val state = when (t.state) {
         TransferState.QUEUED -> if (done > 0) stringResource(if (t.kind == TransferKind.UPLOAD) R.string.uploading else R.string.downloading) else stringResource(R.string.waiting)
         TransferState.DONE -> stringResource(R.string.done)
@@ -85,7 +86,7 @@ private fun Transfer(t: TransferInfo, done: Long, model: TransfersModel) {
         supportingContent = {
             Column {
                 Text(
-                    listOf(state, if (t.size > 0) "${EntryText.size(minOf(done, t.size))} / ${EntryText.size(t.size)}" else "").filter { it.isNotEmpty() }.joinToString(" · "),
+                    TransferText.line(state, done, t.size, if (t.state == TransferState.QUEUED) perSecond else 0L),
                     color = if (t.state == TransferState.CONFLICT || t.state == TransferState.FAILED) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 if (t.state == TransferState.QUEUED && t.size > 0) {

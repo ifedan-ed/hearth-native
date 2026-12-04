@@ -91,22 +91,19 @@ struct NewChoices: View {
 struct NewPresentations: ViewModifier {
     let files: FilesModel
     @Bindable var presenter: Presenter
-    @State private var photos: [PhotosPickerItem] = []
-    /// Where the photos and files picked go: kept apart from the ask,
-    /// which the picker's binding clears before its result arrives.
-    @State private var photosDir = "/"
+    /// Where the files picked go: kept apart from the ask, which the
+    /// picker's binding clears before its result arrives.
     @State private var filesDir = "/"
 
     func body(content: Content) -> some View {
         content
-            .photosPicker(isPresented: shown(\.photosInto), selection: $photos, maxSelectionCount: 50,
-                          matching: .any(of: [.images, .videos]))
-            .onChange(of: presenter.photosInto) { if let d = presenter.photosInto { photosDir = d } }
-            .onChange(of: photos) {
-                let picked = photos
-                let dir = photosDir
-                photos = []
-                Task { await upload(picked, into: dir) }
+            .sheet(isPresented: shown(\.photosInto)) {
+                let dir = presenter.photosInto ?? "/"
+                PhotoLibraryPicker { results in
+                    presenter.photosInto = nil
+                    LibraryUploads.upload(results, into: dir, files: files)
+                }
+                .ignoresSafeArea()
             }
             .onChange(of: presenter.filesInto) { if let d = presenter.filesInto { filesDir = d } }
             .fileImporter(isPresented: shown(\.filesInto), allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
@@ -148,31 +145,6 @@ struct NewPresentations: ViewModifier {
     /// A picker's shown state: whether the presenter names a folder for it.
     private func shown(_ key: ReferenceWritableKeyPath<Presenter, String?>) -> Binding<Bool> {
         Binding(get: { presenter[keyPath: key] != nil }, set: { if !$0 { presenter[keyPath: key] = nil } })
-    }
-
-    /// Each picked photo or video, as its original file.
-    private func upload(_ items: [PhotosPickerItem], into dir: String) async {
-        for item in items {
-            guard let picked = try? await item.loadTransferable(type: PickedFile.self) else { continue }
-            files.upload(copyOf: picked.url, into: dir)
-            try? FileManager.default.removeItem(at: picked.url.deletingLastPathComponent())
-        }
-    }
-}
-
-/// A photo or video from Photos as its original file (copied out of the
-/// picker's temporary place, which goes when the call returns).
-struct PickedFile: Transferable {
-    let url: URL
-
-    static var transferRepresentation: some TransferRepresentation {
-        FileRepresentation(importedContentType: .item) { received in
-            let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
-            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-            let copy = dir.appendingPathComponent(received.file.lastPathComponent)
-            try FileManager.default.copyItem(at: received.file, to: copy)
-            return PickedFile(url: copy)
-        }
     }
 }
 

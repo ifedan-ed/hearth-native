@@ -105,12 +105,13 @@ final class FakeCore: HearthProtocol, @unchecked Sendable {
     var stepsOut: [String] = []
     var stepsDone: [(String, UInt16)] = []
     var lost: [String] = []
+    var stepsSent: [(String, Int64)] = []
     var shares: [ShareEntry] = []
     var recipients: [ShareRecipient] = []
     var changeAnswer: Result<Void, CoreError> = .success(())
     func addToMyFiles(shareId: Int64) async throws -> FileEntry { calls.append("place \(shareId)"); return entry("/x") }
     func cancelTransfer(id: Int64) throws { calls.append("cancel \(id)") }
-    func catchUp(budgetMs: UInt64) async throws -> TransfersRun { calls.append("catch up"); return TransfersRun(finished: 0, offline: false, more: false) }
+    func catchUp(budgetMs: UInt64) async throws -> TransfersRun { calls.append("catch up"); return TransfersRun(finished: 0, offline: false, more: false, waiting: false) }
     func changeSeq() throws -> Int64 { 0 }
     func changesSince(seq: Int64, limit: UInt64) throws -> ChangesPage { ChangesPage(updated: [], gone: [], seq: seq, more: false) }
     func copiesSize() throws -> [Int64] { copies }
@@ -155,7 +156,7 @@ final class FakeCore: HearthProtocol, @unchecked Sendable {
     func rename(path: String, name: String) async throws { calls.append("rename \(path) \(name)") }
     func resolveConflict(id: Int64, how: Resolution) throws { calls.append("resolve \(id) \(how)") }
     func retryTransfer(id: Int64) throws { calls.append("retry \(id)") }
-    func runTransfers(budgetMs: UInt64, only: [Int64]?) async throws -> TransfersRun { TransfersRun(finished: 0, offline: false, more: false) }
+    func runTransfers(budgetMs: UInt64, only: [Int64]?) async throws -> TransfersRun { TransfersRun(finished: 0, offline: false, more: false, waiting: false) }
     func saveEdit(path: String, local: String) throws -> Int64 { 1 }
     func searchHearth(q: String) async throws -> Bool { calls.append("search \(q)"); return true }
     func searchHere(q: String, sort: FileSort, limit: UInt64) throws -> [FileEntry] { found }
@@ -180,6 +181,7 @@ final class FakeCore: HearthProtocol, @unchecked Sendable {
         stepsDone.append((step, status))
         stepsOut.removeAll { $0 == step }
     }
+    func transferStepProgress(step: String, sent: Int64) throws { stepsSent.append((step, sent)) }
     func transferStepsLost(steps: [String]) throws { lost += steps; stepsOut.removeAll { steps.contains($0) } }
     func transferStepsOut() throws -> [String] { stepsOut }
     func transfers() throws -> [TransferInfo] { transferList }

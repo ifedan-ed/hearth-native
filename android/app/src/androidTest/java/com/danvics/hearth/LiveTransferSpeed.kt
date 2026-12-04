@@ -1,0 +1,76 @@
+package com.danvics.hearth
+
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.danvics.hearth.Flows.files
+import com.danvics.hearth.Flows.until
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+import kotlin.random.Random
+
+/**
+ * Not part of the suite: a 200 MB upload and its download through the
+ * app's core against live Hearth, with the lane's temporary account (live,
+ * HN_ONLY=speed). The file is made by the test (random bytes, as a video's
+ * are) and removed by it; MB/s of each go to the budgets file, with the
+ * upload's progress line as the Transfers screen shows it mid-way.
+ */
+@OptIn(ExperimentalTestApi::class)
+@RunWith(AndroidJUnit4::class)
+class LiveTransferSpeed {
+    @get:Rule val compose = createEmptyComposeRule()
+
+    @Before fun clean() = Device.signedOut()
+
+    @Test
+    fun twoHundredMegabytes() {
+        val (user, password) = Device.readShell("cat /data/local/tmp/hearth-live").lines()
+        Device.launch().use {
+            compose.until("login")
+            compose.onNodeWithTag("login").performScrollTo().performTextInput(user)
+            compose.onNodeWithTag("password").performScrollTo().performTextInput(password)
+            compose.onNodeWithTag("password").performImeAction()
+            compose.files()
+            val core = Device.services().hearth
+            runBlocking {
+                val size = 200_000_000L
+                val video = File(core.stagingDir(), "speed.bin")
+                video.outputStream().buffered(1 shl 20).use { out ->
+                    val block = ByteArray(1 shl 20)
+                    var left = size
+                    while (left > 0) {
+                        Random.nextBytes(block)
+                        val n = minOf(left, block.size.toLong()).toInt()
+                        out.write(block, 0, n)
+                        left -= n
+                    }
+                }
+                val name = "Native speed test ${System.currentTimeMillis()}.bin"
+                val id = core.upload(video.path, true, "/", name, false)
+                val t0 = System.nanoTime()
+                while (core.runTransfers(600_000u, listOf(id)).finished == 0u) {
+                    check((System.nanoTime() - t0) / 1e9 < 1800) { "the upload did not finish in 30 minutes" }
+                }
+                val up = size / 1e6 / ((System.nanoTime() - t0) / 1e9)
+                core.refreshFolder("/")
+                val t1 = System.nanoTime()
+                val opened = core.openFile("/$name")
+                val down = size / 1e6 / ((System.nanoTime() - t1) / 1e9)
+                assertEquals(size, File(opened.local).length())
+                core.delete("/$name")
+                Device.record("live-upload-200mb-mbs", up)
+                Device.record("live-download-200mb-mbs", down)
+            }
+        }
+    }
+}

@@ -34,6 +34,9 @@ public struct StepRequest: Sendable, Equatable {
     public let bodyFile: URL?
     /// Where a download's bytes go (a 2xx answer only).
     public let saveTo: URL?
+    /// Not started before this: a step tried again after Hearth or the
+    /// network failed (the session starts it by itself then); nil: now.
+    public let beginAt: Date?
 
     /// The core's step as a request.
     public init?(_ s: TransferStep) {
@@ -45,14 +48,17 @@ public struct StepRequest: Sendable, Equatable {
         request = r
         bodyFile = s.bodyFile.isEmpty ? nil : URL(fileURLWithPath: s.bodyFile)
         saveTo = s.saveTo.isEmpty ? nil : URL(fileURLWithPath: s.saveTo)
+        beginAt = s.beginAtMs > 0 ? Date(timeIntervalSince1970: Double(s.beginAtMs) / 1000) : nil
     }
 }
 
 /// Moves the core's steps to the sender and its answers back.
 public final class StepPump: Sendable {
-    /// Steps out at once: enough to keep a line busy, few enough that a
-    /// session does not hold a whole queue it may run in any order.
-    public static let window: UInt32 = 4
+    /// Steps out at once: a large upload's chunks several at a time (the
+    /// core gives up to four of one upload) beside another transfer, few
+    /// enough that a session does not hold a whole queue it may run in any
+    /// order. Each chunk out is a 10 MiB file of its own.
+    public static let window: UInt32 = 8
 
     private let core: any HearthProtocol
     private let sender: any StepSender
@@ -95,6 +101,12 @@ public final class StepPump: Sendable {
         let hs = headers.map { Header(name: $0.key, value: $0.value) }
         try? core.transferStepDone(step: step, status: UInt16(clamping: status), headers: hs, body: body)
         await pump()
+    }
+
+    /// A task's bytes sent so far: the transfer's progress (the core adds
+    /// what Hearth confirmed and tells the app).
+    public func sent(step: String, bytes: Int64) {
+        try? core.transferStepProgress(step: step, sent: bytes)
     }
 
     /// At launch: steps the core thinks are out but the sender no longer

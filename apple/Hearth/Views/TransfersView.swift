@@ -62,9 +62,12 @@ struct TransfersView: View {
             }
             if t.state == .queued {
                 ProgressView(value: model.fraction(t))
+                    .accessibilityIdentifier("transfer.progress")
             }
-            Text(TransfersModel.words(t))
+            Text(t.state == .queued ? "\(TransfersModel.words(t)) · \(model.figures(t))" : TransfersModel.words(t))
                 .font(.footnote)
+                .monospacedDigit()
+                .accessibilityIdentifier("transfer.figures")
                 .foregroundStyle(t.state == .conflict || t.state == .failed ? Color(colours.danger) : Color(colours.muted))
             if t.state == .conflict {
                 HStack {

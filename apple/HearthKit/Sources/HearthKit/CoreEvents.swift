@@ -14,8 +14,8 @@ public enum CoreEvent: Sendable, Equatable {
     case wiped
     /// A transfer was added, finished, failed or met a conflict.
     case transfersChanged
-    /// A transfer's bytes so far.
-    case transferProgress(id: Int64, done: Int64, size: Int64)
+    /// A transfer's bytes so far, and its speed (bytes a second).
+    case transferProgress(id: Int64, done: Int64, size: Int64, perSecond: Int64)
 }
 
 /// The app's `CoreObserver`. The core calls it from any thread; it only
@@ -53,7 +53,7 @@ public final class CoreEvents: CoreObserver, @unchecked Sendable {
         continuation.yield(.transfersChanged)
     }
 
-    public func transferProgress(id: Int64, done: Int64, size: Int64) {
-        continuation.yield(.transferProgress(id: id, done: done, size: size))
+    public func transferProgress(id: Int64, done: Int64, size: Int64, perSecond: Int64) {
+        continuation.yield(.transferProgress(id: id, done: done, size: size, perSecond: perSecond))
     }
 }

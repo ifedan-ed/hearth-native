@@ -142,8 +142,10 @@ pub trait CoreObserver: Send + Sync {
     fn folder_changed(&self, path: String);
     /// The transfers changed (one added, finished, failed, in conflict).
     fn transfers_changed(&self);
-    /// A transfer's bytes so far (about every megabyte).
-    fn transfer_progress(&self, id: i64, done: i64, size: i64);
+    /// A transfer's bytes so far, as they move (a few times a second), and
+    /// its speed in bytes a second over the last few seconds (0 until
+    /// there is a span to tell).
+    fn transfer_progress(&self, id: i64, done: i64, size: i64, per_second: i64);
     /// Hearth ended the session: show sign-in.
     fn signed_out(&self);
     /// Hearth wiped this device (401 `device_wiped`): the core has already

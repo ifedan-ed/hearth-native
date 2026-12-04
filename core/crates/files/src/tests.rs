@@ -30,7 +30,7 @@ fn api(s: &MockServer) -> Client {
     Client::new(&s.uri(), &AppId { platform: "ios".into(), build: 1 }).unwrap()
 }
 
-fn none(_: i64, _: i64, _: i64) {}
+fn none(_: &hearth_core_transfers::Moving) {}
 
 #[tokio::test]
 async fn an_unchanged_folder_costs_a_304() {

@@ -41,7 +41,9 @@ class TransferWorker(context: Context, params: WorkerParameters) : CoroutineWork
                 Work.catchUp(applicationContext)
                 return Result.success()
             }
-            if (!run.more) return Result.success()
+            // Hearth answered it could not (it restarts on a deploy): the
+            // work comes back after its backoff, not when the app opens.
+            if (!run.more) return if (run.waiting) Result.retry() else Result.success()
             if (++rounds == 1) setForeground(getForegroundInfo())
         }
     }

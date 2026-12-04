@@ -21,7 +21,7 @@
 //! the apps stay signed in until the person signs out.
 
 use std::path::Path;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
@@ -239,10 +239,26 @@ impl Client {
     /// body (an upload or a chunk), streamed: never more than a buffer of
     /// it in memory.
     pub async fn send_file(&self, req: &RawRequest, file: &Path, offset: u64, len: u64) -> Result<RawAnswer, Error> {
+        self.send_file_counted(req, file, offset, len, &Arc::new(AtomicU64::new(0))).await
+    }
+
+    /// [`Client::send_file`], adding each part of the body to `sent` as it
+    /// goes out (an upload's progress, read by whoever shows it; the bytes
+    /// are counted as the transport takes them, so the last buffer's worth
+    /// may still be on its way).
+    pub async fn send_file_counted(
+        &self,
+        req: &RawRequest,
+        file: &Path,
+        offset: u64,
+        len: u64,
+        sent: &Arc<AtomicU64>,
+    ) -> Result<RawAnswer, Error> {
         use tokio::io::{AsyncReadExt, AsyncSeekExt};
         let mut f = tokio::fs::File::open(file).await.map_err(|e| Error::Local(format!("{}: {e}", file.display())))?;
         f.seek(std::io::SeekFrom::Start(offset)).await.map_err(|e| Error::Local(e.to_string()))?;
-        let body = reqwest::Body::wrap_stream(tokio_util::io::ReaderStream::with_capacity(f.take(len), 1 << 20));
+        let counted = Counted { inner: f.take(len), sent: sent.clone() };
+        let body = reqwest::Body::wrap_stream(tokio_util::io::ReaderStream::with_capacity(counted, 1 << 20));
         let res = self
             .raw_builder(req)?
             .header(reqwest::header::CONTENT_LENGTH, len)
@@ -487,3 +503,26 @@ fn segments(s: &str) -> String {
 
 #[cfg(test)]
 mod tests;
+
+/// A reader that adds what it reads to a shared count: an upload body's
+/// bytes sent so far.
+struct Counted<R> {
+    inner: R,
+    sent: Arc<AtomicU64>,
+}
+
+impl<R: tokio::io::AsyncRead + Unpin> tokio::io::AsyncRead for Counted<R> {
+    fn poll_read(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+        buf: &mut tokio::io::ReadBuf<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        let before = buf.filled().len();
+        let r = std::pin::Pin::new(&mut self.inner).poll_read(cx, buf);
+        let read = buf.filled().len() - before;
+        if read > 0 {
+            self.sent.fetch_add(read as u64, Ordering::Relaxed);
+        }
+        r
+    }
+}

@@ -20,6 +20,7 @@ class CoreEvents : CoreObserver {
     private val wipedFlow = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     private val transfers = MutableSharedFlow<Unit>(extraBufferCapacity = 16)
     private val bytes = MutableStateFlow<Map<Long, Long>>(emptyMap())
+    private val rates = MutableStateFlow<Map<Long, Long>>(emptyMap())
 
     /** Paths whose cached rows changed. */
     val folderChanged: SharedFlow<String> = changed.asSharedFlow()
@@ -40,6 +41,10 @@ class CoreEvents : CoreObserver {
 
     /** Bytes done of each transfer under way, by its id. */
     val progress: StateFlow<Map<Long, Long>> = bytes.asStateFlow()
+
+    /** Each moving transfer's speed in bytes a second (0 until the core
+     *  has a span to tell), by its id. */
+    val speed: StateFlow<Map<Long, Long>> = rates.asStateFlow()
 
     /** Others who want to hear of folder changes on the core's thread
      *  (the documents provider's notifyChange). */
@@ -63,7 +68,8 @@ class CoreEvents : CoreObserver {
         transfers.tryEmit(Unit)
     }
 
-    override fun transferProgress(id: Long, done: Long, size: Long) {
+    override fun transferProgress(id: Long, done: Long, size: Long, perSecond: Long) {
         bytes.value = bytes.value + (id to done)
+        rates.value = rates.value + (id to perSecond)
     }
 }

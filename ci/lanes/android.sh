@@ -815,6 +815,7 @@ live() {
   [ "${HN_ONLY:-}" = dav ] && { live_dav; return; }
   [ "${HN_ONLY:-}" = walk ] && { live_walk; return; }
   [ "${HN_ONLY:-}" = handoff ] && { live_handoff; return; }
+  [ "${HN_ONLY:-}" = speed ] && { live_speed; return; }
   build
   rm -rf "$shots" "$out/budgets.txt"
   adb start-server >/dev/null
@@ -851,6 +852,29 @@ live() {
     halt
   done
   cat "$shots"/budgets-*.txt >> "$out/budgets.txt" 2>/dev/null || true
+  cat "$out/budgets.txt" 2>/dev/null || true
+  if [ ${#failed[@]} -gt 0 ]; then echo "failed: ${failed[*]}" >&2; return 1; fi
+}
+
+# live, HN_ONLY=speed: a 200 MB upload and its download through the
+# app's core against the real Hearth on a phone (LiveTransferSpeed), MB/s
+# of each into budgets.txt.
+live_speed() {
+  build
+  rm -rf "$shots"
+  adb start-server >/dev/null
+  local secret=$root/.work/hearth-live
+  boot phone pixel_7
+  adb install -r -t "$apks/debug/app-debug.apk" >/dev/null
+  adb install -r -t "$apks/androidTest/debug/app-debug-androidTest.apk" >/dev/null
+  ( umask 077; printf '%s\n%s\n' "$HN_LIVE_USER" "$HN_LIVE_PASSWORD" > "$secret" )
+  adb push "$secret" /data/local/tmp/hearth-live >/dev/null
+  rm -f "$secret"
+  origin=$HN_LIVE_ORIGIN instrument phone-speed -e class com.danvics.hearth.LiveTransferSpeed
+  adb shell rm -f /data/local/tmp/hearth-live
+  pull_shots
+  halt
+  cat "$shots"/budgets-*.txt > "$out/budgets.txt" 2>/dev/null || true
   cat "$out/budgets.txt" 2>/dev/null || true
   if [ ${#failed[@]} -gt 0 ]; then echo "failed: ${failed[*]}" >&2; return 1; fi
 }

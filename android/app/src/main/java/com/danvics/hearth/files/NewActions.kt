@@ -1,7 +1,6 @@
 package com.danvics.hearth.files
 
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -75,7 +74,11 @@ fun rememberNewActions(
             f.delete()
         }
     }
-    val photos = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { model.upload(it, target) }
+    // Photos and videos through the system's documents picker (its Images
+    // and Videos), not the photo picker: the photo picker names every item
+    // by its media number (1000000123.mp4) and has no way to the file's own
+    // name; the documents picker hands the original under its name.
+    val photos = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { model.upload(it, target) }
     val files = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { model.upload(it, target) }
     val scanner = rememberScanner(onScanned = { onScan(it, target) }, onFailed = onScanFailed)
     return remember(model, onNote != null) {
@@ -93,7 +96,7 @@ fun rememberNewActions(
             },
             media = {
                 target = into()
-                photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
+                photos.launch(arrayOf("image/*", "video/*"))
             },
             files = {
                 target = into()
