@@ -38,7 +38,8 @@ uiautomator = "2.3.0"
 # the SDK 36 AndroidX line (3.4 asks for Kotlin 2.4, core-ktx 1.19).
 # Hearth's own Readium (upstream 3.3.0 plus Hearth's patches, at the commit
 # android/READIUM_REV pins), built by ci/lanes/android.sh (readium_fork).
-readium = "3.3.0-hearth.1"
+# Strictly this version: no other Readium may win a conflict.
+readium = { strictly = "3.3.0-hearth.1" }
 # Read aloud's media session and notification (the release Readium 3.3
 # itself builds on).
 media3 = "1.10.0"

@@ -80,7 +80,8 @@ gradle_() {
 # the app's.
 readium_fork() {
   local version rev src m2 got
-  version=$(sed -n 's/^readium = "\(.*\)"$/\1/p' android/gradle/libs.versions.toml)
+  version=$(sed -n 's/^readium = { strictly = "\(.*\)" }$/\1/p' android/gradle/libs.versions.toml)
+  [ -n "$version" ] || { echo "readium: no 'readium = { strictly = \"...\" }' in android/gradle/libs.versions.toml" >&2; return 1; }
   rev=$(tr -d '[:space:]' < android/READIUM_REV)
   src=.engine/readium-kotlin
   m2=${HOME}/.m2/repository/org/readium/kotlin-toolkit/readium-navigator/$version
