@@ -125,13 +125,15 @@ fun PdfPages(
         val drawWidth = ((shownWidth / WIDTH_STEP).roundToInt().coerceAtLeast(1)) * WIDTH_STEP
         state.scaleOf = { p -> sizes.getOrNull(p)?.let { (shownWidth / it.width).toFloat() } ?: 1f }
         val outer = if (state.zoom > 1f) Modifier.horizontalScroll(rememberScrollState()) else Modifier
+        // Read here: inside the Box below its scope hides this one's.
+        val fullHeight = maxHeight
         Box(outer) {
             LazyColumn(
                 state = state.list,
                 contentPadding = PaddingValues(PageGap),
                 verticalArrangement = Arrangement.spacedBy(PageGap),
                 modifier = Modifier.testTag("pdf-pages").let {
-                    if (state.zoom > 1f) it.size(with(density) { (shownWidth + 2 * gap).toDp() }, maxHeight) else it.fillMaxSize()
+                    if (state.zoom > 1f) it.size(with(density) { (shownWidth + 2 * gap).toDp() }, fullHeight) else it.fillMaxSize()
                 },
             ) {
                 itemsIndexed(sizes) { page, size ->
