@@ -80,7 +80,7 @@ class TasksModelTest {
             until { onMain { m.rows() }.any { it.summary == "Buy milk" && it.onHearth } }
 
             // Complete it; it leaves the open rows.
-            onMain { m.complete(onMain { m.rows() }.first { it.summary == "Buy milk" }, true) }
+            onMain { m.complete(m.rows().first { it.summary == "Buy milk" }, true) }
             assertTrue(onMain { m.rows() }.none { it.summary == "Buy milk" })
             onMain { m.showFinished(true) }
             assertTrue(onMain { m.rows() }.first { it.summary == "Buy milk" }.done)

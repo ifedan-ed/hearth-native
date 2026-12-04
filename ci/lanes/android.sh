@@ -704,6 +704,8 @@ device_tests() {
   if [ -n "${HN_CLASS:-}" ]; then
     mode light
     instrument "$name-light" -e class "$HN_CLASS"
+    # Tasks' flow brings its budgets along (the phone).
+    [ "$name" = phone ] && [ "$HN_CLASS" = com.danvics.hearth.TasksFlowTest ] && tasks_speed
     pull_shots
     return 0
   fi
@@ -713,7 +715,7 @@ device_tests() {
   done
   mode light
   talk_tests "$name"
-  [ "$name" = phone ] && cold_start && speed && files_app_check && links_check && transfer_budgets
+  [ "$name" = phone ] && cold_start && speed && tasks_speed && files_app_check && links_check && transfer_budgets
   [ "$name" = phone ] && dav_check
   pull_shots
 }
