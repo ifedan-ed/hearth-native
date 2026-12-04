@@ -22,9 +22,10 @@ fn later_starts_hand_their_command_line_to_the_running_app() {
     let script = r#"
         "$APP" 2>"$D/a.err" & a=$!
         n=0; until [ -s "$LOG" ] || [ $n -ge 300 ]; do sleep 0.1; n=$((n + 1)); done
-        env -u HEARTH_TEST_INSTANCES "$APP" --background 2>"$D/b.err"; echo $? >"$D/b.code"
-        env -u HEARTH_TEST_INSTANCES HEARTH_TEST_SHOT=panel "$APP" 2>"$D/d.err"; echo $? >"$D/d.code"
-        env -u HEARTH_TEST_INSTANCES "$APP" 2>"$D/c.err"; echo $? >"$D/c.code"
+        later() { env -u HEARTH_TEST_INSTANCES timeout 15 "$@"; }
+        later "$APP" --background 2>"$D/b.err"; echo $? >"$D/b.code"
+        later env HEARTH_TEST_SHOT=panel "$APP" 2>"$D/d.err"; echo $? >"$D/d.code"
+        later "$APP" 2>"$D/c.err"; echo $? >"$D/c.code"
         wait $a; echo $? >"$D/a.code"
     "#;
     let mut c = Command::new("timeout");
@@ -36,6 +37,14 @@ fn later_starts_hand_their_command_line_to_the_running_app() {
         .env("HEARTH_TEST_INSTANCES", &log);
     let out = c.output().unwrap();
     let read = |name: &str| std::fs::read_to_string(dir.join(name)).unwrap_or_default();
+    // A later start that is not handed over runs as an app of its own until
+    // its `timeout` (exit 124). The usual cause: the bus refused the user
+    // (dbus-daemon needs the user's passwd entry; the lane provides one).
+    assert!(
+        !read("a.err").contains("no session bus"),
+        "the primary got no session bus (does this user have a passwd entry?): {}",
+        read("a.err")
+    );
     // On a failure every start's own words are shown, not only the bus's.
     let all = || {
         ["a", "b", "c", "d"]

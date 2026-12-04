@@ -9,13 +9,15 @@
 #   glib-compile-resources for the app's resources).
 # - Xvfb and a session bus: the screenshots are the app's own rendering of
 #   its window under a virtual X server, with no desktop around it.
+#   nss_wrapper gives a runner's user without a passwd entry one (the lane
+#   does it), since dbus-daemon refuses a user it cannot look up.
 # - Cantarell (GNOME's interface font on trixie) and the Adwaita icons, so
 #   the pictures look as the app does on GNOME.
 FROM rust:1.100.0-trixie
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
       libgtk-4-dev libadwaita-1-dev pkg-config \
-      xvfb xauth dbus dbus-x11 \
+      xvfb xauth dbus dbus-x11 libnss-wrapper \
       fonts-cantarell adwaita-icon-theme libgl1-mesa-dri \
       desktop-file-utils appstream \
  && rm -rf /var/lib/apt/lists/*

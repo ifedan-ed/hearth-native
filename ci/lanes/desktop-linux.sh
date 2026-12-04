@@ -40,6 +40,16 @@ appstreamcli validate --no-net --explain data/com.danvics.hearth.desktop.metainf
 step the stand-in sync service
 cargo build --manifest-path "$root/core/Cargo.toml" -p hearth-core-desktop-standin --locked -j "$jobs"
 export HEARTH_SYNC_PROGRAM=$target/debug/hearth-sync-standin
+# Each app's session bus (dbus-run-session) refuses a user it cannot look
+# up: a runner's user without a passwd entry (the test machine's job) gets one
+# through nss_wrapper.
+if ! getent passwd "$(id -u)" >/dev/null; then
+  ids=$out/ids
+  mkdir -p "$ids"
+  { cat /etc/passwd; echo "runner:x:$(id -u):$(id -g):runner:$HOME:/bin/sh"; } >"$ids/passwd"
+  { cat /etc/group; echo "runner:x:$(id -g):"; } >"$ids/group"
+  export LD_PRELOAD=libnss_wrapper.so NSS_WRAPPER_PASSWD=$ids/passwd NSS_WRAPPER_GROUP=$ids/group
+fi
 export HEARTH_TEST_SHOTS=$out/shots
 
 # One X server for the run: 24-bit colour, a screen larger than the window,

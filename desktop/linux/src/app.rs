@@ -69,6 +69,11 @@ pub(crate) fn run(args: &[String]) -> glib::ExitCode {
         eprintln!("hearth-desktop: {e}");
         return glib::ExitCode::FAILURE;
     }
+    // Without a session bus GApplication cannot find a running app: this
+    // start then runs as an app of its own beside any other.
+    if app.dbus_connection().is_none() {
+        eprintln!("hearth-desktop: no session bus; this start runs as an app of its own");
+    }
     if app.is_remote() {
         // A test run measures or draws this process: handed to another
         // instance it would do neither, so it fails instead.
