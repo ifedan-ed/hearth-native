@@ -759,8 +759,9 @@ final class HearthUITests: XCTestCase {
         shot("capture", "04-filed")
 
         // Scan: two pages, two more, the first turned and cropped, the
-        // last deleted, saved as a PDF.
-        files()
+        // last deleted, saved as a PDF. Notes is showing, so Files is
+        // opened by its own tab (files() waits for Home or Files only).
+        toFiles()
         find("file.Documents")
         tap("file.Documents")
         tap("new.menu")
@@ -819,11 +820,19 @@ final class HearthUITests: XCTestCase {
         let photos = XCUIApplication(bundleIdentifier: "com.apple.mobileslideshow")
         photos.launch()
         dismissWelcome(photos)
-        // The newest picture (the grid's last), opened.
-        let pictures = photos.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Photo'"))
+        // A picture opened: the newest one that can be touched. Photos'
+        // grid reports pictures under its floating bars as not hittable
+        // (a tap there would land on the bar), so the last hittable one is
+        // taken; failing that, the newest by its middle point.
+        let pictures = photos.images.matching(NSPredicate(format: "label BEGINSWITH 'Photo'"))
         if !pictures.firstMatch.waitForExistence(timeout: 20) { shot("share", "failed-no-photo") }
         XCTAssertTrue(pictures.firstMatch.exists, "Photos shows no picture")
-        pictures.element(boundBy: pictures.count - 1).tap()
+        let all = pictures.allElementsBoundByIndex
+        if let touchable = all.last(where: { $0.isHittable }) {
+            touchable.tap()
+        } else if let newest = all.last {
+            newest.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        }
         XCTAssertTrue(systemButton(photos, ["Share"], timeout: 15), "no Share in Photos")
 
         // Hearth Notes in the share sheet's row of apps, or under More.
