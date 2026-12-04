@@ -177,7 +177,7 @@ impl Hearth {
         reason: String,
     ) -> Result<PdfSigned, CoreError> {
         if let Some(id) = upload {
-            self.send_now(id).await?;
+            self.send_transfer_now(id).await?;
         }
         let entry =
             self.file_entry(path.clone())?.ok_or(CoreError::Internal { message: "not on this device".into() })?;
@@ -214,9 +214,10 @@ impl Hearth {
         Ok(dir)
     }
 
-    /// Sends one queued transfer now and waits until it is done; its
+    /// Sends one queued transfer now and waits until it is done (named
+    /// apart from office's send_now, which uploads a staged file); its
     /// conflict or failure is the answer.
-    async fn send_now(&self, id: i64) -> Result<(), CoreError> {
+    async fn send_transfer_now(&self, id: i64) -> Result<(), CoreError> {
         let until = std::time::Instant::now() + UPLOAD_WAIT;
         loop {
             let state = self.transfers()?.into_iter().find(|t| t.id == id);
