@@ -274,6 +274,135 @@ async fn offline_edits_are_kept_and_sent() {
     finish(run_o).await;
 }
 
+/// The network goes while a page is open and live (its event stream
+/// ends, the catch-up after it fails): the run goes on, what is typed
+/// afterwards is kept on the device (a new process finds it) and sent
+/// when Hearth is back. The run once ended here without a word, and
+/// everything typed after it stayed in memory.
+#[tokio::test(flavor = "multi_thread")]
+async fn typing_goes_on_through_a_lost_network() {
+    let s = standin();
+    let dir = tempfile::tempdir().unwrap();
+    let (h, _) = device(&s.1, dir.path(), false).await;
+    let (e, run) = open(&h, "p-books");
+    until("sync", || plain(&e.lines()).len() == 3).await;
+    // Live: an edit goes through Hearth's relay and is saved.
+    e.edit(3, 0, vec![para("Before the blip")]).unwrap();
+    tokio::time::sleep(Duration::from_millis(2500)).await;
+    post(&s.1, "/standin/network", r#"{"up":false}"#).await;
+    // The stream has ended and the catch-up has failed by now.
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    assert!(!run.is_finished(), "the run goes on while the page is open");
+    e.edit(4, 0, vec![para("Typed after the blip")]).unwrap();
+    // Kept on the device without the page being closed: what a new
+    // process (the app killed here) opens.
+    let kept = || {
+        let file = std::fs::read_dir(dir.path())
+            .unwrap()
+            .flatten()
+            .map(|f| f.path())
+            .find(|f| f.extension().is_some_and(|x| x == "sqlite"))
+            .expect("the account's store");
+        let store = hearth_core_store::Store::open(&file).unwrap();
+        store.note_body("p-books").unwrap().expect("the page's body").dirty
+    };
+    until("the edit kept on the device", kept).await;
+    // Hearth is back: the same run sends it, nothing closed or reopened.
+    post(&s.1, "/standin/network", r#"{"up":true}"#).await;
+    let (other, _) = device(&s.1, tempfile::tempdir().unwrap().path(), false).await;
+    let start = Instant::now();
+    loop {
+        other.notes_refresh().await.unwrap();
+        let (eo, run_o) = open(&other, "p-books");
+        tokio::time::sleep(Duration::from_millis(700)).await;
+        let p = plain(&eo.lines());
+        eo.close();
+        finish(run_o).await;
+        if p.contains(&"Typed after the blip".to_string()) && p.contains(&"Before the blip".to_string()) {
+            break;
+        }
+        assert!(start.elapsed() < Duration::from_secs(30), "the edit made after the blip never reached Hearth: {p:?}");
+    }
+    e.close();
+    finish(run).await;
+}
+
+/// A page left with no run going (its run ended on a refusal): close
+/// keeps what was typed on the device.
+#[tokio::test(flavor = "multi_thread")]
+async fn closing_without_a_run_keeps_the_page() {
+    let s = standin();
+    let dir = tempfile::tempdir().unwrap();
+    let (h, _) = device(&s.1, dir.path(), false).await;
+    let (e, run) = open(&h, "p-books");
+    until("sync", || plain(&e.lines()).len() == 3).await;
+    e.close();
+    finish(run).await;
+    // Opened again and typed in with no run at all.
+    let e = h.clone().notes_open("p-books".into()).unwrap();
+    e.edit(3, 0, vec![para("Typed with no run")]).unwrap();
+    e.close();
+    drop(e);
+    let e = h.clone().notes_open("p-books".into()).unwrap();
+    assert!(plain(&e.lines()).contains(&"Typed with no run".to_string()), "close kept the page");
+}
+
+/// A page edited offline was deleted on Hearth meanwhile: the refresh
+/// goes on (the lists are brought up to date, the dirty page after it is
+/// sent), and what was typed is kept as a new note, made on Hearth by the
+/// next refresh. One refused page once failed every refresh from then on.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refused_page_does_not_hold_up_the_rest() {
+    let s = standin();
+    let dir = tempfile::tempdir().unwrap();
+    let (h, _) = device(&s.1, dir.path(), false).await;
+    // Two pages opened and synced, then edited with no network.
+    let (books, run_b) = open(&h, "p-books");
+    let (gift, run_g) = open(&h, "p-gift");
+    until("sync", || plain(&books.lines()).len() == 3 && !gift.path().is_empty()).await;
+    post(&s.1, "/standin/network", r#"{"up":false}"#).await;
+    books.edit(3, 0, vec![para("Kept though deleted")]).unwrap();
+    let n = gift.lines().len() as u32;
+    gift.edit(n, 0, vec![para("Sent after the refused one")]).unwrap();
+    books.close();
+    gift.close();
+    finish(run_b).await;
+    finish(run_g).await;
+    post(&s.1, "/standin/network", r#"{"up":true}"#).await;
+    // Meanwhile the first page is deleted on the web.
+    let (web, _) = device(&s.1, tempfile::tempdir().unwrap().path(), false).await;
+    web.notes_delete("p-books".into()).await.unwrap();
+
+    h.notes_refresh().await.expect("a refused page does not fail the refresh");
+    let rows = h.notes_list(NoteScopeArg::All, 100, 0, now(), 0).unwrap();
+    assert!(!rows.iter().any(|r| r.id == "p-books"), "the deleted page is gone from the list");
+    let copy = rows.iter().find(|r| r.id.starts_with("local-")).expect("the text kept as a new note");
+    let title = copy.title.clone();
+    let e = h.clone().notes_open(copy.id.clone()).unwrap();
+    assert!(plain(&e.lines()).contains(&"Kept though deleted".to_string()));
+    drop(e);
+    // The page after it was sent in the same refresh.
+    web.notes_refresh().await.unwrap();
+    let (eg, run) = open(&web, "p-gift");
+    until("the second page's edit on Hearth", || {
+        plain(&eg.lines()).contains(&"Sent after the refused one".to_string())
+    })
+    .await;
+    eg.close();
+    finish(run).await;
+    // The next refresh makes the kept note on Hearth.
+    h.notes_refresh().await.unwrap();
+    let rows = h.notes_list(NoteScopeArg::All, 100, 0, now(), 0).unwrap();
+    assert!(!rows.iter().any(|r| r.id.starts_with("local-")), "made on Hearth");
+    web.notes_refresh().await.unwrap();
+    let made = web.notes_list(NoteScopeArg::All, 100, 0, now(), 0).unwrap();
+    let made = made.iter().find(|r| r.title == title).expect("the kept note is on Hearth");
+    let (em, run) = open(&web, &made.id);
+    until("the kept note's text on Hearth", || plain(&em.lines()).contains(&"Kept though deleted".to_string())).await;
+    em.close();
+    finish(run).await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_new_note_reaches_hearth_and_an_empty_one_does_not() {
     let s = standin();
@@ -468,6 +597,52 @@ async fn drawings_merge_by_stroke() {
     let local = h.notes_file(path).await.unwrap();
     let svg = std::fs::read_to_string(local).unwrap();
     assert!(svg.contains("<path d=\"M") && svg.contains("hearth-ink"));
+    e.close();
+    finish(run).await;
+}
+
+/// A drawing made with Hearth out of reach: the save keeps it on the
+/// device (it once failed, and the editors dropped the strokes), the
+/// drawing reads back as drawn, and the next refresh sends it, merged
+/// with what another device drew meanwhile.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_drawing_made_offline_is_kept_and_sent() {
+    let s = standin();
+    let dir = tempfile::tempdir().unwrap();
+    let (h, _) = device(&s.1, dir.path(), false).await;
+    let (e, run) = open(&h, "p-gift");
+    until("sync", || !e.path().is_empty()).await;
+    let src = h.notes_new_ink("p-gift".into(), 390.0).await.unwrap();
+    let path = e.file_path(src);
+    let empty = h.notes_read_ink(path.clone()).await.unwrap();
+    let stroke = |id: &str| InkStroke {
+        id: id.into(),
+        color: "#1d1d1f".into(),
+        width: 4.0,
+        highlighter: false,
+        points: vec![InkPoint { x: 1.0, y: 1.0, pressure: 0.4 }, InkPoint { x: 30.0, y: 20.0, pressure: 0.6 }],
+    };
+    post(&s.1, "/standin/network", r#"{"up":false}"#).await;
+    let mut mine = empty.clone();
+    mine.strokes.push(stroke("aaaaaaaaaaaa"));
+    let kept = h
+        .notes_save_ink(path.clone(), mine, vec!["aaaaaaaaaaaa".into()], vec![])
+        .await
+        .expect("a save with Hearth out of reach keeps the drawing");
+    assert_eq!(kept.strokes.len(), 1);
+    // The editor opened again, still offline: as drawn.
+    assert_eq!(h.notes_read_ink(path.clone()).await.unwrap().strokes.len(), 1);
+    post(&s.1, "/standin/network", r#"{"up":true}"#).await;
+    // Meanwhile another device draws in the same drawing.
+    let (other, _) = device(&s.1, tempfile::tempdir().unwrap().path(), false).await;
+    let mut theirs = empty.clone();
+    theirs.strokes.push(stroke("bbbbbbbbbbbb"));
+    other.notes_save_ink(path.clone(), theirs, vec!["bbbbbbbbbbbb".into()], vec![]).await.unwrap();
+    // Hearth is back: the refresh sends what waited.
+    h.notes_refresh().await.unwrap();
+    let mut ids: Vec<String> = other.notes_read_ink(path).await.unwrap().strokes.into_iter().map(|s| s.id).collect();
+    ids.sort();
+    assert_eq!(ids, ["aaaaaaaaaaaa", "bbbbbbbbbbbb"]);
     e.close();
     finish(run).await;
 }

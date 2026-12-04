@@ -11,6 +11,7 @@ import android.provider.ContactsContract.CommonDataKinds.StructuredName
 import android.util.Base64
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.danvics.hearth.accounts.ContactsStore
 import com.danvics.hearth.accounts.OpenTasks
 import com.danvics.hearth.accounts.SystemAccount
 import com.danvics.hearth.core.CoreException
@@ -63,6 +64,54 @@ class DavSyncTest {
 
     private val book = "/remote.php/dav/addressbooks/users/demo/contacts/"
     private val personal = "/remote.php/dav/calendars/demo/personal/"
+
+    /**
+     * An edit made while its contact's earlier edit is on its way to
+     * Hearth is still sent afterwards: the sync's steps are taken one by
+     * one here, with the second edit between reading the changes and
+     * storing the outcome (which once marked the row clean, so the second
+     * edit never left the phone).
+     */
+    @Test
+    fun anEditMadeDuringASyncIsSentByTheNext() {
+        // Android's own sync of contacts stays out of the steps below.
+        ContentResolver.setSyncAutomatically(account, ContactsContract.AUTHORITY, false)
+        val ada = DavDevice.rawContact(resolver, account, "Ada Lovelace")!!
+        fun number(n: String) = resolver.update(
+            ContactsContract.Data.CONTENT_URI,
+            ContentValues().apply { put(Phone.NUMBER, n) },
+            "${ContactsContract.Data.RAW_CONTACT_ID} = ? AND ${ContactsContract.Data.MIMETYPE} = ?",
+            arrayOf(ada.toString(), Phone.CONTENT_ITEM_TYPE),
+        )
+        number("+44 20 7946 0001")
+        val provider = resolver.acquireContentProviderClient(ContactsContract.AUTHORITY)!!
+        try {
+            val store = ContactsStore(provider, account)
+            DavSync(SystemAccount.config(ctx, account)).use { sync ->
+                runBlocking {
+                    val cols = sync.collections().filter(store::accepts)
+                    val col = cols.single { it.href == book }
+                    val first = store.changes(col, cols, sync)
+                    assertEquals("Ada's edit is to be sent", 1, first.size)
+                    // Edited again while the first edit is on its way.
+                    number("+44 20 7946 0002")
+                    val out = sync.sync(col, store.want, first)
+                    sync.confirm(out.id, store.apply(col, out))
+                    assertTrue(dav("GET", "${book}ada.vcf").second.contains("+44 20 7946 0001"))
+                    val second = store.changes(col, cols, sync)
+                    assertEquals("the edit made meanwhile is still to be sent", 1, second.size)
+                    val out2 = sync.sync(col, store.want, second)
+                    sync.confirm(out2.id, store.apply(col, out2))
+                    assertTrue("nothing is left to send", store.changes(col, cols, sync).isEmpty())
+                }
+            }
+        } finally {
+            provider.close()
+        }
+        val card = dav("GET", "${book}ada.vcf").second
+        assertTrue(card, card.contains("+44 20 7946 0002"))
+        assertEquals("+44 20 7946 0002", DavDevice.phones(resolver, ada).single())
+    }
 
     @Test
     fun contactsBothWays() {

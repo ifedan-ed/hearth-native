@@ -265,7 +265,14 @@ impl Notes {
     }
 
     /// Notes' answers, or None for any other path.
-    pub(crate) fn route(&mut self, m: &Method, url: &url::Url, token: &str, raw: &[u8]) -> Option<Answer> {
+    pub(crate) fn route(
+        &mut self,
+        m: &Method,
+        url: &url::Url,
+        token: &str,
+        if_match: Option<&str>,
+        raw: &[u8],
+    ) -> Option<Answer> {
         let path = url.path();
         let q: HashMap<String, String> = url.query_pairs().into_owned().collect();
         let body: Value = serde_json::from_slice(raw).unwrap_or(Value::Null);
@@ -275,19 +282,36 @@ impl Notes {
                 Method::Get => match self.files.get(&fp) {
                     Some(b) => Response::new(
                         200.into(),
-                        vec![Header::from_bytes("Content-Type", "application/octet-stream").unwrap()],
+                        vec![
+                            Header::from_bytes("Content-Type", "application/octet-stream").unwrap(),
+                            Header::from_bytes("ETag", format!("\"{}\"", file_etag(b))).unwrap(),
+                        ],
                         Box::new(std::io::Cursor::new(b.clone())) as Box<dyn std::io::Read + Send>,
                         Some(b.len()),
                         None,
                     ),
                     None => err(404, "not_found", "No such file"),
                 },
+                // As Hearth's upload: If-Match replaces only that version,
+                // overwrite=false never replaces a file.
                 Method::Put => {
+                    let have = self.files.get(&fp).map(|b| file_etag(b));
+                    let overwrite = q.get("overwrite").is_none_or(|v| v == "true");
+                    match if_match {
+                        Some(want) if have.as_deref() != Some(want.trim_matches('"')) => {
+                            return Some(err(412, "changed", "The file changed meanwhile"));
+                        }
+                        None if have.is_some() && !overwrite => {
+                            return Some(err(409, "exists", "A file of that name exists"));
+                        }
+                        _ => {}
+                    }
+                    let etag = file_etag(raw);
                     self.files.insert(fp.clone(), raw.to_vec());
                     json_answer(
                         200,
                         &json!({"id": 1, "path": fp, "name": fp.rsplit('/').next(), "isDir": false,
-                        "size": raw.len(), "mtime": rfc3339(now_ms()), "etag": format!("\"f{}\"", raw.len()), "mime": "image/svg+xml"}),
+                        "size": raw.len(), "mtime": rfc3339(now_ms()), "etag": etag, "mime": "image/svg+xml"}),
                     )
                 }
                 _ => err(405, "method", "Not allowed"),
@@ -506,6 +530,13 @@ impl Notes {
         self.streams.push((token.to_string(), tx));
     }
 
+    /// Ends every open event stream (the network went: main.rs).
+    pub(crate) fn end_streams(&mut self) {
+        for (_, tx) in self.streams.drain(..) {
+            let _ = tx.send(crate::END_STREAM.into());
+        }
+    }
+
     /// The list budget's world: `count` more pages in a section of their
     /// own (Archive, in Work), a minute apart.
     fn many(&mut self, count: i64) -> Answer {
@@ -588,4 +619,10 @@ fn b64(b: &[u8]) -> String {
 fn unb64(s: &str) -> Vec<u8> {
     use base64::Engine;
     base64::engine::general_purpose::STANDARD.decode(s).unwrap_or_default()
+}
+
+/// A stored file's etag: from its bytes, so every write changes it.
+fn file_etag(bytes: &[u8]) -> String {
+    let h = bytes.iter().fold(0xcbf29ce484222325u64, |h, b| (h ^ u64::from(*b)).wrapping_mul(0x100000001b3));
+    format!("n{h:016x}")
 }

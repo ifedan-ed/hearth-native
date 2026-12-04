@@ -824,6 +824,15 @@ impl Hearth {
         Ok(id)
     }
 
+    /// Saves bytes the system's file browser wrote from an older version
+    /// of the file than this device now holds: they never replace the
+    /// newer version; the edit waits as a conflict to settle.
+    pub fn save_older_edit(&self, path: String, local: String) -> Result<i64, CoreError> {
+        let id = self.files()?.save_older_edit(&path, &PathBuf::from(local))?;
+        self.observer.transfers_changed();
+        Ok(id)
+    }
+
     /// Queues a download of `path` into `dest` (a file the person picked).
     pub fn download_to(&self, path: String, dest: String) -> Result<i64, CoreError> {
         let f = self.files()?;
@@ -840,7 +849,7 @@ impl Hearth {
 
     /// Stops a transfer.
     pub fn cancel_transfer(&self, id: i64) -> Result<(), CoreError> {
-        self.files()?.transfers().cancel(id)?;
+        self.files()?.cancel(id)?;
         self.observer.transfers_changed();
         Ok(())
     }
@@ -859,7 +868,7 @@ impl Hearth {
             Resolution::Replace => transfers::Resolution::Replace,
             Resolution::Discard => transfers::Resolution::Discard,
         };
-        self.files()?.transfers().resolve(id, how)?;
+        self.files()?.resolve(id, how)?;
         self.observer.transfers_changed();
         Ok(())
     }

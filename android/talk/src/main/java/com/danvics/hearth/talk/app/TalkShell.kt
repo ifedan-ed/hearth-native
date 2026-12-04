@@ -42,6 +42,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.danvics.hearth.platform.rememberCameraShot
 import com.danvics.hearth.talk.R
 import com.danvics.hearth.talk.attach.AttachSheet
 import com.danvics.hearth.talk.call.CallModel
@@ -220,7 +221,7 @@ private fun ChatHost(
 ) {
     val context = LocalContext.current
     var attaching by remember { mutableStateOf(false) }
-    var shot by remember { mutableStateOf<java.io.File?>(null) }
+    var shot by rememberCameraShot()
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
         shot?.let { f -> if (ok) model.sendFile(Media.picked(f, "image/jpeg")) else f.delete() }
         shot = null

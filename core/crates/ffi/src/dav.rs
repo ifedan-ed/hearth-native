@@ -556,6 +556,9 @@ pub struct DavOutcome {
     pub changed: Vec<DavRemote>,
     /// Removed on Hearth.
     pub removed: Vec<String>,
+    /// The sync stopped early (Hearth out of reach midway): store what
+    /// is here, confirm it, and have the sync run again soon.
+    pub incomplete: bool,
 }
 
 /// The sync the system account's adapters run. Made per sync from the
@@ -650,14 +653,22 @@ impl DavSync {
                 .map(|r| DavRemote { href: r.href, etag: r.etag, item: r.item.into() })
                 .collect(),
             removed: out.removed,
+            incomplete: out.incomplete,
         })
     }
 
     /// The platform stored an outcome: its versions and token are kept.
-    pub fn confirm(&self, id: u64) -> Result<(), CoreError> {
+    /// `kept_back`: resources whose version (Hearth's, or a merged one)
+    /// the platform did not store because their rows were edited during
+    /// the sync; the core keeps the version those edits were made from,
+    /// and the next sync merges them with Hearth's.
+    pub fn confirm(&self, id: u64, kept_back: Vec<String>) -> Result<(), CoreError> {
         let saved = self.waiting.lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
         match saved {
-            Some(s) => Ok(self.sync.confirm(&s)?),
+            Some(mut s) => {
+                dav::Sync::keep_back(&mut s, &kept_back);
+                Ok(self.sync.confirm(&s)?)
+            }
             None => Err(CoreError::Internal { message: format!("no sync outcome {id} waits") }),
         }
     }

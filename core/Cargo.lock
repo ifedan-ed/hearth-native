@@ -1470,6 +1470,7 @@ dependencies = [
  "hearth-core-ffi",
  "hearth-core-notes",
  "hearth-core-pdf",
+ "hearth-core-store",
  "hearth-core-talk",
  "hearth-core-tasks",
  "hearth-crypt",

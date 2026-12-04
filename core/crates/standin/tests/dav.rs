@@ -126,21 +126,21 @@ async fn contacts_and_events_both_ways() {
     assert_eq!(first.changed.len(), 1);
     let ada = first.changed[0].clone();
     assert_eq!(contact(&ada.item).formatted_name, "Ada Lovelace");
-    sync.confirm(first.id).unwrap();
+    sync.confirm(first.id, vec![]).unwrap();
     let events = sync.sync(personal.clone(), DavWant::Events, vec![]).await.unwrap();
     assert_eq!(events.changed.len(), 1, "the task in the same calendar is not an event");
     let DavItem::Events { events: ev } = &events.changed[0].item else { panic!() };
     assert_eq!(ev[0].start.local, "2026-12-01T09:00:00");
     assert_eq!(ev[0].start.zone, "Europe/London");
     assert_eq!(ev[0].alarms, vec![10]);
-    sync.confirm(events.id).unwrap();
+    sync.confirm(events.id, vec![]).unwrap();
 
     // Nothing changed: no work (the ctag is unchanged).
     let cols = sync.collections().await.unwrap();
     let book = cols.iter().find(|c| c.address_book).cloned().unwrap();
     let again = sync.sync(book.clone(), DavWant::Contacts, vec![]).await.unwrap();
     assert!(again.changed.is_empty() && again.removed.is_empty());
-    sync.confirm(again.id).unwrap();
+    sync.confirm(again.id, vec![]).unwrap();
 
     // A contact made on the phone, and an edit of Ada.
     let mut edited = contact(&ada.item).clone();
@@ -191,7 +191,7 @@ async fn contacts_and_events_both_ways() {
         .unwrap();
     assert_eq!(up.uploaded.len(), 2, "{up:?}");
     assert!(up.changed.is_empty(), "our own writes do not come back down: {:?}", up.changed);
-    sync.confirm(up.id).unwrap();
+    sync.confirm(up.id, vec![]).unwrap();
     let grace_href = up.uploaded.iter().find(|u| u.local_id == 2).unwrap().href.clone();
     let on_hearth = other.get(&ada.href).await.unwrap().unwrap();
     assert!(on_hearth.data.contains("NOTE:First programmer"));
@@ -222,7 +222,7 @@ async fn contacts_and_events_both_ways() {
     assert!(u.merged);
     assert_eq!(contact(&u.item).title, "Countess");
     assert_eq!(contact(&u.item).nickname, "Ada");
-    sync.confirm(merged.id).unwrap();
+    sync.confirm(merged.id, vec![]).unwrap();
     let both = other.get(&ada.href).await.unwrap().unwrap();
     assert!(both.data.contains("TITLE:Countess") && both.data.contains("NICKNAME:Ada"));
 
@@ -246,7 +246,7 @@ async fn contacts_and_events_both_ways() {
     assert_eq!(mixed.dropped, vec![1]);
     assert_eq!(mixed.removed, vec![grace_href.clone()]);
     assert_eq!(contact(&mixed.changed[0].item).title, "Countess of Lovelace");
-    sync.confirm(mixed.id).unwrap();
+    sync.confirm(mixed.id, vec![]).unwrap();
 
     // An event made on the phone goes up; deleted on the phone, it goes.
     let new_event = DavEvent {
@@ -281,7 +281,7 @@ async fn contacts_and_events_both_ways() {
         )
         .await
         .unwrap();
-    sync.confirm(made.id).unwrap();
+    sync.confirm(made.id, vec![]).unwrap();
     let ev_href = made.uploaded[0].href.clone();
     assert!(other.get(&ev_href).await.unwrap().unwrap().data.contains("TRIGGER:-PT30M"));
     let gone = sync
@@ -298,7 +298,7 @@ async fn contacts_and_events_both_ways() {
         .await
         .unwrap();
     assert_eq!(gone.deleted, vec![9]);
-    sync.confirm(gone.id).unwrap();
+    sync.confirm(gone.id, vec![]).unwrap();
     assert!(other.get(&ev_href).await.unwrap().is_none());
 
     // An expired token (the stand-in started again from its fixtures):
@@ -309,7 +309,7 @@ async fn contacts_and_events_both_ways() {
     let fresh = sync.sync(book, DavWant::Contacts, vec![]).await.unwrap();
     assert_eq!(fresh.changed.len(), 1);
     assert_eq!(contact(&fresh.changed[0].item).title, "", "the fixture's Ada again");
-    sync.confirm(fresh.id).unwrap();
+    sync.confirm(fresh.id, vec![]).unwrap();
 
     // Revoked: the sync is told it is signed out.
     h.dav_account_revoke(acct.id).await.unwrap();
@@ -380,7 +380,7 @@ async fn tasks_from_every_list_and_events_apart() {
                     DavItem::Contact { .. } => unreachable!(),
                 }
             }
-            sync.confirm(out.id).unwrap();
+            sync.confirm(out.id, vec![]).unwrap();
         }
     }
     titles.sort();
@@ -409,4 +409,185 @@ async fn the_apple_profile_carries_chosen_mailboxes() {
         h.dav_profile("Test phone".into(), vec![offered[0].id + 1]).await,
         Err(CoreError::Refused { status: 422, .. })
     ));
+}
+
+/// A phone's sync of the stand-in's account, and another client of it.
+async fn phone(origin: &str, dir: &std::path::Path) -> (Arc<DavSync>, DavClient, DavCollection) {
+    let h = signed_in(origin, dir).await;
+    let acct = h.dav_account_create("Test phone".into()).await.unwrap();
+    let sync = DavSync::new(DavConfig {
+        data_dir: dir.display().to_string(),
+        user_id: 1,
+        dav_url: acct.dav_url.clone(),
+        username: acct.username.clone(),
+        password: acct.password.clone(),
+        platform: "android".into(),
+        build: 1,
+    })
+    .unwrap();
+    let creds = Credentials { dav_url: acct.dav_url, username: acct.username, password: acct.password };
+    let other = DavClient::new(&creds, "test").unwrap();
+    let book = sync.collections().await.unwrap().into_iter().find(|c| c.address_book).unwrap();
+    (sync, other, book)
+}
+
+/// A contact made on the phone, with nothing but a name (and the UID the
+/// phone keeps for a new row before it is sent).
+fn made_on_phone(uid: &str, name: &str) -> DavItem {
+    DavItem::Contact {
+        contact: DavContact {
+            uid: uid.into(),
+            formatted_name: name.into(),
+            name: DavName {
+                family: name.into(),
+                given: String::new(),
+                additional: String::new(),
+                prefix: String::new(),
+                suffix: String::new(),
+            },
+            nickname: String::new(),
+            organization: String::new(),
+            department: String::new(),
+            title: String::new(),
+            phones: vec![],
+            emails: vec![],
+            urls: vec![],
+            addresses: vec![],
+            birthday: String::new(),
+            note: String::new(),
+            photo: vec![],
+            categories: vec![],
+        },
+    }
+}
+
+/// Tells the stand-in to do the next DAV request of `method` and lose
+/// its answer.
+async fn lose(origin: &str, method: &str) {
+    let r = reqwest::Client::new()
+        .post(format!("{origin}/standin/dav/lose"))
+        .body(format!(r#"{{"method":"{method}"}}"#))
+        .send()
+        .await
+        .unwrap();
+    assert!(r.status().is_success());
+}
+
+/// The network goes after a new contact was written and before Hearth's
+/// changes were read: the run still tells the phone where the contact
+/// is, so the next run does not send it again as new. (The whole outcome
+/// was once thrown away, and the contact then existed twice.)
+#[tokio::test(flavor = "multi_thread")]
+async fn a_run_cut_short_after_its_writes_tells_what_was_sent() {
+    let s = standin();
+    let dir = tempfile::tempdir().unwrap();
+    let (sync, other, book) = phone(&s.1, dir.path()).await;
+    let first = sync.sync(book.clone(), DavWant::Contacts, vec![]).await.unwrap();
+    sync.confirm(first.id, vec![]).unwrap();
+    let before = other.changes(&book.href, "").await.unwrap().changed.len();
+
+    lose(&s.1, "REPORT").await;
+    let new = |id| DavLocalChange { local_id: id, href: None, etag: None, item: Some(made_on_phone("", "Hopper")) };
+    let cut = sync.sync(book.clone(), DavWant::Contacts, vec![new(7)]).await.expect("the run answers with what it did");
+    assert!(cut.incomplete);
+    assert_eq!(cut.uploaded.len(), 1, "{cut:?}");
+    assert!(cut.changed.is_empty() && cut.removed.is_empty() && cut.failed.is_empty());
+    let sent = cut.uploaded[0].clone();
+    sync.confirm(cut.id, vec![]).unwrap();
+
+    // The next run: the row has its path now, and nothing is sent twice.
+    let book = sync.collections().await.unwrap().into_iter().find(|c| c.address_book).unwrap();
+    let next = sync.sync(book.clone(), DavWant::Contacts, vec![]).await.unwrap();
+    assert!(!next.incomplete);
+    assert!(next.changed.is_empty(), "the phone's own write does not come back down: {:?}", next.changed);
+    sync.confirm(next.id, vec![]).unwrap();
+    let now = other.changes(&book.href, "").await.unwrap().changed;
+    assert_eq!(now.len(), before + 1, "the contact is on Hearth once");
+    assert!(now.iter().any(|(h, _)| *h == sent.href));
+
+    // Nothing of a run reached Hearth: it fails whole, as before.
+    post_network(&s.1, false).await;
+    assert!(sync.sync(book.clone(), DavWant::Contacts, vec![new(8)]).await.is_err());
+    post_network(&s.1, true).await;
+}
+
+async fn post_network(origin: &str, up: bool) {
+    let r = reqwest::Client::new()
+        .post(format!("{origin}/standin/network"))
+        .body(format!(r#"{{"up":{up}}}"#))
+        .send()
+        .await
+        .unwrap();
+    assert!(r.status().is_success());
+}
+
+/// A new contact's write arrives and its answer is lost: the run fails,
+/// and the next one, sending the same contact under the UID the phone
+/// kept, finds its own write and settles it as that resource. (The write
+/// was once refused for ever as "already there", the row never clean.)
+#[tokio::test(flavor = "multi_thread")]
+async fn a_write_whose_answer_was_lost_is_not_made_twice() {
+    let s = standin();
+    let dir = tempfile::tempdir().unwrap();
+    let (sync, other, book) = phone(&s.1, dir.path()).await;
+    let first = sync.sync(book.clone(), DavWant::Contacts, vec![]).await.unwrap();
+    sync.confirm(first.id, vec![]).unwrap();
+    let before = other.changes(&book.href, "").await.unwrap().changed.len();
+    let new = || DavLocalChange {
+        local_id: 7,
+        href: None,
+        etag: None,
+        item: Some(made_on_phone("0b9f6c1e-phone-made", "Hopper")),
+    };
+
+    lose(&s.1, "PUT").await;
+    assert!(sync.sync(book.clone(), DavWant::Contacts, vec![new()]).await.is_err(), "the answer never came");
+    assert_eq!(other.changes(&book.href, "").await.unwrap().changed.len(), before + 1, "the write did arrive");
+
+    let again = sync.sync(book.clone(), DavWant::Contacts, vec![new()]).await.unwrap();
+    assert_eq!(again.uploaded.len(), 1, "{again:?}");
+    assert!(again.failed.is_empty());
+    assert!(again.uploaded[0].href.ends_with("/0b9f6c1e-phone-made.vcf"));
+    sync.confirm(again.id, vec![]).unwrap();
+    assert_eq!(other.changes(&book.href, "").await.unwrap().changed.len(), before + 1, "and is there once");
+}
+
+/// A contact changed on Hearth whose row the phone could not overwrite
+/// (it was edited during the sync) is kept back from the confirm: the
+/// phone's edit is then merged with Hearth's change three ways, where a
+/// confirm of everything made Hearth's change the edit's base and the
+/// edit's older values went over it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_change_kept_back_is_merged_with_the_edit_made_meanwhile() {
+    let s = standin();
+    let dir = tempfile::tempdir().unwrap();
+    let (sync, other, book) = phone(&s.1, dir.path()).await;
+    let first = sync.sync(book.clone(), DavWant::Contacts, vec![]).await.unwrap();
+    let ada = first.changed[0].clone();
+    sync.confirm(first.id, vec![]).unwrap();
+
+    // Hearth gives Ada a title; the phone's row gets a nickname while
+    // that comes down, so the phone does not take Hearth's version.
+    let on_hearth = other.get(&ada.href).await.unwrap().unwrap();
+    let titled = on_hearth.data.replace("END:VCARD", "TITLE:Countess\r\nEND:VCARD");
+    other.put(&ada.href, Kind::AddressBook, titled, &Condition::Version(on_hearth.etag.clone())).await.unwrap();
+    let book = sync.collections().await.unwrap().into_iter().find(|c| c.address_book).unwrap();
+    let down = sync.sync(book.clone(), DavWant::Contacts, vec![]).await.unwrap();
+    assert_eq!(down.changed.len(), 1);
+    sync.confirm(down.id, vec![ada.href.clone()]).unwrap();
+
+    let mut nick = contact(&ada.item).clone();
+    nick.nickname = "Ada".into();
+    let edit = DavLocalChange {
+        local_id: 1,
+        href: Some(ada.href.clone()),
+        etag: Some(ada.etag.clone()),
+        item: Some(DavItem::Contact { contact: nick }),
+    };
+    let up = sync.sync(book.clone(), DavWant::Contacts, vec![edit]).await.unwrap();
+    assert!(up.uploaded[0].merged, "{up:?}");
+    sync.confirm(up.id, vec![]).unwrap();
+    let both = other.get(&ada.href).await.unwrap().unwrap();
+    assert!(both.data.contains("TITLE:Countess"), "Hearth's change stays: {}", both.data);
+    assert!(both.data.contains("NICKNAME:Ada"), "and the phone's edit is there: {}", both.data);
 }

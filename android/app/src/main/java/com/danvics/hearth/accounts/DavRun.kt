@@ -30,12 +30,38 @@ interface DavStore {
      *  to match [cols]. */
     fun prepare(cols: List<DavCollection>)
 
-    /** The rows changed on the device in [col], as the core takes them. */
+    /**
+     * The rows changed on the device in [col], as the core takes them.
+     *
+     * A row is marked as being sent and made clean before it is read
+     * (see [SENDING]): an edit made while the sync runs makes it dirty
+     * again, and so is sent by the next sync whatever this one does. A
+     * new row is given its UID here, before it is sent, so a write whose
+     * answer is lost is found again under the same name.
+     */
     fun changes(col: DavCollection, cols: List<DavCollection>, sync: DavSyncInterface): List<DavLocalChange>
 
-    /** Stores what the sync of [col] did. */
-    fun apply(col: DavCollection, outcome: DavOutcome)
+    /**
+     * Stores what the sync of [col] did. A row edited on the device
+     * since [changes] read it is never overwritten or removed here: the
+     * resources whose version from Hearth (or a merged one) could not be
+     * stored for that reason are answered, for [DavSyncInterface.confirm]
+     * to keep back, and the next sync merges the edit with them.
+     */
+    fun apply(col: DavCollection, outcome: DavOutcome): List<String>
 }
+
+/**
+ * The mark of a row whose change is being sent, in a sync column of its
+ * own (RawContacts.SYNC3, Events.SYNC_DATA2, a task's sync2). The row's
+ * dirty flag is cleared when the mark is set and never by an outcome, so
+ * only an edit sets it again; a marked row is sent until an outcome says
+ * Hearth has it (a failed or killed sync leaves the mark).
+ */
+const val SENDING = "sending"
+
+/** A UID for a row made on the device (RFC 4122, version 4). */
+fun newUid(): String = java.util.UUID.randomUUID().toString()
 
 /**
  * One sync of [store] for [account], as a sync adapter runs it: every
@@ -56,11 +82,17 @@ fun runSync(context: Context, account: Account, authority: String, store: DavSto
             for (col in cols) {
                 val local = store.changes(col, cols, sync)
                 val out = sync.sync(col, store.want, local)
-                store.apply(col, out)
-                sync.confirm(out.id)
+                val keptBack = store.apply(col, out)
+                sync.confirm(out.id, keptBack)
                 result.stats.numInserts += out.changed.size.toLong()
                 result.stats.numDeletes += (out.removed.size + out.deleted.size).toLong()
                 result.stats.numUpdates += out.uploaded.size.toLong()
+                // Hearth went out of reach midway: what was done is
+                // stored, and Android is told to run the sync again soon.
+                if (out.incomplete) {
+                    result.stats.numIoExceptions++
+                    return@runBlocking
+                }
             }
             SystemAccount.filled(context, account, authority)
             Log.i(TAG, "$authority: ${cols.size} collections, ${result.stats.numInserts} in, ${result.stats.numUpdates} up, ${result.stats.numDeletes} gone, ${System.currentTimeMillis() - started} ms")
