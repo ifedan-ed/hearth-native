@@ -54,6 +54,9 @@ import com.danvics.hearth.R
 import com.danvics.hearth.core.Account
 import com.danvics.hearth.core.FileEntry
 import com.danvics.hearth.files.CollectOpenings
+import com.danvics.hearth.pdf.PdfHolder
+import com.danvics.hearth.pdf.PdfScreen
+import com.danvics.hearth.transfers.Work
 import com.danvics.hearth.files.FilesModel
 import com.danvics.hearth.files.FilesScreen
 import com.danvics.hearth.files.NameDialog
@@ -290,6 +293,11 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
     var webName by rememberSaveable { mutableStateOf<String?>(null) }
     // The open went to the kept page (KeptOffice), not a page of its own.
     var webKept by rememberSaveable { mutableStateOf(false) }
+    // A PDF open on the PDF screen, by path (kept when the activity is made again).
+    var pdfPath by rememberSaveable { mutableStateOf<String?>(null) }
+    val pdfs: PdfHolder = viewModel(key = "pdf-${services.origin}-${s.epoch}") {
+        PdfHolder(services.hearth, app.cacheDir) { Work.transfers(app) }
+    }
     var newSheet by remember { mutableStateOf(false) }
     var newFolderIn by remember { mutableStateOf<String?>(null) }
     // A scan made, waiting for its name and folder (the save dialog).
@@ -315,7 +323,7 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
         webKept = kept.open(next)
         web = next
         webName = name
-    })
+    }, onPdf = { pdfPath = it.path })
 
     // A link, opened now or before signing in, is followed here.
     val link by links.route.collectAsState()
@@ -349,8 +357,13 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
                 // A link to a place the app keeps opens that place; any
                 // other page of Hearth opens over everything.
                 val area = areas.firstOrNull { it.path == l.next.substringBefore('?') }
+                val pdfId = PDF_LINK.matchEntire(l.next.substringBefore('?'))?.groupValues?.get(1)?.toLongOrNull()
+                val pdfEntry = pdfId?.let { runCatching { services.hearth.fileEntryById(it) }.getOrNull() }
                 if (notes != null && l.next.substringBefore('?') == NOTES_PATH) {
                     place = Places.NOTES
+                } else if (pdfEntry != null) {
+                    // A PDF this device knows opens on the PDF screen.
+                    pdfPath = pdfEntry.path
                 } else if (area != null) {
                     place = area.place
                 } else {
@@ -375,6 +388,16 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
         // Office, the PDF app and the reader open from Files, so the kept
         // page comes with Files (Hearth lists none of them as apps).
         if (s.account.apps.any { it.id == "files" }) runCatching { kept.warm() }
+    }
+
+    pdfPath?.let { path ->
+        val entry = remember(path) { runCatching { services.hearth.fileEntry(path) }.getOrNull() }
+        if (entry == null) {
+            pdfPath = null
+        } else {
+            PdfScreen(pdfs.open(entry), services.hearth, onClose = { pdfs.closed(); pdfPath = null })
+            return
+        }
     }
 
     web?.let { next ->
@@ -580,6 +603,9 @@ private const val FILES_APP_SEEN = "files-app-seen"
 
 /** Notes' web path: a Hearth link to it opens the native place. */
 private const val NOTES_PATH = "/notes"
+
+/** Hearth's web address of a file's PDF screen, `/pdf/<id>`. */
+private val PDF_LINK = Regex("/pdf/(\\d+)")
 
 /** How long after the shell's first screen the main web places start loading. */
 private const val PREWARM_AFTER_MS = 1500L

@@ -1,0 +1,92 @@
+package com.danvics.hearth.pdf
+
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.graphics.pdf.PdfRenderer
+import android.os.ParcelFileDescriptor
+import android.util.LruCache
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.withContext
+import java.io.File
+
+/**
+ * The pages as pictures, drawn by Android's PdfRenderer (faster on the
+ * device than a renderer of our own, docs/plans/pdf-native.md section 3)
+ * from the file the model shows, at the width they are shown at.
+ *
+ * PdfRenderer allows one page open at a time and is not safe across
+ * threads, so every drawing runs on one thread of its own. Pictures are
+ * kept by (version, page, width) in a cache sized to an eighth of the
+ * app's memory; a new version (an edit) opens the file again and the old
+ * pictures age out as the new ones come.
+ */
+class PageBitmaps : AutoCloseable {
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val thread = Dispatchers.IO.limitedParallelism(1)
+    private val cache = object : LruCache<String, Bitmap>((Runtime.getRuntime().maxMemory() / 8).toInt()) {
+        override fun sizeOf(key: String, value: Bitmap) = value.byteCount
+    }
+    private var file: File? = null
+    private var version = -1
+    private var fd: ParcelFileDescriptor? = null
+    private var renderer: PdfRenderer? = null
+
+    /** The picture of [page] of [file] at [version], [width] pixels wide,
+     *  when drawn already: no waiting, for the first frame. */
+    fun cached(version: Int, page: Int, width: Int): Bitmap? = cache.get(key(version, page, width))
+
+    /** The picture of [page] of [file] at [version], [width] pixels wide. */
+    suspend fun page(file: File, version: Int, page: Int, width: Int): Bitmap? {
+        cached(version, page, width)?.let { return it }
+        return withContext(thread) {
+            cache.get(key(version, page, width)) ?: draw(file, version, page, width)?.also { cache.put(key(version, page, width), it) }
+        }
+    }
+
+    /** Draws a page (on [thread]; locked with [close], which the screen
+     *  calls from the main thread when it goes). */
+    @Synchronized
+    private fun draw(file: File, version: Int, page: Int, width: Int): Bitmap? {
+        val r = rendererFor(file, version) ?: return null
+        if (page !in 0 until r.pageCount || width <= 0) return null
+        return r.openPage(page).use { p ->
+            val height = (width.toLong() * p.height / p.width).toInt().coerceAtLeast(1)
+            val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            // Paper is white whatever the theme: PdfRenderer leaves it clear.
+            bitmap.eraseColor(Color.WHITE)
+            p.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+            bitmap
+        }
+    }
+
+    /** The renderer of [file] at [version], opened again after a change. */
+    private fun rendererFor(file: File, version: Int): PdfRenderer? {
+        if (version != this.version || file != this.file) {
+            closeRenderer()
+            this.file = file
+            this.version = version
+            renderer = runCatching {
+                val d = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+                fd = d
+                PdfRenderer(d)
+            }.getOrNull()
+        }
+        return renderer
+    }
+
+    private fun closeRenderer() {
+        runCatching { renderer?.close() }
+        runCatching { fd?.close() }
+        renderer = null
+        fd = null
+    }
+
+    @Synchronized
+    override fun close() {
+        cache.evictAll()
+        closeRenderer()
+    }
+
+    private fun key(version: Int, page: Int, width: Int) = "$version:$page:$width"
+}

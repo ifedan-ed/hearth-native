@@ -136,3 +136,11 @@ events stream
 # Calls ringing a closed Talk app: its VoIP token (PushKit on Apple, its
 # FCM token on Android), pushed to straight from Hearth
 push-register
+# Signing a PDF oneself (the PDF screen's Sign): the person's saved
+# signatures, adding one drawn or typed, its picture, the certificates
+# to sign with, and the signing (PAdES on Hearth, which holds the keys)
+signing-marks
+signing-mark-add
+signing-mark-png stream
+signing-certificates
+signing-sign

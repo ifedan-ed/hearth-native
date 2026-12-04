@@ -1,0 +1,392 @@
+package com.danvics.hearth.pdf
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconToggleButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import com.danvics.hearth.R
+import com.danvics.hearth.core.HearthInterface
+import com.danvics.hearth.core.PdfPoint
+import com.danvics.hearth.core.PdfRect
+import com.danvics.hearth.core.SignWith
+import com.danvics.hearth.ui.EmptyState
+import com.danvics.hearth.ui.HearthTopBar
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
+
+/** What the screen's foot shows. */
+private enum class Foot { None, Annotate, Search, Sign }
+
+/**
+ * The PDF screen: the pages (PdfPages, drawn by PdfRenderer), and the
+ * web PDF editor's work on them, natively: search with hits listed as
+ * found, the pages and the contents, a page number to go to, the
+ * annotate bar (pen, highlighter, text, shapes, eraser, undo and redo),
+ * filling the form field by field, and signing. It saves through the
+ * core when it closes and when the app goes to the background.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun PdfScreen(model: PdfModel, core: HearthInterface, onClose: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    val reader = remember { PdfReaderState() }
+    val bitmaps = remember { PageBitmaps() }
+    val wet = remember { Wet() }
+    val snackbar = remember { SnackbarHostState() }
+    val sign = remember { SignState() }
+    var foot by remember { mutableStateOf(Foot.None) }
+    var sheet by remember { mutableStateOf<String?>(null) }
+    var textAt by remember { mutableStateOf<Pair<Int, PdfPoint>?>(null) }
+    var closing by remember { mutableStateOf(false) }
+    val signedWords = stringResource(R.string.pdf_signed)
+    val signedLevel = stringResource(R.string.pdf_signed_level)
+
+    DisposableEffect(Unit) { onDispose { bitmaps.close() } }
+    // The app going to the background saves (the screen may never come back).
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { scope.launch { model.save() } }
+    val close: () -> Unit = {
+        if (!closing) {
+            closing = true
+            model.goToField(null)
+            scope.launch {
+                model.save()
+                onClose()
+            }
+        }
+    }
+    BackHandler {
+        when {
+            model.field != null -> model.goToField(null)
+            foot == Foot.Sign -> foot = Foot.None
+            foot != Foot.None -> { foot = Foot.None; model.tool = Tool.Read; model.search("") }
+            else -> close()
+        }
+    }
+    model.notice?.let { n -> LaunchedEffect(n) { snackbar.showSnackbar(n); model.notice = null } }
+
+    Scaffold(
+        topBar = {
+            if (foot == Foot.Search) SearchBar(model, onBack = { foot = Foot.None; model.search("") })
+            else HearthTopBar(model.entry.name, onBack = close, backTag = "pdf-back") { TopActions(model, foot, { foot = it }, { sheet = it }) }
+        },
+        snackbarHost = { SnackbarHost(snackbar) },
+        modifier = Modifier.testTag("pdf-screen"),
+    ) { padding ->
+        Column(Modifier.padding(padding).fillMaxSize()) {
+            Box(Modifier.weight(1f)) {
+                when (val p = model.phase) {
+                    PdfModel.Phase.Opening -> CircularProgressIndicator(Modifier.align(Alignment.Center))
+                    is PdfModel.Phase.Failed -> EmptyState(R.drawable.ic_file_pdf, p.words)
+                    is PdfModel.Phase.Password -> PasswordDialog(p.wrong, onOpen = { model.open(it) }, onDismiss = close)
+                    PdfModel.Phase.Ready -> {
+                        val accent = MaterialTheme.colorScheme.primary
+                        PdfPages(
+                            model.shown, model.version, model.sizes, bitmaps, reader,
+                            pageInput = { page, scale ->
+                                if (foot == Foot.Sign) signInput(sign, model, page, scale)
+                                else pageTools(model, wet, page, scale, scope) { pg, at -> textAt = pg to at }
+                            },
+                        ) { page, scale ->
+                            PageMarks(model, wet, page, scale, accent)
+                            if (foot == Foot.Sign) SignBox(sign, page, scale)
+                        }
+                        PageChip(reader.visiblePage, model.sizes.size, Modifier.align(Alignment.BottomStart)) { sheet = "jump" }
+                    }
+                }
+            }
+            val field = model.field
+            when {
+                field != null -> FormBar(model, field) { f ->
+                    f.widgets.firstOrNull()?.let { w -> scope.launch { reader.goTo(w.page.toInt(), (w.rect.y0 - 80).coerceAtLeast(0.0)) } }
+                }
+                foot == Foot.Annotate -> AnnotateBar(model) { foot = Foot.None; model.tool = Tool.Read }
+                foot == Foot.Search -> HitsPanel(model.hits, model.searching, model.hit) { h ->
+                    model.hit = h
+                    scope.launch { reader.goTo(h.page.toInt(), (h.quads.firstOrNull()?.topLeft?.y ?: 0.0) - 80) }
+                }
+                foot == Foot.Sign -> SignBar(sign, onSign = {
+                    val place = sign.place ?: return@SignBar
+                    val mark = sign.signature ?: return@SignBar
+                    sign.busy = true
+                    scope.launch {
+                        val level = model.sign(place, mark, sign.with)
+                        sign.busy = false
+                        if (level != null) {
+                            foot = Foot.None
+                            snackbar.showSnackbar(if (level == "picture") signedWords else signedLevel.format(level))
+                        }
+                    }
+                }, onCancel = { foot = Foot.None })
+            }
+        }
+    }
+
+    when (sheet) {
+        "pages" -> PagesSheet(model.shown, model.version, model.sizes, bitmaps, reader.visiblePage, onPick = { p ->
+            sheet = null
+            scope.launch { reader.goTo(p) }
+        }, onDismiss = { sheet = null })
+        "outline" -> OutlineSheet(model.outline, onPick = { e ->
+            sheet = null
+            e.page?.let { p -> scope.launch { reader.goTo(p.toInt(), e.top) } }
+        }, onDismiss = { sheet = null })
+        "jump" -> PageJumpDialog(model.sizes.size, onGo = { p ->
+            sheet = null
+            scope.launch { reader.goTo(p) }
+        }, onDismiss = { sheet = null })
+        "signature" -> SignatureSheet(core, onChosen = { id ->
+            sheet = null
+            sign.signature = id
+            val page = reader.visiblePage
+            model.sizes.getOrNull(page)?.let { s -> sign.placeAt(page, s.width / 2, s.height * 0.75, s.width, s.height) }
+            foot = Foot.Sign
+            scope.launch {
+                sign.certificates = runCatching { core.signCertificates() }.getOrNull()
+                sign.with = sign.certificates?.preferred ?: SignWith.PICTURE
+            }
+        }, onDismiss = { sheet = null })
+    }
+    textAt?.let { (page, at) ->
+        TextBoxDialog(onPlace = { text ->
+            textAt = null
+            val lines = text.lines().size
+            model.textBox(page, PdfRect(at.x, at.y, at.x + TEXT_BOX_WIDTH, at.y + lines * TEXT_LINE + 8), text)
+        }, onDismiss = { textAt = null })
+    }
+    if (model.askSignatures) {
+        AlertDialog(
+            onDismissRequest = model::declineSignatures,
+            title = { Text(stringResource(R.string.pdf_signed_title)) },
+            confirmButton = { TextButton(onClick = model::agreeSignaturesMayBreak, modifier = Modifier.testTag("pdf-signed-change")) { Text(stringResource(R.string.pdf_signed_change)) } },
+            dismissButton = { TextButton(onClick = model::declineSignatures) { Text(stringResource(com.danvics.hearth.shared.R.string.cancel)) } },
+        )
+    }
+}
+
+/** A new text box's width and its line height, in points (12 pt text). */
+private const val TEXT_BOX_WIDTH = 180.0
+private const val TEXT_LINE = 16.0
+
+/** The bar's actions: search, pages, contents, and (when the file may
+ *  change) annotate, fill in and sign. */
+@Composable
+private fun TopActions(model: PdfModel, foot: Foot, setFoot: (Foot) -> Unit, setSheet: (String) -> Unit) {
+    if (model.phase != PdfModel.Phase.Ready) return
+    IconButton(onClick = { setFoot(Foot.Search) }, modifier = Modifier.testTag("pdf-search")) {
+        Icon(painterResource(R.drawable.ic_search), stringResource(R.string.search))
+    }
+    if (model.mayEdit) {
+        IconToggleButton(checked = foot == Foot.Annotate, onCheckedChange = { on ->
+            setFoot(if (on) Foot.Annotate else Foot.None)
+            model.tool = if (on) Tool.Pen else Tool.Read
+        }, modifier = Modifier.testTag("pdf-annotate")) {
+            Icon(painterResource(R.drawable.ic_pen), stringResource(R.string.pdf_annotate))
+        }
+    }
+    var more by remember { mutableStateOf(false) }
+    IconButton(onClick = { more = true }, modifier = Modifier.testTag("pdf-more")) {
+        Icon(painterResource(R.drawable.ic_more), null)
+    }
+    DropdownMenu(more, { more = false }) {
+        DropdownMenuItem(text = { Text(stringResource(R.string.pdf_pages)) }, leadingIcon = { Icon(painterResource(R.drawable.ic_pdf_pages), null) },
+            onClick = { more = false; setSheet("pages") }, modifier = Modifier.testTag("pdf-menu-pages"))
+        if (model.outline.isNotEmpty()) {
+            DropdownMenuItem(text = { Text(stringResource(R.string.pdf_outline)) }, leadingIcon = { Icon(painterResource(R.drawable.ic_pdf_outline), null) },
+                onClick = { more = false; setSheet("outline") }, modifier = Modifier.testTag("pdf-menu-outline"))
+        }
+        DropdownMenuItem(text = { Text(stringResource(R.string.pdf_go_to_page)) }, leadingIcon = { Icon(painterResource(R.drawable.ic_pdf_page_number), null) },
+            onClick = { more = false; setSheet("jump") }, modifier = Modifier.testTag("pdf-menu-jump"))
+        if (model.mayEdit && model.fieldOrder.isNotEmpty()) {
+            DropdownMenuItem(text = { Text(stringResource(R.string.pdf_fill)) }, leadingIcon = { Icon(painterResource(R.drawable.ic_pdf_form), null) },
+                onClick = { more = false; model.tool = Tool.Fill; model.goToField(0) }, modifier = Modifier.testTag("pdf-menu-fill"))
+        }
+        if (model.mayEdit) {
+            DropdownMenuItem(text = { Text(stringResource(R.string.pdf_sign)) }, leadingIcon = { Icon(painterResource(R.drawable.ic_signature), null) },
+                onClick = { more = false; setSheet("signature") }, modifier = Modifier.testTag("pdf-menu-sign"))
+        }
+    }
+}
+
+/** The bar's search field; the hits list below the pages. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SearchBar(model: PdfModel, onBack: () -> Unit) {
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { focus.requestFocus() }
+    TopAppBar(
+        navigationIcon = {
+            IconButton(onClick = onBack, modifier = Modifier.testTag("pdf-search-close")) {
+                Icon(painterResource(R.drawable.ic_arrow_back), stringResource(com.danvics.hearth.shared.R.string.back))
+            }
+        },
+        title = {
+            TextField(
+                value = model.query,
+                onValueChange = { model.search(it) },
+                singleLine = true,
+                placeholder = { Text(stringResource(R.string.search)) },
+                colors = TextFieldDefaults.colors(focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent),
+                modifier = Modifier.fillMaxWidth().focusRequester(focus).testTag("pdf-search-field"),
+            )
+        },
+        colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
+    )
+}
+
+/** The page in view, "3 of 12"; a tap asks for a page to go to. */
+@Composable
+private fun PageChip(page: Int, count: Int, modifier: Modifier, onClick: () -> Unit) {
+    Surface(
+        shape = RoundedCornerShape(50),
+        color = MaterialTheme.colorScheme.inverseSurface.copy(alpha = 0.8f),
+        modifier = modifier.padding(12.dp).clickable(onClick = onClick).testTag("pdf-page-chip"),
+    ) {
+        Text(stringResource(R.string.pdf_page_of, page + 1, count), color = MaterialTheme.colorScheme.inverseOnSurface,
+            style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+    }
+}
+
+/**
+ * The annotate bar: the tools (pen, highlighter, text, the four shapes,
+ * eraser), the colour of the one in hand, undo and redo, and Done.
+ */
+@Composable
+private fun AnnotateBar(model: PdfModel, onDone: () -> Unit) {
+    Surface(tonalElevation = 3.dp, modifier = Modifier.fillMaxWidth().navigationBarsPadding().testTag("pdf-annotate-bar")) {
+        Column(Modifier.padding(vertical = 4.dp)) {
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                val tools = listOf(
+                    Tool.Pen to (R.drawable.ic_pen to R.string.pdf_pen),
+                    Tool.Highlighter to (R.drawable.ic_highlighter to R.string.pdf_highlighter),
+                    Tool.Text to (R.drawable.ic_pdf_textbox to R.string.pdf_text),
+                    Tool.Rectangle to (R.drawable.ic_pdf_rectangle to R.string.pdf_rectangle),
+                    Tool.Oval to (R.drawable.ic_pdf_oval to R.string.pdf_oval),
+                    Tool.Line to (R.drawable.ic_pdf_line to R.string.pdf_line),
+                    Tool.Arrow to (R.drawable.ic_pdf_arrow to R.string.pdf_arrow),
+                    Tool.Eraser to (R.drawable.ic_eraser to R.string.pdf_eraser),
+                )
+                for ((t, look) in tools) {
+                    IconToggleButton(checked = model.tool == t, onCheckedChange = { model.tool = t }, modifier = Modifier.testTag("pdf-tool-${t.name.lowercase()}")) {
+                        Icon(painterResource(look.first), stringResource(look.second))
+                    }
+                }
+                IconButton(onClick = model::undo, enabled = model.canUndo, modifier = Modifier.testTag("pdf-undo")) {
+                    Icon(painterResource(R.drawable.ic_undo), stringResource(R.string.undo))
+                }
+                IconButton(onClick = model::redo, enabled = model.canRedo, modifier = Modifier.testTag("pdf-redo")) {
+                    Icon(painterResource(R.drawable.ic_redo), stringResource(R.string.redo))
+                }
+                TextButton(onClick = onDone, modifier = Modifier.testTag("pdf-annotate-done")) { Text(stringResource(R.string.done)) }
+            }
+            if (model.tool != Tool.Eraser) Swatches(model)
+        }
+    }
+}
+
+/** The colours of the tool in hand (the highlighter keeps its own). */
+@Composable
+private fun Swatches(model: PdfModel) {
+    val marker = model.tool == Tool.Highlighter
+    val chosen = if (marker) model.marker else model.ink
+    Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        for (c in InkColour.entries) {
+            val on = c == chosen
+            Box(
+                Modifier
+                    .size(28.dp)
+                    .background(c.color(), CircleShape)
+                    .border(if (on) 3.dp else 1.dp, if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant, CircleShape)
+                    .clickable { if (marker) model.marker = c else model.ink = c }
+                    .semantics { contentDescription = c.name }
+                    .testTag("pdf-colour-${c.name.lowercase()}"),
+            )
+        }
+    }
+}
+
+/** While placing a signature: a press on a page moves its box there. */
+private fun Modifier.signInput(sign: SignState, model: PdfModel, page: Int, scale: Float): Modifier =
+    pointerInput("sign", page, scale) {
+        detectTapGestures { at ->
+            model.sizes.getOrNull(page)?.let { s -> sign.placeAt(page, (at.x / scale).toDouble(), (at.y / scale).toDouble(), s.width, s.height) }
+        }
+    }
+
+/** The signature's box on its page. */
+@Composable
+private fun androidx.compose.foundation.layout.BoxScope.SignBox(sign: SignState, page: Int, scale: Float) {
+    val p = sign.place?.takeIf { it.page.toInt() == page } ?: return
+    val density = LocalDensity.current
+    with(density) {
+        Box(
+            Modifier
+                .offset { IntOffset((p.x * scale).roundToInt(), (p.y * scale).roundToInt()) }
+                .size((p.width * scale).toFloat().toDp(), (p.height * scale).toFloat().toDp())
+                .border(2.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(4.dp))
+                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.08f))
+                .testTag("pdf-sign-box"),
+        ) {
+            Text(stringResource(R.string.pdf_signature), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium,
+                maxLines = 1, overflow = TextOverflow.Clip, modifier = Modifier.align(Alignment.Center))
+        }
+    }
+}

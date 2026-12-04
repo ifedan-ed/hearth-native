@@ -61,8 +61,19 @@ fn page_content(page: usize) -> Vec<u8> {
 /// a radio group `size` (`small`, `large`) and a combo box `colour`
 /// (Red, Green, Blue).
 pub fn form() -> Vec<u8> {
+    with_form(text(1))
+}
+
+/// [`outlined`] with [`form`]'s fields on its first page: the stand-in's
+/// PDF for the apps' reader, annotate, forms and sign tests.
+pub fn sample() -> Vec<u8> {
+    with_form(outlined())
+}
+
+/// `base` with [`form`]'s four fields added to its first page.
+fn with_form(base: Vec<u8>) -> Vec<u8> {
     use pdfcraft_forms::{NewField, add_field};
-    let mut doc = pdfcraft_cos::Document::open(std::sync::Arc::new(text(1))).expect("the generated page opens");
+    let mut doc = pdfcraft_cos::Document::open(std::sync::Arc::new(base)).expect("the generated page opens");
     let fields: [(NewField, [f64; 4], &str); 5] = [
         (NewField::Text { multiline: false }, [400.0, 600.0, 560.0, 624.0], "name"),
         (NewField::CheckBox, [400.0, 560.0, 418.0, 578.0], "agree"),
@@ -103,5 +114,24 @@ pub fn scripted_form() -> Vec<u8> {
             "<< /FT /Tx /T (total) /Type /Annot /Subtype /Widget /Rect [72 600 300 624] /P 3 0 R /AA << /K 5 0 R >> >>",
         )
         .obj("<< /S /JavaScript /JS (if (event.change == 'x') event.rc = false;) >>")
+        .build()
+}
+
+/// Two pages of [`text`] with an outline: "Harbour" (page 1, its top at
+/// 700 points up the page), under it "Tides" (page 2, fit width at 400),
+/// then "Charts" going to a web address (no page).
+pub fn outlined() -> Vec<u8> {
+    Builder::new()
+        .obj("<< /Type /Catalog /Pages 2 0 R /Outlines 8 0 R >>")
+        .obj("<< /Type /Pages /Kids [4 0 R 6 0 R] /Count 2 >>")
+        .obj("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>")
+        .obj("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents 5 0 R >>")
+        .stream("", page_content(0))
+        .obj("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents 7 0 R >>")
+        .stream("", page_content(1))
+        .obj("<< /Type /Outlines /First 9 0 R /Last 11 0 R /Count 3 >>")
+        .obj("<< /Title (Harbour) /Parent 8 0 R /Next 11 0 R /First 10 0 R /Last 10 0 R /Count 1 /Dest [4 0 R /XYZ 0 700 0] >>")
+        .obj("<< /Title (Tides) /Parent 9 0 R /Dest [6 0 R /FitH 400] >>")
+        .obj("<< /Title (Charts) /Parent 8 0 R /Prev 9 0 R /A << /S /URI /URI (https://charts.example/) >> >>")
         .build()
 }

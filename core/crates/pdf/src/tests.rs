@@ -273,3 +273,91 @@ fn files_that_are_not_pdfs() {
     let missing = Pdf::open(std::path::Path::new("/nonexistent/x.pdf"), None);
     assert!(matches!(missing, Err(PdfError::Io(_))));
 }
+
+#[test]
+fn outline_flattened_with_places() {
+    let pdf = open(corpus::outlined());
+    let got: Vec<_> = pdf.outline().iter().map(|e| (e.title.as_str(), e.depth, e.page, e.top)).collect();
+    assert_eq!(got, vec![("Harbour", 0, Some(0), Some(92.0)), ("Tides", 1, Some(1), Some(392.0)), ("Charts", 0, None, None)]);
+    assert!(open(corpus::text(1)).outline().is_empty());
+}
+
+#[test]
+fn shapes_text_boxes_and_the_eraser() {
+    let mut pdf = open(corpus::text(1));
+    let style = CommentStyle::default();
+    pdf.add_shape(0, DrawnShape::Rectangle([100.0, 100.0, 200.0, 150.0]), style, "", "ada").unwrap();
+    pdf.add_shape(0, DrawnShape::Oval([300.0, 300.0, 350.0, 340.0]), style, "", "ada").unwrap();
+    pdf.add_shape(0, DrawnShape::Arrow { from: [50.0, 500.0], to: [150.0, 520.0] }, style, "", "ada").unwrap();
+    pdf.add_shape(0, DrawnShape::Line { from: [50.0, 600.0], to: [150.0, 600.0] }, style, "", "ada").unwrap();
+    pdf.add_text_box(0, [400.0, 100.0, 550.0, 130.0], "Low tide at six", None, style, "ada").unwrap();
+    // (Listed in the engine's order, which is not the order of adding.)
+    let kinds = |pdf: &Pdf| {
+        let mut k: Vec<_> = pdf.comments().iter().map(|c| c.kind.clone()).collect();
+        k.sort();
+        k
+    };
+    assert_eq!(kinds(&pdf), ["Circle", "FreeText", "Line", "Line", "Square"]);
+    // The box stays where it was drawn (view space in, view space out).
+    let square = pdf.comments().into_iter().find(|c| c.kind == "Square").unwrap();
+    assert!((square.rect[0] - 100.0).abs() < 2.0 && (square.rect[3] - 150.0).abs() < 2.0, "{:?}", square.rect);
+    // The eraser: the comment under the point, then deleted.
+    let hit = pdf.comment_at(0, [320.0, 320.0], 4.0).expect("the oval is under the point");
+    assert_eq!(hit.kind, "Circle");
+    assert!(pdf.comment_at(0, [10.0, 10.0], 4.0).is_none());
+    pdf.delete_comment(0, hit.index).unwrap();
+    assert_eq!(kinds(&pdf), ["FreeText", "Line", "Line", "Square"]);
+    assert!(matches!(pdf.add_text_box(0, [0.0, 0.0, 9.0, 9.0], " ", None, style, "a"), Err(PdfError::Invalid(_))));
+    // Saved and opened again, the comments are in the file.
+    let saved = pdf.save().unwrap();
+    assert_eq!(open(saved.bytes.to_vec()).comments().len(), 4);
+}
+
+#[test]
+fn undo_and_redo_until_saved() {
+    let mut pdf = open(corpus::form());
+    assert!(!pdf.can_undo() && !pdf.undo());
+    pdf.add_ink(0, &[vec![[10.0, 10.0], [20.0, 20.0]]], CommentStyle::default(), "", "ada").unwrap();
+    pdf.fill(&[("name".into(), FieldInput::Text("Ada".into()))]).unwrap();
+    assert!(pdf.is_modified() && pdf.can_undo());
+    assert!(pdf.undo());
+    assert_eq!(pdf.form_fields().iter().find(|f| f.name == "name").unwrap().value, Vec::<String>::new());
+    assert_eq!(pdf.comments().len(), 1);
+    assert!(pdf.undo());
+    assert!(pdf.comments().is_empty() && !pdf.is_modified() && pdf.can_redo());
+    assert!(pdf.redo());
+    assert_eq!(pdf.comments().len(), 1);
+    // A new edit ends what can be redone.
+    pdf.add_note(0, [72.0, 72.0], "Tide", None, "ada").unwrap();
+    assert!(!pdf.can_redo());
+    // A refused edit leaves no step behind.
+    let steps_before = pdf.can_undo();
+    assert!(pdf.fill(&[("nobody".into(), FieldInput::Check(true))]).is_err());
+    assert_eq!(pdf.can_undo(), steps_before);
+    pdf.save().unwrap();
+    assert!(!pdf.can_undo() && !pdf.can_redo());
+}
+
+#[test]
+fn the_sample_has_pages_an_outline_and_a_form() {
+    let pdf = open(corpus::sample());
+    assert_eq!(pdf.page_count(), 2);
+    assert_eq!(pdf.outline().len(), 3);
+    let names: Vec<_> = pdf.form_fields().into_iter().map(|f| f.name).collect();
+    assert_eq!(names, ["name", "agree", "size", "colour"]);
+}
+
+#[test]
+fn shown_bytes_carry_the_edits_without_saving() {
+    let bytes = corpus::text(1);
+    let mut pdf = open(bytes.clone());
+    assert_eq!(*pdf.shown_bytes().unwrap(), bytes, "nothing changed: the file as it is");
+    pdf.add_note(0, [72.0, 72.0], "Tide", None, "ada").unwrap();
+    let shown = pdf.shown_bytes().unwrap();
+    assert!(shown.starts_with(&bytes) && shown.len() > bytes.len());
+    assert_eq!(open(shown.to_vec()).comments().len(), 1);
+    // Still an edit to undo and to save.
+    assert!(pdf.can_undo() && pdf.is_modified());
+    assert!(pdf.undo());
+    assert_eq!(*pdf.shown_bytes().unwrap(), bytes);
+}

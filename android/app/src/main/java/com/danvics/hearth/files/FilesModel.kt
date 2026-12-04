@@ -261,12 +261,13 @@ class FilesModel(
         }
     }
 
-    /** Opens a file: a PDF or a book as Hearth's web screen, anything else
-     *  from its copy on the device (fetched first when it has none). */
+    /** Opens a file: a PDF on the PDF screen, an office document or a book
+     *  as Hearth's web screen, anything else from its copy on the device
+     *  (fetched first when it has none). */
     fun openFile(e: FileEntry) {
         when (WebKind.of(e)) {
             WebKind.Office -> opening.tryEmit(Opening.Web("/office/${e.id}", e.name))
-            WebKind.Pdf -> opening.tryEmit(Opening.Web("/pdf/${e.id}", e.name))
+            WebKind.Pdf -> opening.tryEmit(Opening.Pdf(e))
             WebKind.Book -> opening.tryEmit(Opening.Web("/reader/${e.id}", e.name))
             null -> fetch(e) { Opening.View(e, it) }
         }

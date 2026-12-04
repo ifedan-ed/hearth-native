@@ -1,0 +1,141 @@
+package com.danvics.hearth
+
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.danvics.hearth.Flows.WAIT
+import com.danvics.hearth.Flows.files
+import com.danvics.hearth.Flows.openRow
+import com.danvics.hearth.Flows.password
+import com.danvics.hearth.Flows.until
+import com.danvics.hearth.app.Timings
+import com.danvics.hearth.pdf.FIRST_PAGE
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * The PDF screen on a device against the stand-in: a PDF opened from
+ * Files, its pages, the contents, the pages sheet and a search; then a
+ * pen stroke, a shape and undo; a form field filled; a signature drawn,
+ * placed and signed; and once back in Files the stand-in reads, as the
+ * web would, the comments, the value and the signing the app made. The
+ * screens are kept (light, dark, large text) and the first page's time
+ * recorded.
+ */
+@OptIn(ExperimentalTestApi::class)
+@RunWith(AndroidJUnit4::class)
+class PdfFlowTest {
+    @get:Rule val compose = createEmptyComposeRule()
+
+    @Before fun clean() {
+        Device.signedOut()
+        Device.resetStandin()
+    }
+
+    @Test
+    fun readAnnotateFillAndSign() {
+        Device.launch().use {
+            compose.until("login")
+            compose.password("demo", "demo")
+            compose.until("home")
+            compose.files()
+            compose.openRow("Documents")
+            compose.openRow("Harbour form.pdf")
+            compose.until("pdf-screen")
+            compose.until("pdf-page-0")
+            compose.waitUntil(WAIT) { Timings.last(FIRST_PAGE) != null }
+            Device.record("pdf-first-page-debug", Timings.last(FIRST_PAGE)!!)
+            Device.shot("pdf-reader")
+
+            // The contents and the pages.
+            compose.onNodeWithTag("pdf-more").performClick()
+            compose.onNodeWithTag("pdf-menu-outline").performClick()
+            compose.until("pdf-outline-sheet")
+            Device.shot("pdf-outline")
+            compose.onNodeWithTag("pdf-outline-1").performClick()
+            compose.onNodeWithTag("pdf-more").performClick()
+            compose.onNodeWithTag("pdf-menu-pages").performClick()
+            compose.until("pdf-pages-sheet")
+            compose.until("pdf-thumb-1")
+            Device.shot("pdf-pages")
+            compose.onNodeWithTag("pdf-thumb-0").performClick()
+
+            // Search: hits listed as found.
+            compose.onNodeWithTag("pdf-search").performClick()
+            compose.onNodeWithTag("pdf-search-field").performTextInput("harbour office")
+            compose.until("pdf-hit-1")
+            Device.shot("pdf-search")
+            compose.onNodeWithTag("pdf-hit-1").performClick()
+            compose.onNodeWithTag("pdf-search-close").performClick()
+
+            // Annotate: a pen stroke, a rectangle, undo and redo.
+            compose.onNodeWithTag("pdf-annotate").performClick()
+            compose.until("pdf-annotate-bar")
+            compose.onNodeWithTag("pdf-tool-pen").performClick()
+            compose.onNodeWithTag("pdf-page-0").performTouchInput {
+                swipe(Offset(width * 0.15f, height * 0.12f), Offset(width * 0.55f, height * 0.16f), 300)
+            }
+            compose.waitUntil(WAIT) { compose.onNodeWithTag("pdf-undo").fetchSemanticsNode().config.contains(androidx.compose.ui.semantics.SemanticsProperties.Disabled).not() }
+            compose.onNodeWithTag("pdf-tool-rectangle").performClick()
+            compose.onNodeWithTag("pdf-page-0").performTouchInput {
+                swipe(Offset(width * 0.15f, height * 0.25f), Offset(width * 0.45f, height * 0.32f), 300)
+            }
+            compose.waitForIdle()
+            Device.shot("pdf-annotate")
+            compose.onNodeWithTag("pdf-undo").performClick()
+            compose.waitForIdle()
+            compose.onNodeWithTag("pdf-redo").performClick()
+            compose.onNodeWithTag("pdf-annotate-done").performClick()
+
+            // Fill: the first field, then the tick box by Next.
+            compose.onNodeWithTag("pdf-more").performClick()
+            compose.onNodeWithTag("pdf-menu-fill").performClick()
+            compose.until("pdf-form-bar")
+            compose.onNodeWithTag("pdf-field-text").performTextInput("Ada")
+            Device.shot("pdf-fill")
+            compose.onNodeWithTag("pdf-field-next").performClick()
+            compose.until("pdf-field-check")
+            compose.onNodeWithTag("pdf-field-check").performClick()
+            compose.onNodeWithTag("pdf-field-done").performClick()
+
+            // Sign: a signature drawn, placed by a press, signed.
+            compose.onNodeWithTag("pdf-more").performClick()
+            compose.onNodeWithTag("pdf-menu-sign").performClick()
+            compose.until("pdf-sign-pad")
+            compose.onNodeWithTag("pdf-sign-pad").performTouchInput {
+                swipe(Offset(width * 0.1f, height * 0.6f), Offset(width * 0.8f, height * 0.4f), 300)
+            }
+            Device.shot("pdf-signature")
+            compose.onNodeWithTag("pdf-sign-use").performClick()
+            compose.until("pdf-sign-bar")
+            compose.onNodeWithTag("pdf-page-0").performTouchInput { click(Offset(width * 0.3f, height * 0.85f)) }
+            compose.until("pdf-sign-box")
+            Device.shot("pdf-sign-place")
+            compose.onNodeWithTag("pdf-sign-go").performClick()
+            compose.waitUntil(WAIT * 2) { compose.onAllNodes(hasTestTag("pdf-sign-bar")).fetchSemanticsNodes().isEmpty() }
+
+            // Back to Files: what the web reads from Hearth.
+            compose.onNodeWithTag("pdf-back").performClick()
+            compose.until("places")
+            var web = ""
+            compose.waitUntil(WAIT * 2) {
+                web = Device.web("GET", "/standin/pdf?path=/Documents/Harbour%20form.pdf").second
+                web.contains("\"markId\"")
+            }
+            assertTrue(web, web.contains("\"kind\":\"Ink\""))
+            assertTrue(web, web.contains("\"kind\":\"Square\""))
+            assertTrue(web, web.contains("\"name\":[\"Ada\"]"))
+            assertFalse(web, web.contains("\"agree\":[\"Off\"]"))
+        }
+    }
+}

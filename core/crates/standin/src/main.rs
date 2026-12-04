@@ -30,6 +30,11 @@
 //!     `GET /api/v1/events`), files beside the pages, and
 //!     `POST /standin/notes/web-edit` `{"page", "append"}`: another person
 //!     adding a line on the web, relayed to the page's viewers;
+//!   - a real PDF, /Documents/Harbour form.pdf (two pages, an outline, a
+//!     form), signing it oneself (signing.rs: saved signatures, a Hearth
+//!     certificate, the signing as a box comment through Hearth's own PDF
+//!     engine) and `GET /standin/pdf?path=`: a PDF's comments, field
+//!     values and signings as the web would read them;
 //!   - native releases for the in-app updater (releases.rs): nothing until
 //!     a test offers a build with `POST /standin/release` (and nothing
 //!     again after `{"case":"none"}`; `/standin/reset` leaves the offer, so
@@ -72,6 +77,7 @@ mod notes;
 mod png;
 mod releases;
 mod shares;
+mod signing;
 mod talk;
 
 fn main() {
@@ -369,6 +375,11 @@ impl State {
                 Some((status, v, None)) => json_answer(status, &v),
                 None => json_answer(404, &json!({"status": 404, "code": "not_found", "message": "Not here"})),
             };
+        }
+        if (signed_in || url.path() == "/standin/pdf")
+            && let Some(res) = self.tree.signing_route(m, url, &raw)
+        {
+            return res;
         }
         if signed_in && let Some(res) = self.tree.route(m, url, headers, raw) {
             return res;
