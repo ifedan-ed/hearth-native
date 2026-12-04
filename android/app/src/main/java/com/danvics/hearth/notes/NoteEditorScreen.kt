@@ -1,5 +1,6 @@
 package com.danvics.hearth.notes
 
+import com.danvics.hearth.platform.rememberCameraShot
 import com.danvics.hearth.shared.R as SharedR
 import android.content.Context
 import android.net.Uri
@@ -222,7 +223,7 @@ private fun Editor(
     }
     val photos = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { attachUris(it) }
     val documents = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { attachUris(it) }
-    var shot by remember { mutableStateOf<File?>(null) }
+    var shot by rememberCameraShot()
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
         val f = shot ?: return@rememberLauncherForActivityResult
         shot = null

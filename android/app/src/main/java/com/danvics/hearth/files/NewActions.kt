@@ -14,6 +14,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -22,6 +23,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import com.danvics.hearth.R
+import com.danvics.hearth.platform.rememberCameraShot
 import com.danvics.hearth.ui.NavRow
 import java.io.File
 import java.time.LocalDateTime
@@ -62,8 +64,10 @@ fun rememberNewActions(
 ): NewActions {
     val context = LocalContext.current
     // Where the picker's or camera's result goes: fixed when it was started.
-    var target by remember { mutableStateOf(FilesModel.ROOT) }
-    var shot by remember { mutableStateOf<File?>(null) }
+    // Both are kept through the activity being recreated behind the
+    // camera or picker, since the result is delivered after it.
+    var target by rememberSaveable { mutableStateOf(FilesModel.ROOT) }
+    var shot by rememberCameraShot()
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
         val f = shot ?: return@rememberLauncherForActivityResult
         shot = null
