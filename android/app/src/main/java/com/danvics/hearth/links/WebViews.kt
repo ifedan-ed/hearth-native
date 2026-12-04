@@ -155,7 +155,7 @@ class WebViews(private val context: Context, private val host: String) {
                 place.painted = true
                 place.finished?.invoke(true)
                 place.finished = null
-                place.path = url?.let(Uri::parse)?.path.orEmpty()
+                place.path = url?.let(::address).orEmpty()
                 place.canGoBack = view.canGoBack()
                 place.applyInset()
                 view.evaluateJavascript(TOUCH_WATCH, null)
@@ -167,7 +167,7 @@ class WebViews(private val context: Context, private val host: String) {
                 // page's own move, pushState): read again once it has.
                 view.post { place.canGoBack = view.canGoBack() }
                 // A move inside the page (Hearth's own navigation) too.
-                url?.let(Uri::parse)?.path?.let { place.path = it }
+                url?.let { place.path = address(it) }
             }
         }
     }
@@ -258,8 +258,9 @@ class WebPlace internal constructor(val view: WebView) {
     var painted by mutableStateOf(false)
         internal set
 
-    /** The path of the page shown (the screen's semantics carry it, so a
-     *  test can tell which page a place shows). */
+    /** The address of the page shown, its path and query ("/typst/7?edit=1";
+     *  the screen's semantics carry it, so a test can tell which page a
+     *  place shows and how it was asked for). */
     var path by mutableStateOf("")
         internal set
 
@@ -335,4 +336,10 @@ internal class ScrollWatch {
  *  cookies are the signed-in person's). */
 fun forgetWebSession() {
     CookieManager.getInstance().removeAllCookies(null)
+}
+
+/** A page's address within Hearth: the URL's path and its query, if any. */
+internal fun address(url: String): String {
+    val u = Uri.parse(url)
+    return u.path.orEmpty() + (u.encodedQuery?.let { "?$it" } ?: "")
 }

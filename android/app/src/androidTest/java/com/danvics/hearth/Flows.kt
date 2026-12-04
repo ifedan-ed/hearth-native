@@ -202,7 +202,8 @@ object Flows {
     }
 
     /** Waits for the web screen to show the page at [path] (its frame's
-     *  WebPath): each place's own page, never another's. */
+     *  WebPath: path and query, as loaded): each place's own page, never
+     *  another's. */
     fun ComposeTestRule.webPage(path: String) {
         try {
             waitUntil(WAIT) {

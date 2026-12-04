@@ -622,12 +622,29 @@ files_app_check() {
 }
 
 # The UI tests and screenshots on the device adb sees, named NAME.
+# Office's flow alone (OfficeFlowTest) on the device that is up, named
+# $1: installed, then light, dark and large, and its pictures pulled.
+office_tests() {
+  adb install -r -t "$apks/debug/app-debug.apk" >/dev/null
+  adb install -r -t "$apks/androidTest/debug/app-debug-androidTest.apk" >/dev/null
+  for m in light dark large; do
+    mode $m
+    instrument "$1-$m" -e class com.danvics.hearth.OfficeFlowTest
+  done
+  pull_shots
+}
+
 device_tests() {
   local name=$1
   # HN_ONLY=talk: Hearth Talk's flows alone.
   if [ "${HN_ONLY:-}" = talk ]; then
     talk_tests "$name"
     pull_shots
+    return 0
+  fi
+  # HN_ONLY=office: Office's flow alone, light, dark and large.
+  if [ "${HN_ONLY:-}" = office ]; then
+    office_tests "$name"
     return 0
   fi
   adb install -r -t "$apks/debug/app-debug.apk" >/dev/null
@@ -779,13 +796,7 @@ emulator_() {
     for d in phone:pixel_7 tablet:pixel_tablet; do
       step "office on ${d%%:*}"
       boot "${d%%:*}" "${d#*:}"
-      adb install -r -t "$apks/debug/app-debug.apk" >/dev/null
-      adb install -r -t "$apks/androidTest/debug/app-debug-androidTest.apk" >/dev/null
-      for m in light dark large; do
-        mode $m
-        instrument "${d%%:*}-$m" -e class com.danvics.hearth.OfficeFlowTest
-      done
-      pull_shots
+      office_tests "${d%%:*}"
       halt
     done
     emulator_end
