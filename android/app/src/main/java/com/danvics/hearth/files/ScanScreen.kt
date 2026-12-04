@@ -279,7 +279,7 @@ private fun PageCell(page: ScanPage, number: Int, lifted: Boolean, modifier: Mod
             contentAlignment = Alignment.Center,
         ) {
             val picture = arrangedThumb(page, 320)
-            if (picture != null) Image(picture, null, Modifier.fillMaxSize().padding(4.dp), contentScale = ContentScale.Fit)
+            if (picture != null) Image(picture, null, Modifier.fillMaxSize().padding(4.dp).testTag("scan-id:${page.id}"), contentScale = ContentScale.Fit)
         }
         Text("$number", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
     }

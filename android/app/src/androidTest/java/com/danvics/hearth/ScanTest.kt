@@ -20,6 +20,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.danvics.hearth.Flows.WAIT
 import com.danvics.hearth.Flows.files
+import com.danvics.hearth.Flows.openRow
 import com.danvics.hearth.Flows.password
 import com.danvics.hearth.Flows.row
 import com.danvics.hearth.Flows.until
@@ -91,6 +92,31 @@ class ScanTest {
         compose.until("scan-screen")
     }
 
+    /** Page [from] lifted by a long press and dragged over each page of
+     *  [over] in turn (positions as laid out before the drag, counted
+     *  from 1), dropped on the last. The long press's timeout runs on the
+     *  test's clock, which stands still while one performTouchInput sends
+     *  its events: the clock is moved on between the press and the drag. */
+    private fun drag(from: Int, vararg over: Int) {
+        val grid = compose.onNodeWithTag("scan-grid").fetchSemanticsNode().boundsInRoot.topLeft
+        fun at(n: Int) = compose.onNodeWithTag("scan-page:$n").fetchSemanticsNode().boundsInRoot.center - grid
+        val start = at(from)
+        val stops = over.map(::at)
+        compose.onNodeWithTag("scan-grid").performTouchInput { down(start) }
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.onNodeWithTag("scan-grid").performTouchInput {
+            moveTo(start + Offset(-8f, 0f), delayMillis = 50)
+            // In steps, as a finger goes, resting on each page passed.
+            var here = start
+            for (stop in stops) {
+                for (k in 1..8) moveTo(here + (stop - here) * (k / 8f), delayMillis = 30)
+                moveTo(stop + Offset(-4f, 0f), delayMillis = 150)
+                here = stop + Offset(-4f, 0f)
+            }
+            up()
+        }
+    }
+
     /** Scrolls the grid to [tag] and waits for it. */
     private fun shown(tag: String) {
         compose.waitUntil(WAIT) {
@@ -113,27 +139,14 @@ class ScanTest {
         Device.launch().use {
             compose.password("demo", "demo")
             compose.files()
-            compose.row("Documents")
+            compose.openRow("Documents")
             scan()
             shown("scan-page:2")
             compose.waitForIdle()
             Device.shot("scan-arrange")
 
             // Page 2 lifted by a long press and dragged before page 1.
-            val grid = compose.onNodeWithTag("scan-grid").fetchSemanticsNode().boundsInRoot.topLeft
-            val from = compose.onNodeWithTag("scan-page:2").fetchSemanticsNode().boundsInRoot.center - grid
-            val to = compose.onNodeWithTag("scan-page:1").fetchSemanticsNode().boundsInRoot.center - grid
-            // The long press's timeout runs on the test's clock, which
-            // stands still while events are sent: it is moved on between
-            // the press and the drag.
-            compose.onNodeWithTag("scan-grid").performTouchInput { down(from) }
-            compose.mainClock.advanceTimeBy(1_000)
-            compose.onNodeWithTag("scan-grid").performTouchInput {
-                moveTo(from + Offset(-8f, 0f), delayMillis = 50)
-                moveTo(to, delayMillis = 200)
-                moveTo(to + Offset(-4f, 0f), delayMillis = 100)
-                up()
-            }
+            drag(2, 1)
             compose.waitUntil(WAIT) {
                 compose.onAllNodes(hasTestTag("scan-page:1") and hasAnyDescendant(hasTestTag("scan-file:page-2.jpg"))).fetchSemanticsNodes().isNotEmpty()
             }
@@ -150,9 +163,19 @@ class ScanTest {
             Device.shot("scan-crop")
             compose.onNodeWithTag("scan-crop-done").performClick()
 
-            // Two pages more, then one deleted: three.
+            // Two pages more (ids 2 and 3); the last dragged to the front
+            // in one drag, over pages 3 and 2 on its way: three places.
             shown("scan-add")
             compose.onNodeWithTag("scan-add").performClick()
+            shown("scan-page:4")
+            compose.waitForIdle()
+            drag(4, 3, 2, 1)
+            compose.waitUntil(WAIT) {
+                compose.onAllNodes(hasTestTag("scan-page:1") and hasAnyDescendant(hasTestTag("scan-id:3"))).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.waitForIdle()
+            Device.shot("scan-reordered")
+            // Then one deleted: three.
             shown("scan-page:4")
             compose.onNodeWithTag("scan-page:4").performClick()
             compose.until("scan-delete")
