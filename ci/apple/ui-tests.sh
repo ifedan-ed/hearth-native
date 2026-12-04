@@ -119,6 +119,13 @@ else
   shots=$HOME/Library/Containers/com.danvics.hearth.uitests.xctrunner/Data/tmp/HearthShots
 fi
 [ "$part" = budgets ] && configs=
+# A narrower run, for diagnosis (ci/eas-run.sh passes them to the EAS
+# job): HN_UI_MODES the modes ("light:default dark:xxxl"), HN_UI_TESTS
+# the tests' names ("testCopilot testLibrary"). Unset: every mode and
+# every test, as always.
+[ "$part" = ui ] && [ -n "${HN_UI_MODES:-}" ] && configs=$HN_UI_MODES
+ui_only=()
+for t in ${HN_UI_TESTS:-}; do ui_only+=("-only-testing:HearthUITests/HearthUITests/$t"); done
 # The File Provider's side of testFilesApp: the extension's own log lines,
 # what fileproviderd said of Hearth's domain, and any crash report of the
 # extension (a simulator's crashes are written on the host).
@@ -141,6 +148,7 @@ for c in $configs; do
     xcrun simctl ui "$udid" appearance "$theme"
   fi
   fresh_standin
+  only=(${ui_only[@]+"${ui_only[@]}"})
   run "$device-$theme-$text" TEST_RUNNER_HN_STANDIN_ORIGIN="$origin" TEST_RUNNER_HN_SHOTS="$shots" \
     TEST_RUNNER_HN_DEVICE="$device" TEST_RUNNER_HN_THEME="$theme" TEST_RUNNER_HN_TEXT="$text" \
     TEST_RUNNER_HN_BUDGETS=0
@@ -152,6 +160,7 @@ for c in $configs; do
     screencapture -x "$out/shots/end-$device-$theme-$text.png"
   fi
 done
+only=()
 
 # The speed budgets (plan 5.4), as a person meets them: the same app,
 # started plainly with no UI test attached, so the harness's accessibility

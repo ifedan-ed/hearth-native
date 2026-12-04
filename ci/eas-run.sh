@@ -225,6 +225,17 @@ if [ -n "${HN_SWIFT_TEST_ARGS:-}" ] && [ "$job" != quick ]; then
   exit 2
 fi
 printf '%s\n' "${HN_SWIFT_TEST_ARGS:-}" > "$stage/ci/eas/swift-test-args.txt"
+# HN_UI_MODES ("light:default dark:xxxl") and HN_UI_TESTS ("testCopilot
+# testLibrary"): full-iphone narrowed to those modes and tests, without
+# the budgets (ci/eas/job.sh), so a fix can be tried in minutes and the
+# four modes can run as four jobs side by side. Only full-iphone reads them.
+if { [ -n "${HN_UI_MODES:-}" ] || [ -n "${HN_UI_TESTS:-}" ]; } && [ "$job" != full-iphone ]; then
+  echo "HN_UI_MODES and HN_UI_TESTS are for full-iphone only; $job does not read them" >&2
+  exit 2
+fi
+: > "$stage/ci/eas/ui-narrow.env"
+[ -n "${HN_UI_MODES:-}" ] && printf 'HN_UI_MODES=%q\n' "$HN_UI_MODES" >> "$stage/ci/eas/ui-narrow.env"
+[ -n "${HN_UI_TESTS:-}" ] && printf 'HN_UI_TESTS=%q\n' "$HN_UI_TESTS" >> "$stage/ci/eas/ui-narrow.env"
 cp "$here/ci/eas/ipa.yml" "$stage/.eas/build/ipa.yml"
 # eas-cli reads an Xcode project at ios/ before it uploads anything (the
 # scheme, the target, its bundle identifier); the apps' own project is
@@ -256,6 +267,6 @@ out=$(EAS_NO_VCS=1 EAS_PROJECT_ROOT="$stage" eas build --platform ios --profile 
   --message "$job $branch ${commit:0:12}")
 id=$(echo "$out" | jq -r '.[0].id')
 [ -n "$id" ] && [ "$id" != null ] || { echo "EAS did not start a build:" >&2; echo "$out" >&2; exit 1; }
-echo "build $id: $job of $branch at ${commit:0:12}${HN_SWIFT_TEST_ARGS:+ HN_SWIFT_TEST_ARGS=$HN_SWIFT_TEST_ARGS}"
+echo "build $id: $job of $branch at ${commit:0:12}${HN_SWIFT_TEST_ARGS:+ HN_SWIFT_TEST_ARGS=$HN_SWIFT_TEST_ARGS}${HN_UI_MODES:+ HN_UI_MODES=$HN_UI_MODES}${HN_UI_TESTS:+ HN_UI_TESTS=$HN_UI_TESTS}"
 echo "https://expo.dev/accounts/$EAS_OWNER/projects/$EAS_SLUG/builds/$id"
 echo "results: ci/eas-fetch.sh $id"

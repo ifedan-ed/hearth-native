@@ -113,6 +113,14 @@ talk_iphone() {
 full_iphone() {
   project || return 1
   local rc=0
+  # A narrower run asked for by ci/eas-run.sh (HN_UI_MODES, HN_UI_TESTS):
+  # those modes and tests only, and no budgets.
+  if [ -s ci/eas/ui-narrow.env ]; then
+    set -a; . ci/eas/ui-narrow.env; set +a
+    echo "narrowed: modes '${HN_UI_MODES:-all}', tests '${HN_UI_TESTS:-all}'"
+    ci/apple/ui-tests.sh iphone ui || rc=1
+    return $rc
+  fi
   ci/apple/ui-tests.sh iphone ui || rc=1
   # The workflow runs the budgets after a failed UI step too.
   ci/apple/ui-tests.sh iphone budgets || rc=1
