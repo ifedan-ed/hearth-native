@@ -139,6 +139,10 @@ dependencies {
     // permission of the app's own).
     implementation(libs.mlkit.document.scanner)
     implementation(libs.androidx.work)
+    // Notes' drawings: the stroke under the pen in the front buffer, and
+    // the motion predictor ahead of it.
+    implementation(libs.androidx.graphics.core)
+    implementation(libs.androidx.input.motionprediction)
 
     // The JVM tests: JNA's jar (its native part for the host).
     testImplementation(libs.jna)

@@ -81,6 +81,26 @@ native-release-latest
 native-release-download stream
 native-release-install-link
 
+# Notes (crates/notes): notebooks and sections, pages, a page's document
+# and its co-editing state (Yjs updates relayed by Hearth), presence (so
+# Hearth sends this device the page's updates), a file added to a page,
+# and search
+notes-notebooks
+notes-notebook-create
+notes-section-create
+notes-pages
+notes-page-create
+notes-page
+notes-page-save
+notes-page-change
+notes-page-delete
+notes-page-file stream
+notes-page-ystate
+notes-page-update
+notes-page-updates
+notes-page-join
+notes-page-leave
+notes-search
 # Talk (crates/talk; docs/plans/talk-core.md). The person's keys: the
 # sealed copy, the passkeys' wraps, making the first keys, others' keys
 talk-unlock

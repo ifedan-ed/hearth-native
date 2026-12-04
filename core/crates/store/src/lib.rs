@@ -18,8 +18,10 @@
 //! offline), transfers (uploads and downloads), settings (the person's
 //! choices on the device), sort (the orders rows are read in) and dav
 //! (the contacts', calendars' and tasks' last agreed versions, for the
-//! system adapters) and talk (Talk's rooms and sealed messages, the room
-//! keys sealed, the outbox).
+//! system adapters), talk (Talk's rooms and sealed messages, the room
+//! keys sealed, the outbox) and notes (notebooks, pages, opened pages'
+//! documents and co-editing states, their changes waiting, pins, search's
+//! words).
 
 use rusqlite::Connection;
 use std::path::Path;
@@ -30,6 +32,7 @@ mod copies;
 mod dav;
 mod entries;
 mod lists;
+mod notes;
 mod pending;
 mod settings;
 mod sort;
@@ -40,6 +43,7 @@ pub use copies::Copy;
 pub use dav::{DavItem, DavSaved, DavState};
 pub use entries::{Changes, Listing};
 pub use lists::ListRow;
+pub use notes::{NoteBody, NoteBook, NoteListed, NoteOut, NotePageRow, NoteScope, NoteSection};
 pub use pending::{Pending, PendingOp};
 pub use sort::{Sort, SortKey};
 pub use talk::{TalkMemberRow, TalkMessageRow, TalkOutboxRow, TalkPersonRow, TalkRoomRow};
@@ -52,6 +56,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0003_dav.sql"),
     include_str!("../migrations/0004_sort_settings.sql"),
     include_str!("../migrations/0005_talk.sql"),
+    include_str!("../migrations/0006_notes.sql"),
 ];
 
 /// A store error: SQLite's, said plainly.

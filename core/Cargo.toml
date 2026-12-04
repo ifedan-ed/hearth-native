@@ -21,6 +21,9 @@ members = [
     "crates/files",
     # Contacts, calendars and tasks over CardDAV and CalDAV.
     "crates/dav",
+    # Notes: notebooks, pages, the page's document and co-editing state,
+    # offline edits, search, ink.
+    "crates/notes",
     # Hearth Talk: the person's keys, chats kept sealed, sending, the
     # live events, calls' keys (docs/plans/talk-core.md).
     "crates/talk",
@@ -57,6 +60,7 @@ hearth-core-files = { path = "crates/files" }
 hearth-core-transfers = { path = "crates/transfers" }
 hearth-core-theme = { path = "crates/theme" }
 hearth-core-dav = { path = "crates/dav" }
+hearth-core-notes = { path = "crates/notes" }
 hearth-core-updates = { path = "crates/updates" }
 hearth-core-talk = { path = "crates/talk" }
 hearth-crypt = { path = "crates/crypt/core" }

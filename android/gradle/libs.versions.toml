@@ -19,6 +19,11 @@ work = "2.10.3"
 swiperefreshlayout = "1.1.0"
 mlkitDocumentScanner = "16.0.0"
 jna = "5.18.1"
+# Notes' drawings: the stroke under the pen in the display's front buffer
+# (graphics-core's GLFrontBufferedRenderer, the lowest latency Android
+# offers), with the motion predictor ahead of the pen.
+graphicsCore = "1.0.4"
+motionprediction = "1.0.1"
 # Hearth Talk's calls (talk/): LiveKit's Android SDK, end-to-end
 # encrypted frames with the call's key from the core.
 livekit = "2.29.2"
@@ -41,6 +46,8 @@ androidx-work-testing = { module = "androidx.work:work-testing", version.ref = "
 mlkit-document-scanner = { module = "com.google.android.gms:play-services-mlkit-document-scanner", version.ref = "mlkitDocumentScanner" }
 androidx-swiperefreshlayout = { module = "androidx.swiperefreshlayout:swiperefreshlayout", version.ref = "swiperefreshlayout" }
 androidx-browser = { module = "androidx.browser:browser", version.ref = "browser" }
+androidx-graphics-core = { module = "androidx.graphics:graphics-core", version.ref = "graphicsCore" }
+androidx-input-motionprediction = { module = "androidx.input:input-motionprediction", version.ref = "motionprediction" }
 compose-bom = { module = "androidx.compose:compose-bom", version.ref = "composeBom" }
 compose-ui = { module = "androidx.compose.ui:ui" }
 compose-ui-tooling-preview = { module = "androidx.compose.ui:ui-tooling-preview" }

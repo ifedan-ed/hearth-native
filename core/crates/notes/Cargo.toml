@@ -1,0 +1,30 @@
+[package]
+name = "hearth-core-notes"
+description = "Hearth's Notes on the device: notebooks, pages, the page's document and its co-editing state, offline edits, search, ink"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+hearth-core-api.workspace = true
+hearth-core-store.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+base64.workspace = true
+rand.workspace = true
+time = { version = "0.3", default-features = false, features = ["parsing", "formatting", "std"] }
+# Yjs in Rust: the web editor's co-editing state, read and written on the
+# device so a phone's edits merge with the web's (src/ycodec.rs).
+yrs = "0.28.2"
+
+[dev-dependencies]
+tokio.workspace = true
+wiremock.workspace = true
+tempfile = "3"
+
+[lints]
+workspace = true
