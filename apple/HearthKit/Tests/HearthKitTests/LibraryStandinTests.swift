@@ -39,7 +39,10 @@ struct LibraryStandinTests {
         // The page drawn there, then read aloud from its first words.
         reader.moved(readingIndex: opening.readingIndex, progression: opening.progression,
                      words: opening.quote?.highlight, before: opening.quote?.before)
-        let start = try #require(await reader.aloudStart())
+        // Awaited outside #require (see LibraryTests: no await inside a
+        // swift-testing macro here).
+        let found = await reader.aloudStart()
+        let start = try #require(found)
         let speech = FakeSpeech()
         let aloud = AloudController(run: try core.readerAloud(fileId: book.fileId), engine: speech,
                                     language: reader.book?.language ?? "") { SpeechSettings(voice: "", speed: 1) }

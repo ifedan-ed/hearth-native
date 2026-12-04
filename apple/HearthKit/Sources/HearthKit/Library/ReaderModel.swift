@@ -32,6 +32,19 @@ public struct ReaderLocation: Equatable, Sendable {
     }
 }
 
+/// Where read aloud starts: Hearth's chapter and the offset of the first
+/// words on screen in its text. A named type, not a tuple: it compares
+/// in tests and reads plainly where it is used.
+public struct AloudStart: Equatable, Sendable {
+    public let chapter: Int64
+    public let offset: UInt32
+
+    public init(chapter: Int64, offset: UInt32) {
+        self.chapter = chapter
+        self.offset = offset
+    }
+}
+
 /// A highlight with the words the drawn page finds it by.
 public struct ReaderMarkQuote: Equatable, Sendable {
     public let mark: BookMark
@@ -295,13 +308,13 @@ public final class ReaderModel {
     /// first words on screen (the core's estimate from the place's share
     /// of the chapter when the page's words are not found in its text).
     /// The chapter's text is read onto the device first.
-    public func aloudStart() async -> (chapter: Int64, offset: UInt32)? {
+    public func aloudStart() async -> AloudStart? {
         guard let ch = chapter else { return nil }
         do {
             try await core.readerChapterReady(fileId: fileId, chapter: ch)
             guard let offset = try core.readerLocate(fileId: fileId, chapter: ch, before: before, words: words,
                                                      at: progression) else { return nil }
-            return (ch, offset)
+            return AloudStart(chapter: ch, offset: offset)
         } catch {
             notice = CoreErrors.message(error)
             return nil

@@ -298,13 +298,16 @@ struct ReaderModelTests {
         r.moved(readingIndex: 1, progression: 0.5, words: "She stood", before: "water. ")
         core.located = 321
         let found = await r.aloudStart()
-        #expect(found?.chapter == 1)
-        #expect(found?.offset == 321)
+        #expect(found == AloudStart(chapter: 1, offset: 321))
         #expect(core.calls.contains("ready 1"))
         #expect(core.calls.contains("locate 1 She stood 0.5"))
-        // The chapter's text not on the device: nowhere to start.
+        // The chapter's text not on the device: nowhere to start. Awaited
+        // outside #expect: an await inside the macro's expansion was the
+        // suspect in quick's task-allocator abort ("freed pointer was not
+        // the last allocation"), so no test here awaits inside one.
         core.located = nil
-        #expect(await r.aloudStart() == nil)
+        let none = await r.aloudStart()
+        #expect(none == nil)
     }
 }
 
