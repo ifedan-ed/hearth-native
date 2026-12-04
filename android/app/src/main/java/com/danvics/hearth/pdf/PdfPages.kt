@@ -21,10 +21,12 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -156,11 +158,20 @@ fun PdfPages(
             }
         }
         // The pages around the one in view are drawn ahead, so turning to
-        // them shows a picture already made (the 16 ms page turn).
+        // them shows a picture already made (the 16 ms page turn): the
+        // next ones in the way the reader is going first, far enough that
+        // a fling passing two or three pages at once still lands on drawn
+        // ones (the test machine's flings outran a lookahead of two), then the one
+        // behind. The cache holds them all (about a page each, an eighth
+        // of the app's memory in all).
         val near = state.visiblePage
+        var last by remember { mutableIntStateOf(near) }
+        val step = if (near < last) -1 else 1
+        SideEffect { last = near }
         LaunchedEffect(file, version, near, drawWidth) {
             val f = file ?: return@LaunchedEffect
-            for (p in listOf(near + 1, near - 1, near + 2)) if (p in sizes.indices) bitmaps.page(f, version, p, drawWidth)
+            val ahead = (1..LOOKAHEAD).map { near + it * step } + (near - step)
+            for (p in ahead) if (p in sizes.indices) bitmaps.page(f, version, p, drawWidth)
         }
     }
 }
@@ -217,6 +228,9 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.pinch(st
         } while (event.changes.any { it.pressed })
     }
 }
+
+/** How many pages ahead of the one in view are drawn before they show. */
+private const val LOOKAHEAD = 4
 
 /** The PDF screen's first page drawn, from the screen's start. */
 const val FIRST_PAGE = "pdf-first-page"

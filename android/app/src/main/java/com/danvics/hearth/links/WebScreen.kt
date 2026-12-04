@@ -1,5 +1,6 @@
 package com.danvics.hearth.links
 
+import com.danvics.hearth.app.coreCall
 import com.danvics.hearth.shared.R as SharedR
 import android.net.Uri
 import androidx.compose.foundation.background
@@ -107,7 +108,8 @@ suspend fun openPlace(core: HearthInterface, views: WebViews, key: String, next:
     val done = kotlinx.coroutines.CompletableDeferred<Boolean>()
     views.session = done
     val t: WebTicket = try {
-        core.webTicket(next)
+        // Off a caller that may resume in place (see coreCall).
+        coreCall { core.webTicket(next) }
     } catch (e: CoreException) {
         done.complete(false)
         if (views.session === done) views.session = null

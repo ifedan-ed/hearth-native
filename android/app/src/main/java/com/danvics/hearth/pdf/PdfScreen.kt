@@ -65,6 +65,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.danvics.hearth.R
+import com.danvics.hearth.app.coreCall
 import com.danvics.hearth.core.HearthInterface
 import com.danvics.hearth.core.PdfPoint
 import com.danvics.hearth.core.PdfRect

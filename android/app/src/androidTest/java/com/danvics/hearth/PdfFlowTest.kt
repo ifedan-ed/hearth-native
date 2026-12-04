@@ -80,6 +80,13 @@ class PdfFlowTest {
             Device.shot("pdf-search")
             compose.onNodeWithTag("pdf-hit-1").performClick()
             compose.onNodeWithTag("pdf-search-close").performClick()
+            // The hit may be on a later page, and on a tablet the first
+            // page is then out of the list: back to it through the pages.
+            compose.onNodeWithTag("pdf-more").performClick()
+            compose.onNodeWithTag("pdf-menu-pages").performClick()
+            compose.until("pdf-thumb-0")
+            compose.onNodeWithTag("pdf-thumb-0").performClick()
+            compose.until("pdf-page-0")
 
             // Annotate: a pen stroke, a rectangle, undo and redo.
             compose.onNodeWithTag("pdf-annotate").performClick()

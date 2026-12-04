@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.danvics.hearth.app.coreCall
 import com.danvics.hearth.app.words
 import com.danvics.hearth.core.CoreException
 import com.danvics.hearth.core.FileEntry
@@ -488,13 +489,3 @@ class PdfHolder(private val core: HearthInterface, private val cacheDir: File, p
     override fun onCleared() = closed()
 }
 
-/**
- * Runs one of the core's calls on the IO threads. The core says a call is
- * done from a thread of its own, inside a callback; a caller whose
- * dispatcher resumes in place (the Compose test harness's does) would go
- * on inside that callback, and its next poll of the core would call back
- * again within it, which the JVM bridge does not allow (the process
- * aborts: "attempting to detach while still running code"). The IO
- * dispatcher always moves the rest back to its own threads.
- */
-suspend fun <T> coreCall(call: suspend () -> T): T = withContext(Dispatchers.IO) { call() }
