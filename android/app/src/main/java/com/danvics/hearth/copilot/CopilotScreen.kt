@@ -414,6 +414,9 @@ fun ShowStepsRow(model: CopilotModel) {
                     onClick = { model.setSteps(s) },
                     shape = SegmentedButtonDefaults.itemShape(i, options.size),
                     modifier = Modifier.testTag("copilot-steps:${s.name.lowercase()}"),
+                    // The fill shows the choice; without the check mark the
+                    // words keep their room in large text.
+                    icon = {},
                 ) { Text(stringResource(label), maxLines = 1) }
             }
         }

@@ -125,6 +125,9 @@ class CopilotFlowTest {
             compose.until("settings")
             compose.onNodeWithTag("settings").performScrollToNode(hasTestTag("copilot-show-steps"))
             compose.onNodeWithTag("copilot-steps:listed").performClick()
+            compose.waitUntil(WAIT) {
+                compose.onNodeWithTag("copilot-steps:listed").fetchSemanticsNode().config.getOrNull(SemanticsProperties.Selected) == true
+            }
             Device.shot("copilot-settings-show-steps")
         }
     }
