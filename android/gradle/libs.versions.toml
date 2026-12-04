@@ -40,6 +40,9 @@ readium = "3.3.0"
 # Read aloud's media session and notification (the release Readium 3.3
 # itself builds on).
 media3 = "1.10.0"
+# The reader's activity hosts Readium's navigator fragment (Readium 3.3's
+# own release of it).
+fragment = "1.8.9"
 
 [libraries]
 androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "coreKtx" }
@@ -75,6 +78,7 @@ readium-shared = { module = "org.readium.kotlin-toolkit:readium-shared", version
 readium-streamer = { module = "org.readium.kotlin-toolkit:readium-streamer", version.ref = "readium" }
 readium-navigator = { module = "org.readium.kotlin-toolkit:readium-navigator", version.ref = "readium" }
 media3-session = { module = "androidx.media3:media3-session", version.ref = "media3" }
+androidx-fragment-ktx = { module = "androidx.fragment:fragment-ktx", version.ref = "fragment" }
 media3-common-ktx = { module = "androidx.media3:media3-common-ktx", version.ref = "media3" }
 
 [plugins]
