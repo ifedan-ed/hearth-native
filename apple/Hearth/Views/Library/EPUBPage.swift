@@ -14,6 +14,7 @@ import HearthKit
 @preconcurrency import ReadiumStreamer
 import SwiftUI
 import UIKit
+import WebKit
 
 /// An EPUB file opened with Readium.
 enum EPUBFile {
@@ -70,6 +71,72 @@ final class EPUBHandle {
     /// The reading-order page of a locator of the navigator's.
     func readingIndex(_ locator: Locator) -> Int? {
         publication.readingOrder.firstIndexWithHREF(locator.href)
+    }
+
+    /// The words of the first element a person sees on the page. In scroll
+    /// mode the page runs under the navigation bar (iOS's floating bar),
+    /// and Readium's own finder counts what is under the bar as shown: it
+    /// reported, and a move saved, the paragraph before the place (the
+    /// place itself sits just below the bar). Here the page's top is where
+    /// the bar ends, measured in the page's own coordinates. Pages side by
+    /// side have no such strip: Readium's finder serves them.
+    func firstWords() async -> String? {
+        guard let nav = navigator else { return nil }
+        guard nav.settings.scroll, let top = shownTop(nav) else {
+            return await nav.firstVisibleElementLocator()?.text.highlight
+        }
+        let r = await nav.evaluateJavaScript(Self.firstShownScript(top: top))
+        return (try? r.get()) as? String
+    }
+
+    /// Where the bar ends, as a y in the shown chapter's document (CSS
+    /// pixels from its top): the navigator's top safe area (the status
+    /// bar and the navigation bar over it), in the web view's content.
+    private func shownTop(_ nav: EPUBNavigatorViewController) -> Double? {
+        guard let web = Self.shownWebView(in: nav.view) else { return nil }
+        let scroll = web.scrollView
+        let edge = nav.view.convert(CGPoint(x: 0, y: nav.view.safeAreaInsets.top), to: scroll)
+        return Double(edge.y / max(scroll.zoomScale, 0.01))
+    }
+
+    /// The web view of the chapter on screen (the next chapter's, loaded
+    /// ahead, is beside it, off screen).
+    private static func shownWebView(in root: UIView) -> WKWebView? {
+        var found: [WKWebView] = []
+        var queue = [root]
+        while let v = queue.popLast() {
+            if let w = v as? WKWebView { found.append(w) } else { queue.append(contentsOf: v.subviews) }
+        }
+        func shown(_ w: WKWebView) -> CGFloat {
+            let r = w.convert(w.bounds, to: root).intersection(root.bounds)
+            return r.isNull ? 0 : r.width * r.height
+        }
+        return found.max { shown($0) < shown($1) }.flatMap { shown($0) > 0 ? $0 : nil }
+    }
+
+    /// Readium's walk (the first block element shown, then the first of
+    /// its children shown, down to the last), with shown meaning below
+    /// `top` (a document y) rather than below the web view's edge.
+    private static func firstShownScript(top: Double) -> String {
+        """
+        (function (top) {
+          function block(e) {
+            const s = getComputedStyle(e);
+            return s.getPropertyValue("display") === "block" && s.getPropertyValue("opacity") !== "0";
+          }
+          function shown(e) {
+            const r = e.getBoundingClientRect();
+            return r.bottom + window.scrollY > top + 1 && r.top + window.scrollY < top + window.innerHeight;
+          }
+          let el = document.body;
+          for (;;) {
+            const next = Array.from(el.children).find((c) => block(c) && shown(c));
+            if (!next) break;
+            el = next;
+          }
+          return el === document.body ? null : el.textContent;
+        })(\(top))
+        """
     }
 
     func go(_ l: ReaderLocation) async {
@@ -141,19 +208,10 @@ struct EPUBPage: UIViewControllerRepresentable {
             // preloads is loaded, one after another: one chapter ahead
             // (the next one read) and none behind keeps the open and a
             // jump from waiting on pages not shown.
-            //
-            // No inset of Readium's own (its 34/62 pt are for a navigator
-            // under the notch): the page sits below the navigation bar, so
-            // in scroll mode that strip showed the end of the paragraph
-            // before a place, which Readium then took for the first words
-            // on screen (one paragraph early: what a move saved). The safe
-            // area still insets the page where the system covers it.
             let nav = try EPUBNavigatorViewController(
                 publication: handle.publication, initialLocation: handle.locator(start),
                 config: EPUBNavigatorViewController.Configuration(
-                    preferences: preferences,
-                    contentInset: [.compact: (top: 0, bottom: 0), .regular: (top: 0, bottom: 0)],
-                    preloadPreviousPositionCount: 0, preloadNextPositionCount: 1))
+                    preferences: preferences, preloadPreviousPositionCount: 0, preloadNextPositionCount: 1))
             nav.delegate = context.coordinator
             handle.navigator = nav
             model.step("navigator")
@@ -184,9 +242,9 @@ struct EPUBPage: UIViewControllerRepresentable {
             let progression = locator.locations.progression ?? 0
             model.drawn()
             Task {
-                let first = await handle.navigator?.firstVisibleElementLocator()
-                model.moved(readingIndex: index, progression: progression, words: first?.text.highlight,
-                            before: first?.text.before)
+                // Readium's finder gives no words before: none here either.
+                let words = await handle.firstWords()
+                model.moved(readingIndex: index, progression: progression, words: words, before: nil)
             }
         }
 
