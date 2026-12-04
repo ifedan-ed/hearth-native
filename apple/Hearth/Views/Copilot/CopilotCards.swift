@@ -232,11 +232,20 @@ private enum NoNetwork {
     }
 }
 
-/// Refuses every navigation but the first load of the string.
+/// Refuses every navigation but the first load of the string
+/// (CopilotPagePolicy): links, window.location, form posts, frames and
+/// every scheme, the app's own included. No window opens (createWebViewWith
+/// answers nil) and the page gets no message handler: nothing is added to
+/// its user content controller but the content rule.
 @MainActor
 private final class PageGuard: NSObject, WKNavigationDelegate, WKUIDelegate {
+    /// The page's own string has not loaded yet.
+    private var first = true
+
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
-        action.request.url?.absoluteString == "about:blank" ? .allow : .cancel
+        let ok = CopilotPagePolicy.allows(action.request.url, first: first && action.targetFrame?.isMainFrame == true)
+        if ok { first = false }
+        return ok ? .allow : .cancel
     }
 
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for action: WKNavigationAction,
@@ -266,6 +275,9 @@ private func make(_ html: String, _ guardian: PageGuard) -> WKWebView {
     config.defaultWebpagePreferences.allowsContentJavaScript = true
     config.preferences.javaScriptCanOpenWindowsAutomatically = false
     let view = WKWebView(frame: .zero, configuration: config)
+    // No link preview (long press, force click): its Open would follow a
+    // link out of the card.
+    view.allowsLinkPreview = false
     view.navigationDelegate = guardian
     view.uiDelegate = guardian
     Task {
