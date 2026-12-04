@@ -410,11 +410,14 @@ pdf_speed() {
   sleep 4
   local size; size=$(adb shell wm size | tr -d '\r' | sed -n 's/.*: \([0-9]*\)x\([0-9]*\)$/\1 \2/p' | tail -1)
   read -r sw sh <<<"$size"
+  # Flings a round: a tablet's pages are about twice a screen tall, so
+  # it needs more to turn 20 or more pages over the two rounds.
+  local flings=12; [ "$dev" = tablet ] && flings=36
   tap Files last || true; sleep 2
   tap Documents || true; sleep 2
   for round in 1 2; do
     tap "Long read.pdf" || true; sleep 3
-    for _ in $(seq 12); do adb shell input swipe $((sw / 2)) $((sh * 3 / 4)) $((sw / 2)) $((sh / 4)) 120; sleep 0.4; done
+    for _ in $(seq "$flings"); do adb shell input swipe $((sw / 2)) $((sh * 3 / 4)) $((sw / 2)) $((sh / 4)) 120; sleep 0.4; done
     sleep 1
     # The reader's memory after the flings (pages drawn ahead are held in
     # a cache of an eighth of the app's heap; the ones far behind age out).
@@ -434,6 +437,11 @@ pdf_speed() {
       # The pages beside the first on screen at the open: not turns.
       printf "speed-pdf-page-open-max-ms %.1f (%s; informational)\n", om, dev
     }' "$out/pdf-speed-$dev.txt" | tee -a "$out/budgets.txt"
+  # The turns' spread: the 95th percentile, and each turn as ms/c
+  # (drawn ahead) or ms/d (drawn while the page waited), in order.
+  awk '$1 == "pdf-page-turn" { print $2 }' "$out/pdf-speed-$dev.txt" | sort -n | awk -v dev="$dev" '
+    { v[NR] = $1 } END { if (NR) { i = int(NR * 0.95 + 0.999); if (i > NR) i = NR; printf "speed-pdf-page-turn-p95-ms %.1f (%s; %d turns; informational)\n", v[i], dev, NR } }' | tee -a "$out/budgets.txt"
+  awk '$1 == "pdf-page-turn" { printf "%s/%s ", $2, ($3 == "cached" ? "c" : "d") } END { print "" }' "$out/pdf-speed-$dev.txt" | sed "s/^/pdf-turns $dev: /"
   grep -E '^speed-pdf' "$out/budgets.txt" | awk '
     /^speed-pdf-first-page-ms/ && ($2 == "none" || $2 + 0 > 200) { bad = 1 }
     /^speed-pdf-page-turn-max-ms/ && ($2 == "none" || $2 + 0 > 16) { bad = 1 }
