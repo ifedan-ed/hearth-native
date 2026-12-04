@@ -545,6 +545,19 @@ scripts, Xcode and simulator; `ci/eas/`):
     ci/eas-fetch.sh <build id>             into .work/eas/<build id>/
     ci/eas-log.sh <build id>               the log while it runs
 
+The Android lane runs there too, on EAS Linux workers (EAS Workflows
+custom jobs, `ci/eas/android-*.yml` over `ci/eas/android-job.sh`):
+
+    ci/eas-run.sh <checkout> android-quick   build, lint, JVM tests
+    ci/eas-run.sh <checkout> android-ui      UI tests, screenshots and speed
+                                             budgets on the worker's emulator
+                                             (a phone; HN_DEVICE=tablet the
+                                             tablet; HN_ONLY, HN_CLASS as the lane)
+    ci/eas-fetch.sh --workflow <run id>      into .work/eas/<run id>/out/
+    ci/eas-log.sh --workflow <run id>        the log while it runs
+    ci/eas-run.sh runs                       recent builds and runs, with status
+    ci/eas-run.sh cancel build|workflow <id>
+
 `talk-adhoc` in place of the job makes Hearth Talk's signed ad hoc IPA
 with the release lane, from signing material held as secret variables of
 the EAS project. Each run uploads the checkout's commit and the PDF
