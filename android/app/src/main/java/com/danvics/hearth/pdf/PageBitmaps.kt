@@ -54,18 +54,20 @@ class PageBitmaps(private val limit: Long = BASE) : AutoCloseable {
      *  when drawn already: no waiting, for the first frame. */
     fun cached(version: Int, page: Int, width: Int): Bitmap? = cache.get(key(version, page, width))
 
-    /** The picture of [page] of [file] at [version], [width] pixels wide. */
-    suspend fun page(file: File, version: Int, page: Int, width: Int): Bitmap? {
+    /** The picture of [page] of [file] at [version], [width] pixels wide;
+     *  [ahead] for one drawn before its page is on screen, which is then
+     *  sent to the GPU at once (see [draw]). */
+    suspend fun page(file: File, version: Int, page: Int, width: Int, ahead: Boolean = false): Bitmap? {
         cached(version, page, width)?.let { return it }
         return withContext(thread) {
-            cache.get(key(version, page, width)) ?: draw(file, version, page, width)?.also { cache.put(key(version, page, width), it) }
+            cache.get(key(version, page, width)) ?: draw(file, version, page, width, ahead)?.also { cache.put(key(version, page, width), it) }
         }
     }
 
     /** Draws a page (on [thread]; locked with [close], which the screen
      *  calls from the main thread when it goes). */
     @Synchronized
-    private fun draw(file: File, version: Int, page: Int, width: Int): Bitmap? {
+    private fun draw(file: File, version: Int, page: Int, width: Int, ahead: Boolean): Bitmap? {
         val r = rendererFor(file, version) ?: return null
         if (page !in 0 until r.pageCount || width <= 0) return null
         return r.openPage(page).use { p ->
@@ -74,10 +76,12 @@ class PageBitmaps(private val limit: Long = BASE) : AutoCloseable {
             // Paper is white whatever the theme: PdfRenderer leaves it clear.
             bitmap.eraseColor(Color.WHITE)
             p.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-            // Sent to the GPU now, on this thread's time, not in the frame
+            // A page drawn ahead is sent to the GPU now, not in the frame
             // that first shows it (a tablet page is about 34 MB; its upload
-            // there cost a turn 22.8 ms on the test machine).
-            bitmap.prepareToDraw()
+            // there cost a turn 22.8 ms on the test machine). Not a page on screen:
+            // its frame uploads it anyway, and an upload queued here held
+            // up the first page's frame (tablet first page 251 ms).
+            if (ahead) bitmap.prepareToDraw()
             bitmap
         }
     }

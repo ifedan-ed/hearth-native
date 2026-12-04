@@ -412,7 +412,7 @@ pdf_speed() {
   read -r sw sh <<<"$size"
   # Flings a round: a tablet's pages are about twice a screen tall, so
   # it needs more to turn 20 or more pages over the two rounds.
-  local flings=12; [ "$dev" = tablet ] && flings=36
+  local flings=12; [ "$dev" = tablet ] && flings=60
   tap Files last || true; sleep 2
   tap Documents || true; sleep 2
   for round in 1 2; do

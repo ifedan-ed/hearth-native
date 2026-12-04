@@ -183,7 +183,8 @@ fun PdfPages(
             // (the tablet's first page went 172 -> 236 ms when it did).
             val shown = state.list.layoutInfo.visibleItemsInfo.map { it.index }
             val ahead = (1..count).map { near + it * step } + (near - step)
-            for (p in shown + ahead) if (p in sizes.indices) bitmaps.page(f, version, p, drawWidth)
+            for (p in shown) if (p in sizes.indices) bitmaps.page(f, version, p, drawWidth)
+            for (p in ahead) if (p in sizes.indices && p !in shown) bitmaps.page(f, version, p, drawWidth, ahead = true)
         }
     }
 }
