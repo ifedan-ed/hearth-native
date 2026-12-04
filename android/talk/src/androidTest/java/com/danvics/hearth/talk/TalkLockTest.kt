@@ -40,7 +40,8 @@ class TalkLockTest {
     }
 
     /** Talk in front, the phone locked and woken: the lock screen is what
-     *  shows, not the chats. Skipped on a device set up with no lock screen. */
+     *  shows, not the chats. The test gives the device a PIN for its length
+     *  (an emulator has no lock screen of its own) and takes it away after. */
     @Test
     fun lockedWithNoCallTalkIsNotOnTheScreen() {
         val device = UiDevice.getInstance(instrumentation)
@@ -48,18 +49,27 @@ class TalkLockTest {
         Shots.samples().use {
             compose.until("row:Grace Bello")
             try {
+                device.executeShellCommand("locksettings set-pin $PIN")
                 device.sleep()
                 Thread.sleep(2_000)
                 device.wakeUp()
                 Thread.sleep(2_000)
                 assumeTrue("a lock screen on this device", keyguard.isKeyguardLocked)
-                Shots.shot("locked")
                 assertFalse("Talk shows over the lock screen", device.hasObject(By.pkg(ctx.packageName)))
             } finally {
+                // No PIN again, the screen on and the lock screen away, so
+                // the flows after this one start as they always do.
+                device.executeShellCommand("locksettings clear --old $PIN")
                 device.wakeUp()
                 device.executeShellCommand("wm dismiss-keyguard")
                 Thread.sleep(1_000)
+                check(!keyguard.isKeyguardLocked) { "the device stayed locked after the lock test" }
             }
         }
+    }
+
+    private companion object {
+        /** The PIN the lock test sets and clears. */
+        const val PIN = "1357"
     }
 }
