@@ -18,9 +18,11 @@ struct LibraryStandinTests {
         let app = AppModel(core: core, events: events.stream, budgets: budgets(), links: links, store: MemoryStore())
         let run = Task { await app.run() }
         defer { run.cancel() }
+        step("signing in")
         app.signIn.login = "demo"
         app.signIn.password = "demo"
         await app.signIn.submitCredentials()
+        step("shelf")
         let library = try #require(app.library)
         await library.appeared()
         let book = try #require(library.books.first { $0.title == "Harbour Lights" })
@@ -30,6 +32,7 @@ struct LibraryStandinTests {
         #expect(library.shelfNames(of: book) == ["Stories"])
 
         // Opened at the kept place: the page finds it by its words.
+        step("open")
         let reader = ReaderModel(core: core, fileId: book.fileId, budgets: budgets(), saveDelay: .zero)
         await reader.open()
         let opening = try #require(reader.opening)
@@ -41,19 +44,23 @@ struct LibraryStandinTests {
                      words: opening.quote?.highlight, before: opening.quote?.before)
         // Awaited outside #require (see LibraryTests: no await inside a
         // swift-testing macro here).
+        step("aloud start")
         let found = await reader.aloudStart()
         let start = try #require(found)
+        step("core read aloud")
         let speech = FakeSpeech()
         let aloud = AloudController(run: try core.readerAloud(fileId: book.fileId), engine: speech,
                                     language: reader.book?.language ?? "") { SpeechSettings(voice: "", speed: 1) }
         await aloud.start(chapter: start.chapter, offset: start.offset)
         #expect(aloud.piece?.text.hasPrefix("She stood and watched it") == true)
         let first = aloud.piece
+        step("next piece")
         speech.end()
         for _ in 0..<200 where speech.said.count < 2 { try await Task.sleep(for: .milliseconds(10)) }
         #expect(speech.said.count == 2)
         #expect(aloud.piece != first)
         #expect((aloud.piece?.start ?? 0) >= (first?.end ?? 0))
+        step("save")
         aloud.stop()
 
         // A move saved and sent; the shelf shows the new percent.
@@ -62,6 +69,14 @@ struct LibraryStandinTests {
         #expect(reader.percent > book.percent)
         library.reload()
         #expect(library.books.first { $0.fileId == book.fileId }?.percent == reader.percent)
+    }
+
+    /// Where the walk through the real core is, printed: the quick lane on
+    /// macOS aborted inside this test ("freed pointer was not the last
+    /// allocation"); the last step printed names the call. Diagnosis only,
+    /// removed with the fix.
+    private func step(_ name: String) {
+        print("library-standin step: \(name)")
     }
 
     @Test func piecesAreCutAsTheWebCutsThem() {
