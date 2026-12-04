@@ -1,0 +1,8 @@
+<!-- Hearth Desktop's app icon: Hearth's H on its blue (#0082c9, the phone
+     and Mac apps' icon), on GNOME's 128 px grid as a rounded square with
+     the darker lower edge of GNOME's app icons. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <rect x="12" y="16" width="104" height="100" rx="20" fill="#00609a"/>
+  <rect x="12" y="12" width="104" height="100" rx="20" fill="#0082c9"/>
+  <path fill="#ffffff" d="M44.5 36h10v21h19V36h10v52h-10V66h-19v22h-10z"/>
+</svg>

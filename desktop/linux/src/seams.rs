@@ -1,0 +1,233 @@
+//! The test runner's settings, in a `test-seams` build only (never in a
+//! release): the app drives itself to one screen, renders its own window
+//! to a PNG and ends (the screenshots), or measures itself (the budgets).
+//!
+//! - HEARTH_TEST_SHOT: the screen (`signin`, `waiting`, `denied`, `panel`,
+//!   `attention`, `conflicts`, `settings-account`, `settings-folders`,
+//!   `settings-network`, `settings-general`), written to HEARTH_TEST_OUT.
+//! - HEARTH_TEST_BUDGET=panel: started in the background, the app is
+//!   activated once the service has answered and writes the milliseconds
+//!   from activation to the panel's first painted frame to HEARTH_TEST_OUT.
+//! - HEARTH_TEST_BUDGET=idle: the window is closed once the service has
+//!   answered, and after a while the app writes its resident memory (KiB)
+//!   to HEARTH_TEST_OUT.
+//! - HEARTH_TEST_LOOK: `light`, `dark` or `large` (light with GNOME's
+//!   largest text, 1.5 times), for every mode.
+//!
+//! Each mode is explicit; a test-seams build with none of them runs as
+//! the app does (the tray included).
+
+use std::path::PathBuf;
+use std::rc::Rc;
+use std::time::{Duration, Instant};
+
+use adw::prelude::*;
+use gtk::glib;
+
+use crate::app::Shared;
+
+/// What the test runner asked for.
+pub(crate) struct Seams {
+    shot: Option<String>,
+    budget: Option<String>,
+    look: Option<String>,
+    out: Option<PathBuf>,
+}
+
+impl Seams {
+    pub(crate) fn from_env() -> Seams {
+        let var = |n: &str| std::env::var(n).ok().filter(|v| !v.is_empty());
+        Seams {
+            shot: var("HEARTH_TEST_SHOT"),
+            budget: var("HEARTH_TEST_BUDGET"),
+            look: var("HEARTH_TEST_LOOK"),
+            out: var("HEARTH_TEST_OUT").map(PathBuf::from),
+        }
+    }
+
+    fn driven(&self) -> bool {
+        self.shot.is_some() || self.budget.is_some()
+    }
+
+    /// No tray in a driven run (no panel to show it, and no session bus).
+    pub(crate) fn tray(&self) -> bool {
+        !self.driven()
+    }
+
+    /// The panel's budget starts in the background, as the login entry does.
+    pub(crate) fn starts_hidden(&self) -> bool {
+        self.budget.as_deref() == Some("panel")
+    }
+}
+
+/// Applies the look and starts the driven run, if one was asked for.
+pub(crate) fn start(shared: &Rc<Shared>) {
+    let s = &shared.seams;
+    if let Some(look) = &s.look {
+        apply_look(look);
+    }
+    if !s.driven() {
+        return;
+    }
+    let shared = shared.clone();
+    glib::spawn_future_local(async move {
+        let r = drive(&shared).await;
+        if let Err(e) = r {
+            eprintln!("hearth-desktop test run: {e}");
+            std::process::exit(1);
+        }
+        shared.quit();
+    });
+}
+
+/// GNOME's look under a bare X server: Cantarell, the close button alone,
+/// no animations (a picture never catches one half done), and the asked
+/// colour scheme and text size.
+fn apply_look(look: &str) {
+    let settings = gtk::Settings::default().expect("a display");
+    settings.set_gtk_font_name(Some("Cantarell 11"));
+    settings.set_gtk_decoration_layout(Some(":close"));
+    settings.set_gtk_enable_animations(false);
+    let style = adw::StyleManager::default();
+    match look {
+        "dark" => style.set_color_scheme(adw::ColorScheme::ForceDark),
+        "light" => style.set_color_scheme(adw::ColorScheme::ForceLight),
+        "large" => {
+            style.set_color_scheme(adw::ColorScheme::ForceLight);
+            // 96 dpi times 1.5, in GTK's 1/1024 units.
+            settings.set_gtk_xft_dpi(96 * 1024 * 3 / 2);
+        }
+        other => {
+            eprintln!("HEARTH_TEST_LOOK: unknown look {other}");
+            std::process::exit(2);
+        }
+    }
+}
+
+async fn drive(shared: &Rc<Shared>) -> Result<(), String> {
+    let s = &shared.seams;
+    let out = s.out.clone().ok_or("HEARTH_TEST_OUT is not set")?;
+    until("the first status", || shared.asked_once.get()).await?;
+    if let Some(budget) = s.budget.clone() {
+        return match budget.as_str() {
+            "panel" => panel_budget(shared, &out).await,
+            "idle" => idle_memory(shared, &out).await,
+            other => Err(format!("HEARTH_TEST_BUDGET: unknown budget {other}")),
+        };
+    }
+    let screen = s.shot.clone().unwrap_or_default();
+    let w = shared.window().ok_or("no window")?;
+    let reported = || shared.selected().is_some_and(|a| a.report.is_some());
+    match screen.as_str() {
+        "signin" => until("sign-in", || w.showing("signin")).await?,
+        "waiting" | "denied" => {
+            until("sign-in", || w.showing("signin")).await?;
+            w.signin.submit("hearth.example");
+            until("the grant", || w.showing("waiting")).await?;
+            if screen == "denied" {
+                until("the answer", || w.showing("signin")).await?;
+            }
+        }
+        "panel" => until("the panel", reported).await?,
+        "attention" => {
+            until("the panel", reported).await?;
+            w.show_attention();
+        }
+        "conflicts" => {
+            until("the panel", reported).await?;
+            w.show_conflicts();
+        }
+        page if page.starts_with("settings-") => {
+            until("the panel", reported).await?;
+            shared.show_settings(Some(&page["settings-".len()..]));
+            // The folders come from the service.
+            if page == "settings-folders" {
+                until("the folders", || folders_drawn(&w)).await?;
+            }
+        }
+        other => return Err(format!("HEARTH_TEST_SHOT: unknown screen {other}")),
+    }
+    // Two frames for the layout to settle, then the picture.
+    pause(Duration::from_millis(400)).await;
+    save(&w.window, &out)
+}
+
+/// Whether Settings' Folders shows rows from the service.
+fn folders_drawn(w: &crate::ui::Window) -> bool {
+    w.settings.borrow().as_ref().is_some_and(|s| s.folders_shown())
+}
+
+/// The panel within 150 ms of activation (plan section 7): measured from
+/// the activation to the end of the first frame painted with the panel.
+async fn panel_budget(shared: &Rc<Shared>, out: &std::path::Path) -> Result<(), String> {
+    until("a report", || shared.selected().is_some_and(|a| a.report.is_some())).await?;
+    // Settled in the background, as after login.
+    pause(Duration::from_millis(500)).await;
+    let (tx, rx) = async_channel::bounded::<Instant>(1);
+    let t0 = Instant::now();
+    shared.app.activate();
+    let w = shared.window().ok_or("the activation made no window")?;
+    let clock = loop {
+        if let Some(c) = w.window.frame_clock() {
+            break c;
+        }
+        pause(Duration::from_millis(1)).await;
+    };
+    let handler = clock.connect_after_paint(move |_| {
+        let _ = tx.try_send(Instant::now());
+    });
+    let t1 = rx.recv().await.map_err(|e| e.to_string())?;
+    clock.disconnect(handler);
+    if !w.showing("panel") {
+        return Err("the first frame was not the panel".into());
+    }
+    let ms = (t1 - t0).as_secs_f64() * 1000.0;
+    std::fs::write(out, format!("{ms:.1}\n")).map_err(|e| e.to_string())
+}
+
+/// The memory with the window closed (plan section 7: under 60 MB).
+async fn idle_memory(shared: &Rc<Shared>, out: &std::path::Path) -> Result<(), String> {
+    until("a report", || shared.selected().is_some_and(|a| a.report.is_some())).await?;
+    let w = shared.window().ok_or("no window")?;
+    w.window.close();
+    drop(w);
+    // Several status rounds with the window closed.
+    pause(Duration::from_secs(8)).await;
+    let status = std::fs::read_to_string("/proc/self/status").map_err(|e| e.to_string())?;
+    let kib = status
+        .lines()
+        .find_map(|l| l.strip_prefix("VmRSS:"))
+        .and_then(|v| v.trim().trim_end_matches("kB").trim().parse::<u64>().ok())
+        .ok_or("no VmRSS")?;
+    std::fs::write(out, format!("{kib}\n")).map_err(|e| e.to_string())
+}
+
+async fn pause(d: Duration) {
+    glib::timeout_future(d).await;
+}
+
+/// Waits until `ready`, at most 15 s.
+async fn until(what: &str, ready: impl Fn() -> bool) -> Result<(), String> {
+    let end = Instant::now() + Duration::from_secs(15);
+    while !ready() {
+        if Instant::now() > end {
+            return Err(format!("{what} never came"));
+        }
+        pause(Duration::from_millis(20)).await;
+    }
+    Ok(())
+}
+
+/// Renders the window as the app draws it (GTK draws its own title bar,
+/// so this is the whole window) and writes it as a PNG.
+fn save(window: &adw::ApplicationWindow, out: &std::path::Path) -> Result<(), String> {
+    let (w, h) = (window.width(), window.height());
+    let paintable = gtk::WidgetPaintable::new(Some(window));
+    let snapshot = gtk::Snapshot::new();
+    paintable.snapshot(&snapshot, w as f64, h as f64);
+    let node = snapshot.to_node().ok_or("nothing was drawn")?;
+    let renderer = window.renderer().ok_or("the window has no renderer")?;
+    let bounds = gtk::graphene::Rect::new(0.0, 0.0, w as f32, h as f32);
+    let texture = renderer.render_texture(node, Some(&bounds));
+    texture.save_to_png(out).map_err(|e| e.to_string())
+}

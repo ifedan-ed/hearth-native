@@ -1,0 +1,43 @@
+/* Hearth Desktop's few styles on libadwaita's own (docs/design.md: the
+   accent only as an accent, solid neutral surfaces). Loaded by
+   AdwApplication from the resources. */
+
+/* Hearth's accent (the tokens' brand blue, its dark variant in dark). */
+:root {
+  --accent-bg-color: #006da9;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --accent-bg-color: #2e99d3;
+  }
+}
+
+/* The panel's state, above the lists. */
+.state-icon {
+  color: var(--dim-fg-color, alpha(currentColor, 0.55));
+}
+.state-icon.attention {
+  color: var(--warning-color);
+}
+.state-icon.accent {
+  color: var(--accent-color);
+}
+
+/* The QR code: dark modules on white in both looks, so phones read it. */
+.qr {
+  background-color: #ffffff;
+  border-radius: 12px;
+}
+
+/* A transfer's bar sits close under its name. */
+.transfer progressbar trough,
+.transfer progressbar progress {
+  min-height: 4px;
+}
+
+/* The sign-in code, when Hearth gives one. */
+.grant-code {
+  font-family: monospace;
+  font-size: 1.6em;
+  letter-spacing: 0.15em;
+}

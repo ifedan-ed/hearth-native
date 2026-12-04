@@ -1,0 +1,5 @@
+<!-- Hearth Desktop's symbolic app icon (GNOME's 16 px grid): the H in a
+     rounded square, cut out so GTK recolours it. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+  <path d="M4 1C2.338 1 1 2.338 1 4v8c0 1.662 1.338 3 3 3h8c1.662 0 3-1.338 3-3V4c0-1.662-1.338-3-3-3zm1 3h1.75v3.125h2.5V4H11v8H9.25V8.875h-2.5V12H5z"/>
+</svg>

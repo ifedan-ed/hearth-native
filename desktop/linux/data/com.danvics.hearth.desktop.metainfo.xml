@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Hearth Desktop for Linux: the software centres' listing (AppStream).
+     Packaging (Flatpak, AppImage, deb) installs it into
+     share/metainfo/. -->
+<component type="desktop-application">
+  <id>com.danvics.hearth.desktop</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>AGPL-3.0-or-later</project_license>
+  <name>Hearth</name>
+  <summary>Keep a folder in sync with Hearth</summary>
+  <description>
+    <p>
+      Hearth Desktop keeps a folder on this computer and your files on Hearth the same.
+      It shows what is syncing, what changed recently, and what needs you.
+    </p>
+    <ul>
+      <li>A tray icon with the state of every account</li>
+      <li>Recent activity, with each file a click away</li>
+      <li>Selective sync of Hearth's folders</li>
+      <li>Upload and download limits</li>
+      <li>Large removals wait for your word</li>
+    </ul>
+  </description>
+  <developer id="com.danvics">
+    <name>Hearth</name>
+  </developer>
+  <launchable type="desktop-id">com.danvics.hearth.desktop.desktop</launchable>
+  <provides>
+    <binary>hearth-desktop</binary>
+  </provides>
+  <categories>
+    <category>Network</category>
+    <category>FileTransfer</category>
+  </categories>
+  <recommends>
+    <control>pointing</control>
+    <control>keyboard</control>
+  </recommends>
+  <requires>
+    <display_length compare="ge">360</display_length>
+  </requires>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="0.1.0" date="2026-12-04"/>
+  </releases>
+</component>

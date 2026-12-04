@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Hearth
+GenericName=File Sync
+Comment=Keep a folder in sync with Hearth
+Icon=com.danvics.hearth.desktop
+Exec=hearth-desktop
+Terminal=false
+Categories=Network;FileTransfer;
+Keywords=sync;files;cloud;
+StartupNotify=true
+StartupWMClass=com.danvics.hearth.desktop
+X-GNOME-UsesNotifications=true

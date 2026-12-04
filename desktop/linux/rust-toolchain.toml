@@ -1,0 +1,7 @@
+# The core's compiler (core/rust-toolchain.toml), for the Linux app's own
+# workspace: raised with it, in a commit of its own, with the CI image
+# (ci/images/desktop-linux.Dockerfile).
+[toolchain]
+channel = "1.100.0"
+components = ["rustfmt", "clippy"]
+profile = "minimal"

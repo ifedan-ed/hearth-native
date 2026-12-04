@@ -129,5 +129,35 @@
     "ic_eye": "eye_24_regular",
     "ic_eye_off": "eye_off_24_regular",
     "ic_fingerprint": "fingerprint_24_regular"
+  },
+  "_about_desktop_linux": "Hearth Desktop for Linux (desktop/linux): GTK's symbolic icons, written as desktop/linux/data/icons/scalable/actions/<name>-symbolic.svg (the app's resources, recoloured by GTK; the tray icon's states also go to the tray from the same files). desktop_linux_frames: the turning frames of an icon, <name>-<n>-symbolic.svg, each turned 180/frames degrees further (the syncing tray icon's animation; the icon is the same after half a turn).",
+  "desktop_linux": {
+    "hearth-up-to-date": "cloud_checkmark_24_regular",
+    "hearth-syncing": "arrow_sync_circle_24_regular",
+    "hearth-paused": "pause_circle_24_regular",
+    "hearth-offline": "cloud_off_24_regular",
+    "hearth-attention": "cloud_error_24_regular",
+    "hearth-signed-out": "cloud_dismiss_24_regular",
+    "hearth-not-running": "arrow_sync_dismiss_24_regular",
+    "hearth-folder-open": "folder_open_24_regular",
+    "hearth-folder": "folder_24_regular",
+    "hearth-open": "open_24_regular",
+    "hearth-pause": "pause_24_regular",
+    "hearth-resume": "play_24_regular",
+    "hearth-settings": "settings_24_regular",
+    "hearth-upload": "arrow_upload_24_regular",
+    "hearth-download": "arrow_download_24_regular",
+    "hearth-removed": "delete_24_regular",
+    "hearth-moved": "arrow_move_24_regular",
+    "hearth-conflict": "document_copy_24_regular",
+    "hearth-warning": "warning_24_regular",
+    "hearth-error": "error_circle_24_regular",
+    "hearth-document": "document_24_regular",
+    "hearth-person": "person_24_regular",
+    "hearth-sign-out": "sign_out_24_regular",
+    "hearth-globe": "globe_24_regular"
+  },
+  "desktop_linux_frames": {
+    "hearth-syncing": 6
   }
 }
