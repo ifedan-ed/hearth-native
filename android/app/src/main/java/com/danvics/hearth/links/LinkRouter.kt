@@ -64,7 +64,7 @@ sealed interface LinkRoute {
  * link to another host, is not the app's: null.
  */
 class LinkRouter(origin: String) {
-    private val base = URI(origin)
+    private val base = WebOrigin(origin)
 
     /** The route of [link], or null when the app has none for it. */
     fun route(link: String): LinkRoute? {
@@ -101,13 +101,7 @@ class LinkRouter(origin: String) {
 
     /** Scheme, host and port as the app's Hearth has them (a missing
      *  port is the scheme's default). */
-    private fun sameOrigin(u: URI): Boolean {
-        val scheme = u.scheme ?: return false
-        val host = u.host ?: return false
-        return scheme.equals(base.scheme, ignoreCase = true) && host.equals(base.host, ignoreCase = true) && port(u) == port(base)
-    }
-
-    private fun port(u: URI): Int = if (u.port != -1) u.port else if (u.scheme.equals("https", ignoreCase = true)) 443 else 80
+    private fun sameOrigin(u: URI): Boolean = base.holds(u.scheme, u.host, u.port)
 
     /** One path segment's percent-encoding read back; "+" stays a plus
      *  (a path is not a form), and a broken escape stays as typed, as the

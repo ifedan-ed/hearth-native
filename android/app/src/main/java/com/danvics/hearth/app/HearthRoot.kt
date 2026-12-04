@@ -93,7 +93,6 @@ import com.danvics.hearth.ui.NavItem
 import com.danvics.hearth.ui.BottomBar
 import com.danvics.hearth.ui.NewButton
 import com.danvics.hearth.ui.Sidebar
-import java.net.URI
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -248,7 +247,7 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
     }
     // Home's one-time offer of Hearth's contacts and calendars on the device.
     var contactsCard by remember(s.epoch) { mutableStateOf(accounts.offerDue()) }
-    val views = remember(s.epoch) { WebViews(context, URI(services.origin).host) }
+    val views = remember(s.epoch) { WebViews(context, services.origin) }
     DisposableEffect(views) { onDispose { views.forget() } }
     // The page kept for opening office documents (and PDFs and books):
     // readied for what Files shows, dropped when Android wants memory.

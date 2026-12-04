@@ -54,6 +54,21 @@ struct LinkTests {
         #expect(route("https://hearth.test/api/v1/files/list") == nil)
     }
 
+    /// Hearth is its origin, not its host: what the signed-in web views
+    /// keep (the same host over http or on another port is elsewhere).
+    @Test func hearthIsItsOrigin() throws {
+        func holds(_ s: String) throws -> Bool { router.holds(try #require(URL(string: s))) }
+        #expect(try holds("https://hearth.test/mail"))
+        #expect(try holds("https://HEARTH.test:443/x"))
+        #expect(try !holds("http://hearth.test/mail"))
+        #expect(try !holds("https://hearth.test:8443/mail"))
+        #expect(try !holds("https://elsewhere.test/"))
+        #expect(try !holds("file:///etc/hosts"))
+        let standin = LinkRouter(origin: try #require(URL(string: "http://127.0.0.1:18990")))
+        #expect(standin.holds(try #require(URL(string: "http://127.0.0.1:18990/calendar"))))
+        #expect(!standin.holds(try #require(URL(string: "http://127.0.0.1:18991/calendar"))))
+    }
+
     @Test func folderChain() {
         #expect(LinkRoute.chain("/") == [])
         #expect(LinkRoute.chain("/a/b") == ["/a", "/a/b"])

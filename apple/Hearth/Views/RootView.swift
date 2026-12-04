@@ -17,7 +17,7 @@ struct RootView: View {
         Group {
             switch app.phase {
             case .signedOut: SignInView(model: app.signIn, origin: app.links.origin, title: "Hearth", offersPasskeys: true, handoff: nil)
-            case .signedIn(let account): SignedInView(account: account, host: app.links.origin.host())
+            case .signedIn(let account): SignedInView(account: account, hearth: app.links)
             }
         }
         .tint(Color(colours.accent))
@@ -158,10 +158,10 @@ struct SignedInView: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
     #endif
 
-    /// `host`: Hearth's (the web places keep their pages to it).
-    init(account: Account, host: String?) {
+    /// `hearth`: Hearth's address (the web places keep their pages to it).
+    init(account: Account, hearth: LinkRouter) {
         self.account = account
-        _places = State(initialValue: WebPlaces(host: host))
+        _places = State(initialValue: WebPlaces(hearth: hearth))
     }
 
     var body: some View {

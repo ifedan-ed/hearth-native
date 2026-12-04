@@ -512,7 +512,9 @@ iOS 26 and macOS 26, Swift 6 with strict concurrency.
   `/calendar`, `/reader`, `/files/library`, and those apps in the
   navigation) open in a web view signed in with a one-time web ticket. The
   app's own scheme takes the same paths (`hearth:///files/all/Documents`).
-  The app's data folder is kept out of the device's backups.
+  A web view keeps pages of Hearth's own origin (scheme, host and port)
+  and sends any other to the browser. The app's data folder is kept out
+  of the device's backups.
 
 Build on a Mac:
 

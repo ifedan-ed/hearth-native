@@ -31,7 +31,11 @@ import com.danvics.hearth.BuildConfig
  * "HearthApp/<version>"), so the page leaves out its own header and the
  * app's bar stands in its place (Hearth's web/src/lib/inApp.ts).
  */
-class WebViews(private val context: Context, private val host: String) {
+class WebViews(private val context: Context, origin: String) {
+    /** Hearth's origin ([origin]: its address, or any address on it):
+     *  the pages the views keep. */
+    private val hearth = WebOrigin(origin)
+
     private val views = HashMap<String, WebPlace>()
 
     /** The place [key]'s view, made on first use. */
@@ -117,11 +121,15 @@ class WebViews(private val context: Context, private val host: String) {
         }
         view.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-                if (request.url.host.equals(host, ignoreCase = true)) return false
-                try {
-                    view.context.startActivity(Intent(Intent.ACTION_VIEW, request.url))
-                } catch (e: ActivityNotFoundException) {
-                    // Nothing on the device opens it; the page stays.
+                val to = request.url
+                when (hearth.step(to.scheme, to.host, to.port)) {
+                    WebStep.STAY -> return false
+                    WebStep.SYSTEM -> try {
+                        view.context.startActivity(Intent(Intent.ACTION_VIEW, to))
+                    } catch (e: ActivityNotFoundException) {
+                        // Nothing on the device opens it; the page stays.
+                    }
+                    WebStep.NOWHERE -> Unit
                 }
                 return true
             }

@@ -85,6 +85,21 @@ public struct LinkRouter: Sendable {
         }
     }
 
+    /// Whether `url` is on Hearth itself: the origin's scheme, host and
+    /// port together (a port not written is the scheme's own). The
+    /// signed-in web views keep to this. The host alone is not Hearth:
+    /// an http page or another port on the same machine is another site.
+    public func holds(_ url: URL) -> Bool {
+        guard let scheme = url.scheme?.lowercased(), let host = url.host?.lowercased(),
+              let mine = origin.scheme?.lowercased(), let myHost = origin.host?.lowercased()
+        else { return false }
+        return scheme == mine && host == myHost && Self.port(url, scheme) == Self.port(origin, mine)
+    }
+
+    private static func port(_ url: URL, _ scheme: String) -> Int {
+        url.port ?? (scheme == "https" ? 443 : 80)
+    }
+
     /// Hearth Talk's own address for a Talk path ("hearthtalk:///talk/r/42"):
     /// the app opens there, at that chat when it reads the path.
     public static func talkAppURL(_ pathAndQuery: String) -> URL? {
@@ -106,8 +121,7 @@ public struct LinkRouter: Sendable {
     private func appPath(_ url: URL) -> (String, String?)? {
         guard let c = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
         if c.scheme == Self.scheme { return (c.percentEncodedPath, c.percentEncodedQuery) }
-        let o = URLComponents(url: origin, resolvingAgainstBaseURL: false)
-        guard c.scheme == o?.scheme, c.host?.lowercased() == o?.host?.lowercased(), c.port == o?.port else { return nil }
+        guard holds(url) else { return nil }
         return (c.percentEncodedPath, c.percentEncodedQuery)
     }
 }
