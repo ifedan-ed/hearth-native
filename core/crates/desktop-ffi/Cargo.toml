@@ -1,0 +1,37 @@
+[package]
+name = "hearth-core-desktop-ffi"
+description = "The UniFFI interface of hearth-core-desktop for the Windows (C#) and Mac (Swift) desktop apps"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+# hearth_desktop.dll for Windows, libhearth_desktop.a for the Mac's
+# XCFramework, .so for tests on Linux.
+name = "hearth_desktop"
+crate-type = ["lib", "staticlib", "cdylib"]
+
+[[bin]]
+# Writes the Swift bindings (and C# through uniffi-bindgen-cs, which reads
+# the same library) from the built library:
+#   cargo run -p hearth-core-desktop-ffi --features bindgen --bin uniffi-bindgen-desktop -- \
+#     generate --library target/debug/libhearth_desktop.so --language swift --out-dir out
+name = "uniffi-bindgen-desktop"
+path = "uniffi-bindgen.rs"
+required-features = ["bindgen"]
+
+[features]
+bindgen = ["uniffi/cli"]
+
+[dependencies]
+hearth-core-desktop = { workspace = true, features = ["ffi"] }
+thiserror.workspace = true
+uniffi.workspace = true
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true

@@ -80,3 +80,29 @@ fn a_server_that_is_not_a_hearth_fails_before_any_grant() {
     let mut c = Connecting::start(&p, &homes.path().join("a1"), "ftp://x", Path::new("/tmp/H"), "laptop").unwrap();
     assert!(matches!(c.next_event().unwrap(), ConnectEvent::Failed { .. }));
 }
+
+#[test]
+fn the_windows_and_mac_interface_signs_in_pauses_and_signs_out() {
+    use hearth_core_desktop::tray::TrayState;
+    use hearth_desktop::{Desktop, DesktopError};
+
+    let config = tempfile::tempdir().unwrap();
+    let p = program("allow 10", "up-to-date");
+    let d = Desktop::new(config.path().display().to_string(), p.path.display().to_string()).unwrap();
+    let s = d.clone().sign_in("https://hearth.example".into(), "/tmp/Hearth".into(), "laptop".into()).unwrap();
+    assert!(matches!(s.next_event().unwrap(), ConnectEvent::Grant { .. }));
+    assert!(matches!(s.next_event().unwrap(), ConnectEvent::Connected { .. }));
+    let id = d.accounts()[0].id.clone();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while d.statuses()[0].report.is_none() {
+        assert!(Instant::now() < deadline, "the service never answered");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(d.overall(d.statuses()).state, TrayState::UpToDate);
+    d.pause(id.clone()).unwrap();
+    assert_eq!(d.overall(d.statuses()).state, TrayState::Paused);
+    assert!(matches!(d.approve(id.clone()), Err(DesktopError::Refused { .. })));
+    d.sign_out(id.clone()).unwrap();
+    assert!(d.accounts().is_empty());
+    assert_eq!(d.overall(d.statuses()).state, TrayState::SignedOut);
+}

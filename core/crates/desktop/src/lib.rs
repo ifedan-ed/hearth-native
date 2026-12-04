@@ -19,3 +19,7 @@ pub mod settings;
 pub mod tray;
 
 pub use saved::SavedError;
+
+// The scaffolding of the types above, for hearth-core-desktop-ffi.
+#[cfg(feature = "ffi")]
+uniffi::setup_scaffolding!();

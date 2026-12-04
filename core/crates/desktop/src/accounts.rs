@@ -16,6 +16,7 @@ use crate::saved::{self, SavedError};
 
 /// One connected account.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ffi", derive(uniffi::Record))]
 pub struct Account {
     /// The app's id for it: names the service's home and its pipe.
     pub id: String,
@@ -25,8 +26,9 @@ pub struct Account {
     pub user: String,
     /// The device's id on Hearth.
     pub device: String,
-    /// The synced folder.
-    pub folder: PathBuf,
+    /// The synced folder (a string: UniFFI has no path type, and the
+    /// apps hold folders as their OS's strings).
+    pub folder: String,
 }
 
 /// The app's accounts, in `config`.

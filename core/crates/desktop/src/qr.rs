@@ -6,6 +6,7 @@ use qrcode::{EcLevel, QrCode};
 
 /// A QR code: `size` × `size` modules, row by row, `true` for dark.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "ffi", derive(uniffi::Record))]
 pub struct Qr {
     /// Modules on a side (without the quiet zone, which the app leaves as
     /// four modules of background around it).

@@ -1,0 +1,12 @@
+# The types' bindings, beside hearth-core-desktop-ffi's (that crate's
+# uniffi.toml). Swift: a file of their own (HearthDesktopTypes.swift),
+# compiled into the same module as HearthDesktop.swift; the generated
+# import of HearthDesktopTypes is conditional, so one module works.
+[bindings.swift]
+module_name = "HearthDesktopTypes"
+ffi_module_name = "HearthDesktopTypesFFI"
+ffi_module_filename = "HearthDesktopTypesFFI"
+
+[bindings.csharp]
+namespace = "Hearth.Desktop.Core"
+cdylib_name = "hearth_desktop"

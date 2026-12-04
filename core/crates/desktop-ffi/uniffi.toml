@@ -1,0 +1,10 @@
+# How the bindings are named on each platform.
+[bindings.swift]
+module_name = "HearthDesktop"
+ffi_module_name = "HearthDesktopFFI"
+ffi_module_filename = "HearthDesktopFFI"
+
+# uniffi-bindgen-cs (the Windows app).
+[bindings.csharp]
+namespace = "Hearth.Desktop.Core"
+cdylib_name = "hearth_desktop"

@@ -38,6 +38,8 @@ members = [
     # the tray state, accounts, settings, sign-in (docs/plans/desktop.md).
     # Not linked into the phone apps.
     "crates/desktop",
+    # Its UniFFI interface for the Windows (C#) and Mac (Swift) apps.
+    "crates/desktop-ffi",
     # Not linked into the apps: a stand-in Hearth for their UI tests.
     "crates/standin",
     # Not linked into the apps: a stand-in sync service for the desktop

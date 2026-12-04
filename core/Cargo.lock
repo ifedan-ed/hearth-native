@@ -1294,6 +1294,17 @@ dependencies = [
  "serde_json",
  "tempfile",
  "thiserror",
+ "uniffi",
+]
+
+[[package]]
+name = "hearth-core-desktop-ffi"
+version = "0.1.0"
+dependencies = [
+ "hearth-core-desktop",
+ "tempfile",
+ "thiserror",
+ "uniffi",
 ]
 
 [[package]]
@@ -1301,6 +1312,7 @@ name = "hearth-core-desktop-standin"
 version = "0.1.0"
 dependencies = [
  "hearth-core-desktop",
+ "hearth-core-desktop-ffi",
  "interprocess",
  "serde",
  "serde_json",

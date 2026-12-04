@@ -22,6 +22,8 @@ serde_json.workspace = true
 interprocess = "2"
 
 [dev-dependencies]
+# The flow test drives the Windows and Mac apps' interface too.
+hearth-core-desktop-ffi = { path = "../desktop-ffi" }
 tempfile = "3"
 
 [lints]

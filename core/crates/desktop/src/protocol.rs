@@ -58,6 +58,7 @@ pub enum Request {
 /// A transfer rate: none, or at most so many KiB a second.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
+#[cfg_attr(feature = "ffi", derive(uniffi::Enum))]
 pub enum Limit {
     /// As fast as the line allows.
     None,
@@ -103,6 +104,7 @@ pub enum Reply {
 /// What the running service is doing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ffi", derive(uniffi::Enum))]
 pub enum State {
     /// Before the first full start (reaching Hearth, checking the folder).
     Starting,
@@ -120,6 +122,7 @@ pub enum State {
 
 /// One item that is not synced, with the reason.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ffi", derive(uniffi::Record))]
 pub struct ProblemLine {
     /// The item, from the synced folder.
     pub path: String,
@@ -131,6 +134,7 @@ pub struct ProblemLine {
 
 /// One mount: the person's own files, a share, a team folder.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ffi", derive(uniffi::Record))]
 pub struct MountLine {
     /// Hearth's id of the mount.
     pub id: String,
@@ -144,6 +148,7 @@ pub struct MountLine {
 
 /// One folder that can be chosen in selective sync.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ffi", derive(uniffi::Record))]
 pub struct FolderLine {
     /// The folder, from the synced folder.
     pub path: String,
@@ -155,6 +160,7 @@ pub struct FolderLine {
 
 /// A folder's state in selective sync, from the service's word.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "ffi", derive(uniffi::Enum))]
 pub enum FolderChoice {
     /// Synced to this device.
     Synced,
@@ -179,6 +185,7 @@ impl FolderLine {
 
 /// A large removal or overwrite that waits for the person's word.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ffi", derive(uniffi::Record))]
 pub struct MassChangeLine {
     /// The mount it is in.
     pub mount: String,
@@ -195,6 +202,7 @@ pub struct MassChangeLine {
 
 /// One finished operation (the desktop's ask 3; not in the service yet).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ffi", derive(uniffi::Record))]
 pub struct ActivityLine {
     /// The item, from the synced folder.
     pub path: String,
@@ -207,6 +215,7 @@ pub struct ActivityLine {
 /// What a finished operation did.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ffi", derive(uniffi::Enum))]
 pub enum ActivityKind {
     /// Sent to Hearth.
     Uploaded,
@@ -222,6 +231,7 @@ pub enum ActivityKind {
 
 /// One transfer in progress (the desktop's ask 3; not in the service yet).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ffi", derive(uniffi::Record))]
 pub struct TransferLine {
     /// The item, from the synced folder.
     pub path: String,
@@ -236,6 +246,7 @@ pub struct TransferLine {
 /// Which way a transfer goes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ffi", derive(uniffi::Enum))]
 pub enum Direction {
     /// To Hearth.
     Up,
@@ -245,6 +256,7 @@ pub enum Direction {
 
 /// Everything a status ask answers.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ffi", derive(uniffi::Record))]
 pub struct StatusReport {
     /// What it is doing.
     pub state: State,
@@ -295,6 +307,7 @@ pub struct StatusReport {
 /// ask 1): the device grant as it goes.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "event", rename_all = "snake_case")]
+#[cfg_attr(feature = "ffi", derive(uniffi::Enum))]
 pub enum ConnectEvent {
     /// The grant started: the page to open (and to show as a QR code),
     /// a code to type there when the server gives one.

@@ -11,6 +11,7 @@ use crate::protocol::{State, StatusReport};
 
 /// What the icon shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "ffi", derive(uniffi::Enum))]
 pub enum TrayState {
     /// No account is connected.
     SignedOut,
@@ -30,6 +31,7 @@ pub enum TrayState {
 
 /// The icon's state and its label (the tooltip and the panel's state line).
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "ffi", derive(uniffi::Record))]
 pub struct TrayView {
     /// The state.
     pub state: TrayState,
@@ -56,6 +58,22 @@ pub fn view(seen: &Seen<'_>) -> TrayView {
         Seen::Report(r) => of_report(r),
     };
     TrayView { state, label }
+}
+
+/// The one icon for several accounts: the state that most needs the
+/// person wins (attention, then a service not running, offline,
+/// syncing, paused, up to date); no account at all is signed out.
+pub fn overall(views: &[TrayView]) -> TrayView {
+    let rank = |s: TrayState| match s {
+        TrayState::Attention => 0,
+        TrayState::NotRunning => 1,
+        TrayState::Offline => 2,
+        TrayState::Syncing => 3,
+        TrayState::Paused => 4,
+        TrayState::UpToDate => 5,
+        TrayState::SignedOut => 6,
+    };
+    views.iter().min_by_key(|v| rank(v.state)).cloned().unwrap_or_else(|| view(&Seen::NoAccount))
 }
 
 fn of_report(r: &StatusReport) -> (TrayState, String) {
@@ -138,6 +156,16 @@ mod tests {
         }
         assert_eq!(view(&Seen::NoAccount).state, TrayState::SignedOut);
         assert_eq!(view(&Seen::NotRunning).label, "Not running");
+    }
+
+    #[test]
+    fn several_accounts_show_the_one_that_most_needs_the_person() {
+        let up = state_of(&report(State::UpToDate));
+        let paused = state_of(&report(State::PausedByYou));
+        let stopped = state_of(&report(State::Stopped));
+        assert_eq!(overall(&[up.clone(), paused.clone()]).state, TrayState::Paused);
+        assert_eq!(overall(&[up, stopped, paused]).state, TrayState::Attention);
+        assert_eq!(overall(&[]).state, TrayState::SignedOut);
     }
 
     #[test]

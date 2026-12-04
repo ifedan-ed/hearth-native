@@ -14,6 +14,13 @@ thiserror.workspace = true
 # The QR code of a sign-in page, drawn by each app. No image features:
 # the apps draw the modules themselves.
 qrcode = { version = "0.14", default-features = false }
+# Only with the `ffi` feature: the types below derive UniFFI's records so
+# hearth-core-desktop-ffi hands them to Swift and C# unchanged, without a
+# second copy of each.
+uniffi = { workspace = true, optional = true }
+
+[features]
+ffi = ["dep:uniffi"]
 
 [dev-dependencies]
 tempfile = "3"

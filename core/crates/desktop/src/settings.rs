@@ -12,6 +12,7 @@ use crate::saved::{self, SavedError};
 
 /// Everything the app's Settings show beside the account.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ffi", derive(uniffi::Record))]
 pub struct Settings {
     /// Start the app and the service when the person signs in to the
     /// computer.
