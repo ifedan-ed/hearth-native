@@ -53,9 +53,11 @@ struct PdfAgreementTests {
                     let at = space.page(mid)
                     let kitIndex = page.characterIndex(at: at)
                     #expect(kitIndex >= 0, "\(path) p\(i + 1) line \(line): PDFKit finds no character at \(mid)")
-                    if kitIndex >= 0, let s = page.string {
-                        let ch = s[s.index(s.startIndex, offsetBy: kitIndex)]
-                        #expect(String(ch) == glyphs[0].text, "\(path) p\(i + 1) line \(line): core \(glyphs[0].text), PDFKit \(ch)")
+                    // PDFKit counts in UTF-16 units of its string (a line's
+                    // "\r\n" is two), so it is read as an NSString.
+                    if kitIndex >= 0, let s = page.string as NSString?, kitIndex < s.length {
+                        let ch = s.substring(with: NSRange(location: kitIndex, length: 1))
+                        #expect(ch == glyphs[0].text, "\(path) p\(i + 1) line \(line): core \(glyphs[0].text), PDFKit \(ch)")
                     }
                 }
             }

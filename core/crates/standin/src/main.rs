@@ -401,7 +401,8 @@ impl State {
                     .with_header(Header::from_bytes("Location", to).unwrap()),
             );
         }
-        if *m == Method::Get && !path.starts_with("/api/") {
+        // The stand-in's own controls and checks (`/standin/...`) are no page.
+        if *m == Method::Get && !path.starts_with("/api/") && !path.starts_with("/standin/") {
             // Hearth's page as the app's tests need it: its path, a link one
             // page further (the bar's back walks the page's history), and
             // the covered foot the app told it (--app-bottom-inset), shown
