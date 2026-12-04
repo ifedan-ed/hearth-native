@@ -9,9 +9,10 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
 import androidx.core.content.FileProvider
-import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
 import com.danvics.hearth.Flows.backIfShown
 import com.danvics.hearth.app.MainActivity
 import com.danvics.hearth.Flows.files
@@ -58,20 +59,29 @@ class OfficeFlowTest {
         compose.onNodeWithTag(tag, useUnmergedTree = true).performClick()
     }
 
-    /** A document another app hands over: a content URI of this app's own
-     *  provider, opened with ACTION_VIEW as any app opens a file. Started
-     *  from the running activity, so the singleTask one takes it in
-     *  onNewIntent: started from the test's own context (a new task), it
-     *  opened a second copy, and the test's activity never closed. */
-    private fun handOver(scenario: ActivityScenario<MainActivity>, name: String, text: String) {
+    /** A document another app hands over, as another app does: a content
+     *  URI of this app's own provider, opened with ACTION_VIEW in a new
+     *  task from outside the activity. The running singleTask activity
+     *  takes it (onNewIntent, checked by [oneActivityTookIt]). */
+    private fun handOver(name: String, text: String) {
         val dir = File(context.cacheDir, "camera").apply { mkdirs() }
         val f = File(dir, name).apply { writeText(text) }
         val uri = FileProvider.getUriForFile(context, context.packageName + ".camera", f)
         val view = Intent(Intent.ACTION_VIEW)
             .setDataAndType(uri, "application/vnd.openxmlformats-officedocument.wordprocessingml.document")
             .setPackage(context.packageName)
-            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        scenario.onActivity { it.startActivity(view) }
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        context.startActivity(view)
+    }
+
+    /** One Hearth activity, the one the test started, and it took the
+     *  hand-over in onNewIntent (its intent is now the VIEW). */
+    private fun oneActivityTookIt(main: MainActivity) {
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            val resumed = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
+            assertEquals(listOf(main), resumed.toList())
+            assertEquals(Intent.ACTION_VIEW, main.intent.action)
+        }
     }
 
     /** The stand-in's file with Hearth's [id], as the web sees it. */
@@ -84,6 +94,13 @@ class OfficeFlowTest {
     @Test
     fun newDocumentsAndOneFromAnotherAppOpenInTheirEditors() {
         Device.launch().use { scenario ->
+            // The activity the test started, and the intent it started
+            // with: onNewIntent's setIntent replaces it, and
+            // ActivityScenario follows its activity by that intent, so
+            // it is put back before the scenario closes (below).
+            lateinit var main: MainActivity
+            lateinit var started: Intent
+            scenario.onActivity { main = it; started = it.intent }
             compose.password("demo", "demo")
             compose.files()
             // Into Documents: New makes the document in the folder shown.
@@ -107,8 +124,9 @@ class OfficeFlowTest {
             compose.backIfShown()
 
             // From another app: the folder to pick, then Office.
-            handOver(scenario, "Minutes.docx", "minutes")
+            handOver("Minutes.docx", "minutes")
             compose.until("office-import-open")
+            oneActivityTookIt(main)
             compose.waitUntilAtLeastOneExists(hasText("Minutes.docx"), 10_000)
             compose.onNodeWithTag("office-import-change").performClick()
             compose.until("pick:Documents")
@@ -131,8 +149,9 @@ class OfficeFlowTest {
             compose.backIfShown()
 
             // The same name again goes beside it, into the folder used last.
-            handOver(scenario, "Minutes.docx", "again")
+            handOver("Minutes.docx", "again")
             compose.until("office-import-open")
+            oneActivityTookIt(main)
             compose.waitUntilAtLeastOneExists(hasText("Documents"), 10_000)
             compose.onNodeWithTag("office-import-open").performClick()
             compose.webPage("/office/100003")
@@ -157,6 +176,7 @@ class OfficeFlowTest {
             compose.backIfShown()
             compose.row("Letter.typ")
             Device.shot("office-end")
+            scenario.onActivity { it.intent = started }
         }
     }
 }
