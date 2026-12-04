@@ -295,13 +295,15 @@ private fun NoteRowView(row: NoteRow, h24: Boolean, divider: Boolean, selected: 
 @Composable
 private fun Head(model: NotesModel, onFolders: (() -> Unit)?, account: (@Composable () -> Unit)?, onNew: (() -> Unit)?) {
     Column(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = Gutter)) {
-        if (onFolders != null || account != null || onNew != null) {
+        val lead = com.danvics.hearth.ui.LocalLeadButton.current
+        if (onFolders != null || account != null || onNew != null || lead != null) {
             Row(Modifier.fillMaxWidth().height(52.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (onFolders != null) {
                     // Every note (the root): the way to the folders, named as
                     // Apple Notes names it; inside a folder: back to them.
                     if (model.scope == NoteScopeArg.All) FoldersButton(onFolders) else BarIcon(R.drawable.ic_arrow_back, stringResource(R.string.folders), "notes-folders", onClick = onFolders)
                 }
+                lead?.invoke()
                 Spacer(Modifier.weight(1f))
                 account?.invoke()
                 if (onNew != null) BarIcon(R.drawable.ic_compose, stringResource(R.string.new_note), "notes-new", onClick = onNew)

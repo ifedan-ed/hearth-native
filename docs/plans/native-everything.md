@@ -35,7 +35,7 @@ Hearth's side first or is queued behind the above.
 | PDF: native reader, annotate, forms, sign, edit text, synced with the web | Next: the engine is in the core (same edits as the web, proven byte for byte); the screens are not started |
 | Library as a main tab, kept fast | Done as a tab; its screens are still the web's |
 | Library natively, the reader with read-aloud in the background | Next, after the PDF reader |
-| Copilot as a button at the top with its native screen | Next: no native Copilot screen exists yet, so no button in build 15 |
+| Copilot as a button at the top with its native screen | Build 16: the button leads Home's, Files', Notes' and the Library's bars on Android and Apple; native chats, streaming, Summary and result cards over hearth-core-copilot |
 | Scan, arrange, save as PDF made obvious | Scan exists (build 14); the arrange grid and save sheet next |
 | Report a problem taken by Hearth | Done on Apple; Android next |
 | Send to Matrix (a file or its link to a room) | Later: needs Hearth's side |

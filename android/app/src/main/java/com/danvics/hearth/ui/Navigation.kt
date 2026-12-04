@@ -101,6 +101,7 @@ fun NewButton(label: String, tag: String, onClick: () -> Unit, modifier: Modifie
  */
 @Composable
 fun TopSearchBar(onClick: () -> Unit, modifier: Modifier = Modifier, end: @Composable () -> Unit) {
+    val lead = LocalLeadButton.current
     Surface(
         onClick = onClick,
         modifier = modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp)
@@ -108,9 +109,15 @@ fun TopSearchBar(onClick: () -> Unit, modifier: Modifier = Modifier, end: @Compo
         shape = CircleShape,
         color = hearthColours.fill,
     ) {
-        Row(Modifier.padding(start = 18.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(painterResource(R.drawable.ic_search), null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(Modifier.width(14.dp))
+        Row(Modifier.padding(start = if (lead != null) 6.dp else 18.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            // The bar's leading button (the Copilot) in the search icon's place.
+            if (lead != null) {
+                lead()
+                Spacer(Modifier.width(4.dp))
+            } else {
+                Icon(painterResource(R.drawable.ic_search), null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.width(14.dp))
+            }
             Text(
                 stringResource(R.string.search), style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f),
@@ -170,3 +177,10 @@ private fun SideItem(item: NavItem, on: Boolean, onSelect: (NavItem) -> Unit) {
         )
     }
 }
+
+/**
+ * The button on the leading side of a main place's bar (Home, Files,
+ * Notes, the Library): the Copilot (plan section 0). The shell provides it
+ * around those places only; null elsewhere.
+ */
+val LocalLeadButton = androidx.compose.runtime.staticCompositionLocalOf<(@Composable () -> Unit)?> { null }

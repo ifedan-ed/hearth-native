@@ -17,12 +17,14 @@ use hearth_core_transfers::Transfers;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
+mod copilot;
 mod dav;
 mod files;
 mod notes;
 mod pdf;
 mod talk;
 mod updates;
+pub use copilot::*;
 pub use dav::*;
 pub use files::*;
 pub use notes::*;

@@ -237,6 +237,8 @@ final class FakeCore: HearthProtocol, @unchecked Sendable {
     private(set) var notesObserver: (any NotesObserver)?
     private(set) var listReads = 0
     func notesObserve(observer: any NotesObserver) { notesObserver = observer }
+    // The Copilot has tests of its own (CopilotTests, over FakeCopilot).
+    func copilot() throws -> Copilot { throw CoreError.SignedOut }
     func notesBooks() throws -> [NoteBookInfo] { noteBooks }
     func notesList(scope: NoteScopeArg, limit: UInt32, offset: UInt32, nowMs: Int64, utcOffsetMin: Int32) throws -> [NoteRow] {
         listReads += 1

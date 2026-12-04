@@ -30,6 +30,11 @@ public enum BudgetMeasurement: Equatable, Sendable {
     case notesList(rows: Int, Duration)
     /// From asking for a note to its first lines drawn (budget: 100 ms).
     case noteOpen(lines: Int, Duration)
+    /// The Copilot's chats read from the device (budget: 100 ms).
+    case copilotList(chats: Int, Duration)
+    /// A streamed update of an answer taken into the model (its share of
+    /// "drawn within a frame of arriving": budget 16 ms).
+    case copilotUpdate(Duration)
     /// A run of keystrokes in a note: the median and the slowest but one
     /// in twenty of each one's handling (budget: a frame, 16 ms).
     case noteTyping(keys: Int, median: Duration, p95: Duration)
@@ -44,6 +49,8 @@ public enum BudgetMeasurement: Equatable, Sendable {
         case .startStep(let name, let d): "budget start-step \(name) ms=\(Self.ms(d))"
         case .notesList(let n, let d): "budget notes-list rows=\(n) ms=\(Self.ms(d))"
         case .noteOpen(let n, let d): "budget note-open lines=\(n) ms=\(Self.ms(d))"
+        case .copilotList(let n, let d): "budget copilot-list chats=\(n) ms=\(Self.ms(d))"
+        case .copilotUpdate(let d): "budget copilot-update ms=\(Self.ms(d))"
         case .noteTyping(let n, let median, let p95):
             "budget note-typing keys=\(n) median-ms=\(Self.ms(median)) p95-ms=\(Self.ms(p95))"
         case .floor(let d): "budget floor ms=\(Self.ms(d))"
@@ -92,6 +99,14 @@ public final class Budgets {
     private var keystrokes: [Duration] = []
 
     /// Notes' list was read and grouped.
+    func copilotListed(chats: Int, in d: Duration) {
+        report(.copilotList(chats: chats, d))
+    }
+
+    func copilotUpdated(in d: Duration) {
+        report(.copilotUpdate(d))
+    }
+
     func notesListed(rows: Int, in d: Duration) {
         report(.notesList(rows: rows, d))
     }

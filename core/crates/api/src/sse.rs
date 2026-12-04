@@ -1,5 +1,7 @@
-//! Hearth's live event stream (`GET /events`, server-sent events), read
-//! by the core: Talk's messages, reads, typing and calls arrive here.
+//! Server-sent events read by the core: Hearth's live event stream
+//! (`GET /events`: Talk's messages, reads, typing and calls) and the
+//! answers that arrive as events (a Copilot turn, `POST /copilot/send`:
+//! operations marked `sse` in operations.txt).
 //!
 //! The stream is one long answer. It is read with no total timeout, but
 //! with an idle one: Hearth writes a `ping` every few seconds, so a stream
@@ -45,6 +47,36 @@ impl Client {
         if !(200..300).contains(&status) {
             let body = res.bytes().await.map_err(|_| Error::Offline)?;
             return Err(decode::<serde_json::Value>("events", status, &body).err().unwrap_or(Error::Offline));
+        }
+        Ok(EventStream { res, buf: Vec::new() })
+    }
+
+    /// Sends a JSON request whose answer is an event stream (the
+    /// generated calls of `sse` operations). A refusal before the stream
+    /// (the chat is busy, the Copilot is off) is the usual error.
+    pub(crate) async fn open_stream(
+        &self,
+        method: reqwest::Method,
+        path: &str,
+        query: &[(&str, String)],
+        headers: &[(&str, String)],
+        body: Option<serde_json::Value>,
+    ) -> Result<EventStream, Error> {
+        let res = self
+            .builder(method, path, query, headers, body)?
+            .header("Accept", "text/event-stream")
+            // An answer may take minutes (a long turn's tools): no total
+            // timeout, only the idle one while reading (Hearth's keepalive
+            // comes every 15 s).
+            .timeout(Duration::from_secs(24 * 3600))
+            .send()
+            .await
+            .map_err(|_| Error::Offline)?;
+        self.note_api(res.headers());
+        let status = res.status().as_u16();
+        if !(200..300).contains(&status) {
+            let body = res.bytes().await.map_err(|_| Error::Offline)?;
+            return Err(decode::<serde_json::Value>(path, status, &body).err().unwrap_or(Error::Offline));
         }
         Ok(EventStream { res, buf: Vec::new() })
     }

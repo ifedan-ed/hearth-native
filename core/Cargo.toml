@@ -27,6 +27,9 @@ members = [
     # Hearth Talk: the person's keys, chats kept sealed, sending, the
     # live events, calls' keys (docs/plans/talk-core.md).
     "crates/talk",
+    # The Copilot: chats kept for offline reading, a turn's events as
+    # they stream, the answer's Markdown as blocks, the Summary.
+    "crates/copilot",
     # The accent colours of an instance's primary colour, as the web's.
     "crates/theme",
     # PDFs: text, search, comments, forms and saving, with Hearth's own
@@ -66,6 +69,7 @@ hearth-core-dav = { path = "crates/dav" }
 hearth-core-notes = { path = "crates/notes" }
 hearth-core-updates = { path = "crates/updates" }
 hearth-core-talk = { path = "crates/talk" }
+hearth-core-copilot = { path = "crates/copilot" }
 hearth-crypt = { path = "crates/crypt/core" }
 hearth-core-pdf = { path = "crates/pdf" }
 hearth-core-ffi = { path = "crates/ffi" }

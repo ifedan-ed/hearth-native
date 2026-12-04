@@ -23,6 +23,8 @@ public final class AppModel {
     /// The signed-in account's Notes; nil while signed out or when the
     /// account has no Notes.
     public private(set) var notes: NotesModel?
+    /// The Copilot, when the account has it on (CopilotModel).
+    public private(set) var copilot: CopilotModel?
     /// The signed-in account's Contacts and Calendar setup; nil while
     /// signed out.
     public private(set) var contactsSetup: ContactsSetupModel?
@@ -79,6 +81,7 @@ public final class AppModel {
         if let kept = session.account {
             files = FilesModel(core: core, budgets: budgets)
             notes = makeNotes(kept)
+            copilot = makeCopilot(kept)
             contactsSetup = ContactsSetupModel(core: core, store: store, userId: kept.userId)
             budgets.coldStartBegan()
         }
@@ -182,11 +185,18 @@ public final class AppModel {
         return n
     }
 
+    /// The Copilot for an account that has it on.
+    private func makeCopilot(_ account: Account) -> CopilotModel? {
+        guard Navigation.hasCopilot(account), let c = try? core.copilot() else { return nil }
+        return CopilotModel(core: c, budgets: budgets)
+    }
+
     /// Another account signed in (or the first): its places.
     private func signedIn(_ account: Account) {
         files = FilesModel(core: core, budgets: budgets)
         notes?.stop()
         notes = makeNotes(account)
+        copilot = makeCopilot(account)
         contactsSetup = ContactsSetupModel(core: core, store: store, userId: account.userId)
         sessionChanged(true)
         if case .webScreen(let path) = route {
@@ -208,6 +218,7 @@ public final class AppModel {
         files = nil
         notes?.stop()
         notes = nil
+        copilot = nil
         contactsSetup = nil
         sessionChanged(false)
     }

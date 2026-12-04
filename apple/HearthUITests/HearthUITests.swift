@@ -296,6 +296,50 @@ final class HearthUITests: XCTestCase {
     }
 
     /// A password, then a wrong and a right authenticator code.
+    /// The Copilot: its button leading Home's bar, a question asked, the
+    /// one live line with its step, the Summary while it works and when
+    /// done (no failed step), the answer with its source chip and its
+    /// page's card, the chats, Settings' Show steps.
+    func testCopilot() throws {
+        try requireStandin()
+        continueAfterFailure = true
+        launch(reset: true)
+        signIn("demo", "demo")
+        wait("home")
+        wait("copilot.open")
+        shot("copilot", "01-home-button")
+        // Slow enough to see the line move.
+        _ = standinCall("POST", "/standin/copilot", #"{"delay_ms":160}"#)
+        tap("copilot.open")
+        wait("copilot.field")
+        shot("copilot", "02-new-chat")
+        let field = element("copilot.field")
+        field.tap()
+        field.typeText("Make a page from my welcome file")
+        tap("copilot.send")
+        wait("copilot.working")
+        shot("copilot", "03-working")
+        tap("copilot.working")
+        wait("copilot.summary")
+        shot("copilot", "04-summary-live")
+        tap("copilot.summary.close")
+        // Done: the answer replaces the line; Summary among its actions.
+        wait("copilot.summary.open", timeout: 40)
+        XCTAssertFalse(element("copilot.working").exists, "the line stayed after the answer")
+        wait("copilot.answer")
+        shot("copilot", "05-answer")
+        find("copilot.card.page")
+        shot("copilot", "06-page-card")
+        tap("copilot.summary.open")
+        wait("copilot.summary")
+        shot("copilot", "07-summary")
+        tap("copilot.summary.close")
+        // The chats.
+        if element("copilot.list").waitForExistence(timeout: 3) { tap("copilot.list") }
+        wait("copilot.chats")
+        shot("copilot", "08-chats")
+    }
+
     func testTwoFactor() throws {
         try requireStandin()
         launch(reset: true)

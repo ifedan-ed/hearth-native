@@ -103,6 +103,12 @@ public enum Navigation {
         places(account).filter { if case .web = $0.destination { true } else { false } }
     }
 
+    /// Whether the account has the Copilot on (the main places' bars lead
+    /// with its button; plan section 0).
+    public static func hasCopilot(_ account: Account) -> Bool {
+        account.apps.contains { $0.id == "copilot" }
+    }
+
     /// Whether the account has Notes (New's "New note").
     public static func hasNotes(_ account: Account) -> Bool {
         places(account).contains { $0.destination == .notes }

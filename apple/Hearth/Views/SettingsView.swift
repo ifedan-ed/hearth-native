@@ -68,6 +68,9 @@ struct SettingsView: View {
                     .disabled(offline.used == 0)
                     .accessibilityIdentifier("settings.offline.remove")
             }
+            if let copilot = app.copilot {
+                Section("Copilot") { ShowStepsPicker(model: copilot) }
+            }
             Section("Sync") { syncRow }
             if let updates = app.updates, let row = UpdateRow(model: updates) {
                 Section { row }

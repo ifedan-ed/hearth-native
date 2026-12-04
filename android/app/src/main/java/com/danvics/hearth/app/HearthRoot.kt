@@ -76,6 +76,14 @@ import com.danvics.hearth.links.openPlace
 import com.danvics.hearth.platform.PasskeyPrompt
 import com.danvics.hearth.provider.SystemFiles
 import com.danvics.hearth.settings.ConnectModel
+import com.danvics.hearth.copilot.AttachPicker
+import com.danvics.hearth.copilot.CopilotButton
+import com.danvics.hearth.copilot.CopilotModel
+import com.danvics.hearth.copilot.CopilotPlace
+import com.danvics.hearth.copilot.ShowStepsRow
+import com.danvics.hearth.links.LinkRouter
+import com.danvics.hearth.ui.LocalLeadButton
+import androidx.compose.runtime.CompositionLocalProvider
 import com.danvics.hearth.settings.SettingsScreen
 import com.danvics.hearth.accounts.ContactsCalendarCard
 import com.danvics.hearth.accounts.ContactsCalendarRow
@@ -172,6 +180,8 @@ private object Places {
     const val SETTINGS = "settings"
     /** Settings, Contacts and Calendar. */
     const val CONTACTS_CALENDAR = "contacts-calendar"
+    /** The Copilot (copilot/), opened from the main places' bars. */
+    const val COPILOT = "copilot"
 }
 
 /** The web places the app keeps (Hearth's id, the place, its web path). */
@@ -179,6 +189,9 @@ private class WebArea(val app: String, val place: String, val path: String, val 
 
 /** Notes is native (notes/NotesPlace.kt): shown when the account has it. */
 private const val NOTES_APP = "notes"
+
+/** The Copilot is native (copilot/): its button shows when the account has it. */
+private const val COPILOT_APP = "copilot"
 
 /**
  * What a phone is for (Maintainer, 2026-11-29: "App must not have everything.
@@ -281,6 +294,16 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
     // Notes, native: its lists' model for the session, when the account has Notes.
     val hasNotes = s.account.apps.any { it.id == NOTES_APP }
     val notes: NotesModel? = if (hasNotes) viewModel(key = "notes-${services.origin}-${s.epoch}") { NotesModel(services.hearth, services.notes) } else null
+    // The Copilot, native, when the account has it on.
+    val copilot: CopilotModel? = if (s.account.apps.any { it.id == COPILOT_APP }) {
+        viewModel(key = "copilot-${services.origin}-${s.epoch}") {
+            CopilotModel(services.hearth.copilot(), onTaken = { Timings.start(CopilotModel.DRAWN_SPAN) })
+        }
+    } else {
+        null
+    }
+    // Attach's picker, open for the Copilot's field.
+    var attachTo by remember { mutableStateOf<((Long) -> Unit)?>(null) }
     var place by rememberSaveable { mutableStateOf(Places.HOME) }
     // Phones: Settings, opened over the shell.
     var pushed by rememberSaveable { mutableStateOf<String?>(null) }
@@ -397,6 +420,30 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
             Avatar(s.account.displayName.ifEmpty { s.account.username })
         }
     }
+    // A Hearth link from the Copilot (a source, Show in Files): the app's
+    // own place when it has one, else the browser.
+    val router = remember(services.origin) { LinkRouter(services.origin) }
+    val openLink: (String) -> Unit = { link ->
+        val url = if (link.startsWith("/")) services.origin + link else link
+        val route = router.route(url)
+        if (route != null) {
+            links.offer(route)
+        } else {
+            runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))) }
+        }
+    }
+    // The main places' bars lead with the Copilot (plan section 0).
+    val copilotButton: (@Composable () -> Unit)? = if (copilot != null) {
+        {
+            CopilotButton {
+                Timings.start(CopilotModel.LIST_SPAN)
+                copilot.reload()
+                open(Places.COPILOT)
+            }
+        }
+    } else {
+        null
+    }
     val openEntry: (FileEntry) -> Unit = { e ->
         if (e.isDir) {
             place = Places.FILES
@@ -408,7 +455,7 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
     }
 
     @Composable
-    fun Content(key: String, onBack: (() -> Unit)?) {
+    fun PlaceBody(key: String, onBack: (() -> Unit)?) {
         when (key) {
             Places.HOME -> HomeScreen(
                 files,
@@ -431,6 +478,7 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
                 onFilesApp = openFilesApp, onBack = onBack,
                 update = { updates?.let { UpdateRow(it) } },
                 offline = { com.danvics.hearth.settings.OfflineSection(services.hearth) { com.danvics.hearth.transfers.Work.transfers(app) } },
+                copilot = if (copilot != null) ({ ShowStepsRow(copilot) }) else null,
             ) { ContactsCalendarRow(accounts) { open(Places.CONTACTS_CALENDAR) } }
             Places.NOTES -> if (notes != null) {
                 NotesPlace(
@@ -442,6 +490,12 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
                 )
             } else {
                 // The account lost Notes while it was open.
+                LaunchedEffect(key) { place = Places.HOME; pushed = null }
+            }
+            Places.COPILOT -> if (copilot != null) {
+                CopilotPlace(copilot, wide, onBack = onBack, onLink = openLink, pickFile = { attachTo = it })
+            } else {
+                // The account lost the Copilot while it was open.
                 LaunchedEffect(key) { place = Places.HOME; pushed = null }
             }
             Places.CONTACTS_CALENDAR -> ContactsCalendarScreen(
@@ -461,6 +515,14 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
                 }
             }
         }
+    }
+
+    // A place's screen, its bar led by the Copilot's button on the main
+    // places (below PlaceBody: a local function is seen only after it).
+    @Composable
+    fun Content(key: String, onBack: (() -> Unit)?) {
+        val main = key == Places.HOME || key == Places.FILES || key == Places.NOTES || areas.any { it.place == key }
+        CompositionLocalProvider(LocalLeadButton provides if (main) copilotButton else null) { PlaceBody(key, onBack) }
     }
 
     // Phones' pill holds five: Home, Files and the web places.
@@ -541,6 +603,9 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
     } }
 
     if (newSheet) NewSheet(newActions, onDismiss = { newSheet = false })
+    attachTo?.let { pick ->
+        AttachPicker(services.hearth, onPick = { id -> pick(id); attachTo = null }, onDismiss = { attachTo = null })
+    }
     scanned?.let { (scan, into) ->
         com.danvics.hearth.files.ScanSaveDialog(files, scan, into, onDone = { scanned = null })
     }

@@ -159,6 +159,7 @@ struct NotesList: View {
                     .accessibilityIdentifier("notes.folders.open")
             }
         }
+        CopilotToolbarButton()
         ToolbarItem(placement: .primaryAction) { compose }
         #if os(iOS)
         if let account {
