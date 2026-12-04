@@ -123,6 +123,13 @@ final class HearthUITests: XCTestCase {
         tap("new.note")
         wait("note.screen")
         shot("demo", "06-new-note")
+        #if os(iOS)
+        // An open note covers the tabs, as Apple Notes' editor does: back
+        // to Notes' list first (Done, then the bar's back), so Files'
+        // tab is there to tap.
+        if element("note.done").exists { tap("note.done") }
+        if !split { app.navigationBars.buttons.element(boundBy: 0).tap() }
+        #endif
         // An office document opens in Hearth Office, full screen with its
         // name in the bar; Done returns to Files (its top: on iOS the stack
         // is still in /Big from above).
