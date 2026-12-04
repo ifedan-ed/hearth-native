@@ -11,7 +11,7 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use hearth_core_desktop::protocol::{
     ActivityKind, ActivityLine, Direction, FolderLine, Limit, MassChangeLine, MountLine, ProblemLine, Reply, Request,
-    State, StatusReport, TransferLine,
+    State, StatusReport, StopKind, TransferLine,
 };
 
 /// One state of the service to draw.
@@ -161,6 +161,7 @@ impl Service {
             state,
             stopped: (state == State::Stopped)
                 .then(|| "The synced folder was replaced. Confirm the folder to sync it again.".into()),
+            stop_kind: (state == State::Stopped).then_some(StopKind::RootUnavailable),
             watching: true,
             server: self.who.server.clone(),
             root: self.who.folder.clone(),
@@ -204,8 +205,8 @@ impl Service {
             return vec![];
         }
         vec![
-            "Documents/Report (conflict laptop 2026-12-04 0912).docx".into(),
-            "Projects/roadmap (conflict desktop 2026-12-03 1740).md".into(),
+            "Documents/Report (conflict laptop, 2026-12-04 09.12.30).docx".into(),
+            "Projects/roadmap (conflict desktop, 2026-12-03 17.40.05).md".into(),
         ]
     }
 
@@ -315,6 +316,19 @@ mod tests {
         for n in ["up-to-date", "syncing", "paused", "offline", "stopped", "mass-change", "problems", "conflicts"] {
             assert!(Scene::named(n).is_some(), "{n}");
         }
+    }
+
+    #[test]
+    fn conflict_copies_are_named_as_the_engine_names_them() {
+        for c in Service::new(Scene::Conflicts, who()).status().conflicts {
+            assert!(hearth_core_desktop::conflict::read(&c).is_some(), "{c}");
+        }
+    }
+
+    #[test]
+    fn a_stop_names_its_kind() {
+        let s = Service::new(Scene::Stopped, who()).status();
+        assert_eq!((s.state, s.stop_kind), (State::Stopped, Some(StopKind::RootUnavailable)));
     }
 
     #[test]

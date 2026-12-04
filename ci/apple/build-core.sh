@@ -11,21 +11,24 @@
 #   - one XCFramework, HearthCoreFFI.xcframework, with the C header and its
 #     module.modulemap in each slice, zipped, with its SwiftPM checksum
 #     (SHA-256 of the zip);
-#   - the stand-in Hearth for the Mac, for the UI tests.
+#   - the stand-in Hearth for the Mac, for the UI tests;
+#   - Hearth Desktop's shared code for the Mac app alone and the stand-in
+#     sync service (ci/apple/build-desktop-core.sh, into the same folder).
 #
 # Everything is named by the core's hash (--hash prints it): the content
-# of every file of core/ in git and of this script. The workflow caches the
+# of every file of core/ in git and of this script and the desktop one. The workflow caches the
 # output by that hash, so a Swift-only change never builds Rust.
 #
 # Writes to $HN_OUT (default .work/apple-core): HearthCoreFFI.xcframework.zip,
 # HearthCoreFFI.xcframework.zip.sha256, HearthCore.swift, hearth-standin,
-# web-voice.caf, core-hash.txt. ci/apple/use-core.sh puts them into apple/HearthKit.
+# web-voice.caf, core-hash.txt, and build-desktop-core.sh's files.
+# ci/apple/use-core.sh puts them into apple/HearthKit.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 root=$PWD
 
 core_hash() {
-  git ls-files -z core ci/apple/build-core.sh | xargs -0 shasum -a 256 | shasum -a 256 | cut -c1-20
+  git ls-files -z core ci/apple/build-core.sh ci/apple/build-desktop-core.sh | xargs -0 shasum -a 256 | shasum -a 256 | cut -c1-20
 }
 if [ "${1:-}" = --hash ]; then core_hash; exit 0; fi
 
@@ -78,6 +81,7 @@ xcodebuild -create-xcframework \
   -output "$work/HearthCoreFFI.xcframework"
 (cd "$work" && ditto -c -k --sequesterRsrc --keepParent HearthCoreFFI.xcframework "$out/HearthCoreFFI.xcframework.zip")
 shasum -a 256 "$out/HearthCoreFFI.xcframework.zip" | cut -d' ' -f1 > "$out/HearthCoreFFI.xcframework.zip.sha256"
+HN_OUT=$out "$root/ci/apple/build-desktop-core.sh"
 (cd "$root" && core_hash) > "$out/core-hash.txt"
 ls -l "$out"
 for t in "${targets[@]}"; do

@@ -11,9 +11,12 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use hearth_core_desktop::SavedError;
 use hearth_core_desktop::accounts::{Account, Accounts};
-use hearth_core_desktop::connect::{ConnectError, Connecting};
+use hearth_core_desktop::conflict::{self, ConflictCopy};
+use hearth_core_desktop::connect::{Cancel, ConnectError, Connecting};
 use hearth_core_desktop::link::{self, Asked, LinkError};
-use hearth_core_desktop::protocol::{ConnectEvent, FolderLine, Limit, Reply, Request, StatusReport};
+use hearth_core_desktop::protocol::{
+    ConnectEvent, FolderLine, Limit, Reply, Request, StatusReport, StopAction, StopKind,
+};
 use hearth_core_desktop::qr::{self, Qr};
 use hearth_core_desktop::service::Program;
 use hearth_core_desktop::settings::{self, Settings};
@@ -208,7 +211,8 @@ impl Desktop {
         let id = self.held().next_id();
         let home = self.held().home(&id);
         let c = Connecting::start(&self.program, &home, &server, Path::new(&folder), &device_name)?;
-        Ok(Arc::new(SignIn { desktop: self, id, server, folder, connecting: Mutex::new(Some(c)) }))
+        let cancel = c.canceller();
+        Ok(Arc::new(SignIn { desktop: self, id, server, folder, connecting: Mutex::new(Some(c)), cancel }))
     }
 
     /// Signs account `id` out: its service is stopped, the device
@@ -280,7 +284,11 @@ pub struct SignIn {
     id: String,
     server: String,
     folder: String,
+    /// Held by `next_event` while it waits for the service's next line.
     connecting: Mutex<Option<Connecting>>,
+    /// Ends the grant without that lock, so Cancel works while
+    /// `next_event` waits on another thread.
+    cancel: Cancel,
 }
 
 #[uniffi::export]
@@ -308,11 +316,10 @@ impl SignIn {
         Ok(event)
     }
 
-    /// Cancels it.
+    /// Cancels it, also while `next_event` waits on another thread (which
+    /// then returns `Failed`, since the service ended without a word).
     pub fn cancel(&self) {
-        if let Some(c) = self.connecting.lock().unwrap_or_else(|e| e.into_inner()).take() {
-            c.cancel();
-        }
+        self.cancel.cancel();
     }
 }
 
@@ -320,4 +327,18 @@ impl SignIn {
 #[uniffi::export]
 pub fn qr_code(text: String) -> Option<Qr> {
     qr::encode(&text)
+}
+
+/// The conflict copy `path` names (its original, device and time); none
+/// for a path that is not one.
+#[uniffi::export]
+pub fn conflict_copy(path: String) -> Option<ConflictCopy> {
+    conflict::read(&path)
+}
+
+/// The one action a stop needs; a stop whose kind the service did not
+/// say (one without the desktop's ask 7) can only be tried again.
+#[uniffi::export]
+pub fn stop_action(kind: Option<StopKind>) -> StopAction {
+    kind.map_or(StopAction::TryAgain, StopKind::action)
 }

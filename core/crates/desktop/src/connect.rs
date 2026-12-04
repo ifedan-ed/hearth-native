@@ -5,11 +5,14 @@
 //! factors and passkeys stay in the browser, as on the phones).
 //!
 //! [`Connecting::next_event`] blocks until the service's next line: the apps
-//! call it on a thread of their own and hand each event to their UI.
+//! call it on a thread of their own and hand each event to their UI. The
+//! Cancel button is a [`Cancel`] taken beforehand, so it ends the grant
+//! while that thread still waits (the wait then ends with the service).
 
-use std::io::{BufRead, BufReader, Lines};
+use std::io::{BufRead, BufReader, Lines, Read};
 use std::path::Path;
-use std::process::{Child, ChildStdout};
+use std::process::{Child, ChildStderr, ChildStdout};
+use std::sync::{Arc, Mutex};
 
 use crate::protocol::ConnectEvent;
 use crate::service::Program;
@@ -27,9 +30,26 @@ pub enum ConnectError {
 
 /// A sign-in in progress.
 pub struct Connecting {
-    child: Child,
+    child: Arc<Mutex<Child>>,
     lines: Lines<BufReader<ChildStdout>>,
+    stderr: Option<ChildStderr>,
     done: bool,
+}
+
+/// Ends a sign-in from another thread than the one waiting for its next
+/// event: the service is ended, its output closes, and the waiting
+/// [`Connecting::next_event`] returns. No token is kept, since only the
+/// service collects the grant's token.
+#[derive(Clone)]
+pub struct Cancel(Arc<Mutex<Child>>);
+
+impl Cancel {
+    /// Ends the service's grant (nothing happens once it has ended).
+    pub fn cancel(&self) {
+        let mut child = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let _ = child.kill();
+        let _ = child.wait();
+    }
 }
 
 impl Connecting {
@@ -46,7 +66,13 @@ impl Connecting {
         let Some(out) = child.stdout.take() else {
             return Err(ConnectError::Line("no output".into()));
         };
-        Ok(Connecting { child, lines: BufReader::new(out).lines(), done: false })
+        let stderr = child.stderr.take();
+        Ok(Connecting { child: Arc::new(Mutex::new(child)), lines: BufReader::new(out).lines(), stderr, done: false })
+    }
+
+    /// What ends this sign-in from another thread (the Cancel button).
+    pub fn canceller(&self) -> Cancel {
+        Cancel(self.child.clone())
     }
 
     /// The next event. After a final one (connected, denied, expired,
@@ -66,23 +92,21 @@ impl Connecting {
         };
         if event.is_final() {
             self.done = true;
-            let _ = self.child.wait();
+            let _ = self.child.lock().unwrap_or_else(|e| e.into_inner()).wait();
         }
         Ok(event)
     }
 
-    /// Stops the sign-in (Cancel): the service is ended and no token is
-    /// kept, since the grant's token is collected only by the service.
+    /// Stops the sign-in (Cancel) from the thread that holds it.
     pub fn cancel(mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+        self.canceller().cancel();
         self.done = true;
     }
 
     fn ended_reason(&mut self) -> String {
         let mut text = String::new();
-        if let Some(mut err) = self.child.stderr.take() {
-            let _ = std::io::Read::read_to_string(&mut err, &mut text);
+        if let Some(mut err) = self.stderr.take() {
+            let _ = err.read_to_string(&mut text);
         }
         let text = text.trim();
         if text.is_empty() { "the sync service ended".into() } else { text.to_string() }
@@ -93,8 +117,7 @@ impl Drop for Connecting {
     /// A sign-in dropped while still going is cancelled.
     fn drop(&mut self) {
         if !self.done {
-            let _ = self.child.kill();
-            let _ = self.child.wait();
+            self.canceller().cancel();
         }
     }
 }

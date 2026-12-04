@@ -9,6 +9,7 @@
 //! the phone apps.
 
 pub mod accounts;
+pub mod conflict;
 pub mod connect;
 pub mod link;
 pub mod protocol;

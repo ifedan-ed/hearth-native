@@ -106,3 +106,25 @@ fn the_windows_and_mac_interface_signs_in_pauses_and_signs_out() {
     assert!(d.accounts().is_empty());
     assert_eq!(d.overall(d.statuses()).state, TrayState::SignedOut);
 }
+
+#[test]
+fn cancel_ends_a_sign_in_while_another_thread_waits_for_it() {
+    use hearth_desktop::Desktop;
+
+    let config = tempfile::tempdir().unwrap();
+    let p = program("allow 60000", "up-to-date");
+    let d = Desktop::new(config.path().display().to_string(), p.path.display().to_string()).unwrap();
+    let s = d.clone().sign_in("https://hearth.example".into(), "/tmp/Hearth".into(), "laptop".into()).unwrap();
+    assert!(matches!(s.next_event().unwrap(), ConnectEvent::Grant { .. }));
+    let waiting = {
+        let s = s.clone();
+        std::thread::spawn(move || s.next_event())
+    };
+    std::thread::sleep(Duration::from_millis(100));
+    let asked = Instant::now();
+    s.cancel();
+    let ended = waiting.join().unwrap().unwrap();
+    assert!(matches!(ended, ConnectEvent::Failed { .. }), "{ended:?}");
+    assert!(asked.elapsed() < Duration::from_secs(5), "Cancel waited for the grant");
+    assert!(d.accounts().is_empty());
+}

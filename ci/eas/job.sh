@@ -49,7 +49,7 @@ setup() {
   # The scripts list files with git (the core's hash); the upload is a
   # plain folder of the commit's files, so every file is added as it is.
   git init -q
-  git add -A -f core ci/apple/build-core.sh
+  git add -A -f core ci/apple/build-core.sh ci/apple/build-desktop-core.sh
 }
 
 core() {

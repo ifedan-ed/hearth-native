@@ -262,6 +262,12 @@ pub struct StatusReport {
     pub state: State,
     /// Why it stopped and what to do, when `state` is `stopped`.
     pub stopped: Option<String>,
+    /// Which guard stopped it, when `state` is `stopped` (the desktop's
+    /// ask 7; not in the service yet, read as none from one without it):
+    /// the apps pick the stop's one action from it ([`StopKind::action`]),
+    /// never from the words of `stopped`.
+    #[serde(default)]
+    pub stop_kind: Option<StopKind>,
     /// Whether the synced folder is watched (else the periodic scan finds
     /// changes).
     pub watching: bool,
@@ -301,6 +307,61 @@ pub struct StatusReport {
     /// read as none).
     #[serde(default)]
     pub transfers: Vec<TransferLine>,
+}
+
+/// Which guard stopped the service: the engine's pause reasons
+/// (hearth-sync's engine `PauseReason`, docs/sync.md 3.10 and 3.11) but
+/// the large change, which the report lists in `mass_change` with its
+/// Allow.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ffi", derive(uniffi::Enum))]
+pub enum StopKind {
+    /// The synced folder is missing or is not the one set up (a disk
+    /// unplugged, a backup restored, the folder replaced).
+    RootUnavailable,
+    /// Hearth answered as another instance than the one set up.
+    InstanceChanged,
+    /// Signed out, the device removed or the account disabled.
+    SignedOut,
+    /// Hearth refused this version of the service.
+    ClientRefused,
+    /// Hearth speaks no contract version the service speaks.
+    ApiVersion,
+    /// The disk is too full for the next download.
+    DiskFull,
+    /// Hearth lists no home folder to sync with.
+    NoHomeMount,
+}
+
+/// The one thing the person can do about a stop (plan section 3,
+/// screen 3).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "ffi", derive(uniffi::Enum))]
+pub enum StopAction {
+    /// The folder now there is the one to sync (`confirm_root`).
+    ConfirmFolder,
+    /// The Hearth now answering is the person's (`confirm_instance`).
+    ConfirmServer,
+    /// Sign in again (a new device grant; the account is signed out first).
+    SignInAgain,
+    /// Resume once the cause is fixed (space freed, the app or Hearth
+    /// updated): `resume`.
+    TryAgain,
+}
+
+impl StopKind {
+    /// The action this stop needs.
+    pub fn action(self) -> StopAction {
+        match self {
+            StopKind::RootUnavailable => StopAction::ConfirmFolder,
+            StopKind::InstanceChanged => StopAction::ConfirmServer,
+            StopKind::SignedOut => StopAction::SignInAgain,
+            StopKind::ClientRefused | StopKind::ApiVersion | StopKind::DiskFull | StopKind::NoHomeMount => {
+                StopAction::TryAgain
+            }
+        }
+    }
 }
 
 /// One line of the service's `connect --events` output (the desktop's
