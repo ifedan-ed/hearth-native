@@ -45,11 +45,17 @@ class CoreBindingsTest {
         assertTrue("folders first", h.folderPage("/Big", BY_NAME, 0u, 1u)[0].isDir)
         h.close()
 
-        // A new process opens the kept session from the device alone.
-        val again = testCore("http://127.0.0.1:9", tmp.root)
+        // A new process opens the kept session from the device alone
+        // (restoreKept asks Hearth nothing).
+        val again = testCore(standIn.origin, tmp.root)
         assertEquals("demo", again.restoreKept()?.username)
         assertEquals(7uL, again.folderCount("/"))
         again.close()
+
+        // A core made for another server never reads that session.
+        val elsewhere = testCore("http://127.0.0.1:9", tmp.root)
+        assertNull(elsewhere.restoreKept())
+        elsewhere.close()
     }
 
     @Test

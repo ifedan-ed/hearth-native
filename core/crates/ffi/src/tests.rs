@@ -75,9 +75,10 @@ async fn sign_in_list_and_lose_the_session() {
     assert_eq!(h.folder_page("/".into(), FileSort::BY_NAME, 0, 1).unwrap()[0].name, "Notes");
     assert!(dir.path().join("account-7.sqlite").exists());
 
-    // A new process: the kept session opens the cache without Hearth.
+    // A new process: the kept session opens the cache without asking
+    // Hearth (the same server: a kept session is only its own Hearth's).
     let config2 = CoreConfig {
-        origin: "http://127.0.0.1:9".into(),
+        origin: s.uri(),
         data_dir: dir.path().display().to_string(),
         platform: "android".into(),
         build: 1,

@@ -1,7 +1,9 @@
 // Hearth Talk: chats and calls in an app of its own (docs/plans/
 // native-everything.md, section 1), over the same core. It shares no
 // group with Hearth: one sign-in for both comes from Hearth's app handoff
-// (AppHandoff), whose answer also brings Hearth's server.
+// (AppHandoff), whose answer also brings Hearth's server. An answer is
+// taken only as the reply to a request Talk has just made while signed
+// out (HandoffWait): a link from anywhere else never changes the server.
 
 import HearthKit
 import SwiftUI
@@ -13,6 +15,8 @@ struct TalkApp: App {
     /// Hearth's handoff code, kept across a start over the server it came
     /// with, then exchanged for Talk's session.
     @State private var handoffCode: String?
+    /// The handoff request Talk has open, if any (memory only).
+    @State private var handoffWait = HandoffWait()
     @Environment(\.scenePhase) private var phase
     @Environment(\.openURL) private var openURL
 
@@ -21,7 +25,7 @@ struct TalkApp: App {
             Group {
                 switch startup {
                 case .ready(let ready):
-                    TalkRootView(origin: ready.origin)
+                    TalkRootView(origin: ready.origin, handoffWait: handoffWait)
                         .environment(ready.app)
                         .environment(\.calls, ready.calls)
                         .environment(\.photoSource, ready.photos)
@@ -43,18 +47,25 @@ struct TalkApp: App {
                             }
                         }
                 case .server:
-                    ServerView(title: "Hearth Talk", handoff: HandoffOffer.whenHearthIsHere { openURL($0) }) {
+                    ServerView(title: "Hearth Talk", handoff: HandoffOffer.whenHearthIsHere(wait: handoffWait) { openURL($0) }) {
                         startup = TalkStartup.start()
                     }
                 case .failed(let message):
                     ContentUnavailableView("Hearth Talk cannot start", image: "ic_error", description: Text(message))
                 }
             }
-            // Hearth's app answered the handoff: its server is kept (the app
-            // starts again over it when it is another), then its code signs
-            // Talk in.
+            // Hearth's app answered the handoff Talk asked for: its server is
+            // kept (the app starts again over it when it is another), then
+            // its code signs Talk in. Signed in, or with no request of
+            // Talk's own waiting, a link does nothing.
             .onOpenURL { url in
-                guard let answer = AppHandoff.answer(in: url) else { return }
+                let signedIn: Bool
+                switch startup {
+                case .ready(let ready): signedIn = ready.app.session.account != nil
+                case .server: signedIn = false
+                case .failed: return
+                }
+                guard let answer = handoffWait.take(url, signedIn: signedIn) else { return }
                 if case .ready(let ready) = startup, ServerAddress.origin(ready.origin.absoluteString) == answer.server {
                     handoffCode = answer.code
                     return

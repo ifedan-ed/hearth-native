@@ -13,6 +13,11 @@
 //! (the Keychain, the Android Keystore), reached through [`Secrets`], so
 //! the core never writes a credential to a plain file.
 //!
+//! A kept session belongs to the Hearth that made it: its origin is kept
+//! beside the token, and a core made for another origin never reads the
+//! token (the secret store's names are per app, not per server, so a
+//! change of server must not carry the token along).
+//!
 //! Sync has its own credential: a device token from the device grant
 //! (Hearth's docs/sync-api.md, section 3), approved by the person in the
 //! system browser. The sync engine uses it; browsing uses the app session.
@@ -46,6 +51,8 @@ pub trait Secrets: Send + Sync {
 pub mod keys {
     /// The app session's token.
     pub const SESSION: &str = "session";
+    /// The origin of the Hearth the session is for (`https://host`).
+    pub const ORIGIN: &str = "origin";
     /// The signed-in account, as JSON, so the app opens offline.
     pub const ACCOUNT: &str = "account";
     /// The sync device's token (`hsd_...`).
@@ -182,7 +189,7 @@ impl Session {
     /// Offline, the account kept from last time is used, so the app opens
     /// signed in with its cache.
     pub async fn restore(&self) -> Result<Restored, Error> {
-        let Some(token) = self.secrets.get(keys::SESSION) else { return Ok(Restored::SignedOut) };
+        let Some(token) = self.kept_token() else { return Ok(Restored::SignedOut) };
         self.api.set_token(Some(token));
         let kept = self.kept_account();
         match self.api.me().await {
@@ -226,11 +233,30 @@ impl Session {
     /// trip). [`Session::restore`] then checks them with Hearth. None when
     /// nothing complete is kept: the app shows sign-in.
     pub fn restore_kept(&self) -> Option<Account> {
-        let token = self.secrets.get(keys::SESSION)?;
+        let token = self.kept_token()?;
         let account = self.kept_account()?;
         self.api.set_token(Some(token));
         *self.account.write().unwrap_or_else(|e| e.into_inner()) = Some(account.clone());
         Some(account)
+    }
+
+    /// The kept session's token, only for the Hearth it was made by: a
+    /// token kept for another origin is not read (and not removed: it is
+    /// still that Hearth's session), so it is never sent to a server the
+    /// person did not sign in to. A token kept before origins were (an
+    /// install updated while signed in) is bound to this client's origin
+    /// now, once.
+    fn kept_token(&self) -> Option<String> {
+        let token = self.secrets.get(keys::SESSION)?;
+        let here = self.api.origin();
+        match self.secrets.get(keys::ORIGIN) {
+            Some(kept) if kept == here => Some(token),
+            Some(_) => None,
+            None => {
+                self.secrets.set(keys::ORIGIN, &here);
+                Some(token)
+            }
+        }
     }
 
     /// The account kept by the last sign-in or restore.
@@ -363,6 +389,7 @@ impl Session {
         }
         self.cancel();
         let account = Account::from_boot(&boot).ok_or_else(|| Error::Decode("no user in the answer".into()))?;
+        self.secrets.set(keys::ORIGIN, &self.api.origin());
         self.secrets.set(keys::SESSION, &token);
         self.api.set_token(Some(token));
         self.keep(&account);
@@ -381,7 +408,7 @@ impl Session {
     pub fn forget(&self) {
         self.cancel();
         self.api.set_token(None);
-        for k in [keys::SESSION, keys::ACCOUNT, keys::SYNC_TOKEN, keys::SYNC_DEVICE] {
+        for k in [keys::SESSION, keys::ORIGIN, keys::ACCOUNT, keys::SYNC_TOKEN, keys::SYNC_DEVICE] {
             self.secrets.delete(k);
         }
         *self.account.write().unwrap_or_else(|e| e.into_inner()) = None;
