@@ -33,44 +33,7 @@ if [ "${HN_LOCK:-}" = 1 ]; then
   cp Cargo.lock "$out/Cargo.lock"
 fi
 [ -d ../.engine/pdfcraft/crates ] || { echo "no PDF engine at .engine/pdfcraft: run ci/pdf-engine.sh unpack" >&2; exit 1; }
-step formatting
-cargo fmt --all --check
-step clippy
-cargo clippy --workspace --all-targets --locked -j "$jobs" -- -D warnings
-step tests
-cargo test --workspace --locked -j "$jobs"
-[ "${1:-}" = quick ] && exit 0
-
-# The engine's lock file is not in GitHub's copy of the engine (its
-# pdf-engine tag): the versions are checked where the engine's own
-# checkout is (the test machine, this server).
-step pdf engine versions
-if [ -f ../.engine/pdfcraft/Cargo.lock ]; then ../ci/pdf-engine.sh check
-else echo "the engine's lock file is not here; checked on the test machine"; fi
-step pdf parity
-cargo test --manifest-path pdf-parity/Cargo.toml --locked -j "$jobs"
-step pdf budgets
-cargo test --profile budget -p hearth-core-pdf --features corpus --test budgets --locked -j "$jobs" -- --nocapture --test-threads 1 |
-  tee "$out/pdf-budgets.txt"
-
-step bindings
-cargo build -p hearth-core-ffi --locked -j "$jobs"
-target=${CARGO_TARGET_DIR:-target}
-lib="$target/debug/libhearth_core.so"
-rm -rf "$out/bindings" && mkdir -p "$out/bindings"
-for lang in swift kotlin; do
-  cargo run -q -p hearth-core-ffi --features bindgen --bin uniffi-bindgen --locked -- \
-    generate --library "$lib" --language "$lang" --out-dir "$out/bindings/$lang"
-done
-ls -R "$out/bindings" | head -20
-
-# The size budget (plan 2.4: 15 to 25 MB per architecture with every
-# part; with only N0's parts, far less). Measured on the Android arm64
-# release library, stripped, with LTO.
-step size budget
-cargo ndk -t arm64-v8a --platform 29 build -p hearth-core-ffi --release --locked -j "$jobs" >/dev/null
-so="$target/aarch64-linux-android/release/libhearth_core.so"
-bytes=$(stat -c %s "$so")
-echo "android arm64 libhearth_core.so: $bytes bytes" | tee "$out/size.txt"
-limit=$((25 * 1024 * 1024))
-[ "$bytes" -le "$limit" ] || { echo "over the 25 MB budget" >&2; exit 1; }
+# THROWAWAY BRANCH fix-data-loss-flake, never merged: the stand-in's
+# Talk tests in a loop with the HTTP client's own error printed, to catch
+# the first sign-in's Offline where it happens (GitHub's runners).
+exec ../ci/lanes/flake.sh 250

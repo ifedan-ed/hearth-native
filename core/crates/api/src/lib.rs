@@ -153,7 +153,10 @@ impl Client {
     ) -> Result<T, Error> {
         let res = self.send(method, path, query, headers, body).await?;
         let status = res.status().as_u16();
-        let bytes = res.bytes().await.map_err(|_| Error::Offline)?;
+        let bytes = res.bytes().await.map_err(|e| {
+            eprintln!("FLAKE body {path}: {e:?}");
+            Error::Offline
+        })?;
         decode(path, status, &bytes)
     }
 
@@ -202,7 +205,10 @@ impl Client {
         if let Some(b) = body {
             req = req.json(&b);
         }
-        let res = req.send().await.map_err(|_| Error::Offline)?;
+        let res = req.send().await.map_err(|e| {
+            eprintln!("FLAKE send {path}: {e:?}");
+            Error::Offline
+        })?;
         self.note_api(res.headers());
         Ok(res)
     }
