@@ -70,14 +70,18 @@ class TalkFlowTest {
             // The column can still move after the scroll: the keyboard from
             // sending is still up, and its last resize settles the list to
             // its foot, taking the photo out of the tree before the tap (the
-            // Dell's and GitHub's dark look, 2026-12-03). The scroll is
-            // repeated, once idle, until the photo is there to tap.
-            for (attempt in 1..3) {
+            // Dell's and GitHub's dark look, 2026-12-03; EAS's light look,
+            // 2026-12-04, where it went between the check and the tap). The
+            // scroll and the tap are repeated, half a second apart, until
+            // the tap lands; the last try's failure is the test's.
+            for (attempt in 1..5) {
                 compose.onNodeWithTag("messages").performScrollToNode(hasTestTag("picture:ada-103"))
                 compose.waitForIdle()
-                if (compose.onAllNodes(hasTestTag("picture:ada-103")).fetchSemanticsNodes().isNotEmpty()) break
+                val tapped = runCatching { compose.onNodeWithTag("picture:ada-103").performClick() }
+                if (tapped.isSuccess) break
+                if (attempt == 5) tapped.getOrThrow()
+                Thread.sleep(500)
             }
-            compose.onNodeWithTag("picture:ada-103").performClick()
             compose.until("viewer")
             Shots.shot("chat-photo")
             compose.onNodeWithTag("viewer").performClick()
