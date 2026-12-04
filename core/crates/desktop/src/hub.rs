@@ -18,6 +18,7 @@ use crate::protocol::{ConnectEvent, FolderLine, Limit, Reply, Request, StatusRep
 use crate::service::Program;
 use crate::settings::{self, Settings};
 use crate::tray::{self, Seen, TrayView};
+use crate::updates::{Distribution, ServiceReleases, TrustedKey, Updater};
 
 /// Why a call did not do what was asked.
 #[derive(Debug, thiserror::Error)]
@@ -197,6 +198,27 @@ impl Hub {
     fn home(&self, id: &str) -> Result<PathBuf, HubError> {
         let held = self.held();
         held.list().iter().any(|a| a.id == id).then(|| held.home(id)).ok_or(HubError::NoAccount)
+    }
+
+    /// The updater of build `build` (installed as `distribution`,
+    /// trusting the release key `key`), fetching through the first
+    /// account's service; `None` for a build its store or repository
+    /// updates. The releases are the same through any account's service:
+    /// the app checks what comes back against its own key.
+    pub fn updater(
+        &self,
+        distribution: Distribution,
+        key: TrustedKey,
+        build: u64,
+    ) -> Result<Option<Updater>, HubError> {
+        let endpoint = {
+            let held = self.held();
+            let Some(first) = held.list().first() else {
+                return Err(HubError::NoAccount);
+            };
+            held.endpoint(&first.id)
+        };
+        Ok(Updater::new(distribution, Box::new(ServiceReleases { endpoint }), key, build))
     }
 
     fn status_of(&self, account: Account) -> AccountStatus {

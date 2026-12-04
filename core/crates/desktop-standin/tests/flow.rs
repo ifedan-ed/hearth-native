@@ -171,6 +171,7 @@ fn the_windows_and_mac_interface_signs_in_pauses_and_signs_out() {
 fn the_linux_hub_signs_in_asks_and_signs_out() {
     use hearth_core_desktop::hub::{Hub, HubError};
     use hearth_core_desktop::tray::TrayState;
+    use hearth_core_desktop::updates::{Distribution, TrustedKey};
 
     let config = tempfile::tempdir().unwrap();
     let hub = Hub::open(config.path(), program("allow 10", "paused")).unwrap();
@@ -189,6 +190,12 @@ fn the_linux_hub_signs_in_asks_and_signs_out() {
     assert_eq!(hub.statuses()[0].tray.state, TrayState::UpToDate);
     assert!(matches!(hub.done(&id, &Request::ApproveMassChange), Err(HubError::Refused(_))));
     assert!(matches!(hub.done("a9", &Request::Pause), Err(HubError::NoAccount)));
+    // Updates go through the service, which the stand-in answers with no
+    // newer build; a store's build has no updater of its own.
+    let key = || TrustedKey::from_base64(&format!("{}=", "A".repeat(43))).unwrap();
+    let updater = hub.updater(Distribution::Direct, key(), 1).unwrap().expect("a direct build updates itself");
+    assert!(matches!(updater.check(), Ok(None)));
+    assert!(hub.updater(Distribution::Store, key(), 1).unwrap().is_none());
     hub.sign_out(&id).unwrap();
     assert!(hub.accounts().is_empty());
 }

@@ -18,6 +18,7 @@ use hearth_core_desktop::qr::{self, Qr};
 use hearth_core_desktop::service::Program;
 use hearth_core_desktop::settings::Settings;
 use hearth_core_desktop::tray::{self, StopAction, TrayView};
+use hearth_core_desktop::updates::{Distribution, Manifest, TrustedKey};
 
 uniffi::setup_scaffolding!();
 
@@ -78,6 +79,20 @@ impl From<hub::AccountStatus> for AccountStatus {
 #[derive(uniffi::Object)]
 pub struct Desktop {
     hub: Arc<Hub>,
+    /// The build the last update check found, which `download_update`
+    /// fetches: the apps never hand a manifest back in.
+    offered: Mutex<Option<Manifest>>,
+}
+
+/// A newer build, checked against the app's release key.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct UpdateOffer {
+    /// The version people see (`1.3.0`).
+    pub version: String,
+    /// Its build number.
+    pub build: u64,
+    /// The file's size in bytes.
+    pub size: u64,
 }
 
 #[uniffi::export]
@@ -88,7 +103,7 @@ impl Desktop {
     #[uniffi::constructor]
     pub fn new(config_dir: String, service_program: String) -> Result<Arc<Desktop>, DesktopError> {
         let program = Program { path: PathBuf::from(service_program) };
-        Ok(Arc::new(Desktop { hub: Hub::open(Path::new(&config_dir), program)? }))
+        Ok(Arc::new(Desktop { hub: Hub::open(Path::new(&config_dir), program)?, offered: Mutex::new(None) }))
     }
 
     /// The connected accounts.
@@ -187,6 +202,47 @@ impl Desktop {
     pub fn sign_out(&self, id: String) -> Result<(), DesktopError> {
         Ok(self.hub.sign_out(&id)?)
     }
+
+    /// Asks Hearth, through the first account's service, for a build
+    /// newer than `build`, checked against the release key `key` (base64,
+    /// built into the app). `None`: none newer, or a build (`distribution`)
+    /// that its store or repository updates.
+    pub fn check_update(
+        &self,
+        distribution: Distribution,
+        key: String,
+        build: u64,
+    ) -> Result<Option<UpdateOffer>, DesktopError> {
+        let found = match self.updater(distribution, &key, build)? {
+            Some(u) => u.check().map_err(failed)?,
+            None => None,
+        };
+        let offer = found.as_ref().map(|m| UpdateOffer { version: m.version.clone(), build: m.build, size: m.size });
+        *self.offered.lock().unwrap_or_else(|e| e.into_inner()) = found;
+        Ok(offer)
+    }
+
+    /// Fetches the build the last check offered into `dir` (the
+    /// updates' own folder, emptied first) and returns the file's path,
+    /// kept only once its size and SHA-256 are the signed ones. The app
+    /// installs it as its OS does.
+    pub fn download_update(
+        &self,
+        distribution: Distribution,
+        key: String,
+        build: u64,
+        dir: String,
+    ) -> Result<String, DesktopError> {
+        let offered = self.offered.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let Some(m) = offered else {
+            return Err(DesktopError::Failed { detail: "no update was found".into() });
+        };
+        let Some(u) = self.updater(distribution, &key, build)? else {
+            return Err(DesktopError::Failed { detail: "this build is updated by its store".into() });
+        };
+        let path = u.download(&m, Path::new(&dir)).map_err(failed)?;
+        Ok(path.to_string_lossy().into_owned())
+    }
 }
 
 /// A sign-in in progress: the hub's [`SigningIn`], and its canceller held
@@ -266,4 +322,21 @@ pub fn server_origin(typed: String) -> Option<String> {
 #[uniffi::export]
 pub fn server_shown(origin: String) -> String {
     hearth_core_desktop::server::shown(&origin).to_string()
+}
+
+impl Desktop {
+    fn updater(
+        &self,
+        distribution: Distribution,
+        key: &str,
+        build: u64,
+    ) -> Result<Option<hearth_core_desktop::updates::Updater>, DesktopError> {
+        let key = TrustedKey::from_base64(key).map_err(failed)?;
+        Ok(self.hub.updater(distribution, key, build)?)
+    }
+}
+
+/// Any error, as the app's log and message take it.
+fn failed(e: impl std::fmt::Display) -> DesktopError {
+    DesktopError::Failed { detail: e.to_string() }
 }

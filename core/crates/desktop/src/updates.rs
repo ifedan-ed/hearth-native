@@ -34,6 +34,7 @@ pub const PLATFORM: &str = if cfg!(windows) {
 
 /// How a build was installed, set once per build by its packaging.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "ffi", derive(uniffi::Enum))]
 pub enum Distribution {
     /// From a store (Microsoft Store, winget's Store source): the store
     /// updates it.
