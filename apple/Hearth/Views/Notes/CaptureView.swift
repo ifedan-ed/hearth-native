@@ -55,6 +55,11 @@ struct CaptureView: View {
                     Section { voiceRow }
                 }
             }
+            // On the form itself: given to the view the inset makes, the
+            // identifier would also name every control of the tool bar
+            // (an identifier on a plain container passes to its children),
+            // and the tools could not be found by their own.
+            .accessibilityIdentifier("capture.sheet")
             // The tools ride on the sheet's bottom edge, so the keyboard
             // lifts them with it: at the largest text sizes a row inside
             // the form lay under the keyboard until scrolled to.
@@ -65,7 +70,6 @@ struct CaptureView: View {
                 }
                 .background(.bar)
             }
-            .accessibilityIdentifier("capture.sheet")
             .navigationTitle("Quick capture")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
