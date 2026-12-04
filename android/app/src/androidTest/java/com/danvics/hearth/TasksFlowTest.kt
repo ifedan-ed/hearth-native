@@ -1,6 +1,7 @@
 package com.danvics.hearth
 
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
@@ -87,6 +88,16 @@ class TasksFlowTest {
             compose.until("group:Overdue")
             Device.shot("tasks-today")
             Timings.last(TasksModel.LIST_SPAN)?.let { Device.record("tasks-list-first-rows-debug", it) }
+
+            // Several added in a row, the keyboard up and the caret kept:
+            // each new row comes into sight at once (none scrolled to).
+            compose.onNodeWithTag("quick-add").performClick()
+            for (n in 1..10) {
+                compose.onNodeWithTag("quick-add").performTextInput("Line $n")
+                compose.onNodeWithTag("quick-add").performImeAction()
+                waitFor("in-sight-$n") { shown("task:Line $n") }
+                compose.onNodeWithTag("task:Line $n").assertIsDisplayed()
+            }
 
             // The views and lists.
             if (!wide) {

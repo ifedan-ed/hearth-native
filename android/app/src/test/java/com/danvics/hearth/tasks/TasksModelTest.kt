@@ -112,6 +112,19 @@ class TasksModelTest {
             assertNull(onMain { m.reading })
             onMain { m.add() }
             assertTrue(onMain { m.rows() }.any { it.summary == "Ring Ada tomorrow" && !it.onHearth })
+            // The screen brings the added row into sight by its place
+            // among the list's items (headings counted).
+            val local = onMain { m.added }!!
+            assertTrue(local.startsWith("local-"))
+            val place = onMain {
+                var i = 0
+                m.data.groups.firstNotNullOf { g ->
+                    if (g.kind != TaskGroupKind.Plain) i++
+                    g.rows.firstNotNullOfOrNull { r -> (i++).takeIf { r.id == local } }
+                }
+            }
+            assertEquals(place, onMain { m.itemIndex(local) })
+            assertNull(onMain { m.itemIndex("not-here") })
             onMain { m.refresh() }
             until { onMain { m.offline } }
             s.network(true)
@@ -121,6 +134,9 @@ class TasksModelTest {
             // it is reachable.
             until { onMain { m.rows() }.any { it.summary == "Ring Ada" && it.onHearth } }
             assertEquals(1, onMain { m.rows() }.first { it.summary == "Ring Ada" }.due?.dayOffset)
+            // The added task follows its rename to Hearth's id.
+            until { onMain { m.added } != local }
+            assertNotNull(onMain { m.itemIndex(m.added!!) })
             until { !onMain { m.offline } }
         }
     }

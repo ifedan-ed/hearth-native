@@ -11,6 +11,7 @@ import com.danvics.hearth.core.HearthInterface
 import com.danvics.hearth.core.QuickReading
 import com.danvics.hearth.core.TaskDetail
 import com.danvics.hearth.core.TaskEditArg
+import com.danvics.hearth.core.TaskGroupKind
 import com.danvics.hearth.core.TaskRow
 import com.danvics.hearth.core.TaskSectionRename
 import com.danvics.hearth.core.TaskSortArg
@@ -85,6 +86,12 @@ class TasksModel(
     var reading by mutableStateOf<QuickReading?>(null)
         private set
 
+    /** The task quick add made last (its id, following a rename to
+     *  Hearth's): the list brings its row into sight, and that row's
+     *  first drawing ends the quick add's span. */
+    var added by mutableStateOf<String?>(null)
+        private set
+
     /** Hearth could not be reached at the last refresh. */
     var offline by mutableStateOf(false)
         private set
@@ -104,6 +111,7 @@ class TasksModel(
         viewModelScope.launch {
             events.renamed.collect { (from, to) ->
                 if (open == from) open = to
+                if (added == from) added = to
                 reload()
             }
         }
@@ -216,7 +224,23 @@ class TasksModel(
         quick = ""
         reading = null
         reload()
+        added = id
         return id
+    }
+
+    /** [id]'s place among the list's items as the screen lays them out
+     *  (each group's heading, unless plain, then its rows), or null when
+     *  the view does not show it. */
+    fun itemIndex(id: String): Int? {
+        var i = 0
+        for (g in data.groups) {
+            if (g.kind != TaskGroupKind.Plain) i++
+            for (row in g.rows) {
+                if (row.id == id) return i
+                i++
+            }
+        }
+        return null
     }
 
     // --- Tasks --------------------------------------------------------

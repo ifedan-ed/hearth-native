@@ -158,9 +158,11 @@ rename, remove). A row: the check circle in its priority's colour
 (due, red when late; repeat; subtasks done; labels; the list outside a
 list's own view). Quick add sits at the foot above the keyboard, a
 rounded field on the fill colour: what Hearth read is highlighted in the
-accent as one types, and set above the field. A task opens in a bottom
-sheet: the check and title, notes, then due, repeat, priority (four
-flags), list, section, Delete in the danger colour.
+accent as one types, and set above the field. The caret stays after
+Enter for the next task, and the new row is brought into sight at the
+foot of the list. A task opens in a bottom sheet: the check and title,
+notes, then due, repeat, priority (four flags), list, section, Delete in
+the danger colour.
 
 ## Home
 

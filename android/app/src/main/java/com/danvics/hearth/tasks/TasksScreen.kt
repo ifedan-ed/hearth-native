@@ -21,6 +21,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -210,8 +212,7 @@ private fun TaskListScreen(model: TasksModel, quickAsked: Int, onBack: (() -> Un
     val today = LocalDate.now()
     var newSection by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf<String?>(null) }
-    // The task just added by quick add: its row's first drawing ends the span.
-    var added by remember { mutableStateOf<String?>(null) }
+    val rows = rememberLazyListState()
     val list = model.view as? TaskViewArg.List
     val writable = list == null || (listOfNotNull(model.nav.inbox) + model.nav.lists).firstOrNull { it.id == list.id }?.writable != false
 
@@ -233,13 +234,14 @@ private fun TaskListScreen(model: TasksModel, quickAsked: Int, onBack: (() -> Un
             } else {
                 LazyColumn(
                     Modifier.fillMaxSize().drawWithContent { drawContent(); Timings.end(TasksModel.LIST_SPAN) }.testTag("task-rows"),
+                    state = rows,
                     contentPadding = PaddingValues(bottom = 16.dp),
                 ) {
-                    for (g in groups) group(g, model, today, words, h24, added, writable, onRename = { renaming = it })
+                    for (g in groups) group(g, model, today, words, h24, model.added, writable, onRename = { renaming = it })
                 }
             }
         }
-        if (writable) QuickAdd(model, quickAsked, today, words) { id -> added = id }
+        if (writable) QuickAdd(model, quickAsked, today, words) { id -> model.itemIndex(id)?.let { bringIntoSight(rows, it) } }
     }
     if (newSection) NameDialog(R.string.add_section, R.string.add, "", onDone = { model.addSection(it); newSection = false }, onDismiss = { newSection = false })
     renaming?.let { from -> NameDialog(R.string.rename, R.string.save, from, onDone = { model.renameSection(from, it); renaming = null }, onDismiss = { renaming = null }) }
@@ -276,6 +278,20 @@ private fun ViewMenu(model: TasksModel, canSections: Boolean, onNewSection: () -
             }
         }
     }
+}
+
+/**
+ * Scrolls so the item [index] (a task just added, below the rows in
+ * sight when the keyboard is up) ends at the foot of the list, at the
+ * next layout: no wait, so the frame that draws the new row is the one
+ * after Enter (the quick add's span). Rows above or in sight stay put.
+ */
+private fun bringIntoSight(rows: LazyListState, index: Int) {
+    val last = rows.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: return
+    if (index <= last) return
+    // The rows move up by as many items as the new one lies past the
+    // last in sight, and one more: the last in sight may be cut off.
+    rows.requestScrollToItem(rows.firstVisibleItemIndex + index - last + 1, rows.firstVisibleItemScrollOffset)
 }
 
 /** A heading (none for a plain group) and its rows. */

@@ -228,7 +228,8 @@ Tasks (native, over hearth-core-tasks; the same tasks as Hearth's web):
 - Quick add at the foot, as Todoist's: "Call Ada tomorrow 9am #Work p1".
   Hearth reads the line as it is typed and the words it read are
   highlighted, with what they set shown above the field; Enter adds the
-  task at once. Offline the line is added as typed and Hearth reads it
+  task at once and keeps the caret for the next, its row brought into
+  sight. Offline the line is added as typed and Hearth reads it
   when it is sent.
 - A task's sheet: complete, title, notes, due date and time, repeat,
   priority, list, section, delete. Sections can be added, renamed and
