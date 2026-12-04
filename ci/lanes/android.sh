@@ -395,7 +395,7 @@ notes_speed() {
 # build signed in with StartupPrepare's cache: the long PDF opened twice
 # (the second from the device's copy) and its pages turned by flings.
 # Judged: the first page on screen within 200 ms of the tap from the
-# copy, and every page turn's picture ready within a frame (16 ms;
+# copy (the median of five opens), and every page turn's picture ready within a frame (16 ms;
 # pages near the one in view are drawn ahead). A turn is a page brought
 # in by scrolling; the others on screen at the open are reported apart.
 pdf_speed() {
@@ -415,23 +415,28 @@ pdf_speed() {
   local flings=12; [ "$dev" = tablet ] && flings=60
   tap Files last || true; sleep 2
   tap Documents || true; sleep 2
-  for round in 1 2; do
+  # Six opens: the first fetches the file, the other five open the
+  # device's copy, and their median is judged.
+  for round in 1 2 3 4 5 6; do
     tap "Long read.pdf" || true; sleep 3
     for _ in $(seq "$flings"); do adb shell input swipe $((sw / 2)) $((sh * 3 / 4)) $((sw / 2)) $((sh / 4)) 120; sleep 0.4; done
     sleep 1
     # The reader's memory after the flings (pages drawn ahead are held in
     # a cache of an eighth of the app's heap; the ones far behind age out).
-    if [ "$round" = 2 ]; then adb shell dumpsys meminfo $pkg | tr -d '\r' \
+    if [ "$round" = 6 ]; then adb shell dumpsys meminfo $pkg | tr -d '\r' \
       | awk -v dev="$dev" '/TOTAL PSS:/ { printf "speed-pdf-reader-pss-mb %.0f (%s; informational)\n", $3 / 1024, dev }' | tee -a "$out/budgets.txt"; fi
     adb shell input keyevent KEYCODE_BACK; sleep 2
   done
   adb logcat -d -s hearth.timing:I | sed -n 's/.*hearth.timing: //p' > "$out/pdf-speed-$dev.txt"
   awk -v dev="$dev" '
-    $1 == "pdf-first-page" { first = $2 }
+    $1 == "pdf-first-page" { opens++; if (opens > 1) { f[++nf] = $2 + 0; all = all (all == "" ? "" : ", ") $2 } }
     $1 == "pdf-page-turn" { v = $2 + 0; n++; s += v; if (v > m) m = v; if ($3 == "cached") c++ }
     $1 == "pdf-page-open" { v = $2 + 0; if (v > om) om = v }
     END {
-      printf "speed-pdf-first-page-ms %s (%s; target 200; from the copy)\n", (first == "" ? "none" : first), dev
+      # The median of the opens from the copy (sorted by insertion).
+      for (i = 2; i <= nf; i++) { v = f[i]; j = i - 1; while (j > 0 && f[j] > v) { f[j + 1] = f[j]; j-- } f[j + 1] = v }
+      first = nf ? (nf % 2 ? f[(nf + 1) / 2] : (f[nf / 2] + f[nf / 2 + 1]) / 2) : ""
+      printf "speed-pdf-first-page-ms %s (%s; median of %d from the copy: %s; target 200)\n", (first == "" ? "none" : first), dev, nf, all
       if (n) printf "speed-pdf-page-turn-max-ms %.1f (%s; mean %.1f, %d turns, %d ready ahead; target 16)\n", m, dev, s / n, n, c
       else print "speed-pdf-page-turn-max-ms none (" dev ")"
       # The pages beside the first on screen at the open: not turns.
