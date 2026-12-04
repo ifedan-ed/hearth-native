@@ -12,6 +12,8 @@ import android.os.ParcelFileDescriptor
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
+import androidx.annotation.ChecksSdkIntAtLeast
+import androidx.annotation.RequiresApi
 import java.io.File
 import java.io.RandomAccessFile
 import kotlin.coroutines.resume
@@ -106,6 +108,7 @@ class VoiceRecorder(private val dir: File) {
  */
 object Transcriber {
     /** Whether this phone transcribes on the device. */
+    @ChecksSdkIntAtLeast(api = Build.VERSION_CODES.TIRAMISU)
     fun available(context: Context): Boolean =
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
 
@@ -125,6 +128,8 @@ object Transcriber {
         }
     }
 
+    // Reached only through [available]: the audio-source extras are Android 13.
+    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
     private suspend fun recognise(context: Context, pcm: File): String = withContext(Dispatchers.Main) {
         suspendCancellableCoroutine { done ->
             val words = StringBuilder()
