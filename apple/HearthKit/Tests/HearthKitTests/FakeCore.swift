@@ -273,6 +273,79 @@ final class FakeCore: HearthProtocol, @unchecked Sendable {
         calls.append("ink save \(added) \(erased)")
         return drawing
     }
+
+    // The Library and reader: the shelf, shelves and books the tests set;
+    // `calls` records the changes and `places` the places saved.
+    var libraryBooks: [LibraryBook] = []
+    var libraryShelves: [LibraryShelf] = []
+    var libraryListed = true
+    var libraryOffline: Set<Int64> = []
+    var keptBook: ReaderBook?
+    var openAnswer: Result<ReaderBook, CoreError> = .failure(.Offline)
+    var placeQuote = TextQuote(before: "", highlight: "", after: "")
+    var located: UInt32?
+    var places: [(chapter: Int64, at: Double, words: String?)] = []
+    var aloudRun = FakeReadAloud(pieces: [])
+    var speech = SpeechSettings(voice: "", speed: 1)
+    func readerListed() throws -> Bool { libraryListed }
+    func readerItems() throws -> [LibraryBook] { libraryBooks }
+    func readerContinue() throws -> [LibraryBook] {
+        Array(libraryBooks.filter { $0.readAtMs > 0 && $0.percent < 99.5 }.sorted { $0.readAtMs > $1.readAtMs }.prefix(4))
+    }
+    func readerShelves() throws -> [LibraryShelf] { libraryShelves }
+    func readerRefresh() async throws -> Bool { calls.append("library refresh"); return try refreshAnswer.get() }
+    func readerForget(fileId: Int64) async throws {
+        calls.append("forget \(fileId)")
+        try changeAnswer.get()
+        libraryBooks.removeAll { $0.fileId == fileId }
+    }
+    func readerShelve(shelf: Int64, fileId: Int64, on: Bool) async throws {
+        calls.append("shelve \(shelf) \(fileId) \(on)")
+        try changeAnswer.get()
+        guard let i = libraryBooks.firstIndex(where: { $0.fileId == fileId }) else { return }
+        libraryBooks[i].shelves.removeAll { $0 == shelf }
+        if on { libraryBooks[i].shelves.append(shelf) }
+    }
+    func readerShelfAdd(name: String) async throws -> LibraryShelf {
+        calls.append("shelf add \(name)")
+        try changeAnswer.get()
+        let s = LibraryShelf(id: Int64(libraryShelves.count + 1), name: name, files: 0)
+        libraryShelves.append(s)
+        return s
+    }
+    func readerShelfRename(shelf: Int64, name: String) async throws { calls.append("shelf rename \(shelf) \(name)") }
+    func readerShelfDelete(shelf: Int64) async throws {
+        calls.append("shelf delete \(shelf)")
+        libraryShelves.removeAll { $0.id == shelf }
+    }
+    func readerBookKept(fileId: Int64) throws -> ReaderBook? { keptBook }
+    func readerOpen(fileId: Int64) async throws -> ReaderBook {
+        calls.append("open \(fileId)")
+        return try openAnswer.get()
+    }
+    func readerKeepOffline(fileId: Int64, on: Bool) async throws {
+        calls.append("keep book \(fileId) \(on)")
+        if on { libraryOffline.insert(fileId) } else { libraryOffline.remove(fileId) }
+    }
+    func readerKeptOffline(fileId: Int64) throws -> Bool { libraryOffline.contains(fileId) }
+    func readerPlaceQuote(fileId: Int64, chapter: Int64, offset: UInt32) async throws -> TextQuote { placeQuote }
+    func readerQuote(fileId: Int64, chapter: Int64, start: UInt32, end: UInt32) throws -> TextQuote? {
+        TextQuote(before: "", highlight: "mark \(start)", after: "")
+    }
+    func readerLocate(fileId: Int64, chapter: Int64, before: String, words: String, at: Double) throws -> UInt32? {
+        calls.append("locate \(chapter) \(words) \(at)")
+        return located
+    }
+    func readerChapterReady(fileId: Int64, chapter: Int64) async throws { calls.append("ready \(chapter)") }
+    func readerSaveEpubPlace(fileId: Int64, chapter: Int64, at: Double, words: String?) throws -> Double {
+        places.append((chapter, at, words))
+        return 50
+    }
+    func readerSavePdfPlace(fileId: Int64, page: Int64, at: Double, pages: Int64) throws -> Double { 0 }
+    func readerSendPlaces() async throws { calls.append("send places") }
+    func readerAloud(fileId: Int64) throws -> ReadAloud { aloudRun }
+    func readerSpeech() throws -> SpeechSettings { speech }
+    func readerSetSpeech(settings: SpeechSettings) throws { speech = settings }
 }
 
 extension NotesScope {
@@ -391,3 +464,50 @@ final class Box<T> {
 }
 
 let links = LinkRouter(origin: URL(string: "https://hearth.test")!)
+
+/// Read aloud's walk through pieces set per test (the core's ReadAloud).
+final class FakeReadAloud: ReadAloud, @unchecked Sendable {
+    var pieces: [AloudPieceInfo]
+    private(set) var at = -1
+    /// What the next call fails with, once.
+    var failure: CoreError?
+
+    init(pieces: [AloudPieceInfo]) {
+        self.pieces = pieces
+        super.init(noHandle: ReadAloud.NoHandle())
+    }
+
+    required init(unsafeFromHandle handle: UInt64) {
+        fatalError("a fake has no handle")
+    }
+
+    override func start(chapter: Int64, offset: UInt32) async throws -> AloudPieceInfo? {
+        if let f = failure { failure = nil; throw f }
+        at = pieces.firstIndex { $0.chapter == chapter && $0.end > offset } ?? pieces.count
+        return at < pieces.count ? pieces[at] : nil
+    }
+    override func next() async throws -> AloudPieceInfo? {
+        if let f = failure { failure = nil; throw f }
+        at += 1
+        return at < pieces.count ? pieces[at] : nil
+    }
+    override func previous() async -> AloudPieceInfo? {
+        at = max(0, at - 1)
+        return at < pieces.count ? pieces[at] : nil
+    }
+    override func current() async -> AloudPieceInfo? { at >= 0 && at < pieces.count ? pieces[at] : nil }
+}
+
+/// A piece of read aloud in `chapter`.
+func piece(_ chapter: Int64, _ start: UInt32, _ text: String) -> AloudPieceInfo {
+    AloudPieceInfo(chapter: chapter, readingIndex: UInt32(chapter), start: start, end: start + UInt32(text.utf16.count),
+                   at: Double(start) / 1000, text: text, quote: TextQuote(before: "", highlight: text, after: ""))
+}
+
+/// A Library file.
+func libraryBook(_ id: Int64, _ title: String, kind: BookKind = .epub, author: String = "", percent: Double = 0,
+                 readAt: Int64 = 0, shelves: [Int64] = [], marks: Int64 = 0) -> LibraryBook {
+    LibraryBook(fileId: id, path: "/Books/\(title).\(kind == .pdf ? "pdf" : "epub")", name: "\(title).\(kind == .pdf ? "pdf" : "epub")",
+                kind: kind, title: title, author: author, percent: percent, readAtMs: readAt, openedAtMs: readAt,
+                marks: marks, shelves: shelves)
+}

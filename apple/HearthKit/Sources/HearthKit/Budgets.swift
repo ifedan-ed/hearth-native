@@ -34,6 +34,14 @@ public enum BudgetMeasurement: Equatable, Sendable {
     /// in twenty of each one's handling (budget: a frame, 16 ms).
     case noteTyping(keys: Int, median: Duration, p95: Duration)
 
+    /// The Library's shelf read from the device to its first rows drawn
+    /// (budget: the web Library's shelf, never slower; ci/apple/ui-tests.sh).
+    case libraryShelf(books: Int, Duration)
+    /// From asking for a book to its page drawn at the kept place.
+    case bookOpen(Duration)
+    /// From a chapter chosen in Contents to its page drawn.
+    case chapterJump(Duration)
+
     /// The line the app logs and CI reads (ci/apple/ui-tests.sh). No names
     /// or paths: only what was measured.
     public var line: String {
@@ -46,6 +54,9 @@ public enum BudgetMeasurement: Equatable, Sendable {
         case .noteOpen(let n, let d): "budget note-open lines=\(n) ms=\(Self.ms(d))"
         case .noteTyping(let n, let median, let p95):
             "budget note-typing keys=\(n) median-ms=\(Self.ms(median)) p95-ms=\(Self.ms(p95))"
+        case .libraryShelf(let n, let d): "budget library-shelf books=\(n) ms=\(Self.ms(d))"
+        case .bookOpen(let d): "budget book-open ms=\(Self.ms(d))"
+        case .chapterJump(let d): "budget chapter-jump ms=\(Self.ms(d))"
         case .floor(let d): "budget floor ms=\(Self.ms(d))"
         case .transfer(let up, let bytes, let d):
             "budget transfer \(up ? "up" : "down") bytes=\(bytes) ms=\(Self.ms(d)) mbs=\(String(format: "%.1f", Self.megabytesPerSecond(bytes, d)))"
@@ -110,6 +121,21 @@ public final class Budgets {
         keystrokes = []
         report(.noteTyping(keys: sorted.count, median: sorted[sorted.count / 2],
                            p95: sorted[min(sorted.count - 1, sorted.count * 95 / 100)]))
+    }
+
+    /// The Library's shelf drew its first rows.
+    func libraryShown(books: Int, in d: Duration) {
+        report(.libraryShelf(books: books, d))
+    }
+
+    /// A book's page was drawn at its place.
+    func bookOpened(in d: Duration) {
+        report(.bookOpen(d))
+    }
+
+    /// A chapter chosen in Contents was drawn.
+    func chapterJumped(in d: Duration) {
+        report(.chapterJump(d))
     }
 
     /// A transfer measured (the budgets' test seam).

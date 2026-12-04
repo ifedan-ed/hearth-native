@@ -78,40 +78,12 @@ final class HearthUITests: XCTestCase {
         shot("demo", "05-big-scrolled")
         #endif
 
-        // The Library: Hearth's page in the app's frame (the stand-in's
-        // plain page, which shows its path). Notes is native (testNotes);
-        // Talk is Hearth Talk, an app of its own, with no tab here. The
-        // covered foot and back are checked on the Library's page next.
+        // The Library: native (testLibrary has its flows). Talk is Hearth
+        // Talk, an app of its own, with no tab here.
         XCTAssertFalse(app.tabBars.buttons["Talk"].exists || element("nav.talk").exists, "Talk is not Hearth's")
-        for (name, id) in [("Library", "reader")] {
-            if split {
-                sidebar("nav.\(id)")
-            } else {
-                app.tabBars.buttons[name].tap()
-            }
-            wait("web.page")
-            Thread.sleep(forTimeInterval: 2)
-            shot("demo", "06-\(id)")
-        }
-        #if os(iOS)
-        // The page is told the bar over its foot (the tab bar and the home
-        // indicator; the stand-in's page shows it), and the bar's back
-        // walks the page's own history.
-        let inset = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Inset '")).firstMatch
-        XCTAssertTrue(inset.waitForExistence(timeout: 10))
-        let shown = inset.label.dropFirst("Inset ".count).replacingOccurrences(of: "px", with: "")
-        XCTAssertGreaterThan(Int(shown) ?? 0, 0, "covered foot: \(inset.label)")
-        XCTAssertFalse(element("web.back").exists)
-        app.links["Further"].tap()
-        // A tap while the place's page is still loading (its progress line
-        // under the bar) can be lost: once more if nothing followed it
-        // (EAS build 86a6902c, light at the default size).
-        if !element("web.back").waitForExistence(timeout: 8) { app.links["Further"].tap() }
-        wait("web.back")
-        shot("demo", "06-library-further")
-        tap("web.back")
-        XCTAssertTrue(element("web.back").waitForNonExistence(timeout: 10))
-        #endif
+        toLibrary()
+        find("library.row.Harbour Lights")
+        shot("demo", "06-reader")
         // New's New note: Notes with a new note open.
         toFiles()
         #if os(iOS)
@@ -709,7 +681,114 @@ final class HearthUITests: XCTestCase {
         tap("note.row.Groceries")
         wait("note.text")
         Thread.sleep(forTimeInterval: 2)
+        // The Library on the device for its budgets: the shelf read, and
+        // the book opened once (kept with its chapters' text and bytes).
+        #if os(iOS)
+        if element("note.done").exists { tap("note.done") }
+        if !split { app.navigationBars.buttons.element(boundBy: 0).tap() }
+        #endif
+        toLibrary()
+        find("library.row.Harbour Lights")
+        #if os(iOS)
+        tap("library.row.Harbour Lights")
+        XCTAssertTrue(poll(seconds: 20) { value("reader.place").hasPrefix("She stood") })
+        tap("reader.close")
+        wait("library.list")
+        #endif
+        Thread.sleep(forTimeInterval: 2)
         app.terminate()
+    }
+
+    /// The Library: the shelf from the stand-in (Continue reading, the
+    /// kinds' picker, a shelf's chip, a file's menu, the shelves), then
+    /// (iPhone and iPad) the book opened at its place, "She stood and
+    /// watched it", read aloud from that sentence on, the sentence read
+    /// advancing; Contents and Aa; closed back to the shelf.
+    func testLibrary() throws {
+        try requireStandin()
+        continueAfterFailure = true
+        launch(reset: true)
+        signIn("demo", "demo")
+        wait("home")
+        toLibrary()
+        find("library.row.Harbour Lights")
+        find("library.row.Field Guide")
+        wait("library.continue.Harbour Lights")
+        Thread.sleep(forTimeInterval: 1)
+        shot("library", "01-shelf")
+
+        // PDFs only, then a shelf's chip.
+        segment("PDFs")
+        XCTAssertTrue(element("library.row.Harbour Lights").waitForNonExistence(timeout: 5))
+        XCTAssertTrue(element("library.row.Field Guide").exists)
+        segment("All")
+        tap("library.shelf.Stories")
+        XCTAssertTrue(element("library.row.Field Guide").waitForNonExistence(timeout: 5))
+        find("library.row.Harbour Lights")
+        shot("library", "02-shelf-chip")
+        tap("library.shelf.all")
+
+        // A file's menu, and the shelves sheet.
+        #if os(macOS)
+        element("library.row.Harbour Lights").rightClick()
+        #else
+        find("library.row.Harbour Lights")
+        onScreen("library.row.Harbour Lights").press(forDuration: 1.0)
+        #endif
+        wait("library.offline")
+        shot("library", "03-menu")
+        closeMenu()
+        tap("library.shelves")
+        wait("shelves.sheet")
+        shot("library", "04-shelves")
+        #if os(iOS)
+        app.swipeDown(velocity: .fast)
+        #else
+        app.typeKey(.escape, modifierFlags: [])
+        #endif
+
+        #if os(iOS)
+        // The book, at its place: the paragraph on screen, and the first
+        // words the page reports.
+        tap("library.continue.Harbour Lights")
+        wait("reader.place", timeout: 20)
+        let quay = app.webViews.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'She stood and watched it'")).firstMatch
+        XCTAssertTrue(quay.waitForExistence(timeout: 20), "the place's paragraph")
+        XCTAssertTrue(poll(seconds: 20) { value("reader.place").hasPrefix("She stood and watched it") },
+                      "opened at \(value("reader.place"))")
+        XCTAssertTrue(app.frame.contains(CGPoint(x: quay.frame.midX, y: quay.frame.minY + 4)), "the place is on screen")
+        shot("library", "05-reader")
+
+        // Read aloud: from that sentence, then on to the next.
+        tap("reader.aloud")
+        XCTAssertTrue(poll(seconds: 20) { value("aloud.piece").hasPrefix("She stood and watched it") },
+                      "read aloud began at \(value("aloud.piece"))")
+        wait("aloud.bar")
+        shot("library", "06-aloud")
+        let first = value("aloud.piece")
+        XCTAssertTrue(poll(seconds: 40) { !value("aloud.piece").isEmpty && value("aloud.piece") != first },
+                      "read aloud did not move on from \(first)")
+        tap("aloud.next")
+        shot("library", "07-aloud-next")
+        tap("aloud.stop")
+        XCTAssertTrue(element("aloud.bar").waitForNonExistence(timeout: 5))
+
+        // Contents: to chapter two.
+        tap("reader.contents")
+        wait("contents.2")
+        shot("library", "08-contents")
+        tap("contents.2")
+        XCTAssertTrue(poll(seconds: 15) { value("reader.place").hasPrefix("Two: The Lamp") || value("reader.place").hasPrefix("On the third night") },
+                      "jumped to \(value("reader.place"))")
+        shot("library", "09-chapter-two")
+        tap("reader.display")
+        wait("display.larger")
+        shot("library", "10-display")
+        app.swipeDown(velocity: .fast)
+        tap("reader.close")
+        wait("library.list")
+        shot("library", "11-shelf-after")
+        #endif
     }
 
     /// Contacts and Calendar: the offer after sign-in, Settings' row and
@@ -985,14 +1064,14 @@ final class HearthUITests: XCTestCase {
             goTo("myFiles")
             tap("file.Documents")
             tap("file.Letters")
-            // Two deep, then another folder's row, a place, Home, a web place (the Library).
+            // Two deep, then another folder's row, a place, Home, the Library.
             sidebar("place./Documents")
             wait("file.Contract.pdf")
             sidebar("place.recent")
             sidebar("nav.home")
             wait("home")
             sidebar("nav.reader")
-            wait("web.page")
+            wait("library.list")
             XCTAssertEqual(app.state, .runningForeground, "round \(round): the app went down")
         }
         shot("split", "01-after-switches")
@@ -1020,12 +1099,8 @@ final class HearthUITests: XCTestCase {
         tap("file.Notes")
         wait("file.Shopping.txt", timeout: 30)
         shot("live", "02-notes")
-        if split {
-            sidebar("nav.reader")
-        } else {
-            app.tabBars.buttons["Library"].tap()
-        }
-        wait("web.page", timeout: 30)
+        toLibrary()
+        wait("library.list", timeout: 30)
     }
 
     /// The App Store's screenshots (ci/apple/store-shots.sh), light mode,
@@ -1591,6 +1666,30 @@ final class HearthUITests: XCTestCase {
     /// To Home: its tab on a phone, the sidebar's first item.
     /// Opens Notes: its tab on phones, the sidebar's item on iPad and the
     /// Mac.
+    /// To the Library: its tab on phones, its sidebar row elsewhere.
+    private func toLibrary() {
+        if split {
+            sidebar("nav.reader")
+        } else {
+            app.tabBars.buttons["Library"].tap()
+        }
+        wait("library.list")
+    }
+
+    /// A segmented picker's choice (radio buttons on the Mac).
+    private func segment(_ label: String) {
+        #if os(macOS)
+        app.radioButtons[label].firstMatch.tap()
+        #else
+        app.segmentedControls.buttons[label].firstMatch.tap()
+        #endif
+    }
+
+    /// An element's accessibility value (the reader's probes).
+    private func value(_ id: String) -> String {
+        element(id).value as? String ?? ""
+    }
+
     private func toNotes() {
         if split {
             sidebar("nav.notes")

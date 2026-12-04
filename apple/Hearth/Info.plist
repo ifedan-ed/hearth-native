@@ -31,6 +31,8 @@
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>fetch</string>
+		<!-- Read aloud goes on with the screen locked (Library). -->
+		<string>audio</string>
 	</array>
 	<!-- The camera for uploads (iPhone and iPad). -->
 	<key>NSCameraUsageDescription</key>

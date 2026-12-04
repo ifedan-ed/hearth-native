@@ -11,23 +11,24 @@ public enum Opening: Equatable, Sendable {
     /// The platform's viewer (Quick Look) on the file's bytes on the device.
     case preview(URL, stale: Bool)
     /// A screen of Hearth's, signed in, named `title` (office documents in
-    /// Hearth Office, PDFs in the PDF app, books in the reader).
+    /// Hearth Office, PDFs in the PDF app).
     case web(path: String, title: String)
+    /// An EPUB book, in the app's own reader (ReaderModel).
+    case book(fileId: Int64, title: String)
 }
 
 extension FileEntry {
-    /// A book: EPUB, read in Hearth's reader until N3 makes it native.
+    /// A book: EPUB, read in the app's own reader.
     public var isBook: Bool { mime == "application/epub+zip" || name.lowercased().hasSuffix(".epub") }
 
     /// Where Hearth's web opens the file, when it does: office documents in
-    /// Hearth Office (to edit), PDFs in the PDF app, books in the reader.
-    /// Anything else opens in the platform's viewer.
+    /// Hearth Office (to edit), PDFs in the PDF app. Books open in the
+    /// app's reader; anything else in the platform's viewer.
     public var webPath: String? {
         if isDir { return nil }
         let ext = (name as NSString).pathExtension.lowercased()
         if Self.office.contains(ext) { return "/office/\(id)" }
         if mime == "application/pdf" || ext == "pdf" { return "/pdf/\(id)" }
-        if isBook { return "/reader/\(id)" }
         return nil
     }
 
@@ -51,11 +52,12 @@ extension FileEntry {
 }
 
 extension FilesModel {
-    /// Opens a file: office documents, PDFs and books in Hearth's web
-    /// (webPath), anything else in the platform's viewer from its bytes
+    /// Opens a file: books in the app's reader, office documents and PDFs
+    /// in Hearth's web (webPath), anything else in the platform's viewer from its bytes
     /// (fetched now unless a current copy is on the device; offline, an
     /// older copy is shown as it is).
     public func open(_ entry: FileEntry) async -> Opening? {
+        if !entry.isDir, entry.isBook { return .book(fileId: entry.id, title: entry.name) }
         if let path = entry.webPath { return .web(path: path, title: entry.name) }
         do {
             let o = try await core.openFile(path: entry.path)

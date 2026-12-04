@@ -36,6 +36,9 @@ import AppKit
 ///   HEARTH_TEST_NOTE=ID  open Notes and that note at start (the budget of
 ///                        opening a note, measured with no UI test
 ///                        attached); "list": Notes' list alone (its budget)
+///   HEARTH_TEST_LIBRARY=shelf|ID|ID:jump  the Library at start: its
+///                        shelf, the book ID opened, or opened and then
+///                        its last chapter gone to (the Library's budgets)
 ///   HEARTH_TEST_TYPE=N   then type N letters into it, one at a time (the
 ///                        typing budget)
 ///   HEARTH_TEST_FLOOR=1  start as the floor: an empty window, no core
@@ -289,6 +292,20 @@ struct LaunchSettings {
         #else
         nil
         #endif
+    }
+
+    /// The Library at start (HEARTH_TEST_LIBRARY), test builds only.
+    static var testLibrary: String? {
+        #if HEARTH_TEST_SEAMS
+        ProcessInfo.processInfo.environment["HEARTH_TEST_LIBRARY"]
+        #else
+        nil
+        #endif
+    }
+
+    /// The book to open at start (HEARTH_TEST_LIBRARY=ID or ID:jump).
+    static var testBook: Int64? {
+        testLibrary.flatMap { Int64($0.split(separator: ":").first ?? "") }
     }
 
     /// The note to open at start (HEARTH_TEST_NOTE), test builds only.

@@ -29,6 +29,11 @@ settings:
 packages:
   HearthKit:
     path: HearthKit
+  # The Library's EPUB reader: Readium's Swift toolkit, an exact release
+  # (3.11.1, the latest stable). UIKit only: iPhone and iPad.
+  Readium:
+    url: https://github.com/readium/swift-toolkit
+    exactVersion: 3.11.1
   # Hearth Talk's calls: LiveKit's Swift SDK, an exact release.
   LiveKit:
     url: https://github.com/livekit/client-sdk-swift
@@ -49,6 +54,11 @@ targets:
       # documents reach Hearth through the File Provider only (Maintainer,
       # 2026-12-02; docs/plans/native-everything.md, 7b).
       - target: HearthFiles
+        destinationFilters: [iOS]
+      # The EPUB reader (Views/Library): iPhone and iPad only (Readium's
+      # toolkit is UIKit's); the Mac opens books in Hearth's web reader.
+      - package: Readium
+        products: [ReadiumShared, ReadiumStreamer, ReadiumNavigator]
         destinationFilters: [iOS]
     settings:
       base:

@@ -145,6 +145,7 @@ struct SignedInView: View {
     /// The page kept for opening office documents (KeptOffice).
     @State private var kept: KeptOffice?
     @Environment(AppModel.self) private var app
+    @Environment(\.colours) private var colours
     @State private var offerShown = false
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var sizeClass
@@ -181,6 +182,12 @@ struct SignedInView: View {
             .fullScreenCover(item: keptOpen) { open in
                 if let kept { KeptSheet(kept: kept, open: open) }
             }
+            // A book in the app's reader (from the Library or Files).
+            .fullScreenCover(item: reading) { request in
+                ReaderScreen(request: request, core: app.core, budgets: app.budgets) { app.readerClosed() }
+                    .environment(app)
+                    .environment(\.colours, colours)
+            }
             #else
             .sheet(item: keptOpen) { open in
                 if let kept { KeptSheet(kept: kept, open: open) }
@@ -207,6 +214,11 @@ struct SignedInView: View {
 }
 
 extension SignedInView {
+    /// The book open in the reader; closing the cover closes it.
+    private var reading: Binding<BookRequest?> {
+        Binding(get: { app.reading }, set: { if $0 == nil { app.readerClosed() } })
+    }
+
     /// The open shown in the kept Office page; closing the cover closes it.
     private var keptOpen: Binding<KeptOpen?> {
         Binding(get: { kept?.showing }, set: { if $0 == nil { kept?.close() } })
