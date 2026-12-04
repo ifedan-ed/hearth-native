@@ -2,6 +2,7 @@
 
 import Foundation
 import HearthCore
+import Observation
 @testable import HearthKit
 
 final class FakeCore: HearthProtocol, @unchecked Sendable {
@@ -48,7 +49,13 @@ final class FakeCore: HearthProtocol, @unchecked Sendable {
     func passkeyFinish(id: String, credentialJson: String) async throws -> SignInStep { throw CoreError.Offline }
     func refreshAccount() async throws -> Account { try kept.orThrow() }
     func refreshFolder(path: String) async throws -> Bool { try refreshAnswer.get() }
-    func restore() async throws -> Restored { restored }
+    /// Awaited inside restore() before it answers (a slow check with
+    /// Hearth), when set.
+    var restoreHeld: (@Sendable () async -> Void)?
+    func restore() async throws -> Restored {
+        await restoreHeld?()
+        return restored
+    }
     func secondFactor(method: CodeMethod, code: String) async throws -> SignInStep {
         calls.append("code \(method) \(code)")
         return try codeAnswer.get()
@@ -376,6 +383,54 @@ func entry(_ path: String, dir: Bool = false, id: Int64 = 1) -> FileEntry {
     return FileEntry(id: id, path: path, parent: "/" + parent, name: String(path.split(separator: "/").last ?? ""),
                      isDir: dir, size: 10, mtimeMs: 0, etag: "e", mime: "", favourite: false, shared: "",
                      hasPreview: false, perms: 31, onDevice: .no)
+}
+
+/// Waits until `done` holds, woken by each change of the observable
+/// state it reads, not by a clock: a busy machine only makes it later.
+/// A change that never comes is ended by the test's time limit, whose
+/// cancellation wakes the wait (a bare continuation would ignore it and
+/// hold the run).
+@MainActor
+func observed(_ done: @escaping @MainActor () -> Bool) async {
+    while !done(), !Task.isCancelled {
+        let wake = Wake()
+        await withTaskCancellationHandler {
+            // Checked and tracked in one main-actor turn: no change can
+            // fall between them.
+            await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in
+                wake.hold(c)
+                withObservationTracking { _ = done() } onChange: { wake.resume() }
+            }
+        } onCancel: {
+            wake.resume()
+        }
+    }
+}
+
+/// One wait's continuation, resumed once by whichever comes first: the
+/// change or the cancellation (which may come before it is held).
+final class Wake: @unchecked Sendable {
+    private let lock = NSLock()
+    private var waiting: CheckedContinuation<Void, Never>?
+    private var woken = false
+
+    func hold(_ c: CheckedContinuation<Void, Never>) {
+        let now = lock.withLock { () -> Bool in
+            if woken { return true }
+            waiting = c
+            return false
+        }
+        if now { c.resume() }
+    }
+
+    func resume() {
+        let c = lock.withLock { () -> CheckedContinuation<Void, Never>? in
+            woken = true
+            defer { waiting = nil }
+            return waiting
+        }
+        c?.resume()
+    }
 }
 
 @MainActor
