@@ -1,0 +1,33 @@
+# Hearth's own Readium for the Library's EPUB reader: the files of the
+# commits apple/READIUM_REV and android/READIUM_REV pin, from this copy's
+# readium-swift/<commit> and readium-kotlin/<commit> tags
+# (tools/export/public-mirror.sh publishes them), into
+# .engine/readium-swift (apple/project.yml's package path) and
+# .engine/readium-kotlin (ci/lanes/android.sh publishes it to the local
+# Maven repository). On the test machine, this server and EAS, ci/readium.sh
+# unpack does the same from the forks' own repositories. A tag that is
+# not there fails the checkout: there is no other source.
+name: Readium
+description: Checks out the Readium commits the apps pin into .engine/readium-swift and .engine/readium-kotlin
+runs:
+  using: composite
+  steps:
+    - id: rev
+      shell: bash
+      run: |
+        echo "swift=$(tr -d '[:space:]' < apple/READIUM_REV)" >> "$GITHUB_OUTPUT"
+        echo "kotlin=$(tr -d '[:space:]' < android/READIUM_REV)" >> "$GITHUB_OUTPUT"
+    - uses: actions/checkout@v4
+      with:
+        ref: refs/tags/readium-swift/${{ steps.rev.outputs.swift }}
+        path: .engine/readium-swift
+    - uses: actions/checkout@v4
+      with:
+        ref: refs/tags/readium-kotlin/${{ steps.rev.outputs.kotlin }}
+        path: .engine/readium-kotlin
+    # The commit each folder holds, as ci/readium.sh writes it (the
+    # Android lane compares it with the pin before it builds).
+    - shell: bash
+      run: |
+        echo "${{ steps.rev.outputs.swift }}" > .engine/readium-swift/.engine-rev
+        echo "${{ steps.rev.outputs.kotlin }}" > .engine/readium-kotlin/.engine-rev

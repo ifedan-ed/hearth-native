@@ -67,6 +67,7 @@ jobs:
           words: ${{ secrets.MASK_WORDS }}
       - uses: actions/checkout@v4
       - uses: ./.github/actions/pdf-engine
+      - uses: ./.github/actions/readium
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -185,6 +186,7 @@ jobs:
           words: ${{ secrets.MASK_WORDS }}
       - uses: actions/checkout@v4
       - uses: ./.github/actions/pdf-engine
+      - uses: ./.github/actions/readium
       - name: The core and the project
         run: |
           sudo xcode-select -s "$XCODE"
