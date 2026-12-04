@@ -269,6 +269,10 @@ enum PdfBudget {
         guard let path = LaunchSettings.testOpenPdf else { return }
         // Signed in from the kept session first.
         for _ in 0..<100 where app.account == nil { try? await Task.sleep(for: .milliseconds(50)) }
+        // Then as a person would: once the first screen is drawn and the
+        // start has settled, so the start's own work is not counted.
+        for _ in 0..<100 where app.budgets.starting { try? await Task.sleep(for: .milliseconds(50)) }
+        try? await Task.sleep(for: .seconds(1))
         guard let entry = (try? app.core.fileEntry(path: path)) ?? nil else { return }
         app.openPdf(entry)
     }

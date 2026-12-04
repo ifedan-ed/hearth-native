@@ -100,6 +100,9 @@ public final class PdfModel: Identifiable {
     /// When it was asked for, and where its first page's time goes (the
     /// app's; none in tests).
     @ObservationIgnored public var opened: ContinuousClock.Instant?
+    /// When the device's copy was ready, the core's document open, and the
+    /// screen told to show the pages (the first page's parts).
+    @ObservationIgnored private var copied, parsed, readied: ContinuousClock.Instant?
     @ObservationIgnored public var budgets: Budgets?
     @ObservationIgnored private let cacheDir: URL
     @ObservationIgnored private var worker: PdfWorker?
@@ -142,7 +145,9 @@ public final class PdfModel: Identifiable {
             let copy: String
             if let local { copy = local } else { copy = try await core.openFile(path: entry.path).local }
             local = copy
+            copied = .now
             let doc = try await Task.detached { try PdfDocument.open(path: copy, password: password) }.value
+            parsed = .now
             await show(doc, URL(fileURLWithPath: copy))
         } catch PdfError.NeedsPassword {
             phase = .password(wrong: false)
@@ -153,19 +158,22 @@ public final class PdfModel: Identifiable {
         }
     }
 
-    /// The document opened: its pages laid out, drawn from `file`.
+    /// The document opened: its pages laid out, drawn from `file`. The
+    /// pages show first; the outline, the form and the history follow
+    /// (none is needed to see the first page).
     private func show(_ doc: PdfDocument, _ file: URL) async {
         let w = PdfWorker(doc)
-        let (s, o, f, xfa) = (try? await w.run { d in (d.pageSizes(), d.outline(), d.formFields(), d.isXfa()) }) ?? ([], [], [], true)
+        sizes = (try? await w.run { $0.pageSizes() }) ?? []
         worker = w
-        sizes = s
+        shown = file
+        version += 1
+        phase = .ready
+        readied = .now
+        let (o, f, xfa) = (try? await w.run { d in (d.outline(), d.formFields(), d.isXfa()) }) ?? ([], [], true)
         outline = o
         fields = f
         mayEdit = entry.mayChange && !xfa
-        shown = file
-        version += 1
         await refreshHistory()
-        phase = .ready
     }
 
     // MARK: Annotating
@@ -354,7 +362,9 @@ public final class PdfModel: Identifiable {
     public func firstPageShown() {
         guard let opened else { return }
         self.opened = nil
-        budgets?.pdfFirstPageShown(in: ContinuousClock.now - opened)
+        let part = { (at: ContinuousClock.Instant?) in at.map { $0 - opened } }
+        budgets?.pdfFirstPageShown(in: ContinuousClock.now - opened,
+                                   copy: part(copied), doc: part(parsed), ready: part(readied))
     }
 
     /// Stops the search and lets the document go (after `save()`).

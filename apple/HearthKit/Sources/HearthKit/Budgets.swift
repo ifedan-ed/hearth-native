@@ -34,8 +34,9 @@ public enum BudgetMeasurement: Equatable, Sendable {
     /// in twenty of each one's handling (budget: a frame, 16 ms).
     case noteTyping(keys: Int, median: Duration, p95: Duration)
     /// From asking for a PDF whose copy is on the device to its first page
-    /// on screen (budget: 200 ms).
-    case pdfFirstPage(Duration)
+    /// on screen (budget: 200 ms), with when (from the same start) the
+    /// copy was found, the core's document open, and the pages asked for.
+    case pdfFirstPage(Duration, copy: Duration?, doc: Duration?, ready: Duration?)
     /// From a page turn asked to its frame done (budget: a frame, 16 ms).
     case pdfPageTurn(Duration)
 
@@ -51,7 +52,8 @@ public enum BudgetMeasurement: Equatable, Sendable {
         case .noteOpen(let n, let d): "budget note-open lines=\(n) ms=\(Self.ms(d))"
         case .noteTyping(let n, let median, let p95):
             "budget note-typing keys=\(n) median-ms=\(Self.ms(median)) p95-ms=\(Self.ms(p95))"
-        case .pdfFirstPage(let d): "budget pdf-first-page ms=\(Self.ms(d))"
+        case .pdfFirstPage(let d, let copy, let doc, let ready):
+            "budget pdf-first-page ms=\(Self.ms(d)) copy-ms=\(copy.map(Self.ms) ?? "-") doc-ms=\(doc.map(Self.ms) ?? "-") ready-ms=\(ready.map(Self.ms) ?? "-")"
         case .pdfPageTurn(let d): "budget pdf-page-turn ms=\(Self.ms(d))"
         case .floor(let d): "budget floor ms=\(Self.ms(d))"
         case .transfer(let up, let bytes, let d):
@@ -120,9 +122,12 @@ public final class Budgets {
     }
 
     /// A PDF's first page reached the screen.
-    public func pdfFirstPageShown(in d: Duration) {
-        report(.pdfFirstPage(d))
+    public func pdfFirstPageShown(in d: Duration, copy: Duration? = nil, doc: Duration? = nil, ready: Duration? = nil) {
+        report(.pdfFirstPage(d, copy: copy, doc: doc, ready: ready))
     }
+
+    /// The cold start is still being measured (its first screen not drawn).
+    public var starting: Bool { coldStartOpen }
 
     /// A PDF's page turn reached the screen.
     public func pdfPageTurned(in d: Duration) {
