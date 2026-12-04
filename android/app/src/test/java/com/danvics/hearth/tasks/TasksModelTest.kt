@@ -13,7 +13,6 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -117,9 +116,12 @@ class TasksModelTest {
             until { onMain { m.offline } }
             s.network(true)
             onMain { m.refresh() }
+            // The row is Hearth's as soon as the send is taken in; the
+            // refresh reads Hearth again after that and only then says
+            // it is reachable.
             until { onMain { m.rows() }.any { it.summary == "Ring Ada" && it.onHearth } }
             assertEquals(1, onMain { m.rows() }.first { it.summary == "Ring Ada" }.due?.dayOffset)
-            assertFalse(onMain { m.offline })
+            until { !onMain { m.offline } }
         }
     }
 
