@@ -490,6 +490,12 @@ final class HearthUITests: XCTestCase {
         tap("new.menu")
         choose("new.capture", "Quick capture")
         wait("capture.sheet")
+        // The tools stay above the keyboard at every text size.
+        #if os(iOS)
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "the sheet opens typing")
+        XCTAssertTrue(element("capture.photos").isHittable, "Photos is under the keyboard")
+        XCTAssertTrue(element("capture.record").isHittable, "Record is under the keyboard")
+        #endif
         shot("capture", "01-sheet")
         type("capture.text", "Measure the hall cupboard\nWidth and depth")
         tap("capture.testpicture")
