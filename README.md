@@ -26,7 +26,7 @@ changing PDFs with Hearth's own PDF engine.
 | hearth-core-api | Hearth's HTTP API. Its types and calls are generated at build time from Hearth's OpenAPI document (`core/api/openapi.json`, for the operations listed in `core/api/operations.txt`); unknown members and enum values in answers are read past, so an installed app keeps working with a newer server |
 | hearth-core-store | The offline database: one SQLite file per account, WAL mode, forward-only migrations; a cache of what is on the server; folder pages, lists and searches in any of Files' sorts (name, date modified, size, kind; either way; folders first or mixed), each an index range; the person's settings on the device |
 | hearth-core-session | Signing in (password, authenticator code, backup code, passkey, a mailed code and its link, a code from the Hearth app that signs Hearth Talk in on the same device), staying signed in, one-time tickets that sign a web screen in, connecting the device for sync with Hearth's device grant, and the app password of the system's contacts and calendars account (or of an Apple configuration profile), checked and revoked |
-| hearth-core-transfers | Uploads and downloads that go on when the app is closed: each step committed before the next; one PUT up to 10 MiB, Hearth's chunked upload above; sent by the core itself or handed to the platform's background transfer as complete requests; every write carries the condition the person's view had (If-Match, or no overwrite for a new name), and a file changed on Hearth meanwhile becomes a conflict to settle (keep both, replace, discard) |
+| hearth-core-transfers | Uploads and downloads that go on when the app is closed: each step committed before the next; one PUT up to 10 MiB, Hearth's chunked upload above, four chunks at a time; after any stop (Hearth restarting, the network changing, the app closed) Hearth is asked which chunks it kept and only the rest are sent; progress and speed as bytes move; sent by the core itself or handed to the platform's background transfer as complete requests; every write carries the condition the person's view had (If-Match, or no overwrite for a new name), and a file changed on Hearth meanwhile becomes a conflict to settle (keep both, replace, discard) |
 | hearth-core-files | Files on the device: folders from the cache, listed again with Hearth's validator (a 304 when unchanged); make, rename, move, delete and favourite, queued while offline and sent in order; favourites, recent, shared with and by one, links, search on the device (names) and on Hearth; sharing with Hearth's roles; opening, keeping files and folders offline and catching up (on Wi-Fi only if chosen), removing every download; the sort kept per device (one for Recent, one for the rest); thumbnails; the cache's change numbers for the system's file browsers |
 | hearth-core-dav | Contacts, calendars and tasks over CardDAV and CalDAV for the system's own stores: the client (address books and calendars, changes since a sync token, multiget, writes conditioned on the ETag), vCard and iCalendar read into the fields an address book or calendar holds and written back without losing what they do not hold, and the two-way sync of a collection (the device's changes up, a refused write merged three ways and sent again, Hearth's changes down, kept in one transaction once the platform has stored them) |
 | hearth-core-notes | Notes on the device: notebooks, sections and pages cached; the page's document as Hearth stores it (ProseMirror's JSON) and its co-editing state as the web keeps it (Yjs, through yrs), so edits made on the device are Yjs updates that merge with the web's; the flat lines the native editors draw, converted both ways without loss; edits made offline kept and merged when Hearth answers; search on the device; Hearth's ink files (the outlines drawn as the web draws them). `tools/notes/fixtures.sh` makes the compatibility fixtures with the web editor's own libraries and checks the core's states with them |
@@ -107,7 +107,11 @@ changes, content with ranges, uploads with their conditions, thumbnails,
 favourites, recent, search, sharing, two shares from others).
 `POST /standin/network` with `{"up": false}` answers every other call
 with bytes that are no HTTP (the apps see Hearth unreachable, as with no
-network) until `{"up": true}` or a reset. Contacts,
+network) until `{"up": true}` or a reset. `--state DIR` keeps the
+sessions and the chunked uploads under way across a restart of the
+stand-in (as Hearth keeps them across a deploy); `POST /standin/slow`
+with `{"chunk_ms": N}` slows each chunk's answer and `GET
+/standin/received` counts the chunks it was sent. Contacts,
 calendars and tasks over CardDAV and CalDAV at Hearth's addresses
 (`/remote.php/dav/`, with ETags, conditions, sync tokens and multiget)
 for app passwords it makes for the app session, and its Apple
@@ -159,15 +163,17 @@ Files:
 - Favourites are Hearth's own: a star made in the app shows on the web
   and the other way round.
 - New: a folder, a scan, a photo from the camera, photos and videos (the
-  photo picker), files (the document picker).
+  document picker's Images and Videos, which hand each file under its own
+  name), files (the document picker).
 - Scan: Google's document scanner (edges, crop, filters, several pages),
   saved as one PDF or a picture a page, named "Scan YYYY-MM-DD HH.MM", into
   the folder scans last went to; queued like any upload, so it works
   offline.
 - Office documents, PDFs and books open in one Hearth page the app keeps
   ready on Wi-Fi, readied for the documents Files shows.
-- Transfers: progress, conflicts (Keep both, Replace, Discard), retry and
-  cancel; changes made offline that Hearth refused, to drop.
+- Transfers: progress with bytes and speed, conflicts (Keep both,
+  Replace, Discard), retry and cancel; changes made offline that Hearth
+  refused, to drop.
 - In the background (WorkManager): uploads and downloads go on with the
   app closed (a data-sync foreground service for long ones), and a
   catch-up with Hearth (changes made offline, kept folders) whenever a
@@ -272,7 +278,8 @@ committed:
     ci/lanes/android.sh live       the debug build against a real Hearth with a test
                                    account (HN_LIVE_ORIGIN, HN_LIVE_USER,
                                    HN_LIVE_PASSWORD; HN_LIVE_RELEASE_APK also checks
-                                   a signed APK's App Links)
+                                   a signed APK's App Links; HN_ONLY=speed: a 200 MB
+                                   upload and its download, MB/s of each)
     ci/android-sign.sh KEYSTORE ENVFILE APK
                                    signs it with the release key
 
@@ -451,16 +458,18 @@ iOS 26 and macOS 26, Swift 6 with strict concurrency.
   available offline, save to Files (Download on the Mac), rename, move,
   delete. Favourites are Hearth's own: a star made in the app shows on
   the web and the other way round.
-  New: a folder, or uploads from Photos, the camera (iPhone and iPad) or
-  files.
+  New: a folder, or uploads from Photos (the originals, under the
+  library's names), the camera (iPhone and iPad) or files.
 - Sharing: a link with its access (Can view, Can edit, Upload only), a
   password and an end date; people, groups and addresses with Can view or
   Can edit and "May share on"; a copy sent through the share sheet.
-- Transfers: progress, conflicts (Keep both, Replace, Discard), retry
-  and cancel; changes made offline that Hearth refused. In front the core
-  sends transfers itself; in the background a background URLSession
-  sends them, also when the app is closed, and a background refresh
-  catches up kept files.
+- Transfers: progress with bytes and speed, conflicts (Keep both,
+  Replace, Discard), retry and cancel; changes made offline that Hearth
+  refused. In front the core sends transfers itself; in the background a
+  background URLSession sends them (a large upload's chunks several at a
+  time, one Hearth could not take started again by the system after its
+  wait), also when the app is closed, and a background refresh catches up
+  kept files.
 - Changes made offline are applied at once and sent when Hearth answers.
 - The Files app (iPhone and iPad): Hearth is a location there, read from
   the app's store and kept current; opening, adding, editing, renaming,

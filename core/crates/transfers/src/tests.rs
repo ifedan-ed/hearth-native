@@ -9,13 +9,15 @@ use hearth_core_api::AppId;
 use std::collections::{HashMap, HashSet};
 use wiremock::{Mock, MockServer, Request, Respond, ResponseTemplate, matchers::any};
 
+/// A chunked upload under way: destination, size, chunks.
+type Upload = (String, i64, HashMap<i64, Vec<u8>>);
+
 /// What the fake Hearth holds: files by path (bytes, etag) and chunked
 /// uploads' chunks; what it was sent; and the faults a test asks for.
 #[derive(Default)]
 struct Hearth {
     files: HashMap<String, (Vec<u8>, String)>,
-    /// Chunked uploads: (destination, size, chunks).
-    uploads: HashMap<String, (String, i64, HashMap<i64, Vec<u8>>)>,
+    uploads: HashMap<String, Upload>,
     n: u64,
     /// Chunked uploads started.
     starts: usize,

@@ -14,6 +14,7 @@ import UniformTypeIdentifiers
 
 /// The system's photo library picker: photos and videos, up to 50 at a
 /// time, handed back as the picker's results.
+@MainActor
 struct PhotoLibraryPicker {
     let picked: ([PHPickerResult]) -> Void
 
@@ -29,7 +30,10 @@ struct PhotoLibraryPicker {
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
-    final class Coordinator: NSObject, PHPickerViewControllerDelegate {
+    // PhotosUI calls its delegate on the main thread, where the
+    // coordinator lives.
+    @MainActor
+    final class Coordinator: NSObject, @preconcurrency PHPickerViewControllerDelegate {
         let parent: PhotoLibraryPicker
         init(_ parent: PhotoLibraryPicker) { self.parent = parent }
 
@@ -54,7 +58,7 @@ extension PhotoLibraryPicker: NSViewControllerRepresentable {
 /// Picked library items into uploads.
 @MainActor
 enum LibraryUploads {
-    private static let log = Logger(subsystem: "com.danvics.hearth", category: "uploads")
+    private nonisolated static let log = Logger(subsystem: "com.danvics.hearth", category: "uploads")
 
     /// Each item's original file, moved into the core's staging folder
     /// under the library's name and handed to an upload into `dir`.
@@ -75,8 +79,9 @@ enum LibraryUploads {
                 // The file is the system's until this returns: moved now
                 // (a rename on the same volume, however large the video).
                 guard let url else {
-                    log.error("library item: \(error?.localizedDescription ?? "no file", privacy: .public)")
-                    Task { @MainActor in files.notice = error?.localizedDescription ?? "The item could not be read" }
+                    let message = error?.localizedDescription ?? "The item could not be read"
+                    log.error("library item: \(message, privacy: .public)")
+                    Task { @MainActor in files.notice = message }
                     return
                 }
                 let name = PickedName.name(suggested: suggested, extensions: extensions) ?? url.lastPathComponent
@@ -84,7 +89,8 @@ enum LibraryUploads {
                 do {
                     try FileManager.default.moveItem(at: url, to: staged)
                 } catch {
-                    Task { @MainActor in files.notice = error.localizedDescription }
+                    let message = error.localizedDescription
+                    Task { @MainActor in files.notice = message }
                     return
                 }
                 Task { @MainActor in files.upload(staged: staged, into: dir, name: staged.lastPathComponent) }

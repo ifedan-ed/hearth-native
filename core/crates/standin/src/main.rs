@@ -301,6 +301,15 @@ impl State {
         }
         // The web side a web view sees: the ticket's exchange (a form,
         // answered with a redirect) and a plain page for any web address.
+        // Uploads' knobs (keep.rs), before the web's pages.
+        if *m == Method::Post && url.path() == "/standin/slow" {
+            let v: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
+            keep::set_chunk_wait(v["chunk_ms"].as_u64().unwrap_or(0));
+            return json_answer(204, &Value::Null);
+        }
+        if *m == Method::Get && url.path() == "/standin/received" {
+            return json_answer(200, &json!({"chunks": keep::chunks_received()}));
+        }
         if let Some(res) = self.web(m, url.path(), &text) {
             return res.boxed();
         }
@@ -318,14 +327,6 @@ impl State {
             let up: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
             self.down = !up["up"].as_bool().unwrap_or(true);
             return json_answer(204, &Value::Null);
-        }
-        if *m == Method::Post && url.path() == "/standin/slow" {
-            let v: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
-            keep::set_chunk_wait(v["chunk_ms"].as_u64().unwrap_or(0));
-            return json_answer(204, &Value::Null);
-        }
-        if *m == Method::Get && url.path() == "/standin/received" {
-            return json_answer(200, &json!({"chunks": keep::chunks_received()}));
         }
         if *m == Method::Post && url.path() == "/standin/wipe" {
             self.wiped = true;
