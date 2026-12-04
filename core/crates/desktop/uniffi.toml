@@ -7,6 +7,9 @@ module_name = "HearthDesktopTypes"
 ffi_module_name = "HearthDesktopTypesFFI"
 ffi_module_filename = "HearthDesktopTypesFFI"
 
+# C#: a namespace of its own, not the interface's: both files carry
+# UniFFI's helpers under the same names (desktop-ffi/uniffi.toml).
 [bindings.csharp]
-namespace = "Hearth.Desktop.Core"
+namespace = "Hearth.Desktop.Core.Types"
 cdylib_name = "hearth_desktop"
+access_modifier = "public"

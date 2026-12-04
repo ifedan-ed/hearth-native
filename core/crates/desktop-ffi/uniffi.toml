@@ -4,7 +4,12 @@ module_name = "HearthDesktop"
 ffi_module_name = "HearthDesktopFFI"
 ffi_module_filename = "HearthDesktopFFI"
 
-# uniffi-bindgen-cs (the Windows app).
+# uniffi-bindgen-cs (the Windows app). Each crate's C# file carries its
+# own copy of UniFFI's helpers (RustBuffer, the converters), so the two
+# files need namespaces of their own: this one Hearth.Desktop.Core, the
+# types' Hearth.Desktop.Core.Types (desktop/uniffi.toml). Public, as the
+# bindings are an assembly of their own (desktop/windows/Hearth.Desktop.Bindings).
 [bindings.csharp]
 namespace = "Hearth.Desktop.Core"
 cdylib_name = "hearth_desktop"
+access_modifier = "public"

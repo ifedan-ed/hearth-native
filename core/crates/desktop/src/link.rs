@@ -3,9 +3,9 @@
 //!
 //! The endpoint is the account's: a Unix socket in the service's home on
 //! Linux and macOS (`control.sock`, mode 0600 in a 0700 home), a named
-//! pipe on Windows whose name carries the account's id. On Windows a
-//! named pipe's client side is an ordinary file open, so this needs no
-//! dependency of its own on any OS.
+//! pipe on Windows ([`pipe_name`]). On Windows a named pipe's client side
+//! is an ordinary file open, so this needs no dependency of its own on
+//! any OS.
 //!
 //! A service that is not running is an answer of its own
 //! ([`Asked::NotRunning`]), not an error: the app shows "not running"
@@ -37,11 +37,31 @@ impl Endpoint {
     /// `account_id`, on the OS this is built for.
     pub fn for_account(home: &Path, account_id: &str) -> Endpoint {
         if cfg!(windows) {
-            Endpoint::Pipe(format!(r"\\.\pipe\hearth-sync-{account_id}"))
+            Endpoint::Pipe(pipe_name(home, account_id))
         } else {
             Endpoint::Socket(home.join("control.sock"))
         }
     }
+}
+
+/// The named pipe of the service whose home is `home`, for account
+/// `account_id`: `\\.\pipe\hearth-sync-<account>-<home's hash>`.
+///
+/// Pipe names are one namespace for the whole computer, and the account
+/// ids are each person's own (`a1` for everyone's first account), so the
+/// id alone would let a second Windows user's service collide with the
+/// first's. The home lies in each person's own app data, so its hash
+/// (FNV-1a, 64 bits, over the path as given to the service with
+/// `--home`) makes the name the person's; the id keeps it readable. The
+/// service computes the same name from its `--home` (the stand-in does,
+/// with the home folder's name as the id).
+pub fn pipe_name(home: &Path, account_id: &str) -> String {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in home.to_string_lossy().as_bytes() {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(0x0100_0000_01b3);
+    }
+    format!(r"\\.\pipe\hearth-sync-{account_id}-{hash:016x}")
 }
 
 /// What asking gave.
@@ -140,6 +160,70 @@ fn ask_pipe(_name: &str, _line: &str) -> Result<Asked, LinkError> {
         std::io::ErrorKind::Unsupported,
         "a named pipe endpoint on a system without them",
     )))
+}
+
+#[cfg(test)]
+mod name_tests {
+    use super::*;
+
+    #[test]
+    fn the_pipe_is_the_persons_and_the_accounts() {
+        let ada = pipe_name(Path::new(r"C:\Users\ada\AppData\Local\Hearth\accounts\a1"), "a1");
+        let ben = pipe_name(Path::new(r"C:\Users\ben\AppData\Local\Hearth\accounts\a1"), "a1");
+        assert!(ada.starts_with(r"\\.\pipe\hearth-sync-a1-"), "{ada}");
+        assert_eq!(ada.len(), r"\\.\pipe\hearth-sync-a1-".len() + 16);
+        assert_ne!(ada, ben);
+        assert_eq!(ada, pipe_name(Path::new(r"C:\Users\ada\AppData\Local\Hearth\accounts\a1"), "a1"));
+    }
+}
+
+/// The pipe's client on Windows, against a server made with
+/// `interprocess` as the stand-in makes it.
+#[cfg(all(test, windows))]
+mod pipe_tests {
+    use super::*;
+    use crate::protocol::Reply;
+    use interprocess::local_socket::traits::Listener as _;
+    use interprocess::local_socket::{GenericFilePath, ListenerOptions, ToFsName};
+
+    fn listen(name: &str) -> interprocess::local_socket::Listener {
+        ListenerOptions::new().name(name.to_fs_name::<GenericFilePath>().unwrap()).create_sync().unwrap()
+    }
+
+    #[test]
+    fn a_pipe_nobody_serves_is_a_service_not_running() {
+        let dir = tempfile::tempdir().unwrap();
+        let at = Endpoint::for_account(&dir.path().join("a1"), "a1");
+        assert!(matches!(at, Endpoint::Pipe(_)));
+        assert_eq!(ask(&at, &Request::Status).unwrap(), Asked::NotRunning);
+    }
+
+    #[test]
+    fn one_line_asked_one_line_answered_over_the_pipe() {
+        let dir = tempfile::tempdir().unwrap();
+        let name = pipe_name(&dir.path().join("a1"), "a1");
+        let listener = listen(&name);
+        let server = std::thread::spawn(move || {
+            let mut asked = Vec::new();
+            for answer in ["{\"reply\":\"done\",\"text\":\"Paused\"}\n", "{\"reply\":\"done\",\"text\":\"Resumed\"}\n"]
+            {
+                let stream = listener.accept().unwrap();
+                let mut reader = BufReader::new(stream);
+                let mut line = String::new();
+                reader.read_line(&mut line).unwrap();
+                reader.get_mut().write_all(answer.as_bytes()).unwrap();
+                reader.get_mut().flush().unwrap();
+                asked.push(line);
+            }
+            asked
+        });
+        let at = Endpoint::Pipe(name);
+        assert_eq!(ask(&at, &Request::Pause).unwrap(), Asked::Reply(Reply::Done { text: "Paused".into() }));
+        // A second connection right after the first: the listener's next
+        // instance is already there, so this is never "not running".
+        assert_eq!(ask(&at, &Request::Resume).unwrap(), Asked::Reply(Reply::Done { text: "Resumed".into() }));
+        assert_eq!(server.join().unwrap(), ["{\"ask\":\"pause\"}\n", "{\"ask\":\"resume\"}\n"]);
+    }
 }
 
 #[cfg(all(test, unix))]

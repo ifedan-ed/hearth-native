@@ -203,9 +203,10 @@ impl Service {
         if self.scene != Scene::Conflicts {
             return vec![];
         }
+        // The engine's form (hearth-sync's names.rs, conflict_name).
         vec![
-            "Documents/Report (conflict laptop 2026-12-04 0912).docx".into(),
-            "Projects/roadmap (conflict desktop 2026-12-03 1740).md".into(),
+            "Documents/Report (conflict laptop, 2026-12-04 09.12.05).docx".into(),
+            "Projects/roadmap (conflict desktop, 2026-12-03 17.40.22).md".into(),
         ]
     }
 
@@ -314,6 +315,14 @@ mod tests {
     fn every_scene_has_a_name() {
         for n in ["up-to-date", "syncing", "paused", "offline", "stopped", "mass-change", "problems", "conflicts"] {
             assert!(Scene::named(n).is_some(), "{n}");
+        }
+    }
+
+    #[test]
+    fn conflict_copies_are_named_as_the_engine_names_them() {
+        let s = Service::new(Scene::Conflicts, who());
+        for path in s.status().conflicts {
+            assert!(hearth_core_desktop::conflict::parse(&path).is_some(), "{path}");
         }
     }
 

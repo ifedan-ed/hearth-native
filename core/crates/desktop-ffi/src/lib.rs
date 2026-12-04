@@ -11,9 +11,10 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use hearth_core_desktop::SavedError;
 use hearth_core_desktop::accounts::{Account, Accounts};
+use hearth_core_desktop::conflict::{self, ConflictCopy};
 use hearth_core_desktop::connect::{ConnectError, Connecting};
 use hearth_core_desktop::link::{self, Asked, LinkError};
-use hearth_core_desktop::protocol::{ConnectEvent, FolderLine, Limit, Reply, Request, StatusReport};
+use hearth_core_desktop::protocol::{ConnectEvent, FolderChoice, FolderLine, Limit, Reply, Request, StatusReport};
 use hearth_core_desktop::qr::{self, Qr};
 use hearth_core_desktop::service::Program;
 use hearth_core_desktop::settings::{self, Settings};
@@ -320,4 +321,25 @@ impl SignIn {
 #[uniffi::export]
 pub fn qr_code(text: String) -> Option<Qr> {
     qr::encode(&text)
+}
+
+/// A folder's state in selective sync; none for a word this app does not
+/// know (a newer service), which the app shows as the word itself.
+#[uniffi::export]
+pub fn folder_choice(line: FolderLine) -> Option<FolderChoice> {
+    line.choice()
+}
+
+/// A conflict copy read from its path (original, device, time); none
+/// for a name the engine does not make.
+#[uniffi::export]
+pub fn conflict_copy(path: String) -> Option<ConflictCopy> {
+    conflict::parse(&path)
+}
+
+/// The path "Keep both" renames `copy` to; `number` above 1 when the
+/// first is taken.
+#[uniffi::export]
+pub fn kept_name(copy: ConflictCopy, number: u32) -> String {
+    conflict::kept_name(&copy, number)
 }
