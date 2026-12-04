@@ -84,17 +84,29 @@ struct NewTypstSheet: View {
     @Bindable var model: NewTypstModel
     let done: () -> Void
     @Environment(AppModel.self) private var app
+    @FocusState private var nameFocused: Bool
+    /// As New document's: the whole name selected once the field has
+    /// focus, and again when a template choice renames it, so typing
+    /// replaces it.
+    @State private var nameSelection: TextSelection?
+
+    /// Selects all of the name.
+    private func selectName() {
+        nameSelection = TextSelection(range: model.name.startIndex..<model.name.endIndex)
+    }
 
     var body: some View {
         NavigationStack {
             Form {
-                Picker("Template", selection: Binding(get: { model.template }, set: { model.choose($0) })) {
+                Picker("Template", selection: Binding(get: { model.template }, set: { model.choose($0); if nameFocused { selectName() } })) {
                     ForEach(TypstTemplate.all, id: \.self) { Text($0.label).tag($0) }
                 }
                 .pickerStyle(.segmented)
                 .accessibilityIdentifier("typst.new.template")
                 Section {
-                    TextField("Name", text: $model.name)
+                    TextField("Name", text: $model.name, selection: $nameSelection)
+                        .focused($nameFocused)
+                        .onChange(of: nameFocused) { _, focused in if focused { selectName() } }
                         .submitLabel(.done)
                         .onSubmit(create)
                         .accessibilityIdentifier("typst.new.name")
