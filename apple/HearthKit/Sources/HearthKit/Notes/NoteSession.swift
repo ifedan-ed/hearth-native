@@ -34,6 +34,9 @@ public final class NoteSession {
     /// first lines are drawn.
     @ObservationIgnored var opened: ContinuousClock.Instant?
     @ObservationIgnored var budgets: Budgets?
+    /// When the keystroke being handled was asked for (the typing budget);
+    /// cleared when its handling ends.
+    @ObservationIgnored private var keyAsked: ContinuousClock.Instant?
 
     init(editor: any NoteEditorProtocol, core: any HearthProtocol) {
         self.editor = editor
@@ -57,10 +60,20 @@ public final class NoteSession {
         budgets?.noteOpened(lines: lines.count, in: ContinuousClock.now - began)
     }
 
-    /// A keystroke's whole handling in the view took `d` (the typing
+    /// A keystroke is asked of the view (its delegate's "should change"):
+    /// the typing budget's start. A change the view makes on its own, with
+    /// no key asked first, is not a keystroke and is not measured.
+    public func keyBegan() {
+        keyAsked = ContinuousClock.now
+    }
+
+    /// The view finished handling the change (its delegate's "did
+    /// change"): the keystroke's whole handling is measured (the typing
     /// budget: a frame).
-    public func typed(in d: Duration) {
-        budgets?.noteTyped(in: d)
+    public func keyHandled() {
+        guard let began = keyAsked else { return }
+        keyAsked = nil
+        budgets?.noteTyped(in: ContinuousClock.now - began)
     }
 
     /// The view replaced `remove` lines at `at` with `insert`. Answers
