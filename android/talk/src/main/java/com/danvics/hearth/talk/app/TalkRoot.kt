@@ -80,6 +80,9 @@ fun TalkRoot(core: TalkCore, passkeys: PasskeyPrompt, onServerKept: () -> Unit) 
                 // (Handoff). Without Hearth, on another server, or when it
                 // fails, the plain sign-in stays.
                 val context = LocalContext.current
+                // Signed out (by the person, or by Hearth): what Talk holds
+                // outside the core goes too (TalkWipe).
+                LaunchedEffect(Unit) { withContext(Dispatchers.IO) { TalkWipe.signedOut(context.applicationContext) } }
                 var hearthName by remember { mutableStateOf<String?>(null) }
                 LaunchedEffect(core.origin) { hearthName = withContext(Dispatchers.IO) { Handoff.signedInName(context, core.origin) } }
                 val ask = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->

@@ -70,7 +70,6 @@ import com.danvics.hearth.links.TalkHandoff
 import com.danvics.hearth.links.ShareScreen
 import com.danvics.hearth.links.WebScreen
 import com.danvics.hearth.links.WebViews
-import com.danvics.hearth.links.forgetWebSession
 import com.danvics.hearth.links.KeptOffice
 import com.danvics.hearth.links.openPlace
 import com.danvics.hearth.platform.PasskeyPrompt
@@ -128,16 +127,21 @@ fun HearthRoot(services: CoreServices, passkeys: PasskeyPrompt, links: LinkModel
                     model.openLink(l.url)
                     links.done(l)
                 }
-                // The web screens' session goes with the app's, and Hearth's
+                // The web screens' session and stored data and the app's
+                // caches go with the app's session (AppData), and Hearth's
                 // root leaves the system's Files app.
                 val app = LocalContext.current.applicationContext
                 LaunchedEffect(Unit) {
-                    forgetWebSession()
                     SystemFiles.announce(app)
-                    // Signed out (by the person, or by Hearth): Hearth's
-                    // contacts and calendars leave the device too.
-                    // Off the main thread: a removal may wait for a sync to let go.
-                    withContext(Dispatchers.IO) { SystemAccount.find(app)?.let { SystemAccount.remove(app, it) } }
+                    withContext(Dispatchers.IO) {
+                        com.danvics.hearth.platform.AppData.webSession()
+                        com.danvics.hearth.platform.AppData.caches(app)
+                        // Signed out (by the person, or by Hearth): Hearth's
+                        // contacts and calendars leave the device too. Off
+                        // the main thread: a removal may wait for a sync
+                        // to let go.
+                        SystemAccount.find(app)?.let { SystemAccount.remove(app, it) }
+                    }
                 }
                 val activity = androidx.activity.compose.LocalActivity.current
                 SignInScreen(

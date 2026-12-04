@@ -11,7 +11,6 @@ import android.webkit.ConsoleMessage
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.view.ViewGroup
-import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
@@ -329,10 +328,4 @@ internal class ScrollWatch {
     fun atTop(top: Boolean) {
         atTop = top
     }
-}
-
-/** Forgets the web screens' Hearth session (at sign-out: the web view's
- *  cookies are the signed-in person's). */
-fun forgetWebSession() {
-    CookieManager.getInstance().removeAllCookies(null)
 }
