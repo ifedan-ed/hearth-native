@@ -44,6 +44,10 @@ public enum BudgetMeasurement: Equatable, Sendable {
     /// A step of a book's open or of a chapter jump, timed from its start:
     /// where those budgets' time goes (`open-publication`, `jump-go`).
     case readerStep(String, Duration)
+    /// Where a book's open (`open`) or a chapter jump (`jump`) first drew:
+    /// at the place asked for or not. The speed budgets count only if the
+    /// page also got there (ci/apple/ui-tests.sh).
+    case readerLanded(String, atPlace: Bool)
 
     /// The line the app logs and CI reads (ci/apple/ui-tests.sh). No names
     /// or paths: only what was measured.
@@ -61,6 +65,7 @@ public enum BudgetMeasurement: Equatable, Sendable {
         case .bookOpen(let d): "budget book-open ms=\(Self.ms(d))"
         case .chapterJump(let d): "budget chapter-jump ms=\(Self.ms(d))"
         case .readerStep(let name, let d): "budget reader-step \(name) ms=\(Self.ms(d))"
+        case .readerLanded(let what, let ok): "budget reader-landed \(what) at-place=\(ok ? 1 : 0)"
         case .floor(let d): "budget floor ms=\(Self.ms(d))"
         case .transfer(let up, let bytes, let d):
             "budget transfer \(up ? "up" : "down") bytes=\(bytes) ms=\(Self.ms(d)) mbs=\(String(format: "%.1f", Self.megabytesPerSecond(bytes, d)))"
@@ -145,6 +150,11 @@ public final class Budgets {
     /// A step of a book's open or of a chapter jump was reached.
     func readerStep(_ name: String, in d: Duration) {
         report(.readerStep(name, d))
+    }
+
+    /// Where an open or a jump first drew was checked.
+    func readerLanded(_ what: String, atPlace: Bool) {
+        report(.readerLanded(what, atPlace: atPlace))
     }
 
     /// A transfer measured (the budgets' test seam).

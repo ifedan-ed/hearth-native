@@ -362,6 +362,16 @@ for name, vals, budget in library:
     ok &= med <= budget
     print(f"{device}: {name}: median {med:.1f} ms of {len(vals)} "
           f"({', '.join(f'{v:.1f}' for v in vals)}); the web's {budget:.0f} ms: {'within' if med <= budget else 'OVER'}")
+# A quick open or jump counts only where it landed: each one's first
+# drawing at the place asked for (the open's words on screen, the jump's
+# chapter shown), every one of them.
+if device != "mac":
+    for kind, timed in (("open", "book-open"), ("jump", "chapter-jump")):
+        landed = values("library", rf"budget reader-landed {kind} at-place=(\d)")
+        runs = len(values("library", rf"budget {timed} ms=([\d.]+)"))
+        good = sum(1 for v in landed if v == 1)
+        ok &= runs > 0 and good == runs == len(landed)
+        print(f"{device}: {kind}: at its place in {good} of {runs}: {'within' if runs and good == runs == len(landed) else 'OVER'}")
 # Where a book's open and a chapter jump spend their time: each step's
 # median time from the start (the book read, the publication, the
 # navigator made, Readium's move returned).

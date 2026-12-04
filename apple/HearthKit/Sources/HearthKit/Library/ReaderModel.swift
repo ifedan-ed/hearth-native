@@ -90,6 +90,10 @@ public final class ReaderModel {
     @ObservationIgnored private var firstPending = false
     /// The chapters whose text was asked onto the device this session.
     @ObservationIgnored private var readied: Set<Int64> = []
+    /// The page a jump goes to, until its first drawing is checked.
+    @ObservationIgnored private var jumpTarget: Int?
+    /// The jump was drawn: its place is checked with the page's words.
+    @ObservationIgnored private var jumpPending = false
 
     /// `saveDelay`: the pause after the last move before the place is
     /// saved (800 ms: a page turned through quickly saves once).
@@ -186,6 +190,7 @@ public final class ReaderModel {
         guard let b = book, entry.chapter >= 0, Int(entry.chapter) < b.chapters.count,
               let index = b.chapters[Int(entry.chapter)].readingIndex else { return nil }
         jumpedAt = ContinuousClock.now
+        jumpTarget = Int(index)
         movedByReader = true
         return ReaderLocation(readingIndex: Int(index), progression: 0, quote: nil,
                               fragment: entry.fragment.isEmpty ? nil : entry.fragment)
@@ -202,6 +207,7 @@ public final class ReaderModel {
             budgets.bookOpened(in: now - t)
         } else if let t = jumpedAt {
             jumpedAt = nil
+            jumpPending = true
             budgets.chapterJumped(in: now - t)
         }
     }
@@ -228,6 +234,7 @@ public final class ReaderModel {
         // could put an older place over one Hearth has from elsewhere.
         let first = firstPending
         firstPending = false
+        checkLanding(first: first, readingIndex: readingIndex, words: words)
         guard let ch = chapter(forReadingIndex: readingIndex) else { return }
         chapter = ch
         self.progression = min(max(progression, 0), 1)
@@ -240,6 +247,23 @@ public final class ReaderModel {
         saving = Task { [saveDelay, sleep] in
             do { try await sleep(saveDelay) } catch { return }
             await self.save()
+        }
+    }
+
+    /// The first drawing of an open or a jump, checked against where it
+    /// was to go: an open at the place's words (the first element shown
+    /// holds them) on its page, a jump on its chapter's page. Logged with
+    /// the budgets, so a quick open that lands elsewhere does not pass.
+    private func checkLanding(first: Bool, readingIndex: Int, words: String?) {
+        if first, let opening {
+            let want = opening.quote.map { String($0.highlight.prefix(24)) } ?? ""
+            let ok = readingIndex == opening.readingIndex && (want.isEmpty || (words ?? "").contains(want))
+            budgets.readerLanded("open", atPlace: ok)
+        }
+        if jumpPending, let target = jumpTarget {
+            jumpPending = false
+            jumpTarget = nil
+            budgets.readerLanded("jump", atPlace: readingIndex == target)
         }
     }
 

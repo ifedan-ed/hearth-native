@@ -131,6 +131,14 @@ final class HearthUITests: XCTestCase {
         // the grant is decided by polling and the sheet goes once it is.
         wait("sync.connected", timeout: 30)
         shot("demo", "08-connected")
+        #if os(iOS)
+        // The system's "wants to use ... to sign in" question stays until
+        // the sheet has been up three seconds (SystemBrowser.dismiss), so
+        // it can outlast "Connected". The next gesture waits for it to go:
+        // one made while it is closing has XCTest's own alert handling
+        // find it, then lose it, and fail (seen at the largest text).
+        _ = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch.waitForNonExistence(timeout: 10)
+        #endif
 
         reveal("settings.signout")
         press("settings.signout")
@@ -776,6 +784,10 @@ final class HearthUITests: XCTestCase {
         XCTAssertTrue(poll(seconds: 20) { value("reader.place").hasPrefix("She stood and watched it") },
                       "opened at \(value("reader.place"))")
         XCTAssertTrue(app.frame.contains(CGPoint(x: quay.frame.midX, y: quay.frame.minY + 4)), "the place is on screen")
+        // At the page's top, where Readium puts a place it moved to (not
+        // merely somewhere on screen): the move waited for the page's
+        // layout, not a fixed delay.
+        XCTAssertLessThan(quay.frame.minY, app.frame.height / 3, "the place is at the page's top")
         shot("library", "05-reader")
 
         // Read aloud: from that sentence, then on to the next.
@@ -799,6 +811,10 @@ final class HearthUITests: XCTestCase {
         tap("contents.2")
         XCTAssertTrue(poll(seconds: 15) { value("reader.place").hasPrefix("Two: The Lamp") || value("reader.place").hasPrefix("On the third night") },
                       "jumped to \(value("reader.place"))")
+        let two = app.webViews.staticTexts.matching(
+            NSPredicate(format: "label BEGINSWITH 'Two: The Lamp' OR label BEGINSWITH 'On the third night'")).firstMatch
+        XCTAssertTrue(two.waitForExistence(timeout: 10), "chapter two's opening")
+        XCTAssertTrue(app.frame.contains(CGPoint(x: two.frame.midX, y: two.frame.minY + 4)), "chapter two is on screen")
         shot("library", "09-chapter-two")
         tap("reader.display")
         wait("display.larger")

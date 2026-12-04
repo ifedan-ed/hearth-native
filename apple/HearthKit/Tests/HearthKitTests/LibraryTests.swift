@@ -262,6 +262,34 @@ struct ReaderModelTests {
         #expect(seen.value.contains { if case .chapterJump = $0 { true } else { false } })
     }
 
+    @Test func theOpenAndAJumpAreCheckedForWhereTheyLanded() async {
+        let seen = Box<[BudgetMeasurement]>([])
+        let core = FakeCore()
+        core.keptBook = harbour(place: .epub(chapter: 1, readingIndex: 1, at: 0.4, offset: 120))
+        core.placeQuote = TextQuote(before: "water. ", highlight: "She stood and watched it", after: " for a long")
+        let r = reader(core, seen)
+        await r.open()
+        r.moved(readingIndex: 1, progression: 0.4, words: "She stood and watched it for a long time.", before: "")
+        _ = r.location(of: r.contents[2])
+        // The jump drew the wrong page: it does not count as landed.
+        r.moved(readingIndex: 1, progression: 0.9, words: "Nothing did.", before: "")
+        let landed = seen.value.compactMap { m -> String? in
+            if case .readerLanded(let what, let ok) = m { "\(what) \(ok)" } else { nil }
+        }
+        #expect(landed == ["open true", "jump false"])
+    }
+
+    @Test func anOpenAwayFromThePlaceIsNotLanded() async {
+        let seen = Box<[BudgetMeasurement]>([])
+        let core = FakeCore()
+        core.keptBook = harbour(place: .epub(chapter: 1, readingIndex: 1, at: 0.4, offset: 120))
+        core.placeQuote = TextQuote(before: "water. ", highlight: "She stood and watched it", after: " for a long")
+        let r = reader(core, seen)
+        await r.open()
+        r.moved(readingIndex: 1, progression: 0, words: "The town woke before the sun did.", before: "")
+        #expect(seen.value.contains(.readerLanded("open", atPlace: false)))
+    }
+
     @Test func readAloudStartsAtTheFirstWordsOnScreen() async {
         let core = FakeCore()
         core.keptBook = harbour(place: .start)
