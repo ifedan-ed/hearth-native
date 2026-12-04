@@ -14,6 +14,7 @@ changing PDFs with Hearth's own PDF engine.
     apple/      the Apple app (iPhone, iPad, Mac)
     android/    the Android apps: Hearth (app/), Hearth Talk (talk/) and
                 the library both use (shared/: the core, sign-in, theme)
+    desktop/    Hearth Desktop, the sync app per OS (windows/: WinUI 3)
     ci/         the scripts every build machine runs
     fastlane/   the release lanes (fastlane)
     flows/      UI flows shared by the phone apps (Maestro)
@@ -540,6 +541,60 @@ and sign-in screens. The apps share no group: Talk's settings and data
 - `ci/apple/talk-tests.sh iphone|ipad` runs TalkUITests on a simulator
   (the apple workflow's talk job), light and dark, at the largest text
   size, and keeps every screen (artifacts apple-shots-talk-*).
+
+## Hearth Desktop for Windows
+
+The sync app for Windows in `desktop/windows`: WinUI 3 (Windows App SDK
+2.7) in C#, .NET 10, beside Hearth's sync service, which it starts per
+account and asks over its named pipe through `core/crates/desktop-ffi`
+(`hearth_desktop.dll`).
+
+- A notification-area icon per state (up to date, syncing, paused,
+  offline, needs attention, not running, signed out), drawn for light
+  and dark taskbars. Left click opens the panel above it; right click
+  the menu: Open Hearth folder, Pause/Resume, Settings, Quit.
+- The panel: borderless with the acrylic backdrop, closed when it loses
+  focus. The state, transfers with progress, recent activity with Open
+  and Show in folder, Open folder and Open Hearth.
+- Sign in: the server, the folder, Continue; then the browser's page and
+  a QR code for a phone, with Open browser again and Cancel.
+- Needs attention (a large removal to allow, the stop's action, items not
+  synced) and Conflicts (Keep this copy, Keep both, Open both).
+- Settings in Windows 11's manner: Account, Folders (selective sync),
+  Network limits, General (start at sign-in, notifications).
+- Start at sign-in through the package's StartupTask in the MSIX, the
+  current user's Run key otherwise; one setting drives both.
+
+Projects: `Bindings` (the generated C#, never committed), `Logic` (the
+view models, no WinUI), `Tests` (xunit.v3), `App` (the windows, written
+in C# without XAML files). The bindings and the library come from the
+core:
+
+    cd core
+    cargo build --release -p hearth-core-desktop-ffi -p hearth-core-desktop-standin
+    uniffi-bindgen-cs --library target/release/hearth_desktop.dll --out-dir ../.work/cs
+
+uniffi-bindgen-cs is v0.12.0 at commit `fc32e9bb`. Then, in
+`desktop/windows`, with `HearthBindingsDir` (the C# files) and
+`HearthNativeDir` (the library) set:
+
+    dotnet test --project Tests/Hearth.Desktop.Tests.csproj -p:Platform=x64
+    dotnet build App/Hearth.Desktop.csproj -p:Platform=x64 -r win-x64 -p:HearthTestSeams=true
+    dotnet build App/Hearth.Desktop.csproj -p:Platform=x64 -r win-x64 -p:HearthPackaged=true -p:HearthSyncExe=<hearth-sync.exe>
+
+Build settings: `HearthTestSeams=true` makes a test build, which reads
+`HEARTH_SYNC_PROGRAM` and `HEARTH_TEST_CONFIG` from its environment; a
+release runs the `hearth-sync.exe` packaged beside it (`HearthSyncExe`)
+and keeps its state in `%LOCALAPPDATA%\Hearth`. `HearthPackaged=true`
+makes the unsigned MSIX. `HearthTypeCheck=true` compiles the C# on Linux
+without packaging.
+
+`ci/windows/shots.ps1` runs the test build against the stand-in in every
+scene and takes every screen in light, dark and the largest text size,
+and checks the budgets: the panel shows within 150 ms, the app idles
+under 60 MB with its windows closed. The `desktop-windows` workflow runs
+all of it on GitHub's Windows runners and keeps the screenshots, the
+MSIX and the Arm64 library as artifacts.
 
 ## Release builds
 

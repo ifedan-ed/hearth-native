@@ -1,0 +1,78 @@
+<!-- Hearth Desktop for Windows: WinUI 3 (the Windows App SDK), C#, the
+     whole UI written in C# (no XAML files), so the code is type-checked
+     on Linux as well (HearthTypeCheck) and the XAML compiler, which runs
+     only on Windows, has nothing to miss.
+
+     Settings, each one explicit:
+       HearthTestSeams=true  a test build: reads HEARTH_SYNC_PROGRAM,
+                             HEARTH_TEST_CONFIG and the screenshot seams
+                             from its environment (never in a release)
+       HearthPackaged=true   the MSIX (StartupTask, the package's identity);
+                             otherwise the unpackaged build (the Run key)
+       HearthSyncExe         a release's sync service, packaged beside the
+                             app as hearth-sync.exe (required unless a
+                             test build)
+       HearthTypeCheck=true  compile only (Linux): no PRI, no package -->
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows10.0.26100.0</TargetFramework>
+    <TargetPlatformMinVersion>10.0.19041.0</TargetPlatformMinVersion>
+    <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
+    <RootNamespace>Hearth.Desktop</RootNamespace>
+    <AssemblyName>Hearth</AssemblyName>
+    <UseWinUI>true</UseWinUI>
+    <Platforms>x64;ARM64</Platforms>
+    <RuntimeIdentifiers>win-x64;win-arm64</RuntimeIdentifiers>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets/Hearth.ico</ApplicationIcon>
+    <!-- The .NET runtime and the Windows App SDK travel with the app: the
+         unpackaged build runs on a computer with neither installed. -->
+    <SelfContained>true</SelfContained>
+    <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
+    <DisableXbfGeneration>true</DisableXbfGeneration>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- Startup speed (the panel's 150 ms budget). -->
+    <PublishReadyToRun>true</PublishReadyToRun>
+    <TieredPGO>true</TieredPGO>
+    <!-- Program.cs holds Main: one instance, then the app. -->
+    <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(HearthPackaged)' == 'true'">
+    <WindowsPackageType>MSIX</WindowsPackageType>
+    <EnableMsixTooling>true</EnableMsixTooling>
+    <GenerateAppxPackageOnBuild>true</GenerateAppxPackageOnBuild>
+    <AppxPackageSigningEnabled>false</AppxPackageSigningEnabled>
+    <AppxBundle>Never</AppxBundle>
+    <DefineConstants>$(DefineConstants);HEARTH_PACKAGED</DefineConstants>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(HearthPackaged)' != 'true'">
+    <WindowsPackageType>None</WindowsPackageType>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(HearthTestSeams)' == 'true'">
+    <DefineConstants>$(DefineConstants);HEARTH_TEST_SEAMS</DefineConstants>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(HearthTypeCheck)' == 'true'">
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <AppxGeneratePriEnabled>false</AppxGeneratePriEnabled>
+    <WindowsAppSDKSelfContained>false</WindowsAppSDKSelfContained>
+  </PropertyGroup>
+
+  <Target Name="HearthSyncInput" BeforeTargets="PrepareForBuild" Condition="'$(HearthTestSeams)' != 'true' And '$(HearthTypeCheck)' != 'true'">
+    <Error Condition="'$(HearthSyncExe)' == ''" Text="HearthSyncExe is not set: a release ships the sync service beside the app as hearth-sync.exe." />
+  </Target>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.WindowsAppSDK" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Logic/Hearth.Desktop.Logic.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <Content Include="Assets/**/*.ico;Assets/*.png" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="$(HearthSyncExe)" Link="hearth-sync.exe" CopyToOutputDirectory="PreserveNewest" Condition="'$(HearthSyncExe)' != ''" />
+    <AppxManifest Include="Package.appxmanifest" Condition="'$(HearthPackaged)' == 'true'" />
+  </ItemGroup>
+</Project>

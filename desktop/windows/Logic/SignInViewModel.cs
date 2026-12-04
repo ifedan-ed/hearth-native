@@ -111,6 +111,12 @@ public sealed class SignInViewModel : Observable
     /// <summary>Whether the InfoBar shows.</summary>
     public bool HasProblem => problem is not null;
 
+    /// <summary>
+    /// Whether the InfoBar is an error (the address, or a failure) rather
+    /// than a warning (denied or expired on Hearth: nothing is broken).
+    /// </summary>
+    public bool ProblemIsError { get; private set; }
+
     /// <summary>Reads the servers of the accounts already here, for the field's suggestions.</summary>
     public async Task LoadAsync()
     {
@@ -133,7 +139,7 @@ public sealed class SignInViewModel : Observable
         var origin = HearthDesktopMethods.ServerOrigin(server);
         if (origin is null)
         {
-            Show("Not a web address", "");
+            Show("Not a web address", "", error: true);
             return;
         }
         Server = HearthDesktopMethods.ServerShown(origin);
@@ -160,7 +166,7 @@ public sealed class SignInViewModel : Observable
         {
             if (signing is not null)
             {
-                Back("Couldn't sign in", Errors.Text(e));
+                Back("Couldn't sign in", Errors.Text(e), error: true);
             }
         }
         finally
@@ -215,25 +221,27 @@ public sealed class SignInViewModel : Observable
                 Back("Sign-in expired", "");
                 return true;
             case ConnectEvent.Failed f:
-                Back("Couldn't sign in", f.Text);
+                Back("Couldn't sign in", f.Text, error: true);
                 return true;
             default:
-                Back("Couldn't sign in", ev.ToString());
+                Back("Couldn't sign in", ev.ToString(), error: true);
                 return true;
         }
     }
 
-    private void Back(string title, string detail)
+    private void Back(string title, string detail, bool error = false)
     {
         signing = null;
         Stage = SignInStage.Form;
         QrCode = null;
-        Show(title, detail);
+        Show(title, detail, error);
     }
 
-    private void Show(string title, string detail)
+    private void Show(string title, string detail, bool error)
     {
+        ProblemIsError = error;
         ProblemDetail = detail;
         Problem = title;
+        Raise(nameof(ProblemIsError));
     }
 }

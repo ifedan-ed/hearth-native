@@ -1,0 +1,244 @@
+#if HEARTH_TEST_SEAMS
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using Hearth.Desktop.Logic;
+using Hearth.Desktop.Ui;
+using Microsoft.UI.Xaml;
+using Windows.Graphics.Imaging;
+using Windows.Storage.Streams;
+using static Hearth.Desktop.Platform.Native;
+
+namespace Hearth.Desktop.Platform;
+
+/// <summary>
+/// The test build's screenshot run (ci/windows/shots.ps1). Read from the
+/// environment, each explicit:
+/// <list type="bullet">
+/// <item>HEARTH_TEST_SHOTS: "screen=path;screen=path", in order. Screens:
+/// signin, signin-waiting, signin-denied, panel, attention, conflicts,
+/// settings-account, settings-folders, settings-network, settings-general.</item>
+/// <item>HEARTH_TEST_SIGN_IN: the server to sign in to first (the
+/// stand-in's grant decides the end), or absent.</item>
+/// <item>HEARTH_TEST_LOG: a file the run writes its facts to: the text
+/// scale and theme Windows gave the app, the panel's time to show, the
+/// idle memory. The script asserts them; the app exits when done.</item>
+/// </list>
+/// Each picture is the window's own frame (DWM's bounds, shadow excluded)
+/// read from the screen, so it shows the backdrop as Windows draws it.
+/// </summary>
+internal sealed class Shots(App app)
+{
+    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(30);
+    private readonly StreamWriter log = new(Required("HEARTH_TEST_LOG"), append: false) { AutoFlush = true };
+
+    /// <summary>Whether this run is a screenshot run.</summary>
+    public static bool Requested => Environment.GetEnvironmentVariable("HEARTH_TEST_SHOTS") is { Length: > 0 };
+
+    /// <summary>Takes every picture asked for, writes the facts, ends the app.</summary>
+    public async Task RunAsync()
+    {
+        var exit = 0;
+        try
+        {
+            var settings = new Windows.UI.ViewManagement.UISettings();
+            log.WriteLine($"text-scale {settings.TextScaleFactor}");
+            var shots = Required("HEARTH_TEST_SHOTS").Split(';', StringSplitOptions.RemoveEmptyEntries)
+                .Select(s => s.Split('=', 2)).Select(p => (Screen: p[0], Path: p[1])).ToList();
+            var server = Environment.GetEnvironmentVariable("HEARTH_TEST_SIGN_IN");
+            foreach (var (screen, path) in shots)
+            {
+                await Show(screen, server);
+                await Settle();
+                var window = Window(screen);
+                log.WriteLine($"theme {screen} {((FrameworkElement)window.Content).ActualTheme}");
+                await Capture(window, path);
+                log.WriteLine($"shot {screen} {path}");
+            }
+            await Budgets();
+        }
+        catch (Exception e)
+        {
+            log.WriteLine($"error {e}");
+            exit = 1;
+        }
+        log.Dispose();
+        app.Quit();
+        Environment.Exit(exit);
+    }
+
+    private Window Window(string screen) => screen switch
+    {
+        "panel" => app.Panel,
+        _ when screen.StartsWith("settings-", StringComparison.Ordinal) => app.Settings,
+        _ => app.Main,
+    };
+
+    private async Task Show(string screen, string? server)
+    {
+        if (screen != "panel")
+        {
+            // The panel stays on top; the other windows are shot alone.
+            app.HidePanel();
+        }
+        switch (screen)
+        {
+            case "signin":
+                app.ShowSignIn();
+                app.SignIn.Server = server ?? "";
+                break;
+            case "signin-waiting":
+                await StartSignIn(server);
+                await Until(() => app.SignIn.IsWaiting && app.SignIn.QrCode is not null, "the sign-in's wait");
+                break;
+            case "signin-denied":
+                if (!app.SignIn.HasProblem)
+                {
+                    await StartSignIn(server);
+                }
+                await Until(() => app.SignIn.HasProblem, "the sign-in's answer");
+                break;
+            case "panel":
+                await SignedIn(server);
+                app.Panel.StayOpen = true;
+                app.ShowPanel();
+                await Until(() => app.PanelVm.HasAccount && !app.PanelVm.NotRunning, "the service's status");
+                break;
+            case "attention":
+                await SignedIn(server);
+                app.ShowAttention();
+                break;
+            case "conflicts":
+                await SignedIn(server);
+                app.ShowConflicts();
+                await Until(() => app.Conflicts.Items.Count > 0 || app.Conflicts.IsClear, "the conflicts");
+                break;
+            default:
+                await SignedIn(server);
+                app.ShowSettings(Enum.Parse<SettingsPage>(screen["settings-".Length..], ignoreCase: true));
+                break;
+        }
+    }
+
+    private async Task StartSignIn(string? server)
+    {
+        app.ShowSignIn();
+        app.SignIn.Server = server ?? throw new InvalidOperationException("HEARTH_TEST_SIGN_IN is not set");
+        if (!app.SignIn.Busy && !app.SignIn.IsWaiting)
+        {
+            _ = app.SignIn.ContinueAsync();
+        }
+        await Task.Delay(100);
+    }
+
+    /// <summary>Signs in (once) and waits for the service's first status.</summary>
+    private async Task SignedIn(string? server)
+    {
+        if (app.HubOf.Statuses.Count == 0)
+        {
+            await StartSignIn(server);
+            await Until(() => app.HubOf.Statuses.Count > 0, "the sign-in");
+        }
+        await Until(() => app.HubOf.Current?.Report is not null, "the service's status", refresh: true);
+    }
+
+    private async Task Until(Func<bool> done, string what, bool refresh = false)
+    {
+        var clock = Stopwatch.StartNew();
+        while (!done())
+        {
+            if (clock.Elapsed > Patience)
+            {
+                throw new TimeoutException($"waited {Patience.TotalSeconds} s for {what}");
+            }
+            if (refresh)
+            {
+                await app.HubOf.RefreshAsync();
+            }
+            await Task.Delay(100);
+        }
+    }
+
+    /// <summary>Layout, the first frames and the backdrop's fade-in (Mica and acrylic fade for about 300 ms).</summary>
+    private static Task Settle() => Task.Delay(1200);
+
+    /// <summary>
+    /// The budgets the plan sets: the panel shows within 150 ms of the
+    /// click (from the call to its first frame), and the app idles under
+    /// 60 MB with its windows closed. Measured here; the script fails the
+    /// run on them.
+    /// </summary>
+    private async Task Budgets()
+    {
+        if (app.HubOf.Statuses.Count == 0)
+        {
+            return;
+        }
+        var times = new List<double>();
+        for (var i = 0; i < 5; i++)
+        {
+            app.Panel.Hide();
+            await Task.Delay(400);
+            var clock = Stopwatch.StartNew();
+            var shown = new TaskCompletionSource();
+            void Frame(object? s, object e) => shown.TrySetResult();
+            Microsoft.UI.Xaml.Media.CompositionTarget.Rendered += Frame;
+            app.ShowPanel();
+            await shown.Task;
+            Microsoft.UI.Xaml.Media.CompositionTarget.Rendered -= Frame;
+            times.Add(clock.Elapsed.TotalMilliseconds);
+        }
+        log.WriteLine($"panel-ms {times.Skip(1).Max():F1}");
+        app.Panel.Hide();
+        app.Main.AppWindow.Hide();
+        app.Settings.AppWindow.Hide();
+        // Idle: what the app holds once its windows are closed and it has
+        // trimmed (App.Idle), after the services' own settling.
+        await Task.Delay(TimeSpan.FromSeconds(12));
+        await app.HubOf.RefreshAsync();
+        var me = Process.GetCurrentProcess();
+        me.Refresh();
+        log.WriteLine($"idle-mb {me.WorkingSet64 / 1048576.0:F1}");
+        log.WriteLine($"private-mb {me.PrivateMemorySize64 / 1048576.0:F1}");
+    }
+
+    /// <summary>Reads <paramref name="window"/>'s frame from the screen into a PNG at <paramref name="path"/>.</summary>
+    private static async Task Capture(Window window, string path)
+    {
+        var hwnd = Microsoft.UI.Win32Interop.GetWindowFromWindowId(window.AppWindow.Id);
+        Marshal.ThrowExceptionForHR(DwmGetWindowAttribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, out var r, Marshal.SizeOf<RECT>()));
+        int w = r.Right - r.Left, h = r.Bottom - r.Top;
+        var screen = GetDC(IntPtr.Zero);
+        var mem = CreateCompatibleDC(screen);
+        var bitmap = CreateCompatibleBitmap(screen, w, h);
+        var old = SelectObject(mem, bitmap);
+        BitBlt(mem, 0, 0, w, h, screen, r.Left, r.Top, SRCCOPY | CAPTUREBLT);
+        SelectObject(mem, old);
+        var info = new BITMAPINFOHEADER { biSize = Marshal.SizeOf<BITMAPINFOHEADER>(), biWidth = w, biHeight = -h, biPlanes = 1, biBitCount = 32 };
+        var pixels = new byte[w * h * 4];
+        GetDIBits(mem, bitmap, 0, (uint)h, pixels, ref info, 0);
+        DeleteObject(bitmap);
+        DeleteDC(mem);
+        ReleaseDC(IntPtr.Zero, screen);
+        for (var i = 3; i < pixels.Length; i += 4)
+        {
+            pixels[i] = 255;
+        }
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
+        using var stream = new InMemoryRandomAccessStream();
+        var encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, stream);
+        encoder.SetPixelData(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Ignore, (uint)w, (uint)h, 96, 96, pixels);
+        await encoder.FlushAsync();
+        var bytes = new byte[stream.Size];
+        stream.Seek(0);
+        using (var reader = new DataReader(stream))
+        {
+            await reader.LoadAsync((uint)stream.Size);
+            reader.ReadBytes(bytes);
+        }
+        await File.WriteAllBytesAsync(path, bytes);
+    }
+
+    private static string Required(string name) =>
+        Environment.GetEnvironmentVariable(name) is { Length: > 0 } v ? v : throw new InvalidOperationException($"{name} is not set");
+}
+#endif
