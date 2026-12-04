@@ -67,6 +67,15 @@ impl Tree {
         add("/Documents/Letters", true, 80_000, 10);
         add("/Documents/Contract.pdf", false, 230_114, 11);
         add("/Documents/Film.mp4", false, FILM, 12);
+        // The Library's files (reader.rs): real bytes, opened by the apps' readers.
+        add("/Documents/Books", true, 0, crate::reader::EPUB_ID - 1);
+        let books = [
+            (crate::reader::EPUB_PATH, crate::reader::EPUB_ID, crate::reader::epub()),
+            (crate::reader::PDF_PATH, crate::reader::PDF_ID, crate::reader::pdf()),
+        ];
+        for (path, id, bytes) in &books {
+            add(path, false, bytes.len() as i64, *id);
+        }
         for i in 0..24 {
             add(&format!("/Photos/IMG_{:04}.jpg", 1000 + i), false, 3_100_000 + i, 20 + i);
         }
@@ -80,6 +89,11 @@ impl Tree {
             let dir = i % 10 == 0;
             let name = if dir { format!("/Big/folder {i:05}") } else { format!("/Big/file {i:05}.txt") };
             add(&name, dir, i, 100 + i);
+        }
+        for (path, _, bytes) in books {
+            if let Some(n) = t.nodes.get_mut(path) {
+                n.bytes = Some(bytes);
+            }
         }
         t
     }
@@ -439,6 +453,8 @@ pub(crate) fn mime(name: &str, dir: bool) -> &'static str {
         "httpd/unix-directory"
     } else if lower.ends_with(".pdf") {
         "application/pdf"
+    } else if lower.ends_with(".epub") {
+        "application/epub+zip"
     } else if lower.ends_with(".jpg") || lower.ends_with(".jpeg") {
         "image/jpeg"
     } else if lower.ends_with(".png") {
@@ -454,7 +470,7 @@ pub(crate) fn mime(name: &str, dir: bool) -> &'static str {
 
 fn has_preview(name: &str) -> bool {
     let m = mime(name, false);
-    m.starts_with("image/") || m == "application/pdf" || m.starts_with("video/")
+    m.starts_with("image/") || m == "application/pdf" || m == "application/epub+zip" || m.starts_with("video/")
 }
 
 pub(crate) fn problem(status: u16, code: &str, message: &str) -> Answer {

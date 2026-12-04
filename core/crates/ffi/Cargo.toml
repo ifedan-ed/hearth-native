@@ -33,6 +33,7 @@ hearth-core-transfers.workspace = true
 hearth-core-theme.workspace = true
 hearth-core-dav.workspace = true
 hearth-core-notes.workspace = true
+hearth-core-reader.workspace = true
 hearth-core-talk.workspace = true
 hearth-core-updates.workspace = true
 hearth-core-pdf.workspace = true

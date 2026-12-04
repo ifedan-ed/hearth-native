@@ -1362,6 +1362,7 @@ dependencies = [
  "hearth-core-files",
  "hearth-core-notes",
  "hearth-core-pdf",
+ "hearth-core-reader",
  "hearth-core-session",
  "hearth-core-store",
  "hearth-core-talk",
@@ -1422,6 +1423,21 @@ dependencies = [
  "rand 0.9.5",
  "tempfile",
  "thiserror",
+]
+
+[[package]]
+name = "hearth-core-reader"
+version = "0.1.0"
+dependencies = [
+ "hearth-core-api",
+ "hearth-core-store",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "time",
+ "tokio",
+ "unicode-segmentation",
+ "wiremock",
 ]
 
 [[package]]

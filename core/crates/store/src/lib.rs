@@ -21,7 +21,8 @@
 //! system adapters), talk (Talk's rooms and sealed messages, the room
 //! keys sealed, the outbox) and notes (notebooks, pages, opened pages'
 //! documents and co-editing states, their changes waiting, pins, search's
-//! words).
+//! words) and reader (the Library's shelf and shelves, opened files'
+//! reader state, chapters' text, places waiting for Hearth).
 
 use rusqlite::Connection;
 use std::path::Path;
@@ -34,6 +35,7 @@ mod entries;
 mod lists;
 mod notes;
 mod pending;
+mod reader;
 mod settings;
 mod sort;
 mod talk;
@@ -45,6 +47,7 @@ pub use entries::{Changes, Listing};
 pub use lists::ListRow;
 pub use notes::{NoteBody, NoteBook, NoteListed, NoteOut, NotePageRow, NoteScope, NoteSection};
 pub use pending::{Pending, PendingOp};
+pub use reader::{ReaderItem, ReaderPlace, ReaderShelf};
 pub use sort::{Sort, SortKey};
 pub use talk::{TalkMemberRow, TalkMessageRow, TalkOutboxRow, TalkPersonRow, TalkRoomRow};
 pub use transfers::{NewTransfer, Step, Transfer, TransferKind, TransferState};
@@ -57,6 +60,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0004_sort_settings.sql"),
     include_str!("../migrations/0005_talk.sql"),
     include_str!("../migrations/0006_notes.sql"),
+    include_str!("../migrations/0007_reader.sql"),
 ];
 
 /// A store error: SQLite's, said plainly.

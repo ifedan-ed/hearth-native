@@ -24,6 +24,9 @@ members = [
     # Notes: notebooks, pages, the page's document and co-editing state,
     # offline edits, search, ink.
     "crates/notes",
+    # The Library and the reader: the shelf, shelves, a file opened,
+    # chapters' text, places, read aloud's pieces.
+    "crates/reader",
     # Hearth Talk: the person's keys, chats kept sealed, sending, the
     # live events, calls' keys (docs/plans/talk-core.md).
     "crates/talk",
@@ -61,6 +64,7 @@ hearth-core-transfers = { path = "crates/transfers" }
 hearth-core-theme = { path = "crates/theme" }
 hearth-core-dav = { path = "crates/dav" }
 hearth-core-notes = { path = "crates/notes" }
+hearth-core-reader = { path = "crates/reader" }
 hearth-core-updates = { path = "crates/updates" }
 hearth-core-talk = { path = "crates/talk" }
 hearth-crypt = { path = "crates/crypt/core" }

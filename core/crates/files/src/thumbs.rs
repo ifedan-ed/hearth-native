@@ -13,10 +13,7 @@ impl Files {
         let path = normal(path);
         // The folder's row, or a list's (a photo on Home's Recent whose
         // folder was never opened had no picture: build 14).
-        let e = match self.store.entry(&path)? {
-            Some(e) => e,
-            None => self.store.listed_entry(&path)?.ok_or(Error::NotCached)?,
-        };
+        let e = self.known_entry(&path)?.ok_or(Error::NotCached)?;
         if !e.has_preview {
             return Ok(None);
         }

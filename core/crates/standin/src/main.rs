@@ -51,6 +51,9 @@
 //!   - the app handoff: a signed-in app's `POST /auth/app-handoff` code
 //!     signs Hearth Talk in through `/auth/app-handoff/exchange`, a session
 //!     of its own that acts as its parent's and ends with it;
+//!   - the Library and reader (reader.rs): a small EPUB and PDF in
+//!     /Documents/Books, the shelf with the book half read and on a
+//!     shelf, opening, chapters as clean HTML, places, shelves;
 //!   - Talk (talk.rs): demo's keys released as Hearth's sealed copy, a
 //!     direct chat with Ben and a group, sealed with Hearth's own crypto;
 //!     sends, reads, typing, favourites, attachments, calls and the live
@@ -70,6 +73,7 @@ mod dav;
 mod files;
 mod notes;
 mod png;
+mod reader;
 mod releases;
 mod shares;
 mod talk;
@@ -246,6 +250,8 @@ struct State {
     dav: dav::Dav,
     /// Notes: notebooks, pages, co-editing and the event stream.
     notes: notes::Notes,
+    /// The Library and reader: the shelf, shelves, places.
+    library: reader::Library,
     /// The native builds offered to the in-app updater.
     releases: releases::Releases,
     /// Problem reports the apps sent (`GET /standin/reports` lists them).
@@ -291,6 +297,7 @@ impl State {
             self.tree = files::Tree::fixed();
             self.dav.reset();
             self.notes.reset();
+            self.library = reader::Library::fixed();
             self.wiped = false;
             self.down = false;
             self.talk = talk::Talk::seeded();
@@ -369,6 +376,9 @@ impl State {
                 Some((status, v, None)) => json_answer(status, &v),
                 None => json_answer(404, &json!({"status": 404, "code": "not_found", "message": "Not here"})),
             };
+        }
+        if signed_in && let Some(res) = self.library.route(m, url.path(), &self.tree, &body) {
+            return res;
         }
         if signed_in && let Some(res) = self.tree.route(m, url, headers, raw) {
             return res;
