@@ -248,6 +248,22 @@ struct ReaderModelTests {
         #expect(core.places.first?.at == 0.5)
     }
 
+    /// The default pause run to its end (zero and a few milliseconds),
+    /// then the save: the path the other tests stub with `sleep`.
+    @Test(arguments: [Duration.zero, .milliseconds(5)])
+    func theDefaultPauseEndsAndThePlaceIsSaved(delay: Duration) async {
+        let core = FakeCore()
+        core.keptBook = harbour(place: .start)
+        let r = ReaderModel(core: core, fileId: 60, budgets: budgets(), saveDelay: delay)
+        await r.open()
+        r.moved(readingIndex: 0, progression: 0, words: nil, before: nil)
+        r.moved(readingIndex: 1, progression: 0.5, words: "w", before: nil)
+        await r.saving?.value
+        #expect(core.places.count == 1)
+        #expect(core.places.first?.at == 0.5)
+        #expect(core.calls.contains("send places"))
+    }
+
     @Test func aContentsEntryGoesToItsChapterAndIsMeasured() async {
         let seen = Box<[BudgetMeasurement]>([])
         let core = FakeCore()

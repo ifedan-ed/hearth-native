@@ -111,7 +111,7 @@ public final class ReaderModel {
     /// `saveDelay`: the pause after the last move before the place is
     /// saved (800 ms: a page turned through quickly saves once).
     public init(core: any HearthProtocol, fileId: Int64, budgets: Budgets, saveDelay: Duration = .milliseconds(800),
-                sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }) {
+                sleep: @escaping @Sendable (Duration) async throws -> Void = ReaderModel.pause) {
         self.core = core
         self.fileId = fileId
         self.budgets = budgets
@@ -278,6 +278,17 @@ public final class ReaderModel {
             jumpTarget = nil
             budgets.readerLanded("jump", atPlace: readingIndex == target)
         }
+    }
+
+    /// The pause before a save: none for a zero delay, otherwise the
+    /// nanosecond sleep. Not `Task.sleep(for:)`: that generic clock sleep,
+    /// run to its end inside the saving task, aborted the Mac tests
+    /// ("freed pointer was not the last allocation", the task allocator's
+    /// order check) once the place went on to the real core.
+    nonisolated static func pause(_ delay: Duration) async throws {
+        guard delay > .zero else { return }
+        let (seconds, attoseconds) = delay.components
+        try await Task.sleep(nanoseconds: UInt64(seconds) * 1_000_000_000 + UInt64(attoseconds / 1_000_000_000))
     }
 
     /// Saves the place now (the reader closing, the app going to the
