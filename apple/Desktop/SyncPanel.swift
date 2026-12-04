@@ -15,6 +15,8 @@ struct SyncPanel: View {
     let model: SyncModel
     @Environment(\.openWindow) private var openWindow
     @Environment(\.openSettings) private var openSettings
+    /// Closes the panel, as a menu does once a choice opens a window.
+    @Environment(\.dismiss) private var dismiss
 
     /// How many rows each list shows: the panel never scrolls (a menu bar
     /// window sizes itself to its content).
@@ -123,6 +125,7 @@ struct SyncPanel: View {
             }
             SyncFootButton(title: "Settings", icon: "sync_settings", id: "sync.settings") {
                 host.settingsTab = .sync
+                dismiss()
                 NSApp.activate()
                 openSettings()
             }
@@ -134,8 +137,11 @@ struct SyncPanel: View {
         .padding(.vertical, 6)
     }
 
+    /// The sync window at `route`, the panel closed first: left open, it
+    /// stays on screen without focus, and its next click only focuses it.
     private func show(_ route: SyncHost.Route) {
         host.route = route
+        dismiss()
         NSApp.activate()
         openWindow(id: SyncScenes.windowID)
     }

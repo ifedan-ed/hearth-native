@@ -36,6 +36,9 @@ struct SyncCard<Actions: View>: View {
         .background(.quaternary.opacity(0.5), in: .rect(cornerRadius: 8))
         .padding(.horizontal, 10)
         .padding(.top, 10)
+        // One element holding its parts, so an identifier given to the card
+        // names the card and leaves its buttons' own identifiers alone.
+        .accessibilityElement(children: .contain)
     }
 }
 
