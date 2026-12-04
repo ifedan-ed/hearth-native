@@ -346,6 +346,62 @@ async fn closing_without_a_run_keeps_the_page() {
     assert!(plain(&e.lines()).contains(&"Typed with no run".to_string()), "close kept the page");
 }
 
+/// A page edited offline was deleted on Hearth meanwhile: the refresh
+/// goes on (the lists are brought up to date, the dirty page after it is
+/// sent), and what was typed is kept as a new note, made on Hearth by the
+/// next refresh. One refused page once failed every refresh from then on.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refused_page_does_not_hold_up_the_rest() {
+    let s = standin();
+    let dir = tempfile::tempdir().unwrap();
+    let (h, _) = device(&s.1, dir.path(), false).await;
+    // Two pages opened and synced, then edited with no network.
+    let (books, run_b) = open(&h, "p-books");
+    let (gift, run_g) = open(&h, "p-gift");
+    until("sync", || plain(&books.lines()).len() == 3 && !gift.path().is_empty()).await;
+    post(&s.1, "/standin/network", r#"{"up":false}"#).await;
+    books.edit(3, 0, vec![para("Kept though deleted")]).unwrap();
+    let n = gift.lines().len() as u32;
+    gift.edit(n, 0, vec![para("Sent after the refused one")]).unwrap();
+    books.close();
+    gift.close();
+    finish(run_b).await;
+    finish(run_g).await;
+    post(&s.1, "/standin/network", r#"{"up":true}"#).await;
+    // Meanwhile the first page is deleted on the web.
+    let (web, _) = device(&s.1, tempfile::tempdir().unwrap().path(), false).await;
+    web.notes_delete("p-books".into()).await.unwrap();
+
+    h.notes_refresh().await.expect("a refused page does not fail the refresh");
+    let rows = h.notes_list(NoteScopeArg::All, 100, 0, now(), 0).unwrap();
+    assert!(!rows.iter().any(|r| r.id == "p-books"), "the deleted page is gone from the list");
+    let copy = rows.iter().find(|r| r.id.starts_with("local-")).expect("the text kept as a new note");
+    let title = copy.title.clone();
+    let e = h.clone().notes_open(copy.id.clone()).unwrap();
+    assert!(plain(&e.lines()).contains(&"Kept though deleted".to_string()));
+    drop(e);
+    // The page after it was sent in the same refresh.
+    web.notes_refresh().await.unwrap();
+    let (eg, run) = open(&web, "p-gift");
+    until("the second page's edit on Hearth", || {
+        plain(&eg.lines()).contains(&"Sent after the refused one".to_string())
+    })
+    .await;
+    eg.close();
+    finish(run).await;
+    // The next refresh makes the kept note on Hearth.
+    h.notes_refresh().await.unwrap();
+    let rows = h.notes_list(NoteScopeArg::All, 100, 0, now(), 0).unwrap();
+    assert!(!rows.iter().any(|r| r.id.starts_with("local-")), "made on Hearth");
+    web.notes_refresh().await.unwrap();
+    let made = web.notes_list(NoteScopeArg::All, 100, 0, now(), 0).unwrap();
+    let made = made.iter().find(|r| r.title == title).expect("the kept note is on Hearth");
+    let (em, run) = open(&web, &made.id);
+    until("the kept note's text on Hearth", || plain(&em.lines()).contains(&"Kept though deleted".to_string())).await;
+    em.close();
+    finish(run).await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_new_note_reaches_hearth_and_an_empty_one_does_not() {
     let s = standin();

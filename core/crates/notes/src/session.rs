@@ -35,6 +35,17 @@ const PRESENCE_EVERY: Duration = Duration::from_secs(30);
 /// not be reached (doubling up to a minute).
 const RETRY_FIRST: Duration = Duration::from_secs(2);
 
+/// A page as the device holds it, for keeping it as a page of its own
+/// when Hearth refuses its edits (sync.rs, `refused_page`).
+pub(crate) struct Held {
+    /// The title.
+    pub(crate) title: String,
+    /// The document, the device's edits in it.
+    pub(crate) doc: Node,
+    /// It differs from what was last agreed with Hearth.
+    pub(crate) changed: bool,
+}
+
 /// What a run holds of Hearth's live side between its turns.
 struct Live {
     /// Hearth's event stream, while one is open.
@@ -299,6 +310,12 @@ impl PageSession {
     pub fn settled(&self) -> bool {
         let g = self.lock();
         !g.dirty && !g.unsent && !g.title_dirty && !g.id.starts_with("local-")
+    }
+
+    /// What the page holds on the device now.
+    pub(crate) fn held(&self) -> Held {
+        let g = self.lock();
+        Held { title: g.title.clone(), doc: g.doc.clone(), changed: g.title_dirty || g.doc != g.base_doc }
     }
 
     /// Keeps the page's state on the device (a crash loses nothing typed

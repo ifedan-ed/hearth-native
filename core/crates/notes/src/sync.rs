@@ -140,7 +140,11 @@ impl Notes {
     }
 
     /// Pages with edits Hearth has not saved and no open session: synced
-    /// and saved now (an open page's own loop does its own).
+    /// and saved now (an open page's own loop does its own). Each page
+    /// on its own: one that Hearth refuses never holds up the pages after
+    /// it or the lists ([`Notes::refused_page`]). Only what stops every
+    /// page alike (Hearth out of reach or unable, the session ended) ends
+    /// the round.
     async fn send_dirty(&self, api: &Client) -> Result<(), Error> {
         for id in self.store.dirty_note_pages()? {
             if self.session_of(&id).is_some() {
@@ -149,9 +153,91 @@ impl Notes {
             let Some(row) = self.store.note_page(&id)? else { continue };
             let s = PageSession::open(self.store.clone(), self.sink.clone(), &row.page)?;
             s.close()?;
-            s.clone().run(api.clone()).await?;
+            match s.clone().run(api.clone()).await {
+                Ok(()) => {}
+                Err(Error::Api(ApiError::Api { status, .. }))
+                    if (400..500).contains(&status) && status != 408 && status != 429 =>
+                {
+                    self.refused_page(&s, status)?;
+                }
+                Err(e) => return Err(e),
+            }
         }
         Ok(())
+    }
+
+    /// Hearth refused a page's unsent edits with `status`, and will go on
+    /// refusing them.
+    ///
+    /// Gone, or no longer the person's to edit (404, 410, 403): what the
+    /// device holds is kept as a new page made on the device, in a
+    /// section the person can write to, and the old page's rows go (the
+    /// lists then show what Hearth has, if anything). Nothing typed is
+    /// lost and nothing is left to be refused again.
+    ///
+    /// A page made on the device whose section is gone moves to a section
+    /// the person can write to and is made there by the next round.
+    ///
+    /// Any other refusal: the page stays as it is, unsent, and is tried
+    /// again by the next round.
+    fn refused_page(&self, s: &PageSession, status: u16) -> Result<(), Error> {
+        if !matches!(status, 403 | 404 | 410) {
+            return Ok(());
+        }
+        let held = s.held();
+        let old = s.id();
+        let Some(row) = self.store.note_page(&old)?.map(|l| l.page) else { return Ok(()) };
+        let section = self.writable_section(row.section)?;
+        if old.starts_with("local-") {
+            if section != row.section {
+                self.store.put_note_page(&NotePageRow { section, ..row })?;
+                self.sink.list_changed();
+            }
+            return Ok(());
+        }
+        if held.changed {
+            let now = hearth_core_store::now_ms();
+            let id = local_id(now);
+            // A page made on the device, holding the document as it is:
+            // the next round makes it on Hearth (PageSession::create).
+            let y = crate::ycodec::YPage::new();
+            y.seed(&held.doc);
+            self.store.put_note_page(&NotePageRow {
+                id: id.clone(),
+                section,
+                title: held.title.clone(),
+                snippet: snippet_of(&held.doc.plain_text()),
+                created: now,
+                updated: now,
+                level: 0,
+                placed: false,
+            })?;
+            self.store.put_note_body(&hearth_core_store::NoteBody {
+                id: id.clone(),
+                base_doc: serde_json::to_string(&Node::empty_doc()).unwrap_or_default(),
+                etag: String::new(),
+                path: String::new(),
+                can_edit: true,
+                base_sv: Vec::new(),
+                yseq: 0,
+                state: y.state(),
+                acked: Vec::new(),
+                dirty: true,
+            })?;
+            self.store.set_note_words(&id, &held.title, &held.doc.plain_text())?;
+        }
+        // The old page's rows, its unsent state with them: the copy holds
+        // the text now.
+        self.store.remove_note_page(&old)?;
+        self.sink.list_changed();
+        Ok(())
+    }
+
+    /// `section` when it is still there in a notebook the person can
+    /// change, else the first section that is; `section` itself when the
+    /// person has none (the page then waits on the device).
+    fn writable_section(&self, section: i64) -> Result<i64, Error> {
+        Ok(self.default_section(Some(section))?.unwrap_or(section))
     }
 
     /// Sends the queued changes in order, until Hearth cannot be reached.
@@ -231,7 +317,7 @@ impl Notes {
     pub fn new_page(&self, section: i64) -> Result<NotePageRow, Error> {
         let now = hearth_core_store::now_ms();
         let row = NotePageRow {
-            id: format!("local-{now}-{:06x}", rand::random::<u32>() & 0xffffff),
+            id: local_id(now),
             section,
             title: String::new(),
             snippet: String::new(),
@@ -478,6 +564,12 @@ impl Notes {
         self.sink.list_changed();
         Ok(())
     }
+}
+
+/// The id of a page made on the device at `now` (Hearth gives it its own
+/// once it is made there).
+fn local_id(now: i64) -> String {
+    format!("local-{now}-{:06x}", rand::random::<u32>() & 0xffffff)
 }
 
 /// FNV-1a: a short, stable name for a cached file.
