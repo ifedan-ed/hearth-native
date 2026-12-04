@@ -33,6 +33,11 @@ public enum BudgetMeasurement: Equatable, Sendable {
     /// A run of keystrokes in a note: the median and the slowest but one
     /// in twenty of each one's handling (budget: a frame, 16 ms).
     case noteTyping(keys: Int, median: Duration, p95: Duration)
+    /// From asking for a PDF whose copy is on the device to its first page
+    /// on screen (budget: 200 ms).
+    case pdfFirstPage(Duration)
+    /// From a page turn asked to its frame done (budget: a frame, 16 ms).
+    case pdfPageTurn(Duration)
 
     /// The line the app logs and CI reads (ci/apple/ui-tests.sh). No names
     /// or paths: only what was measured.
@@ -46,6 +51,8 @@ public enum BudgetMeasurement: Equatable, Sendable {
         case .noteOpen(let n, let d): "budget note-open lines=\(n) ms=\(Self.ms(d))"
         case .noteTyping(let n, let median, let p95):
             "budget note-typing keys=\(n) median-ms=\(Self.ms(median)) p95-ms=\(Self.ms(p95))"
+        case .pdfFirstPage(let d): "budget pdf-first-page ms=\(Self.ms(d))"
+        case .pdfPageTurn(let d): "budget pdf-page-turn ms=\(Self.ms(d))"
         case .floor(let d): "budget floor ms=\(Self.ms(d))"
         case .transfer(let up, let bytes, let d):
             "budget transfer \(up ? "up" : "down") bytes=\(bytes) ms=\(Self.ms(d)) mbs=\(String(format: "%.1f", Self.megabytesPerSecond(bytes, d)))"
@@ -110,6 +117,16 @@ public final class Budgets {
         keystrokes = []
         report(.noteTyping(keys: sorted.count, median: sorted[sorted.count / 2],
                            p95: sorted[min(sorted.count - 1, sorted.count * 95 / 100)]))
+    }
+
+    /// A PDF's first page reached the screen.
+    public func pdfFirstPageShown(in d: Duration) {
+        report(.pdfFirstPage(d))
+    }
+
+    /// A PDF's page turn reached the screen.
+    public func pdfPageTurned(in d: Duration) {
+        report(.pdfPageTurn(d))
     }
 
     /// A transfer measured (the budgets' test seam).

@@ -395,7 +395,14 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
         if (entry == null) {
             pdfPath = null
         } else {
-            PdfScreen(pdfs.open(entry), services.hearth, onClose = { pdfs.closed(); pdfPath = null })
+            PdfScreen(pdfs.open(entry), services.hearth, onClose = { pdfs.closed(); pdfPath = null }, onWeb = { next ->
+                // A form with scripts: saved and closed here, filled on Hearth's page.
+                pdfs.closed()
+                pdfPath = null
+                webKept = false
+                web = next
+                webName = entry.name
+            })
             return
         }
     }

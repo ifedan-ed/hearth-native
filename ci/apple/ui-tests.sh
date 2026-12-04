@@ -238,6 +238,32 @@ for _ in 1 2 3 4 5; do start "" p-groceries; done
 start "" p-groceries 80
 budget_log "$since" >"$out/logs/budget-notes-$device.log" 2>&1
 
+# The PDF screen: the long PDF opened at start (once to fetch its copy,
+# not counted, then five times from the device's copy), and in the last
+# start twenty pages turned. Needs /Documents' rows on the device (its
+# starts above list it).
+start_pdf() {
+  if [ -n "$sim" ]; then
+    env SIMCTL_CHILD_HEARTH_TEST_ORIGIN="$origin" SIMCTL_CHILD_HEARTH_TEST_PDF="$1" \
+      ${2:+SIMCTL_CHILD_HEARTH_TEST_PDF_TURNS="$2"} \
+      xcrun simctl launch --terminate-running-process "$udid" com.danvics.hearth >/dev/null
+    sleep 7
+    xcrun simctl terminate "$udid" com.danvics.hearth
+  else
+    env HEARTH_TEST_ORIGIN="$origin" HEARTH_TEST_STORAGE=1 HEARTH_TEST_PDF="$1" ${2:+HEARTH_TEST_PDF_TURNS="$2"} \
+      "$bin" >/dev/null 2>&1 &
+    local pid=$!
+    sleep 7
+    kill "$pid"
+    wait "$pid" 2>/dev/null
+  fi
+}
+start_pdf "/Documents/Long read.pdf"
+since=$(date "+%Y-%m-%d %H:%M:%S")
+for _ in 1 2 3 4; do start_pdf "/Documents/Long read.pdf"; done
+start_pdf "/Documents/Long read.pdf" 20
+budget_log "$since" >"$out/logs/budget-pdf-$device.log" 2>&1
+
 # The transfer budgets (N1): one plain start that downloads the stand-in's
 # 64 MiB /Documents/Film.mp4 and uploads it again, through the background
 # URLSession only (HEARTH_TEST_TRANSFERS=background); the app logs both.
@@ -300,6 +326,8 @@ notes_list = values("notes", r"budget notes-list rows=\d+ ms=([\d.]+)")
 note_open = values("notes", r"budget note-open lines=\d+ ms=([\d.]+)")
 typing = values("notes", r"budget note-typing keys=\d+ median-ms=([\d.]+)")
 typing95 = values("notes", r"budget note-typing keys=\d+ median-ms=[\d.]+ p95-ms=([\d.]+)")
+pdf_first = values("pdf", r"budget pdf-first-page ms=([\d.]+)")
+pdf_turn = values("pdf", r"budget pdf-page-turn ms=([\d.]+)")
 floor = values("floor", r"budget floor ms=([\d.]+)")
 small = values("small", r"budget folder-first-rows entries=(?!10000 )\d+ ms=([\d.]+)")
 ok = True
@@ -321,7 +349,9 @@ for name, vals, floors, floor_name, budget in (
 # from the device, a page laid out, a key handled).
 for name, vals, budget in (("Notes' list from the device", notes_list, 100.0),
                            ("a note opened to its lines drawn", note_open, 100.0),
-                           ("a keystroke in a note (median of each run of 40)", typing, 16.0)):
+                           ("a keystroke in a note (median of each run of 40)", typing, 16.0),
+                           ("a PDF's first page from the device's copy", pdf_first, 200.0),
+                           ("a PDF's page turn to its frame", pdf_turn, 16.0)):
     if not vals:
         print(f"{device}: {name}: no measurement"); ok = False; continue
     med = statistics.median(vals)

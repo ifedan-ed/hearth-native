@@ -34,7 +34,7 @@ changing PDFs with Hearth's own PDF engine.
 | hearth-core-talk | Hearth Talk on the device: the person's keys opened as the web opens them (a passkey's PRF output, or Hearth's sealed copy, or new keys) and kept in the platform's secret store; rooms, members, messages, reactions, read marks, typing and presence kept in the store with messages sealed as Hearth sends them (never their clear text) and room keys sealed under a device key; the chat list and pages opened and folded on reading; sends shown at once through an outbox that survives the app stopping and the network going, each sealed in the room's key generation (a new one made when due); files, photos, voice notes and comics sealed into the chat and opened from it (the web's older WebM voice notes repackaged as CAF for Apple's players, no decoding); Hearth's live event stream into the store; calls' keys sealed into the room and LiveKit's token from Hearth |
 | hearth-core-theme | The accent colours of an instance's primary colour, derived as the web derives them |
 | hearth-core-updates | Updates of a build installed from Hearth rather than a store: Hearth's manifest of the newest build, taken only when its Ed25519 signature verifies with the key built into the app, it names this platform and app, and its build is higher than the running one; the build's file kept only when its size and SHA-256 are the signed ones |
-| hearth-core-pdf | PDFs with Hearth's PDF engine (projects/hearth-pdfcraft at `core/crates/pdf/ENGINE_REV`, the commit Hearth's server and web run): page sizes, each page's text with its glyphs' boxes, selection, search over every page with hits handed out in page order as they are found, comments (highlight, underline, ink, note) and form fields read and added or filled as the server's edits make them, saved as an incremental update. The apps draw the pages with the platform's renderer |
+| hearth-core-pdf | PDFs with Hearth's PDF engine (projects/hearth-pdfcraft at `core/crates/pdf/ENGINE_REV`, the commit Hearth's server and web run): page sizes, each page's text with its glyphs' boxes, selection, search over every page with hits handed out in page order as they are found, comments (highlight, underline, ink, note, shapes, text boxes) and form fields read, added, deleted or filled as the server's edits make them, undo and redo until a save, the outline with its places, saved as an incremental update. The apps draw the pages with the platform's renderer |
 | hearth-core-ffi | The UniFFI interface the apps call (Swift, Kotlin; C# through uniffi-bindgen-cs) |
 | hearth-core-standin | A stand-in server with fixed data for the apps' UI tests and speed budgets (and signed test releases for the updater, with a test key of its own); Talk with real keys and sealed messages (a direct chat with Ben, a group), its live event stream, Ben answering and calling on request (`/standin/talk/ring`, `/standin/talk/typing`, `/standin/talk/big` for 10,000 messages); Notes with live co-editing as Hearth relays it (`/standin/notes/web-edit`, `/standin/notes/many`) |
 
@@ -126,7 +126,7 @@ Jetpack Compose and Material 3, Android 10 (API 29) and later. Sign-in
 (password, authenticator code, backup code, passkey through Credential
 Manager), Home (quick actions, recent files, favourites), Files, Notes
 (native), Talk and the reader's Library in the app's own frame, office documents (edited in
-Hearth Office), PDFs and books opened full screen, and Settings (account,
+Hearth Office) and books opened full screen, PDFs on the PDF screen (native), and Settings (account,
 Hearth in the Files app, offline files: storage used, only on Wi-Fi,
 remove all downloads; connecting the device for sync, signing out). On
 phones a floating bar with Home, Files, Notes, Talk and Library, the
@@ -150,7 +150,7 @@ Files:
   download; towards the start, add to or remove from favourites.
 - Search: the names on the device at once, then Hearth's search.
 - Per item: open (Android's viewer for its type through the documents
-  provider; PDFs and books as Hearth's web screens), send a copy, sharing
+  provider; PDFs on the PDF screen; books as Hearth's web screen), send a copy, sharing
   (links with a role, password and end date; people, groups, teams and
   addresses with Can view or Can edit, may share on, stop sharing),
   favourite, make available offline (a folder with everything in it),
@@ -164,8 +164,9 @@ Files:
   saved as one PDF or a picture a page, named "Scan YYYY-MM-DD HH.MM", into
   the folder scans last went to; queued like any upload, so it works
   offline.
-- Office documents, PDFs and books open in one Hearth page the app keeps
+- Office documents and books open in one Hearth page the app keeps
   ready on Wi-Fi, readied for the documents Files shows.
+- PDFs: the PDF screen (below).
 - Transfers: progress, conflicts (Keep both, Replace, Discard), retry and
   cancel; changes made offline that Hearth refused, to drop.
 - In the background (WorkManager): uploads and downloads go on with the
@@ -177,6 +178,24 @@ Files:
   network), write (saved over Hearth's file only if it is still the
   version it started from, a conflict otherwise), create, rename, move,
   delete.
+
+PDF screen (native, over hearth-core-pdf; pages drawn by PdfRenderer):
+- Reading: the pages in a column (pinch to zoom), "3 of 12" with a tap
+  to go to a page, the pages as small pictures, the contents (the PDF's
+  outline), search with the hits listed as they are found.
+- Annotate: pen, highlighter (over the text), text box, rectangle, oval,
+  line, arrow and eraser, in five colours; undo and redo until saved.
+- Fill in: the form a field at a time (text, tick boxes, radio buttons,
+  lists), previous and next, a tap on a field goes to it. Forms that need
+  their scripts open on Hearth's PDF page.
+- Sign: a signature saved on Hearth, or one drawn or typed (saved there
+  too), placed with a press; signed by Hearth with one's own certificate,
+  Hearth's, or the picture alone, with its record kept as on the web.
+- Every change is Hearth's PDF engine in the core, the same as the
+  server's for the web; saved when the screen closes or the app goes to
+  the background, through the upload that replaces only the version the
+  edits began from (a change made elsewhere meanwhile is a conflict in
+  Transfers).
 
 Notes (native, over hearth-core-notes; the same notes as Hearth's web):
 - The list: the folder's name large with how many notes it holds, the
@@ -267,7 +286,10 @@ committed:
                                    (64 MiB down at 40 MB/s, up at 25 MB/s, or
                                    the step fails); needs /dev/kvm
                                    (HN_ONLY=notes: Notes' flow alone, both devices,
-                                   all three modes)
+                                   all three modes; HN_ONLY=pdf: the PDF screen's
+                                   flow and PdfRenderer against the engine, both
+                                   devices, all three modes, and its budgets:
+                                   first page 200 ms, a page turn 16 ms)
     ci/lanes/android.sh release    the release APK (arm64-v8a, R8), unsigned
     ci/lanes/android.sh live       the debug build against a real Hearth with a test
                                    account (HN_LIVE_ORIGIN, HN_LIVE_USER,
@@ -412,8 +434,21 @@ iOS 26 and macOS 26, Swift 6 with strict concurrency.
   removed on delete, sign-out and wipe.
 - Talk and the Library are Hearth's web pages in the app's own bar (the
   page leaves out its header), kept loaded for the session. Office
-  documents, PDFs and books open full screen in one Hearth page the app
+  documents and books open full screen in one Hearth page the app
   keeps ready on Wi-Fi, readied for the documents Files shows.
+- PDFs: the PDF screen, native over hearth-core-pdf with the pages
+  drawn by PDFKit (full screen on iPhone and iPad, a sheet on the Mac):
+  the pages, "3 of 12" with a tap to go to a page, the pages as small
+  pictures, the contents, search with the hits listed as found; annotate
+  (pen, highlighter, text box, rectangle, oval, line, arrow, eraser, five
+  colours, undo and redo); fill in a field at a time (text, tick boxes,
+  radio buttons, lists; previous and next); sign with a saved, drawn or
+  typed signature placed with a press, signed by Hearth with one's own
+  certificate, Hearth's or the picture alone. Every change is the core's
+  engine (the server's edits for the web); saved when the screen closes
+  or the app leaves the front, through the upload that replaces only the
+  version the edits began from. Forms that need their scripts open on
+  Hearth's PDF page.
 - Scan: VisionKit's document camera, saved as one PDF or a picture a
   page, named "Scan YYYY-MM-DD HH.MM", into the folder scans last went to.
 - Remote wipe: when Hearth wipes the device, the app deletes the

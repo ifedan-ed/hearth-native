@@ -75,6 +75,13 @@ struct RootView: View {
             WebSheet(request: screen.request, title: screen.title ?? webTitle(screen.next)) { app.webScreenClosed() }
         }
         #endif
+        // A PDF on the PDF screen: full screen on iPhone and iPad, a large
+        // sheet on the Mac.
+        #if os(iOS)
+        .fullScreenCover(item: pdfScreen) { PdfScreen(model: $0) }
+        #else
+        .sheet(item: pdfScreen) { PdfScreen(model: $0).frame(minWidth: 900, minHeight: 640) }
+        #endif
         .sheet(item: publicLink) { link in
             WebSheet(request: URLRequest(url: link.url), title: "Shared link") { app.routeOpened() }
         }
@@ -111,6 +118,11 @@ extension RootView {
         let path = next.split(separator: "?").first.map(String.init) ?? next
         let apps = app.account?.apps ?? []
         return apps.first { path == $0.path || path.hasPrefix($0.path + "/") }?.name ?? app.account?.instanceName ?? "Hearth"
+    }
+
+    /// The PDF open; closing the screen saves and ends it.
+    private var pdfScreen: Binding<PdfModel?> {
+        Binding(get: { app.pdf }, set: { if $0 == nil { app.closePdf() } })
     }
 
     /// The web screen open; closing the sheet ends it.

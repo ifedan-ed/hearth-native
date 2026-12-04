@@ -86,7 +86,7 @@ private enum class Foot { None, Annotate, Search, Sign }
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun PdfScreen(model: PdfModel, core: HearthInterface, onClose: () -> Unit) {
+fun PdfScreen(model: PdfModel, core: HearthInterface, onClose: () -> Unit, onWeb: (next: String) -> Unit) {
     val scope = rememberCoroutineScope()
     val reader = remember { PdfReaderState() }
     val bitmaps = remember { PageBitmaps() }
@@ -211,6 +211,22 @@ fun PdfScreen(model: PdfModel, core: HearthInterface, onClose: () -> Unit) {
             val lines = text.lines().size
             model.textBox(page, PdfRect(at.x, at.y, at.x + TEXT_BOX_WIDTH, at.y + lines * TEXT_LINE + 8), text)
         }, onDismiss = { textAt = null })
+    }
+    if (model.needsWeb) {
+        AlertDialog(
+            onDismissRequest = { model.needsWeb = false },
+            title = { Text(stringResource(R.string.pdf_needs_scripts)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    model.needsWeb = false
+                    scope.launch {
+                        model.save()
+                        onWeb("/pdf/${model.entry.id}")
+                    }
+                }, modifier = Modifier.testTag("pdf-open-web")) { Text(stringResource(R.string.pdf_open_web)) }
+            },
+            dismissButton = { TextButton(onClick = { model.needsWeb = false }) { Text(stringResource(com.danvics.hearth.shared.R.string.cancel)) } },
+        )
     }
     if (model.askSignatures) {
         AlertDialog(

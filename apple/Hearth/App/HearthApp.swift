@@ -42,6 +42,8 @@ struct HearthApp: App {
                     .task {
                         if let id = LaunchSettings.testOpenNote { NoteRequests.shared.ask(id == "list" ? .show : .open(id)) }
                     }
+                    // Test builds: a PDF opened at start (its budgets).
+                    .task { await PdfBudget.openIfAsked(app) }
                     // The updater asks at start, at a sign-in and whenever
                     // the app comes to the front (the core asks Hearth at
                     // most once a day); only signed in, as Hearth answers.

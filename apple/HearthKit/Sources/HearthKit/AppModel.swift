@@ -35,6 +35,8 @@ public final class AppModel {
     public private(set) var route: LinkRoute?
     /// A web screen shown signed in (a web ticket made it).
     public private(set) var webScreen: WebScreen?
+    /// The PDF open on the PDF screen.
+    public private(set) var pdf: PdfModel?
     /// A short message about something that could not be done (a web
     /// screen while offline), shown once.
     public private(set) var notice: String?
@@ -111,12 +113,22 @@ public final class AppModel {
             // Already signed in: a sign-in link has nothing to do.
             break
         case (.webScreen(let path), .signedIn):
-            Task { await openWeb(path) }
+            openScreen(path)
         default:
             // Folders and web screens wait for sign-in; public links need none.
             route = r
         }
         return true
+    }
+
+    /// A Hearth page from a link: a PDF's (`/pdf/<id>`) on the PDF screen
+    /// when the device knows the file, any other as Hearth's web screen.
+    private func openScreen(_ path: String) {
+        if let entry = pdfEntry(path) {
+            openPdf(entry)
+        } else {
+            Task { await openWeb(path) }
+        }
     }
 
     /// Opens a screen of Hearth's that is not native yet, signed in.
@@ -131,6 +143,35 @@ public final class AppModel {
     /// The web screen was closed.
     public func webScreenClosed() {
         webScreen = nil
+    }
+
+    /// Opens `entry` on the PDF screen (the one open stays when it is the same file).
+    public func openPdf(_ entry: FileEntry) {
+        if pdf?.entry.path == entry.path { return }
+        pdf?.close()
+        let began = ContinuousClock.now
+        let m = PdfModel(core: core, entry: entry, cacheDir: FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0])
+        m.opened = began
+        m.budgets = budgets
+        pdf = m
+        Task { await m.open() }
+    }
+
+    /// The PDF screen closes: it goes at once, its edits are saved behind.
+    public func closePdf() {
+        guard let m = pdf else { return }
+        pdf = nil
+        Task {
+            await m.save()
+            m.close()
+        }
+    }
+
+    /// The file of a PDF's web address, `/pdf/<id>`, when on the device.
+    private func pdfEntry(_ path: String) -> FileEntry? {
+        let parts = path.split(separator: "?")[0].split(separator: "/")
+        guard parts.count == 2, parts[0] == "pdf", let id = Int64(parts[1]) else { return nil }
+        return (try? core.fileEntryById(id: id)) ?? nil
     }
 
     /// Something the app tried failed: shown once, in the core's words.
@@ -191,7 +232,7 @@ public final class AppModel {
         sessionChanged(true)
         if case .webScreen(let path) = route {
             route = nil
-            Task { await openWeb(path) }
+            openScreen(path)
         }
     }
 
@@ -205,6 +246,8 @@ public final class AppModel {
             store.removeAll(prefix: ContactsSetupModel.storePrefix)
         }
         budgets.coldStartAbandoned()
+        pdf?.close()
+        pdf = nil
         files = nil
         notes?.stop()
         notes = nil

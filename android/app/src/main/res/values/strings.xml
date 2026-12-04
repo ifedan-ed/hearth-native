@@ -277,6 +277,8 @@
     <string name="pdf_with_hearth">Hearth certificate</string>
     <string name="pdf_with_own">Own certificate</string>
     <string name="pdf_signed">Signed</string>
+    <string name="pdf_needs_scripts">This form runs scripts</string>
+    <string name="pdf_open_web">Open on the web</string>
     <string name="pdf_signed_level">Signed (%1$s)</string>
     <string name="pdf_tick">Ticked</string>
 </resources>

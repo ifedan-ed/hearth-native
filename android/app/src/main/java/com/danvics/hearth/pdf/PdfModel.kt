@@ -114,6 +114,10 @@ class PdfModel(
     /** A short line to show (a refusal, a failure); cleared when shown. */
     var notice by mutableStateOf<String?>(null)
 
+    /** The form needs its scripts: it is filled on the web (the screen
+     *  offers Hearth's PDF page); cleared when answered. */
+    var needsWeb by mutableStateOf(false)
+
     /** The tool in hand; Read when none. */
     var tool by mutableStateOf(Tool.Read)
 
@@ -393,6 +397,7 @@ class PdfModel(
                     pendingSigned = change
                     askSignatures = true
                 }
+                is PdfException.NeedsScripts -> needsWeb = true
                 else -> notice = failed.words()
             }
             refreshHistory()
