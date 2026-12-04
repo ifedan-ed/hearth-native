@@ -123,9 +123,12 @@ class ScanTest {
             val grid = compose.onNodeWithTag("scan-grid").fetchSemanticsNode().boundsInRoot.topLeft
             val from = compose.onNodeWithTag("scan-page:2").fetchSemanticsNode().boundsInRoot.center - grid
             val to = compose.onNodeWithTag("scan-page:1").fetchSemanticsNode().boundsInRoot.center - grid
+            // The long press's timeout runs on the test's clock, which
+            // stands still while events are sent: it is moved on between
+            // the press and the drag.
+            compose.onNodeWithTag("scan-grid").performTouchInput { down(from) }
+            compose.mainClock.advanceTimeBy(1_000)
             compose.onNodeWithTag("scan-grid").performTouchInput {
-                down(from)
-                advanceEventTime(900)
                 moveTo(from + Offset(-8f, 0f), delayMillis = 50)
                 moveTo(to, delayMillis = 200)
                 moveTo(to + Offset(-4f, 0f), delayMillis = 100)

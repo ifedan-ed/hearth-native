@@ -47,6 +47,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -202,9 +203,13 @@ private fun PageGrid(
     var drift by remember { mutableStateOf(Offset.Zero) }
     val earlier = stringResource(R.string.move_earlier)
     val later = stringResource(R.string.move_later)
+    // The gesture reads the latest pages: keyed on them it would start
+    // again at each move, ending a drag after its first step.
+    val current by rememberUpdatedState(pages)
+    val move by rememberUpdatedState(onMove)
     LazyVerticalGrid(
         GridCells.Adaptive(104.dp),
-        modifier.fillMaxWidth().testTag("scan-grid").pointerInput(pages) {
+        modifier.fillMaxWidth().testTag("scan-grid").pointerInput(Unit) {
             detectDragGesturesAfterLongPress(
                 onDragStart = { at ->
                     val hit = grid.layoutInfo.visibleItemsInfo.firstOrNull { item ->
@@ -218,7 +223,7 @@ private fun PageGrid(
                     change.consume()
                     val id = dragged ?: return@detectDragGesturesAfterLongPress
                     drift += by
-                    val from = pages.indexOfFirst { it.id == id }
+                    val from = current.indexOfFirst { it.id == id }
                     val me = grid.layoutInfo.visibleItemsInfo.firstOrNull { it.key == id } ?: return@detectDragGesturesAfterLongPress
                     val centre = Offset(me.offset.x + me.size.width / 2f, me.offset.y + me.size.height / 2f) + drift
                     val over = grid.layoutInfo.visibleItemsInfo.firstOrNull { item ->
@@ -226,12 +231,12 @@ private fun PageGrid(
                             centre.x.toInt() in item.offset.x until item.offset.x + item.size.width &&
                             centre.y.toInt() in item.offset.y until item.offset.y + item.size.height
                     } ?: return@detectDragGesturesAfterLongPress
-                    val to = pages.indexOfFirst { it.id == over.key }
+                    val to = current.indexOfFirst { it.id == over.key }
                     if (from >= 0 && to >= 0) {
                         // The page now lies where it is drawn: the drift
                         // starts again from its new place.
                         drift += Offset((me.offset.x - over.offset.x).toFloat(), (me.offset.y - over.offset.y).toFloat())
-                        onMove(from, to)
+                        move(from, to)
                     }
                 },
                 onDragEnd = { dragged = null; drift = Offset.Zero },
