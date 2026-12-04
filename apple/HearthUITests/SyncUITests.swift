@@ -172,6 +172,8 @@ extension HearthUITests {
         item.click()
         if !panel.waitForExistence(timeout: 10) {
             shot("failed", "panel", query: false)
+            // What the app showed instead, for the log.
+            print("sync: no panel after a click on \(item.debugDescription)\n\(app.debugDescription)")
             XCTFail("the panel did not open", file: file, line: line)
         }
         return panel
