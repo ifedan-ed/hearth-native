@@ -12,8 +12,8 @@
 //                        hearth-sync-standin, whose scene the UI tests set
 //                        with HEARTH_STANDIN_SCENE and HEARTH_STANDIN_GRANT
 //                        in the app's environment, which the service gets)
-//   HEARTH_TEST_RESET=1  every account signed out and the state folder
-//                        emptied at start
+//   HEARTH_TEST_RESET=1  every account signed out, the state folder
+//                        emptied and the last server forgotten at start
 //   HEARTH_TEST_NO_BROWSER=1 the grant's page is not opened in the
 //                        system browser (the UI tests drive the app only)
 
@@ -78,6 +78,10 @@ final class SyncHost {
         // any window that would apply it.
         LaunchSettings.applyTestAppearance()
         let (config, program, reset) = (config.path, program, Self.testReset)
+        if reset {
+            // The test's start is a first start: no server offered again.
+            UserDefaults.standard.removeObject(forKey: Self.lastServerKey)
+        }
         let made: Result<SyncDesktop, any Error> = await Task.detached(priority: .userInitiated) {
             Result {
                 if reset {

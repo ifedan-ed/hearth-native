@@ -189,12 +189,14 @@ extension HearthUITests {
     private func waitForState(_ label: String, file: StaticString = #filePath, line: UInt = #line) {
         let state = element("sync.state")
         let deadline = Date().addingTimeInterval(20)
+        // The Mac gives a text's words as its value (iOS as its label).
+        func read() -> String { state.exists ? (state.value as? String ?? state.label) : "nothing" }
         while Date() < deadline {
-            if state.exists && state.label == label { return }
+            if read() == label { return }
             Thread.sleep(forTimeInterval: 0.2)
         }
         shot("failed", "state-\(label)", query: false)
-        XCTFail("the state never read \(label) (it read \(state.exists ? state.label : "nothing"))", file: file, line: line)
+        XCTFail("the state never read \(label) (it read \(read()))", file: file, line: line)
     }
 
     /// Whether the element `id` is gone within the time given.
