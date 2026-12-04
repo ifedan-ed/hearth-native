@@ -117,8 +117,16 @@ struct NoteScreen: View {
             for i in 0..<n {
                 let key = i % 6 == 5 ? " " : "a"
                 #if os(iOS)
-                c.textView.insertText(key)
+                // UIKit's keyboard asks the delegate before it inserts a
+                // key; insertText called from code skips that question,
+                // so the keystroke would never begin. Asked here as the
+                // keyboard asks it, then inserted: the same handling.
+                let tv = c.textView
+                if tv.delegate?.textView?(tv, shouldChangeTextIn: tv.selectedRange, replacementText: key) ?? true {
+                    tv.insertText(key)
+                }
                 #else
+                // AppKit's insertText asks the delegate itself.
                 c.textView.insertText(key, replacementRange: NSRange(location: NSNotFound, length: 0))
                 #endif
                 try? await Task.sleep(for: .milliseconds(40))

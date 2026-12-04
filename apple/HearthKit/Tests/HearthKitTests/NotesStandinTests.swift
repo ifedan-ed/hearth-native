@@ -35,7 +35,10 @@ struct NotesStandinTests {
         notes.show(.all)
         await notes.refresh()
         try await eventually { notes.groups.first?.rows.contains { $0.title == "Groceries" } ?? false }
-        #expect(notes.groups.first?.title == "Today")
+        // Groceries was changed 40 minutes before the stand-in started:
+        // today, unless the day began since (a run just after midnight).
+        let today = Calendar.current.startOfDay(for: Date()) < Date().addingTimeInterval(-40 * 60)
+        #expect(notes.groups.first?.title == (today ? "Today" : "Previous 7 Days"))
         #expect(notes.books.map(\.name).contains("Personal"))
 
         // Never opened on this device: its lines come with the first sync
