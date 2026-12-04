@@ -58,20 +58,24 @@ apks=android/app/build/outputs/apk
 talk_apks=android/talk/build/outputs/apk
 
 # Gradle as the image has it (8.14.3, no wrapper jar in git). The lane's
-# builds are test builds: the core's speed-lane switch is on
-# (LiveTransferSpeed calls it); releases (fastlane) set it off.
+# test builds have the core's speed-lane switch on (LiveTransferSpeed
+# calls it); its release step and fastlane's builds have it off. Either
+# way coreSwitchCheck, before every build, fails one whose core disagrees
+# (docs/decisions.md, "The speed lane's switch").
 gradle_() {
   local abis=$1; shift
   (cd android && gradle --no-daemon --console=plain --stacktrace -Phearth.abis="$abis" -Phearth.speedLane=on "$@")
 }
 
+# gradle_release ABIS ARGS: as gradle_, the switch off, as a release ships.
+gradle_release() {
+  local abis=$1; shift
+  (cd android && gradle --no-daemon --console=plain --stacktrace -Phearth.abis="$abis" -Phearth.speedLane=off "$@")
+}
+
 build() {
   step build
   local rc=0
-  # A release's core first (speed lane off): coreSwitchCheck fails if the
-  # speed lane's switch is in it, so every lane run checks what a release
-  # would ship before building its own test builds (on).
-  (cd android && gradle --no-daemon --console=plain --stacktrace -Phearth.abis=x86_64 -Phearth.speedLane=off :shared:coreSwitchCheck)
   # --continue: every module's lint report is written, failing or not.
   gradle_ x86_64 --continue assembleDebug assembleBenchmark assembleDebugAndroidTest lintDebug || rc=$?
   rm -rf "$out/apks" && mkdir -p "$out/apks"
@@ -98,7 +102,7 @@ unit() {
 
 release() {
   step release
-  gradle_ arm64-v8a assembleRelease
+  gradle_release arm64-v8a assembleRelease
   rm -rf "$out/release" && mkdir -p "$out/release"
   cp "$apks/release/app-release-unsigned.apk" "$out/release/"
   cp "$talk_apks/release/talk-release-unsigned.apk" "$out/release/"

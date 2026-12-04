@@ -2,6 +2,28 @@
 
 Choices with lasting effect, and why. Newest first.
 
+## The speed lane's switch (2026-12-04)
+
+The live speed lane times one stream against ranged downloads through a
+core switch, `set_downloads_one_stream_for_test`. A shipped app must not
+have it, and the lane must, so:
+
+- The switch exists only with the FFI's `speed-lane` feature. Gradle's
+  `hearth.speedLane` (on or off, required, no default) picks it for the
+  device libraries and for the host library the Kotlin bindings come
+  from.
+- `coreSwitchCheck` runs before every build of the shared module and
+  reads what was built: llvm-nm on each ABI's libhearth_core.so and the
+  generated Kotlin bindings. Off with the switch present, or on with it
+  missing, fails the build with one line. There is no way to skip it.
+- Off is checked only where a release core is built anyway, so it costs
+  no extra build and checks the build that ships: the lane's release
+  step (`ci/lanes/android.sh release`, part of the test machine's full lane) and
+  fastlane's release and Play builds. The debug lanes (android-quick,
+  android-ui, GitHub's android workflow) build with on, for
+  LiveTransferSpeed, and check that side. A separate off pass in every
+  debug lane cost about 7 minutes on EAS and was dropped.
+
 ## In-app updates (2026-12-01)
 
 Maintainer: native code cannot be replaced over the air, so the apps check
