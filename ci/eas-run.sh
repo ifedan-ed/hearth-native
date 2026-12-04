@@ -39,6 +39,15 @@
 # commit and the core's hash written beside them. Nothing is built on
 # this server, and nothing goes through the public mirror.
 #
+# Two more forms, for the account's queue (each runs eas-cli in a project
+# folder of its own under .work/eas/, as ci/eas-fetch.sh does):
+#   ci/eas-run.sh runs                    recent builds and workflow runs
+#                                         with their status (reads only)
+#   ci/eas-run.sh cancel build|workflow ID  cancels one: an Apple job is a
+#                                         build, an Android job a
+#                                         workflow run (what eas-run
+#                                         printed: "build ..." or "run ...")
+#
 # Prints the build's (an Android job: the workflow run's) id and page, and
 # the command that waits for it and brings its screenshots back
 # (ci/eas-fetch.sh).
@@ -50,7 +59,37 @@
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
 jobs="quick|talk-iphone|full-iphone|talk-adhoc|android-quick|android-ui"
-[ $# = 2 ] || { echo "usage: ci/eas-run.sh CHECKOUT $jobs" >&2; exit 2; }
+
+# eas-cli in a project folder of its own (it refuses to run outside one).
+in_project() {
+  # shellcheck source=/dev/null
+  . "$here/ci/eas/settings.sh"
+  local project="$here/.work/eas/project"
+  mkdir -p "$project"
+  eas_project_files "$project"
+  (cd "$project" && EAS_NO_VCS=1 EAS_PROJECT_ROOT="$project" eas "$@" < /dev/null)
+}
+case "${1:-}" in
+  runs)
+    echo "builds:"
+    in_project build:list --limit 10 --json --non-interactive |
+      jq -r '.[] | [.id, .platform, .status, .createdAt, (.message // "")] | @tsv'
+    echo "workflow runs:"
+    in_project workflow:runs --limit 10 --json |
+      jq -r '.[] | [.id, (.workflowFileName // .workflowName // ""), .status, (.startedAt // .createdAt // "")] | @tsv'
+    exit 0
+    ;;
+  cancel)
+    [ $# = 3 ] || { echo "usage: ci/eas-run.sh cancel build|workflow ID" >&2; exit 2; }
+    case "$2" in
+      build) in_project build:cancel "$3" --non-interactive ;;
+      workflow) in_project workflow:cancel "$3" --non-interactive ;;
+      *) echo "cancel takes build or workflow, not $2" >&2; exit 2 ;;
+    esac
+    exit
+    ;;
+esac
+[ $# = 2 ] || { echo "usage: ci/eas-run.sh CHECKOUT $jobs | runs | cancel build|workflow ID" >&2; exit 2; }
 checkout="$(cd "$1" && pwd)"
 job=$2
 case "$job" in
