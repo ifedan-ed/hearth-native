@@ -390,14 +390,16 @@ notes_speed() {
   adb install -r -d "$apks/debug/app-debug.apk" >/dev/null
 }
 
-# The PDF screen's budgets (HN_ONLY=pdf, the phone), on the benchmark
+# The PDF screen's budgets (HN_ONLY=pdf, the phone and the tablet: its
+# large pages draw fewer ahead, PageBitmaps.kt pagesAhead), on the benchmark
 # build signed in with StartupPrepare's cache: the long PDF opened twice
 # (the second from the device's copy) and its pages turned by flings.
 # Judged: the first page on screen within 200 ms of the tap from the
 # copy, and every page turn's picture ready within a frame (16 ms;
 # pages near the one in view are drawn ahead).
 pdf_speed() {
-  step pdf budgets
+  local dev=$1
+  step "pdf budgets ($dev)"
   instrument pdf-prepare -e class com.danvics.hearth.StartupPrepare
   adb install -r -d "$apks/benchmark/app-benchmark.apk" >/dev/null
   adb shell cmd package compile -f -m speed-profile $pkg >/dev/null
@@ -415,21 +417,21 @@ pdf_speed() {
     sleep 1
     # The reader's memory after the flings (pages drawn ahead are held in
     # a cache of an eighth of the app's heap; the ones far behind age out).
-    [ "$round" = 2 ] && adb shell dumpsys meminfo $pkg | tr -d '\r' \
-      | awk '/TOTAL PSS:/ { printf "speed-pdf-reader-pss-mb %.0f (informational)\n", $3 / 1024 }' | tee -a "$out/budgets.txt"
+    if [ "$round" = 2 ]; then adb shell dumpsys meminfo $pkg | tr -d '\r' \
+      | awk -v dev="$dev" '/TOTAL PSS:/ { printf "speed-pdf-reader-pss-mb %.0f (%s; informational)\n", $3 / 1024, dev }' | tee -a "$out/budgets.txt"; fi
     adb shell input keyevent KEYCODE_BACK; sleep 2
   done
-  adb logcat -d -s hearth.timing:I | sed -n 's/.*hearth.timing: //p' > "$out/pdf-speed.txt"
-  awk '
+  adb logcat -d -s hearth.timing:I | sed -n 's/.*hearth.timing: //p' > "$out/pdf-speed-$dev.txt"
+  awk -v dev="$dev" '
     $1 == "pdf-first-page" { first = $2 }
     $1 == "pdf-page-turn" { v = $2 + 0; n++; s += v; if (v > m) m = v; if ($3 == "cached") c++ }
     END {
-      printf "speed-pdf-first-page-ms %s (target 200; from the copy)\n", first
-      if (n) printf "speed-pdf-page-turn-max-ms %.1f (mean %.1f, %d turns, %d ready ahead; target 16)\n", m, s / n, n, c
-      else print "speed-pdf-page-turn-max-ms none"
-    }' "$out/pdf-speed.txt" | tee -a "$out/budgets.txt"
+      printf "speed-pdf-first-page-ms %s (%s; target 200; from the copy)\n", (first == "" ? "none" : first), dev
+      if (n) printf "speed-pdf-page-turn-max-ms %.1f (%s; mean %.1f, %d turns, %d ready ahead; target 16)\n", m, dev, s / n, n, c
+      else print "speed-pdf-page-turn-max-ms none (" dev ")"
+    }' "$out/pdf-speed-$dev.txt" | tee -a "$out/budgets.txt"
   grep -E '^speed-pdf' "$out/budgets.txt" | awk '
-    /^speed-pdf-first-page-ms/ && ($2 == "" || $2 + 0 > 200) { bad = 1 }
+    /^speed-pdf-first-page-ms/ && ($2 == "none" || $2 + 0 > 200) { bad = 1 }
     /^speed-pdf-page-turn-max-ms/ && ($2 == "none" || $2 + 0 > 16) { bad = 1 }
     END { exit bad }' || { failed+=(pdf-budgets); echo "PDF over budget" >&2; }
   adb install -r -d "$apks/debug/app-debug.apk" >/dev/null
@@ -800,7 +802,7 @@ emulator_() {
   fi
   # HN_ONLY=pdf: the PDF screen alone: its flow (PdfFlowTest) on the phone
   # and the tablet in light, dark and large, PdfRenderer and the engine
-  # agreeing (PdfAgreementTest), and on the phone its budgets.
+  # agreeing (PdfAgreementTest), and on both its budgets.
   if [ "${HN_ONLY:-}" = pdf ]; then
     for d in phone:pixel_7 tablet:pixel_tablet; do
       step "pdf on ${d%%:*}"
@@ -813,7 +815,7 @@ emulator_() {
         instrument "${d%%:*}-$m" -e class com.danvics.hearth.PdfFlowTest
       done
       mode light
-      [ "${d%%:*}" = phone ] && pdf_speed
+      pdf_speed "${d%%:*}"
       pull_shots
       halt
     done
