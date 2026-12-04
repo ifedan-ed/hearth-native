@@ -632,6 +632,8 @@ office_tests() {
     instrument "$1-$m" -e class com.danvics.hearth.OfficeFlowTest
   done
   pull_shots
+  # How long each hand-over took, tap to file on Hearth (ms), per mode.
+  grep -H office-import "$shots"/budgets-*.txt 2>/dev/null || true
 }
 
 device_tests() {

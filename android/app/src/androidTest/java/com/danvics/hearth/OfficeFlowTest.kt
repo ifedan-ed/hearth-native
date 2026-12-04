@@ -131,9 +131,15 @@ class OfficeFlowTest {
                     .filter { compose.onAllNodes(hasTestTag(it), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
                 error("$path was not made (shown: $shown)")
             }
-            Thread.sleep(200)
+            Thread.sleep(100)
         }
     }
+
+    /** How long a hand-over took, from the tap on Open to the file on
+     *  Hearth, in the budgets beside the shots (measured, not judged
+     *  here: the stat is asked every 100 ms, so to within that). */
+    private fun imported(name: String, tapped: Long) =
+        Device.record(name, (System.nanoTime() - tapped) / 1e6)
 
     /** The text of the Office dialogs' error, if one shows. */
     private fun said(): String = compose.onAllNodes(hasTestTag("office-error"), useUnmergedTree = true).fetchSemanticsNodes()
@@ -204,8 +210,10 @@ class OfficeFlowTest {
             // The whole destination, never cut short, and Change still there.
             destinationShownWhole()
             Device.shot("office-import")
+            val tapped = System.nanoTime()
             compose.onNodeWithTag("office-import-open").performClick()
             val minutes = idOf("$deep/Minutes.docx")
+            imported("office-import", tapped)
             compose.webPage("/office/$minutes")
             Device.shot("office-import-opened")
             // An edit in the editor saves to that file on Hearth.
@@ -223,8 +231,11 @@ class OfficeFlowTest {
             compose.until("office-import-open")
             oneActivityTookIt(main)
             destinationShownWhole()
+            val again = System.nanoTime()
             compose.onNodeWithTag("office-import-open").performClick()
-            compose.webPage("/office/${idOf("$deep/Minutes (2).docx")}")
+            val second = idOf("$deep/Minutes (2).docx")
+            imported("office-import-again", again)
+            compose.webPage("/office/$second")
             compose.backIfShown()
 
             // New Typst document: a letter, opened in the Typst editor
