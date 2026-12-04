@@ -23,6 +23,8 @@ import com.danvics.hearth.talk.model.CoreTalk
 import com.danvics.hearth.talk.model.KeyState
 import com.danvics.hearth.talk.model.TalkEvent
 import com.danvics.hearth.talk.platform.CallPush
+import com.danvics.hearth.talk.platform.LockedBlank
+import com.danvics.hearth.talk.platform.rememberLocked
 import com.danvics.hearth.talk.platform.Media
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -62,7 +64,14 @@ fun TalkRoot(core: TalkCore, passkeys: PasskeyPrompt, onServerKept: () -> Unit) 
     val session: SessionModel = viewModel(key = "session-${core.origin}") { SessionModel(core.hearth, core.events) }
     val state by session.session.collectAsState()
     val signedIn = state as? SessionState.SignedIn
+    // Over the lock screen (a call rings or is live) only the call shows
+    // (LockScreen): the shell draws it; every other screen stays out.
+    val locked = rememberLocked()
     TalkTheme(primary = signedIn?.account?.primary.orEmpty()) {
+        if (locked && signedIn == null) {
+            LockedBlank()
+            return@TalkTheme
+        }
         when (val s = state) {
             SessionState.SignedOut -> {
                 val model: SignInModel = viewModel(key = "signin-${core.origin}") { SignInModel(core.hearth, session) }
@@ -94,7 +103,7 @@ fun TalkRoot(core: TalkCore, passkeys: PasskeyPrompt, onServerKept: () -> Unit) 
                         null
                     }
                 }
-                if (talk == null) Unavailable() else SignedIn(talk, s.account.displayName, core.origin, passkeys, session::signOut)
+                if (talk == null) Unavailable() else SignedIn(talk, s.account.displayName, core.origin, passkeys, locked, session::signOut)
             }
         }
     }
@@ -106,7 +115,7 @@ fun TalkRoot(core: TalkCore, passkeys: PasskeyPrompt, onServerKept: () -> Unit) 
  * device has no key and Hearth keeps no sealed copy, the passkey opens it.
  */
 @Composable
-private fun SignedIn(talk: CoreTalk, name: String, origin: String, passkeys: PasskeyPrompt, onSignOut: () -> Unit) {
+private fun SignedIn(talk: CoreTalk, name: String, origin: String, passkeys: PasskeyPrompt, locked: Boolean, onSignOut: () -> Unit) {
     val context = LocalContext.current
     var key by remember { mutableStateOf(talk.keyState()) }
     LaunchedEffect(talk) {
@@ -124,7 +133,7 @@ private fun SignedIn(talk: CoreTalk, name: String, origin: String, passkeys: Pas
         onStopOrDispose { talk.stop() }
     }
     if (key == KeyState.NeedsPasskey) {
-        Unlock(talk, passkeys) { key = it }
+        if (locked) LockedBlank() else Unlock(talk, passkeys) { key = it }
         return
     }
     val parts = remember(talk) {
@@ -134,7 +143,7 @@ private fun SignedIn(talk: CoreTalk, name: String, origin: String, passkeys: Pas
             newCall = { LiveKitEngine(context).let { it to it } },
         )
     }
-    TalkShell(parts, origin.removePrefix("https://"), onSignOut)
+    TalkShell(parts, origin.removePrefix("https://"), locked, onSignOut)
 }
 
 /** The passkey opens Talk's key (its PRF output, through Credential Manager). */

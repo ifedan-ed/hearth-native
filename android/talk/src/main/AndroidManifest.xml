@@ -39,12 +39,13 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.Talk">
 
+        <!-- Never showWhenLocked or turnScreenOn here: the activity sets
+             them itself only while a call rings or is live, and then draws
+             only the call (platform/LockScreen.kt). -->
         <activity
             android:name=".app.TalkActivity"
             android:exported="true"
             android:launchMode="singleTask"
-            android:showWhenLocked="true"
-            android:turnScreenOn="true"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

@@ -329,6 +329,10 @@ docs/design.md (Hearth Talk) has the look.
   the full-screen incoming call, headsets, the audio route); the other
   person full screen, one's own camera in the corner, microphone,
   speaker, camera and end.
+  Over the lock screen the app shows only for a call, ringing (the
+  caller, Answer, Decline) or live, and only the call: chats and
+  settings wait for the unlock. Only the ringing call's own Answer
+  joins a call; an intent from another app opens the app and no more.
   Calls ring a closed app from Hearth's call push (the FCM token given to
   Hearth at sign-in; the push read by the core); the app's Firebase set-up
   is still to come.

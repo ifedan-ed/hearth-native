@@ -60,7 +60,10 @@ import com.danvics.hearth.talk.list.Pictures
 import com.danvics.hearth.talk.list.pictureKey
 import com.danvics.hearth.talk.model.TalkEvent
 import com.danvics.hearth.talk.model.Times
+import com.danvics.hearth.talk.call.RingingScreen
 import com.danvics.hearth.talk.platform.Calls
+import com.danvics.hearth.talk.platform.LockScreen
+import com.danvics.hearth.talk.platform.LockedBlank
 import com.danvics.hearth.talk.platform.Media
 import com.danvics.hearth.talk.settings.SettingsScreen
 import com.danvics.hearth.talk.ui.talkColours
@@ -92,20 +95,21 @@ internal object OnCall {
  * The signed-in app: the navigation bar (Chats, Calls, Settings), the
  * open chat over the list on a phone or beside it on a tablet, New chat,
  * the attach sheet and the call. Calls go through the system's call
- * handling (Calls); the core's incoming calls ring there.
+ * handling (Calls); the core's incoming calls ring there. While the lock
+ * screen is up ([locked]) only a call shows, live or ringing (LockScreen).
  */
 @Composable
-fun TalkShell(parts: TalkParts, server: String, onSignOut: () -> Unit) {
+fun TalkShell(parts: TalkParts, server: String, locked: Boolean, onSignOut: () -> Unit) {
     val tone = parts.tone
     if (tone != null) {
-        androidx.compose.runtime.CompositionLocalProvider(com.danvics.hearth.talk.ui.LocalTone provides tone) { Shell(parts, server, onSignOut) }
+        androidx.compose.runtime.CompositionLocalProvider(com.danvics.hearth.talk.ui.LocalTone provides tone) { Shell(parts, server, locked, onSignOut) }
     } else {
-        Shell(parts, server, onSignOut)
+        Shell(parts, server, locked, onSignOut)
     }
 }
 
 @Composable
-private fun Shell(parts: TalkParts, server: String, onSignOut: () -> Unit) {
+private fun Shell(parts: TalkParts, server: String, locked: Boolean, onSignOut: () -> Unit) {
     val talk = parts.talk
     val context = LocalContext.current
     val times = remember { Times(ZoneId.systemDefault(), System::currentTimeMillis) }
@@ -143,6 +147,21 @@ private fun Shell(parts: TalkParts, server: String, onSignOut: () -> Unit) {
     call?.let { args ->
         CallHost(parts, args, pictures) { OnCall.args.value = null }
         return
+    }
+    // The lock screen up and no call on the screen: the ringing call, or
+    // nothing of the account.
+    val system by Calls.connection.collectAsState()
+    val ringing = system?.takeIf { it.state == android.telecom.Connection.STATE_RINGING }
+    when (LockScreen.view(locked, onCall = false, ringing = ringing != null)) {
+        LockScreen.View.Ringing -> {
+            ringing?.let { c -> RingingScreen(c.name, c.video, onAnswer = { Calls.answer(context, c.answerToken) }, onDecline = c::onReject) }
+            return
+        }
+        LockScreen.View.Nothing -> {
+            LockedBlank()
+            return
+        }
+        LockScreen.View.App, LockScreen.View.Call -> Unit
     }
     if (newChat) {
         BackHandler { newChat = false }

@@ -65,7 +65,8 @@ object Calls {
      */
     const val EXTRA_ANSWER = "talk.call.answer"
 
-    /** The call the system knows of now (one at a time). */
+    /** The call the system knows of now (one at a time): ringing, dialing
+     *  or live; null once it is over (the lock screen rule reads this). */
     private val current = MutableStateFlow<TalkConnection?>(null)
     val connection: StateFlow<TalkConnection?> = current.asStateFlow()
 
@@ -154,6 +155,12 @@ object Calls {
     @Suppress("DEPRECATION")
     fun speaker(on: Boolean) {
         current.value?.setAudioRoute(if (on) CallAudioState.ROUTE_SPEAKER else CallAudioState.ROUTE_WIRED_OR_EARPIECE)
+    }
+
+    /** [c] is over (declined, missed, answered elsewhere, ended): no
+     *  longer the system's call. */
+    internal fun gone(c: TalkConnection) {
+        current.compareAndSet(c, null)
     }
 
     internal fun created(c: TalkConnection) {
@@ -274,6 +281,11 @@ class TalkConnection(
         setCallerDisplayName(name, TelecomManager.PRESENTATION_ALLOWED)
         setAddress(Uri.fromParts("talk", roomId.toString(), null), TelecomManager.PRESENTATION_ALLOWED)
         videoState = if (video) android.telecom.VideoProfile.STATE_BIDIRECTIONAL else android.telecom.VideoProfile.STATE_AUDIO_ONLY
+    }
+
+    /** Over, however it ended: the app's record of the call goes with it. */
+    override fun onStateChanged(state: Int) {
+        if (state == STATE_DISCONNECTED) Calls.gone(this)
     }
 
     override fun onShowIncomingCallUi() = Calls.ring(context, this)

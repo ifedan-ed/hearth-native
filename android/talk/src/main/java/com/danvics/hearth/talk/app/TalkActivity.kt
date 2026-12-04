@@ -9,7 +9,11 @@ import com.danvics.hearth.platform.CredentialManagerPasskeys
 import com.danvics.hearth.signin.ServerChoice
 import com.danvics.hearth.signin.ServerScreen
 import com.danvics.hearth.talk.R
+import androidx.lifecycle.lifecycleScope
 import com.danvics.hearth.talk.platform.Calls
+import com.danvics.hearth.talk.platform.LockedBlank
+import com.danvics.hearth.talk.platform.rememberLocked
+import kotlinx.coroutines.launch
 import com.danvics.hearth.talk.ui.TalkTheme
 
 /**
@@ -21,18 +25,29 @@ import com.danvics.hearth.talk.ui.TalkTheme
  * It is the launcher's activity, so any app can start it with any
  * extras: the only extra it acts on is the ringing call's own answer
  * token ([Calls.answer]), which nothing outside this process knows.
+ *
+ * Over the lock screen it shows only while the system holds a call of
+ * Talk's (ringing or live), and then only the call (LockScreen).
  */
 class TalkActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         answered(intent)
+        // Over the lock screen, and the screen on, for a call and no
+        // longer: set as the system's call comes and goes.
+        lifecycleScope.launch {
+            Calls.connection.collect { call ->
+                setShowWhenLocked(call != null)
+                setTurnScreenOn(call != null)
+            }
+        }
         Samples.of(this, intent)?.let { parts ->
-            setContent { TalkTheme("") { TalkShell(parts, SAMPLE_SERVER, onSignOut = {}) } }
+            setContent { TalkTheme("") { TalkShell(parts, SAMPLE_SERVER, rememberLocked(), onSignOut = {}) } }
             return
         }
         val origin = ServerChoice.chosen(this) ?: run {
-            setContent { ServerScreen(com.danvics.hearth.ui.AppIconLayers(R.drawable.ic_launcher_background, R.drawable.ic_launcher_foreground), onKept = ::recreate) }
+            setContent { if (rememberLocked()) LockedBlank() else ServerScreen(com.danvics.hearth.ui.AppIconLayers(R.drawable.ic_launcher_background, R.drawable.ic_launcher_foreground), onKept = ::recreate) }
             return
         }
         val core = (application as TalkApplication).services(origin)
