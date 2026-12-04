@@ -5,9 +5,9 @@ import android.content.Intent
 import android.content.res.Configuration
 import android.os.Bundle
 import android.view.Gravity
-import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import android.widget.LinearLayout
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.foundation.layout.Box
@@ -25,7 +25,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ComposeView
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -79,7 +78,7 @@ class ReaderActivity : FragmentActivity() {
     }
 
     private var sheet by mutableStateOf(Sheet.None)
-    private var look by mutableStateOf(ReaderLook(ReaderLook.AUTO, 1.0))
+    private var look by mutableStateOf(ReaderLook(ReaderLook.AUTO))
     private val snackbar = SnackbarHostState()
 
     /** The chapter Contents asked for, until it shows (the jump's span). */
@@ -108,29 +107,37 @@ class ReaderActivity : FragmentActivity() {
         super.onCreate(if (factory != null) savedInstanceState else null)
         look = ReaderLook.of(this)
 
-        val root = FrameLayout(this)
+        // A column: the reader's bar, the pages, the reader's foot. The
+        // pages end where the bars begin, so no line of the book is ever
+        // under them (the bars keep clear of the system's own; the pages
+        // of the cutout at the sides). The loading wheel and the messages
+        // float over the pages.
+        val primary = runCatching { core.account()?.primary }.getOrNull().orEmpty()
+        val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        column.addView(
+            ComposeView(this).apply { setContent { HearthTheme(primary) { Top() } } },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT),
+        )
         val pages = FragmentContainerView(this).apply { id = R.id.reader_pages }
-        root.addView(pages, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        // The text keeps clear of the system's bars and of the reader's
-        // own (always shown, as the web's): the page's colour runs under them.
-        ViewCompat.setOnApplyWindowInsetsListener(pages) { _, insets ->
-            systemBars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
-            fitPages()
+        column.addView(pages, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        ViewCompat.setOnApplyWindowInsetsListener(pages) { v, insets ->
+            val sides = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+            v.setPadding(sides.left, 0, sides.right, 0)
             insets
         }
-        this.pages = pages
-        val primary = runCatching { core.account()?.primary }.getOrNull().orEmpty()
-        root.addView(
-            ComposeView(this).apply { setContent { HearthTheme(primary) { Top() } } },
-            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP),
-        )
-        root.addView(
+        column.addView(
             ComposeView(this).apply { setContent { HearthTheme(primary) { Foot() } } },
-            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM),
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT),
         )
+        val root = FrameLayout(this)
+        root.addView(column, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         root.addView(
             ComposeView(this).apply { setContent { HearthTheme(primary) { Middle() } } },
             FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER),
+        )
+        root.addView(
+            ComposeView(this).apply { setContent { HearthTheme(primary) { Messages() } } },
+            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM),
         )
         setContentView(root)
         paintBackground()
@@ -155,6 +162,10 @@ class ReaderActivity : FragmentActivity() {
             initialLocator = model.initial,
             initialPreferences = look.preferences(dark()),
             paginationListener = Loaded,
+            // The pages keep clear of the bars by the layout: Readium adds
+            // no inset padding of its own (it put the cutout's height again
+            // above the text).
+            configuration = EpubNavigatorFragment.Configuration(shouldApplyInsetsPadding = false),
         )
         model.factory = factory
         supportFragmentManager.fragmentFactory = factory
@@ -277,7 +288,6 @@ class ReaderActivity : FragmentActivity() {
     private fun Top() {
         val b = model.book
         ReaderBar(
-            modifier = Modifier.onSizeChanged { topBar = it.height; fitPages() },
             title = b?.title ?: intent.getStringExtra(TITLE).orEmpty(),
             onBack = { finish() },
             onContents = { sheet = Sheet.Contents },
@@ -315,7 +325,6 @@ class ReaderActivity : FragmentActivity() {
         Box {
             ReaderFoot(
                 shown = model.ready,
-                modifier = Modifier.onSizeChanged { footBar = it.height; fitPages() },
                 chapter = model.chapter?.let { c -> b?.toc?.lastOrNull { it.chapter <= c }?.title ?: b?.chapters?.getOrNull(c.toInt())?.title }.orEmpty(),
                 percent = model.percent.toInt().coerceIn(0, 100),
                 aloud = mine,
@@ -324,8 +333,13 @@ class ReaderActivity : FragmentActivity() {
                 onNext = { Aloud.current?.next() },
                 onStop = { Aloud.stop() },
             )
-            SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 72.dp))
         }
+    }
+
+    /** The reader's messages, over the pages above the foot. */
+    @androidx.compose.runtime.Composable
+    private fun Messages() {
+        SnackbarHost(snackbar, Modifier.navigationBarsPadding().padding(bottom = 72.dp))
     }
 
     /** Opening (a spinner), or the book could not be opened. */
@@ -380,22 +394,6 @@ class ReaderActivity : FragmentActivity() {
             Timings.end(LibraryModel.OPEN_SPAN)
             // A chapter not yet loaded by the pager drawn at its place.
             Timings.step(LibraryModel.JUMP_SPAN, "page-loaded")
-        }
-    }
-
-    private lateinit var pages: View
-    private var systemBars = androidx.core.graphics.Insets.NONE
-    private var topBar = 0
-    private var footBar = 0
-
-    /** The pages between the bars (the reader's, or the system's where
-     *  they are taller): set again only when a height changes. */
-    private fun fitPages() {
-        if (!::pages.isInitialized) return
-        val top = maxOf(systemBars.top, topBar)
-        val bottom = maxOf(systemBars.bottom, footBar)
-        if (pages.paddingTop != top || pages.paddingBottom != bottom || pages.paddingLeft != systemBars.left || pages.paddingRight != systemBars.right) {
-            pages.setPadding(systemBars.left, top, systemBars.right, bottom)
         }
     }
 

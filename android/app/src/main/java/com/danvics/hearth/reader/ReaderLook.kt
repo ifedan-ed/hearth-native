@@ -5,10 +5,22 @@ import androidx.core.content.edit
 import org.readium.r2.navigator.epub.EpubPreferences
 import org.readium.r2.navigator.preferences.Theme
 
-/** The reader's page as the person set it on this device (Aa): the
- *  theme, the text size, and scroll or pages (scroll, as the web reads
- *  by default), kept in SharedPreferences "reader". */
-data class ReaderLook(val theme: String, val size: Double, val scroll: Boolean = true) {
+/**
+ * The reader's page as the person set it on this device (Aa): the theme,
+ * the text size, and scroll or pages (scroll, as the web reads by
+ * default), kept in SharedPreferences "reader". Until the person picks a
+ * size ([ownSize] null) the text follows the system's font size
+ * ([systemScale]), as the web follows the browser's zoom.
+ */
+data class ReaderLook(
+    val theme: String,
+    val ownSize: Double? = null,
+    val scroll: Boolean = true,
+    val systemScale: Double = 1.0,
+) {
+    /** The text size shown: the person's, or the system's. */
+    val size: Double get() = ownSize ?: systemScale.coerceIn(MIN, MAX)
+
     /** Readium's preferences for it ([dark]: the system's dark mode, for
      *  the theme that follows the system). */
     fun preferences(dark: Boolean) = EpubPreferences(
@@ -23,13 +35,13 @@ data class ReaderLook(val theme: String, val size: Double, val scroll: Boolean =
     )
 
     /** One step larger or smaller, within the sizes offered. */
-    fun bigger() = copy(size = (size + STEP).coerceAtMost(MAX))
-    fun smaller() = copy(size = (size - STEP).coerceAtLeast(MIN))
+    fun bigger() = copy(ownSize = (size + STEP).coerceAtMost(MAX))
+    fun smaller() = copy(ownSize = (size - STEP).coerceAtLeast(MIN))
 
     fun save(context: Context) {
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit {
             putString("theme", theme)
-            putFloat("size", size.toFloat())
+            if (ownSize != null) putFloat("size", ownSize.toFloat()) else remove("size")
             putBoolean("scroll", scroll)
         }
     }
@@ -46,7 +58,12 @@ data class ReaderLook(val theme: String, val size: Double, val scroll: Boolean =
 
         fun of(context: Context): ReaderLook {
             val p = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
-            return ReaderLook(p.getString("theme", AUTO) ?: AUTO, p.getFloat("size", 1f).toDouble(), p.getBoolean("scroll", true))
+            return ReaderLook(
+                theme = p.getString("theme", AUTO) ?: AUTO,
+                ownSize = if (p.contains("size")) p.getFloat("size", 1f).toDouble() else null,
+                scroll = p.getBoolean("scroll", true),
+                systemScale = context.resources.configuration.fontScale.toDouble(),
+            )
         }
     }
 }
