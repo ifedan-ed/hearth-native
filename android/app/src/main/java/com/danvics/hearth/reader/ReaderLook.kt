@@ -1,6 +1,7 @@
 package com.danvics.hearth.reader
 
 import android.content.Context
+import androidx.core.content.edit
 import org.readium.r2.navigator.epub.EpubPreferences
 import org.readium.r2.navigator.preferences.Theme
 
@@ -24,8 +25,10 @@ data class ReaderLook(val theme: String, val size: Double) {
     fun smaller() = copy(size = (size - STEP).coerceAtLeast(MIN))
 
     fun save(context: Context) {
-        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit()
-            .putString("theme", theme).putFloat("size", size.toFloat()).apply()
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit {
+            putString("theme", theme)
+            putFloat("size", size.toFloat())
+        }
     }
 
     companion object {

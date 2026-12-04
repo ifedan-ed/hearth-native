@@ -52,7 +52,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -352,15 +351,17 @@ private fun BookRow(model: LibraryModel, b: LibraryBook, words: LibraryText.Word
 /** The line's words from the app's resources. */
 @Composable
 private fun rememberWords(): LibraryText.Words {
-    val context = LocalContext.current
+    // The resources of the configuration shown (a language changed while
+    // the app runs redraws the line in the new one).
+    val res = androidx.compose.ui.platform.LocalResources.current
     val book = stringResource(R.string.kind_book)
     val pdf = stringResource(R.string.kind_pdf)
-    return remember(context, book, pdf) {
+    return remember(res, book, pdf) {
         object : LibraryText.Words {
             override fun book() = book
             override fun pdf() = pdf
-            override fun percent(p: Int) = context.getString(R.string.percent_read, p)
-            override fun highlights(n: Int) = context.resources.getQuantityString(R.plurals.highlights_n, n, n)
+            override fun percent(p: Int) = res.getString(R.string.percent_read, p)
+            override fun highlights(n: Int) = res.getQuantityString(R.plurals.highlights_n, n, n)
             override fun ago(ms: Long) = DateUtils.getRelativeTimeSpanString(ms, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS).toString()
         }
     }

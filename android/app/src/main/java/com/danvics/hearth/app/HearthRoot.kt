@@ -264,6 +264,7 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
     var filesAppCard by remember { mutableStateOf(!prefs.getBoolean(FILES_APP_SEEN, false)) }
     LaunchedEffect(Unit) { if (filesAppCard) prefs.edit().putBoolean(FILES_APP_SEEN, true).apply() }
     val noApp = stringResource(R.string.no_app)
+    val cannotOpenBook = stringResource(R.string.cannot_open_book)
     val scope = rememberCoroutineScope()
     val openFilesApp: () -> Unit = { if (!SystemFiles.open(context)) scope.launch { snackbar.showSnackbar(noApp) } }
     // The sign-in's keyboard does not follow into the app (a quick tap can
@@ -412,7 +413,7 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
                                 null
                             }
                             if (b == null) {
-                                snackbar.showSnackbar(context.getString(R.string.cannot_open_book))
+                                snackbar.showSnackbar(cannotOpenBook)
                                 return@launch
                             }
                             library.opened()

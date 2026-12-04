@@ -2,6 +2,7 @@ package com.danvics.hearth.reader
 
 import android.app.Application
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
@@ -68,7 +69,7 @@ class ReaderModel(app: Application, val core: HearthInterface, val fileId: Long)
     /** The chapter shown (Hearth's count), and how far through the book. */
     var chapter by mutableStateOf<Long?>(null)
         private set
-    var percent by mutableStateOf(0.0)
+    var percent by mutableDoubleStateOf(0.0)
         private set
 
     private val jumps = MutableSharedFlow<Locator>(extraBufferCapacity = 1)
