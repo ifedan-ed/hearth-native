@@ -19,7 +19,7 @@ import org.junit.runner.RunWith
 /**
  * Hearth Talk's screens over the sample chats (the mockups' data), with a
  * screenshot of each: the list, a row swiped, the chat with Ada, a sent
- * message, a message's actions, the attach sheet with a photo chosen, a
+ * message, a message's actions, the attach sheet, a
  * photo full screen, the video call, Calls and Settings.
  */
 @OptIn(ExperimentalTestApi::class)
@@ -83,11 +83,11 @@ class TalkFlowTest {
             compose.onNodeWithTag("viewer").performClick()
             compose.waitUntilDoesNotExist(hasTestTag("viewer"), 5_000)
 
-            // The attach sheet, the second photo chosen (as the mockups).
+            // The attach sheet: Camera, Photo library, Files (photos come
+            // through the system's photo picker).
             compose.onNodeWithTag("attach").performClick()
             compose.until("attach-sheet")
-            compose.until("recent:scene_food.png")
-            compose.onNodeWithTag("recent:scene_food.png").performClick()
+            for (choice in listOf("attach-camera", "attach-library", "attach-files")) compose.onNodeWithTag(choice).assertExists()
             Shots.shot("attach")
             androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
             compose.waitUntilDoesNotExist(hasTestTag("attach-sheet"), 5_000)

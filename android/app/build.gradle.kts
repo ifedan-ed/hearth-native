@@ -5,6 +5,12 @@
 // Settings (Gradle properties, -P):
 //   hearth.abis  the device ABIs, comma-separated (read by ../shared too;
 //                the emulator lane: x86_64; the release: arm64-v8a)
+//   hearth.distribution  where this build is installed from, required on
+//                every call with no default (docs/decisions.md, "In-app
+//                updates"): `direct` (the APK on Get the apps, adb, and
+//                every debug, benchmark and test build) has the in-app
+//                updater and REQUEST_INSTALL_PACKAGES; `play` (the AAB
+//                for Google Play, which updates it) has neither
 import java.net.URI
 
 plugins {
@@ -34,6 +40,12 @@ evaluationDependsOn(":shared")
 val hostLibDir: File = project(":shared").extra["coreHostLibDir"] as File
 val deviceAbis: List<String> = (providers.gradleProperty("hearth.abis").orNull ?: error("set -Phearth.abis (arm64-v8a, x86_64, or both)"))
     .split(",").map { it.trim() }.filter { it.isNotEmpty() }
+// Where the build goes, named on every call: Play's build drops the
+// updater and its permission at build time (src/play/AndroidManifest.xml
+// and BuildConfig.HEARTH_DISTRIBUTION, read by updates/Distribution).
+val distributions = setOf("direct", "play")
+val distribution: String = (providers.gradleProperty("hearth.distribution").orNull ?: error("set -Phearth.distribution (direct or play)"))
+    .also { require(it in distributions) { "hearth.distribution is direct or play, not \"$it\"" } }
 
 android {
     namespace = "com.danvics.hearth"
@@ -50,6 +62,7 @@ android {
         versionName = hearthVersion
         buildConfigField("String", "HEARTH_ORIGIN", "\"$hearthOrigin\"")
         buildConfigField("String", "HEARTH_RELEASE_KEY", "\"$hearthReleaseKey\"")
+        buildConfigField("String", "HEARTH_DISTRIBUTION", "\"$distribution\"")
         // The App Links' host, from the same one place.
         manifestPlaceholders["hearthHost"] = URI(hearthOrigin).host
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -88,6 +101,9 @@ android {
         getByName("benchmark").manifest.srcFile("src/testOrigin/AndroidManifest.xml")
         getByName("debug").res.srcDir("src/testOrigin/res")
         getByName("benchmark").res.srcDir("src/testOrigin/res")
+        // Play's release: the updater's permission and receiver removed
+        // from the merged manifest (Play updates the app).
+        if (distribution == "play") getByName("release").manifest.srcFile("src/play/AndroidManifest.xml")
     }
 
     buildFeatures {

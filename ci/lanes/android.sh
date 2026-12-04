@@ -2,7 +2,7 @@
 # image: native
 # kvm: yes
 #
-# ci/lanes/android.sh [build|test|emulator|attached|release|live|store|all] - the Android apps
+# ci/lanes/android.sh [build|test|emulator|attached|release|play|live|store|all] - the Android apps
 # (Hearth, android/app; Hearth Talk, android/talk; both over android/shared):
 #   build     the debug, benchmark and test APKs of both apps for the
 #             emulator (x86_64), and lint
@@ -16,7 +16,14 @@
 #             with am start on the benchmark build, and the transfer
 #             budgets (a 64 MiB download and upload through the core)
 #   release   the release APK for phones (arm64-v8a, R8), unsigned:
-#             ci/android-sign.sh signs it where the key is
+#             ci/android-sign.sh signs it where the key is; the direct
+#             build (Get the apps), so Hearth's must hold
+#             REQUEST_INSTALL_PACKAGES, and Talk's neither it nor photo
+#             access (release/*-permissions.txt)
+#   play      both apps' Google Play AABs (hearth.distribution=play),
+#             unsigned, and the proof that neither holds
+#             REQUEST_INSTALL_PACKAGES nor Talk photo access
+#             (play/*-permissions.txt)
 #   attached  the emulator step on a device already running (HN_DEVICE
 #             phone or tablet names it; GitHub's emulator runner)
 #   live      the debug build against a real Hearth with a temporary
@@ -57,17 +64,60 @@ target=${CARGO_TARGET_DIR:-$root/core/target}
 apks=android/app/build/outputs/apk
 talk_apks=android/talk/build/outputs/apk
 
-# Gradle as the image has it (8.14.3, no wrapper jar in git).
+# Gradle as the image has it (8.14.3, no wrapper jar in git):
+# gradle_ ABIS DISTRIBUTION TASKS... Both settings are required by the
+# build files; every build here but the play step's is `direct`.
 gradle_() {
-  local abis=$1; shift
-  (cd android && gradle --no-daemon --console=plain --stacktrace -Phearth.abis="$abis" "$@")
+  local abis=$1 distribution=$2; shift 2
+  (cd android && gradle --no-daemon --console=plain --stacktrace -Phearth.abis="$abis" -Phearth.distribution="$distribution" "$@")
 }
+
+# Permissions Google Play reviews: the updater's (decisions.md, "In-app
+# updates"), only in Hearth's direct build; and broad photo access, which
+# Talk never holds (photos come through the system's photo picker).
+install_permission=android.permission.REQUEST_INSTALL_PACKAGES
+photo_permissions="android.permission.READ_MEDIA_IMAGES android.permission.READ_MEDIA_VISUAL_USER_SELECTED android.permission.READ_EXTERNAL_STORAGE"
+
+# permissions_of FILE: the permissions an APK, or an AAB's base module,
+# declares (aapt2 dump permissions). An AAB's manifest is in protobuf
+# form: it is put in a zip of its own and converted to binary first.
+permissions_of() {
+  local file=$1
+  case $file in
+    *.apk) aapt2 dump permissions "$file" ;;
+    *.aab)
+      local tmp; tmp=$(mktemp -d "$out/aab.XXXXXX")
+      unzip -q "$file" base/manifest/AndroidManifest.xml base/resources.pb -d "$tmp"
+      jar cfM "$tmp/proto.zip" -C "$tmp/base/manifest" AndroidManifest.xml -C "$tmp/base" resources.pb
+      aapt2 convert --output-format binary -o "$tmp/binary.apk" "$tmp/proto.zip"
+      aapt2 dump permissions "$tmp/binary.apk"
+      rm -rf "$tmp" ;;
+  esac
+}
+
+# expect_permissions FILE REPORT PERMISSION=yes|no...: writes FILE's
+# permissions to REPORT and fails unless each PERMISSION is there (yes)
+# or absent (no).
+expect_permissions() {
+  local file=$1 report=$2 rc=0 pair name want have; shift 2
+  permissions_of "$file" > "$report"
+  for pair in "$@"; do
+    name=${pair%=*} want=${pair#*=} have=no
+    grep -q "'$name'" "$report" && have=yes
+    echo "$(basename "$file"): $name $have"
+    [ "$have" = "$want" ] || { echo "$(basename "$file"): expected $name $want" >&2; rc=1; }
+  done
+  return $rc
+}
+
+# The no's for each of Talk's photo permissions.
+no_photos() { local p; for p in $photo_permissions; do echo "$p=no"; done; }
 
 build() {
   step build
   local rc=0
   # --continue: every module's lint report is written, failing or not.
-  gradle_ x86_64 --continue assembleDebug assembleBenchmark assembleDebugAndroidTest lintDebug || rc=$?
+  gradle_ x86_64 direct --continue assembleDebug assembleBenchmark assembleDebugAndroidTest lintDebug || rc=$?
   rm -rf "$out/apks" && mkdir -p "$out/apks"
   for m in app talk shared; do
     cp "android/$m/build/reports/lint-results-debug.html" "$out/apks/$m-lint-results-debug.html" 2>/dev/null || true
@@ -83,7 +133,7 @@ build() {
 unit() {
   step JVM tests
   local rc=0
-  gradle_ x86_64 testDebugUnitTest || rc=$?
+  gradle_ x86_64 direct testDebugUnitTest || rc=$?
   rm -rf "$out/unit" && mkdir -p "$out/unit"
   cp -r android/app/build/test-results/testDebugUnitTest/. "$out/unit/" 2>/dev/null || true
   cp -r android/talk/build/test-results/testDebugUnitTest/. "$out/unit/" 2>/dev/null || true
@@ -92,13 +142,32 @@ unit() {
 
 release() {
   step release
-  gradle_ arm64-v8a assembleRelease
+  gradle_ arm64-v8a direct assembleRelease
   rm -rf "$out/release" && mkdir -p "$out/release"
   cp "$apks/release/app-release-unsigned.apk" "$out/release/"
   cp "$talk_apks/release/talk-release-unsigned.apk" "$out/release/"
+  # The direct APK keeps the updater's permission; Talk has no updater.
+  expect_permissions "$out/release/app-release-unsigned.apk" "$out/release/app-permissions.txt" "$install_permission=yes"
+  # shellcheck disable=SC2046
+  expect_permissions "$out/release/talk-release-unsigned.apk" "$out/release/talk-permissions.txt" "$install_permission=no" $(no_photos)
   cp android/app/build/outputs/mapping/release/mapping.txt "$out/release/" 2>/dev/null || true
   sed -n 's/^val hearth\(Version\|Build\) = "\{0,1\}\([^"]*\)"\{0,1\}$/\1=\2/p' android/app/build.gradle.kts > "$out/release/version.txt"
   ls -l "$out/release"; cat "$out/release/version.txt"
+}
+
+# Both apps' Google Play AABs, unsigned (fastlane's play lane signs its
+# own on GitHub), and the proof that Play's build has no updater
+# permission.
+play() {
+  step play
+  gradle_ arm64-v8a play :app:bundleRelease :talk:bundleRelease
+  rm -rf "$out/play" && mkdir -p "$out/play"
+  cp android/app/build/outputs/bundle/release/app-release.aab android/talk/build/outputs/bundle/release/talk-release.aab "$out/play/"
+  cp android/app/build/intermediates/merged_manifests/release/processReleaseManifest/AndroidManifest.xml "$out/play/app-merged-manifest.xml" 2>/dev/null || true
+  expect_permissions "$out/play/app-release.aab" "$out/play/app-permissions.txt" "$install_permission=no"
+  # shellcheck disable=SC2046
+  expect_permissions "$out/play/talk-release.aab" "$out/play/talk-permissions.txt" "$install_permission=no" $(no_photos)
+  ls -l "$out/play"
 }
 
 # --- The emulator ----------------------------------------------------------
@@ -1161,6 +1230,7 @@ case "${1:-all}" in
   live) live ;;
   store) store ;;
   release) release ;;
+  play) play ;;
   all) build; unit; emulator_; release ;;
-  *) echo "usage: ci/lanes/android.sh [build|test|emulator|attached|release|live|store|all]" >&2; exit 2 ;;
+  *) echo "usage: ci/lanes/android.sh [build|test|emulator|attached|release|play|live|store|all]" >&2; exit 2 ;;
 esac

@@ -9,6 +9,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -83,9 +84,12 @@ class UpdateModelTest {
     }
 
     @Test
-    fun aPlayInstallHasNoUpdater() {
-        assertFalse(Distribution.updatesFor(Distribution.PLAY))
-        assertTrue(Distribution.updatesFor(null))
-        assertTrue(Distribution.updatesFor("com.google.android.packageinstaller"))
+    fun onlyTheDirectBuildHasTheUpdater() {
+        assertFalse(Distribution.of("play").updater)
+        assertTrue(Distribution.of("direct").updater)
+        // Gradle refuses any other name; the app does too.
+        assertThrows(IllegalStateException::class.java) { Distribution.of("store") }
+        // The tests run on a direct build (ci/lanes/android.sh names it).
+        assertEquals(Distribution.Direct, Distribution.current)
     }
 }
