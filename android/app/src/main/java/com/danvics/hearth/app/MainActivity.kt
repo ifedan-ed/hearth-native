@@ -68,11 +68,12 @@ class MainActivity : ComponentActivity() {
         take(intent)
     }
 
-    /** A New note shortcut's intent, or the link [intent] opens, if it is
+    /** A New note or New task shortcut's intent, or the link [intent] opens, if it is
      *  one of this Hearth's; a link of
      *  Hearth's with no place in the app (/mail) goes on to the browser. */
     private fun take(intent: Intent) {
         com.danvics.hearth.notes.NoteShortcuts.routeOf(intent)?.let { links.offer(it); return }
+        com.danvics.hearth.tasks.TaskShortcuts.routeOf(intent)?.let { links.offer(it); return }
         if (intent.action != Intent.ACTION_VIEW) return
         val data = intent.data ?: return
         val route = router.route(data.toString())

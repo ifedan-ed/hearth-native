@@ -22,12 +22,14 @@ mod files;
 mod notes;
 mod pdf;
 mod talk;
+mod tasks;
 mod updates;
 pub use dav::*;
 pub use files::*;
 pub use notes::*;
 pub use pdf::*;
 pub use talk::*;
+pub use tasks::*;
 pub use updates::*;
 
 uniffi::setup_scaffolding!();
@@ -403,6 +405,10 @@ pub struct Hearth {
     notes: Mutex<Option<Arc<hearth_core_notes::Notes>>>,
     /// Where Notes tells the app of changes (`notes_observe`).
     notes_observer: Arc<Mutex<Option<Arc<dyn NotesObserver>>>>,
+    /// The signed-in account's tasks; none while signed out.
+    tasks: Mutex<Option<Arc<hearth_core_tasks::Tasks>>>,
+    /// Where Tasks tells the app of changes (`tasks_observe`).
+    tasks_observer: Arc<Mutex<Option<Arc<dyn TasksObserver>>>>,
     /// The platform's last word on the network (metered or not), handed
     /// to each account's transfers as they open (`set_metered`).
     metered: std::sync::atomic::AtomicBool,
@@ -430,6 +436,8 @@ impl Hearth {
             files: Mutex::new(None),
             notes: Mutex::new(None),
             notes_observer: Default::default(),
+            tasks: Mutex::new(None),
+            tasks_observer: Default::default(),
             metered: Default::default(),
         }))
     }
@@ -687,6 +695,9 @@ impl Hearth {
         let sink = Arc::new(notes::Sink(self.notes_observer.clone()));
         *self.notes.lock().unwrap_or_else(|e| e.into_inner()) =
             Some(Arc::new(hearth_core_notes::Notes::new(store.clone(), dir.clone(), sink)));
+        let sink = Arc::new(tasks::Sink(self.tasks_observer.clone()));
+        *self.tasks.lock().unwrap_or_else(|e| e.into_inner()) =
+            Some(Arc::new(hearth_core_tasks::Tasks::new(store.clone(), sink)));
         *f = Some((user_id, Arc::new(Files::new(store, transfers, dir))));
         Ok(())
     }
@@ -700,6 +711,10 @@ impl Hearth {
         }
         drop(self.files.lock().unwrap_or_else(|e| e.into_inner()).take());
         drop(self.notes.lock().unwrap_or_else(|e| e.into_inner()).take());
+        if let Some(t) = self.tasks.lock().unwrap_or_else(|e| e.into_inner()).take() {
+            // Its run loop ends; the account's rows go with the store below.
+            t.stop();
+        }
         let Ok(dir) = std::fs::read_dir(&self.config.data_dir) else { return };
         for f in dir.flatten() {
             if f.file_name().to_string_lossy().starts_with("account-") {
@@ -716,6 +731,10 @@ impl Hearth {
 
     fn notes(&self) -> Result<Arc<hearth_core_notes::Notes>, CoreError> {
         self.notes.lock().unwrap_or_else(|e| e.into_inner()).clone().ok_or(CoreError::SignedOut)
+    }
+
+    fn tasks(&self) -> Result<Arc<hearth_core_tasks::Tasks>, CoreError> {
+        self.tasks.lock().unwrap_or_else(|e| e.into_inner()).clone().ok_or(CoreError::SignedOut)
     }
 
     /// The signed-in account's store (Files' and Talk's rows in one file).

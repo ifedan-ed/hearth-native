@@ -1,0 +1,189 @@
+package com.danvics.hearth
+
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.junit4.ComposeTestRule
+import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextInput
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.danvics.hearth.Flows.WAIT
+import com.danvics.hearth.Flows.goTo
+import com.danvics.hearth.Flows.password
+import com.danvics.hearth.Flows.until
+import com.danvics.hearth.app.Timings
+import com.danvics.hearth.core.TaskSortArg
+import com.danvics.hearth.core.TaskViewArg
+import com.danvics.hearth.tasks.TaskShortcuts
+import com.danvics.hearth.tasks.TasksModel
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * Tasks, native, signed in as demo against the stand-in's tasks: Today
+ * from Home (phones) or the sidebar (tablets), the views, quick add with
+ * a date read by Hearth, a task completed, one moved into another
+ * section from its sheet, a task added with the network down and synced
+ * once it is back, a task added on the web arriving live, and the
+ * launcher's New task. Every screen is kept (phone and tablet, light,
+ * dark, large text).
+ */
+@OptIn(ExperimentalTestApi::class)
+@RunWith(AndroidJUnit4::class)
+class TasksFlowTest {
+    @get:Rule val compose = createEmptyComposeRule()
+
+    @Before fun clean() {
+        Device.signedOut()
+        Device.resetStandin()
+    }
+
+    /** The task row [summary], scrolled to and waited for. */
+    private fun ComposeTestRule.task(summary: String) = waitFor("task-$summary") {
+        if (onAllNodes(hasTestTag("task:$summary")).fetchSemanticsNodes().isNotEmpty()) return@waitFor true
+        runCatching { onNodeWithTag("task-rows").performScrollToNode(hasTestTag("task:$summary")) }
+        false
+    }
+
+    private fun gone(tag: String) = compose.onAllNodes(hasTestTag(tag)).fetchSemanticsNodes().isEmpty()
+
+    private fun shown(tag: String) = !gone(tag)
+
+    /** A view picked: from the pane beside (tablets) or over the list (phones). */
+    private fun view(tag: String) {
+        if (gone(tag)) compose.onNodeWithTag("task-views-open").performClick()
+        compose.until(tag)
+        compose.onNodeWithTag(tag).performClick()
+        compose.until("tasks")
+    }
+
+    /** A line typed into quick add and added with the keyboard's action. */
+    private fun quickAdd(line: String, read: Boolean) {
+        compose.onNodeWithTag("quick-add").performClick()
+        compose.onNodeWithTag("quick-add").performTextInput(line)
+        if (read) compose.until("quick-reading")
+        compose.onNodeWithTag("quick-add").performImeAction()
+    }
+
+    @Test
+    fun tasksQuickAddCompleteMoveOffline() {
+        val core = Device.services().hearth
+        Device.launch().use {
+            compose.until("login")
+            compose.password("demo", "demo")
+            compose.until("home")
+            // Phones: Home's row (the bar keeps its four places); tablets: the sidebar.
+            val wide = compose.onAllNodes(hasTestTag("nav:tasks")).fetchSemanticsNodes().isNotEmpty()
+            compose.goTo(if (wide) "nav:tasks" else "home-tasks")
+            compose.until("tasks")
+            compose.task("Pay rent")
+            compose.until("group:Overdue")
+            Device.shot("tasks-today")
+            Timings.last(TasksModel.LIST_SPAN)?.let { Device.record("tasks-list-first-rows-debug", it) }
+
+            // The views and lists.
+            if (!wide) {
+                compose.onNodeWithTag("task-views-open").performClick()
+                compose.until("task-views")
+                compose.until("view:list:Errands")
+                Device.shot("tasks-views")
+            }
+            view("view:inbox")
+            compose.task("Call the bank")
+
+            // Quick add with a date: Hearth reads it as it is typed, shown
+            // highlighted; the task shows at once, due tomorrow.
+            compose.onNodeWithTag("quick-add").performClick()
+            compose.onNodeWithTag("quick-add").performTextInput("Call Ada tomorrow 9am p1")
+            compose.until("quick-reading")
+            Device.shot("tasks-quick-add")
+            compose.onNodeWithTag("quick-add").performImeAction()
+            compose.task("Call Ada")
+            Device.shot("tasks-added")
+            val ada = core.tasksView(TaskViewArg.Upcoming, TaskSortArg.Manual, false, System.currentTimeMillis(), 0).groups.flatMap { it.rows }.first { it.summary == "Call Ada" }
+            assertEquals(1, ada.due?.dayOffset)
+            assertEquals(1.toUByte(), ada.priority)
+            // Into another list and section, by its words.
+            quickAdd("Buy milk #Errands /Shops", read = true)
+
+            // Completed: it leaves the open rows; Hearth has it done.
+            compose.task("Call Ada")
+            compose.onNodeWithTag("check:Call Ada").performClick()
+            waitFor("completed") { gone("task:Call Ada") }
+
+            // Moved into another section from its sheet.
+            view("view:list:Errands")
+            compose.task("Buy milk")
+            compose.until("group:Shops")
+            compose.task("Buy stamps")
+            compose.onNodeWithTag("task:Buy stamps").performClick()
+            compose.until("task-sheet")
+            Device.shot("tasks-sheet")
+            compose.onNodeWithTag("sheet-section").performClick()
+            compose.until("section-to:Phone")
+            compose.onNodeWithTag("section-to:Phone").performClick()
+            waitFor("section-picked") { gone("section-sheet") }
+            Device.readShell("input keyevent 4")
+            waitFor("sheet-closed") { gone("task-sheet") }
+            compose.task("Buy stamps")
+            val phone = compose.onNodeWithTag("group:Phone").fetchSemanticsNode().boundsInRoot
+            val stamps = compose.onNodeWithTag("task:Buy stamps").fetchSemanticsNode().boundsInRoot
+            assertTrue("Buy stamps under Phone", stamps.top > phone.top)
+            Device.shot("tasks-sections")
+            // Every change reached Hearth (the run loop sends as they are made).
+            waitFor("sent") { core.tasksWaiting() == 0u }
+            val (_, all) = Device.web("GET", "/api/v1/tasks")
+            assertTrue(all.contains("\"summary\":\"Buy stamps\"") && Regex("\"section\":\"Phone\"[^}]*\"summary\":\"Buy stamps\"|\"summary\":\"Buy stamps\"[^}]*\"section\":\"Phone\"").containsMatchIn(all))
+            assertTrue(Regex("\"status\":\"COMPLETED\"[^}]*\"summary\":\"Call Ada\"|\"summary\":\"Call Ada\"[^}]*\"status\":\"COMPLETED\"").containsMatchIn(all))
+
+            // Added with Hearth out of reach: shown at once as typed, sent
+            // and read by Hearth once it is back.
+            Device.network(false)
+            try {
+                view("view:inbox")
+                quickAdd("Pick up parcel tomorrow", read = false)
+                compose.task("Pick up parcel tomorrow")
+                Device.shot("tasks-offline-add")
+                assertEquals(1u, core.tasksWaiting())
+            } finally {
+                Device.network(true)
+            }
+            // The run loop tries again on its own (2 s, then longer).
+            waitFor("synced") { core.tasksWaiting() == 0u && shown("task:Pick up parcel") }
+            assertTrue(Device.web("GET", "/api/v1/tasks").second.contains("\"summary\":\"Pick up parcel\""))
+
+            // Added on the web: here live.
+            Device.web("POST", "/standin/tasks/web-add", """{"summary":"From the web","list":501}""")
+            compose.task("From the web")
+            Device.shot("tasks-inbox")
+            Device.screencap("tasks")
+        }
+        // The launcher's New task, as a cold start: the Inbox, quick add focused.
+        val ctx = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        val newTask = android.content.Intent(TaskShortcuts.NEW_TASK)
+            .setClass(ctx, com.danvics.hearth.app.MainActivity::class.java)
+            .putExtra(com.danvics.hearth.app.LaunchOrigin.EXTRA, Device.origin)
+        androidx.test.core.app.ActivityScenario.launch<com.danvics.hearth.app.MainActivity>(newTask).use {
+            compose.until("quick-add")
+            compose.task("Call the bank")
+            Device.shot("tasks-new-task")
+        }
+    }
+
+    /** Waits for [ok]; on a timeout the screen is kept as failed-[name]. */
+    private fun waitFor(name: String, ok: () -> Boolean) {
+        try {
+            compose.waitUntil(WAIT) { ok() }
+        } catch (e: androidx.compose.ui.test.ComposeTimeoutException) {
+            Device.shot("failed-$name")
+            throw AssertionError(name, e)
+        }
+    }
+}

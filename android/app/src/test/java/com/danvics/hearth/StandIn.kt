@@ -40,6 +40,20 @@ class StandIn : AutoCloseable {
         c.disconnect()
     }
 
+    /** Takes its network down ([up] false: every request but its own
+     *  controls answers as if Hearth could not be reached) or back up. */
+    fun network(up: Boolean) = post("/standin/network", """{"up":$up}""")
+
+    /** A POST to one of its controls, which must succeed. */
+    fun post(path: String, body: String) {
+        val c = java.net.URL("$origin$path").openConnection() as java.net.HttpURLConnection
+        c.requestMethod = "POST"
+        c.doOutput = true
+        c.outputStream.use { it.write(body.toByteArray()) }
+        check(c.responseCode in 200..299) { "$path: ${c.responseCode}" }
+        c.disconnect()
+    }
+
     /** The public half of its test release key. */
     fun releaseKey(): String {
         val text = java.net.URL("$origin/standin/release-key").readText()

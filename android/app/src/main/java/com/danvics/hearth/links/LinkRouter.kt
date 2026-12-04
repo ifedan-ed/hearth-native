@@ -31,6 +31,10 @@ sealed interface LinkRoute {
      *  NEW_NOTE and QUICK_NOTE); [quick]: a Quick Note. */
     data class NewNote(val quick: Boolean) : LinkRoute
 
+    /** New task by the app's intent action (TaskShortcuts' NEW_TASK):
+     *  Tasks' Inbox with quick add ready. */
+    data object NewTask : LinkRoute
+
     /**
      * A Talk link, at [next] ("/talk/r/12"): Talk is an app of its own,
      * Hearth Talk (Maintainer, 2026-12-03), never a screen of this one; the

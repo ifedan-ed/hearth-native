@@ -136,3 +136,17 @@ events stream
 # Calls ringing a closed Talk app: its VoIP token (PushKit on Apple, its
 # FCM token on Android), pushed to straight from Hearth
 push-register
+# Tasks (crates/tasks): the task lists and their sections, the tasks,
+# the Inbox and default list, a task made (also from a quick-add line,
+# read by Hearth as it is typed), changed, completed, moved and deleted
+task-lists
+tasks
+task-settings
+task-sections
+task-create
+task-quick
+task-parse
+task-update
+task-complete
+task-move
+task-delete

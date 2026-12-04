@@ -6,8 +6,10 @@ import com.danvics.hearth.core.HearthInterface
 import com.danvics.hearth.core.UpdaterInterface
 import com.danvics.hearth.platform.CoreEvents
 import com.danvics.hearth.platform.NotesEvents
+import com.danvics.hearth.platform.TasksEvents
 
-/** The process's core, what it reports (Notes' changes in [notes]), and
+/** The process's core, what it reports (Notes' changes in [notes],
+ *  Tasks' in [tasks]), and
  *  the Hearth it talks to.
  *  [updater] makes an in-app updater trusting a release key: one per start
  *  of the app's screen (its model's), which asks Hearth at that start and
@@ -17,11 +19,14 @@ class CoreServices(
     val events: CoreEvents,
     val origin: String,
     val notes: NotesEvents = NotesEvents(),
+    val tasks: TasksEvents = TasksEvents(),
     val updater: (releaseKey: String) -> UpdaterInterface,
 ) {
     init {
-        // The core takes one Notes observer: this process's, from the start.
+        // The core takes one Notes and one Tasks observer: this process's,
+        // from the start.
         hearth.notesObserve(notes)
+        hearth.tasksObserve(tasks)
     }
 
     /**

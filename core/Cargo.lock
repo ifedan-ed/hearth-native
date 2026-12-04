@@ -1365,6 +1365,7 @@ dependencies = [
  "hearth-core-session",
  "hearth-core-store",
  "hearth-core-talk",
+ "hearth-core-tasks",
  "hearth-core-theme",
  "hearth-core-transfers",
  "hearth-core-updates",
@@ -1449,6 +1450,7 @@ dependencies = [
  "hearth-core-ffi",
  "hearth-core-notes",
  "hearth-core-talk",
+ "hearth-core-tasks",
  "hearth-crypt",
  "reqwest",
  "ring",
@@ -1491,6 +1493,21 @@ dependencies = [
  "url",
  "wiremock",
  "zeroize",
+]
+
+[[package]]
+name = "hearth-core-tasks"
+version = "0.1.0"
+dependencies = [
+ "hearth-core-api",
+ "hearth-core-store",
+ "rand 0.9.5",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "time",
+ "tokio",
+ "wiremock",
 ]
 
 [[package]]

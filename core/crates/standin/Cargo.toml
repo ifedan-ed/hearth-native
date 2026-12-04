@@ -22,6 +22,8 @@ tiny_http = "0.12"
 # (notes.rs).
 hearth-core-notes.workspace = true
 url.workspace = true
+# Tasks' days, as the core reads them (tasks.rs).
+hearth-core-tasks.workspace = true
 # Talk's keys and sealed messages, made as Hearth makes them (talk.rs).
 hearth-crypt.workspace = true
 zeroize = "1"

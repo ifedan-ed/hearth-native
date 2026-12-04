@@ -30,13 +30,14 @@ changing PDFs with Hearth's own PDF engine.
 | hearth-core-files | Files on the device: folders from the cache, listed again with Hearth's validator (a 304 when unchanged); make, rename, move, delete and favourite, queued while offline and sent in order; favourites, recent, shared with and by one, links, search on the device (names) and on Hearth; sharing with Hearth's roles; opening, keeping files and folders offline and catching up (on Wi-Fi only if chosen), removing every download; the sort kept per device (one for Recent, one for the rest); thumbnails; the cache's change numbers for the system's file browsers |
 | hearth-core-dav | Contacts, calendars and tasks over CardDAV and CalDAV for the system's own stores: the client (address books and calendars, changes since a sync token, multiget, writes conditioned on the ETag), vCard and iCalendar read into the fields an address book or calendar holds and written back without losing what they do not hold, and the two-way sync of a collection (the device's changes up, a refused write merged three ways and sent again, Hearth's changes down, kept in one transaction once the platform has stored them) |
 | hearth-core-notes | Notes on the device: notebooks, sections and pages cached; the page's document as Hearth stores it (ProseMirror's JSON) and its co-editing state as the web keeps it (Yjs, through yrs), so edits made on the device are Yjs updates that merge with the web's; the flat lines the native editors draw, converted both ways without loss; edits made offline kept and merged when Hearth answers; search on the device; Hearth's ink files (the outlines drawn as the web draws them). `tools/notes/fixtures.sh` makes the compatibility fixtures with the web editor's own libraries and checks the core's states with them |
+| hearth-core-tasks | Hearth's Tasks on the device: lists, sections and tasks kept in the store; the views (Today with Overdue, Upcoming by day, Important, All, a list by its sections, subtasks under their parents) and their counts worked out on the device; quick add with Hearth's reading of the line (dates, times, repeats, #list, /section, @label, p1 to p4), or the line as typed when offline for Hearth to read once sent; complete (a repeating task moves to its next day), change, move, delete and sections applied at once and sent in order through an outbox that survives the app stopping; a change refused by Hearth undone and said; Hearth's live events brought in while the app is in front |
 | hearth-crypt | Hearth's own crypto crate (Talk's and end-to-end folders' formats), kept as an unchanged copy of Hearth's `crypt/core` at the commit in `core/crates/crypt/HEARTH_REV`: refreshed only with `tools/crypt/sync.sh`, checked with `ci/crypt-check.sh` |
 | hearth-core-talk | Hearth Talk on the device: the person's keys opened as the web opens them (a passkey's PRF output, or Hearth's sealed copy, or new keys) and kept in the platform's secret store; rooms, members, messages, reactions, read marks, typing and presence kept in the store with messages sealed as Hearth sends them (never their clear text) and room keys sealed under a device key; the chat list and pages opened and folded on reading; sends shown at once through an outbox that survives the app stopping and the network going, each sealed in the room's key generation (a new one made when due); files, photos, voice notes and comics sealed into the chat and opened from it (the web's older WebM voice notes repackaged as CAF for Apple's players, no decoding); Hearth's live event stream into the store; calls' keys sealed into the room and LiveKit's token from Hearth |
 | hearth-core-theme | The accent colours of an instance's primary colour, derived as the web derives them |
 | hearth-core-updates | Updates of a build installed from Hearth rather than a store: Hearth's manifest of the newest build, taken only when its Ed25519 signature verifies with the key built into the app, it names this platform and app, and its build is higher than the running one; the build's file kept only when its size and SHA-256 are the signed ones |
 | hearth-core-pdf | PDFs with Hearth's PDF engine (projects/hearth-pdfcraft at `core/crates/pdf/ENGINE_REV`, the commit Hearth's server and web run): page sizes, each page's text with its glyphs' boxes, selection, search over every page with hits handed out in page order as they are found, comments (highlight, underline, ink, note) and form fields read and added or filled as the server's edits make them, saved as an incremental update. The apps draw the pages with the platform's renderer |
 | hearth-core-ffi | The UniFFI interface the apps call (Swift, Kotlin; C# through uniffi-bindgen-cs) |
-| hearth-core-standin | A stand-in server with fixed data for the apps' UI tests and speed budgets (and signed test releases for the updater, with a test key of its own); Talk with real keys and sealed messages (a direct chat with Ben, a group), its live event stream, Ben answering and calling on request (`/standin/talk/ring`, `/standin/talk/typing`, `/standin/talk/big` for 10,000 messages); Notes with live co-editing as Hearth relays it (`/standin/notes/web-edit`, `/standin/notes/many`) |
+| hearth-core-standin | A stand-in server with fixed data for the apps' UI tests and speed budgets (and signed test releases for the updater, with a test key of its own); Talk with real keys and sealed messages (a direct chat with Ben, a group), its live event stream, Ben answering and calling on request (`/standin/talk/ring`, `/standin/talk/typing`, `/standin/talk/big` for 10,000 messages); Notes with live co-editing as Hearth relays it (`/standin/notes/web-edit`, `/standin/notes/many`); Tasks (an Inbox, Errands with sections, Work with subtasks; quick add's words; `/standin/tasks/web-add`, `/standin/tasks/many`) |
 
 Calls that reach the network are async. Reads of the offline store are
 synchronous and paged, so a screen draws its first rows from the device
@@ -214,6 +215,28 @@ Notes (native, over hearth-core-notes; the same notes as Hearth's web):
   press on the icon) and shortcuts pinned to the home screen from
   Folders. A new note left empty is dropped.
 
+Tasks (native, over hearth-core-tasks; the same tasks as Hearth's web):
+- Opened from Home's Tasks row on phones (the bar keeps Home, Files,
+  Notes and Library), from the sidebar on tablets, and from the
+  launcher's New task (a long press on the icon; the intent action
+  com.danvics.hearth.NEW_TASK), which opens the Inbox ready to type.
+- The views: Inbox, Today (Overdue first), Upcoming by day, Important,
+  All tasks, and each list by its sections, with open counts. Rows show
+  the priority's colour on the check circle, the due (red when late),
+  repeat, subtasks done, labels and the list. Ordered by hand, due date,
+  priority or title; completed shown or hidden.
+- Quick add at the foot, as Todoist's: "Call Ada tomorrow 9am #Work p1".
+  Hearth reads the line as it is typed and the words it read are
+  highlighted, with what they set shown above the field; Enter adds the
+  task at once. Offline the line is added as typed and Hearth reads it
+  when it is sent.
+- A task's sheet: complete, title, notes, due date and time, repeat,
+  priority, list, section, delete. Sections can be added, renamed and
+  removed from a list's menu.
+- Everything is drawn from the device first and works offline; changes
+  are sent in order once Hearth can be reached, and others' changes
+  arrive live while the app is in front.
+
 Contacts and Calendar, with no other app needed:
 - Offered once on Home after sign-in, and in Settings, Contacts and
   Calendar (Add, Sync now, Remove). Add asks for the contacts and
@@ -236,12 +259,11 @@ Contacts and Calendar, with no other app needed:
 - Remove revokes the app password on Hearth and takes the account, and
   the contacts and calendars it brought, off the phone; so does signing
   out. An app password revoked on the web takes the account off too.
-- Tasks: Android has no tasks store of its own. With OpenTasks installed,
-  Hearth's task lists sync both ways into its provider (and so into
-  OpenTasks and the apps that read it: done, due dates, subtasks,
-  priority). Without it, tasks stay on Hearth. jtx Board's own provider
-  is not written.
-- The app has no Contacts, Calendar or Tasks screens: they are the
+- Tasks in other apps: with OpenTasks installed, Hearth's task lists also
+  sync both ways into its provider (and so into OpenTasks and the apps
+  that read it: done, due dates, subtasks, priority). jtx Board's own
+  provider is not written. The app's own Tasks screens are above.
+- The app has no Contacts or Calendar screens: they are the
   system's apps. Settings, Contacts and Calendar shows the state, the
   last sync, Sync now, Remove, and opens the system's apps.
 
@@ -267,7 +289,8 @@ committed:
                                    (64 MiB down at 40 MB/s, up at 25 MB/s, or
                                    the step fails); needs /dev/kvm
                                    (HN_ONLY=notes: Notes' flow alone, both devices,
-                                   all three modes)
+                                   all three modes; HN_ONLY=tasks: Tasks' flow
+                                   and its budgets, the same way)
     ci/lanes/android.sh release    the release APK (arm64-v8a, R8), unsigned
     ci/lanes/android.sh live       the debug build against a real Hearth with a test
                                    account (HN_LIVE_ORIGIN, HN_LIVE_USER,
