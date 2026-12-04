@@ -285,7 +285,6 @@ final class FakeCore: HearthProtocol, @unchecked Sendable {
     var placeQuote = TextQuote(before: "", highlight: "", after: "")
     var located: UInt32?
     var places: [(chapter: Int64, at: Double, words: String?)] = []
-    var aloudRun = FakeReadAloud(pieces: [])
     var speech = SpeechSettings(voice: "", speed: 1)
     func readerListed() throws -> Bool { libraryListed }
     func readerItems() throws -> [LibraryBook] { libraryBooks }
@@ -343,7 +342,9 @@ final class FakeCore: HearthProtocol, @unchecked Sendable {
     }
     func readerSavePdfPlace(fileId: Int64, page: Int64, at: Double, pages: Int64) throws -> Double { 0 }
     func readerSendPlaces() async throws { calls.append("send places") }
-    func readerAloud(fileId: Int64) throws -> ReadAloud { aloudRun }
+    // No test reads aloud through the fake core (AloudController is given
+    // a FakeReadAloud); the real core's run is the stand-in tests'.
+    func readerAloud(fileId: Int64) throws -> ReadAloud { throw CoreError.Offline }
     func readerSpeech() throws -> SpeechSettings { speech }
     func readerSetSpeech(settings: SpeechSettings) throws { speech = settings }
 }
@@ -465,8 +466,11 @@ final class Box<T> {
 
 let links = LinkRouter(origin: URL(string: "https://hearth.test")!)
 
-/// Read aloud's walk through pieces set per test (the core's ReadAloud).
-final class FakeReadAloud: ReadAloud, @unchecked Sendable {
+/// Read aloud's walk through pieces set per test. It conforms to the
+/// bindings' protocol instead of subclassing their class: overriding the
+/// generated async methods from this module is the suspect in the quick
+/// run's task-allocator abort, and the controller takes the protocol.
+final class FakeReadAloud: ReadAloudProtocol, @unchecked Sendable {
     var pieces: [AloudPieceInfo]
     private(set) var at = -1
     /// What the next call fails with, once.
@@ -474,28 +478,23 @@ final class FakeReadAloud: ReadAloud, @unchecked Sendable {
 
     init(pieces: [AloudPieceInfo]) {
         self.pieces = pieces
-        super.init(noHandle: ReadAloud.NoHandle())
     }
 
-    required init(unsafeFromHandle handle: UInt64) {
-        fatalError("a fake has no handle")
-    }
-
-    override func start(chapter: Int64, offset: UInt32) async throws -> AloudPieceInfo? {
+    func start(chapter: Int64, offset: UInt32) async throws -> AloudPieceInfo? {
         if let f = failure { failure = nil; throw f }
         at = pieces.firstIndex { $0.chapter == chapter && $0.end > offset } ?? pieces.count
         return at < pieces.count ? pieces[at] : nil
     }
-    override func next() async throws -> AloudPieceInfo? {
+    func next() async throws -> AloudPieceInfo? {
         if let f = failure { failure = nil; throw f }
         at += 1
         return at < pieces.count ? pieces[at] : nil
     }
-    override func previous() async -> AloudPieceInfo? {
+    func previous() async -> AloudPieceInfo? {
         at = max(0, at - 1)
         return at < pieces.count ? pieces[at] : nil
     }
-    override func current() async -> AloudPieceInfo? { at >= 0 && at < pieces.count ? pieces[at] : nil }
+    func current() async -> AloudPieceInfo? { at >= 0 && at < pieces.count ? pieces[at] : nil }
 }
 
 /// A piece of read aloud in `chapter`.
