@@ -125,9 +125,9 @@ struct SyncPanel: View {
             }
             SyncFootButton(title: "Settings", icon: "sync_settings", id: "sync.settings") {
                 host.settingsTab = .sync
-                dismiss()
                 NSApp.activate()
                 openSettings()
+                dismiss()
             }
             SyncFootButton(title: "Quit Hearth", icon: "sync_power", id: "sync.quit") {
                 NSApp.terminate(nil)
@@ -137,13 +137,16 @@ struct SyncPanel: View {
         .padding(.vertical, 6)
     }
 
-    /// The sync window at `route`, the panel closed first: left open, it
+    /// The sync window at `route`, then the panel closed: left open, it
     /// stays on screen without focus, and its next click only focuses it.
+    /// The window is asked for first, while the panel's environment (its
+    /// openWindow) is still live; dismissed first, the panel took the
+    /// request with it and no window came (GitHub run 47347325850).
     private func show(_ route: SyncHost.Route) {
         host.route = route
-        dismiss()
         NSApp.activate()
         openWindow(id: SyncScenes.windowID)
+        dismiss()
     }
 }
 
