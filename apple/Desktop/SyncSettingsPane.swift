@@ -94,6 +94,7 @@ private struct SyncAccountsForm: View {
             }
         }
         .formStyle(.grouped)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("sync.settings.account")
         .confirmationDialog("Sign out?", isPresented: Binding(get: { signingOut != nil }, set: { if !$0 { signingOut = nil } }),
                             presenting: signingOut) { account in
@@ -133,6 +134,7 @@ private struct SyncFoldersForm: View {
             }
         }
         .formStyle(.grouped)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("sync.settings.folders")
         .task(id: model.primary?.account.id) {
             guard let id = model.primary?.account.id else { return }
@@ -156,6 +158,7 @@ private struct SyncNetworkForm: View {
             }
         }
         .formStyle(.grouped)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("sync.settings.network")
     }
 
@@ -214,6 +217,7 @@ private struct SyncGeneralForm: View {
             }
         }
         .formStyle(.grouped)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("sync.settings.general")
     }
 }

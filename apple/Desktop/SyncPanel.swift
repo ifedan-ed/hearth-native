@@ -62,6 +62,9 @@ struct SyncPanel: View {
         .frame(width: 360)
         .modifier(SyncTextSize())
         .tint(SyncTint.accent)
+        // One element holding the rest: an identifier on a plain stack
+        // would be given to each child in its place.
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("sync.panel")
         .onAppear {
             host.panelOpen = true

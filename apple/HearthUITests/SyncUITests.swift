@@ -162,7 +162,9 @@ extension HearthUITests {
 
     /// Clicks the menu bar item and answers its panel.
     private func openPanel(file: StaticString = #filePath, line: UInt = #line) -> XCUIElement {
-        let panel = window(with: "sync.panel")
+        // The panel's own element (a MenuBarExtra's window answers as a
+        // dialog, not a window; the element fills it).
+        let panel = element("sync.panel")
         if panel.exists { return panel }
         let item = app.statusItems.firstMatch
         if !item.waitForExistence(timeout: 15) {

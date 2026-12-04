@@ -139,6 +139,7 @@ struct SyncAttentionPage: View {
             }
         }
         .formStyle(.grouped)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("sync.attentionPage")
     }
 }
@@ -182,6 +183,7 @@ struct SyncConflictsPage: View {
             }
         }
         .formStyle(.grouped)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("sync.conflictsPage")
     }
 
