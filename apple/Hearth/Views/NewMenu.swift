@@ -30,8 +30,8 @@ struct NewMenu: View {
     }
 }
 
-/// The things one can make or add into `dir`: a note (in Notes, when the
-/// account has it), a scan, a folder, photos, a photo taken now (iPhone
+/// The things one can make or add into `dir`: a note and a quick capture
+/// (in Notes, when the account has it), a scan, a folder, photos, a photo taken now (iPhone
 /// and iPad), files. Each choice only says what it is
 /// for; the pickers belong to the Presenter's presentations
 /// (NewPresentations), so Home's round actions start the same ones.
@@ -44,6 +44,10 @@ struct NewChoices: View {
         if let newNote = presenter.newNote {
             Button(action: newNote) { Label { Text("New note") } icon: { Image("ic_app_notes") } }
                 .accessibilityIdentifier("new.note")
+        }
+        if presenter.notes != nil {
+            Button { presenter.capturing = true } label: { Label { Text("Quick capture") } icon: { Image("ic_note_quick") } }
+                .accessibilityIdentifier("new.capture")
         }
         #if os(iOS)
         if DocumentCamera.supported {
@@ -118,6 +122,14 @@ struct NewPresentations: ViewModifier {
                     if scoped { url.stopAccessingSecurityScopedResource() }
                 }
             }
+            .sheet(isPresented: $presenter.capturing) {
+                if let notes = presenter.notes {
+                    CaptureView(full: true, save: { draft in
+                        notes.capture(draft)
+                        presenter.capturing = false
+                    }, cancel: { presenter.capturing = false })
+                }
+            }
             .sheet(item: $presenter.scanned) { scan in
                 ScanSaveView(scan: scan, files: files) { presenter.scanned = nil }
             }
@@ -175,54 +187,3 @@ struct PickedFile: Transferable {
         }
     }
 }
-
-#if os(iOS)
-/// The camera, for a photo or a video (handed on as a file).
-struct CameraPicker: UIViewControllerRepresentable {
-    let taken: (URL) -> Void
-    @Environment(\.dismiss) private var dismiss
-
-    func makeUIViewController(context: Context) -> UIImagePickerController {
-        let p = UIImagePickerController()
-        p.sourceType = .camera
-        p.mediaTypes = [UTType.image.identifier, UTType.movie.identifier]
-        p.delegate = context.coordinator
-        return p
-    }
-
-    func updateUIViewController(_ controller: UIImagePickerController, context: Context) {}
-
-    func makeCoordinator() -> Coordinator { Coordinator(self) }
-
-    @MainActor
-    final class Coordinator: NSObject, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
-        let parent: CameraPicker
-        init(_ parent: CameraPicker) { self.parent = parent }
-
-        func imagePickerController(_ picker: UIImagePickerController,
-                                   didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
-            let stamp = Self.stamp.string(from: Date())
-            let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
-            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-            if let movie = info[.mediaURL] as? URL {
-                let file = dir.appendingPathComponent("Video \(stamp).\(movie.pathExtension)")
-                if (try? FileManager.default.copyItem(at: movie, to: file)) != nil { parent.taken(file) }
-            } else if let image = info[.originalImage] as? UIImage, let data = image.jpegData(compressionQuality: 0.9) {
-                let file = dir.appendingPathComponent("Photo \(stamp).jpg")
-                if (try? data.write(to: file)) != nil { parent.taken(file) }
-            }
-            parent.dismiss()
-        }
-
-        func imagePickerControllerDidCancel(_ picker: UIImagePickerController) {
-            parent.dismiss()
-        }
-
-        static let stamp: DateFormatter = {
-            let f = DateFormatter()
-            f.dateFormat = "yyyy-MM-dd HH.mm.ss"
-            return f
-        }()
-    }
-}
-#endif

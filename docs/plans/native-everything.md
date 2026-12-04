@@ -29,14 +29,14 @@ Hearth's side first or is queued behind the above.
 | New as part of each screen's own bar, normal size, same place on every tab | Build 15 |
 | Notes like Apple Notes (list by date, full-page editor, keyboard bar, checklists, tables, attachments) | Build 15 |
 | Handwriting kept as ink, a finger draws, Saber quality | Build 15 (first version); judged on the phone, improved next |
-| New Note and Quick Note; quick-capture inbox | Build 15: Quick Note into its own section. Next: capture from the share sheet, links with title and picture, voice |
+| New Note and Quick Note; quick-capture inbox | Build 16 (branch b16-capture-scan): Quick capture (text, links with title and picture, photos, voice with on-device transcription) and the share sheet into Quick Notes, offline at once, filed by a swipe. A home-screen widget later |
 | Siri, Spotlight and the Shortcuts app (New Note, Quick Note, Search Hearth, Open recent file, Scan document); notes and recent files in iOS search; Android app shortcuts | The build right after 15 (being built now; Maintainer, 2026-12-03: 15 ships today without it) |
 | Tasks natively in the Android app (quick add as Todoist's, Inbox, sections, offline); iPhone keeps Reminders | Next (build 16) |
 | PDF: native reader, annotate, forms, sign, edit text, synced with the web | Next: the engine is in the core (same edits as the web, proven byte for byte); the screens are not started |
 | Library as a main tab, kept fast | Done as a tab; its screens are still the web's |
 | Library natively, the reader with read-aloud in the background | Next, after the PDF reader |
 | Copilot as a button at the top with its native screen | Next: no native Copilot screen exists yet, so no button in build 15 |
-| Scan, arrange, save as PDF made obvious | Scan exists (build 14); the arrange grid and save sheet next |
+| Scan, arrange, save as PDF made obvious | Build 16 (branch b16-capture-scan): the arrange grid (drag, rotate, crop, delete, add pages) above the save form, PDF by default, made by the core |
 | Report a problem taken by Hearth | Done on Apple; Android next |
 | Send to Matrix (a file or its link to a room) | Later: needs Hearth's side |
 | Guest meeting links for calls | Later: needs Hearth's side |

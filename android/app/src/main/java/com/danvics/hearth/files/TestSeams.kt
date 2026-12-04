@@ -4,7 +4,7 @@ import android.net.Uri
 
 /**
  * What the UI tests hand the app in place of a system screen they cannot
- * drive reliably (the document picker). Set by a test, null otherwise:
+ * drive reliably (the document picker, the photo picker, the scanner). Set by a test, null otherwise:
  * the app then opens the real picker.
  */
 object TestSeams {
@@ -12,6 +12,10 @@ object TestSeams {
     @Volatile var pickFiles: (() -> List<Uri>)? = null
 
     /** A scan "made" (the scanner is Google's own screen, which a test
-     *  cannot drive). */
+     *  cannot drive): Scan's first pages and each Add pages. */
     @Volatile var scan: (() -> Scan)? = null
+
+    /** Pictures "picked" for Quick capture (the photo picker is the
+     *  system's own screen). */
+    @Volatile var pickPictures: (() -> List<Uri>)? = null
 }

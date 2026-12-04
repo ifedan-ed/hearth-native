@@ -302,6 +302,8 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
             n.newNote()
         }
     }
+    // Quick capture's sheet (New's Quick capture).
+    var capturing by remember { mutableStateOf(false) }
     val newActions = rememberNewActions(
         files,
         // In Files' own folder when it shows one (and may add there), else the top.
@@ -310,6 +312,7 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
         onScan = { scan, into -> scanned = scan to into },
         onScanFailed = { m -> if (m.isNotEmpty()) scope.launch { snackbar.showSnackbar(m) } },
         onNote = newNote,
+        onCapture = notes?.let { { capturing = true } },
     )
     CollectOpenings(files, snackbar, onWeb = { next, name ->
         webKept = kept.open(next)
@@ -541,6 +544,13 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
     } }
 
     if (newSheet) NewSheet(newActions, onDismiss = { newSheet = false })
+    if (capturing && notes != null) {
+        com.danvics.hearth.notes.CaptureSheet(
+            com.danvics.hearth.notes.CaptureDraft(), voice = true,
+            onSave = { notes.capture(it); capturing = false },
+            onDismiss = { capturing = false },
+        )
+    }
     scanned?.let { (scan, into) ->
         com.danvics.hearth.files.ScanSaveDialog(files, scan, into, onDone = { scanned = null })
     }

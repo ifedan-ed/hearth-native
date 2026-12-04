@@ -130,7 +130,7 @@ fun NotesList(
             contentPadding = PaddingValues(start = Gutter, end = Gutter, bottom = bottom + 16.dp),
         ) {
             for ((group, members) in groups) {
-                groupCard(group, members, fixed, h24, selected, model, onOpen = { Timings.start(NotesModel.OPEN_SPAN); model.openNote(it.id) }, onSheet = { sheet = it })
+                groupCard(group, members, fixed, h24, selected, model, onOpen = { Timings.start(NotesModel.OPEN_SPAN); model.openNote(it.id) }, onSheet = { sheet = it }, onFile = { moving = it })
             }
         }
     }
@@ -176,6 +176,7 @@ private fun LazyListScope.groupCard(
     model: NotesModel,
     onOpen: (NoteRow) -> Unit,
     onSheet: (NoteRow) -> Unit,
+    onFile: (NoteRow) -> Unit,
 ) {
     val name = NoteText.heading(group, fixed)
     item(key = "group:$name", contentType = "head") {
@@ -191,7 +192,7 @@ private fun LazyListScope.groupCard(
             bottomStart = if (i == rows.lastIndex) CARD else 0.dp, bottomEnd = if (i == rows.lastIndex) CARD else 0.dp,
         )
         item(key = "row:${row.id}", contentType = "row") {
-            SwipeRow(row, shape, model) {
+            SwipeRow(row, shape, model, onFile) {
                 NoteRowView(row, h24, i < rows.lastIndex, row.id == selected, { onOpen(row) }, { onSheet(row) })
             }
         }
@@ -200,16 +201,19 @@ private fun LazyListScope.groupCard(
 
 /**
  * A row's swipes: towards the end it is pinned or unpinned (the accent
- * behind, the pin), towards the start it is deleted (the danger colour,
- * the bin). The row springs back after a pin; a deleted one leaves.
+ * behind, the pin), or, in the inbox, filed into a notebook ([onFile]:
+ * the folder colour, the move icon, the sections to pick from); towards
+ * the start it is deleted (the danger colour, the bin). The row springs
+ * back after a pin or a filing; a deleted one leaves.
  */
 @Composable
-private fun SwipeRow(row: NoteRow, shape: Shape, model: NotesModel, content: @Composable () -> Unit) {
+private fun SwipeRow(row: NoteRow, shape: Shape, model: NotesModel, onFile: (NoteRow) -> Unit, content: @Composable () -> Unit) {
     val state = rememberSwipeToDismissBoxState()
+    val inbox = model.inInbox(row)
     LaunchedEffect(state.currentValue) {
         when (state.currentValue) {
             SwipeToDismissBoxValue.StartToEnd -> {
-                model.pin(row, !row.pinned)
+                if (inbox) onFile(row) else model.pin(row, !row.pinned)
                 state.snapTo(SwipeToDismissBoxValue.Settled)
             }
             SwipeToDismissBoxValue.EndToStart -> model.delete(row)
@@ -221,15 +225,22 @@ private fun SwipeRow(row: NoteRow, shape: Shape, model: NotesModel, content: @Co
         modifier = Modifier.clip(shape).testTag("swipe:${row.title}"),
         backgroundContent = {
             val toEnd = state.dismissDirection == SwipeToDismissBoxValue.StartToEnd
-            val colour = if (toEnd) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
+            val colour = if (!toEnd) MaterialTheme.colorScheme.error else if (inbox) hearthColours.folder else MaterialTheme.colorScheme.primary
             Box(
                 Modifier.fillMaxSize().background(if (state.dismissDirection == SwipeToDismissBoxValue.Settled) Color.Transparent else colour).padding(horizontal = 24.dp),
                 contentAlignment = if (toEnd) Alignment.CenterStart else Alignment.CenterEnd,
             ) {
                 if (state.dismissDirection != SwipeToDismissBoxValue.Settled) {
                     Icon(
-                        painterResource(if (!toEnd) R.drawable.ic_delete else if (row.pinned) R.drawable.ic_pin_off else R.drawable.ic_pin),
-                        null, tint = if (toEnd) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onError,
+                        painterResource(
+                            when {
+                                !toEnd -> R.drawable.ic_delete
+                                inbox -> R.drawable.ic_note_move
+                                row.pinned -> R.drawable.ic_pin_off
+                                else -> R.drawable.ic_pin
+                            },
+                        ),
+                        null, tint = if (toEnd) Color.White.takeIf { inbox } ?: MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onError,
                     )
                 }
             }

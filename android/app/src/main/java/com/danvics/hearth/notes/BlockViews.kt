@@ -2,7 +2,6 @@ package com.danvics.hearth.notes
 
 import android.content.Context
 import android.content.Intent
-import android.graphics.BitmapFactory
 import android.provider.DocumentsContract
 import android.util.LruCache
 import android.webkit.MimeTypeMap
@@ -161,7 +160,7 @@ private fun PictureBlock(line: Line, files: PageFiles, onMenu: (Line) -> Unit) {
         val picture by produceState<ImageBitmap?>(null, line.src, px) {
             val local = files.local(line.src) ?: return@produceState
             val key = "$local|$px"
-            value = pictures.get(key) ?: withContext(Dispatchers.IO) { decode(local, px) }?.also { pictures.put(key, it) }
+            value = pictures.get(key) ?: withContext(Dispatchers.IO) { com.danvics.hearth.ui.Pictures.decode(local, px)?.asImageBitmap() }?.also { pictures.put(key, it) }
         }
         val p = picture
         val shape = RoundedCornerShape(12.dp)
@@ -180,15 +179,6 @@ private fun PictureBlock(line: Line, files: PageFiles, onMenu: (Line) -> Unit) {
     }
 }
 
-/** [path] decoded at no more than about [width] pixels across. */
-private fun decode(path: String, width: Int): ImageBitmap? {
-    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    BitmapFactory.decodeFile(path, bounds)
-    if (bounds.outWidth <= 0) return null
-    var sample = 1
-    while (bounds.outWidth / (sample * 2) >= width) sample *= 2
-    return BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = sample })?.asImageBitmap()
-}
 
 /** A file beside the page: a soft card with its kind's icon and name; a
  *  tap opens it. */

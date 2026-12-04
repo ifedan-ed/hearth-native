@@ -83,4 +83,25 @@ class NotesModelTest {
             assertEquals(onMain { m.open }, onMain { m.fresh })
         }
     }
+
+    @Test
+    fun aCaptureLandsInTheInbox() = runBlocking {
+        StandIn().use { s ->
+            val events = NotesEvents()
+            val core = testCore(s.origin, tmp.root)
+            core.notesObserve(events)
+            core.signIn("demo", "demo")
+            val m = onMain { NotesModel(core, events) }
+            until { onMain { m.count } == 7 }
+            val picture = tmp.newFile("Shelf.jpg").apply { writeBytes(byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 1, 2)) }
+            onMain { m.capture(CaptureDraft(text = "Shelf brackets\nTwo of them", pictures = listOf(picture))) }
+            // Listed, then on Hearth in the inbox Hearth made for it.
+            until { onMain { m.rows }.any { it.title == "Shelf brackets" && !it.id.startsWith("local-") } }
+            until { onMain { m.inbox } != 0L }
+            val row = onMain { m.rows }.first { it.title == "Shelf brackets" }
+            assertEquals(onMain { m.inbox }, row.sectionId)
+            assertTrue(onMain { m.inInbox(row) })
+            assertTrue("the picture is the core's now", !picture.exists())
+        }
+    }
 }

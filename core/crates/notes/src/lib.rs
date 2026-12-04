@@ -12,23 +12,29 @@
 //!     page whose co-editing state Hearth started anew meanwhile;
 //!   - session: one open page (its edits, Hearth's relay, saving);
 //!   - sync: the notebooks and pages, lists, search, pages made, moved,
-//!     deleted and pinned, files of a page;
+//!     deleted and pinned, files of a page, the inbox;
+//!   - capture: Quick capture's pages (words, links, pictures, a
+//!     recording), made at once and completed once Hearth has them;
+//!   - link: a captured link's title and picture, read from its page;
 //!   - ink, freehand: drawings in Hearth's ink files;
 //!   - list: the lists' date groups (Today, Previous 7 Days, ...).
 
 pub mod blocks;
+pub mod capture;
 pub mod doc;
 pub mod freehand;
 pub mod ink;
 pub mod lines;
+pub mod link;
 pub mod list;
 pub mod merge;
 pub mod session;
 pub mod sync;
 pub mod ycodec;
 
+pub use capture::Capture;
 pub use session::PageSession;
-pub use sync::Notes;
+pub use sync::{INBOX_PENDING, Notes, QUICK_SECTION, resolve_src};
 
 use hearth_core_api::{Error as ApiError, types};
 

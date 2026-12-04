@@ -38,6 +38,10 @@ final class Presenter {
     /// New's "New note": set by the shell when the account has Notes (it
     /// shows Notes with a new page); nil hides the choice.
     @ObservationIgnored var newNote: (@MainActor () -> Void)?
+    /// New's "Quick capture": Notes' model, set by the shell with New
+    /// note (nil hides the choice); `capturing` shows its sheet.
+    @ObservationIgnored var notes: NotesModel?
+    var capturing = false
 }
 
 /// A copy handed to the system's file mover.

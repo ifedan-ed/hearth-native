@@ -2,6 +2,7 @@ package com.danvics.hearth.notes
 
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
@@ -56,6 +57,10 @@ class NotesModel(
 
     /** The notebooks and their sections, from the device. */
     var books by mutableStateOf<List<NoteBookInfo>>(emptyList())
+        private set
+
+    /** The inbox's section (Quick Notes; 0 until Hearth has made it). */
+    var inbox by mutableLongStateOf(0L)
         private set
 
     /** Each section's note count, by its id. */
@@ -138,6 +143,7 @@ class NotesModel(
         count = ended(0) { core.notesCount(scope).toInt() }
         allCount = if (scope == NoteScopeArg.All) count else ended(0) { core.notesCount(NoteScopeArg.All).toInt() }
         books = ended(emptyList()) { core.notesBooks() }
+        inbox = ended(0L) { core.notesInbox() }
         sectionCounts = books.flatMap { it.sections }.associate { s -> s.id to ended(0) { core.notesCount(NoteScopeArg.Section(s.id)).toInt() } }
         query?.let(::searchHere)
     }
@@ -251,6 +257,24 @@ class NotesModel(
 
     /** Moves [row] into [section]. */
     fun move(row: NoteRow, section: Long) = act { core.notesMove(row.id, section) }
+
+    /** Whether [row] is in the inbox (Quick Notes, or waiting for it),
+     *  where a swipe files it into a notebook rather than pinning it. */
+    fun inInbox(row: NoteRow): Boolean = row.sectionId == inbox || row.sectionId == 0L
+
+    /** Quick capture: [draft] filed into the inbox at once (offline too),
+     *  then sent; on the model's scope, so closing the sheet stops none of
+     *  it. */
+    fun capture(draft: CaptureDraft) {
+        viewModelScope.launch {
+            try {
+                Captures.save(core, draft)
+            } catch (e: CoreException) {
+                say(e)
+            }
+            reload()
+        }
+    }
 
     private fun act(block: suspend () -> Unit) {
         viewModelScope.launch {

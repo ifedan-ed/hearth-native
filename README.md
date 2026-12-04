@@ -158,12 +158,14 @@ Files:
 - Home: the recent files and the favourites.
 - Favourites are Hearth's own: a star made in the app shows on the web
   and the other way round.
-- New: a folder, a scan, a photo from the camera, photos and videos (the
-  photo picker), files (the document picker).
+- New: a note, Quick capture, a folder, a scan, a photo from the camera,
+  photos and videos (the photo picker), files (the document picker).
 - Scan: Google's document scanner (edges, crop, filters, several pages),
-  saved as one PDF or a picture a page, named "Scan YYYY-MM-DD HH.MM", into
-  the folder scans last went to; queued like any upload, so it works
-  offline.
+  then one screen with the pages in a grid (drag to reorder; tap a page to
+  rotate, crop or delete it; add pages) above the save form: PDF (the
+  default) or a picture a page, named "Scan YYYY-MM-DD HH.MM", into the
+  folder scans last went to. The PDF is made by the core, the same file
+  on every platform; queued like any upload, so it works offline.
 - Office documents, PDFs and books open in one Hearth page the app keeps
   ready on Wi-Fi, readied for the documents Files shows.
 - Transfers: progress, conflicts (Keep both, Replace, Discard), retry and
@@ -209,6 +211,11 @@ Notes (native, over hearth-core-notes; the same notes as Hearth's web):
   and the eraser that cuts, the web's colours and widths, undo and redo.
   Saved a moment after drawing stops, merged by stroke with what others
   drew.
+- Quick capture (New, and Android's share sheet from any app): words, a
+  link (the page's title and picture added once online), photos, and a
+  voice note with the phone's on-device transcription. Each lands as a
+  page in Quick Notes at once, offline too; a swipe to the end files it
+  into a notebook.
 - New note and Quick Note by the intent actions com.danvics.hearth.NEW_NOTE
   and com.danvics.hearth.QUICK_NOTE: the launcher's shortcuts (a long
   press on the icon) and shortcuts pinned to the home screen from
@@ -405,6 +412,11 @@ iOS 26 and macOS 26, Swift 6 with strict concurrency.
   highlighter, eraser and lasso in Hearth's colours and widths; saved as
   Hearth's ink files (merged by stroke id), shown exactly as the web
   draws them.
+- Quick capture (New, and the share sheet from any app on iPhone and
+  iPad): words, a link (the page's title and picture added once online),
+  photos, and a voice note with the on-device transcription. Each lands
+  as a page in Quick Notes at once, offline too; a swipe to the end files
+  it into a notebook.
 - New Note and Quick Note in Siri, Spotlight and the Shortcuts app (App
   Shortcuts, apple/Hearth/App/HearthShortcuts.swift; the intents in
   apple/Hearth/Intents). Notes in Spotlight: each note's title, first
@@ -414,8 +426,11 @@ iOS 26 and macOS 26, Swift 6 with strict concurrency.
   page leaves out its header), kept loaded for the session. Office
   documents, PDFs and books open full screen in one Hearth page the app
   keeps ready on Wi-Fi, readied for the documents Files shows.
-- Scan: VisionKit's document camera, saved as one PDF or a picture a
-  page, named "Scan YYYY-MM-DD HH.MM", into the folder scans last went to.
+- Scan: VisionKit's document camera, then one screen with the pages in a
+  grid (drag to reorder; tap a page to rotate, crop or delete it; add
+  pages) above the save form: PDF (the default, made by the core) or a
+  picture a page, named "Scan YYYY-MM-DD HH.MM", into the folder scans
+  last went to.
 - Remote wipe: when Hearth wipes the device, the app deletes the
   account's files, keys and cache and returns to sign-in.
 - Report a problem (Settings, iPhone, iPad and Mac): what the app and

@@ -772,6 +772,23 @@ emulator_() {
     emulator_end
     return
   fi
+  # HN_ONLY=capture or scan: Quick capture's flow (CaptureFlowTest) or
+  # Scan's (ScanTest) alone, on the phone in light, dark and large.
+  if [ "${HN_ONLY:-}" = capture ] || [ "${HN_ONLY:-}" = scan ]; then
+    local class=CaptureFlowTest
+    [ "$HN_ONLY" = scan ] && class=ScanTest
+    boot phone pixel_7
+    adb install -r -t "$apks/debug/app-debug.apk" >/dev/null
+    adb install -r -t "$apks/androidTest/debug/app-debug-androidTest.apk" >/dev/null
+    for m in light dark large; do
+      mode $m
+      instrument "phone-$m" -e class "com.danvics.hearth.$class"
+    done
+    pull_shots
+    halt
+    emulator_end
+    return
+  fi
   # HN_ONLY=transfer-budgets: the phone and the transfer budgets alone.
   if [ "${HN_ONLY:-}" = transfer-budgets ]; then
     boot phone pixel_7

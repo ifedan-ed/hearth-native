@@ -16,6 +16,9 @@ thiserror.workspace = true
 tokio.workspace = true
 base64.workspace = true
 rand.workspace = true
+# A captured link's page, read for its title and picture (src/link.rs).
+reqwest.workspace = true
+url.workspace = true
 time = { version = "0.3", default-features = false, features = ["parsing", "formatting", "std"] }
 # Yjs in Rust: the web editor's co-editing state, read and written on the
 # device so a phone's edits merge with the web's (src/ycodec.rs).

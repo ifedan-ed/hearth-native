@@ -264,6 +264,15 @@ final class FakeCore: HearthProtocol, @unchecked Sendable {
     }
     func notesDelete(id: String) async throws { calls.append("notes delete \(id)") }
     func notesMove(id: String, section: Int64) async throws { calls.append("notes move \(id) \(section)") }
+    /// The captures asked for, and the inbox's section.
+    var captures: [NoteCaptureInput] = []
+    var inboxSection: Int64 = 0
+    func notesCapture(capture: NoteCaptureInput) throws -> String {
+        captures.append(capture)
+        return newNoteId
+    }
+    func notesInbox() throws -> Int64 { inboxSection }
+    func notesSendPending() async throws { calls.append("notes send") }
     func notesPin(id: String, on: Bool) throws { calls.append("notes pin \(id) \(on)") }
     func notesAddFile(page: String, local: String, name: String) async throws -> String { "../_resources/\(name)" }
     func notesFile(path: String) async throws -> String { "/tmp\(path)" }

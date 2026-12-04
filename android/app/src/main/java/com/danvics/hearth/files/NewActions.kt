@@ -30,9 +30,10 @@ import java.time.format.DateTimeFormatter
 /**
  * What can be made or added, wherever it is offered (Home's round
  * actions, the New button's sheet, Files' New button on tablets): a note
- * (in Notes, when the account has it: [note] is null otherwise), a scan,
- * a photo taken now, photos and videos, files, a folder. Each file adds
- * to the folder [into] answers when it is started.
+ * and a Quick capture (in Notes, when the account has it: [note] and
+ * [capture] are null otherwise), a scan, a photo taken now, photos and
+ * videos, files, a folder. Each file adds to the folder [into] answers
+ * when it is started.
  */
 class NewActions internal constructor(
     val note: (() -> Unit)?,
@@ -41,6 +42,7 @@ class NewActions internal constructor(
     val media: () -> Unit,
     val files: () -> Unit,
     val folder: () -> Unit,
+    val capture: (() -> Unit)? = null,
 )
 
 /**
@@ -49,7 +51,8 @@ class NewActions internal constructor(
  * time each was started. [onFolder] asks for the new folder's name and
  * [onScan] for a scan's name and place (their dialogs belong to the
  * screen), each with the folder it goes into. [onNote] shows Notes with a
- * new page (null: the account has no Notes).
+ * new page and [onCapture] Quick capture's sheet (null: the account has
+ * no Notes).
  */
 @Composable
 fun rememberNewActions(
@@ -59,6 +62,7 @@ fun rememberNewActions(
     onScan: (Scan, String) -> Unit,
     onScanFailed: (String) -> Unit,
     onNote: (() -> Unit)? = null,
+    onCapture: (() -> Unit)? = null,
 ): NewActions {
     val context = LocalContext.current
     // Where the picker's or camera's result goes: fixed when it was started.
@@ -78,7 +82,7 @@ fun rememberNewActions(
     val photos = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { model.upload(it, target) }
     val files = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { model.upload(it, target) }
     val scanner = rememberScanner(onScanned = { onScan(it, target) }, onFailed = onScanFailed)
-    return remember(model, onNote != null) {
+    return remember(model, onNote != null, onCapture != null) {
         NewActions(
             note = onNote,
             scan = {
@@ -101,11 +105,13 @@ fun rememberNewActions(
                 if (seam != null) model.upload(seam(), target) else files.launch(arrayOf("*/*"))
             },
             folder = { onFolder(into()) },
+            capture = onCapture,
         )
     }
 }
 
-/** The New button's sheet: the [actions] as rows, New note first. */
+/** The New button's sheet: the [actions] as rows, New note and Quick
+ *  capture first. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NewSheet(actions: NewActions, onDismiss: () -> Unit) {
@@ -114,6 +120,9 @@ fun NewSheet(actions: NewActions, onDismiss: () -> Unit) {
         Column(Modifier.navigationBarsPadding().padding(bottom = 8.dp).testTag("new-sheet")) {
             actions.note?.let { note ->
                 NavRow(R.drawable.ic_app_notes, stringResource(R.string.new_note), "new-note") { onDismiss(); note() }
+            }
+            actions.capture?.let { capture ->
+                NavRow(R.drawable.ic_note_quick, stringResource(R.string.quick_capture), "new-capture") { onDismiss(); capture() }
             }
             NavRow(R.drawable.ic_scan, stringResource(R.string.scan), "new-scan") { onDismiss(); actions.scan() }
             NavRow(R.drawable.ic_image_add, stringResource(R.string.upload_photos), "new-media") { onDismiss(); actions.media() }

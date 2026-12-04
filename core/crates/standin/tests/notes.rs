@@ -307,10 +307,134 @@ async fn a_new_note_reaches_hearth_and_an_empty_one_does_not() {
     assert_eq!(made.snippet, "Passport");
     assert_eq!(rows.iter().filter(|r| r.snippet == "Passport" || r.title == "P").count(), 1, "made once");
     finish(second).await;
-    // A Quick Note goes into Quick Notes, made on first use.
-    h.notes_new(None, true).await.unwrap();
+    // A Quick Note goes into the inbox (Quick Notes) at once, made on
+    // Hearth with the page.
+    let quick = h.notes_new(None, true).await.unwrap();
+    assert_eq!(h.notes_row(quick.clone(), now(), 0).unwrap().unwrap().section, "Quick Notes");
+    let (e, run) = open(&h, &quick);
+    e.edit(0, 1, vec![para("Bins out Thursday")]).unwrap();
+    e.close();
+    finish(run).await;
     let books = h.notes_books().unwrap();
-    assert!(books[0].sections.iter().any(|s| s.name == "Quick Notes"));
+    let inbox = books[0].sections.iter().find(|s| s.name == "Quick Notes").expect("the inbox made");
+    h.notes_refresh().await.unwrap();
+    let rows = h.notes_list(NoteScopeArg::Section { id: inbox.id }, 10, 0, now(), 0).unwrap();
+    assert_eq!(rows.iter().map(|r| r.title.as_str()).collect::<Vec<_>>(), ["Bins out Thursday"]);
+}
+
+/// A file in a test's folder, as a picker or recorder leaves one.
+fn file_of(dir: &std::path::Path, name: &str, bytes: &[u8]) -> String {
+    let p = dir.join(name);
+    std::fs::write(&p, bytes).unwrap();
+    p.display().to_string()
+}
+
+/// Quick capture offline, before the inbox exists: the page is listed at
+/// once under Quick Notes; when Hearth is back the inbox is made, the
+/// page goes up, the picture is stored beside it, and the link's page
+/// gives its title and picture.
+#[tokio::test(flavor = "multi_thread")]
+async fn captures_land_at_once_and_complete_online() {
+    let s = standin();
+    let dir = tempfile::tempdir().unwrap();
+    let picked = tempfile::tempdir().unwrap();
+    let (h, _) = device(&s.1, dir.path(), false).await;
+    post(&s.1, "/standin/network", r#"{"up":false}"#).await;
+    let link = format!("{}/standin/link", s.1);
+    let input = |text: String, pictures: Vec<String>, voice: String, transcript: &str| NoteCaptureInput {
+        text,
+        links: vec![],
+        pictures,
+        voice,
+        transcript: transcript.into(),
+        now_ms: now(),
+        utc_offset_min: 0,
+    };
+    let photo = file_of(picked.path(), "IMG_0001.jpg", b"\xFF\xD8 a photo");
+    let id = h.notes_capture(input(format!("{link}\n"), vec![photo.clone()], String::new(), "")).unwrap();
+    assert!(id.starts_with("local-"));
+    assert!(!std::path::Path::new(&photo).exists(), "the picture is the core's now");
+    let row = h.notes_row(id.clone(), now(), 0).unwrap().unwrap();
+    assert_eq!((row.title.as_str(), row.section.as_str()), ("127.0.0.1", "Quick Notes"));
+    // A recording with its transcription.
+    let audio = file_of(picked.path(), "Voice note.m4a", b"audio");
+    let voice = h.notes_capture(input(String::new(), vec![], audio, "Call the garage about the tyres")).unwrap();
+    let vrow = h.notes_row(voice.clone(), now(), 0).unwrap().unwrap();
+    assert!(vrow.title.starts_with("Voice note "), "{}", vrow.title);
+    assert_eq!(vrow.snippet, "Call the garage about the tyres");
+    // Typed words stay the title; the link's page gives only its picture.
+    let titled = h.notes_capture(input(format!("Read later\n{link}"), vec![], String::new(), "")).unwrap();
+    // Offline the send waits.
+    assert!(matches!(h.notes_send_pending().await, Err(CoreError::Offline)));
+
+    post(&s.1, "/standin/network", r#"{"up":true}"#).await;
+    h.notes_send_pending().await.unwrap();
+    h.notes_refresh().await.unwrap();
+    let books = h.notes_books().unwrap();
+    let inbox = books[0].sections.iter().find(|s| s.name == "Quick Notes").expect("the inbox made").id;
+    let rows = h.notes_list(NoteScopeArg::Section { id: inbox }, 10, 0, now(), 0).unwrap();
+    let walk = rows.iter().find(|r| r.title == "Autumn walk in the hills").expect("the link's title");
+    assert!(rows.iter().any(|r| r.id != walk.id && r.title.starts_with("Voice note ")));
+    assert!(rows.iter().any(|r| r.title == "Read later"), "typed title kept: {titled}");
+    assert!(rows.iter().all(|r| !r.id.starts_with("local-")));
+
+    let (e, run) = open(&h, &walk.id);
+    until("the page from Hearth", || e.lines().iter().filter(|l| l.kind == NoteLineKind::Image).count() == 2).await;
+    let lines = e.lines();
+    assert_eq!(lines[0].runs[0].link, link);
+    let photo_src = &lines.iter().find(|l| l.kind == NoteLineKind::Image).unwrap().src;
+    // The device keeps the stored picture: shown without fetching it.
+    let kept = h.notes_file(e.file_path(photo_src.clone())).await.unwrap();
+    assert_eq!(std::fs::read(kept).unwrap(), b"\xFF\xD8 a photo");
+    e.close();
+    finish(run).await;
+
+    let vid = rows.iter().find(|r| r.title.starts_with("Voice note ")).unwrap().id.clone();
+    let (e, run) = open(&h, &vid);
+    until("the recording's line", || e.lines().iter().any(|l| l.kind == NoteLineKind::Attachment)).await;
+    let att = e.lines().into_iter().find(|l| l.kind == NoteLineKind::Attachment).unwrap();
+    assert_eq!(att.name, "Voice note.m4a");
+    assert_eq!(plain(&e.lines())[0], "Call the garage about the tyres");
+    e.close();
+    finish(run).await;
+    // Nothing is left waiting.
+    h.notes_send_pending().await.unwrap();
+}
+
+/// A capture moved out of the inbox with one gesture goes with its
+/// pictures still to come; deleting one drops what waited.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_capture_is_filed_into_a_notebook() {
+    let s = standin();
+    let dir = tempfile::tempdir().unwrap();
+    let picked = tempfile::tempdir().unwrap();
+    let (h, _) = device(&s.1, dir.path(), false).await;
+    let input = |text: &str, pictures: Vec<String>| NoteCaptureInput {
+        text: text.into(),
+        links: vec![],
+        pictures,
+        voice: String::new(),
+        transcript: String::new(),
+        now_ms: now(),
+        utc_offset_min: 0,
+    };
+    let photo = file_of(picked.path(), "Receipt.jpg", b"\xFF\xD8 receipt");
+    let id = h.notes_capture(input("Hardware shop\nScrews and hinges", vec![photo])).unwrap();
+    h.notes_move(id.clone(), 4102).await.unwrap();
+    h.notes_send_pending().await.unwrap();
+    h.notes_refresh().await.unwrap();
+    let rows = h.notes_list(NoteScopeArg::Section { id: 4102 }, 50, 0, now(), 0).unwrap();
+    let filed = rows.iter().find(|r| r.title == "Hardware shop").expect("filed into the section");
+    assert_eq!(filed.snippet, "Screws and hinges");
+    let (e, run) = open(&h, &filed.id);
+    until("its picture", || e.lines().iter().any(|l| l.kind == NoteLineKind::Image)).await;
+    e.close();
+    finish(run).await;
+
+    let gone = h.notes_capture(input("Never mind", vec![file_of(picked.path(), "x.jpg", b"x")])).unwrap();
+    h.notes_delete(gone).await.unwrap();
+    h.notes_send_pending().await.unwrap();
+    assert!(h.notes_list(NoteScopeArg::All, 500, 0, now(), 0).unwrap().iter().all(|r| r.title != "Never mind"));
 }
 
 #[tokio::test(flavor = "multi_thread")]

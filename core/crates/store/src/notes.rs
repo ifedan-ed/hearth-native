@@ -107,7 +107,8 @@ pub struct NoteOut {
     pub n: i64,
     /// The page.
     pub page: String,
-    /// `create`, `change`, `delete`, `file`.
+    /// `change` and `delete` (a page's), `file` and `link` (a capture's
+    /// picture, recording or link, added to its page once on Hearth).
     pub kind: String,
     /// What it needs, as JSON (the core's).
     pub arg: String,
@@ -281,6 +282,12 @@ impl Store {
         tx.execute("UPDATE note_outbox SET page = ?2 WHERE page = ?1", params![from, to])?;
         tx.commit()?;
         Ok(())
+    }
+
+    /// Pages of section `from` go into `to` (pages captured before the
+    /// inbox existed, once Hearth made it). Answers how many moved.
+    pub fn move_note_section_pages(&self, from: i64, to: i64) -> Result<usize, Error> {
+        Ok(self.conn().execute("UPDATE note_pages SET section = ?2 WHERE section = ?1", params![from, to])?)
     }
 
     /// An opened page's body.

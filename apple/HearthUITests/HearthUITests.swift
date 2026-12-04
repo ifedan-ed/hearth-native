@@ -467,6 +467,93 @@ final class HearthUITests: XCTestCase {
         shot("changes", "07-deleted")
     }
 
+    /// Quick capture and Scan (iPhone and iPad), the pickers and the
+    /// document camera stood in (HEARTH_TEST_UPLOAD, HEARTH_TEST_SCAN):
+    /// words and a picture captured into Quick Notes, offline; a link
+    /// whose page names the note; a capture filed into a notebook by its
+    /// swipe; two pages scanned, two more added, one turned, cropped and
+    /// one deleted, saved as one PDF into Documents.
+    func testCaptureAndScan() throws {
+        try requireStandin()
+        #if os(macOS)
+        throw XCTSkip("Quick capture's camera and Scan are iPhone and iPad's")
+        #else
+        continueAfterFailure = true
+        app = XCUIApplication()
+        app.launchEnvironment["HEARTH_TEST_SCAN"] = "1"
+        launchPrepared(reset: true, upload: true)
+        signIn("demo", "demo")
+        files()
+
+        // Words and a picture, offline: in Quick Notes at once.
+        _ = standinCall("POST", "/standin/network", #"{"up":false}"#)
+        tap("new.menu")
+        choose("new.capture", "Quick capture")
+        wait("capture.sheet")
+        shot("capture", "01-sheet")
+        type("capture.text", "Measure the hall cupboard\nWidth and depth")
+        tap("capture.testpicture")
+        wait("capture.picture")
+        shot("capture", "02-filled")
+        tap("capture.save")
+        _ = standinCall("POST", "/standin/network", #"{"up":true}"#)
+
+        // A link: its page's title becomes the note's.
+        tap("new.menu")
+        choose("new.capture", "Quick capture")
+        type("capture.text", "\(env["HN_STANDIN_ORIGIN"] ?? "")/standin/link")
+        tap("capture.save")
+        toNotes()
+        find("note.row.Measure the hall cupboard")
+        find("note.row.Autumn walk in the hills")
+        shot("capture", "03-listed")
+
+        // Filed into Meetings with the row's swipe (in Quick Notes, a swipe
+        // towards the end).
+        onScreen("note.row.Measure the hall cupboard").swipeRight()
+        let move = app.buttons["Move"].firstMatch
+        if move.waitForExistence(timeout: 3) { move.tap() }
+        tap("move.Meetings")
+        Thread.sleep(forTimeInterval: 2)
+        shot("capture", "04-filed")
+
+        // Scan: two pages, two more, the first turned and cropped, the
+        // last deleted, saved as a PDF.
+        files()
+        find("file.Documents")
+        tap("file.Documents")
+        tap("new.menu")
+        choose("new.scan", "Scan")
+        wait("scan.screen", timeout: 20)
+        find("scan.page.2")
+        shot("scan", "01-arrange")
+        element("scan.page.2").press(forDuration: 1.0, thenDragTo: element("scan.page.1"))
+        tap("scan.page.1")
+        choose("scan.rotate", "Rotate")
+        tap("scan.page.1")
+        choose("scan.crop", "Crop")
+        wait("scan.crop.screen")
+        let corner = element("scan.crop.br")
+        corner.press(forDuration: 0.1, thenDragTo: corner.coordinate(withNormalizedOffset: CGVector(dx: -3, dy: -4)).element)
+        shot("scan", "02-crop")
+        tap("scan.crop.done")
+        find("scan.add")
+        tap("scan.add")
+        find("scan.page.4")
+        tap("scan.page.4")
+        choose("scan.delete", "Delete")
+        XCTAssertTrue(element("scan.page.4").waitForNonExistence(timeout: 5))
+        find("scan.name")
+        shot("scan", "03-save")
+        replace("scan.name", "Receipt")
+        tap("scan.save")
+        find("file.Receipt.pdf")
+        shot("scan", "04-saved")
+        let pdf = String(decoding: standinCall("GET", "/api/v1/files/content?path=/Documents/Receipt.pdf"), as: UTF8.self)
+        XCTAssertEqual(pdf.components(separatedBy: "/Type /Page ").count - 1, 3, "the PDF's pages")
+        #endif
+    }
+
     /// An upload (the test seam's file, as a picked one), the same name
     /// again: a conflict in Transfers, kept both.
     func testUploadConflict() throws {
