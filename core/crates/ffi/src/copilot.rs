@@ -65,9 +65,10 @@ impl CopilotSteps {
     }
 }
 
-/// A model a question may go to.
+/// A model a question may go to (named apart from the apps' own
+/// CopilotModel, the screen's model, which Swift would confuse with it).
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
-pub struct CopilotModel {
+pub struct CopilotModelChoice {
     /// Its name.
     pub name: String,
     /// It sees pictures.
@@ -84,7 +85,7 @@ pub struct CopilotPrefs {
     /// The model answering by default.
     pub mine: String,
     /// The models offered.
-    pub models: Vec<CopilotModel>,
+    pub models: Vec<CopilotModelChoice>,
 }
 
 impl From<core_copilot::Prefs> for CopilotPrefs {
@@ -93,7 +94,7 @@ impl From<core_copilot::Prefs> for CopilotPrefs {
             available: p.available,
             steps: CopilotSteps::of(&p.steps),
             mine: p.mine,
-            models: p.models.into_iter().map(|(name, vision)| CopilotModel { name, vision }).collect(),
+            models: p.models.into_iter().map(|(name, vision)| CopilotModelChoice { name, vision }).collect(),
         }
     }
 }

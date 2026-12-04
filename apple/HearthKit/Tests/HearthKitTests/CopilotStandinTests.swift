@@ -5,6 +5,9 @@
 // kept, a chat deleted.
 
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 import HearthCore
 import Testing
 @testable import HearthKit
@@ -40,6 +43,21 @@ struct CopilotStandinTests {
 
         // A question in a new chat: the line follows the steps, the answer
         // replaces it, and the chat is Hearth's when it ends.
+        // Slow enough that each running step is seen by the 20 ms looks
+        // below (the core hands over only the latest state), as the
+        // emulator flow sets it.
+        var slow = URLRequest(url: URL(string: standin! + "/standin/copilot")!)
+        slow.httpMethod = "POST"
+        slow.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        slow.httpBody = Data(#"{"delay_ms":120}"#.utf8)
+        _ = try await URLSession.shared.data(for: slow)
+        defer {
+            var fast = URLRequest(url: URL(string: standin! + "/standin/copilot")!)
+            fast.httpMethod = "POST"
+            fast.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            fast.httpBody = Data(#"{"delay_ms":25}"#.utf8)
+            URLSession.shared.dataTask(with: fast).resume()
+        }
         copilot.newChat()
         copilot.send("Make a page that counts")
         var lines: [String] = []
