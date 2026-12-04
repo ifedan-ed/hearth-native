@@ -13,7 +13,7 @@ use crate::text::Quote;
 use hearth_core_api::Client;
 
 /// One piece read aloud.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct AloudPiece {
     /// The chapter it is in.
     pub chapter: i64,
@@ -21,6 +21,10 @@ pub struct AloudPiece {
     pub start: usize,
     /// Where it ends.
     pub end: usize,
+    /// How far into the chapter's text it starts (start / length, 0..1),
+    /// for an app to tell whether it is on screen from Readium's
+    /// progression.
+    pub at: f64,
     /// Its words, as spoken.
     pub text: String,
     /// Its words with what is around them, to show it on the page.
@@ -109,8 +113,17 @@ impl Aloud {
 
 /// A chapter's pieces with their quotes.
 fn pieces_of(chapter: i64, text: &crate::text::ChapterText) -> Vec<AloudPiece> {
+    // Not empty whenever there are pieces at all.
+    let len = text.len().max(1) as f64;
     sentences(&text.text())
         .into_iter()
-        .map(|p| AloudPiece { chapter, quote: text.quote(p.start, p.end), start: p.start, end: p.end, text: p.text })
+        .map(|p| AloudPiece {
+            chapter,
+            quote: text.quote(p.start, p.end),
+            start: p.start,
+            end: p.end,
+            at: p.start as f64 / len,
+            text: p.text,
+        })
         .collect()
 }

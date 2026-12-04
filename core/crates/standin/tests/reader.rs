@@ -118,6 +118,7 @@ async fn library_end_to_end() {
     let first = aloud.start(chapter, offset + 5).await.unwrap().unwrap();
     assert!(first.text.starts_with("She stood and watched it for a long time."), "{first:?}");
     assert_eq!(first.quote.highlight, first.text);
+    assert!(first.at > 0.0 && first.at < 1.0, "{first:?}");
     let mut last = first;
     while let Some(p) = aloud.next().await.unwrap() {
         last = p;
@@ -157,6 +158,12 @@ async fn library_end_to_end() {
     h.reader_keep_offline(book.file_id, true).await.unwrap();
     assert!(h.reader_kept_offline(book.file_id).unwrap());
     assert!(h.reader_quote(book.file_id, 0, 0, 5).unwrap().is_some());
+
+    // The first words on screen locate read aloud's start; words not in
+    // the chapter fall back to the share of the chapter shown.
+    let at = h.reader_locate(book.file_id, 1, String::new(), "She stood and watched".into(), 0.5).unwrap();
+    assert_eq!(at, Some(offset));
+    assert!(h.reader_locate(book.file_id, 1, String::new(), "not in this book".into(), 0.0).unwrap() == Some(0));
 
     // Read aloud's settings on the device.
     h.reader_set_speech(SpeechSettings { voice: "com.example.voice".into(), speed: 9.0 }).unwrap();

@@ -298,6 +298,9 @@ pub struct AloudPieceInfo {
     pub start: u32,
     /// Where it ends.
     pub end: u32,
+    /// How far into the chapter's text it starts (0..1), to compare with
+    /// the page's progression.
+    pub at: f64,
     /// The words to speak.
     pub text: String,
     /// The words with their surroundings, to show them on the page.
@@ -357,6 +360,7 @@ impl ReadAloud {
             chapter: p.chapter,
             start: p.start as u32,
             end: p.end as u32,
+            at: p.at,
             text: p.text,
             quote: p.quote.into(),
         }
@@ -511,20 +515,25 @@ impl Hearth {
         Ok(r.chapter_kept(&book, chapter)?.map(|t| t.quote(start as usize, end as usize).into()))
     }
 
-    /// Where words seen on the page start in a chapter's text on the
-    /// device (`near`: a guess of the offset, for words that occur twice).
+    /// Where words seen on the page (the first element shown) start in a
+    /// chapter's text on the device, for read aloud's start. `at` is the
+    /// share of the chapter above the screen (Readium's progression): it
+    /// picks between words that occur twice, and when the words are empty
+    /// or not in the text, the place is that share of the text. None: the
+    /// chapter's text is not on the device (`reader_chapter_ready` first).
     pub fn reader_locate(
         &self,
         file_id: i64,
         chapter: i64,
         before: String,
         words: String,
-        near: u32,
+        at: f64,
     ) -> Result<Option<u32>, CoreError> {
         let r = self.reader()?;
         let Some(book) = r.book_kept(file_id)? else { return Ok(None) };
         let Some(text) = r.chapter_kept(&book, chapter)? else { return Ok(None) };
-        Ok(text.locate(&before, &words, near as usize).map(|o| o as u32))
+        let near = (at.clamp(0.0, 1.0) * text.len() as f64) as usize;
+        Ok(Some(text.locate(&before, &words, near).unwrap_or(near) as u32))
     }
 
     /// Reads a chapter's text onto the device ahead of need (the chapter
