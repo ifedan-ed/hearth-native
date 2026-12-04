@@ -81,7 +81,9 @@ impl Panel {
         state.append(&state_detail);
         state.append(&start);
 
-        let attention = adw::ActionRow::builder().title("Needs Attention").activatable(true).build();
+        let attention = adw::ActionRow::builder().activatable(true).build();
+        // It may show the service's own sentence: never markup.
+        attention.set_use_markup(false);
         attention.add_prefix(&row_icon("hearth-warning-symbolic"));
         attention.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
         let conflicts = adw::ActionRow::builder().activatable(true).build();
@@ -191,7 +193,8 @@ impl Panel {
 
         let summary = report.and_then(attention_summary);
         self.attention.set_visible(summary.is_some());
-        self.attention.set_subtitle(summary.as_deref().unwrap_or(""));
+        // The state line already says "Needs attention": the row says what.
+        self.attention.set_title(summary.as_deref().unwrap_or(""));
         let n = report.map_or(0, |r| r.conflicts.len());
         self.conflicts.set_visible(n > 0);
         self.conflicts.set_title(&format::count(n as u64, "Conflict", "Conflicts"));

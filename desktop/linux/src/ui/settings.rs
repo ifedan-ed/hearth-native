@@ -40,7 +40,13 @@ pub(crate) struct Settings {
 
 impl Settings {
     pub(crate) fn new(shared: &Rc<Shared>) -> Rc<Settings> {
-        let dialog = adw::PreferencesDialog::builder().search_enabled(false).build();
+        let dialog = adw::PreferencesDialog::builder()
+            .title("Settings")
+            .search_enabled(false)
+            // As tall as the window allows: on the narrow window the dialog
+            // is a sheet from the bottom, and a short sheet hides the lists.
+            .content_height(640)
+            .build();
 
         let accounts = adw::PreferencesPage::builder()
             .name("account")
@@ -126,12 +132,18 @@ impl Settings {
             let device = s.report.as_ref().map(|r| r.device.clone()).unwrap_or_else(|| a.device.clone());
             group.add(&info_row("Device", &device));
             group.add(&info_row("Folder", &format::folder_shown(&a.folder, &home)));
-            let out = adw::ButtonRow::builder().title("Sign Out").css_classes(["destructive-action"]).build();
+            let out = adw::ButtonRow::builder().title("Sign Out").build();
+            // Added, not set: the row's own classes stay.
+            out.add_css_class("destructive-action");
             let (shared, id, user) = (self.shared.clone(), a.id.clone(), a.user.clone());
             out.connect_activated(move |_| confirm_sign_out(&shared, &id, &user));
-            group.add(&out);
+            // Sign Out stands apart from the account's details, as GNOME
+            // sets a destructive row off.
+            let out_group = adw::PreferencesGroup::new();
+            out_group.add(&out);
             self.accounts.add(&group);
-            self.account_groups.borrow_mut().push(group);
+            self.accounts.add(&out_group);
+            self.account_groups.borrow_mut().extend([group, out_group]);
         }
         self.accounts.add(&self.add_group);
         self.shown_accounts.replace(Some(key));
@@ -204,11 +216,13 @@ impl Settings {
         }
         let check = gtk::CheckButton::builder().active(r.checked).valign(gtk::Align::Center).build();
         check.update_property(&[gtk::accessible::Property::Label(&r.name)]);
+        // Each prefix goes before the ones added earlier: the icon, then
+        // the check before it, then the indent first.
+        row.add_prefix(&row_icon("hearth-folder-symbolic"));
+        row.add_prefix(&check);
         if r.depth > 0 {
             row.add_prefix(&gtk::Box::builder().width_request(24 * r.depth as i32).build());
         }
-        row.add_prefix(&check);
-        row.add_prefix(&row_icon("hearth-folder-symbolic"));
         row.set_activatable_widget(Some(&check));
         let (shared, id, path) = (self.shared.clone(), id.to_string(), r.path.clone());
         check.connect_toggled(move |c| {
@@ -321,9 +335,9 @@ impl Settings {
     }
 }
 
-/// A row that shows a value (selectable, as GNOME's About rows are).
+/// A row that shows a value (GNOME's property row: the title small above it).
 fn info_row(title: &str, value: &str) -> adw::ActionRow {
-    let row = adw::ActionRow::builder().title(title).subtitle(value).subtitle_selectable(true).build();
+    let row = adw::ActionRow::builder().title(title).subtitle(value).build();
     row.set_use_markup(false);
     row.add_css_class("property");
     row

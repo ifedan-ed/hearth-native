@@ -20,7 +20,9 @@ fn main() {
     }
     // The app's icon too, so the sign-in page shows it before (or without)
     // an install into the icon theme.
-    for icon in ["scalable/apps/com.danvics.hearth.desktop.svg", "symbolic/apps/com.danvics.hearth.desktop-symbolic.svg"] {
+    for icon in
+        ["scalable/apps/com.danvics.hearth.desktop.svg", "symbolic/apps/com.danvics.hearth.desktop-symbolic.svg"]
+    {
         files.push_str(&format!("    <file alias=\"icons/{icon}\">icons/hicolor/{icon}</file>\n"));
     }
     let xml = format!(

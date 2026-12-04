@@ -1,0 +1,49 @@
+# Hearth Desktop for Linux (desktop/linux): the lane the test machine runs
+# (ci/lanes/desktop-linux.sh: formatting, clippy, the tests, every screen
+# in light, dark and the largest text rendered under Xvfb, the budgets), in
+# the same image (ci/images/desktop-linux.Dockerfile, built here), with the
+# pictures uploaded as an artifact to look at.
+name: desktop-linux
+
+on:
+  push:
+    paths:
+      - desktop/linux/**
+      - core/crates/desktop/**
+      - core/crates/desktop-standin/**
+      - ci/lanes/desktop-linux.sh
+      - ci/images/desktop-linux.Dockerfile
+      - design/icons.json
+      - .github/workflows/desktop-linux.yml
+  workflow_dispatch:
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/pdf-engine
+      - uses: actions/cache@v4
+        with:
+          path: |
+            .work/cargo-registry
+            .work/target
+          key: desktop-linux-${{ hashFiles('desktop/linux/Cargo.lock', 'core/Cargo.lock', 'ci/images/desktop-linux.Dockerfile') }}
+          restore-keys: desktop-linux-
+      - name: Image
+        run: docker build -q -t desktop-linux -f ci/images/desktop-linux.Dockerfile ci/images
+      - name: Lane
+        run: |
+          mkdir -p .work/cargo-registry .work/target .work/out .work/home
+          docker run --rm --init --user "$(id -u):$(id -g)" --ulimit core=0 \
+            -v "$PWD:/src" -w /src \
+            -v "$PWD/.work/cargo-registry:/usr/local/cargo/registry" \
+            -e HOME=/src/.work/home -e CARGO_TARGET_DIR=/src/.work/target -e HN_OUT=/src/.work/out \
+            -e CARGO_TERM_COLOR=never -e CARGO_INCREMENTAL=0 \
+            desktop-linux bash ci/lanes/desktop-linux.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: desktop-linux-shots
+          path: .work/out/shots
+          retention-days: 14

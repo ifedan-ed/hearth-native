@@ -39,7 +39,9 @@ fn every_screen_in_every_look() {
             let grant = match *screen {
                 "denied" => "deny 600",
                 // The grant waits while the picture is taken.
-                _ => "allow 600000",
+                "signin" | "waiting" => "allow 600000",
+                // The account is signed in before the app starts.
+                _ => "allow 0",
             };
             let home = Home::new(if scene.is_empty() { "up-to-date" } else { scene }, grant);
             let home = if scene.is_empty() { home } else { home.signed_in() };

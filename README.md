@@ -14,6 +14,7 @@ changing PDFs with Hearth's own PDF engine.
     apple/      the Apple app (iPhone, iPad, Mac)
     android/    the Android apps: Hearth (app/), Hearth Talk (talk/) and
                 the library both use (shared/: the core, sign-in, theme)
+    desktop/    Hearth Desktop: linux/ (GTK 4, libadwaita)
     ci/         the scripts every build machine runs
     fastlane/   the release lanes (fastlane)
     flows/      UI flows shared by the phone apps (Maestro)
@@ -34,7 +35,7 @@ changing PDFs with Hearth's own PDF engine.
 | hearth-core-theme | The accent colours of an instance's primary colour, derived as the web derives them |
 | hearth-core-updates | Updates of a build installed from Hearth rather than a store: Hearth's manifest of the newest build, taken only when its Ed25519 signature verifies with the key built into the app, it names this platform and app, and its build is higher than the running one; the build's file kept only when its size and SHA-256 are the signed ones |
 | hearth-core-pdf | PDFs with Hearth's PDF engine (projects/hearth-pdfcraft at `core/crates/pdf/ENGINE_REV`, the commit Hearth's server and web run): page sizes, each page's text with its glyphs' boxes, selection, search over every page with hits handed out in page order as they are found, comments (highlight, underline, ink, note) and form fields read and added or filled as the server's edits make them, saved as an incremental update. The apps draw the pages with the platform's renderer |
-| hearth-core-desktop | The desktop apps' shared code below their drawing: the sync service's control protocol and its client (a Unix socket, a named pipe on Windows), the tray's state and label from a status, the accounts and settings files, the sign-in driver over the service's `connect --events`, and a sign-in page's QR code. Not linked into the phone apps |
+| hearth-core-desktop | The desktop apps' shared code below their drawing: the sync service's control protocol and its client (a Unix socket, a named pipe on Windows), the tray's state and label from a status, the accounts and settings files, the sign-in driver over the service's `connect --events` (cancelled from any thread), a sign-in page's QR code, the Server field's origin and the last server, conflict copies read back and named for Keep This Copy and Keep Both, a stop's one action, and the hub that puts them together for the Linux app. Not linked into the phone apps |
 | hearth-core-desktop-ffi | hearth-core-desktop's UniFFI interface for the Windows (C#, uniffi-bindgen-cs) and Mac (Swift) apps: `Desktop` (accounts, each account's status and tray view, the one icon for all, pause, resume, folder choices, approve, confirm, limits, settings, start the service, sign out), `SignIn` (the grant's events; the account kept and its service started when allowed) and `qrCode`. Every call blocks: the apps call it off their UI thread. Swift: HearthDesktop.swift and HearthDesktopTypes.swift, one module |
 | hearth-core-ffi | The UniFFI interface the apps call (Swift, Kotlin; C# through uniffi-bindgen-cs) |
 | hearth-core-desktop-standin | `hearth-sync-standin`: a stand-in sync service for the desktop apps' tests and screenshots, taking the real service's commands and answering its control protocol, in scenes (`HEARTH_STANDIN_SCENE`: up-to-date, syncing, paused, offline, stopped, mass-change, problems, conflicts; `HEARTH_STANDIN_GRANT`: allow, deny, expire or fail, and a wait) |
@@ -91,6 +92,7 @@ The lanes in `ci/lanes/` run the same steps in a pinned container
     ci/lanes/core.sh          formatting, lints, tests, PDF parity and budgets, bindings, size budget
     ci/lanes/android.sh       the Android app: build, JVM tests, emulator, release
     ci/lanes/swift.sh         HearthKit (the Apple app's logic) on Linux
+    ci/lanes/desktop-linux.sh Hearth Desktop for Linux: lints, tests, every screen, budgets
 
 Bindings, from a built library:
 
@@ -540,6 +542,77 @@ and sign-in screens. The apps share no group: Talk's settings and data
 - `ci/apple/talk-tests.sh iphone|ipad` runs TalkUITests on a simulator
   (the apple workflow's talk job), light and dark, at the largest text
   size, and keeps every screen (artifacts apple-shots-talk-*).
+
+## Hearth Desktop for Linux
+
+`desktop/linux` is Hearth Desktop for Linux: a GTK 4 and libadwaita app
+in Rust (app id `com.danvics.hearth.desktop`) around Hearth's sync
+service, `hearth-sync`, which runs one process per account and syncs
+whether the app is open or not. The app reaches the service only through
+hearth-core-desktop (linked as Rust): its control socket and its
+commands.
+
+- The window is the panel: the state with its icon, Needs Attention and
+  Conflicts when they apply, the transfers in progress with their bars,
+  recent activity (open a file, or show it in its folder), and at the
+  foot Open Folder, Open Hearth, Pause or Resume, and Settings. With
+  several accounts the main menu switches between them.
+- Sign in: the Server field (empty at first, the last server offered
+  after), the folder (`~/Hearth`, or another through the desktop's folder
+  chooser), Continue. Hearth's page opens in the browser; the window shows
+  its QR code for a phone that is signed in, the code when Hearth gives
+  one, Open Browser Again and Cancel. Denied, expired and failed sign-ins
+  come back to the form with the reason.
+- Needs Attention: a large removal waiting (its count, a few of its
+  items, where, and Allow), a stop with the one action it needs (Confirm
+  Folder, Confirm Server, Sign In Again, Try Again), and the items not
+  synced with their reasons.
+- Conflicts: each conflict copy beside its original, with the device and
+  time from its name; Open Both, Show in Folder, Keep This Copy (the
+  original goes to the trash) and Keep Both (the copy keeps the device's
+  name).
+- Settings: Account (Sign Out, Add Account), Folders (selective sync as a
+  checked tree), Network (upload and download limits) and General (start
+  at login, notifications, the version).
+- The tray icon is a StatusNotifierItem (KDE, GNOME with the AppIndicator
+  extension, most other panels): its icon follows the state, and its menu
+  has the state, Open Hearth Folder, Open Panel, Pause or Resume, Settings
+  and Quit. Closing the window leaves the app in the background;
+  `hearth-desktop --background` starts it that way (the login entry does).
+- Start at login writes or removes
+  `~/.config/autostart/com.danvics.hearth.desktop.desktop`.
+
+The app keeps its state in `~/.config/hearth-desktop` (accounts,
+settings, the last server, and each account's service home under
+`accounts/<id>`).
+
+The sync service's program is named once. A release build runs the
+`hearth-sync` installed in the same folder as `hearth-desktop`. A build
+with the `test-seams` feature (development and the tests) runs the
+program `HEARTH_SYNC_PROGRAM` names instead, and requires it; the
+stand-in, `hearth-sync-standin`, is built from the core:
+
+    cargo build --manifest-path core/Cargo.toml -p hearth-core-desktop-standin
+    cd desktop/linux
+    HEARTH_SYNC_PROGRAM=$PWD/../../core/target/debug/hearth-sync-standin \
+      HEARTH_STANDIN_SCENE=syncing HEARTH_STANDIN_GRANT="allow 3000" \
+      cargo run --features test-seams
+
+It needs GTK 4.18 and libadwaita 1.7 (Debian trixie, Ubuntu 25.04,
+Fedora 42) with their development files. `ci/lanes/desktop-linux.sh`
+runs the formatting, clippy, the data files' checks, the tests, every
+screen in light, dark and the largest text against the stand-in's scenes
+(the app renders its own window to PNG under Xvfb: `.work/out/shots`),
+and the budgets on the optimised build: the panel within 150 ms of
+activation, under 60 MB resident with the window closed. GitHub runs the
+same lane in the same image (`.github/workflows/desktop-linux.yml`,
+artifact `desktop-linux-shots`).
+
+`desktop/linux/data` holds what packaging installs: the .desktop file,
+the AppStream metainfo, the app's icon (scalable and symbolic), and the
+systemd user unit `hearth-sync@.service` that runs an account's service.
+The app's symbolic icons are written by `tools/icons/generate.py` from
+design/icons.json (`desktop_linux`) and built into the program.
 
 ## Release builds
 
