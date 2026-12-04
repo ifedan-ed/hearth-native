@@ -8,6 +8,11 @@
 //! call it on a thread of their own and hand each event to their UI. The
 //! UI cancels through a [`Canceller`], which does not wait for that
 //! thread: it ends the service, whose closed output ends the wait.
+//!
+//! On Windows the service is put in a job object that ends with it: a
+//! cancel then ends any process it started too (one still holding the
+//! output would keep the wait going), and an app that exits mid sign-in
+//! leaves no grant running behind it.
 
 use std::io::{BufRead, BufReader, Lines};
 use std::path::Path;
@@ -30,7 +35,7 @@ pub enum ConnectError {
 
 /// A sign-in in progress.
 pub struct Connecting {
-    child: Arc<Mutex<Child>>,
+    child: Arc<Mutex<Service>>,
     lines: Lines<BufReader<ChildStdout>>,
     stderr: Option<ChildStderr>,
     done: bool,
@@ -40,7 +45,15 @@ pub struct Connecting {
 /// next event (the UI's Cancel while a worker waits on the grant).
 #[derive(Clone)]
 pub struct Canceller {
-    child: Arc<Mutex<Child>>,
+    child: Arc<Mutex<Service>>,
+}
+
+/// The running `connect`, with (on Windows) the job that holds it and
+/// whatever it starts.
+struct Service {
+    child: Child,
+    #[cfg(windows)]
+    job: Option<job::Job>,
 }
 
 impl Canceller {
@@ -54,10 +67,14 @@ impl Canceller {
 }
 
 /// Kills and reaps the child (both harmless once it has ended).
-fn end(child: &Mutex<Child>) {
-    let mut c = child.lock().unwrap_or_else(|e| e.into_inner());
-    let _ = c.kill();
-    let _ = c.wait();
+fn end(service: &Mutex<Service>) {
+    let mut s = service.lock().unwrap_or_else(|e| e.into_inner());
+    #[cfg(windows)]
+    if let Some(job) = &s.job {
+        job.terminate();
+    }
+    let _ = s.child.kill();
+    let _ = s.child.wait();
 }
 
 impl Connecting {
@@ -75,7 +92,13 @@ impl Connecting {
             return Err(ConnectError::Line("no output".into()));
         };
         let stderr = child.stderr.take();
-        Ok(Connecting { child: Arc::new(Mutex::new(child)), lines: BufReader::new(out).lines(), stderr, done: false })
+        // Without a job (none could be made) a cancel still ends the
+        // service itself, which is all the real one runs.
+        #[cfg(windows)]
+        let service = Service { job: job::Job::holding(&child), child };
+        #[cfg(not(windows))]
+        let service = Service { child };
+        Ok(Connecting { child: Arc::new(Mutex::new(service)), lines: BufReader::new(out).lines(), stderr, done: false })
     }
 
     /// A handle that cancels this sign-in from any thread.
@@ -100,7 +123,7 @@ impl Connecting {
         };
         if event.is_final() {
             self.done = true;
-            let _ = self.child.lock().unwrap_or_else(|e| e.into_inner()).wait();
+            let _ = self.child.lock().unwrap_or_else(|e| e.into_inner()).child.wait();
         }
         Ok(event)
     }
@@ -127,6 +150,68 @@ impl Drop for Connecting {
     fn drop(&mut self) {
         if !self.done {
             end(&self.child);
+        }
+    }
+}
+
+#[cfg(windows)]
+mod job {
+    //! A Windows job object that ends every process in it, on
+    //! [`Job::terminate`] or when the job's last handle closes.
+
+    use std::os::windows::io::AsRawHandle;
+    use std::process::Child;
+
+    use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
+    use windows_sys::Win32::System::JobObjects::{
+        AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+        JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation, SetInformationJobObject,
+        TerminateJobObject,
+    };
+
+    pub(super) struct Job(HANDLE);
+
+    // The handle is a kernel handle, usable from any thread.
+    unsafe impl Send for Job {}
+
+    impl Job {
+        /// A new job holding `child` (and so everything it starts from
+        /// now on), or None if Windows refuses one.
+        pub(super) fn holding(child: &Child) -> Option<Job> {
+            // SAFETY: plain Win32 calls on a handle this function owns
+            // (closed by Drop) and the child's live process handle.
+            unsafe {
+                let handle = CreateJobObjectW(std::ptr::null(), std::ptr::null());
+                if handle.is_null() {
+                    return None;
+                }
+                let job = Job(handle);
+                let mut limits: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
+                limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+                let set = SetInformationJobObject(
+                    handle,
+                    JobObjectExtendedLimitInformation,
+                    (&raw const limits).cast(),
+                    size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
+                );
+                if set == 0 || AssignProcessToJobObject(handle, child.as_raw_handle() as HANDLE) == 0 {
+                    return None;
+                }
+                Some(job)
+            }
+        }
+
+        /// Ends every process in the job.
+        pub(super) fn terminate(&self) {
+            // SAFETY: the handle is open until Drop.
+            unsafe { TerminateJobObject(self.0, 1) };
+        }
+    }
+
+    impl Drop for Job {
+        fn drop(&mut self) {
+            // SAFETY: closed once, here.
+            unsafe { CloseHandle(self.0) };
         }
     }
 }
