@@ -169,7 +169,13 @@ struct PdfAnnotateBar: View {
                     .disabled(!model.canRedo)
                     .accessibilityLabel("Redo")
                     .accessibilityIdentifier("pdf.redo")
-                Button("Done", action: done).accessibilityIdentifier("pdf.annotate.done")
+                // One line at every text size: at the largest it broke as
+                // "Do / ne"; the colours give way first.
+                Button("Done", action: done)
+                    .lineLimit(1)
+                    .fixedSize()
+                    .layoutPriority(1)
+                    .accessibilityIdentifier("pdf.annotate.done")
             }
             .padding(.horizontal, 12)
         }
