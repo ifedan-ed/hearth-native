@@ -462,7 +462,8 @@ impl Transfers {
                 let req = api.files_download_request(Some(&t.remote), None, None, range.as_deref());
                 let (id, size) = (t.id, t.size);
                 let base = if range.is_some() { have } else { 0 };
-                let answer = api.fetch_to_with(&req, &partial, &|n| self.tell(progress, id, base + n as i64, size)).await;
+                let answer =
+                    api.fetch_to_with(&req, &partial, &|n| self.tell(progress, id, base + n as i64, size)).await;
                 // The rest of a part: only if it is the rest of the same
                 // file. Changed on Hearth between the tries (another
                 // ETag, or none to tell by), the old head and the new
@@ -473,8 +474,10 @@ impl Transfers {
                 {
                     let etag = a.header("etag").map(|e| e.trim_matches('"').to_string()).unwrap_or_default();
                     if etag.is_empty() || etag != t.etag {
-                        let size =
-                            a.header("content-range").and_then(|r| r.rsplit('/').next()?.parse().ok()).unwrap_or(t.size);
+                        let size = a
+                            .header("content-range")
+                            .and_then(|r| r.rsplit('/').next()?.parse().ok())
+                            .unwrap_or(t.size);
                         return self.changed_on_hearth(t, etag, size);
                     }
                 }
