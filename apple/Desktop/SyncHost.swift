@@ -109,6 +109,47 @@ final class SyncHost {
         await model.watch { [weak self] in self?.panelOpen == true ? .seconds(1) : .seconds(3) }
     }
 
+    // MARK: The sync window
+
+    /// The one sync window, made on first use and kept (closing hides it).
+    @ObservationIgnored private var window: NSWindow?
+
+    /// Shows the sync window at `route`, in front, the app active.
+    func showWindow(_ route: Route) {
+        self.route = route
+        let window = self.window ?? makeWindow()
+        window.title = Self.title(of: route)
+        if !window.isVisible { window.center() }
+        NSApp.activate()
+        window.makeKeyAndOrderFront(nil)
+    }
+
+    /// Closes the sync window (a finished sign-in).
+    func closeWindow() {
+        window?.close()
+    }
+
+    /// The window over SwiftUI's SyncWindow, sized by its content as each
+    /// route's page asks; not released on close, so it opens again.
+    private func makeWindow() -> NSWindow {
+        let controller = NSHostingController(rootView: SyncWindow(host: self))
+        controller.sizingOptions = .preferredContentSize
+        let window = NSWindow(contentViewController: controller)
+        window.styleMask = [.titled, .closable, .miniaturizable]
+        window.isReleasedWhenClosed = false
+        window.identifier = NSUserInterfaceItemIdentifier("sync")
+        self.window = window
+        return window
+    }
+
+    private static func title(of route: Route) -> String {
+        switch route {
+        case .signIn: "Hearth Sync"
+        case .attention: "Needs Attention"
+        case .conflicts: "Conflicts"
+        }
+    }
+
     // MARK: Sign-in
 
     /// Starts a new sign-in in the sync window (Sign In, Add Account, a

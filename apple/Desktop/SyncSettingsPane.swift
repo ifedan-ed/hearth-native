@@ -12,7 +12,6 @@ import SwiftUI
 struct SyncSettingsPane: View {
     let host: SyncHost
     @State private var page: Page = .account
-    @Environment(\.openWindow) private var openWindow
 
     /// The pane's pages, chosen with the segmented control at its top.
     enum Page: String, CaseIterable, Identifiable {
@@ -50,8 +49,7 @@ struct SyncSettingsPane: View {
 
     private func addAccount() {
         host.beginSignIn()
-        NSApp.activate()
-        openWindow(id: SyncScenes.windowID)
+        host.showWindow(.signIn)
     }
 }
 

@@ -61,7 +61,7 @@ for look in light:default dark:default; do
     >"$out/logs/$name.log" 2>&1
   r=$?
   grep -E "Test Case .*(passed|failed|skipped)|error:" "$out/logs/$name.log" | sed 's/^/  /'
-  [ $r = 0 ] || { echo "  FAILED ($name)"; rc=1; grep -A60 "^sync: no panel" "$out/logs/$name.log" | head -80; }
+  [ $r = 0 ] || { echo "  FAILED ($name)"; rc=1; grep -E -A80 "^sync: no " "$out/logs/$name.log" | head -80; }
   if [ -d "$shots" ]; then cp "$shots"/*.png "$out/shots/" 2>/dev/null
   else echo "  no $shots; the containers: $(ls "$HOME/Library/Containers" | grep -i hearth | tr '\n' ' ')"; fi
   screencapture -x "$out/shots/end-$name.png"

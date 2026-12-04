@@ -19,11 +19,11 @@ extension HearthUITests {
         launchSync(grant: "allow 4000")
         shot("sync", "01-panel-signed-out", window: openPanel())
         tap("sync.signin")
-        wait("sync.signin.server")
+        waitInWindow("sync.signin.server")
         shot("sync", "02-signin", window: window(with: "sync.signin.server"))
         type("sync.signin.server", "hearth.example")
         tap("sync.signin.continue")
-        wait("sync.signin.qr")
+        waitInWindow("sync.signin.qr")
         shot("sync", "03-signin-waiting", window: window(with: "sync.signin.qr"))
         XCTAssertTrue(gone("sync.signin.qr", within: 20), "the sign-in never ended")
         let panel = openPanel()
@@ -40,7 +40,7 @@ extension HearthUITests {
             tap("sync.signin")
             type("sync.signin.server", "hearth.example")
             tap("sync.signin.continue")
-            wait("sync.signin.ended")
+            waitInWindow("sync.signin.ended")
             shot("sync", "05-signin-\(name)", window: window(with: "sync.signin.ended"))
             app.terminate()
         }
@@ -72,7 +72,7 @@ extension HearthUITests {
         try requireSyncStandin()
         shot("sync", "09-panel-large-removal", window: signedIn(scene: "mass-change", state: "Needs attention"))
         tap("sync.massChange.details")
-        wait("sync.window.allow")
+        waitInWindow("sync.window.allow")
         shot("sync", "10-attention-large-removal", window: window(with: "sync.window.allow"))
         tap("sync.window.allow")
         _ = openPanel()
@@ -91,7 +91,7 @@ extension HearthUITests {
         try requireSyncStandin()
         shot("sync", "12-panel-not-synced", window: signedIn(scene: "problems", state: "2 items not synced"))
         tap("sync.problems")
-        wait("sync.attentionPage")
+        waitInWindow("sync.attentionPage")
         shot("sync", "13-attention-not-synced", window: window(with: "sync.attentionPage"))
     }
 
@@ -99,7 +99,7 @@ extension HearthUITests {
         try requireSyncStandin()
         shot("sync", "14-panel-conflicts", window: signedIn(scene: "conflicts", state: "Up to date"))
         tap("sync.conflicts")
-        wait("sync.conflictsPage")
+        waitInWindow("sync.conflictsPage")
         shot("sync", "15-conflicts", window: window(with: "sync.conflictsPage"))
     }
 
@@ -178,6 +178,15 @@ extension HearthUITests {
             XCTFail("the panel did not open", file: file, line: line)
         }
         return panel
+    }
+
+    /// Waits for `id` in the sync window; when it does not come, the log
+    /// gets what the app shows instead (its windows and their elements).
+    private func waitInWindow(_ id: String, timeout: TimeInterval = 15, file: StaticString = #filePath, line: UInt = #line) {
+        if element(id).waitForExistence(timeout: timeout) { return }
+        shot("failed", id, query: false)
+        print("sync: no \(id); the app's windows:\n\(app.debugDescription)")
+        XCTFail("\(id) did not appear", file: file, line: line)
     }
 
     /// The app's window holding the element `id`.

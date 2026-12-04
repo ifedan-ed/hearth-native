@@ -1,14 +1,16 @@
-// Hearth Desktop's scenes in the Mac app: the menu bar item with its panel
-// (a MenuBarExtra in its window style) and the sync window (sign-in, needs
-// attention, conflicts). Inserted only when this build carries the sync
-// service (SyncHost.make).
+// Hearth Desktop's scene in the Mac app: the menu bar item with its panel
+// (a MenuBarExtra in its window style), inserted only when this build
+// carries the sync service (SyncHost.make). The sync window (sign-in, needs
+// attention, conflicts) is SyncHost's own NSWindow, not a scene: a Window
+// scene closed with dismissWindow never came back for openWindow from the
+// panel (GitHub runs 47347325850 and 47414514389), and a menu bar app's
+// one window is plainest kept by the app itself.
 
 #if os(macOS)
 import DesktopKit
 import SwiftUI
 
 struct SyncScenes: Scene {
-    static let windowID = "sync"
     let host: SyncHost?
 
     var body: some Scene {
@@ -22,29 +24,19 @@ struct SyncScenes: Scene {
             SyncMenuBarLabel(view: host?.model?.overall ?? SyncTrayView(state: .signedOut, label: "Signed out"))
         }
         .menuBarExtraStyle(.window)
-
-        Window("Hearth Sync", id: Self.windowID) {
-            if let host {
-                SyncWindow(host: host)
-            }
-        }
-        .windowResizability(.contentSize)
-        .defaultLaunchBehavior(.suppressed)
-        .restorationBehavior(.disabled)
     }
 }
 
-/// The sync window: what its route names.
+/// The sync window's content: what its route names (SyncHost.showWindow).
 struct SyncWindow: View {
     let host: SyncHost
-    @Environment(\.dismissWindow) private var dismissWindow
 
     var body: some View {
         Group {
             switch host.route {
             case .signIn:
                 if let signIn = host.signIn {
-                    SyncSignInView(signIn: signIn) { dismissWindow(id: SyncScenes.windowID) }
+                    SyncSignInView(signIn: signIn) { host.closeWindow() }
                 }
             case .attention:
                 if let model = host.model {
@@ -57,16 +49,7 @@ struct SyncWindow: View {
             }
         }
         .tint(SyncTint.accent)
-        .navigationTitle(title)
         .onAppear(perform: LaunchSettings.applyTestAppearance)
-    }
-
-    private var title: String {
-        switch host.route {
-        case .signIn: "Hearth Sync"
-        case .attention: "Needs Attention"
-        case .conflicts: "Conflicts"
-        }
     }
 }
 #endif

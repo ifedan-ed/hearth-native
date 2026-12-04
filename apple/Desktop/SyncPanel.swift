@@ -13,7 +13,6 @@ import UniformTypeIdentifiers
 struct SyncPanel: View {
     let host: SyncHost
     let model: SyncModel
-    @Environment(\.openWindow) private var openWindow
     @Environment(\.openSettings) private var openSettings
     /// Closes the panel, as a menu does once a choice opens a window.
     @Environment(\.dismiss) private var dismiss
@@ -137,15 +136,11 @@ struct SyncPanel: View {
         .padding(.vertical, 6)
     }
 
-    /// The sync window at `route`, then the panel closed: left open, it
-    /// stays on screen without focus, and its next click only focuses it.
-    /// The window is asked for first, while the panel's environment (its
-    /// openWindow) is surely live: with the panel dismissed first, no
-    /// window came (GitHub run 47347325850).
+    /// The sync window at `route` (SyncHost's own window), then the panel
+    /// closed: left open, it stays on screen without focus, and its next
+    /// click only focuses it.
     private func show(_ route: SyncHost.Route) {
-        host.route = route
-        NSApp.activate()
-        openWindow(id: SyncScenes.windowID)
+        host.showWindow(route)
         dismiss()
     }
 }
