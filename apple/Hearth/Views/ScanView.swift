@@ -19,6 +19,12 @@ import UIKit
 import VisionKit
 #endif
 
+/// A picture handed back from work off the main thread (a CGImage is
+/// never changed once made).
+struct ScanPicture: @unchecked Sendable {
+    let image: CGImage
+}
+
 /// A finished scan's pages (JPEG files of its own folder), waiting to be
 /// arranged and saved.
 struct ScannedPages: Identifiable {
@@ -400,8 +406,8 @@ private struct ScanThumb: View {
             .task(id: page) {
                 let p = page
                 image = await Task.detached {
-                    ScanFiles.picture(p.file, pixels: 360).flatMap { ScanFiles.arranged($0, turns: p.turns, crop: p.crop) }
-                }.value
+                    ScanFiles.picture(p.file, pixels: 360).flatMap { ScanFiles.arranged($0, turns: p.turns, crop: p.crop) }.map(ScanPicture.init)
+                }.value?.image
             }
     }
 }
@@ -444,8 +450,8 @@ private struct ScanCropView: View {
                 crop = page.crop
                 let p = page
                 image = await Task.detached {
-                    ScanFiles.picture(p.file, pixels: 1400).flatMap { ScanFiles.arranged($0, turns: p.turns, crop: ScanCrop()) }
-                }.value
+                    ScanFiles.picture(p.file, pixels: 1400).flatMap { ScanFiles.arranged($0, turns: p.turns, crop: ScanCrop()) }.map(ScanPicture.init)
+                }.value?.image
             }
         }
     }

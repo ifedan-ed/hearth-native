@@ -65,7 +65,7 @@ final class CaptureViewController: UIViewController {
     /// What the items carry: their words (the text typed in the sheet, a
     /// shared text), their web addresses, their pictures (copied: the
     /// provider's files go when its call returns).
-    static func draft(of items: [NSExtensionItem]) async -> NoteCapture {
+    nonisolated static func draft(of items: [NSExtensionItem]) async -> NoteCapture {
         var pieces: [String] = []
         var pictures: [URL] = []
         for item in items {
@@ -88,7 +88,7 @@ final class CaptureViewController: UIViewController {
     }
 
     /// A shared picture as a file of its own.
-    static func picture(of provider: NSItemProvider) async -> URL? {
+    nonisolated static func picture(of provider: NSItemProvider) async -> URL? {
         await withCheckedContinuation { done in
             provider.loadFileRepresentation(forTypeIdentifier: UTType.image.identifier) { url, _ in
                 guard let url else { done.resume(returning: nil); return }
