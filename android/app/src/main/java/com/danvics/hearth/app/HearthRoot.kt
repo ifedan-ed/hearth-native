@@ -29,6 +29,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -49,6 +50,10 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import com.danvics.hearth.core.TaskViewArg
+import com.danvics.hearth.tasks.TasksEntry
+import com.danvics.hearth.tasks.TasksModel
+import com.danvics.hearth.tasks.TasksPlace
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.danvics.hearth.R
 import com.danvics.hearth.core.Account
@@ -185,6 +190,8 @@ private object Places {
     const val FILES = "files"
     const val LIBRARY = "library"
     const val NOTES = "notes"
+    /** Tasks: over the shell on phones (from Home), in the sidebar on tablets. */
+    const val TASKS = "tasks"
     const val SETTINGS = "settings"
     /** Settings, Contacts and Calendar. */
     const val CONTACTS_CALENDAR = "contacts-calendar"
@@ -200,6 +207,8 @@ private const val NOTES_APP = "notes"
 
 /** The Copilot is native (copilot/): its button shows when the account has it. */
 private const val COPILOT_APP = "copilot"
+/** Tasks is native (tasks/TasksScreen.kt): shown when the account has it. */
+private const val TASKS_APP = "tasks"
 
 /**
  * What a phone is for (Maintainer, 2026-11-29: "App must not have everything.
@@ -321,6 +330,31 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
     }
     // Attach's picker, open for the Copilot's field.
     var attachTo by remember { mutableStateOf<((Long) -> Unit)?>(null) }
+    // Tasks, native: its model for the session, when the account has Tasks.
+    // The phone's bar stays Home, Files, Notes, Library (Maintainer,
+    // 2026-12-03): Tasks opens from Home on phones and from the sidebar on
+    // tablets, and from the launcher's New task.
+    val hasTasks = s.account.apps.any { it.id == TASKS_APP }
+    val tasks: TasksModel? = if (hasTasks) viewModel(key = "tasks-${services.origin}-${s.epoch}") { TasksModel(services.hearth, services.tasks) } else null
+    // The core keeps Tasks in step with Hearth while the app is in front:
+    // changes sent as made, others' brought in live.
+    if (tasks != null) {
+        LifecycleResumeEffect(tasks) {
+            val run = services.tasks.work.launch {
+                try {
+                    services.hearth.tasksRun()
+                } catch (e: com.danvics.hearth.core.CoreException) {
+                    // Signed out or wiped: the session's own events end the shell.
+                }
+            }
+            onPauseOrDispose {
+                services.hearth.tasksStop()
+                run.cancel()
+            }
+        }
+    }
+    // Grows when the New task shortcut asks for quick add.
+    var quickTask by remember { mutableIntStateOf(0) }
     var place by rememberSaveable { mutableStateOf(Places.HOME) }
     // Phones: Settings, opened over the shell.
     var pushed by rememberSaveable { mutableStateOf<String?>(null) }
@@ -345,6 +379,15 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
     var handedOver by remember { mutableStateOf<LinkRoute.HandedOver?>(null) }
     // A scan made, waiting for its name and folder (the save dialog).
     var scanned by remember { mutableStateOf<Pair<com.danvics.hearth.files.Scan, String>?>(null) }
+    // Tasks shown, its view read from the device as it opens (the list's
+    // budget: the first rows drawn within 100 ms).
+    val openTasks: () -> Unit = {
+        if (tasks != null) {
+            Timings.start(TasksModel.LIST_SPAN)
+            tasks.reload()
+            if (wide) place = Places.TASKS else pushed = Places.TASKS
+        }
+    }
     // New note: Notes shown with a new note open in the native editor.
     val newNote: (() -> Unit)? = notes?.let { n ->
         {
@@ -408,6 +451,16 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
                 }
                 links.done(l)
             }
+            is LinkRoute.NewTask -> {
+                // The launcher's New task: the Inbox, ready to type in.
+                if (tasks != null) {
+                    web = null
+                    tasks.nav.inbox?.let { tasks.show(TaskViewArg.List(it.id)) }
+                    openTasks()
+                    quickTask++
+                }
+                links.done(l)
+            }
             is LinkRoute.Web -> {
                 pushed = null
                 // A link to a place the app keeps opens that place; any
@@ -420,6 +473,8 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
                 } else if (pdfEntry != null) {
                     // A PDF this device knows opens on the PDF screen.
                     pdfPath = pdfEntry.path
+                } else if (tasks != null && l.next.substringBefore('?') == TASKS_PATH) {
+                    openTasks()
                 } else if (area != null) {
                     place = area.place
                 } else {
@@ -556,6 +611,7 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
                 onSeeFavourites = { place = Places.FILES; files.show(Place.Favourites) },
                 onSearch = { place = Places.FILES; files.search("") },
                 account = accountButton,
+                tasks = tasks?.let { t -> { TasksEntry(t, openTasks) } },
                 offer = if (contactsCard) ({
                     ContactsCalendarCard(accounts, onDone = { contactsCard = false }, onDenied = { open(Places.CONTACTS_CALENDAR) })
                 }) else null,
@@ -585,6 +641,12 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
                 CopilotPlace(copilot, wide, onBack = onBack, onLink = openLink, pickFile = { attachTo = it })
             } else {
                 // The account lost the Copilot while it was open.
+                LaunchedEffect(key) { place = Places.HOME; pushed = null }
+            }
+            Places.TASKS -> if (tasks != null) {
+                TasksPlace(tasks, wide, quickTask, onBack = onBack, onProblem = { m -> scope.launch { snackbar.showSnackbar(m) } })
+            } else {
+                // The account lost Tasks while it was open.
                 LaunchedEffect(key) { place = Places.HOME; pushed = null }
             }
             Places.CONTACTS_CALENDAR -> ContactsCalendarScreen(
@@ -629,6 +691,10 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
             Timings.start(NotesModel.LIST_SPAN)
             notes.reload()
         }
+        if (it.key == Places.TASKS && tasks != null) {
+            Timings.start(TasksModel.LIST_SPAN)
+            tasks.reload()
+        }
         place = it.key
     }
 
@@ -639,7 +705,10 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
             Row(Modifier.fillMaxSize()) {
                 Sidebar(
                     title = s.account.instanceName,
-                    main = items,
+                    // Tablets have room: Tasks is a place of the sidebar.
+                    main = items + listOfNotNull(
+                        tasks?.let { NavItem(Places.TASKS, stringResource(R.string.tasks), R.drawable.ic_app_tasks, R.drawable.ic_app_tasks_on, "nav:tasks") },
+                    ),
                     footer = listOf(NavItem(Places.SETTINGS, stringResource(R.string.settings), R.drawable.ic_settings, R.drawable.ic_settings, "nav:settings")),
                     selected = place,
                     onSelect = select,
@@ -759,6 +828,8 @@ private const val NOTES_PATH = "/notes"
 private const val SHORTCUTS_AFTER_MS = 3000L
 /** Hearth's web address of a file's PDF screen, `/pdf/<id>`. */
 private val PDF_LINK = Regex("/pdf/(\\d+)")
+/** Tasks' web path: a Hearth link to it opens the native place. */
+private const val TASKS_PATH = "/tasks"
 
 /** How long after the shell's first screen the main web places start loading. */
 private const val PREWARM_AFTER_MS = 1500L

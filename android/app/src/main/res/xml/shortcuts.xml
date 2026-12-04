@@ -1,8 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- A long press on Hearth's icon, and the launcher's search: New note,
-     Quick note, Scan and Search (shortcuts/AppShortcuts.kt names the same
-     actions; the manifest's filter lists them). The recent files' own
-     shortcuts are added by the app (shortcuts/RecentShortcuts.kt). -->
+     Quick note, Scan, Search (shortcuts/AppShortcuts.kt names the same
+     actions; the manifest's filter lists them) and New task
+     (tasks/TaskShortcuts.kt). The recent files' own shortcuts are added
+     by the app (shortcuts/RecentShortcuts.kt). -->
 <shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
     <shortcut
         android:shortcutId="new-note"
@@ -41,6 +42,16 @@
         android:shortcutShortLabel="@string/search">
         <intent
             android:action="com.danvics.hearth.SEARCH"
+            android:targetPackage="com.danvics.hearth"
+            android:targetClass="com.danvics.hearth.app.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="new-task"
+        android:enabled="true"
+        android:icon="@drawable/shortcut_new_task"
+        android:shortcutShortLabel="@string/new_task">
+        <intent
+            android:action="com.danvics.hearth.NEW_TASK"
             android:targetPackage="com.danvics.hearth"
             android:targetClass="com.danvics.hearth.app.MainActivity" />
     </shortcut>

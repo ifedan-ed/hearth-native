@@ -122,6 +122,11 @@
                 <action android:name="com.danvics.hearth.OPEN_FILE" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
+            <!-- New task (tasks/TaskShortcuts.kt). -->
+            <intent-filter>
+                <action android:name="com.danvics.hearth.NEW_TASK" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity>
 

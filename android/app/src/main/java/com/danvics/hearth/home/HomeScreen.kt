@@ -58,7 +58,8 @@ private const val FAVOURITES_ON_HOME = 5
  *
  * [filesAppTip] is a one-time tip pointing to Hearth in the system's
  * Files app (shown on the first Home only; the shell marks it seen as it
- * shows). [offer] is a one-time card after sign-in (Hearth's contacts
+ * shows). [tasks] is Tasks' row, under the search, when the account has
+ * Tasks. [offer] is a one-time card after sign-in (Hearth's contacts
  * and calendars on the device).
  *
  * [onOpen] opens a recent item (a folder in Files, a file in its viewer);
@@ -76,6 +77,7 @@ fun HomeScreen(
     onSeeFavourites: () -> Unit,
     onSearch: () -> Unit,
     account: @Composable () -> Unit,
+    tasks: (@Composable () -> Unit)? = null,
     offer: (@Composable () -> Unit)? = null,
 ) {
     val recent = model.homeRows(FileList.RECENT)
@@ -97,6 +99,8 @@ fun HomeScreen(
             // Keys throughout: rows replacing the held place must not take
             // the place's slot (a frame showed a gap and a missing first row).
             item(key = "search") { TopSearchBar(onSearch) { account() } }
+            // Tasks' way in on phones (the bar keeps its four places).
+            item(key = "tasks") { if (tasks != null) tasks() }
             item(key = "files-app") { if (filesAppTip) FilesAppTip(onFilesApp, onDismissFilesApp) }
             item(key = "offer") { if (offer != null) offer() }
             item(key = "recent-head") {

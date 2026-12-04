@@ -518,6 +518,59 @@ pdf_speed() {
   adb install -r -d "$apks/debug/app-debug.apk" >/dev/null
 }
 
+# tasks_budgets FILE: Tasks' spans in FILE (hearth.timing lines) into
+# budgets.txt, judged (plan 5.4): a view from the device to its first
+# rows within 100 ms, quick add's work to the new row drawn within a
+# frame (16 ms; Enter to that frame, vsync's wait included, is recorded
+# beside it).
+tasks_budgets() {
+  awk '
+    $1 == "tasks-list-first-rows" { v = $2 + 0; ln++; ls += v; if (v > lm) lm = v }
+    $1 == "tasks-quick-add" { v = $2 + 0; qn++; qs += v; if (v > qm) qm = v }
+    $1 == "tasks-quick-add-work" { v = $2 + 0; wn++; ws += v; if (v > wm) wm = v }
+    END {
+      if (ln) printf "speed-tasks-list-first-rows-max-ms %.1f (mean %.1f, %d opens; budget 100)\n", lm, ls / ln, ln
+      if (qn) printf "speed-tasks-quick-add-to-frame-mean-ms %.1f (max %.1f, %d adds)\n", qs / qn, qm, qn
+      if (wn) printf "speed-tasks-quick-add-work-mean-ms %.1f (max %.1f, %d adds; budget 16)\n", ws / wn, wm, wn
+      if (!ln || wn < 5) printf "speed-tasks-missing (%d list opens, %d of 5 quick adds measured)\n", ln, wn
+    }' "$1" | tee -a "$out/budgets.txt" | awk '
+    /^speed-tasks-missing/ { bad = 1 }
+    /^speed-tasks-list-first-rows-max-ms/ && $2 + 0 > 100 { bad = 1 }
+    /^speed-tasks-quick-add-work-mean-ms/ && $2 + 0 > 16 { bad = 1 }
+    END { exit bad }' || { failed+=(tasks-budgets); echo "Tasks over budget" >&2; }
+}
+
+# Tasks' budgets (HN_ONLY=tasks, the phone): signed in with the
+# stand-in's cache, then the benchmark build compiled as installed:
+# Tasks opened from Home five times, then five lines added in Today.
+tasks_speed() {
+  step tasks budgets
+  instrument tasks-prepare -e class com.danvics.hearth.StartupPrepare
+  adb install -r -d "$apks/benchmark/app-benchmark.apk" >/dev/null
+  adb shell cmd package compile -f -m speed-profile $pkg >/dev/null
+  adb shell am force-stop $pkg
+  adb logcat -c
+  adb shell am start -W -n $pkg/.app.MainActivity --es hearth.origin "$origin" >/dev/null
+  sleep 4
+  for _ in 1 2 3 4 5; do
+    tap Tasks || true; sleep 2
+    adb shell input keyevent KEYCODE_BACK; sleep 1
+  done
+  tap Tasks || true; sleep 2
+  # Quick add at the foot, by its id (the Tasks screen gives its tags
+  # to uiautomator as resource ids).
+  for i in 1 2 3 4 5; do
+    tap_id quick-add || { failed+=(tasks-speed-quick-add); echo "Tasks' quick add not found" >&2; break; }
+    sleep 1
+    adb shell input text "Speed%sline%s$i"; sleep 1
+    adb shell input keyevent KEYCODE_ENTER; sleep 1
+  done
+  sleep 2
+  adb logcat -d -s hearth.timing:I | sed -n 's/.*hearth.timing: //p' > "$out/tasks-speed.txt"
+  tasks_budgets "$out/tasks-speed.txt"
+  adb install -r -d "$apks/debug/app-debug.apk" >/dev/null
+}
+
 # What a person feels after the start (docs/design.md, "Speed"), on the
 # benchmark build signed in with StartupPrepare's cache: each tab's tap
 # to its first frame (the app's "tab <place>" spans; target 100 ms), the
@@ -631,6 +684,18 @@ tap() {
   local pick=head; [ "${2:-}" = last ] && pick=tail
   local b; b=$(adb shell cat /data/local/tmp/ui.xml | grep -o "text=\"$1\"[^>]*bounds=\"[^\"]*\"" | sed 's/.*bounds="\[\([0-9]*\),\([0-9]*\)\]\[\([0-9]*\),\([0-9]*\)\]"/\1 \2 \3 \4/' | $pick -1 || true)
   [ -n "$b" ] || { echo "nothing shows \"$1\"" >&2; return 1; }
+  read -r x1 y1 x2 y2 <<<"$b"
+  adb shell input tap $(((x1 + x2) / 2)) $(((y1 + y2) / 2))
+}
+
+# tap_id ID: taps the element whose resource id is ID (a Compose test
+# tag, where the screen hands its tags to uiautomator); fails when none
+# shows.
+tap_id() {
+  wait_past_anr
+  adb shell uiautomator dump /data/local/tmp/ui.xml >/dev/null 2>&1 || true
+  local b; b=$(adb shell cat /data/local/tmp/ui.xml | grep -o "resource-id=\"$1\"[^>]*bounds=\"[^\"]*\"" | sed 's/.*bounds="\[\([0-9]*\),\([0-9]*\)\]\[\([0-9]*\),\([0-9]*\)\]"/\1 \2 \3 \4/' | head -1 || true)
+  [ -n "$b" ] || { echo "nothing has the id \"$1\"" >&2; return 1; }
   read -r x1 y1 x2 y2 <<<"$b"
   adb shell input tap $(((x1 + x2) / 2)) $(((y1 + y2) / 2))
 }
@@ -801,6 +866,18 @@ device_tests() {
     pull_shots
     return 0
   fi
+  # HN_ONLY=tasks: Tasks' flow alone in light, dark and large, then (the
+  # phone) its budgets.
+  if [ "${HN_ONLY:-}" = tasks ]; then
+    for m in light dark large; do
+      mode $m
+      instrument "$name-$m" -e class com.danvics.hearth.TasksFlowTest
+    done
+    mode light
+    [ "$name" = phone ] && tasks_speed
+    pull_shots
+    return 0
+  fi
   # First, while the stand-in has started no mailed code.
   [ "$name" = phone ] && [ -z "${HN_CLASS:-}" ] && mail_link_check
   # HN_CLASS: only that test class, light only, nothing else (a quick
@@ -817,7 +894,7 @@ device_tests() {
   done
   mode light
   talk_tests "$name"
-  [ "$name" = phone ] && cold_start && speed && files_app_check && links_check && transfer_budgets
+  [ "$name" = phone ] && cold_start && speed && tasks_speed && files_app_check && links_check && transfer_budgets
   [ "$name" = phone ] && dav_check
   pull_shots
 }
@@ -990,6 +1067,25 @@ emulator_() {
         instrument "${d%%:*}-$m" -e class com.danvics.hearth.CopilotFlowTest
       done
       [ "${d%%:*}" = phone ] && copilot_speed
+      pull_shots
+      halt
+    done
+    emulator_end
+    return
+  fi
+  # HN_ONLY=tasks: Tasks' flow alone (TasksFlowTest), on the phone and the
+  # tablet in light, dark and large, with its screenshots and budgets.
+  if [ "${HN_ONLY:-}" = tasks ]; then
+    for d in phone:pixel_7 tablet:pixel_tablet; do
+      step "tasks on ${d%%:*}"
+      boot "${d%%:*}" "${d#*:}"
+      adb install -r -t "$apks/debug/app-debug.apk" >/dev/null
+      adb install -r -t "$apks/androidTest/debug/app-debug-androidTest.apk" >/dev/null
+      for m in light dark large; do
+        mode $m
+        instrument "${d%%:*}-$m" -e class com.danvics.hearth.TasksFlowTest
+      done
+      [ "${d%%:*}" = phone ] && tasks_speed
       pull_shots
       halt
     done

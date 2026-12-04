@@ -172,3 +172,17 @@ copilot-picture stream
 copilot-presentation raw
 copilot-report raw
 copilot-infographic raw
+# Tasks (crates/tasks): the task lists and their sections, the tasks,
+# the Inbox and default list, a task made (also from a quick-add line,
+# read by Hearth as it is typed), changed, completed, moved and deleted
+task-lists
+tasks
+task-settings
+task-sections
+task-create
+task-quick
+task-parse
+task-update
+task-complete
+task-move
+task-delete

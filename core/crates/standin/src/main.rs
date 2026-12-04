@@ -41,6 +41,12 @@
 //!     certificate, the signing as a box comment through Hearth's own PDF
 //!     engine) and `GET /standin/pdf?path=`: a PDF's comments, field
 //!     values and signings as the web would read them;
+//!   - Tasks (tasks.rs): demo's lists (the Inbox, Errands with sections,
+//!     Work) and tasks due at fixed distances from today, the changes the
+//!     apps make (quick add read as Hearth reads the words the tests type,
+//!     complete, change, move, delete, sections), each told to demo's
+//!     event streams as `pim.object`; `POST /standin/tasks/web-add` adds
+//!     one as the web would;
 //!   - native releases for the in-app updater (releases.rs): nothing until
 //!     a test offers a build with `POST /standin/release` (and nothing
 //!     again after `{"case":"none"}`; `/standin/reset` leaves the offer, so
@@ -92,6 +98,7 @@ mod releases;
 mod shares;
 mod signing;
 mod talk;
+mod tasks;
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
@@ -171,6 +178,9 @@ fn handle(shared: &Mutex<State>, mut req: Request) {
                 state.talk.open_stream(talk::DEMO, tx.clone());
             } else {
                 let _ = tx.send("event: hello\ndata: {}\n\n".to_string());
+            }
+            if user == "demo" {
+                state.tasks.add_stream(tx.clone());
             }
             state.notes.add_stream(&bearer, tx);
             drop(state);
@@ -354,6 +364,8 @@ struct State {
     handoffs: Handoffs,
     /// The Copilot: chats, settings, the scripted answer.
     copilot: copilot::Copilot,
+    /// Demo's tasks.
+    tasks: tasks::Tasks,
 }
 
 /// The app handoff as Hearth has it (internal/auth handoff.go): one-time
@@ -391,6 +403,7 @@ impl State {
             self.tree = files::Tree::fixed();
             self.dav.reset();
             self.notes.reset();
+            self.tasks.reset();
             self.wiped = false;
             self.down = false;
             self.talk = talk::Talk::seeded();
@@ -454,6 +467,11 @@ impl State {
             return res;
         }
         let body: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
+        if ((bearer == "s-demo" && signed_in) || url.path().starts_with("/standin/tasks/"))
+            && let Some(res) = self.tasks.route(m, url, &body)
+        {
+            return res;
+        }
         let host = headers.iter().find(|(k, _)| k == "host").map(|(_, v)| v.as_str()).unwrap_or("127.0.0.1");
         let user = signed_in.then(|| bearer.trim_start_matches("s-"));
         if let Some(res) = self.dav.api(m, url, host, user, &body) {
@@ -751,6 +769,7 @@ fn boot(token: &str, user: Option<&str>, pending: &[&str]) -> Value {
         ("calendar", "Calendar"),
         ("contacts", "Contacts"),
         ("notes", "Notes"),
+        ("tasks", "Tasks"),
         ("office", "Office"),
         ("talk", "Talk"),
         ("reader", "Library"),

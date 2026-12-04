@@ -71,12 +71,13 @@ class MainActivity : ComponentActivity() {
         take(intent)
     }
 
-    /** A quick action's route (the launcher's shortcuts), an office
-     *  document another app hands over, or the link [intent] opens, if it
-     *  is one of this Hearth's; a link of Hearth's with no place in the
-     *  app (/mail) goes on to the browser. */
+    /** A quick action's route (the launcher's shortcuts, New task among
+     *  them), an office document another app hands over, or the link
+     *  [intent] opens, if it is one of this Hearth's; a link of Hearth's
+     *  with no place in the app (/mail) goes on to the browser. */
     private fun take(intent: Intent) {
         AppShortcuts.routeOf(intent)?.let { links.offer(it); return }
+        com.danvics.hearth.tasks.TaskShortcuts.routeOf(intent)?.let { links.offer(it); return }
         com.danvics.hearth.files.OfficeDocs.handedOver(this, intent)?.let { links.offer(LinkRoute.HandedOver(it.toString())); return }
         if (intent.action != Intent.ACTION_VIEW) return
         val data = intent.data ?: return
