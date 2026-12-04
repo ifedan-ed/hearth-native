@@ -219,7 +219,7 @@ struct RecentFileTests {
 struct SystemRouteTests {
     private func signedIn(_ core: FakeCore) -> AppModel {
         core.kept = account()
-        return AppModel(core: core, events: CoreEvents().stream, budgets: budgets(), links: links, store: MemorySpotlightStore())
+        return AppModel(core: core, events: CoreEvents().stream, budgets: budgets(), links: links, store: MemoryStore())
     }
 
     @Test func aResultOfTheSystemsSearchGoesThroughTheLinkRouting() {
@@ -247,7 +247,7 @@ struct SystemRouteTests {
 
     @Test func theyWaitForSignIn() async {
         let core = FakeCore()
-        let app = AppModel(core: core, events: CoreEvents().stream, budgets: budgets(), links: links, store: MemorySpotlightStore())
+        let app = AppModel(core: core, events: CoreEvents().stream, budgets: budgets(), links: links, store: MemoryStore())
         app.follow(.file("/a.txt"))
         #expect(app.phase == .signedOut && app.route == .file("/a.txt"))
     }
@@ -273,7 +273,7 @@ struct SystemRouteTests {
         core.kept = account()
         core.restored = Restored(account: account(), offline: false)
         let events = CoreEvents()
-        let app = AppModel(core: core, events: events.stream, budgets: budgets(), links: links, store: MemorySpotlightStore())
+        let app = AppModel(core: core, events: events.stream, budgets: budgets(), links: links, store: MemoryStore())
         let heard = Box(0)
         app.filesChanged = { heard.value += 1 }
         // Making the model (before the first frame) tells nothing.
