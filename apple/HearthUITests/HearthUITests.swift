@@ -1350,9 +1350,19 @@ final class HearthUITests: XCTestCase {
         wait("display.larger")
         shot("library", "10-display")
         app.swipeDown(velocity: .fast)
+        let left = value("reader.place")
         tap("reader.close")
         wait("library.list")
         shot("library", "11-shelf-after")
+
+        // Opened again: at the words it was left at (the place saved on
+        // closing is the first words shown, not the paragraph before).
+        tap("library.continue.Harbour Lights")
+        wait("reader.place", timeout: 20)
+        XCTAssertTrue(poll(seconds: 20) { !left.isEmpty && value("reader.place") == left },
+                      "left at \(left), opened again at \(value("reader.place"))")
+        tap("reader.close")
+        wait("library.list")
         #endif
     }
 

@@ -141,10 +141,19 @@ struct EPUBPage: UIViewControllerRepresentable {
             // preloads is loaded, one after another: one chapter ahead
             // (the next one read) and none behind keeps the open and a
             // jump from waiting on pages not shown.
+            //
+            // No inset of Readium's own (its 34/62 pt are for a navigator
+            // under the notch): the page sits below the navigation bar, so
+            // in scroll mode that strip showed the end of the paragraph
+            // before a place, which Readium then took for the first words
+            // on screen (one paragraph early: what a move saved). The safe
+            // area still insets the page where the system covers it.
             let nav = try EPUBNavigatorViewController(
                 publication: handle.publication, initialLocation: handle.locator(start),
                 config: EPUBNavigatorViewController.Configuration(
-                    preferences: preferences, preloadPreviousPositionCount: 0, preloadNextPositionCount: 1))
+                    preferences: preferences,
+                    contentInset: [.compact: (top: 0, bottom: 0), .regular: (top: 0, bottom: 0)],
+                    preloadPreviousPositionCount: 0, preloadNextPositionCount: 1))
             nav.delegate = context.coordinator
             handle.navigator = nav
             model.step("navigator")
