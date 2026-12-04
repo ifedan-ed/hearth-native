@@ -219,7 +219,7 @@ struct RecentFileTests {
 struct SystemRouteTests {
     private func signedIn(_ core: FakeCore) -> AppModel {
         core.kept = account()
-        return AppModel(core: core, events: CoreEvents().stream, budgets: budgets(), links: links, store: MemoryStore())
+        return AppModel(core: core, events: CoreEvents().stream, budgets: budgets(), links: links, store: MemorySpotlightStore())
     }
 
     @Test func aResultOfTheSystemsSearchGoesThroughTheLinkRouting() {
@@ -247,7 +247,7 @@ struct SystemRouteTests {
 
     @Test func theyWaitForSignIn() async {
         let core = FakeCore()
-        let app = AppModel(core: core, events: CoreEvents().stream, budgets: budgets(), links: links, store: MemoryStore())
+        let app = AppModel(core: core, events: CoreEvents().stream, budgets: budgets(), links: links, store: MemorySpotlightStore())
         app.follow(.file("/a.txt"))
         #expect(app.phase == .signedOut && app.route == .file("/a.txt"))
     }
@@ -273,7 +273,7 @@ struct SystemRouteTests {
         core.kept = account()
         core.restored = Restored(account: account(), offline: false)
         let events = CoreEvents()
-        let app = AppModel(core: core, events: events.stream, budgets: budgets(), links: links, store: MemoryStore())
+        let app = AppModel(core: core, events: events.stream, budgets: budgets(), links: links, store: MemorySpotlightStore())
         let heard = Box(0)
         app.filesChanged = { heard.value += 1 }
         // Making the model (before the first frame) tells nothing.
@@ -316,7 +316,7 @@ final class Counter: @unchecked Sendable {
 }
 
 /// The system's store in memory: each item's domain, by identifier.
-private actor MemoryStore: SearchableStore {
+private actor MemorySpotlightStore: SearchableStore {
     private(set) var items: [String: String] = [:]
 
     func add(_ id: String, domain: String) { items[id] = domain }
@@ -338,7 +338,7 @@ struct FilesDomainIndexTests {
     /// Sign-out clears the files' items and leaves the notes' (and any
     /// other domain's) in the system's search.
     @Test func aClearRemovesTheFilesDomainOnly() async throws {
-        let store = MemoryStore()
+        let store = MemorySpotlightStore()
         await store.add("note:7", domain: "com.danvics.hearth.notes")
         let index = FilesDomainIndex(store: store)
         let files = SearchIndexPlan.files(recent: [entry("/a.txt"), entry("/b.txt")], favourites: [], thumbnails: [:], limit: 10)
