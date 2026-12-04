@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -214,7 +213,9 @@ private fun TaskListScreen(model: TasksModel, quickAsked: Int, onBack: (() -> Un
     val today = LocalDate.now()
     var newSection by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf<String?>(null) }
-    val rows = rememberLazyListState()
+    // Each view opens at its top: one state for all would carry the
+    // last view's scroll into the next (a short list opened at its foot).
+    val rows = remember(model.view) { LazyListState() }
     // Each quick add's row checked once laid out, and scrolled to the
     // list's foot if it is not wholly in sight: the request made at Enter
     // reads the layout before the row and the keyboard's last move, so
