@@ -34,6 +34,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.IntentCompat
 import com.danvics.hearth.R
@@ -297,6 +298,11 @@ fun OfficeImportDialog(core: HearthInterface, uri: Uri, onMade: (FileEntry) -> U
                     Text(
                         if (folder == FilesModel.ROOT) stringResource(R.string.my_files) else folder.substringAfterLast('/'),
                         style = MaterialTheme.typography.bodyLarge,
+                        // One line, cut short at the largest text sizes:
+                        // Change beside it left the name a few letters a
+                        // line ("Documen", "ts").
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f).padding(start = 12.dp).testTag("office-import-folder"),
                     )
                     TextButton(onClick = { picking = true }, enabled = !busy, modifier = Modifier.testTag("office-import-change")) {
