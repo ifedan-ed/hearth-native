@@ -10,8 +10,14 @@ mod common;
 
 use common::{Home, check, out_dir};
 
+/// One budget at a time: two apps measured side by side would share the
+/// machine's time and memory, and the idle app then exits without its
+/// result. Held for a whole measurement, whatever the test threads.
+static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// Runs a budget `runs` times and gives every measurement.
 fn measure(budget: &str, runs: usize) -> Vec<f64> {
+    let _alone = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     let dir = out_dir();
     (0..runs)
         .map(|i| {
