@@ -1,5 +1,6 @@
 package com.danvics.hearth
 
+import android.graphics.Bitmap
 import android.net.Uri
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
@@ -54,18 +55,21 @@ class ShortcutsTest {
 
     private fun fileShortcuts() = ShortcutManagerCompat.getDynamicShortcuts(context).map { it.id }
 
-    /** A scan as the scanner hands it. */
+    /** A scan as the scanner hands it: its pages only (the scan screen
+     *  makes the PDF), each a real picture the screen can show. */
     private fun fakeScan(): Scan {
         val dir = File(context.cacheDir, "scan-test").apply { mkdirs() }
-        val pdf = File(dir, "scan.pdf").apply { writeText("%PDF-1.4\n%%EOF\n") }
-        val page = File(dir, "page1.jpg").apply { writeBytes(byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xD9.toByte())) }
-        return Scan(Uri.fromFile(pdf), listOf(Uri.fromFile(page)))
+        val page = File(dir, "page1.jpg").apply {
+            val b = Bitmap.createBitmap(310, 438, Bitmap.Config.ARGB_8888).apply { eraseColor(android.graphics.Color.WHITE) }
+            outputStream().use { b.compress(Bitmap.CompressFormat.JPEG, 85, it) }
+        }
+        return Scan(listOf(Uri.fromFile(page)))
     }
 
     @Test
     fun theLauncherHasTheFixedShortcutsAndTheRecentFiles() {
         val fixed = ShortcutManagerCompat.getShortcuts(context, ShortcutManagerCompat.FLAG_MATCH_MANIFEST).map { it.id }
-        assertEquals(setOf("new-note", "quick-note", "scan", "search"), fixed.toSet())
+        assertEquals(setOf("new-note", "quick-note", "scan", "search", "new-task"), fixed.toSet())
         assertTrue(fileShortcuts().isEmpty())
 
         Device.launch().use {
@@ -120,10 +124,10 @@ class ShortcutsTest {
             }
         }
 
-        // A recent file's shortcut: the file opens (a PDF, in Hearth's
-        // own screen over everything).
+        // A recent file's shortcut: the file opens (a PDF, on the native
+        // PDF screen over everything).
         Device.launchAction(AppShortcuts.OPEN_FILE, "/Documents/Contract.pdf").use {
-            compose.until("web-page")
+            compose.until("pdf-screen")
             Device.shot("shortcut-file")
         }
     }
