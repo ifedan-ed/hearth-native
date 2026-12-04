@@ -140,8 +140,8 @@ struct SyncPanel: View {
     /// The sync window at `route`, then the panel closed: left open, it
     /// stays on screen without focus, and its next click only focuses it.
     /// The window is asked for first, while the panel's environment (its
-    /// openWindow) is still live; dismissed first, the panel took the
-    /// request with it and no window came (GitHub run 47347325850).
+    /// openWindow) is surely live: with the panel dismissed first, no
+    /// window came (GitHub run 47347325850).
     private func show(_ route: SyncHost.Route) {
         host.route = route
         NSApp.activate()
