@@ -369,9 +369,12 @@ top right on iPhone; the self-view a 112 x 164 dp rounded tile at the
 top right; one dark glass bar at the foot: mute (white when on), speaker,
 video, end (red).
 
-Attach: the platform's sheet, a strip of recent photos (selectable, a
-numbered check), then Camera, Photo library and Files as large soft round
-buttons with labels. Nothing else.
+Attach: the platform's sheet with Camera, Photo library and Files as
+large soft round buttons with labels. Nothing else. On Android there is
+no strip of recent photos: Photo library is the system's photo picker,
+and the app holds no permission to the photos (decisions.md, "Talk's
+photos"); iPhone keeps its strip of recent photos (selectable, a
+numbered check) above the buttons.
 
 The sample chats in the test builds' screenshots use the invented art in
 design/talk-samples (people, photos and a sticker drawn for the mockups;
