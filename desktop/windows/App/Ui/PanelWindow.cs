@@ -119,10 +119,14 @@ internal sealed class PanelWindow : Window
         AppWindow.MoveAndResize(new Windows.Graphics.RectInt32(x, y, w, h));
         IsOpen = true;
         Reveal(hwnd);
-        // Back from rest: DWM shows the frame it kept, the latest status
-        // follows in the next frame.
-        resting = false;
-        vm.Live = true;
+        if (resting)
+        {
+            // Back from rest: DWM shows the frame it kept at once; the
+            // latest status follows once the panel is up (the dispatcher's
+            // next turn), not before it.
+            resting = false;
+            DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => vm.Live = true);
+        }
     }
 
     /// <summary>

@@ -203,10 +203,28 @@ internal static class Kit
         While(owner, () => source.PropertyChanged += Changed, () => source.PropertyChanged -= Changed, apply);
     }
 
-    /// <summary>Calls <paramref name="draw"/> whenever <paramref name="list"/> changes, while <paramref name="owner"/> is shown.</summary>
+    /// <summary>
+    /// Calls <paramref name="draw"/> after <paramref name="list"/> changes,
+    /// while <paramref name="owner"/> is shown: once per batch (a refresh
+    /// moves, adds and removes rows one event at a time; the list is drawn
+    /// again once, when the dispatcher next turns, not once per event).
+    /// </summary>
     public static void Changes(FrameworkElement owner, INotifyCollectionChanged list, Action draw)
     {
-        void Changed(object? sender, NotifyCollectionChangedEventArgs e) => draw();
+        var pending = false;
+        void Changed(object? sender, NotifyCollectionChangedEventArgs e)
+        {
+            if (pending)
+            {
+                return;
+            }
+            pending = true;
+            owner.DispatcherQueue.TryEnqueue(() =>
+            {
+                pending = false;
+                draw();
+            });
+        }
         While(owner, () => list.CollectionChanged += Changed, () => list.CollectionChanged -= Changed, draw);
     }
 
