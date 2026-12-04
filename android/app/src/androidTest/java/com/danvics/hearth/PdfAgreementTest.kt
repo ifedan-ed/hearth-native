@@ -2,7 +2,9 @@ package com.danvics.hearth
 
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.graphics.Point
 import android.graphics.pdf.PdfRenderer
+import android.graphics.pdf.models.selection.SelectionBoundary
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.os.ext.SdkExtensions
@@ -11,6 +13,7 @@ import com.danvics.hearth.core.PdfDocument
 import com.danvics.hearth.core.PdfGlyph
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -108,27 +111,38 @@ class PdfAgreementTest {
         return if (n == 0L) null else doubleArrayOf((sx / n + 0.5) / SCALE, (sy / n + 0.5) / SCALE)
     }
 
-    /** Android 15's own text, where there: each of the first engine
-     *  lines' words in it, and where it gives places, the line's middle
-     *  inside one of its text boxes. (Some builds give the text with no
-     *  boxes; the words are checked either way.) */
+    /** Android 15's own text, where there. Its page text
+     *  (getTextContents) comes without places by design ("unbounded"
+     *  text: PdfPageTextContent made from the raw text has no bounds), so
+     *  it is checked for the words; the places come from a selection
+     *  across each of the first engine lines (selectContent), whose text
+     *  must be that line's and whose boxes must hold the line's middle.
+     *  A selection with no boxes fails, saying what came back. */
     @android.annotation.SuppressLint("NewApi")
     private fun rendererTextAgrees(path: String, i: Int, page: PdfRenderer.Page, lines: List<DoubleArray>, texts: List<String>) {
         val contents = page.textContents
-        val words = contents.joinToString("") { it.text.orEmpty() }.filterNot(Char::isWhitespace)
-        val boxes = contents.flatMap { it.bounds }
-        assertTrue("$path p${i + 1}: PdfRenderer found no text (${contents.size} parts, ${boxes.size} boxes)", words.isNotEmpty())
-        for (t in texts.take(LINES_CHECKED)) {
+        val words = contents.joinToString("") { it.text }.filterNot(Char::isWhitespace)
+        assertTrue("$path p${i + 1}: PdfRenderer found no text (${contents.size} parts)", words.isNotEmpty())
+        for ((b, t) in lines.zip(texts).take(LINES_CHECKED)) {
             val want = t.filterNot(Char::isWhitespace)
             assertTrue("$path p${i + 1}: \"$t\" not in PdfRenderer's text", words.contains(want))
-        }
-        if (boxes.isEmpty()) return
-        for (b in lines.take(LINES_CHECKED)) {
+            val my = ((b[1] + b[3]) / 2).toInt()
+            val selection = page.selectContent(
+                SelectionBoundary(Point((b[0] + 1).toInt(), my)),
+                SelectionBoundary(Point((b[2] - 1).toInt(), my)),
+            )
+            assertNotNull("$path p${i + 1}: no selection across \"$t\"", selection)
+            val parts = selection!!.selectedTextContents
+            val got = parts.joinToString("") { it.text }.filterNot(Char::isWhitespace)
+            val boxes = parts.flatMap { it.bounds }
+            assertTrue("$path p${i + 1}: selection across \"$t\" has no boxes (${parts.size} parts, text \"$got\")", boxes.isNotEmpty())
+            // The ends may lose a glyph to the boundary's rounding.
+            assertTrue("$path p${i + 1}: selection \"$got\", engine \"$t\"", want.contains(got) && got.length >= want.length - 2)
             val mx = (b[0] + b[2]) / 2
-            val my = (b[1] + b[3]) / 2
+            val mid = (b[1] + b[3]) / 2
             assertTrue(
-                "$path p${i + 1}: line ${b.toList()} outside PdfRenderer's text",
-                boxes.any { r -> mx >= r.left - TOLERANCE && mx <= r.right + TOLERANCE && my >= r.top - TOLERANCE && my <= r.bottom + TOLERANCE },
+                "$path p${i + 1}: line ${b.toList()} outside PdfRenderer's boxes $boxes",
+                boxes.any { r -> mx >= r.left - TOLERANCE && mx <= r.right + TOLERANCE && mid >= r.top - TOLERANCE && mid <= r.bottom + TOLERANCE },
             )
         }
     }
