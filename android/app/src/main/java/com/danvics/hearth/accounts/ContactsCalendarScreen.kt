@@ -217,6 +217,9 @@ fun ContactsCalendarRow(model: SystemAccountModel, onOpen: () -> Unit) {
                 Chevron()
             }
         },
+        // "Contacts and Calendar" beside "Not added" ran out of room at
+        // large text and was cut; it wraps to a second line instead.
+        wrap = true,
         onClick = onOpen,
     )
 }
