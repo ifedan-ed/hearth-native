@@ -57,9 +57,10 @@ class LiveTypst {
             val path = "/typst/$id"
             try {
                 compose.webPage("$path?edit=1")
-                // Hearth's source editor (CodeMirror, named for readers).
+                // Hearth's source editor (CodeMirror, named for readers,
+                // inside the open shadow root Editor.tsx gives it).
                 waitFor({ "the Typst editor did not load: " + seen(scenario, path) }) {
-                    page(scenario, path, "!!document.querySelector('[aria-label=\"Typst source\"]')").takeIf { it == "true" }
+                    page(scenario, path, EDITOR).takeIf { it == "true" }
                 }
                 Device.shot("live-typst-editor")
                 // On a phone the pages are the Preview tab's: shown, then
@@ -101,10 +102,21 @@ class LiveTypst {
         runCatching { page(scenario, path, SEEN) }.getOrElse { "no answer from the page (${it.message})" }
 
     private companion object {
-        const val SEEN = "JSON.stringify({ at: location.href, title: document.title," +
+        /** Whether an element matching a selector is in the page or in
+         *  any open shadow root (the editor is mounted in one; Playwright
+         *  looks through them on its own, querySelector does not). */
+        const val DEEP = "const deep = (sel) => { const look = (root) => root.querySelector(sel) ||" +
+            " [...root.querySelectorAll('*')].some(e => e.shadowRoot && look(e.shadowRoot)); return !!look(document) };"
+
+        /** Hearth's Typst source editor is there. */
+        const val EDITOR = "(() => { " + DEEP + " return deep('[aria-label=\"Typst source\"]') })()"
+
+        /** What the page shows, for a failure's message. */
+        const val SEEN = "(() => { " + DEEP + " return JSON.stringify({ at: location.href, title: document.title," +
             " app: document.documentElement.dataset.app, text: document.body.innerText.slice(0, 400)," +
             " buttons: [...document.querySelectorAll('button')].map(b => b.getAttribute('aria-label') || b.textContent.trim()).slice(0, 20)," +
-            " editor: !!document.querySelector('.cm-editor'), pages: document.querySelector('[data-testid=\"typst-pages\"]')?.dataset.pages ?? null })"
+            " editor: deep('.cm-editor'), pages: document.querySelector('[data-testid=\"typst-pages\"]')?.dataset.pages ?? null }) })()"
+
         /** The preview has a page, drawn for its newest compile (as
          *  Hearth's own e2e/typst.spec.ts pagesDrawn checks). */
         const val DRAWN = "(() => { const p = document.querySelector('[data-testid=\"typst-pages\"]');" +
