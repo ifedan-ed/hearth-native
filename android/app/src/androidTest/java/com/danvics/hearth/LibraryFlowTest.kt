@@ -24,6 +24,7 @@ import com.danvics.hearth.app.Timings
 import com.danvics.hearth.library.LibraryModel
 import com.danvics.hearth.reader.ReaderActivity
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.After
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -88,6 +89,13 @@ class LibraryFlowTest {
         return found
     }
 
+    /** The first words on the reader's screen, asked from the test's
+     *  thread (the reader answers on the main thread; a page still
+     *  loading gives null after a second). */
+    private fun firstWords(): String? = runBlocking {
+        withTimeoutOrNull(1_000) { reader()?.firstWordsOnScreen() }
+    }
+
     private fun waitFor(name: String, ok: () -> Boolean) {
         try {
             compose.waitUntil(WAIT) { ok() }
@@ -148,7 +156,7 @@ class LibraryFlowTest {
             Timings.last(LibraryModel.OPEN_SPAN)?.let { Device.record("library-book-open-debug", it) }
             var first: String? = null
             waitFor("at-place") {
-                first = runBlocking { reader()?.firstWordsOnScreen() }
+                first = firstWords()
                 first?.startsWith("She stood and watched it") == true
             }
             Device.shot("reader-page")
@@ -183,7 +191,7 @@ class LibraryFlowTest {
             compose.onNodeWithTag("toc:Two: The Lamp").performClick()
             waitFor("jumped") { Timings.last(LibraryModel.JUMP_SPAN) != null }
             Timings.last(LibraryModel.JUMP_SPAN)?.let { Device.record("library-chapter-jump-debug", it) }
-            waitFor("chapter-two") { runBlocking { reader()?.firstWordsOnScreen() }?.let { it.startsWith("Two") || it.startsWith("On the third night") } == true }
+            waitFor("chapter-two") { firstWords()?.let { it.startsWith("Two") || it.startsWith("On the third night") } == true }
             Device.shot("reader-chapter-two")
 
             // Aa.

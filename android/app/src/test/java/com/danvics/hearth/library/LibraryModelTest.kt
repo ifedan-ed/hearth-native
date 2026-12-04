@@ -71,7 +71,8 @@ class LibraryModelTest {
             until { core.readerItems().first { it.fileId == pdf.fileId }.shelves.contains(guides.id) }
             onMain { m.renameShelf(guides, "Field guides") }
             until { onMain { m.shelves }.any { it.name == "Field guides" } }
-            onMain { m.deleteShelf(onMain { m.shelves }.first { it.name == "Field guides" }) }
+            val renamed = onMain { m.shelves }.first { it.name == "Field guides" }
+            onMain { m.deleteShelf(renamed) }
             until { onMain { m.shelves }.none { it.name == "Field guides" } && core.readerItems().first { it.fileId == pdf.fileId }.shelves.isEmpty() }
 
             // Kept offline: marked on the row.

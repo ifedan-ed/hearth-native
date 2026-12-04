@@ -245,7 +245,10 @@ class ReaderActivity : FragmentActivity() {
 
     /** The first block of text on screen (the flows' check that the book
      *  opened at its place). */
-    suspend fun firstWordsOnScreen(): String? = navigator?.firstVisibleElementLocator()?.text?.highlight?.trim()
+    suspend fun firstWordsOnScreen(): String? = withContext(Dispatchers.Main) {
+        // Readium asks its web view, which answers only on the main thread.
+        navigator?.firstVisibleElementLocator()?.text?.highlight?.trim()
+    }
 
     /** Read aloud from the first words on screen. */
     private fun startAloud() {

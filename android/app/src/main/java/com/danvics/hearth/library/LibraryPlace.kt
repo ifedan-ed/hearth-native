@@ -1,6 +1,7 @@
 package com.danvics.hearth.library
 
 import android.text.format.DateUtils
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -26,12 +28,12 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -39,6 +41,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
@@ -51,11 +54,14 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -253,20 +259,48 @@ private fun Filters(model: LibraryModel, onManage: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             for (s in model.shelves) {
-                FilterChip(
+                ShelfChip(
+                    text = s.name,
                     selected = model.shelf == s.id,
                     onClick = { model.pickShelf(s.id) },
-                    label = { Text(s.name, maxLines = 1) },
                     modifier = Modifier.testTag("shelf:${s.name}"),
                 )
             }
-            FilterChip(
+            ShelfChip(
+                text = stringResource(R.string.shelves),
                 selected = false,
                 onClick = onManage,
-                label = { Text(stringResource(R.string.shelves)) },
-                leadingIcon = { Icon(painterResource(R.drawable.ic_shelf), null, Modifier.size(18.dp)) },
+                icon = R.drawable.ic_shelf,
                 modifier = Modifier.testTag("shelves-manage"),
             )
+        }
+    }
+}
+
+/**
+ * A filter chip that grows with the text size: Material's own keeps its
+ * 32 dp height and clips large text, so this one has 32 dp as its least.
+ */
+@Composable
+private fun ShelfChip(text: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, icon: Int? = null) {
+    val colours = MaterialTheme.colorScheme
+    Surface(
+        selected = selected,
+        onClick = onClick,
+        shape = RoundedCornerShape(8.dp),
+        color = if (selected) colours.secondaryContainer else Color.Transparent,
+        contentColor = if (selected) colours.onSecondaryContainer else colours.onSurfaceVariant,
+        border = if (selected) null else BorderStroke(1.dp, colours.outlineVariant),
+        modifier = modifier.semantics { role = Role.Checkbox },
+    ) {
+        Row(
+            Modifier.defaultMinSize(minHeight = 32.dp).padding(start = if (icon != null) 8.dp else 16.dp, end = 16.dp, top = 4.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (icon != null) {
+                Icon(painterResource(icon), null, Modifier.padding(end = 8.dp).size(18.dp), tint = colours.primary)
+            }
+            Text(text, style = MaterialTheme.typography.labelLarge, maxLines = 1)
         }
     }
 }

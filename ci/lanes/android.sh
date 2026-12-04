@@ -714,6 +714,19 @@ device_tests() {
   fi
   adb install -r -t "$apks/debug/app-debug.apk" >/dev/null
   adb install -r -t "$apks/androidTest/debug/app-debug-androidTest.apk" >/dev/null
+  # HN_ONLY=library: the Library's flow alone in light, dark and large,
+  # then its budgets on the phone (as emulator_ does on a booted one).
+  if [ "${HN_ONLY:-}" = library ]; then
+    local m
+    for m in light dark large; do
+      mode $m
+      instrument "$name-$m" -e class com.danvics.hearth.LibraryFlowTest
+    done
+    mode light
+    [ "$name" = phone ] && library_speed
+    pull_shots
+    return 0
+  fi
   # First, while the stand-in has started no mailed code.
   [ "$name" = phone ] && [ -z "${HN_CLASS:-}" ] && mail_link_check
   # HN_CLASS: only that test class, light only, nothing else (a quick

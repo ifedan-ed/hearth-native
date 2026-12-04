@@ -168,7 +168,8 @@ class FilesFlowTest {
     private fun connect(scenario: ActivityScenario<MainActivity>) {
         val ctx = InstrumentationRegistry.getInstrumentation().targetContext
         val browser = ctx.packageManager.resolveActivity(Intent(Intent.ACTION_VIEW, Uri.parse("http://example.org")), 0) != null
-        compose.onNodeWithTag("connect").performClick()
+        // Below the fold at large text (the Reader section sits above Sync).
+        compose.onNodeWithTag("connect").performScrollTo().performClick()
         if (browser) {
             // Back from the browser tab to the app (it polls meanwhile).
             Device.backToApp(scenario)
