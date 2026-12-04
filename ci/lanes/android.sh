@@ -2,7 +2,7 @@
 # image: native
 # kvm: yes
 #
-# ci/lanes/android.sh [build|test|emulator|attached|release|live|all] - the Android apps
+# ci/lanes/android.sh [build|test|emulator|attached|release|live|store|all] - the Android apps
 # (Hearth, android/app; Hearth Talk, android/talk; both over android/shared):
 #   build     the debug, benchmark and test APKs of both apps for the
 #             emulator (x86_64), and lint
@@ -21,6 +21,8 @@
 #             phone or tablet names it; GitHub's emulator runner)
 #   live      the debug build against a real Hearth with a temporary
 #             account (HN_LIVE_*; see live() below)
+#   store     Google Play's listing screenshots of both apps against a
+#             real Hearth's review account (HN_LIVE_*; see store() below)
 #   all       (default) build, test, emulator, release, in that order
 #
 # Run on the test machine with `testrun native <checkout> android [step]`, on
@@ -123,12 +125,23 @@ standin() {
 # headless with KVM, animations off, the stand-in reachable at $origin.
 # HN_GPU: the emulator's renderer (swiftshader_indirect unless set; the
 # release walk's Office pages have taken that one down).
+# DISPLAY (optional, WIDTHxHEIGHT@DENSITY) replaces the device's own
+# screen: Play's listing wants sizes no stock profile has (a 9:16 phone,
+# a 7-inch tablet).
 boot() {
-  local name=$1 device=$2
+  local name=$1 device=$2 display=${3:-}
   export ANDROID_AVD_HOME=$HOME/.android/avd
   mkdir -p "$ANDROID_AVD_HOME"
   echo no | avdmanager create avd -f -n "$name" -k "$image" -d "$device" >/dev/null
   printf 'hw.ramSize=3072\nhw.keyboard=yes\ndisk.dataPartition.size=4G\n' >> "$ANDROID_AVD_HOME/$name.avd/config.ini"
+  if [ -n "$display" ]; then
+    local size=${display%@*} w h
+    w=${size%x*}; h=${size#*x}
+    sed -i '/^hw.lcd.width=/d; /^hw.lcd.height=/d; /^hw.lcd.density=/d; /^skin.name=/d; /^skin.path=/d; /^hw.initialOrientation=/d' \
+      "$ANDROID_AVD_HOME/$name.avd/config.ini"
+    printf 'hw.lcd.width=%s\nhw.lcd.height=%s\nhw.lcd.density=%s\nskin.name=%s\nskin.path=_no_skin\nhw.initialOrientation=%s\n' \
+      "$w" "$h" "${display#*@}" "$size" "$([ "$w" -gt "$h" ] && echo landscape || echo portrait)" >> "$ANDROID_AVD_HOME/$name.avd/config.ini"
+  fi
   emulator -avd "$name" -no-window -no-audio -no-boot-anim -no-snapshot -gpu "${HN_GPU:-swiftshader_indirect}" \
     -accel on -cores 4 > "$out/emulator-$name.log" 2>&1 &
   emu_pid=$!
@@ -934,13 +947,137 @@ release_walk() {
   echo "release-live-cold-start-ms ${drawn[*]}" | tee -a "$out/budgets.txt"
 }
 
+
+# --- Google Play's listing screenshots ---------------------------------------
+
+# store: the pictures for Google Play's listing of both apps, taken from a
+# real Hearth (HN_LIVE_ORIGIN) signed in as the review account
+# (HN_LIVE_USER, HN_LIVE_PASSWORD: appreview-ios, which holds made-up
+# files and chats only; never printed), light, the status bar in the
+# system's demo mode. Three screens, the sizes Play asks for: a 9:16 phone
+# (1080x1920), a 7-inch tablet held sideways (1920x1200; upright, at 600
+# dp, Hearth's three panes leave the file list a sliver) and a 10-inch
+# tablet (2560x1600). The debug builds, typed in as a person would (Server, then
+# the account). Pictures: shots/store/<app>-<device>-<screen>.png; the
+# chosen ones are copied into fastlane/play/<app>/en-US/images.
+store() {
+  : "${HN_LIVE_ORIGIN:?}" "${HN_LIVE_USER:?}" "${HN_LIVE_PASSWORD:?}"
+  build
+  shots=$out/shots/store
+  rm -rf "$shots" && mkdir -p "$shots"
+  adb start-server >/dev/null
+  for d in phone:pixel_7:1080x1920@420 tablet7:pixel_tablet:1920x1200@320 tablet10:pixel_tablet:2560x1600@320; do
+    local name=${d%%:*} rest=${d#*:}
+    # HN_STORE_DEVICES (phone, tablet7, tablet10; space-separated): only
+    # these screens, to take one size again.
+    [[ " ${HN_STORE_DEVICES:-phone tablet7 tablet10} " == *" $name "* ]] || continue
+    step "store $name (${rest#*:})"
+    boot "$name" "${rest%%:*}" "${rest#*:}"
+    demo_status
+    mode light
+    adb install -r -t "$apks/debug/app-debug.apk" >/dev/null
+    store_hearth "$name"
+    # Talk alone on the device: its own Server and sign-in (with Hearth
+    # installed it would offer Continue as instead).
+    adb uninstall $pkg >/dev/null
+    adb install -r -t "$talk_apks/debug/talk-debug.apk" >/dev/null
+    store_talk "$name"
+    halt
+  done
+  ls "$shots"
+  if [ ${#failed[@]} -gt 0 ]; then echo "failed: ${failed[*]}" >&2; return 1; fi
+}
+
+# The system's demo mode: a fixed clock, full signal and battery, no
+# notifications, so the pictures show the app and nothing of the machine.
+demo_status() {
+  adb shell settings put global sysui_demo_allowed 1
+  local b="adb shell am broadcast -a com.android.systemui.demo"
+  $b -e command enter >/dev/null
+  $b -e command clock -e hhmm 0941 >/dev/null
+  $b -e command battery -e level 100 -e plugged false >/dev/null
+  $b -e command network -e wifi show -e level 4 -e mobile show -e datatype none -e level 4 >/dev/null
+  $b -e command notifications -e visible false >/dev/null
+}
+
+# shot APP DEVICE SCREEN: the screen as it is now.
+shot() {
+  sleep "${4:-3}"
+  adb exec-out screencap -p > "$shots/$1-$2-$3.png"
+}
+
+# store_signin PACKAGE: the app started fresh, then the sign-in form as a
+# person fills it with the keyboard's own actions: the server and Next
+# (the app checks it, then shows the account's fields), the account and
+# Next (to the password, which a phone's keyboard would otherwise cover),
+# the password and Go. A screen without the fields is kept as
+# <package>-signin-<device>.png.
+store_signin() {
+  local host=${HN_LIVE_ORIGIN#https://}
+  adb shell am force-stop "$1"
+  adb shell monkey -p "$1" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
+  sleep 6
+  # Again once the app is up: the first time can come before System UI
+  # listens.
+  demo_status
+  tap Server || { shot "$1" "$2" signin 0; return 1; }
+  sleep 2; adb shell input text "$host"; adb shell input keyevent KEYCODE_ENTER
+  sleep 6
+  tap "Username or email" || { shot "$1" "$2" signin 0; return 1; }
+  sleep 2; adb shell input text "$HN_LIVE_USER"; adb shell input keyevent KEYCODE_ENTER
+  sleep 2; adb shell input text "$HN_LIVE_PASSWORD"; adb shell input keyevent KEYCODE_ENTER
+  sleep 12
+}
+
+# back DEVICE: in Talk, the system's Back where a chat was opened over the
+# list (phones); tablets show both side by side, and Back would leave the
+# app.
+back() {
+  [ "$1" = phone ] || return 0
+  adb shell input keyevent KEYCODE_BACK
+  sleep 2
+}
+
+# store_hearth DEVICE: Hearth's screens. Taps that find nothing leave the
+# screen as it was, and the picture shows it (looked at before use).
+# Notes and the Library are left out: the review account has none.
+store_hearth() {
+  local d=$1
+  store_signin $pkg "$d" || { echo "store: Hearth's sign-in not found on $d" >&2; failed+=("store-hearth-$d"); return 0; }
+  tap Home || true; shot hearth "$d" 1-home
+  tap Files || true; shot hearth "$d" 2-files
+  tap Photos && shot hearth "$d" 3-photos 5
+  adb shell input keyevent KEYCODE_BACK; sleep 2
+  tap "Community fair" && shot hearth "$d" 4-folder
+  # Office opens full screen on every device; Back closes it.
+  tap "Fair budget.xlsx" && { shot hearth "$d" 5-office 45; adb shell input keyevent KEYCODE_BACK; sleep 3; }
+  adb shell input keyevent KEYCODE_BACK; sleep 2
+  tap Travel && sleep 3 && tap "Lisbon trip.pdf" && { shot hearth "$d" 6-pdf 10; adb shell input keyevent KEYCODE_BACK; sleep 3; }
+  return 0
+}
+
+# store_talk DEVICE: Hearth Talk's screens: the list, a group chat, a
+# direct chat.
+store_talk() {
+  local d=$1
+  store_signin $talk_pkg "$d" || { echo "store: Talk's sign-in not found on $d" >&2; failed+=("store-talk-$d"); return 0; }
+  shot talk "$d" 1-list 5
+  tap "Weekend hike" && shot talk "$d" 2-chat 5
+  back "$d"
+  tap "Ada Okafor" && shot talk "$d" 3-direct 5
+  back "$d"
+  tap "Community fair" && shot talk "$d" 4-group 5
+  return 0
+}
+
 case "${1:-all}" in
   build) build ;;
   test) unit ;;
   emulator) emulator_ ;;
   attached) attached ;;
   live) live ;;
+  store) store ;;
   release) release ;;
   all) build; unit; emulator_; release ;;
-  *) echo "usage: ci/lanes/android.sh [build|test|emulator|attached|release|live|all]" >&2; exit 2 ;;
+  *) echo "usage: ci/lanes/android.sh [build|test|emulator|attached|release|live|store|all]" >&2; exit 2 ;;
 esac

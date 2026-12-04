@@ -112,6 +112,9 @@ def write_version(dir, version, build)
   File.write(File.join(dir, "version.txt"), "Version=#{version}\nBuild=#{build}\nMirrorCommit=#{commit}\n")
 end
 
+# The tracks a Play upload may name.
+PLAY_TRACKS = %w[internal alpha beta production].freeze
+
 platform :android do
   # An app's release APK for arm64-v8a (phones), signed with the release
   # key (the same for both apps: Talk shares Hearth's signer), checked
@@ -138,14 +141,18 @@ platform :android do
   end
 
   # The same build as an AAB (an app's, by app:hearth or app:talk),
-  # uploaded to Google Play's internal track as a draft, never production.
-  # The signed AAB is kept in out/android whatever the upload does: a new
-  # Play app takes its first bundle only by hand in the Console, so the
-  # release script brings the file back to the server for that. The
-  # upload's outcome (uploaded, or Play's exact error) is written to
-  # out/android/play-upload.txt; a refused upload still fails the lane.
-  lane :play_internal do |options|
+  # uploaded to a Google Play track (track:, which release.sh always names:
+  # production unless --play-track says otherwise) as a draft: Maintainer sends
+  # it for review in the Play Console. The signed AAB is kept in
+  # out/android whatever the upload does: a new Play app takes its first
+  # bundle only by hand in the Console, so the release script brings the
+  # file back to the server for that. The upload's outcome (uploaded, or
+  # Play's exact error) is written to out/android/play-upload.txt; a
+  # refused upload still fails the lane.
+  lane :play do |options|
     app = app_of(options)
+    track = options[:track].to_s
+    UI.user_error!("track is #{PLAY_TRACKS.join(', ')}, not #{track.inspect}") unless PLAY_TRACKS.include?(track)
     version, build = app_version(app)
     write_host(GRADLE_FILE, ANDROID_HOST)
     aab = signed_build(
@@ -163,13 +170,59 @@ platform :android do
     FileUtils.cp(aab, kept)
     report = File.join(dir, "play-upload.txt")
     begin
-      play_upload(package_name: app.fetch(:package), aab: kept, track: "internal", release_status: "draft")
-      File.write(report, "uploaded #{app.fetch(:package)} #{version} (#{build}) to internal, draft\n")
+      play_upload(package_name: app.fetch(:package), aab: kept, track: track, release_status: "draft")
+      File.write(report, "uploaded #{app.fetch(:package)} #{version} (#{build}) to #{track}, draft\n")
     rescue StandardError => e
       File.write(report, "refused #{app.fetch(:package)} #{version} (#{build}): #{e.message}\n")
       raise
     end
   end
+
+  # An app's Google Play store listing (app:hearth or app:talk): the text,
+  # icon, feature graphic and screenshots in fastlane/play/<app>/en-US
+  # (supply's layout), then the contact details (PLAY_CONTACT_EMAIL,
+  # PLAY_CONTACT_WEBSITE), which supply does not send. Never a bundle, a
+  # track or a submission. Runs on the maintainer's machine
+  # (release/play-listing.sh) with PLAY_JSON_KEY; the contact comes from
+  # the environment because the publisher's address is not in the public
+  # copy.
+  lane :listing do |options|
+    app = app_of(options)
+    dir = File.join(ROOT, "fastlane", "play", options[:app].to_s)
+    supply(
+      package_name: app.fetch(:package),
+      json_key_data: required_env("PLAY_JSON_KEY"),
+      metadata_path: dir,
+      # supply hangs a listing on a release: it needs one on this track
+      # (an app's first --play upload makes it), and changes nothing in it.
+      track: "production",
+      skip_upload_apk: true,
+      skip_upload_aab: true,
+      skip_upload_changelogs: true,
+      sync_image_upload: true
+    )
+    play_details(app.fetch(:package))
+  end
+end
+
+# Writes an app's contact email and website (Play's app details) from
+# PLAY_CONTACT_EMAIL and PLAY_CONTACT_WEBSITE, in an edit of its own. The
+# Android Publisher client is the one supply itself uses.
+def play_details(package)
+  require "googleauth"
+  require "google/apis/androidpublisher_v3"
+  service = Google::Apis::AndroidpublisherV3::AndroidPublisherService.new
+  service.authorization = Google::Auth::ServiceAccountCredentials.make_creds(
+    json_key_io: StringIO.new(required_env("PLAY_JSON_KEY")),
+    scope: "https://www.googleapis.com/auth/androidpublisher"
+  )
+  edit = service.insert_edit(package)
+  details = Google::Apis::AndroidpublisherV3::AppDetails.new(
+    default_language: "en-US", contact_email: required_env("PLAY_CONTACT_EMAIL"), contact_website: required_env("PLAY_CONTACT_WEBSITE")
+  )
+  service.update_edit_detail(package, edit.id, details)
+  service.commit_edit(package, edit.id)
+  UI.success("#{package}: contact details written")
 end
 
 platform :ios do

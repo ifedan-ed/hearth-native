@@ -1,0 +1,27 @@
+Hearth is a self-hosted cloud for files, mail, calendars, contacts, notes, office documents and talk. This app connects to your own Hearth server: enter its address and sign in with your account there.
+
+Files
+- Browse your folders, with thumbnails, favourites, recent files and what others shared with you.
+- Search by name on the phone as you type, then on Hearth.
+- Upload photos and videos, take them with the camera, or scan paper into a PDF.
+- Keep files and folders on the phone to use them without a connection.
+- Share with people and groups, or by link with a password and an end date.
+- Rename, move, delete and favourite, also offline; the changes are sent when you are back online.
+- Hearth appears in Android's Files app.
+
+Documents and notes
+- Open and edit documents, spreadsheets and presentations in Hearth Office.
+- Open PDFs.
+- Your notes and your library from Hearth.
+
+Contacts and Calendar
+- Sync your Hearth contacts, calendars and tasks with the phone's own Contacts and Calendar.
+
+Sign-in and security
+- Sign in with a password and an authenticator code, or with a code sent by mail.
+- The app stays signed in until you sign out.
+- If your phone is lost, Hearth can wipe the app's data from it.
+
+Chats and calls are in Hearth Talk, a separate app.
+
+The app talks only to your Hearth server. It has no ads, no tracking and no analytics.
