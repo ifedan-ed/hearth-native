@@ -98,6 +98,8 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+        // Readium's libraries are built with it and require it of the app.
+        isCoreLibraryDesugaringEnabled = true
     }
 
     packaging {
@@ -149,6 +151,7 @@ dependencies {
     implementation(libs.readium.streamer)
     implementation(libs.readium.navigator)
     implementation(libs.androidx.fragment.ktx)
+    coreLibraryDesugaring(libs.desugar.jdk.libs)
     // Read aloud's media session, notification and lock screen controls.
     implementation(libs.media3.session)
     implementation(libs.media3.common.ktx)
