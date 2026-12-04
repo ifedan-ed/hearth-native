@@ -479,8 +479,9 @@ private fun SearchBar(model: FilesModel) {
     )
 }
 
-/** Tablets' New button and its menu: [actions] (a folder, a photo,
- *  photos, files) into the folder shown. */
+/** Tablets' New button and its menu: [actions] (New note and Quick
+ *  capture, Office's documents, a Typst document, a folder, a photo,
+ *  photos, files) into the folder shown, as the phones' New sheet. */
 @Composable
 private fun NewButton(actions: NewActions) {
     var open by remember { mutableStateOf(false) }
@@ -496,6 +497,11 @@ private fun NewButton(actions: NewActions) {
         )
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             actions.note?.let { note -> NewItem(R.string.new_note, R.drawable.ic_app_notes, "new-note") { open = false; note() } }
+            actions.capture?.let { capture -> NewItem(R.string.quick_capture, R.drawable.ic_note_quick, "new-capture") { open = false; capture() } }
+            actions.office?.let { office ->
+                for (c in OfficeChoice.ALL) NewItem(c.title, c.icon, c.tag) { open = false; office(c.kind) }
+            }
+            actions.typst?.let { typst -> NewItem(R.string.new_typst, R.drawable.ic_code, "new-typst") { open = false; typst() } }
             NewItem(R.string.new_folder, R.drawable.ic_folder_plus, "new-folder") { open = false; actions.folder() }
             NewItem(R.string.scan, R.drawable.ic_scan, "new-scan") { open = false; actions.scan() }
             NewItem(R.string.take_photo, R.drawable.ic_camera, "new-photo") { open = false; actions.photo() }

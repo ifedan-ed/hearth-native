@@ -193,13 +193,16 @@ fun LibraryPlace(
 /** Whether [b] is kept offline (the model's set, read with the shelf). */
 fun LibraryModel.fileKept(b: LibraryBook) = b.fileId in kept
 
-/** The title row: the place's name large, Add, the account (phones). */
+/** The title row: the shell's lead button (the Copilot's) when there is
+ *  one, the place's name large, Add, the account (phones). */
 @Composable
 private fun Head(account: (@Composable () -> Unit)?, onAdd: () -> Unit) {
+    val lead = com.danvics.hearth.ui.LocalLeadButton.current
     Row(
-        Modifier.fillMaxWidth().statusBarsPadding().padding(start = Gutter, end = 4.dp, top = 8.dp).heightIn(min = 56.dp),
+        Modifier.fillMaxWidth().statusBarsPadding().padding(start = if (lead != null) 4.dp else Gutter, end = 4.dp, top = 8.dp).heightIn(min = 56.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        lead?.invoke()
         Text(
             stringResource(R.string.library), style = MaterialTheme.typography.displaySmall,
             maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).testTag("library-title"),
