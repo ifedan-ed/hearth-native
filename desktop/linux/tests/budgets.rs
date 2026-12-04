@@ -17,6 +17,8 @@ fn measure(budget: &str, runs: usize) -> Vec<f64> {
         .map(|i| {
             let home = Home::new("syncing", "allow 0").signed_in();
             let file = dir.join(format!("budget-{budget}-{i}.txt"));
+            // A result left by an earlier run must never be read as this one's.
+            let _ = std::fs::remove_file(&file);
             let out = home.run_app(&[
                 ("HEARTH_TEST_BUDGET", budget),
                 ("HEARTH_TEST_LOOK", "light"),
