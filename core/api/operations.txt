@@ -90,10 +90,14 @@ native-release-install-link
 # Notes (crates/notes): notebooks and sections, pages, a page's document
 # and its co-editing state (Yjs updates relayed by Hearth), presence (so
 # Hearth sends this device the page's updates), a file added to a page,
-# and search
+# search, and notebooks and sections made, renamed, moved and deleted
 notes-notebooks
 notes-notebook-create
+notes-notebook-update
+notes-notebook-delete
 notes-section-create
+notes-section-update
+notes-section-delete
 notes-pages
 notes-page-create
 notes-page

@@ -1,4 +1,5 @@
-//! The Notes part of the interface: notebooks, the lists and search, an
+//! The Notes part of the interface: notebooks (made, renamed, moved and
+//! deleted too), the lists and search, an
 //! open page ([`NoteEditor`]), pages made, moved, deleted and pinned,
 //! files and drawings of a page, converted to records UniFFI carries.
 //! The logic is hearth-core-notes'.
@@ -22,6 +23,9 @@ pub trait NotesObserver: Send + Sync {
     fn note_changed(&self, id: String);
     /// A page made on the device got Hearth's id.
     fn note_renamed(&self, from: String, to: String);
+    /// A notebook or section made on the device got Hearth's id: a list
+    /// showing it follows.
+    fn note_folder_made(&self, from: i64, to: i64);
 }
 
 /// The adapter from the app's observer to the crate's sink.
@@ -46,6 +50,9 @@ impl notes::NotesSink for Sink {
     fn page_renamed(&self, from: &str, to: &str) {
         self.with(|o| o.note_renamed(from.to_string(), to.to_string()));
     }
+    fn folder_made(&self, from: i64, to: i64) {
+        self.with(|o| o.note_folder_made(from, to));
+    }
 }
 
 impl From<notes::Error> for CoreError {
@@ -60,6 +67,12 @@ impl From<notes::Error> for CoreError {
                 CoreError::Refused { status: 403, code: "read_only".into(), message: "Read only".into() }
             }
             notes::Error::NotOnHearth => CoreError::Offline,
+            e @ notes::Error::BadName => {
+                CoreError::Refused { status: 400, code: "bad_name".into(), message: e.to_string() }
+            }
+            e @ notes::Error::Exists => {
+                CoreError::Refused { status: 409, code: "exists".into(), message: e.to_string() }
+            }
             notes::Error::Internal(m) => CoreError::Internal { message: m },
         }
     }
@@ -91,6 +104,24 @@ pub struct NoteBookInfo {
     pub can_edit: bool,
     /// Its sections in order.
     pub sections: Vec<NoteSectionInfo>,
+}
+
+/// A notebook or a section, for the changes that take either.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum NoteFolderKind {
+    /// A notebook.
+    Notebook,
+    /// A section of a notebook.
+    Section,
+}
+
+impl From<NoteFolderKind> for notes::Folder {
+    fn from(k: NoteFolderKind) -> Self {
+        match k {
+            NoteFolderKind::Notebook => notes::Folder::Notebook,
+            NoteFolderKind::Section => notes::Folder::Section,
+        }
+    }
 }
 
 /// Which pages a list shows.
@@ -831,6 +862,46 @@ impl Hearth {
     pub async fn notes_move(&self, id: String, section: i64) -> Result<(), CoreError> {
         let n = self.notes()?;
         let r = n.move_to(self.session.api(), &id, section).await;
+        self.signed_out_check(r)
+    }
+
+    /// Makes a notebook (Hearth adds its first section). Answers its id:
+    /// Hearth's, or a negative placeholder while Hearth cannot be reached
+    /// (`NotesObserver.note_folder_made` tells when it changes).
+    pub async fn notes_create_notebook(&self, name: String) -> Result<i64, CoreError> {
+        let n = self.notes()?;
+        let r = n.create_notebook(self.session.api(), &name).await;
+        self.signed_out_check(r)
+    }
+
+    /// Makes a section at the end of a notebook. Answers its id (as
+    /// `notes_create_notebook`).
+    pub async fn notes_create_section(&self, notebook: i64, name: String) -> Result<i64, CoreError> {
+        let n = self.notes()?;
+        let r = n.create_section(self.session.api(), notebook, &name).await;
+        self.signed_out_check(r)
+    }
+
+    /// Renames a notebook or section.
+    pub async fn notes_rename_folder(&self, kind: NoteFolderKind, id: i64, name: String) -> Result<(), CoreError> {
+        let n = self.notes()?;
+        let r = n.rename_folder(self.session.api(), kind.into(), id, &name).await;
+        self.signed_out_check(r)
+    }
+
+    /// Moves a notebook among one's notebooks, or a section within its
+    /// notebook: just after `after` (a sibling's id), first with 0.
+    pub async fn notes_move_folder(&self, kind: NoteFolderKind, id: i64, after: i64) -> Result<(), CoreError> {
+        let n = self.notes()?;
+        let r = n.move_folder(self.session.api(), kind.into(), id, after).await;
+        self.signed_out_check(r)
+    }
+
+    /// Deletes a notebook or section with its pages (to Hearth's trash);
+    /// leaves a notebook shared with the person.
+    pub async fn notes_delete_folder(&self, kind: NoteFolderKind, id: i64) -> Result<(), CoreError> {
+        let n = self.notes()?;
+        let r = n.delete_folder(self.session.api(), kind.into(), id).await;
         self.signed_out_check(r)
     }
 

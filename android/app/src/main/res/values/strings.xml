@@ -233,6 +233,15 @@
     <string name="pin_quick_note">Quick note on the Home screen</string>
     <string name="unpin">Unpin</string>
     <string name="move_to_folder">Move to folder</string>
+    <string name="new_notebook">New notebook</string>
+    <string name="new_section">New section</string>
+    <string name="rename_notebook">Rename notebook</string>
+    <string name="rename_section">Rename section</string>
+    <string name="move_named">Move %1$s</string>
+    <string name="top">Top</string>
+    <string name="after">After</string>
+    <string name="leave">Leave</string>
+    <string name="leave_confirm">Leave %1$s?</string>
     <string name="share">Share</string>
     <string name="pen">Pen</string>
     <string name="highlighter">Highlighter</string>

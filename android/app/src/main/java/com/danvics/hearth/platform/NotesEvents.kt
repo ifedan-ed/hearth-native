@@ -18,6 +18,7 @@ class NotesEvents : NotesObserver {
     private val lists = MutableSharedFlow<Unit>(extraBufferCapacity = 16)
     private val pages = MutableSharedFlow<String>(extraBufferCapacity = 256)
     private val renames = MutableSharedFlow<Pair<String, String>>(extraBufferCapacity = 16)
+    private val made = MutableSharedFlow<Pair<Long, Long>>(extraBufferCapacity = 16)
 
     /** The lists changed: read them again if shown. */
     val listChanged: SharedFlow<Unit> = lists.asSharedFlow()
@@ -27,6 +28,9 @@ class NotesEvents : NotesObserver {
 
     /** A page made on the device got Hearth's id (from, to). */
     val renamed: SharedFlow<Pair<String, String>> = renames.asSharedFlow()
+
+    /** A notebook or section made on the device got Hearth's id (from, to). */
+    val folderMade: SharedFlow<Pair<Long, Long>> = made.asSharedFlow()
 
     /**
      * Where an open page's work runs (`NoteEditor.run`): the process's,
@@ -46,5 +50,9 @@ class NotesEvents : NotesObserver {
 
     override fun noteRenamed(from: String, to: String) {
         renames.tryEmit(from to to)
+    }
+
+    override fun noteFolderMade(from: Long, to: Long) {
+        made.tryEmit(from to to)
     }
 }

@@ -1,7 +1,8 @@
 // Notes' lists: the notebooks and sections, a list of pages grouped as
 // Apple Notes groups them, search, and what is done to a page from a list
 // (new, pin, move, delete). Drawn from the device in the first frame;
-// Hearth's answer follows behind (the core's notes_refresh).
+// Hearth's answer follows behind (the core's notes_refresh). Notebooks
+// and sections made, renamed, moved and deleted: NotesFolders.swift.
 
 import Foundation
 import HearthCore
@@ -64,6 +65,9 @@ public final class NotesModel {
     /// each list: 0 until Hearth has made it (its pages are listed with
     /// section 0 till then).
     public private(set) var inbox: Int64 = 0
+    /// The folder change being asked about (a name, a place, a
+    /// confirmation): one at a time, shown by the place's root view.
+    public var editing: FolderEdit?
 
     @ObservationIgnored public let core: any HearthProtocol
     @ObservationIgnored public let format: NoteFormat
@@ -79,6 +83,10 @@ public final class NotesModel {
     /// The pages open in an editor, by id (weakly: an editor that went
     /// away is not kept alive by the list).
     @ObservationIgnored private var open: [String: WeakSession] = [:]
+    /// Notebooks and sections made offline that Hearth has made since:
+    /// placeholder to Hearth's id, so a view still holding the placeholder
+    /// shows the folder (``current(_:)``).
+    @ObservationIgnored var made: [Int64: Int64] = [:]
 
     public init(core: any HearthProtocol, format: NoteFormat = NoteFormat(), budgets: Budgets? = nil,
                 now: @escaping () -> Date = Date.init) {
@@ -124,7 +132,7 @@ public final class NotesModel {
     /// Shows a list from the device at once (the first frame needs no
     /// network); `refresh` brings it up to date behind.
     public func show(_ scope: NotesScope) {
-        self.scope = scope
+        self.scope = current(scope)
         reload()
     }
 
@@ -166,7 +174,23 @@ public final class NotesModel {
         } catch {
             status = .failed(CoreErrors.message(error))
         }
-        books = (try? core.notesBooks()) ?? books
+        reloadBooks()
+    }
+
+    /// The notebooks again from the device. Set only when they changed:
+    /// every view that reads them (the iPhone's Notes root among them)
+    /// is drawn again on a set, a note opening under it too.
+    func reloadBooks() {
+        let read = (try? core.notesBooks()) ?? books
+        if read != books { books = read }
+    }
+
+    /// The shown list's scope kept on a folder that still exists (a
+    /// placeholder made on Hearth, or the folder deleted); set only when
+    /// it changed, as the notebooks are.
+    private func keepScope() {
+        let kept = current(scope)
+        if kept != scope { scope = kept }
     }
 
     /// How many pages a notebook or section has (the folders' counts).
@@ -176,7 +200,7 @@ public final class NotesModel {
 
     /// The shown list's name: "All Notes", a notebook's or a section's.
     public func title(of scope: NotesScope) -> String {
-        switch scope {
+        switch current(scope) {
         case .all: return "All Notes"
         case .notebook(let id): return books.first { $0.id == id }?.name ?? "Notes"
         case .section(let id):
@@ -350,7 +374,8 @@ public final class NotesModel {
     private func handle(_ event: NotesEvent) {
         switch event {
         case .listChanged:
-            books = (try? core.notesBooks()) ?? books
+            reloadBooks()
+            keepScope()
             reload()
             reindex()
             if !query.isEmpty { search(query) }
@@ -361,6 +386,11 @@ public final class NotesModel {
                 open[to] = s
                 s.session?.renamed(to: to)
             }
+        case .folderMade(let from, let to):
+            // The device's store has Hearth's id already.
+            made[from] = to
+            reloadBooks()
+            keepScope()
         }
         open = open.filter { $0.value.session != nil }
     }

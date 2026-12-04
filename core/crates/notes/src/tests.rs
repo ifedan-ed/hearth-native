@@ -137,6 +137,7 @@ impl crate::NotesSink for NoSink {
     fn list_changed(&self) {}
     fn page_changed(&self, _: &str) {}
     fn page_renamed(&self, _: &str, _: &str) {}
+    fn folder_made(&self, _: i64, _: i64) {}
 }
 
 /// Random edits of every kind the editors make, on every vector: each

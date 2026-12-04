@@ -28,7 +28,8 @@
 //!     `/office/<id>` whose Save writes the file it opened;
 //!   - Notes (notes.rs): two notebooks of everyday pages changed at fixed
 //!     distances from the start (Today, last week, ...), pages made,
-//!     saved, renamed, moved and deleted, live co-editing as Hearth relays
+//!     saved, renamed, moved and deleted, notebooks and sections made,
+//!     renamed, moved (`after`) and deleted, live co-editing as Hearth relays
 //!     it (Yjs states and numbered updates, presence, the event stream
 //!     `GET /api/v1/events`), files beside the pages, and
 //!     `POST /standin/notes/web-edit` `{"page", "append"}`: another person

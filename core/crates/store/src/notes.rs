@@ -383,6 +383,74 @@ impl Store {
         Ok(())
     }
 
+    /// A placeholder id for a notebook or section made on the device until
+    /// Hearth makes it: negative (Hearth's are positive), below every
+    /// placeholder in use.
+    pub fn new_note_folder_id(&self) -> Result<i64, Error> {
+        Ok(self.conn().query_row(
+            "SELECT min(0, coalesce((SELECT min(id) FROM note_books), 0), coalesce((SELECT min(id) FROM note_sections), 0)) - 1",
+            [],
+            |r| r.get(0),
+        )?)
+    }
+
+    /// Hearth made notebooks or sections made on the device, in one
+    /// transaction (a crash leaves neither half): queued change `n` (the
+    /// making) goes; each placeholder in `made` (placeholder, Hearth's id)
+    /// becomes Hearth's id in the notebooks, the sections and the pages
+    /// in them; `book_path` keeps a made notebook's folder; and the queued
+    /// changes that named the placeholders are replaced by `rewritten`.
+    pub fn note_folders_made(
+        &self,
+        n: i64,
+        made: &[(i64, i64)],
+        book_path: Option<(i64, &str)>,
+        rewritten: &[NoteOut],
+    ) -> Result<(), Error> {
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        tx.execute("DELETE FROM note_outbox WHERE n = ?1", params![n])?;
+        for (from, to) in made {
+            tx.execute("UPDATE note_books SET id = ?2 WHERE id = ?1", params![from, to])?;
+            tx.execute("UPDATE note_sections SET id = ?2 WHERE id = ?1", params![from, to])?;
+            tx.execute("UPDATE note_sections SET book = ?2 WHERE book = ?1", params![from, to])?;
+            tx.execute("UPDATE note_pages SET section = ?2 WHERE section = ?1", params![from, to])?;
+        }
+        if let Some((id, path)) = book_path {
+            tx.execute("UPDATE note_books SET path = ?2 WHERE id = ?1", params![id, path])?;
+        }
+        for o in rewritten {
+            tx.execute("UPDATE note_outbox SET page = ?2, arg = ?3 WHERE n = ?1", params![o.n, o.page, o.arg])?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Moves every page of one section into another (a section Hearth
+    /// would not make gives its pages made meanwhile to another).
+    pub fn move_note_pages(&self, from: i64, to: i64) -> Result<(), Error> {
+        self.conn().execute("UPDATE note_pages SET section = ?2 WHERE section = ?1", params![from, to])?;
+        Ok(())
+    }
+
+    /// Removes the pages of the given sections from the device, with
+    /// their bodies, pins and words (the sections were deleted).
+    pub fn remove_note_pages_in(&self, sections: &[i64]) -> Result<(), Error> {
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        for s in sections {
+            for t in ["note_bodies", "note_pins", "note_words"] {
+                tx.execute(
+                    &format!("DELETE FROM {t} WHERE id IN (SELECT id FROM note_pages WHERE section = ?1)"),
+                    params![s],
+                )?;
+            }
+            tx.execute("DELETE FROM note_pages WHERE section = ?1", params![s])?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
     /// Pins or unpins a page on this device.
     pub fn set_note_pin(&self, id: &str, on: bool) -> Result<(), Error> {
         let conn = self.conn();

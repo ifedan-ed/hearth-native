@@ -2,7 +2,12 @@
 //! from Hearth into the store, the lists and search read from it, pages
 //! made, moved, deleted and pinned (queued while Hearth cannot be
 //! reached), the open pages' sessions, and the files a page points at
-//! (pictures, attachments, drawings).
+//! (pictures, attachments, drawings). Notebooks and sections made,
+//! renamed, moved and deleted are in [`folders`].
+
+mod folders;
+
+pub use folders::{FIRST_SECTION, Folder, clean_name};
 
 use crate::doc::Node;
 use crate::ink::{self, Ink};
@@ -49,11 +54,29 @@ pub struct Notes {
     pub(crate) web: std::sync::OnceLock<reqwest::Client>,
 }
 
-/// A queued change's argument.
+/// A queued page change's argument.
 #[derive(serde::Serialize, serde::Deserialize)]
 struct Change {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     section: Option<i64>,
+}
+
+/// What one pass over the queue did.
+#[derive(Debug, Default)]
+pub(crate) struct Sent {
+    /// It stopped because Hearth could not be reached.
+    offline: bool,
+    /// Changes Hearth refused in this pass (their place in the queue).
+    refused: Vec<(i64, ApiError)>,
+    /// Placeholders Hearth made, with its ids.
+    made: Vec<(i64, i64)>,
+}
+
+impl Sent {
+    /// A folder's id now: Hearth's when this pass made it.
+    fn id_of(&self, id: i64) -> i64 {
+        self.made.iter().find(|(from, _)| *from == id).map_or(id, |(_, to)| *to)
+    }
 }
 
 impl Notes {
@@ -114,8 +137,7 @@ impl Notes {
     /// pages.
     pub async fn refresh(&self, api: &Client) -> Result<(), Error> {
         self.send_pending(api).await?;
-        let sections = load_tree(&self.store, api).await?;
-        self.sink.list_changed();
+        let sections = self.load_tree(api).await?;
         // Sections' pages, a few at a time.
         for chunk in sections.chunks(4) {
             // Joined: the calls share one HTTP/2 connection.
@@ -145,6 +167,15 @@ impl Notes {
             self.sink.list_changed();
         }
         Ok(())
+    }
+
+    /// Hearth's notebooks and sections into the store, the lists told
+    /// (each section's pages are read by [`Notes::refresh`]). Answers the
+    /// sections.
+    async fn load_tree(&self, api: &Client) -> Result<Vec<NoteSection>, Error> {
+        let sections = load_tree(&self.store, api).await?;
+        self.sink.list_changed();
+        Ok(sections)
     }
 
     /// Sends everything waiting, in order: queued changes, pages waiting
@@ -265,33 +296,80 @@ impl Notes {
 
     /// Sends the queued changes in order, until Hearth cannot be reached.
     pub async fn send_outbox(&self, api: &Client) -> Result<(), Error> {
-        for o in self.store.note_outbox()? {
-            // A capture's parts are sent after its page (send_captures).
-            if o.refused || o.page.starts_with("local-") || crate::capture::is_capture(&o.kind) {
+        if self.send_queue(api).await?.offline { Err(Error::Api(ApiError::Offline)) } else { Ok(()) }
+    }
+
+    /// One pass over the queue, oldest first: each change sent, then gone
+    /// (Hearth's 404: already done) or kept as refused. The queue is read
+    /// again after each change, since making a folder rewrites the later
+    /// changes that name it. Pages not on Hearth yet wait for their
+    /// session; a change naming a folder Hearth would not make is refused
+    /// unsent.
+    pub(crate) async fn send_queue(&self, api: &Client) -> Result<Sent, Error> {
+        let mut sent = Sent::default();
+        let mut done: HashSet<i64> = HashSet::new();
+        loop {
+            let next = self
+                .store
+                .note_outbox()?
+                .into_iter()
+                // A capture's parts are sent after its page (send_captures).
+                .find(|o| {
+                    !o.refused
+                        && !o.page.starts_with("local-")
+                        && !crate::capture::is_capture(&o.kind)
+                        && !done.contains(&o.n)
+                });
+            let Some(o) = next else { break };
+            done.insert(o.n);
+            if folders::names_placeholder(&o) {
+                self.store.refuse_note_out(o.n, "Its notebook or section is not on Hearth")?;
+                if o.kind.ends_with("-new") {
+                    self.unmade(&o)?;
+                }
                 continue;
             }
-            let r = match o.kind.as_str() {
-                "delete" => api.notes_page_delete(&o.page).await.map(|_| ()),
-                "change" => {
-                    let c: Change = serde_json::from_str(&o.arg).unwrap_or(Change { section: None });
-                    api.notes_page_change(
-                        &o.page,
-                        &types::NotePageChange { section_id: c.section, title: None, after: None },
-                    )
-                    .await
-                    .map(|_| ())
-                }
-                _ => Ok(()),
+            let r = if folders::is_folder(&o.kind) {
+                self.send_folder(api, &o, &mut sent).await
+            } else {
+                self.send_page_change(api, &o).await
             };
-            match r {
-                Ok(()) | Err(ApiError::Api { status: 404, .. }) => self.store.remove_note_out(o.n)?,
-                Err(ApiError::Offline) => return Err(Error::Api(ApiError::Offline)),
-                Err(e @ (ApiError::SignedOut | ApiError::Wiped | ApiError::UpdateRequired)) => return Err(e.into()),
-                Err(ApiError::Api { message, .. }) => self.store.refuse_note_out(o.n, &message)?,
-                Err(e) => self.store.refuse_note_out(o.n, &e.to_string())?,
+            let e = match r {
+                Ok(()) => continue,
+                Err(Error::Api(e)) => e,
+                Err(e) => return Err(e),
+            };
+            match e {
+                ApiError::Api { status: 404, .. } => self.store.remove_note_out(o.n)?,
+                ApiError::Offline => {
+                    sent.offline = true;
+                    break;
+                }
+                e @ (ApiError::SignedOut | ApiError::Wiped | ApiError::UpdateRequired) => return Err(e.into()),
+                e => {
+                    self.store.refuse_note_out(o.n, &e.to_string())?;
+                    if o.kind.ends_with("-new") {
+                        self.unmade(&o)?;
+                    }
+                    sent.refused.push((o.n, e));
+                }
             }
         }
-        Ok(())
+        Ok(sent)
+    }
+
+    /// Sends one queued page change; done, it leaves the queue.
+    async fn send_page_change(&self, api: &Client, o: &hearth_core_store::NoteOut) -> Result<(), Error> {
+        match o.kind.as_str() {
+            "delete" => api.notes_page_delete(&o.page).await?,
+            "change" => {
+                let c: Change = serde_json::from_str(&o.arg).unwrap_or(Change { section: None });
+                let change = types::NotePageChange { section_id: c.section, title: None, after: None };
+                api.notes_page_change(&o.page, &change).await?;
+            }
+            _ => {}
+        }
+        Ok(self.store.remove_note_out(o.n)?)
     }
 
     /// The section a new note goes into: `section` when given; else the

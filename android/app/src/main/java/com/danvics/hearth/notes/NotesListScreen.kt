@@ -59,6 +59,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.danvics.hearth.R
 import com.danvics.hearth.app.Timings
+import com.danvics.hearth.core.NoteFolderKind
 import com.danvics.hearth.core.NoteGroup
 import com.danvics.hearth.core.NoteRow
 import com.danvics.hearth.core.NoteScopeArg
@@ -377,25 +378,27 @@ private fun SearchField(model: NotesModel, modifier: Modifier) {
 /**
  * The folders (Apple Notes' Folders screen): every note, then each
  * notebook with its sections in a rounded card, each with how many notes
- * it holds; New note and Quick Note to pin to the home screen. [onBack]:
- * phones' way back to the list (null in a pane).
+ * it holds; New note and Quick Note to pin to the home screen. New
+ * notebook in the bar; a long press on a notebook or section opens its
+ * actions (NotesFolders.kt). [onBack]: phones' way back to the list (null
+ * in a pane).
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun FoldersList(model: NotesModel, onPick: (NoteScopeArg) -> Unit, onBack: (() -> Unit)?, account: (@Composable () -> Unit)?) {
     val scope = model.scope
     val context = LocalContext.current
     Column(Modifier.fillMaxSize().testTag("notes-folders-list")) {
         Column(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = Gutter)) {
-            if (onBack != null || account != null) {
-                Row(Modifier.fillMaxWidth().height(52.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (onBack != null) BarIcon(R.drawable.ic_arrow_back, stringResource(SharedR.string.back), "folders-back", onClick = onBack)
-                    Spacer(Modifier.weight(1f))
-                    account?.invoke()
-                }
+            Row(Modifier.fillMaxWidth().height(52.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (onBack != null) BarIcon(R.drawable.ic_arrow_back, stringResource(SharedR.string.back), "folders-back", onClick = onBack)
+                Spacer(Modifier.weight(1f))
+                BarIcon(R.drawable.ic_folder_plus, stringResource(R.string.new_notebook), "folders-new") { model.editing = FolderEdit.NewNotebook }
+                account?.invoke()
             }
             Text(stringResource(R.string.folders), style = MaterialTheme.typography.displaySmall, modifier = Modifier.padding(top = 4.dp, bottom = 8.dp))
         }
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = Gutter, end = Gutter, bottom = 24.dp)) {
+        LazyColumn(Modifier.fillMaxSize().testTag("folders-rows"), contentPadding = PaddingValues(start = Gutter, end = Gutter, bottom = 24.dp)) {
             item(key = "all") {
                 Column(Modifier.clip(RoundedCornerShape(CARD)).background(hearthColours.fill)) {
                     FolderRow(R.drawable.ic_app_notes, MaterialTheme.colorScheme.primary, stringResource(R.string.all_notes), model.allCount, scope == NoteScopeArg.All, "folder:all") {
@@ -404,18 +407,22 @@ fun FoldersList(model: NotesModel, onPick: (NoteScopeArg) -> Unit, onBack: (() -
                 }
             }
             for (b in model.books) {
+                val book = NoteFolder(NoteFolderKind.NOTEBOOK, b.id, b.name)
                 item(key = "book:${b.id}") {
                     Text(
                         b.name,
                         style = MaterialTheme.typography.headlineSmall,
-                        modifier = Modifier.fillMaxWidth().clickable { onPick(NoteScopeArg.Notebook(b.id)) }.padding(start = 4.dp, top = 20.dp, bottom = 8.dp).testTag("book:${b.name}"),
+                        modifier = Modifier.fillMaxWidth()
+                            .combinedClickable(onLongClick = actionsOf(model, book)) { onPick(NoteScopeArg.Notebook(b.id)) }
+                            .padding(start = 4.dp, top = 20.dp, bottom = 8.dp).testTag("book:${b.name}"),
                     )
                 }
                 item(key = "sections:${b.id}") {
                     Column(Modifier.clip(RoundedCornerShape(CARD)).background(hearthColours.fill)) {
                         for ((i, s) in b.sections.withIndex()) {
                             val on = (scope as? NoteScopeArg.Section)?.id == s.id
-                            FolderRow(R.drawable.ic_folder, sectionColour(s.color), s.name, model.sectionCounts[s.id] ?: 0, on, "folder:${s.name}") {
+                            val section = NoteFolder(NoteFolderKind.SECTION, s.id, s.name)
+                            FolderRow(R.drawable.ic_folder, sectionColour(s.color), s.name, model.sectionCounts[s.id] ?: 0, on, "folder:${s.name}", actionsOf(model, section)) {
                                 onPick(NoteScopeArg.Section(s.id))
                             }
                             if (i < b.sections.lastIndex) HorizontalDivider(Modifier.padding(start = 56.dp), color = MaterialTheme.colorScheme.outlineVariant)
@@ -439,16 +446,22 @@ fun FoldersList(model: NotesModel, onPick: (NoteScopeArg) -> Unit, onBack: (() -
             }
         }
     }
+    FolderDialogs(model)
 }
 
+/** A long press's sheet for [folder], or null when it allows nothing. */
+private fun actionsOf(model: NotesModel, folder: NoteFolder): (() -> Unit)? =
+    if (model.actions(folder).none) null else ({ model.editing = FolderEdit.Sheet(folder) })
+
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun FolderRow(icon: Int, tint: Color, name: String, count: Int?, on: Boolean, tag: String, onClick: () -> Unit) {
+private fun FolderRow(icon: Int, tint: Color, name: String, count: Int?, on: Boolean, tag: String, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
             .heightIn(min = 52.dp)
             .background(if (on) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
-            .clickable(onClick = onClick)
+            .combinedClickable(onLongClick = onLongClick, onClick = onClick)
             .padding(horizontal = 16.dp)
             .testTag(tag),
         verticalAlignment = Alignment.CenterVertically,

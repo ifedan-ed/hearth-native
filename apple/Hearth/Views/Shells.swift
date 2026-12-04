@@ -248,6 +248,7 @@ struct SplitShell: View {
                 }
             }
             .modifier(ItemPresentations(files: files, presenter: presenter))
+            .modifier(OptionalFolderDialogs(notes: app.notes))
             .environment(presenter)
             .modifier(CopilotPresentation())
             // A link to a folder, or a search asked for from outside: from
