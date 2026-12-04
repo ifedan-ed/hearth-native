@@ -85,7 +85,7 @@ val hearthColours: HearthColours
     @Composable get() = LocalHearthColours.current
 
 /** `#rrggbb` as a colour. */
-internal fun hex(s: String): Color = Color(0xFF000000 or s.removePrefix("#").toLong(16))
+fun hex(s: String): Color = Color(0xFF000000 or s.removePrefix("#").toLong(16))
 
 private fun c(v: Long) = Color(v)
 
