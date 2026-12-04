@@ -396,7 +396,8 @@ notes_speed() {
 # (the second from the device's copy) and its pages turned by flings.
 # Judged: the first page on screen within 200 ms of the tap from the
 # copy, and every page turn's picture ready within a frame (16 ms;
-# pages near the one in view are drawn ahead).
+# pages near the one in view are drawn ahead). A turn is a page brought
+# in by scrolling; the others on screen at the open are reported apart.
 pdf_speed() {
   local dev=$1
   step "pdf budgets ($dev)"
@@ -425,10 +426,13 @@ pdf_speed() {
   awk -v dev="$dev" '
     $1 == "pdf-first-page" { first = $2 }
     $1 == "pdf-page-turn" { v = $2 + 0; n++; s += v; if (v > m) m = v; if ($3 == "cached") c++ }
+    $1 == "pdf-page-open" { v = $2 + 0; if (v > om) om = v }
     END {
       printf "speed-pdf-first-page-ms %s (%s; target 200; from the copy)\n", (first == "" ? "none" : first), dev
       if (n) printf "speed-pdf-page-turn-max-ms %.1f (%s; mean %.1f, %d turns, %d ready ahead; target 16)\n", m, dev, s / n, n, c
       else print "speed-pdf-page-turn-max-ms none (" dev ")"
+      # The pages beside the first on screen at the open: not turns.
+      printf "speed-pdf-page-open-max-ms %.1f (%s; informational)\n", om, dev
     }' "$out/pdf-speed-$dev.txt" | tee -a "$out/budgets.txt"
   grep -E '^speed-pdf' "$out/budgets.txt" | awk '
     /^speed-pdf-first-page-ms/ && ($2 == "none" || $2 + 0 > 200) { bad = 1 }

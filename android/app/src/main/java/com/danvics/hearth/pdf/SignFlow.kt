@@ -4,6 +4,8 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Paint
 import android.graphics.Typeface
+import android.os.SystemClock
+import android.util.Log
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -108,10 +110,12 @@ class SignState {
 fun SignatureSheet(core: HearthInterface, onChosen: (Long) -> Unit, onDismiss: () -> Unit) {
     val scope = rememberCoroutineScope()
     val saved = remember { mutableStateListOf<Pair<Long, ImageBitmap>>() }
-    var loaded by remember { mutableStateOf(false) }
-    var making by remember { mutableStateOf<SignatureSource?>(null) }
+    // The pad is there at once: drawing never waits for the saved
+    // signatures, which come in above it when the server answers.
+    var making by remember { mutableStateOf(SignatureSource.DRAWN) }
     var problem by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) {
+        val asked = SystemClock.elapsedRealtimeNanos()
         try {
             val marks = coreCall { core.savedSignatures() }.filter { it.role == SignatureRole.SIGNATURE }.sortedByDescending { it.isDefault }
             for (m in marks) {
@@ -122,8 +126,7 @@ fun SignatureSheet(core: HearthInterface, onChosen: (Long) -> Unit, onDismiss: (
         } catch (e: CoreException) {
             problem = e.words()
         }
-        loaded = true
-        if (saved.isEmpty() && problem == null) making = SignatureSource.DRAWN
+        Log.i("hearth.timing", "pdf-signatures-load ${"%.1f".format((SystemClock.elapsedRealtimeNanos() - asked) / 1e6)}")
     }
     val keep: (ByteArray, SignatureSource) -> Unit = { png, source ->
         scope.launch {
@@ -137,7 +140,7 @@ fun SignatureSheet(core: HearthInterface, onChosen: (Long) -> Unit, onDismiss: (
     ModalBottomSheet(onDismissRequest = onDismiss, modifier = Modifier.testTag("pdf-sign-sheet")) {
         Column(Modifier.padding(horizontal = Gutter).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(stringResource(R.string.pdf_signature), style = MaterialTheme.typography.titleMedium)
-            if (saved.isNotEmpty() && making == null) {
+            if (saved.isNotEmpty()) {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     items(saved, key = { it.first }) { (id, picture) ->
                         Box(
@@ -152,23 +155,20 @@ fun SignatureSheet(core: HearthInterface, onChosen: (Long) -> Unit, onDismiss: (
                     }
                 }
             }
-            if (loaded) {
-                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                    val kinds = listOf(SignatureSource.DRAWN to R.string.pdf_draw, SignatureSource.TYPED to R.string.pdf_type)
-                    kinds.forEachIndexed { i, (k, label) ->
-                        SegmentedButton(
-                            selected = making == k,
-                            onClick = { making = k },
-                            shape = SegmentedButtonDefaults.itemShape(i, kinds.size),
-                            modifier = Modifier.testTag("pdf-sign-${k.name.lowercase()}"),
-                        ) { Text(stringResource(label)) }
-                    }
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                val kinds = listOf(SignatureSource.DRAWN to R.string.pdf_draw, SignatureSource.TYPED to R.string.pdf_type)
+                kinds.forEachIndexed { i, (k, label) ->
+                    SegmentedButton(
+                        selected = making == k,
+                        onClick = { making = k },
+                        shape = SegmentedButtonDefaults.itemShape(i, kinds.size),
+                        modifier = Modifier.testTag("pdf-sign-${k.name.lowercase()}"),
+                    ) { Text(stringResource(label)) }
                 }
             }
             when (making) {
                 SignatureSource.DRAWN -> DrawPad { keep(it, SignatureSource.DRAWN) }
-                SignatureSource.TYPED -> TypePad { keep(it, SignatureSource.TYPED) }
-                null -> Unit
+                else -> TypePad { keep(it, SignatureSource.TYPED) }
             }
             problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         }

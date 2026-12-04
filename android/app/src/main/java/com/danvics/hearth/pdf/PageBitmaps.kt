@@ -17,22 +17,37 @@ import java.io.File
  *
  * PdfRenderer allows one page open at a time and is not safe across
  * threads, so every drawing runs on one thread of its own. Pictures are
- * kept by (version, page, width) in a cache sized to an eighth of the
- * app's memory; a new version (an edit) opens the file again and the old
- * pictures age out as the new ones come.
+ * kept by (version, page, width) in a cache (see [fit]); a new version
+ * (an edit) opens the file again and the old pictures age out as the new
+ * ones come.
+ *
+ * [limit] is the most the cache may ever hold, in bytes: the screen gives
+ * an eighth of the device's memory (a picture's pixels live outside the
+ * app's Java heap since Android 8, so the heap's size is no measure), or
+ * on a low-memory device the base size.
  */
-class PageBitmaps : AutoCloseable {
+class PageBitmaps(private val limit: Long = BASE) : AutoCloseable {
     @OptIn(ExperimentalCoroutinesApi::class)
     private val thread = Dispatchers.IO.limitedParallelism(1)
-    /** The cache's size in bytes: an eighth of the app's heap. */
-    val capacity: Long = Runtime.getRuntime().maxMemory() / 8
-    private val cache = object : LruCache<String, Bitmap>(capacity.toInt()) {
+    private val cache = object : LruCache<String, Bitmap>(BASE.toInt()) {
         override fun sizeOf(key: String, value: Bitmap) = value.byteCount
     }
     private var file: File? = null
     private var version = -1
     private var fd: ParcelFileDescriptor? = null
     private var renderer: PdfRenderer? = null
+
+    /** The cache's size now, in bytes. */
+    val capacity: Long get() = cache.maxSize().toLong()
+
+    /** Sizes the cache for pictures of [pageBytes] each: room for the page
+     *  in view, the one behind and [LOOKAHEAD] ahead, within [BASE] and
+     *  [limit]. A large tablet page (2560 px wide, about 34 MB) would not
+     *  fit the base size even once, and no page could be drawn ahead. */
+    fun fit(pageBytes: Long) {
+        val want = ((LOOKAHEAD + 2) * pageBytes).coerceIn(BASE, maxOf(BASE, limit))
+        if (want != capacity) cache.resize(want.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
+    }
 
     /** The picture of [page] of [file] at [version], [width] pixels wide,
      *  when drawn already: no waiting, for the first frame. */
@@ -92,6 +107,13 @@ class PageBitmaps : AutoCloseable {
 
     private fun key(version: Int, page: Int, width: Int) = "$version:$page:$width"
 }
+
+/** At most how many pages ahead of the one in view are drawn before they
+ *  show (fewer when the cache cannot hold them: pagesAhead). */
+const val LOOKAHEAD = 4
+
+/** The cache's least size: an eighth of the app's Java heap. */
+private val BASE: Long = Runtime.getRuntime().maxMemory() / 8
 
 /**
  * How many pages ahead of the one in view to draw, given one page's

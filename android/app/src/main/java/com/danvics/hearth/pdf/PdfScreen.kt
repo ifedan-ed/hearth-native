@@ -53,6 +53,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -91,7 +92,8 @@ private enum class Foot { None, Annotate, Search, Sign }
 fun PdfScreen(model: PdfModel, core: HearthInterface, onClose: () -> Unit, onWeb: (next: String) -> Unit) {
     val scope = rememberCoroutineScope()
     val reader = remember { PdfReaderState() }
-    val bitmaps = remember { PageBitmaps() }
+    val context = LocalContext.current
+    val bitmaps = remember { PageBitmaps(pictureLimit(context)) }
     val wet = remember { Wet() }
     val snackbar = remember { SnackbarHostState() }
     val sign = remember { SignState() }
@@ -411,4 +413,13 @@ private fun androidx.compose.foundation.layout.BoxScope.SignBox(sign: SignState,
                 maxLines = 1, overflow = TextOverflow.Clip, modifier = Modifier.align(Alignment.Center))
         }
     }
+}
+
+/** The most the page pictures may hold: an eighth of the device's memory,
+ *  none beyond the base size on a device Android calls low on memory. */
+private fun pictureLimit(context: android.content.Context): Long {
+    val am = context.getSystemService(android.app.ActivityManager::class.java) ?: return 0
+    if (am.isLowRamDevice) return 0
+    val info = android.app.ActivityManager.MemoryInfo().also(am::getMemoryInfo)
+    return info.totalMem / 8
 }

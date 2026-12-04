@@ -30,6 +30,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -150,7 +151,7 @@ fun PdfPages(
                             .testTag("pdf-page-$page")
                             .pageInput(page, scale),
                     ) {
-                        PagePicture(file, version, page, drawWidth, bitmaps)
+                        PagePicture(file, version, page, drawWidth, bitmaps, state)
                         overlay(page, scale)
                         state.highlight?.takeIf { it.page == page }?.let { hl -> Highlight(hl.rects, scale) }
                     }
@@ -173,6 +174,7 @@ fun PdfPages(
             val f = file ?: return@LaunchedEffect
             val size = sizes.getOrNull(near) ?: return@LaunchedEffect
             val pageBytes = drawWidth.toLong() * (drawWidth * size.height / size.width).toLong() * 4
+            bitmaps.fit(pageBytes)
             val count = pagesAhead(pageBytes, bitmaps.capacity, LOOKAHEAD)
             val ahead = (1..count).map { near + it * step } + (near - step)
             for (p in ahead) if (p in sizes.indices) bitmaps.page(f, version, p, drawWidth)
@@ -182,10 +184,14 @@ fun PdfPages(
 
 /** One page's picture: the cached one at once, else drawn now. */
 @Composable
-private fun BoxScope.PagePicture(file: File?, version: Int, page: Int, width: Int, bitmaps: PageBitmaps) {
+private fun BoxScope.PagePicture(file: File?, version: Int, page: Int, width: Int, bitmaps: PageBitmaps, state: PdfReaderState) {
     var picture by remember(page) { mutableStateOf<Bitmap?>(null) }
-    // Only a page coming into view counts as a turn, not a redraw after an edit.
-    var turning by remember(page) { mutableStateOf(true) }
+    // Only a page coming into view counts, not a redraw after an edit. A
+    // page brought in by scrolling is a turn; the pages on screen when the
+    // file opens (or after a jump) are logged apart as `pdf-page-open`:
+    // the first page has its own budget, and the others came with it.
+    var coming by remember(page) { mutableStateOf(true) }
+    val turn = remember(page) { Snapshot.withoutReadObservation { state.list.isScrollInProgress } }
     LaunchedEffect(file, version, page, width) {
         val f = file ?: return@LaunchedEffect
         val asked = SystemClock.elapsedRealtimeNanos()
@@ -195,8 +201,8 @@ private fun BoxScope.PagePicture(file: File?, version: Int, page: Int, width: In
         // after an edit.
         if (b != null) picture = b
         Timings.end(FIRST_PAGE)
-        if (turning && b != null) PageTurns.record((SystemClock.elapsedRealtimeNanos() - asked) / 1e6, cached != null)
-        turning = false
+        if (coming && b != null) PageTurns.record((SystemClock.elapsedRealtimeNanos() - asked) / 1e6, cached != null, turn)
+        coming = false
     }
     picture?.let { Image(it.asImageBitmap(), null, Modifier.matchParentSize(), contentScale = ContentScale.FillBounds) }
 }
@@ -233,17 +239,15 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.pinch(st
     }
 }
 
-/** At most how many pages ahead of the one in view are drawn before they
- *  show (fewer when the cache cannot hold them: pagesAhead). */
-private const val LOOKAHEAD = 4
-
 /** The PDF screen's first page drawn, from the screen's start. */
 const val FIRST_PAGE = "pdf-first-page"
 
 /** Pages coming into view: how long each waited for its picture, for the
- *  16 ms page-turn budget (logged as `pdf-page-turn <ms> <cached>`). */
+ *  16 ms page-turn budget (logged as `pdf-page-turn <ms> <cached>`, or
+ *  `pdf-page-open` for those shown without a scroll). */
 object PageTurns {
-    fun record(ms: Double, cached: Boolean) {
-        android.util.Log.i("hearth.timing", "pdf-page-turn ${"%.1f".format(ms)} ${if (cached) "cached" else "drawn"}")
+    fun record(ms: Double, cached: Boolean, turn: Boolean) {
+        val what = if (turn) "pdf-page-turn" else "pdf-page-open"
+        android.util.Log.i("hearth.timing", "$what ${"%.1f".format(ms)} ${if (cached) "cached" else "drawn"}")
     }
 }
