@@ -608,12 +608,12 @@ async fn the_platform_gets_a_large_download_as_ranges() {
     let (_s, fake, api, t, dir) = setup().await;
     let (data, dest, id) = large_download(&fake, &t, &dir, 3);
     let steps = t.next_steps(&api, 10).unwrap();
-    assert_eq!(steps.len(), RANGES_AT_ONCE, "four ranges at once");
+    assert_eq!(steps.len(), 4, "all four ranges at once");
     let ranges: HashSet<String> = steps
         .iter()
         .map(|s| s.request.headers.iter().find(|(k, _)| k == "Range").expect("a ranged request").1.clone())
         .collect();
-    assert_eq!(ranges.len(), RANGES_AT_ONCE, "each its own range");
+    assert_eq!(ranges.len(), 4, "each its own range");
     // The first comes back failed: the others go on, it is asked again.
     let failed = RawAnswer { status: 502, ..Default::default() };
     assert!(t.step_done(&steps[0].step, &failed).unwrap().is_none());
@@ -748,4 +748,33 @@ async fn an_error_leaves_the_rounds_other_transfers_free() {
     let r = t.run(&api, Duration::from_secs(20), Some(&[good]), &none).await.unwrap();
     assert_eq!(r.finished.len(), 1, "the upload of the failed round is sent by the next run");
     assert_eq!(fake.0.lock().unwrap().files["/p.bin"].0, data);
+}
+
+#[tokio::test]
+async fn the_platform_gets_a_64_mib_download_in_one_round() {
+    let (_s, fake, api, t, dir) = setup().await;
+    let size = 64 << 20;
+    let data = bytes(size);
+    fake.0.lock().unwrap().files.insert("/v.bin".into(), (data.clone(), "ev".into()));
+    let dest = dir.path().join("copies").join("v.bin");
+    t.download("/v.bin", &dest, size as i64, "ev", "keep").unwrap();
+    // StepPump's window: room for eight steps.
+    let steps = t.next_steps(&api, 8).unwrap();
+    assert_eq!(steps.len(), 7, "every range of 64 MiB in one round");
+    assert!(t.next_steps(&api, 8).unwrap().is_empty(), "nothing left to hand out");
+    let mut done = None;
+    for s in &steps {
+        let a = fetch(&api, s).await;
+        done = t.step_done(&s.step, &a).unwrap();
+    }
+    assert!(done.is_some(), "finished with the round");
+    assert!(std::fs::read(&dest).unwrap() == data);
+}
+
+#[tokio::test]
+async fn the_platform_gets_at_most_eight_ranges_of_one_download() {
+    let (_s, fake, api, t, dir) = setup().await;
+    large_download(&fake, &t, &dir, 9);
+    let steps = t.next_steps(&api, 20).unwrap();
+    assert_eq!(steps.len(), PLATFORM_RANGES_AT_ONCE, "ten ranges, eight out");
 }
