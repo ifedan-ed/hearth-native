@@ -68,7 +68,8 @@ class RecentShortcutsTest {
             // /Documents was never listed on this device: read first.
             withContext(Dispatchers.Main) { m.openFileAt("/Documents/Contract.pdf", "File not found") }
             val opening = opened.await()
-            assertTrue(opening is Opening.Web && opening.title == "Contract.pdf")
+            // A PDF opens on the native PDF screen.
+            assertTrue(opening is Opening.Pdf && opening.entry.path == "/Documents/Contract.pdf")
 
             val told = async(start = CoroutineStart.UNDISPATCHED) { withTimeout(10_000) { m.messages.first() } }
             withContext(Dispatchers.Main) { m.openFileAt("/Documents/Gone.pdf", "File not found") }

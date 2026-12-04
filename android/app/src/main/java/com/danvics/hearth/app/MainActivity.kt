@@ -77,7 +77,6 @@ class MainActivity : ComponentActivity() {
      *  with no place in the app (/mail) goes on to the browser. */
     private fun take(intent: Intent) {
         AppShortcuts.routeOf(intent)?.let { links.offer(it); return }
-        com.danvics.hearth.tasks.TaskShortcuts.routeOf(intent)?.let { links.offer(it); return }
         com.danvics.hearth.files.OfficeDocs.handedOver(this, intent)?.let { links.offer(LinkRoute.HandedOver(it.toString())); return }
         if (intent.action != Intent.ACTION_VIEW) return
         val data = intent.data ?: return

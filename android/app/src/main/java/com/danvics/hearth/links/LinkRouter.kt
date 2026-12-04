@@ -41,7 +41,7 @@ sealed interface LinkRoute {
     /** The file at [path], opened as a tap on its row opens it (not a
      *  link: AppShortcuts' OPEN_FILE, the recent files' shortcuts). */
     data class OpenFile(val path: String) : LinkRoute
-    /** New task by the app's intent action (TaskShortcuts' NEW_TASK):
+    /** New task by the app's intent action (AppShortcuts' NEW_TASK):
      *  Tasks' Inbox with quick add ready. */
     data object NewTask : LinkRoute
 

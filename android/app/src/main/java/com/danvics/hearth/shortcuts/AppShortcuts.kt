@@ -27,6 +27,9 @@ object AppShortcuts {
     /** Files' search. */
     const val SEARCH = "com.danvics.hearth.SEARCH"
 
+    /** A new task: Tasks' Inbox with quick add ready to type in. */
+    const val NEW_TASK = "com.danvics.hearth.NEW_TASK"
+
     /** A file opened, its path in [EXTRA_PATH]. */
     const val OPEN_FILE = "com.danvics.hearth.OPEN_FILE"
 
@@ -43,6 +46,7 @@ object AppShortcuts {
         QUICK_NOTE -> LinkRoute.NewNote(quick = true)
         SCAN -> LinkRoute.Scan
         SEARCH -> LinkRoute.Search
+        NEW_TASK -> LinkRoute.NewTask
         OPEN_FILE -> path?.takeIf { it.startsWith("/") && it.length > 1 }?.let(LinkRoute::OpenFile)
         else -> null
     }

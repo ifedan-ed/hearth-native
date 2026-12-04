@@ -16,6 +16,7 @@ class AppShortcutsTest {
         assertEquals(LinkRoute.NewNote(quick = true), AppShortcuts.routeOf(AppShortcuts.QUICK_NOTE, null))
         assertEquals(LinkRoute.Scan, AppShortcuts.routeOf(AppShortcuts.SCAN, null))
         assertEquals(LinkRoute.Search, AppShortcuts.routeOf(AppShortcuts.SEARCH, null))
+        assertEquals(LinkRoute.NewTask, AppShortcuts.routeOf(AppShortcuts.NEW_TASK, null))
         assertEquals(LinkRoute.OpenFile("/Documents/Report.pdf"), AppShortcuts.routeOf(AppShortcuts.OPEN_FILE, "/Documents/Report.pdf"))
     }
 
@@ -41,11 +42,11 @@ class AppShortcutsTest {
     fun theLaunchersShortcutsFireTheseActionsAtTheActivity() {
         val xml = source("res/xml/shortcuts.xml")
         assertEquals(
-            listOf(AppShortcuts.NEW_NOTE, AppShortcuts.QUICK_NOTE, AppShortcuts.SCAN, AppShortcuts.SEARCH),
+            listOf(AppShortcuts.NEW_NOTE, AppShortcuts.QUICK_NOTE, AppShortcuts.SCAN, AppShortcuts.SEARCH, AppShortcuts.NEW_TASK),
             actionsIn(xml),
         )
         // Every one of them names the activity, and has a route.
-        assertEquals(4, Regex("""android:targetClass="com\.danvics\.hearth\.app\.MainActivity"""").findAll(xml).count())
+        assertEquals(5, Regex("""android:targetClass="com\.danvics\.hearth\.app\.MainActivity"""").findAll(xml).count())
         assertTrue(actionsIn(xml).all { AppShortcuts.routeOf(it, null) != null })
     }
 
@@ -53,7 +54,10 @@ class AppShortcutsTest {
     fun theManifestTakesEveryAction() {
         val manifest = source("AndroidManifest.xml")
         assertEquals(
-            setOf(AppShortcuts.NEW_NOTE, AppShortcuts.QUICK_NOTE, AppShortcuts.SCAN, AppShortcuts.SEARCH, AppShortcuts.OPEN_FILE),
+            setOf(
+                AppShortcuts.NEW_NOTE, AppShortcuts.QUICK_NOTE, AppShortcuts.SCAN, AppShortcuts.SEARCH,
+                AppShortcuts.OPEN_FILE, AppShortcuts.NEW_TASK,
+            ),
             actionsIn(manifest).toSet(),
         )
         assertTrue(manifest.contains("""android:name="android.app.shortcuts" android:resource="@xml/shortcuts""""))

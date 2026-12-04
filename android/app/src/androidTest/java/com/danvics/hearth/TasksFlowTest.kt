@@ -18,7 +18,7 @@ import com.danvics.hearth.Flows.until
 import com.danvics.hearth.app.Timings
 import com.danvics.hearth.core.TaskSortArg
 import com.danvics.hearth.core.TaskViewArg
-import com.danvics.hearth.tasks.TaskShortcuts
+import com.danvics.hearth.shortcuts.AppShortcuts
 import com.danvics.hearth.tasks.TasksModel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -188,7 +188,7 @@ class TasksFlowTest {
         }
         // The launcher's New task, as a cold start: the Inbox, quick add focused.
         val ctx = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
-        val newTask = android.content.Intent(TaskShortcuts.NEW_TASK)
+        val newTask = android.content.Intent(AppShortcuts.NEW_TASK)
             .setClass(ctx, com.danvics.hearth.app.MainActivity::class.java)
             .putExtra(com.danvics.hearth.app.LaunchOrigin.EXTRA, Device.origin)
         androidx.test.core.app.ActivityScenario.launch<com.danvics.hearth.app.MainActivity>(newTask).use {
