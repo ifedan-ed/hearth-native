@@ -50,7 +50,7 @@ class LiveTypst {
             compose.onNodeWithTag("typst-template:LETTER").performClick()
             compose.onNodeWithTag("typst-create").performClick()
             val core = Device.services().hearth
-            val id = waitFor("Letter.typ was not made") {
+            val id = waitFor({ "Letter.typ was not made" }) {
                 runBlocking { core.refreshFolder("/") }
                 core.fileEntry("/Letter.typ")?.id
             }
@@ -58,14 +58,14 @@ class LiveTypst {
             try {
                 compose.webPage("$path?edit=1")
                 // Hearth's source editor (CodeMirror, named for readers).
-                waitFor("the Typst editor did not load") {
+                waitFor({ "the Typst editor did not load: " + seen(scenario, path) }) {
                     page(scenario, path, "!!document.querySelector('[aria-label=\"Typst source\"]')").takeIf { it == "true" }
                 }
                 Device.shot("live-typst-editor")
                 // On a phone the pages are the Preview tab's: shown, then
                 // compiled and the first page drawn for that compile.
                 page(scenario, path, "[...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Preview')?.click(); true")
-                waitFor("the Typst preview did not draw") {
+                waitFor({ "the Typst preview did not draw: " + seen(scenario, path) }) {
                     page(scenario, path, DRAWN).takeIf { it == "true" }
                 }
                 Device.shot("live-typst-preview")
@@ -79,17 +79,32 @@ class LiveTypst {
     private fun page(scenario: androidx.test.core.app.ActivityScenario<*>, path: String, script: String) =
         Flows.inPage(scenario, path, script)
 
-    /** Asks [probe] every half second for a minute until it answers. */
-    private fun <T : Any> waitFor(failure: String, probe: () -> T?): T {
+    /** Asks [probe] every half second for a minute until it answers;
+     *  else a shot of the screen and [failure] (asked then, so it can
+     *  say what the page shows). */
+    private fun <T : Any> waitFor(failure: () -> String, probe: () -> T?): T {
         val end = System.currentTimeMillis() + 60_000
         while (true) {
             probe()?.let { return it }
-            check(System.currentTimeMillis() < end) { failure }
+            if (System.currentTimeMillis() > end) {
+                Device.shot("live-typst-failed")
+                error(failure())
+            }
             Thread.sleep(500)
         }
     }
 
+    /** What the page at [path] shows: its address, title, the start of
+     *  its text and its buttons (to tell a page Hearth answered wrongly
+     *  from one the web view never finished). */
+    private fun seen(scenario: androidx.test.core.app.ActivityScenario<*>, path: String): String =
+        runCatching { page(scenario, path, SEEN) }.getOrElse { "no answer from the page (${it.message})" }
+
     private companion object {
+        const val SEEN = "JSON.stringify({ at: location.href, title: document.title," +
+            " app: document.documentElement.dataset.app, text: document.body.innerText.slice(0, 400)," +
+            " buttons: [...document.querySelectorAll('button')].map(b => b.getAttribute('aria-label') || b.textContent.trim()).slice(0, 20)," +
+            " editor: !!document.querySelector('.cm-editor'), pages: document.querySelector('[data-testid=\"typst-pages\"]')?.dataset.pages ?? null })"
         /** The preview has a page, drawn for its newest compile (as
          *  Hearth's own e2e/typst.spec.ts pagesDrawn checks). */
         const val DRAWN = "(() => { const p = document.querySelector('[data-testid=\"typst-pages\"]');" +
