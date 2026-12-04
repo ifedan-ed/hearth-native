@@ -95,13 +95,14 @@ readium_fork() {
   step "readium $version"
   # Only the three modules the app uses, at Hearth's version (the
   # command line's pom.version wins over the fork's gradle.properties).
-  # Unsigned: Readium's build signs every publication for Maven Central,
-  # and a copy only this machine's builds read needs no signature (and
-  # there is no key here to sign with).
+  # Unsigned: the fork signs only when a signing key is given
+  # (hearth-3.3.0-2), and a copy only this machine's builds read needs
+  # none. Skipping the sign tasks from here is not enough: the
+  # publication still lists the signature files and the publish fails.
   (cd "$src" && ./gradlew --no-daemon --console=plain -Ppom.version="$version" \
-    :readium:readium-shared:publishToMavenLocal -x :readium:readium-shared:signMavenPublication \
-    :readium:readium-streamer:publishToMavenLocal -x :readium:readium-streamer:signMavenPublication \
-    :readium:readium-navigator:publishToMavenLocal -x :readium:readium-navigator:signMavenPublication) || return 1
+    :readium:readium-shared:publishToMavenLocal \
+    :readium:readium-streamer:publishToMavenLocal \
+    :readium:readium-navigator:publishToMavenLocal) || return 1
   echo "$rev" > "$m2/.hearth-rev"
 }
 
