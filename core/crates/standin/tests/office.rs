@@ -166,6 +166,21 @@ async fn a_document_from_another_app_is_brought_in_and_edited_there() {
     assert!(h.transfers().unwrap().iter().all(|t| t.name != "Late.docx"));
 }
 
+/// A folder several deep, its name with a space, made on Hearth and never
+/// opened here: the document lands in it (as the app's picker leaves it).
+#[tokio::test]
+async fn a_document_goes_into_a_deep_folder_never_opened() {
+    let s = standin();
+    let dir = tempfile::tempdir().unwrap();
+    let (h, _, _) = signed_in(&s.1, dir.path()).await;
+    let mut at = "/Documents".to_string();
+    for name in ["Projects", "2026", "Quarterly reports"] {
+        at = h.make_folder(at, name.into()).await.unwrap().path;
+    }
+    let a = h.office_import(staged(&h, "Minutes.docx", "minutes"), at.clone(), "Minutes.docx".into()).await.unwrap();
+    assert_eq!(a.path, "/Documents/Projects/2026/Quarterly reports/Minutes.docx");
+}
+
 #[tokio::test]
 async fn a_new_typst_document_starts_from_hearths_template() {
     let s = standin();

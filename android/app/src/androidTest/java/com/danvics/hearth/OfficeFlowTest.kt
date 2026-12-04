@@ -2,6 +2,7 @@ package com.danvics.hearth
 
 import android.content.Intent
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
@@ -114,12 +115,20 @@ class OfficeFlowTest {
     /** The id Hearth gave the file at [path], once it is there (a new
      *  document is made a moment before its editor opens). */
     private fun idOf(path: String): Long {
-        val until = System.currentTimeMillis() + 10_000
+        val until = System.currentTimeMillis() + Flows.WAIT
         while (true) {
             val c = call("GET", "/files/stat?path=" + java.net.URLEncoder.encode(path, "UTF-8").replace("+", "%20"))
             if (c.responseCode == 200) return c.inputStream.use { JSONObject(it.reader().readText()) }.getLong("id").also { c.disconnect() }
             c.disconnect()
-            check(System.currentTimeMillis() < until) { "$path was not made" }
+            if (System.currentTimeMillis() > until) {
+                // What the app shows instead: its error, or still busy.
+                Device.shot("office-not-made")
+                val shown = listOf("office-error", "office-busy", "office-import-open", "office-create", "typst-create")
+                    .filter { compose.onAllNodes(hasTestTag(it), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+                val said = compose.onAllNodes(hasTestTag("office-error"), useUnmergedTree = true).fetchSemanticsNodes()
+                    .flatMap { it.config.getOrElse(SemanticsProperties.Text) { emptyList() } }.joinToString()
+                error("$path was not made (shown: $shown; error: \"$said\")")
+            }
             Thread.sleep(200)
         }
     }
