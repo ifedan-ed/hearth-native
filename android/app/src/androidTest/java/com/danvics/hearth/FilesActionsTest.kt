@@ -245,7 +245,7 @@ class FilesActionsTest {
             compose.waitUntilDoesNotExist(hasTestTag("keep-both"), 60_000)
             Device.shot("transfers-done")
             tap("transfers-close")
-            compose.waitUntilAtLeastOneExists(hasText("Notes (conflict", substring = true), 60_000)
+            compose.waitUntilAtLeastOneExists(hasText("Notes (2).txt"), 60_000)
             Device.shot("conflict-copy")
         }
     }
