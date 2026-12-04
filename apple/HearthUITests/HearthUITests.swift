@@ -1307,7 +1307,10 @@ final class HearthUITests: XCTestCase {
         if !e.waitForExistence(timeout: 5) { find(id) }
         XCTAssertTrue(e.exists, "\(id) did not appear")
         scrollTo(e)
-        e.tap()
+        // A field that already has the keyboard is typed into as it is: a
+        // tap there would drop the selection the app made (a suggested
+        // name selected so typing replaces it).
+        if (e.value(forKey: "hasKeyboardFocus") as? Bool) != true { e.tap() }
         e.typeText(text)
     }
 

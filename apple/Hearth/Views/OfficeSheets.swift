@@ -14,13 +14,20 @@ struct NewDocumentSheet: View {
     let done: () -> Void
     @Environment(AppModel.self) private var app
     @FocusState private var nameFocused: Bool
+    /// The name field's selection: the whole suggested name once the field
+    /// has focus, so what the person types replaces it (as Android's
+    /// dialog does) instead of running on after "Document".
+    @State private var nameSelection: TextSelection?
 
     var body: some View {
         NavigationStack {
             Form {
                 Section {
-                    TextField("Name", text: $model.name)
+                    TextField("Name", text: $model.name, selection: $nameSelection)
                         .focused($nameFocused)
+                        .onChange(of: nameFocused) { _, focused in
+                            if focused { nameSelection = TextSelection(range: model.name.startIndex..<model.name.endIndex) }
+                        }
                         .submitLabel(.done)
                         .onSubmit(create)
                         .accessibilityIdentifier("office.new.name")
