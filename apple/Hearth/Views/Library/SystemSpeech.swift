@@ -100,7 +100,7 @@ final class AloudNowPlaying {
             MPNowPlayingInfoPropertyPlaybackRate: 1.0,
         ]
         if let cover {
-            info[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: cover.size) { _ in cover }
+            info[MPMediaItemPropertyArtwork] = Self.artwork(cover)
         }
         MPNowPlayingInfoCenter.default().nowPlayingInfo = info
     }
@@ -121,16 +121,32 @@ final class AloudNowPlaying {
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
     }
 
+    /// MediaPlayer asks for the picture on its own queue, so the closure
+    /// is made outside the main actor: one made in here would carry the
+    /// main actor's isolation, and Swift's check stops the app when it
+    /// runs elsewhere (the crash on the first Read Aloud).
+    private nonisolated static func artwork(_ cover: UIImage) -> MPMediaItemArtwork {
+        MPMediaItemArtwork(boundsSize: cover.size) { _ in cover }
+    }
+
     private func add(_ command: MPRemoteCommand, _ action: @escaping @MainActor (AloudNowPlaying) -> Void) {
         command.isEnabled = true
-        let target = command.addTarget { [weak self] _ in
-            Task { @MainActor in
-                guard let self else { return }
-                action(self)
-            }
+        let target = command.addTarget(handler: Self.handler { [weak self] in
+            guard let self else { return }
+            action(self)
+        })
+        targets.append((command, target))
+    }
+
+    /// The remote command's handler, made outside the main actor for the
+    /// same reason as the artwork: it only hops to the main actor.
+    private nonisolated static func handler(
+        _ run: @escaping @MainActor @Sendable () -> Void
+    ) -> (MPRemoteCommandEvent) -> MPRemoteCommandHandlerStatus {
+        { _ in
+            Task { @MainActor in run() }
             return .success
         }
-        targets.append((command, target))
     }
 }
 #endif

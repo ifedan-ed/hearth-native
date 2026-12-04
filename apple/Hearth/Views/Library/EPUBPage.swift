@@ -137,11 +137,17 @@ struct EPUBPage: UIViewControllerRepresentable {
 
     func makeUIViewController(context: Context) -> UIViewController {
         do {
+            // Readium tells the first place only once every page it
+            // preloads is loaded, one after another: one chapter ahead
+            // (the next one read) and none behind keeps the open and a
+            // jump from waiting on pages not shown.
             let nav = try EPUBNavigatorViewController(
                 publication: handle.publication, initialLocation: handle.locator(start),
-                config: EPUBNavigatorViewController.Configuration(preferences: preferences))
+                config: EPUBNavigatorViewController.Configuration(
+                    preferences: preferences, preloadPreviousPositionCount: 0, preloadNextPositionCount: 1))
             nav.delegate = context.coordinator
             handle.navigator = nav
+            model.step("navigator")
             return nav
         } catch {
             // A protected (DRM) book: Hearth's books are never protected.
@@ -173,6 +179,12 @@ struct EPUBPage: UIViewControllerRepresentable {
                 model.moved(readingIndex: index, progression: progression, words: first?.text.highlight,
                             before: first?.text.before)
             }
+        }
+
+        /// Readium's move to a chosen place returned (the page may still
+        /// be loading): a step of the jump's budget.
+        func navigator(_ navigator: Navigator, didJumpTo locator: Locator) {
+            model.step("go")
         }
 
         func navigator(_ navigator: Navigator, presentError error: NavigatorError) {

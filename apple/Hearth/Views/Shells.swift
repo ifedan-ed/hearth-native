@@ -24,7 +24,7 @@ struct PhoneShell: View {
     @Environment(AppModel.self) private var app
     /// Home, except in the budgets' test builds that open a folder at
     /// start (Files is where that folder opens) or the Library's shelf.
-    @State private var tab = LaunchSettings.testLibrary == "shelf" ? PhoneTab.app(Navigation.library)
+    @State private var tab = LaunchSettings.testLibrary != nil ? PhoneTab.app(Navigation.library)
         : LaunchSettings.testOpenPath == nil ? PhoneTab.home : PhoneTab.files
     @State private var settingsShown = false
     @State private var place = Place.myFiles
@@ -154,7 +154,7 @@ struct SplitShell: View {
     let places: WebPlaces
     @Environment(AppModel.self) private var app
     @Environment(\.colours) private var colours
-    @State private var selection: SidebarItem? = LaunchSettings.testLibrary == "shelf" ? .app(Navigation.library)
+    @State private var selection: SidebarItem? = LaunchSettings.testLibrary != nil ? .app(Navigation.library)
         : LaunchSettings.testOpenPath == nil ? .home : .place(.myFiles)
     /// The detail column's one stack: what is pushed over the selection's
     /// screen. Emptied in the same change as the selection, so the column

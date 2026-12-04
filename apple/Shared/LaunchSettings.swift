@@ -37,8 +37,9 @@ import AppKit
 ///                        opening a note, measured with no UI test
 ///                        attached); "list": Notes' list alone (its budget)
 ///   HEARTH_TEST_LIBRARY=shelf|ID|ID:jump  the Library at start: its
-///                        shelf, the book ID opened, or opened and then
-///                        its last chapter gone to (the Library's budgets)
+///                        shelf, the book ID opened from it a second
+///                        later, or opened and then its last chapter gone
+///                        to (the Library's budgets)
 ///   HEARTH_TEST_TYPE=N   then type N letters into it, one at a time (the
 ///                        typing budget)
 ///   HEARTH_TEST_FLOOR=1  start as the floor: an empty window, no core
@@ -303,7 +304,7 @@ struct LaunchSettings {
         #endif
     }
 
-    /// The book to open at start (HEARTH_TEST_LIBRARY=ID or ID:jump).
+    /// The book to open from the shelf (HEARTH_TEST_LIBRARY=ID or ID:jump).
     static var testBook: Int64? {
         testLibrary.flatMap { Int64($0.split(separator: ":").first ?? "") }
     }

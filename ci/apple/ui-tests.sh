@@ -179,12 +179,13 @@ fi
 # PATH opens that folder at start, "floor" starts the empty window, NOTE
 # opens a note (or "list", Notes' list), KEYS letters typed into it,
 # LIBRARY the Library's shelf ("shelf"), a book (its id) or a book and a
-# jump to its last chapter (ID:jump).
+# jump to its last chapter (ID:jump). A book opens from the shelf a second
+# after the shelf is up, as a tap would (the shelf readies it meanwhile).
 start() {
   local open= floor= wait=4
   if [ "${1:-}" = floor ]; then floor=1; else open=${1:-}; fi
   [ -n "${3:-}" ] && wait=$((4 + ${3} / 20))
-  case "${4:-}" in *:jump) wait=7 ;; esac
+  case "${4:-}" in shelf|"") ;; *:jump) wait=10 ;; *) wait=6 ;; esac
   if [ -n "$sim" ]; then
     env SIMCTL_CHILD_HEARTH_TEST_ORIGIN="$origin" ${open:+SIMCTL_CHILD_HEARTH_TEST_OPEN="$open"} \
       ${floor:+SIMCTL_CHILD_HEARTH_TEST_FLOOR=1} \
@@ -245,7 +246,7 @@ budget_log "$since" >"$out/logs/budget-notes-$device.log" 2>&1
 
 # The Library (plan section 3, "never slower" than the web Library): the
 # shelf from the device, the stand-in's book (id 60, kept on the device by
-# testBudgetsPrepare) opened at its place, and a jump to its last chapter
+# testBudgetsPrepare) opened from the shelf at its place, and a jump to its last chapter
 # from Contents. iPhone and iPad (the Mac reads books in Hearth's web
 # reader: its shelf alone).
 since=$(date "+%Y-%m-%d %H:%M:%S")
@@ -361,6 +362,14 @@ for name, vals, budget in library:
     ok &= med <= budget
     print(f"{device}: {name}: median {med:.1f} ms of {len(vals)} "
           f"({', '.join(f'{v:.1f}' for v in vals)}); the web's {budget:.0f} ms: {'within' if med <= budget else 'OVER'}")
+# Where a book's open and a chapter jump spend their time: each step's
+# median time from the start (the book read, the publication, the
+# navigator made, Readium's move returned).
+for kind in ("open", "jump"):
+    for step in ("book", "publication", "navigator", "go"):
+        vals = values("library", rf"budget reader-step {kind}-{step} ms=([\d.]+)")
+        if vals:
+            print(f"{device}:   {kind}: {step} by median {statistics.median(vals):.1f} ms")
 # Where a cold start's time goes: the app's own part (from its first code
 # to the rows), and in it the core's making and the resume from the cache.
 root = values("cold", r"budget start-step root ms=([\d.]+)")

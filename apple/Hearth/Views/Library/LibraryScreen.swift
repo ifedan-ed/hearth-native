@@ -65,7 +65,14 @@ struct LibraryScreen: View {
         .overlay { if library.isEmpty { empty } }
         .overlay(alignment: .bottom) { notice }
         .refreshable { await library.refresh() }
-        .task { await library.appeared() }
+        .task {
+            await library.appeared()
+            #if os(iOS)
+            // The book most likely opened next, readied while one looks.
+            ReaderPrep.prepare(library.continueReading.first, core: app.core)
+            #endif
+            await openForBudget()
+        }
         .sheet(item: $shelving) { book in
             NavigationStack { ShelveSheet(library: library, book: book) }
                 .environment(\.colours, colours)
@@ -229,6 +236,15 @@ struct LibraryScreen: View {
 
     private func open(_ book: LibraryBook) {
         Task { await BookOpener.open(book, app: app) }
+    }
+
+    /// Test builds (HEARTH_TEST_LIBRARY=ID or ID:jump, the book open's
+    /// budget): the book opened from the shelf a second after it is up, as
+    /// a tap would, the shelf having readied it meanwhile.
+    private func openForBudget() async {
+        guard let id = LaunchSettings.testBook else { return }
+        try? await Task.sleep(for: .seconds(1))
+        await BookOpener.openBook(fileId: id, title: "", app: app)
     }
 }
 

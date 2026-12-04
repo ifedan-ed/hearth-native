@@ -734,7 +734,9 @@ final class HearthUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 1)
         shot("library", "01-shelf")
 
-        // PDFs only, then a shelf's chip.
+        // PDFs only, then a shelf's chip (from the shelf's top: at the
+        // largest text, finding the rows scrolled the picker away).
+        libraryTop()
         segment("PDFs")
         XCTAssertTrue(element("library.row.Harbour Lights").waitForNonExistence(timeout: 5))
         XCTAssertTrue(element("library.row.Field Guide").exists)
@@ -1691,6 +1693,17 @@ final class HearthUITests: XCTestCase {
             app.tabBars.buttons["Library"].tap()
         }
         wait("library.list")
+    }
+
+    /// The shelf's top, its picker on screen: the list swiped back down
+    /// when a row found below the fold scrolled it away.
+    private func libraryTop() {
+        #if os(iOS)
+        let all = app.segmentedControls.buttons["All"].firstMatch
+        for _ in 0..<6 where !(all.exists && all.isHittable) {
+            element("library.list").swipeDown()
+        }
+        #endif
     }
 
     /// A segmented picker's choice (radio buttons on the Mac).

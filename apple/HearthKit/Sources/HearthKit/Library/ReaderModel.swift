@@ -206,6 +206,19 @@ public final class ReaderModel {
         }
     }
 
+    /// A step of the open or of a jump reached (the book read, its
+    /// publication, the navigator made, Readium's move done): logged with
+    /// the time since its start, so the budgets show where the time goes.
+    /// Nothing once the page is drawn.
+    public func step(_ name: String) {
+        let now = ContinuousClock.now
+        if let t = openedAt {
+            budgets.readerStep("open-\(name)", in: now - t)
+        } else if let t = jumpedAt {
+            budgets.readerStep("jump-\(name)", in: now - t)
+        }
+    }
+
     /// The page moved (or was first drawn): `words` are the first element's
     /// shown, `before` what precedes them. Saved after ``saveDelay`` with
     /// no further move.

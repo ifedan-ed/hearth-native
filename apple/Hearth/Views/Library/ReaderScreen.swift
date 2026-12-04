@@ -170,19 +170,24 @@ struct ReaderScreen: View {
     }
 
     /// The book from the device (or Hearth), its bytes, the publication;
-    /// then Hearth's copy for a newer place and highlights.
+    /// then Hearth's copy for a newer place and highlights. A book read
+    /// here before starts its parse at once (kept from the shelf or an
+    /// earlier open when the bytes are the same), while the model reads
+    /// the place's words.
     private func load() async {
+        let core = app.core
+        let fileId = request.fileId
+        let keptPath = (try? core.readerBookKept(fileId: fileId))?.path
+        if let keptPath { ReaderPrep.start(fileId: fileId, path: keptPath, core: core) }
         await model.open()
+        model.step("book")
         guard let book = model.book else { return }
-        do {
-            let file = try await app.core.openFile(path: book.path)
-            switch await EPUBFile.open(file.local) {
-            case .success(let p): handle = EPUBHandle(publication: p)
-            case .failure(let e): failed = e.localizedDescription
-            }
-        } catch {
-            failed = CoreErrors.message(error)
+        switch await ReaderPrep.publication(fileId: fileId, path: book.path, core: core) {
+        case .success(let p): handle = EPUBHandle(publication: p)
+        case .failure(let e as EPUBFileError): failed = e.localizedDescription
+        case .failure(let e): failed = CoreErrors.message(e)
         }
+        model.step("publication")
         handle?.drawMarks(model.marks)
         await model.refresh()
     }

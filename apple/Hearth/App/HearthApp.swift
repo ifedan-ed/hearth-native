@@ -41,8 +41,6 @@ struct HearthApp: App {
                     // Test builds: a note opened at start (its budgets).
                     .task {
                         if let id = LaunchSettings.testOpenNote { NoteRequests.shared.ask(id == "list" ? .show : .open(id)) }
-                        // A book opened at start (the Library's budgets).
-                        if let id = LaunchSettings.testBook { await BookOpener.openBook(fileId: id, title: "", app: app) }
                     }
                     // The updater asks at start, at a sign-in and whenever
                     // the app comes to the front (the core asks Hearth at
