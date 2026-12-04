@@ -677,6 +677,79 @@ async fn the_speed_lanes_setting_makes_one_stream() {
     assert!(t.take_notices().is_empty(), "a setting, not Hearth refusing ranges");
 }
 
+/// A download stopped part-way whose file changed on Hearth before the
+/// next try: the rest Hearth sends is the new file's, so the part is
+/// thrown away and the new file fetched whole. (The new tail was once
+/// joined to the old head and kept as the new version.) A part whose
+/// ETag is not known is not gone on with at all.
+#[tokio::test]
+async fn a_part_is_not_joined_to_another_versions_rest() {
+    let (_s, fake, api, t, dir) = setup().await;
+    let (old, new) = (bytes(3 << 20), vec![7u8; 3 << 20]);
+    let dest = dir.path().join("copies").join("v.bin");
+    std::fs::create_dir_all(dest.parent().unwrap()).unwrap();
+    // A first try left a million bytes of the old file; Hearth's is new.
+    std::fs::write(part_file(&dest), &old[..1 << 20]).unwrap();
+    fake.0.lock().unwrap().files.insert("/v.bin".into(), (new.clone(), "e-new".into()));
+    t.download("/v.bin", &dest, old.len() as i64, "e-old", "keep").unwrap();
+    let r = t.run(&api, Duration::from_secs(10), None, &none).await.unwrap();
+    assert_eq!(r.finished.len(), 1);
+    assert_eq!(r.finished[0].transfer.etag, "e-new");
+    assert!(std::fs::read(&dest).unwrap() == new, "the file is Hearth's new one, whole");
+
+    // No ETag to tell the part's version by: from the start.
+    let dest = dir.path().join("copies").join("w.bin");
+    std::fs::write(part_file(&dest), &old[..1 << 20]).unwrap();
+    fake.0.lock().unwrap().files.insert("/w.bin".into(), (new.clone(), "e-new".into()));
+    t.download("/w.bin", &dest, new.len() as i64, "", "keep").unwrap();
+    let r = t.run(&api, Duration::from_secs(10), None, &none).await.unwrap();
+    assert_eq!(r.finished.len(), 1);
+    assert!(std::fs::read(&dest).unwrap() == new);
+}
+
+/// A file being fetched as a copy and then saved to a chosen place gets
+/// a download for each place; asked again for the same place, the one
+/// waiting is reused. (The second place once got the first's download,
+/// and its file was never written.)
+#[tokio::test]
+async fn a_download_into_another_place_is_its_own() {
+    let (_s, fake, api, t, dir) = setup().await;
+    let data = bytes(1000);
+    fake.0.lock().unwrap().files.insert("/a.bin".into(), (data.clone(), "ea".into()));
+    let (copy, saved) = (dir.path().join("copies").join("a.bin"), dir.path().join("save").join("a.bin"));
+    let first = t.download("/a.bin", &copy, 1000, "ea", "open").unwrap();
+    let second = t.download("/a.bin", &saved, 1000, "ea", "save").unwrap();
+    assert_ne!(first, second);
+    assert_eq!(t.download("/a.bin", &copy, 1000, "ea", "open").unwrap(), first, "the same place: the one waiting");
+    let r = t.run(&api, Duration::from_secs(10), None, &none).await.unwrap();
+    assert_eq!(r.finished.len(), 2);
+    assert_eq!(std::fs::read(&copy).unwrap(), data);
+    assert_eq!(std::fs::read(&saved).unwrap(), data);
+}
+
+/// One transfer's error ends a run; the others of its round are given
+/// back, so the next run sends them. (They once stayed claimed in the
+/// process, and nothing sent them until the app was started again.)
+#[tokio::test]
+async fn an_error_leaves_the_rounds_other_transfers_free() {
+    let (_s, fake, api, t, dir) = setup().await;
+    fake.0.lock().unwrap().files.insert("/bad.bin".into(), (bytes(1000), "eb".into()));
+    // A download into a place that cannot be made (its folder is a
+    // file): a local error, which ends the run.
+    std::fs::write(dir.path().join("blocker"), b"x").unwrap();
+    t.download("/bad.bin", &dir.path().join("blocker").join("bad.bin"), 1000, "eb", "open").unwrap();
+    // An upload of several steps, of which a run without time does one.
+    let data = bytes(CHUNK as usize + 10);
+    let f = dir.path().join("p.bin");
+    std::fs::write(&f, &data).unwrap();
+    let good = t.upload(&f, false, "/p.bin", "", false).unwrap();
+    assert!(t.run(&api, Duration::ZERO, None, &none).await.is_err(), "the download's error ends the run");
+    // The same process, at once: the upload is free to go on.
+    let r = t.run(&api, Duration::from_secs(20), Some(&[good]), &none).await.unwrap();
+    assert_eq!(r.finished.len(), 1, "the upload of the failed round is sent by the next run");
+    assert_eq!(fake.0.lock().unwrap().files["/p.bin"].0, data);
+}
+
 #[tokio::test]
 async fn the_platform_gets_a_64_mib_download_in_one_round() {
     let (_s, fake, api, t, dir) = setup().await;
