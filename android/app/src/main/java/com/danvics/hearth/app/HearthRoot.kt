@@ -294,10 +294,19 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
     // Notes, native: its lists' model for the session, when the account has Notes.
     val hasNotes = s.account.apps.any { it.id == NOTES_APP }
     val notes: NotesModel? = if (hasNotes) viewModel(key = "notes-${services.origin}-${s.epoch}") { NotesModel(services.hearth, services.notes) } else null
-    // The Copilot, native, when the account has it on.
-    val copilot: CopilotModel? = if (s.account.apps.any { it.id == COPILOT_APP }) {
+    // The Copilot, native, when the account has it on. The core answers
+    // SignedOut in the one frame a sign-out or wipe still draws the shell:
+    // then no Copilot (the next session's epoch asks again).
+    val copilotCore = remember(services.origin, s.epoch) {
+        try {
+            services.hearth.copilot()
+        } catch (e: com.danvics.hearth.core.CoreException) {
+            null
+        }
+    }
+    val copilot: CopilotModel? = if (copilotCore != null && s.account.apps.any { it.id == COPILOT_APP }) {
         viewModel(key = "copilot-${services.origin}-${s.epoch}") {
-            CopilotModel(services.hearth.copilot(), onTaken = { Timings.start(CopilotModel.DRAWN_SPAN) })
+            CopilotModel(copilotCore, onTaken = { Timings.start(CopilotModel.DRAWN_SPAN) })
         }
     } else {
         null

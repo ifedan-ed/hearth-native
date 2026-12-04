@@ -108,7 +108,9 @@ fun WebPage(
     val imeUp = WindowInsets.isImeVisible
     val root = LocalView.current.rootView
     Column(Modifier.fillMaxSize().background(ground)) {
-        HearthTopBar(title, onBack = back, actions = actions)
+        // The main places' leading button (the Copilot's), once the page
+        // has started as before it (WebScreen); none elsewhere.
+        HearthTopBar(title, onBack = back, lead = com.danvics.hearth.ui.LocalLeadButton.current, actions = actions)
         Box(Modifier.fillMaxWidth().height(2.dp)) {
             if (place.loading) LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp), color = accent, trackColor = ground)
         }
