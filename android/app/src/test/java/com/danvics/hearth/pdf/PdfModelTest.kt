@@ -79,6 +79,10 @@ class PdfModelTest {
             assertEquals(0, onMain { m.fieldAt(w.page.toInt(), PdfPoint((w.rect.x0 + w.rect.x1) / 2, (w.rect.y0 + w.rect.y1) / 2)) })
             onMain { m.fill("name", PdfFieldInput.Text("Ada")) }
             onMain { m.fill("agree", PdfFieldInput.Check(true)) }
+            onMain { m.fill("size", PdfFieldInput.Radio("large")) }
+            onMain { m.fill("colour", PdfFieldInput.Choice(listOf("Blue"))) }
+            withContext(Dispatchers.Main) { m.settle() }
+            assertEquals(listOf("Blue"), onMain { m.fields.first { it.name == "colour" }.value })
 
             // Saved and sent: the web reads the same comments and values.
             val upload = withContext(Dispatchers.Main) { m.save() }
@@ -89,6 +93,8 @@ class PdfModelTest {
             assertTrue(web, web.contains("\"kind\":\"Ink\"") && web.contains("\"kind\":\"FreeText\""))
             assertFalse("the erased oval stays erased", web.contains("\"kind\":\"Circle\""))
             assertTrue(web, web.contains("\"name\":[\"Ada\"]"))
+            assertTrue(web, web.contains("\"size\":[\"large\"]"))
+            assertTrue(web, web.contains("\"colour\":[\"Blue\"]"))
             assertFalse(onMain { m.canUndo })
 
             // Sign with a drawn signature saved on Hearth.

@@ -106,6 +106,16 @@ class PdfFlowTest {
             compose.onNodeWithTag("pdf-field-next").performClick()
             compose.until("pdf-field-check")
             compose.onNodeWithTag("pdf-field-check").performClick()
+            compose.onNodeWithTag("pdf-field-next").performClick()
+            compose.until("pdf-field-radio-large")
+            compose.onNodeWithTag("pdf-field-radio-large").performClick()
+            compose.onNodeWithTag("pdf-field-next").performClick()
+            compose.until("pdf-field-choice")
+            compose.onNodeWithTag("pdf-field-choice").performClick()
+            compose.until("pdf-option-Blue")
+            compose.onNodeWithTag("pdf-option-Blue").performClick()
+            compose.waitForIdle()
+            Device.shot("pdf-fill-choice")
             compose.onNodeWithTag("pdf-field-done").performClick()
 
             // Sign: a signature drawn, placed by a press, signed.
@@ -136,6 +146,8 @@ class PdfFlowTest {
             assertTrue(web, web.contains("\"kind\":\"Square\""))
             assertTrue(web, web.contains("\"name\":[\"Ada\"]"))
             assertFalse(web, web.contains("\"agree\":[\"Off\"]"))
+            assertTrue(web, web.contains("\"size\":[\"large\"]"))
+            assertTrue(web, web.contains("\"colour\":[\"Blue\"]"))
         }
     }
 }

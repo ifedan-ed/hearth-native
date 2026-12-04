@@ -362,6 +362,12 @@ final class HearthUITests: XCTestCase {
         tap("pdf.field.next")
         wait("pdf.field.radio.large")
         tap("pdf.field.radio.large")
+        tap("pdf.field.next")
+        wait("pdf.field.choice")
+        tap("pdf.field.choice")
+        let blue = app.buttons["Blue"].firstMatch
+        if blue.waitForExistence(timeout: 5) { blue.tap() }
+        shot("pdf", "06b-choice")
         tap("pdf.field.done")
 
         // Sign: drawn, placed by a press, signed.
@@ -389,6 +395,7 @@ final class HearthUITests: XCTestCase {
         XCTAssertTrue(web.contains("\"kind\":\"Ink\""), web)
         XCTAssertTrue(web.contains("\"kind\":\"Square\""), web)
         XCTAssertTrue(web.contains("\"size\":[\"large\"]"), web)
+        XCTAssertTrue(web.contains("\"colour\":[\"Blue\"]"), web)
     }
 
     /// A password, then a wrong and a right authenticator code.

@@ -92,8 +92,10 @@ private fun FieldControl(model: PdfModel, field: PdfFormField, next: () -> Unit)
             val focus = remember { FocusRequester() }
             LaunchedEffect(field.name) { focus.requestFocus() }
             val commit = { if (text != start) model.fill(field.name, PdfFieldInput.Text(text)) }
-            // The value goes in when the bar leaves this field too.
-            androidx.compose.runtime.DisposableEffect(field.name) { onDispose { commit() } }
+            // The value goes in when the bar leaves this field too (with the
+            // value it then holds, not the one it had when the field came).
+            val latest by androidx.compose.runtime.rememberUpdatedState(commit)
+            androidx.compose.runtime.DisposableEffect(field.name) { onDispose { latest() } }
             OutlinedTextField(
                 value = text,
                 onValueChange = { v -> text = field.maxLen?.let { v.take(it.toInt()) } ?: v },
