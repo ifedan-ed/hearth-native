@@ -100,8 +100,11 @@ final class CaptureViewController: UIViewController {
 }
 
 /// The shared items' providers, handed from the main actor to the
-/// reading. NSItemProvider is not marked Sendable, but Apple documents its
-/// loading calls as safe from any thread, and the list is only read.
+/// reading. NSItemProvider is not marked Sendable in the SDK, but Apple's
+/// documentation of its loading methods (loadItem(forTypeIdentifier:),
+/// loadFileRepresentation(forTypeIdentifier:)) says their completion
+/// handlers run on a background queue the system picks: the provider is
+/// made to be used off the main thread. The list is a `let`, never changed after it is made.
 struct Providers: @unchecked Sendable {
     let all: [NSItemProvider]
     init(_ all: [NSItemProvider]) { self.all = all }
