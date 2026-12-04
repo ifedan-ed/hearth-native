@@ -11,8 +11,9 @@
 #          (platform 36, build-tools 36.0.0, NDK r28c; for android-ui the
 #          emulator and the API 35 x86_64 system image), Rust from
 #          core/rust-toolchain.toml and cargo-ndk 3.5.4. Cargo's home and
-#          target and Gradle's home are under .work/, where the
-#          workflow's cache steps keep them between runs.
+#          Gradle's home are under .work/, where the workflow's cache
+#          steps keep them between runs (cargo's target beside them is
+#          not kept: too big for EAS's cache).
 #   run    the job named by HN_EAS_JOB (the workflow file sets it):
 #            android-quick  the lane's build (debug, benchmark and test
 #                           APKs of both apps, lint) and its JVM tests

@@ -37,9 +37,9 @@ jobs:
       # A miss or a cache error is only logged: setup installs, the lane builds.
       - uses: eas/restore_cache
         with:
-          key: android-core-${{ hashFiles('core/Cargo.lock', 'core/rust-toolchain.toml') }}
-          restore_keys: android-core-
-          path: .work/core-cache
+          key: android-cargo-${{ hashFiles('core/Cargo.lock', 'core/rust-toolchain.toml') }}
+          restore_keys: android-cargo-
+          path: .work/core-cache/cargo
       - uses: eas/restore_cache
         with:
           key: android-gradle-${{ hashFiles('android/gradle/libs.versions.toml', 'android/**/*.gradle.kts') }}
@@ -51,8 +51,8 @@ jobs:
         run: ci/eas/android-job.sh run
       - uses: eas/save_cache
         with:
-          key: android-core-${{ hashFiles('core/Cargo.lock', 'core/rust-toolchain.toml') }}
-          path: .work/core-cache
+          key: android-cargo-${{ hashFiles('core/Cargo.lock', 'core/rust-toolchain.toml') }}
+          path: .work/core-cache/cargo
       - uses: eas/save_cache
         with:
           key: android-gradle-${{ hashFiles('android/gradle/libs.versions.toml', 'android/**/*.gradle.kts') }}
