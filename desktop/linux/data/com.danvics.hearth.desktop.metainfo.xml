@@ -24,6 +24,7 @@
   <developer id="com.danvics">
     <name>Hearth</name>
   </developer>
+  <url type="homepage">https://github.com/ifedan-ed/hearth-native</url>
   <launchable type="desktop-id">com.danvics.hearth.desktop.desktop</launchable>
   <provides>
     <binary>hearth-desktop</binary>
