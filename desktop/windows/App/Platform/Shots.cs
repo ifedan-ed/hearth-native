@@ -186,39 +186,61 @@ internal sealed class Shots(App app)
             return;
         }
         var times = new List<double>();
+        var parts = new List<string>();
         for (var i = 0; i < 5; i++)
         {
             app.Panel.Hide();
             await Task.Delay(400);
             var clock = Stopwatch.StartNew();
             var shown = new TaskCompletionSource();
-            void Frame(object? s, object e) => shown.TrySetResult();
+            double rendered = -1, active = -1;
+            void Frame(object? s, object e)
+            {
+                rendered = rendered < 0 ? clock.Elapsed.TotalMilliseconds : rendered;
+                shown.TrySetResult();
+            }
             void Active(object s, WindowActivatedEventArgs e)
             {
                 if (e.WindowActivationState != WindowActivationState.Deactivated)
                 {
+                    active = active < 0 ? clock.Elapsed.TotalMilliseconds : active;
                     shown.TrySetResult();
                 }
             }
             Microsoft.UI.Xaml.Media.CompositionTarget.Rendered += Frame;
             app.Panel.Activated += Active;
             app.ShowPanel();
+            var call = clock.Elapsed.TotalMilliseconds;
             await Task.WhenAny(shown.Task, Task.Delay(1000));
+            times.Add(clock.Elapsed.TotalMilliseconds);
+            await Task.Delay(300);
             Microsoft.UI.Xaml.Media.CompositionTarget.Rendered -= Frame;
             app.Panel.Activated -= Active;
-            times.Add(clock.Elapsed.TotalMilliseconds);
+            parts.Add($"call {call:F0} active {active:F0} frame {rendered:F0}");
         }
         log.WriteLine($"panel-ms {times.Skip(1).Max():F1}");
+        log.WriteLine($"panel-parts {string.Join(" | ", parts)}");
         app.Panel.Hide();
         app.CloseWindows();
+        await Task.Delay(500);
+        Mem("closed");
+        await app.HubOf.RefreshAsync();
+        Mem("trimmed");
         // Idle: what the app holds once its windows are closed and it has
         // trimmed (App.Idle), after the services' own settling.
         await Task.Delay(TimeSpan.FromSeconds(12));
         await app.HubOf.RefreshAsync();
         var me = Process.GetCurrentProcess();
         me.Refresh();
+        Mem("idle");
         log.WriteLine($"idle-mb {me.WorkingSet64 / 1048576.0:F1}");
         log.WriteLine($"private-mb {me.PrivateMemorySize64 / 1048576.0:F1}");
+    }
+
+    private void Mem(string when)
+    {
+        var me = Process.GetCurrentProcess();
+        log.WriteLine($"mem {when}: ws {me.WorkingSet64 / 1048576.0:F1} private {me.PrivateMemorySize64 / 1048576.0:F1} gc-heap {GC.GetTotalMemory(false) / 1048576.0:F1} committed {GC.GetGCMemoryInfo().TotalCommittedBytes / 1048576.0:F1} threads {me.Threads.Count} modules {me.Modules.Count}");
     }
 
     /// <summary>Reads <paramref name="window"/>'s frame from the screen into a PNG at <paramref name="path"/>.</summary>

@@ -59,7 +59,13 @@ internal static class Kit
         // converted string is cached and shared, and a shared geometry
         // draws in one place only).
         var icon = (PathIcon)XamlReader.Load($"<PathIcon xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' Data='{data}'/>");
-        icon.Data.Transform = new ScaleTransform { ScaleX = size / 20, ScaleY = size / 20 };
+        // The paths are drawn for 20 px; other sizes scale them. At 20 the
+        // geometry keeps no transform: an identity ScaleTransform left every
+        // 20 px icon blank on Windows (seen in the screenshot runs).
+        if (size != 20)
+        {
+            icon.Data.Transform = new ScaleTransform { ScaleX = size / 20, ScaleY = size / 20 };
+        }
         icon.Width = size;
         icon.Height = size;
         if (brush is not null)

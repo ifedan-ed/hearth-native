@@ -371,7 +371,11 @@ internal sealed class PanelWindow : Window
         return grid;
     }
 
-    /// <summary>The foot: Open folder, Open Hearth, then Pause/Resume, Settings, Quit.</summary>
+    /// <summary>
+    /// The foot: Open folder with its label (the one action most used), then
+    /// icons with their names as tooltips: Open Hearth, Pause/Resume,
+    /// Settings, Quit. Labels on all five do not fit 360 px.
+    /// </summary>
     private Grid Foot()
     {
         var grid = new Grid
@@ -384,16 +388,16 @@ internal sealed class PanelWindow : Window
         };
         for (var i = 0; i < 5; i++)
         {
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = i == 2 ? new GridLength(1, GridUnitType.Star) : GridLength.Auto });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = i == 0 ? new GridLength(1, GridUnitType.Star) : GridLength.Auto });
         }
         var folder = FootButton(FluentIcons.FolderOpen, "Open folder", vm.OpenFolder);
-        var hearth = FootButton(FluentIcons.Globe, "Open Hearth", vm.OpenHearth);
+        folder.HorizontalAlignment = HorizontalAlignment.Left;
+        var hearth = Kit.IconButton(FluentIcons.Globe, "Open Hearth", vm.OpenHearth);
         var pause = Kit.IconButton(FluentIcons.PauseCircle, "Pause syncing", () => _ = vm.TogglePauseAsync());
         var settings = Kit.IconButton(FluentIcons.Settings, "Settings", actions.Settings);
         var quit = Kit.IconButton(FluentIcons.Power, "Quit Hearth", actions.Quit);
         Grid.SetColumn(hearth, 1);
         Grid.SetColumn(pause, 2);
-        pause.HorizontalAlignment = HorizontalAlignment.Right;
         Grid.SetColumn(settings, 3);
         Grid.SetColumn(quit, 4);
         foreach (var b in new UIElement[] { folder, hearth, pause, settings, quit })

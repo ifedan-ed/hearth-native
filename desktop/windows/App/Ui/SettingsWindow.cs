@@ -121,10 +121,10 @@ internal sealed class SettingsWindow : Window
             {
                 var signOut = Kit.Button(FluentIcons.SignOut, "Sign out", () => _ = vm.SignOutAsync(a));
                 list.Children.Add(Kit.SettingsRow(FluentIcons.Person, a.User, a.Server, signOut));
-                list.Children.Add(Kit.SettingsRow(null, "Device name", null, Kit.Text(a.Device, brush: "TextFillColorSecondaryBrush")));
+                list.Children.Add(Kit.SettingsRow(FluentIcons.Laptop, "Device name", null, Kit.Text(a.Device, brush: "TextFillColorSecondaryBrush")));
                 var folder = Kit.Text(a.Folder, brush: "TextFillColorSecondaryBrush");
                 folder.MaxWidth = 360;
-                list.Children.Add(Kit.SettingsRow(null, "Folder", null, folder));
+                list.Children.Add(Kit.SettingsRow(FluentIcons.Folder, "Folder", null, folder));
                 var gap = new Border { Height = 12 };
                 list.Children.Add(gap);
             }

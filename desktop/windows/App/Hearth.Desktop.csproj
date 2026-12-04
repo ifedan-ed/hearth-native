@@ -68,6 +68,11 @@
   </Target>
 
   <ItemGroup>
+    <!-- Gen 0's budget is otherwise sized by the processor's cache (tens of
+         MB on a server), all of it committed: 4 MB is plenty for a tray app. -->
+    <RuntimeHostConfigurationOption Include="System.GC.Gen0Size" Value="4194304" />
+  </ItemGroup>
+  <ItemGroup>
     <PackageReference Include="Microsoft.WindowsAppSDK" />
   </ItemGroup>
   <ItemGroup>
