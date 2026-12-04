@@ -345,6 +345,11 @@ private fun AnnotateBar(model: PdfModel, onDone: () -> Unit) {
                         Icon(painterResource(look.first), stringResource(look.second))
                     }
                 }
+            }
+            // The colours, then undo, redo and Done, always in view.
+            Row(Modifier.padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (model.tool != Tool.Eraser) Swatches(model)
+                Spacer(Modifier.weight(1f))
                 IconButton(onClick = model::undo, enabled = model.canUndo, modifier = Modifier.testTag("pdf-undo")) {
                     Icon(painterResource(R.drawable.ic_undo), stringResource(R.string.undo))
                 }
@@ -353,7 +358,6 @@ private fun AnnotateBar(model: PdfModel, onDone: () -> Unit) {
                 }
                 TextButton(onClick = onDone, modifier = Modifier.testTag("pdf-annotate-done")) { Text(stringResource(R.string.done)) }
             }
-            if (model.tool != Tool.Eraser) Swatches(model)
         }
     }
 }

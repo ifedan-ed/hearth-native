@@ -126,6 +126,7 @@ struct PdfAnnotateBar: View {
 
     var body: some View {
         VStack(spacing: 6) {
+            // The tools, scrolling when the screen is narrow.
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 4) {
                     ForEach(Self.tools, id: \.0) { tool, icon, label in
@@ -138,29 +139,18 @@ struct PdfAnnotateBar: View {
                         .accessibilityAddTraits(model.tool == tool ? .isSelected : [])
                         .accessibilityIdentifier("pdf.tool.\(tool.rawValue)")
                     }
-                    Divider().frame(height: 24)
-                    Button { model.undo() } label: { Image("ic_undo").frame(width: 40, height: 40) }
-                        .buttonStyle(.plain)
-                        .disabled(!model.canUndo)
-                        .accessibilityLabel("Undo")
-                        .accessibilityIdentifier("pdf.undo")
-                    Button { model.redo() } label: { Image("ic_redo").frame(width: 40, height: 40) }
-                        .buttonStyle(.plain)
-                        .disabled(!model.canRedo)
-                        .accessibilityLabel("Redo")
-                        .accessibilityIdentifier("pdf.redo")
-                    Button("Done", action: done).accessibilityIdentifier("pdf.annotate.done")
                 }
                 .padding(.horizontal, 12)
             }
-            if model.tool != .eraser {
-                HStack(spacing: 14) {
+            // The colours, then undo, redo and Done, always in view.
+            HStack(spacing: 12) {
+                if model.tool != .eraser {
                     ForEach(PdfInk.allCases, id: \.self) { c in
                         let on = c == (model.tool == .highlighter ? model.marker : model.ink)
                         Button {
                             if model.tool == .highlighter { model.marker = c } else { model.ink = c }
                         } label: {
-                            Circle().fill(c.color).frame(width: 28, height: 28)
+                            Circle().fill(c.color).frame(width: 26, height: 26)
                                 .overlay(Circle().strokeBorder(on ? Color.accentColor : Color.secondary.opacity(0.4), lineWidth: on ? 3 : 1))
                         }
                         .buttonStyle(.plain)
@@ -168,7 +158,20 @@ struct PdfAnnotateBar: View {
                         .accessibilityIdentifier("pdf.colour.\(c.rawValue)")
                     }
                 }
+                Spacer(minLength: 0)
+                Button { model.undo() } label: { Image("ic_undo").frame(width: 36, height: 36) }
+                    .buttonStyle(.plain)
+                    .disabled(!model.canUndo)
+                    .accessibilityLabel("Undo")
+                    .accessibilityIdentifier("pdf.undo")
+                Button { model.redo() } label: { Image("ic_redo").frame(width: 36, height: 36) }
+                    .buttonStyle(.plain)
+                    .disabled(!model.canRedo)
+                    .accessibilityLabel("Redo")
+                    .accessibilityIdentifier("pdf.redo")
+                Button("Done", action: done).accessibilityIdentifier("pdf.annotate.done")
             }
+            .padding(.horizontal, 12)
         }
         .padding(.vertical, 8)
         .frame(maxWidth: .infinity)
