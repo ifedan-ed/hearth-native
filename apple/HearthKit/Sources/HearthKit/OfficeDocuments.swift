@@ -117,7 +117,8 @@ public final class OfficeImport: Identifiable {
     public static let storePrefix = "office."
 
     public nonisolated let id = UUID()
-    /// The file as the system handed it over.
+    /// The file as handed over, readable by the app (the app target
+    /// copies one it may read only for a moment first: HandedOver).
     public let file: URL
     /// Its name in Hearth (before a taken name is made free).
     public let name: String
@@ -159,8 +160,6 @@ public final class OfficeImport: Identifiable {
                 .appendingPathComponent(UUID().uuidString, isDirectory: true)
             try FileManager.default.createDirectory(at: staged, withIntermediateDirectories: true)
             let copy = staged.appendingPathComponent(name)
-            let scoped = file.startAccessingSecurityScopedResource()
-            defer { if scoped { file.stopAccessingSecurityScopedResource() } }
             try FileManager.default.copyItem(at: file, to: copy)
             if Self.isInbox(file) { try? FileManager.default.removeItem(at: file) }
             let entry = try await core.officeImport(local: copy.path, dir: folder, name: name)
@@ -172,8 +171,10 @@ public final class OfficeImport: Identifiable {
         }
     }
 
-    /// A copy the system made for the app (Documents/Inbox, an "Open in"
-    /// that does not open in place): the app's to remove.
+    /// A copy made for the app (the system's Documents/Inbox, an "Open in"
+    /// that does not open in place; or the app's own of a file it could
+    /// read only while handed over, HandedOver.readable): the app's to
+    /// remove.
     static func isInbox(_ url: URL) -> Bool {
         url.deletingLastPathComponent().lastPathComponent == "Inbox"
     }

@@ -198,3 +198,28 @@ func openMade(_ entry: FileEntry, app: AppModel) async {
     if let kept = KeptOffice.current, await kept.open(path, title: entry.name) { return }
     await app.openWeb(path, title: entry.name)
 }
+
+/// A file another app hands over, made readable for later: the sheet asks
+/// for its folder first, and a file outside the app (security-scoped, as
+/// the Files app gives one) may be read only while it is being handed
+/// over. Such a file is copied into the app's own Inbox (tmp/Inbox) at
+/// once; one the app can already read (the system's copy in
+/// Documents/Inbox) and any other link are passed on as they are.
+enum HandedOver {
+    static func readable(_ url: URL) -> URL {
+        guard url.isFileURL, url.startAccessingSecurityScopedResource() else { return url }
+        defer { url.stopAccessingSecurityScopedResource() }
+        let inbox = FileManager.default.temporaryDirectory.appendingPathComponent("Inbox", isDirectory: true)
+        let copy = inbox.appendingPathComponent(url.lastPathComponent)
+        do {
+            try FileManager.default.createDirectory(at: inbox, withIntermediateDirectories: true)
+            try? FileManager.default.removeItem(at: copy)
+            try FileManager.default.copyItem(at: url, to: copy)
+            return copy
+        } catch {
+            // Not copied: the original is offered, and bringing it in says
+            // what failed.
+            return url
+        }
+    }
+}

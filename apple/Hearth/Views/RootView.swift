@@ -49,7 +49,7 @@ struct RootView: View {
                 if app.account != nil { handoffAsked = true }
                 return
             }
-            if !app.open(url), url.scheme == "https" { openURL(url) }
+            if !app.open(HandedOver.readable(url)), url.scheme == "https" { openURL(url) }
         }
         .task { if let link = LaunchSettings.testLink { app.open(link) } }
         .confirmationDialog("Sign in to Hearth Talk as \(app.account?.displayName ?? "")", isPresented: $handoffAsked,
