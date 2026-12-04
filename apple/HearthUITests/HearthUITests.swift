@@ -182,7 +182,9 @@ final class HearthUITests: XCTestCase {
         find("notes.folder.All in Garden")
         shot("notes", "02b-notebook-made")
         // Renamed from the context menu (the name is in the field).
-        element("notes.folder.Travel").press(forDuration: 1.2)
+        let travel = element("notes.folder.Travel")
+        for _ in 0..<3 where !(travel.exists && travel.isHittable) { app.swipeDown() }
+        travel.press(forDuration: 1.2)
         tap("folder.rename")
         XCTAssertTrue(alert.waitForExistence(timeout: 10), "the rename alert did not appear")
         let field = alert.textFields.firstMatch
@@ -201,6 +203,7 @@ final class HearthUITests: XCTestCase {
                 && element("notes.folder.Trips").frame.minY < element("notes.folder.Notes").frame.minY
         }, "Trips did not move above Notes")
         // Deleted, after the question.
+        reveal("notes.folder.All in Garden")
         element("notes.folder.All in Garden").press(forDuration: 1.2)
         tap("folder.delete")
         let byId = app.buttons["folder.delete.confirm"]

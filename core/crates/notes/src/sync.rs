@@ -208,6 +208,9 @@ impl Notes {
             done.insert(o.n);
             if folders::names_placeholder(&o) {
                 self.store.refuse_note_out(o.n, "Its notebook or section is not on Hearth")?;
+                if o.kind.ends_with("-new") {
+                    self.unmade(&o)?;
+                }
                 continue;
             }
             let r = if folders::is_folder(&o.kind) {

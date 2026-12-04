@@ -253,7 +253,9 @@ impl Notes {
         let style = || types::NoteStyle { name: a.name.clone(), after: a.after, color: None };
         match o.kind.as_str() {
             NOTEBOOK_NEW => {
-                let nb = api.notes_notebook_create(&types::NNameBodyBody { name: a.name.clone().unwrap_or_default() }).await?;
+                let nb = api
+                    .notes_notebook_create(&types::NNameBodyBody { name: a.name.clone().unwrap_or_default() })
+                    .await?;
                 let mut made = vec![(id, nb.id)];
                 if let (Some(first), Some(s)) = (a.first, nb.sections.first()) {
                     made.push((first, s.id));

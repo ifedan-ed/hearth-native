@@ -433,7 +433,10 @@ impl Store {
         let tx = conn.transaction()?;
         for s in sections {
             for t in ["note_bodies", "note_pins", "note_words"] {
-                tx.execute(&format!("DELETE FROM {t} WHERE id IN (SELECT id FROM note_pages WHERE section = ?1)"), params![s])?;
+                tx.execute(
+                    &format!("DELETE FROM {t} WHERE id IN (SELECT id FROM note_pages WHERE section = ?1)"),
+                    params![s],
+                )?;
             }
             tx.execute("DELETE FROM note_pages WHERE section = ?1", params![s])?;
         }

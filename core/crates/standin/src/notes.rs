@@ -308,7 +308,9 @@ impl Notes {
                 json_answer(200, &json!({"notebooks": books}))
             }
             (Method::Post, ["notebooks"]) => {
-                let Some(name) = folder_name(&body) else { return Some(err(400, "bad_name", "Give it a name without / or \\")) };
+                let Some(name) = folder_name(&body) else {
+                    return Some(err(400, "bad_name", "Give it a name without / or \\"));
+                };
                 if self.books.iter().any(|b| b.name == name) {
                     return Some(exists());
                 }
@@ -349,7 +351,9 @@ impl Notes {
             }
             (Method::Post, ["notebooks", id, "sections"]) => {
                 let id: i64 = id.parse().unwrap_or(0);
-                let Some(name) = folder_name(&body) else { return Some(err(400, "bad_name", "Give it a name without / or \\")) };
+                let Some(name) = folder_name(&body) else {
+                    return Some(err(400, "bad_name", "Give it a name without / or \\"));
+                };
                 let Some(b) = self.books.iter_mut().find(|b| b.id == id) else {
                     return Some(err(404, "not_found", "No such notebook"));
                 };

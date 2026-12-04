@@ -417,8 +417,9 @@ async fn folders_made_offline_reach_hearth_in_order() {
     assert!(told.contains(&format!("folder {trips} {real}")), "{told:?}");
     assert!(told.contains(&format!("folder {japan} {}", sections[0])), "{told:?}");
     assert!(!told.iter().any(|t| t.starts_with(&format!("folder {ideas} "))));
-    // Hearth holds it all, in the order made.
-    assert_eq!(tree(&h), ["Personal: Notes, Travel", "Work: ", "Travel plans: Japan, General", "Ideas: General"]);
+    // Hearth holds it all, in the order each reached it (the other
+    // device's Ideas first).
+    assert_eq!(tree(&h), ["Personal: Notes, Travel", "Work: ", "Ideas: General", "Travel plans: Japan, General"]);
     let rows = h.notes_list(NoteScopeArg::Section { id: sections[0] }, 10, 0, now(), 0).unwrap();
     assert_eq!(rows.iter().map(|r| r.title.as_str()).collect::<Vec<_>>(), ["Kyoto"]);
     // The refused notebook's note is not lost: in the first section.
