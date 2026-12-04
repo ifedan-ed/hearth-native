@@ -35,7 +35,10 @@ jobs:
       - name: Lane
         run: |
           mkdir -p .work/cargo-registry .work/target .work/out .work/home
+          # The runner's users and groups go in read-only: the tests'
+          # session bus (dbus-daemon) looks its user up.
           docker run --rm --init --user "$(id -u):$(id -g)" --ulimit core=0 \
+            -v /etc/passwd:/etc/passwd:ro -v /etc/group:/etc/group:ro \
             -v "$PWD:/src" -w /src \
             -v "$PWD/.work/cargo-registry:/usr/local/cargo/registry" \
             -e HOME=/src/.work/home -e CARGO_TARGET_DIR=/src/.work/target -e HN_OUT=/src/.work/out \

@@ -35,8 +35,16 @@ fn later_starts_hand_their_command_line_to_the_running_app() {
         .env("LOG", &log)
         .env("HEARTH_TEST_INSTANCES", &log);
     let out = c.output().unwrap();
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
     let read = |name: &str| std::fs::read_to_string(dir.join(name)).unwrap_or_default();
+    // On a failure every start's own words are shown, not only the bus's.
+    let all = || {
+        ["a", "b", "c", "d"]
+            .iter()
+            .map(|n| format!("{n}: code {:?}, {}", read(&format!("{n}.code")), read(&format!("{n}.err"))))
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    assert!(out.status.success(), "{}\nlog: {:?}\n{}", String::from_utf8_lossy(&out.stderr), read("starts.log"), all());
     let code = |n: &str| read(&format!("{n}.code")).trim().to_string();
 
     // The primary: its own start shows the window, the login entry's

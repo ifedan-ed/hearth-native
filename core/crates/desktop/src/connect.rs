@@ -171,7 +171,7 @@ mod job {
 
     pub(super) struct Job(HANDLE);
 
-    // The handle is a kernel handle, usable from any thread.
+    // SAFETY: the handle is a kernel handle, usable from any thread.
     unsafe impl Send for Job {}
 
     impl Job {
