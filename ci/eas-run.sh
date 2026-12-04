@@ -36,7 +36,8 @@
 # What goes up is a folder made here, never the checkout itself: the
 # commit's files (git archive), the PDF engine at the commit's
 # ENGINE_REV less tools/export/engine-private-paths.txt (what GitHub's
-# jobs get from the pdf-engine tag), and this checkout's ci/eas/ (the
+# jobs get from the pdf-engine tag), Hearth's Readium at the commits the
+# commit pins (ci/readium.sh), and this checkout's ci/eas/ (the
 # worker's steps, so a branch from before them runs too) with the
 # commit and the core's hash written beside them. Nothing is built on
 # this server, and nothing goes through the public mirror.
@@ -154,6 +155,16 @@ cp -a "$checkout/.engine/pdfcraft" "$stage/.engine/pdfcraft"
     for p in $pattern; do rm -rf -- "$p"; done
   done < "$here/tools/export/engine-private-paths.txt"
 )
+
+# Hearth's own Readium (the Library's EPUB reader), for a commit that
+# pins it (ci/readium.sh in the commit): unpacked by the checkout's own
+# script from the forks' checkouts at apple/READIUM_REV and
+# android/READIUM_REV, copied whole (the forks are public as they are).
+# A missing checkout or commit stops here with one line.
+if [ -f "$stage/ci/readium.sh" ]; then
+  "$checkout/ci/readium.sh" unpack
+  cp -a "$checkout/.engine/readium-swift" "$checkout/.engine/readium-kotlin" "$stage/.engine/"
+fi
 
 # The worker's steps and settings, from this checkout.
 rm -rf "$stage/ci/eas" && mkdir -p "$stage/ci/eas"
