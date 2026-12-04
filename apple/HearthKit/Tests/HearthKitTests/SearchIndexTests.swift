@@ -314,3 +314,39 @@ final class Counter: @unchecked Sendable {
     var value: Int { lock.withLock { n } }
     func add() { lock.withLock { n += 1 } }
 }
+
+/// The system's store in memory: each item's domain, by identifier.
+private actor MemoryStore: SearchableStore {
+    private(set) var items: [String: String] = [:]
+
+    func add(_ id: String, domain: String) { items[id] = domain }
+
+    func index(_ files: [IndexedFile], domain: String) async throws {
+        for f in files { items[f.identifier] = domain }
+    }
+
+    func delete(identifiers: [String]) async throws {
+        for id in identifiers { items[id] = nil }
+    }
+
+    func delete(domains: [String]) async throws {
+        items = items.filter { !domains.contains($0.value) }
+    }
+}
+
+struct FilesDomainIndexTests {
+    /// Sign-out clears the files' items and leaves the notes' (and any
+    /// other domain's) in the system's search.
+    @Test func aClearRemovesTheFilesDomainOnly() async throws {
+        let store = MemoryStore()
+        await store.add("note:7", domain: "com.danvics.hearth.notes")
+        let index = FilesDomainIndex(store: store)
+        let files = SearchIndexPlan.files(recent: [entry("/a.txt"), entry("/b.txt")], favourites: [], thumbnails: [:], limit: 10)
+        try await index.put(files)
+        #expect(await store.items[link("/a.txt")] == FilesDomainIndex.domain)
+        try await index.remove([link("/b.txt")])
+        #expect(await store.items[link("/b.txt")] == nil)
+        try await index.removeAll()
+        #expect(await store.items == ["note:7": "com.danvics.hearth.notes"])
+    }
+}

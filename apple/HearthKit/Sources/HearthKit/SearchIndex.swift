@@ -4,7 +4,7 @@
 // never from Hearth. This file is the part without the system: which
 // files are indexed, what changed since the last pass, and the passes
 // themselves, off the main thread. The app gives it the system's index
-// (SystemIndex; apple/Hearth/Platform/SpotlightIndex.swift).
+// (SystemIndex over FilesDomainIndex; the Spotlight store in apple/Hearth/Platform/SystemSearch.swift).
 
 import Foundation
 import HearthCore
@@ -79,8 +79,46 @@ public protocol SystemIndex: Sendable {
     /// Adds the files, or replaces the ones already there.
     func put(_ files: [IndexedFile]) async throws
     func remove(_ identifiers: [String]) async throws
-    /// Removes everything the app ever indexed.
+    /// Removes every file the indexer put (sign-out, wipe).
     func removeAll() async throws
+}
+
+/// The system's search store itself (CoreSpotlight on Apple): its three
+/// calls, which ``FilesDomainIndex`` makes. A protocol so the choice of
+/// what a clear removes is tested here, without the system.
+public protocol SearchableStore: Sendable {
+    /// Adds or replaces the files, as items of `domain`.
+    func index(_ files: [IndexedFile], domain: String) async throws
+    /// Removes items by identifier.
+    func delete(identifiers: [String]) async throws
+    /// Removes every item of these domains.
+    func delete(domains: [String]) async throws
+}
+
+/// The files' part of the system's index: every file goes into a domain
+/// of its own, and a clear removes that domain alone, so the other items
+/// the app indexes (notes, NoteSpotlight) stay. (A clear of the whole
+/// index at sign-out emptied Notes' entries too.)
+public struct FilesDomainIndex: SystemIndex {
+    /// The files' domain in the system's index.
+    public static let domain = "com.danvics.hearth.files"
+    private let store: any SearchableStore
+
+    public init(store: any SearchableStore) {
+        self.store = store
+    }
+
+    public func put(_ files: [IndexedFile]) async throws {
+        try await store.index(files, domain: Self.domain)
+    }
+
+    public func remove(_ identifiers: [String]) async throws {
+        try await store.delete(identifiers: identifiers)
+    }
+
+    public func removeAll() async throws {
+        try await store.delete(domains: [Self.domain])
+    }
 }
 
 /// What the indexer remembers between passes and starts: each indexed

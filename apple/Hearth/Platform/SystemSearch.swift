@@ -28,7 +28,7 @@ final class SystemSearch {
         let record = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("search-index", isDirectory: true).appendingPathComponent("record.json")
         // The recent files changed: Open Recent File's phrases follow.
-        indexer = SearchIndexer(core: core, index: SpotlightIndex(), record: record,
+        indexer = SearchIndexer(core: core, index: FilesDomainIndex(store: SpotlightStore()), record: record,
                                 indexed: { HearthShortcuts.updateAppShortcutParameters() })
     }
 
@@ -45,26 +45,23 @@ final class SystemSearch {
     }
 }
 
-/// Spotlight's index, for the indexer: each file with its name, kind,
-/// folder, change date and the thumbnail the device already has.
-struct SpotlightIndex: SystemIndex {
-    /// The items' group in the index: the files' own, so clearing them
-    /// leaves Notes' (NoteSpotlight) alone.
-    private static let domain = "com.danvics.hearth.files"
-
-    func put(_ files: [IndexedFile]) async throws {
+/// Spotlight's store, for the files' index (FilesDomainIndex, which
+/// picks the domain): each file with its name, kind, folder, change date
+/// and the thumbnail the device already has.
+struct SpotlightStore: SearchableStore {
+    func index(_ files: [IndexedFile], domain: String) async throws {
         let items = files.map { file in
-            CSSearchableItem(uniqueIdentifier: file.identifier, domainIdentifier: Self.domain, attributeSet: Self.attributes(file))
+            CSSearchableItem(uniqueIdentifier: file.identifier, domainIdentifier: domain, attributeSet: Self.attributes(file))
         }
         try await done { CSSearchableIndex.default().indexSearchableItems(items, completionHandler: $0) }
     }
 
-    func remove(_ identifiers: [String]) async throws {
+    func delete(identifiers: [String]) async throws {
         try await done { CSSearchableIndex.default().deleteSearchableItems(withIdentifiers: identifiers, completionHandler: $0) }
     }
 
-    func removeAll() async throws {
-        try await done { CSSearchableIndex.default().deleteSearchableItems(withDomainIdentifiers: [Self.domain], completionHandler: $0) }
+    func delete(domains: [String]) async throws {
+        try await done { CSSearchableIndex.default().deleteSearchableItems(withDomainIdentifiers: domains, completionHandler: $0) }
     }
 
     /// What a result shows.
