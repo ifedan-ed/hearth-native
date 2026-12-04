@@ -179,7 +179,8 @@ impl Hearth {
         if let Some(id) = upload {
             self.send_now(id).await?;
         }
-        let entry = self.file_entry(path.clone())?.ok_or(CoreError::Internal { message: "not on this device".into() })?;
+        let entry =
+            self.file_entry(path.clone())?.ok_or(CoreError::Internal { message: "not on this device".into() })?;
         if entry.id <= 0 {
             return Err(CoreError::Offline);
         }

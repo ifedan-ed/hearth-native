@@ -126,7 +126,8 @@ impl Pdf {
         }
         self.change(|next| {
             for (name, input) in values {
-                let field = fields.iter().find(|f| &f.name == name).ok_or_else(|| PdfError::NoSuchField(name.clone()))?;
+                let field =
+                    fields.iter().find(|f| &f.name == name).ok_or_else(|| PdfError::NoSuchField(name.clone()))?;
                 let value = value_for(field, input)?;
                 pdfcraft_forms::set_value(next, name, &value)
                     .map_err(|e| PdfError::BadValue { field: name.clone(), reason: e.to_string() })?;

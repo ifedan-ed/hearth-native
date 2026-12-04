@@ -278,7 +278,10 @@ fn files_that_are_not_pdfs() {
 fn outline_flattened_with_places() {
     let pdf = open(corpus::outlined());
     let got: Vec<_> = pdf.outline().iter().map(|e| (e.title.as_str(), e.depth, e.page, e.top)).collect();
-    assert_eq!(got, vec![("Harbour", 0, Some(0), Some(92.0)), ("Tides", 1, Some(1), Some(392.0)), ("Charts", 0, None, None)]);
+    assert_eq!(
+        got,
+        vec![("Harbour", 0, Some(0), Some(92.0)), ("Tides", 1, Some(1), Some(392.0)), ("Charts", 0, None, None)]
+    );
     assert!(open(corpus::text(1)).outline().is_empty());
 }
 

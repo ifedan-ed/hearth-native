@@ -76,7 +76,8 @@ impl Tree {
             Ok(p) if p.starts_with(b"\x89PNG") => p,
             _ => return problem(400, "bad_png", "Not a PNG"),
         };
-        if !matches!(role.as_str(), "signature" | "initials") || !matches!(source.as_str(), "drawn" | "typed" | "image") {
+        if !matches!(role.as_str(), "signature" | "initials") || !matches!(source.as_str(), "drawn" | "typed" | "image")
+        {
             return problem(422, "invalid", "Bad role or source");
         }
         let default = !self.signing.marks.iter().any(|k| k.role == role);
@@ -91,7 +92,8 @@ impl Tree {
     /// version read.
     fn sign(&mut self, json: &Value) -> Answer {
         let id = json["fileId"].as_i64().unwrap_or(0);
-        let Some((path, node)) = self.nodes.iter().find(|(_, n)| n.id == id).map(|(p, n)| (p.clone(), n.clone())) else {
+        let Some((path, node)) = self.nodes.iter().find(|(_, n)| n.id == id).map(|(p, n)| (p.clone(), n.clone()))
+        else {
             return problem(404, "not_found", "Not found");
         };
         let mark = match json["markId"].as_i64() {
@@ -154,7 +156,10 @@ impl Tree {
         let fields: serde_json::Map<String, Value> =
             pdf.form_fields().into_iter().map(|f| (f.name, json!(f.value))).collect();
         let signed: Vec<&Value> = self.signing.signed.iter().filter(|s| s["path"] == path).collect();
-        json_answer(200, &json!({ "pages": pdf.page_count(), "comments": comments, "fields": fields, "signed": signed }))
+        json_answer(
+            200,
+            &json!({ "pages": pdf.page_count(), "comments": comments, "fields": fields, "signed": signed }),
+        )
     }
 }
 
@@ -164,9 +169,7 @@ fn mark_json(k: &Mark) -> Value {
 
 /// Demo's certificates: one Hearth issued, none of their own.
 fn certificates() -> Value {
-    let info = |subject: &str| {
-        json!({ "subject": subject, "issuer": "CN=Hearth Signing Authority", "notAfter": "2027-12-01T00:00:00Z", "fingerprint": "00:11:22" })
-    };
+    let info = |subject: &str| json!({ "subject": subject, "issuer": "CN=Hearth Signing Authority", "notAfter": "2027-12-01T00:00:00Z", "fingerprint": "00:11:22" });
     json!({ "authority": info("CN=Hearth Signing Authority"), "authorityUrl": "http://standin/signing/ca.crt", "timestamps": false, "hearth": info("CN=Demo") })
 }
 

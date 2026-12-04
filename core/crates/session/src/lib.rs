@@ -26,7 +26,7 @@ mod web;
 pub use accounts::{DavAccount, DavAccountState, DavProfile, ProfileMailbox};
 pub use email::{LinkOutcome, SignInLink, parse_link};
 pub use grant::{DeviceGrant, GrantState};
-pub use signing::{MarkRole, MarkSource, SignBox, SignWith, Signed, SignatureMark, SigningCertificates};
+pub use signing::{MarkRole, MarkSource, SignBox, SignWith, SignatureMark, Signed, SigningCertificates};
 pub use web::{NativeInfo, ProblemReport, WebTicket};
 
 use hearth_core_api::{Client, Error, types};

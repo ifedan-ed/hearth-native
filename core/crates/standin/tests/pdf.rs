@@ -87,9 +87,9 @@ fn url_escape(s: &str) -> String {
 
 /// A 1 x 1 PNG, the smallest signature picture there is.
 const DOT: &[u8] = &[
-    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0x0d, 0x49, 0x48, 0x44, 0x52, 0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0,
-    0, 0, 0x1f, 0x15, 0xc4, 0x89, 0, 0, 0, 0x0d, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9c, 0x63, 0x60, 0, 0, 0, 2, 0, 1, 0xe5,
-    0x27, 0xde, 0xfc, 0, 0, 0, 0, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0x0d, 0x49, 0x48, 0x44, 0x52, 0, 0, 0, 1, 0, 0, 0, 1, 8,
+    6, 0, 0, 0, 0x1f, 0x15, 0xc4, 0x89, 0, 0, 0, 0x0d, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9c, 0x63, 0x60, 0, 0, 0, 2, 0,
+    1, 0xe5, 0x27, 0xde, 0xfc, 0, 0, 0, 0, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
 ];
 
 const PLAIN: PdfCommentStyle = PdfCommentStyle { color: None, opacity: None, width: None };
@@ -107,8 +107,14 @@ async fn annotate_fill_save_and_sign() {
     assert_eq!(doc.outline().iter().map(|e| e.title.as_str()).collect::<Vec<_>>(), ["Harbour", "Tides", "Charts"]);
 
     // Annotate, fill, undo one, save, send.
-    doc.add_ink(0, vec![vec![PdfPoint { x: 80.0, y: 80.0 }, PdfPoint { x: 160.0, y: 90.0 }]], PLAIN, String::new(), "demo".into())
-        .unwrap();
+    doc.add_ink(
+        0,
+        vec![vec![PdfPoint { x: 80.0, y: 80.0 }, PdfPoint { x: 160.0, y: 90.0 }]],
+        PLAIN,
+        String::new(),
+        "demo".into(),
+    )
+    .unwrap();
     let r = PdfRect { x0: 80.0, y0: 700.0, x1: 200.0, y1: 740.0 };
     doc.add_shape(1, PdfShape::Rectangle { rect: r }, PLAIN, String::new(), "demo".into()).unwrap();
     assert!(doc.undo());
@@ -167,7 +173,8 @@ async fn a_save_over_a_moved_version_is_a_conflict() {
     doc.add_note(0, PdfPoint { x: 9.0, y: 9.0 }, "Mine".into(), None, "demo".into()).unwrap();
     doc.save_to(o.local.clone()).unwrap();
     let upload = h.save_edit(FORM.into(), o.local.clone()).unwrap();
-    let err = h.sign_pdf(FORM.into(), Some(upload), place, Some(mark), SignWith::Picture, String::new()).await.unwrap_err();
+    let err =
+        h.sign_pdf(FORM.into(), Some(upload), place, Some(mark), SignWith::Picture, String::new()).await.unwrap_err();
     assert!(matches!(err, CoreError::Refused { status: 409, ref code, .. } if code == "changed"), "{err:?}");
     let web_side = web_side(&s.1, FORM).await;
     let notes = web_side["comments"].as_array().unwrap().iter().filter(|c| c["kind"] == "Text").count();
