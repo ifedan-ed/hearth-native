@@ -34,7 +34,9 @@ class LiveTransferSpeed {
 
     @Test
     fun twoHundredMegabytes() {
-        val (user, password) = Device.readShell("cat /data/local/tmp/hearth-live").lines()
+        val live = Device.readShell("cat /data/local/tmp/hearth-live").lines()
+        check(live.size >= 2 && live[0].isNotEmpty()) { "no live account: run it with android.sh live, HN_ONLY=speed" }
+        val (user, password) = live
         Device.launch().use {
             compose.until("login")
             compose.onNodeWithTag("login").performScrollTo().performTextInput(user)
