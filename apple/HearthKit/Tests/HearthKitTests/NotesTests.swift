@@ -105,6 +105,42 @@ struct NotesListTests {
         #expect(core.calls == ["notes new - true"])
     }
 
+    @Test func aCaptureIsHandedToTheCoreAndSent() async throws {
+        let core = FakeCore()
+        let model = NotesModel(core: core, now: { Date(timeIntervalSince1970: 1_794_441_600) })
+        let picture = URL(fileURLWithPath: "/tmp/capture/Photo.jpg")
+        let id = model.capture(NoteCapture(text: "Shelf brackets", pictures: [picture], transcript: ""))
+        #expect(id == "local-1")
+        let input = try #require(core.captures.first)
+        #expect(input.text == "Shelf brackets" && input.pictures == ["/tmp/capture/Photo.jpg"] && input.voice == "")
+        #expect(input.nowMs == 1_794_441_600_000)
+        // Sent behind the save.
+        for _ in 0..<50 where !core.calls.contains("notes send") { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(core.calls.contains("notes send"))
+    }
+
+    @Test func inboxRowsAreKnownBeforeAndAfterHearthMakesTheInbox() {
+        let core = FakeCore()
+        let model = NotesModel(core: core)
+        var row = noteRow("a", .today)
+        row.sectionId = 0
+        #expect(model.inInbox(row))
+        core.inboxSection = 9
+        model.reload()
+        row.sectionId = 9
+        #expect(model.inInbox(row))
+        row.sectionId = 1
+        #expect(!model.inInbox(row))
+    }
+
+    @Test func sharedWordsSplitIntoWordsAndLinks() {
+        let d = NoteCapture.shared(["Bread recipe", " https://example.org/bread ", "Bread recipe", "https://example.org/bread"])
+        #expect(d.text == "Bread recipe")
+        #expect(d.links == ["https://example.org/bread"])
+        #expect(NoteCapture().isEmpty && !d.isEmpty)
+        #expect(!NoteCapture.isAddress("see https://example.org"))
+    }
+
     @Test func groupHeadingsAndTimesAreWritten() {
         let format = NoteFormat(locale: Locale(identifier: "en_US"), timeZone: TimeZone(identifier: "UTC")!)
         #expect(format.title(.month(month: 2)) == "February")

@@ -94,6 +94,8 @@ struct PhoneShell: View {
                 if Navigation.hasNotes(account) {
                     presenter.newNote = openNewNote
                     homePresenter.newNote = openNewNote
+                    presenter.notes = app.notes
+                    homePresenter.notes = app.notes
                 }
                 await prewarm(places, account: account, core: app.core)
             }
@@ -262,7 +264,10 @@ struct SplitShell: View {
                 if NoteRequests.shared.pending != nil, notesScope == nil { select.wrappedValue = .notes(.all) }
             }
             .task {
-                if Navigation.hasNotes(account) { presenter.newNote = openNewNote }
+                if Navigation.hasNotes(account) {
+                    presenter.newNote = openNewNote
+                    presenter.notes = app.notes
+                }
                 await prewarm(places, account: account, core: app.core)
             }
         }

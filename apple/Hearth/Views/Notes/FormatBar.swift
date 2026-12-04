@@ -289,9 +289,11 @@ struct NoteAttachments: ViewModifier {
         await add(copy, name: url.lastPathComponent)
     }
 
-    private func addScan(_ pages: [Data]) async {
-        guard let pdf = try? ScanPDF.make(pages: pages),
-              let url = staged(ScanNames.fileName(ScanNames.defaultName(), pdf: true), pdf) else { return }
+    /// A scan's pages as one PDF (the core's), put in as a file.
+    private func addScan(_ pages: [URL]) async {
+        defer { if let dir = pages.first?.deletingLastPathComponent() { try? FileManager.default.removeItem(at: dir) } }
+        guard let url = staged(ScanNames.fileName(ScanNames.defaultName(), pdf: true), Data()),
+              (try? ScanFiles.pdf(pages, to: url)) != nil else { return }
         await add(url, name: url.lastPathComponent)
     }
 

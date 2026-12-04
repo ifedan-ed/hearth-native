@@ -19,7 +19,9 @@
 //!     underlines, ink and notes exactly as the server's `comment_add`;
 //!   - forms: the fields, and filling them as the server's `form_fill`;
 //!   - save: the edits written as an incremental update, as the server's
-//!     `doc_save` with `full: false`, stamped with the time and fresh ids.
+//!     `doc_save` with `full: false`, stamped with the time and fresh ids;
+//!   - scan: a scan's pages (JPEG pictures) as a new PDF, for the apps'
+//!     Scan (the one job here that does not need the engine).
 //!
 //! Saving back to Hearth is the files crate's (`Files::save_edit`: an
 //! upload that replaces only the version the edit started from).
@@ -31,6 +33,7 @@ mod error;
 mod forms;
 mod geometry;
 mod save;
+mod scan;
 mod text;
 
 #[cfg(test)]
@@ -41,6 +44,7 @@ pub use error::PdfError;
 pub use forms::{FieldInput, FieldKind, FieldOption, FieldWidget, FormField};
 pub use geometry::PageSize;
 pub use save::{Clock, Saved};
+pub use scan::scan_pdf;
 pub use text::{Glyph, Hit, PageText, SearchDone, SearchOptions, SearchSink, Searcher};
 
 use pdfcraft_render::{PageInfo, PageRenderer, RenderConfig};

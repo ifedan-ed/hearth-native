@@ -28,6 +28,9 @@
          its signed manifest, offered through the system's installer, which
          always asks the person (updates/SystemInstaller.kt). -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Quick capture's voice notes (notes/VoiceRecorder.kt), asked for
+         at the first recording. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
 
     <application
         android:name=".app.HearthApplication"
@@ -86,6 +89,31 @@
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+        </activity>
+
+        <!-- Capture into Notes from the share sheet: words, links and
+             pictures become a page in Quick Notes (never a file import:
+             notes/CaptureActivity.kt). Its sheet over the app that
+             shared, gone from recents once saved. -->
+        <activity
+            android:name=".notes.CaptureActivity"
+            android:exported="true"
+            android:label="@string/notes"
+            android:theme="@style/Theme.Hearth.Handoff"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+            </intent-filter>
         </activity>
 
         <!-- Hearth in the file picker and the Files app. -->

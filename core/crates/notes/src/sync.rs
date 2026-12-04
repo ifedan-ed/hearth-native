@@ -14,9 +14,15 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, Weak};
 
-/// The section Quick Notes go into, made in the first notebook of one's
-/// own when it is missing.
+/// The inbox: the section Quick Notes and captures go into, made in the
+/// first notebook of one's own when it is missing.
 pub const QUICK_SECTION: &str = "Quick Notes";
+
+/// The section a page is in while the inbox is not on the device yet (a
+/// capture made offline before Hearth ever made the inbox): the page is
+/// listed at once, and moves into the inbox when Hearth has made it
+/// ([`ensure_inbox`]). Hearth's ids are never 0.
+pub const INBOX_PENDING: i64 = 0;
 
 /// The notebook and section a first note goes into when the person has
 /// none at all.
@@ -30,6 +36,13 @@ pub struct Notes {
     dir: PathBuf,
     /// The open pages, by id (weak: the app holds them).
     open: Mutex<HashMap<String, Weak<PageSession>>>,
+    /// Held while waiting work is sent ([`Notes::send_pending`]): a
+    /// capture's send and a refresh at the same moment would each make
+    /// the same new page on Hearth.
+    sending: tokio::sync::Mutex<()>,
+    /// The client that reads links' pages for their title and picture
+    /// (not Hearth's: any site), made at the first link.
+    pub(crate) web: std::sync::OnceLock<reqwest::Client>,
 }
 
 /// A queued change's argument.
@@ -42,7 +55,14 @@ struct Change {
 impl Notes {
     /// Notes over an account's store and folder.
     pub fn new(store: Arc<Store>, dir: PathBuf, sink: Arc<dyn NotesSink>) -> Self {
-        Notes { store, sink, dir, open: Mutex::new(HashMap::new()) }
+        Notes {
+            store,
+            sink,
+            dir,
+            open: Mutex::new(HashMap::new()),
+            sending: tokio::sync::Mutex::new(()),
+            web: std::sync::OnceLock::new(),
+        }
     }
 
     /// The notebooks and their sections, from the device.
@@ -87,26 +107,8 @@ impl Notes {
     /// Brings everything up to date with Hearth: queued changes and
     /// unsaved pages first, then the notebooks and every section's pages.
     pub async fn refresh(&self, api: &Client) -> Result<(), Error> {
-        self.send_outbox(api).await?;
-        self.send_dirty(api).await?;
-        let books = api.notes_notebooks().await?.notebooks;
-        let mut rows = Vec::new();
-        let mut sections = Vec::new();
-        for b in &books {
-            rows.push(NoteBook {
-                id: b.id,
-                name: b.name.clone(),
-                color: b.color.clone(),
-                path: b.path.clone(),
-                shared: b.shared,
-                owner: b.owner.clone().unwrap_or_default(),
-                can_edit: b.can_edit,
-            });
-            for s in &b.sections {
-                sections.push(NoteSection { id: s.id, book: b.id, name: s.name.clone(), color: s.color.clone() });
-            }
-        }
-        self.store.put_note_tree(&rows, &sections)?;
+        self.send_pending(api).await?;
+        let sections = load_tree(&self.store, api).await?;
         self.sink.list_changed();
         // Sections' pages, a few at a time.
         for chunk in sections.chunks(4) {
@@ -139,6 +141,19 @@ impl Notes {
         Ok(())
     }
 
+    /// Sends everything waiting, in order: queued changes, pages waiting
+    /// for the inbox (it is made), pages made or edited on the device,
+    /// then captures' pictures, recordings and links. One send at a time.
+    pub async fn send_pending(&self, api: &Client) -> Result<(), Error> {
+        let _one = self.sending.lock().await;
+        self.send_outbox(api).await?;
+        if self.store.note_count(NoteScope::Section(INBOX_PENDING))? > 0 {
+            ensure_inbox(&self.store, &self.sink, api).await?;
+        }
+        self.send_dirty(api).await?;
+        self.send_captures(api).await
+    }
+
     /// Pages with edits Hearth has not saved and no open session: synced
     /// and saved now (an open page's own loop does its own).
     async fn send_dirty(&self, api: &Client) -> Result<(), Error> {
@@ -157,7 +172,8 @@ impl Notes {
     /// Sends the queued changes in order, until Hearth cannot be reached.
     pub async fn send_outbox(&self, api: &Client) -> Result<(), Error> {
         for o in self.store.note_outbox()? {
-            if o.refused || o.page.starts_with("local-") {
+            // A capture's parts are sent after its page (send_captures).
+            if o.refused || o.page.starts_with("local-") || crate::capture::is_capture(&o.kind) {
                 continue;
             }
             let r = match o.kind.as_str() {
@@ -199,31 +215,26 @@ impl Notes {
         Ok(sections.iter().find(|s| editable.contains(&s.book)).map(|s| s.id))
     }
 
-    /// Makes a notebook and a section to hold a first note, or Quick
-    /// Notes' section, on Hearth. Answers the section.
-    pub async fn ensure_section(&self, api: &Client, quick: bool) -> Result<i64, Error> {
-        let books = self.store.note_books()?;
-        let own = books.iter().find(|b| !b.shared && b.can_edit);
-        if quick {
-            if let Some(s) = self
-                .store
-                .note_sections()?
-                .iter()
-                .find(|s| s.name == QUICK_SECTION && own.is_some_and(|b| b.id == s.book))
-            {
-                return Ok(s.id);
-            }
-        } else if let Some(s) = self.default_section(None)? {
+    /// Makes a notebook and a section to hold a first note on Hearth.
+    /// Answers the section.
+    pub async fn ensure_section(&self, api: &Client) -> Result<i64, Error> {
+        if let Some(s) = self.default_section(None)? {
             return Ok(s);
         }
-        let book = match own {
-            Some(b) => b.id,
+        let book = match own_book(&self.store)? {
+            Some(b) => b,
             None => api.notes_notebook_create(&types::NNameBodyBody { name: FIRST_NOTEBOOK.into() }).await?.id,
         };
-        let name = if quick { QUICK_SECTION } else { FIRST_NOTEBOOK };
-        let s = api.notes_section_create(book, &types::NSectionCreateInputBody { name: name.into() }).await?;
+        let s = api.notes_section_create(book, &types::NSectionCreateInputBody { name: FIRST_NOTEBOOK.into() }).await?;
         self.refresh(api).await?;
         Ok(s.id)
+    }
+
+    /// The section a Quick Note or a capture goes into, from the device
+    /// alone (never waiting on Hearth): the inbox when the device knows
+    /// it, else [`INBOX_PENDING`].
+    pub fn inbox_now(&self) -> Result<i64, Error> {
+        Ok(inbox_on_device(&self.store)?.unwrap_or(INBOX_PENDING))
     }
 
     /// A new, empty page in `section`, made on the device at once: Hearth
@@ -284,6 +295,7 @@ impl Notes {
     /// queued while Hearth cannot be reached.
     pub async fn delete(&self, api: &Client, id: &str) -> Result<(), Error> {
         self.store.remove_note_page(id)?;
+        self.drop_captures(id)?;
         self.sink.list_changed();
         if id.starts_with("local-") {
             return Ok(());
@@ -368,10 +380,7 @@ impl Notes {
     /// from before (a page's files never change once stored: their names
     /// are new each time), else fetched now.
     pub async fn file(&self, api: &Client, path: &str) -> Result<PathBuf, Error> {
-        let dir = self.dir.join("notes-files");
-        std::fs::create_dir_all(&dir).map_err(|e| Error::Internal(e.to_string()))?;
-        let ext = path.rsplit_once('.').map(|(_, e)| e).filter(|e| e.len() <= 8).unwrap_or("bin");
-        let local = dir.join(format!("{:016x}.{ext}", fnv(path)));
+        let local = self.cached(path)?;
         if local.exists() {
             return Ok(local);
         }
@@ -383,6 +392,34 @@ impl Notes {
         }
         std::fs::rename(&part, &local).map_err(|e| Error::Internal(e.to_string()))?;
         Ok(local)
+    }
+
+    /// Where a page's file (`path` in Files) is kept on the device.
+    pub(crate) fn cached(&self, path: &str) -> Result<PathBuf, Error> {
+        let dir = self.dir.join("notes-files");
+        std::fs::create_dir_all(&dir).map_err(|e| Error::Internal(e.to_string()))?;
+        let ext = path.rsplit_once('.').map(|(_, e)| e).filter(|e| e.len() <= 8).unwrap_or("bin");
+        Ok(dir.join(format!("{:016x}.{ext}", fnv(path))))
+    }
+
+    /// The account's folder (captures' files wait in it).
+    pub(crate) fn dir(&self) -> &std::path::Path {
+        &self.dir
+    }
+
+    /// The store and the sink, for the capture module.
+    pub(crate) fn store(&self) -> &Arc<Store> {
+        &self.store
+    }
+
+    pub(crate) fn sink(&self) -> &Arc<dyn NotesSink> {
+        &self.sink
+    }
+
+    /// The open session of a page, if any (see `session_of`), for the
+    /// capture module.
+    pub(crate) fn open_session(&self, id: &str) -> Option<Arc<PageSession>> {
+        self.session_of(id)
     }
 
     /// A new, empty drawing for a page, `column` units wide (the column
@@ -478,6 +515,90 @@ impl Notes {
         self.sink.list_changed();
         Ok(())
     }
+}
+
+/// One's own first notebook one may change, if the device knows one.
+fn own_book(store: &Store) -> Result<Option<i64>, Error> {
+    Ok(store.note_books()?.into_iter().find(|b| !b.shared && b.can_edit).map(|b| b.id))
+}
+
+/// The inbox, if the device knows it: Quick Notes in one's own first
+/// notebook.
+fn inbox_on_device(store: &Store) -> Result<Option<i64>, Error> {
+    let Some(book) = own_book(store)? else { return Ok(None) };
+    Ok(store.note_sections()?.into_iter().find(|s| s.book == book && s.name == QUICK_SECTION).map(|s| s.id))
+}
+
+/// The inbox on Hearth, made when missing (with a notebook when one has
+/// none), the pages waiting for it ([`INBOX_PENDING`]) moved in. Answers
+/// its id. Hearth's notebooks are read first when the device does not
+/// know the inbox, so a device that has not listed them yet never makes
+/// a second one.
+pub(crate) async fn ensure_inbox(store: &Store, sink: &Arc<dyn NotesSink>, api: &Client) -> Result<i64, Error> {
+    let known = match inbox_on_device(store)? {
+        Some(id) => Some(id),
+        None => {
+            load_tree(store, api).await?;
+            inbox_on_device(store)?
+        }
+    };
+    let id = match known {
+        Some(id) => id,
+        None => {
+            let book = match own_book(store)? {
+                Some(b) => b,
+                None => api.notes_notebook_create(&types::NNameBodyBody { name: FIRST_NOTEBOOK.into() }).await?.id,
+            };
+            let s =
+                api.notes_section_create(book, &types::NSectionCreateInputBody { name: QUICK_SECTION.into() }).await?;
+            load_tree(store, api).await?;
+            s.id
+        }
+    };
+    store.move_note_section_pages(INBOX_PENDING, id)?;
+    sink.list_changed();
+    Ok(id)
+}
+
+/// Hearth's notebooks and sections into the store (pages of sections
+/// gone go too). Answers the sections.
+async fn load_tree(store: &Store, api: &Client) -> Result<Vec<NoteSection>, Error> {
+    let books = api.notes_notebooks().await?.notebooks;
+    let mut rows = Vec::new();
+    let mut sections = Vec::new();
+    for b in &books {
+        rows.push(NoteBook {
+            id: b.id,
+            name: b.name.clone(),
+            color: b.color.clone(),
+            path: b.path.clone(),
+            shared: b.shared,
+            owner: b.owner.clone().unwrap_or_default(),
+            can_edit: b.can_edit,
+        });
+        for s in &b.sections {
+            sections.push(NoteSection { id: s.id, book: b.id, name: s.name.clone(), color: s.color.clone() });
+        }
+    }
+    store.put_note_tree(&rows, &sections)?;
+    Ok(sections)
+}
+
+/// A page's file joined with a relative src (`../_resources/x.png`), as
+/// the web's resolvePath: the file's path in Files.
+pub fn resolve_src(page_path: &str, src: &str) -> String {
+    let mut parts: Vec<&str> = page_path.split('/').filter(|p| !p.is_empty()).collect();
+    parts.pop();
+    for s in src.split('/') {
+        match s {
+            "" | "." => {}
+            ".." => {
+                parts.pop();
+            }
+            p => parts.push(p),
+        }
+    }
+    format!("/{}", parts.join("/"))
 }
 
 /// FNV-1a: a short, stable name for a cached file.

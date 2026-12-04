@@ -442,6 +442,15 @@ pub struct PdfSaved {
     pub incremental: bool,
 }
 
+/// A scan's pages (JPEG files, in order, already turned and cropped) as
+/// one PDF written to `out`: Scan's save on both platforms.
+#[uniffi::export]
+pub fn pdf_from_scan(pages: Vec<String>, out: String) -> Result<(), PdfError> {
+    let io = |e: std::io::Error| PdfError::Io { detail: e.to_string() };
+    let bytes = pages.iter().map(std::fs::read).collect::<Result<Vec<_>, _>>().map_err(io)?;
+    std::fs::write(&out, pdf::scan_pdf(&bytes)?).map_err(io)
+}
+
 /// An open PDF.
 #[derive(uniffi::Object)]
 pub struct PdfDocument {

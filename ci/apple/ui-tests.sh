@@ -53,6 +53,8 @@ if [ -n "$sim" ]; then
   step "booting $sim ($udid)"
   xcrun simctl boot "$udid" 2>/dev/null
   xcrun simctl bootstatus "$udid" -b >/dev/null
+  # A picture of our own in Photos, the newest, for testShareFromPhotos.
+  xcrun simctl addmedia "$udid" "$root/apple/Hearth/Assets.xcassets/AppIcon.appiconset/icon-1024.png"
   configs="light:default dark:default light:xxxl dark:xxxl"
 else
   destination="platform=macOS,arch=arm64"

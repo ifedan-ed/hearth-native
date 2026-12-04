@@ -184,6 +184,9 @@ pub struct NoteRow {
 }
 
 fn row_of(l: NoteListed, now: i64, offset: i32) -> NoteRow {
+    // A capture waiting for the inbox is listed under it already.
+    let section =
+        if l.page.section == notes::INBOX_PENDING { notes::QUICK_SECTION.to_string() } else { l.section_name };
     let group = match list::group_of(l.page.updated, l.pinned, now, offset) {
         Group::Pinned => NoteGroup::Pinned,
         Group::Today => NoteGroup::Today,
@@ -204,7 +207,7 @@ fn row_of(l: NoteListed, now: i64, offset: i32) -> NoteRow {
         updated_ms: l.page.updated,
         created_ms: l.page.created,
         section_id: l.page.section,
-        section: l.section_name,
+        section,
         notebook_id: l.book,
         notebook: l.book_name,
         pinned: l.pinned,
@@ -651,25 +654,27 @@ impl NoteEditor {
 
     /// A file the page points at (`src`), as its path in Files.
     pub fn file_path(&self, src: String) -> String {
-        resolve(&self.session.path(), &src)
+        notes::resolve_src(&self.session.path(), &src)
     }
 }
 
-/// A page's file joined with a relative src (`../_resources/x.png`), as
-/// the web's resolvePath.
-fn resolve(page_path: &str, src: &str) -> String {
-    let mut parts: Vec<&str> = page_path.split('/').filter(|p| !p.is_empty()).collect();
-    parts.pop();
-    for s in src.split('/') {
-        match s {
-            "" | "." => {}
-            ".." => {
-                parts.pop();
-            }
-            p => parts.push(p),
-        }
-    }
-    format!("/{}", parts.join("/"))
+/// What was captured in one go (Quick capture, the share sheet).
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct NoteCaptureInput {
+    /// Typed or shared words; a line that is only an address is a link.
+    pub text: String,
+    /// Shared addresses.
+    pub links: Vec<String>,
+    /// Pictures on the device (the core moves them into its folder).
+    pub pictures: Vec<String>,
+    /// A recording on the device (moved likewise), or empty.
+    pub voice: String,
+    /// The system's transcription of the recording, or empty.
+    pub transcript: String,
+    /// The time of the capture, Unix milliseconds.
+    pub now_ms: i64,
+    /// The person's offset from UTC, minutes east.
+    pub utc_offset_min: i32,
 }
 
 #[uniffi::export(async_runtime = "tokio")]
@@ -752,29 +757,54 @@ impl Hearth {
 
     /// A new note: in `section` when given, else the last section used,
     /// else the first one (a notebook and section are made on Hearth when
-    /// the person has none); a Quick Note goes into Quick Notes. Answers
-    /// the page's id, on the device at once; open it with `notes_open`.
+    /// the person has none); a Quick Note goes into the inbox (Quick
+    /// Notes), at once and offline too: an inbox Hearth has not made yet
+    /// is made when the page goes up. Answers the page's id, on the device
+    /// at once; open it with `notes_open`.
     pub async fn notes_new(&self, section: Option<i64>, quick: bool) -> Result<String, CoreError> {
         let n = self.notes()?;
         let target = match (section, quick) {
             (Some(s), _) => s,
+            (None, true) => n.inbox_now()?,
             (None, false) => match n.default_section(None)? {
                 Some(s) => s,
-                None => self.signed_out_check(n.ensure_section(self.session.api(), false).await)?,
+                None => self.signed_out_check(n.ensure_section(self.session.api()).await)?,
             },
-            (None, true) => {
-                let r = n.ensure_section(self.session.api(), true).await;
-                match r {
-                    Ok(s) => s,
-                    // Offline: the usual section, filed later by hand.
-                    Err(notes::Error::Api(hearth_core_api::Error::Offline)) => {
-                        n.default_section(None)?.ok_or(CoreError::Offline)?
-                    }
-                    Err(e) => return self.signed_out_check(Err::<String, _>(e)),
-                }
-            }
         };
         Ok(n.new_page(target)?.id)
+    }
+
+    /// A capture (Quick capture, the share sheet) as a page in the inbox,
+    /// on the device at once and offline too; its pictures, recording and
+    /// links' titles and pictures are added once Hearth has the page
+    /// (`notes_send_pending`, and every refresh). Answers the page's id.
+    pub fn notes_capture(&self, capture: NoteCaptureInput) -> Result<String, CoreError> {
+        let c = notes::Capture {
+            text: capture.text,
+            links: capture.links,
+            pictures: capture.pictures.into_iter().map(Into::into).collect(),
+            voice: (!capture.voice.is_empty()).then(|| capture.voice.into()),
+            transcript: capture.transcript,
+            now_ms: capture.now_ms,
+            utc_offset_min: capture.utc_offset_min,
+        };
+        Ok(self.notes()?.capture(&c)?)
+    }
+
+    /// The inbox's section (Quick Notes), as the device knows it: 0 while
+    /// Hearth has not made it yet (its pages are listed with section 0).
+    /// A list row is in the inbox when its section is this one or 0.
+    pub fn notes_inbox(&self) -> Result<i64, CoreError> {
+        Ok(self.notes()?.inbox_now()?)
+    }
+
+    /// Sends what waits for Hearth (pages made or changed on the device,
+    /// captures' parts), without reading the lists again. Offline: kept
+    /// for the next time.
+    pub async fn notes_send_pending(&self) -> Result<(), CoreError> {
+        let n = self.notes()?;
+        let r = n.send_pending(self.session.api()).await;
+        self.signed_out_check(r)
     }
 
     /// Opens a page from the device; run its `run` for the rest.
@@ -853,7 +883,7 @@ impl Hearth {
 
 #[cfg(test)]
 mod tests {
-    use super::resolve;
+    use hearth_core_notes::resolve_src as resolve;
 
     #[test]
     fn srcs_resolve_as_the_webs() {

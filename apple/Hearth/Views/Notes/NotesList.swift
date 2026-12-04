@@ -116,11 +116,20 @@ struct NotesList: View {
         .buttonStyle(.plain)
         .tag(row.id)
         .listRowBackground(Color(NotesLook.card(colours)))
+        // Towards the end: pins; in Quick Notes it files the capture into
+        // a notebook instead (one swipe out of the inbox).
         .swipeActions(edge: .leading) {
-            Button { notes.pin(row.id, !row.pinned) } label: {
-                Label { Text(row.pinned ? "Unpin" : "Pin") } icon: { Image(row.pinned ? "ic_note_unpin" : "ic_note_pin") }
+            if notes.inInbox(row) {
+                Button { moving = row.id } label: {
+                    Label { Text("Move") } icon: { Image("ic_note_move") }
+                }
+                .tint(Color(colours.folder))
+            } else {
+                Button { notes.pin(row.id, !row.pinned) } label: {
+                    Label { Text(row.pinned ? "Unpin" : "Pin") } icon: { Image(row.pinned ? "ic_note_unpin" : "ic_note_pin") }
+                }
+                .tint(Color(colours.accent))
             }
-            .tint(Color(colours.accent))
         }
         .swipeActions(edge: .trailing) {
             Button(role: .destructive) { deleteAsked = row.id } label: {

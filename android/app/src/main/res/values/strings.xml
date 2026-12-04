@@ -239,6 +239,21 @@
     <string name="eraser">Eraser</string>
     <string name="undo">Undo</string>
     <string name="redo">Redo</string>
+    <!-- Scan's arrange grid and save (files/ScanScreen.kt). -->
+    <string name="add_pages">Add pages</string>
+    <string name="rotate">Rotate</string>
+    <string name="crop">Crop</string>
+    <string name="page_n">Page %1$d</string>
+    <string name="move_earlier">Move earlier</string>
+    <string name="move_later">Move later</string>
+    <!-- Quick capture (notes/Capture.kt) and the share sheet's capture. -->
+    <string name="quick_capture">Quick capture</string>
+    <string name="capture_hint">Text or link</string>
+    <string name="photos">Photos</string>
+    <string name="record">Record</string>
+    <string name="stop">Stop</string>
+    <string name="voice_note">Voice note</string>
+    <string name="added_to_quick_notes">Added to Quick Notes</string>
     <plurals name="notes_n">
         <item quantity="one">%1$d note</item>
         <item quantity="other">%1$d notes</item>

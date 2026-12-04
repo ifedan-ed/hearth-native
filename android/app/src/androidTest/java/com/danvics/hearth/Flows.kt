@@ -60,7 +60,9 @@ object Flows {
             waitUntil(WAIT) {
                 if (onAllNodes(hasTestTag("places")).fetchSemanticsNodes().isNotEmpty()) return@waitUntil true
                 if (onAllNodes(hasTestTag("nav:files")).fetchSemanticsNodes().size == 1) {
-                    onNodeWithTag("nav:files").performClick()
+                    // The pill can go between the look and the tap (a
+                    // keyboard coming up): the loop looks again.
+                    runCatching { onNodeWithTag("nav:files").performClick() }
                 } else if (keyboardShown()) {
                     shell("input keyevent 4")
                 }

@@ -30,6 +30,9 @@
 //!     `GET /api/v1/events`), files beside the pages, and
 //!     `POST /standin/notes/web-edit` `{"page", "append"}`: another person
 //!     adding a line on the web, relayed to the page's viewers;
+//!   - a web page to capture (`GET /standin/link`, with Open Graph tags,
+//!     and its picture `/standin/link-picture.png`), for Quick capture's
+//!     links;
 //!   - native releases for the in-app updater (releases.rs): nothing until
 //!     a test offers a build with `POST /standin/release` (and nothing
 //!     again after `{"case":"none"}`; `/standin/reset` leaves the offer, so
@@ -388,6 +391,23 @@ impl State {
                 Response::from_string("")
                     .with_status_code(303)
                     .with_header(Header::from_bytes("Location", to).unwrap()),
+            );
+        }
+        // A web page someone shares into Notes (Quick capture): its Open
+        // Graph title and picture are what the core reads for the page.
+        if *m == Method::Get && path == "/standin/link" {
+            let page = "<!doctype html><html><head><title>Plain title</title>\
+                 <meta property='og:title' content='Autumn walk in the hills'>\
+                 <meta property='og:image' content='/standin/link-picture.png'></head><body>A walk</body></html>";
+            return Some(
+                Response::from_string(page)
+                    .with_header(Header::from_bytes("Content-Type", "text/html; charset=utf-8").unwrap()),
+            );
+        }
+        if *m == Method::Get && path == "/standin/link-picture.png" {
+            return Some(
+                Response::from_data(png::picture(240, 160, [214, 120, 60], [90, 140, 200]))
+                    .with_header(Header::from_bytes("Content-Type", "image/png").unwrap()),
             );
         }
         if *m == Method::Get && !path.starts_with("/api/") {

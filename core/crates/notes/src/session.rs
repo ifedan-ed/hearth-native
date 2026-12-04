@@ -247,6 +247,25 @@ impl PageSession {
         Ok((!fix.is_empty()).then_some(fix))
     }
 
+    /// Lines added at the end of the page by the core's own work (a
+    /// capture's picture once Hearth has it): made as an edit, and handed
+    /// to an open editor as a change from elsewhere. A page whose only
+    /// line is empty takes them in its place.
+    pub fn append(&self, lines: Vec<Block>) -> Result<(), Error> {
+        let before = self.blocks();
+        let blank = before.len() == 1 && before[0].kind.has_text() && before[0].plain().trim().is_empty();
+        let (at, remove) = if blank { (0, 1) } else { (before.len(), 0) };
+        self.edit(at, remove, lines)?;
+        let id = {
+            let mut g = self.lock();
+            let splice = blocks::diff(&before, &g.blocks);
+            g.remote.push(splice);
+            g.id.clone()
+        };
+        self.sink.page_changed(&id);
+        Ok(())
+    }
+
     /// Renames the page (the editor's first line).
     pub fn set_title(&self, title: &str) {
         let mut g = self.lock();
@@ -458,6 +477,14 @@ impl PageSession {
             let g = self.lock();
             let title = if g.title.trim().is_empty() { first_line(&g.doc) } else { g.title.clone() };
             (g.id.clone(), g.section, title, g.title.clone(), g.doc.clone())
+        };
+        // A page waiting for the inbox: Hearth makes the inbox first.
+        let section = if section == crate::sync::INBOX_PENDING {
+            let inbox = crate::sync::ensure_inbox(&self.store, &self.sink, api).await?;
+            self.lock().section = inbox;
+            inbox
+        } else {
+            section
         };
         let p = api
             .notes_page_create(section, &types::NewNotePage { title: title.clone(), doc: Some(to_api_doc(&doc)) })
