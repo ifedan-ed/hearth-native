@@ -7,6 +7,7 @@ import android.graphics.Paint
 import android.net.Uri
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.TouchInjectionScope
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
@@ -95,10 +96,13 @@ class ScanTest {
 
     /** Page [from] lifted by a long press and dragged over each page of
      *  [over] in turn (positions as laid out before the drag, counted
-     *  from 1), dropped on the last. The long press's timeout runs on the
-     *  test's clock, which stands still while one performTouchInput sends
-     *  its events: the clock is moved on between the press and the drag. */
-    private fun drag(from: Int, vararg over: Int) {
+     *  from 1), dropped on the last. With [rest] the finger rests on each
+     *  page for a frame, as a slow finger does; without, the whole drag is
+     *  one swipe with no frame between its moves (a finger faster than
+     *  the screen). The long press's timeout runs on the test's clock,
+     *  which stands still while one performTouchInput sends its events:
+     *  the clock is moved on between the press and the drag. */
+    private fun drag(from: Int, vararg over: Int, rest: Boolean = true) {
         val grid = compose.onNodeWithTag("scan-grid").fetchSemanticsNode().boundsInRoot.topLeft
         fun at(n: Int) = compose.onNodeWithTag("scan-page:$n").fetchSemanticsNode().boundsInRoot.center - grid
         val start = at(from)
@@ -106,19 +110,24 @@ class ScanTest {
         compose.onNodeWithTag("scan-grid").performTouchInput { down(start) }
         compose.mainClock.advanceTimeBy(1_000)
         compose.onNodeWithTag("scan-grid").performTouchInput { moveTo(start + Offset(-8f, 0f), delayMillis = 50) }
-        // In steps, as a finger goes, resting on each page passed: the
-        // grid is laid out again while the finger rests (a frame between
-        // the moves, as on a phone).
         var here = start
-        for (stop in stops) {
-            compose.onNodeWithTag("scan-grid").performTouchInput {
-                for (k in 1..8) moveTo(here + (stop - here) * (k / 8f), delayMillis = 30)
-                moveTo(stop + Offset(-4f, 0f), delayMillis = 100)
-            }
-            compose.waitForIdle()
+        val path: TouchInjectionScope.(Offset) -> Unit = { stop ->
+            for (k in 1..8) moveTo(here + (stop - here) * (k / 8f), delayMillis = 15)
+            moveTo(stop + Offset(-4f, 0f), delayMillis = 15)
             here = stop + Offset(-4f, 0f)
         }
-        compose.onNodeWithTag("scan-grid").performTouchInput { up() }
+        if (rest) {
+            for (stop in stops) {
+                compose.onNodeWithTag("scan-grid").performTouchInput { path(stop) }
+                compose.waitForIdle()
+            }
+            compose.onNodeWithTag("scan-grid").performTouchInput { up() }
+        } else {
+            compose.onNodeWithTag("scan-grid").performTouchInput {
+                for (stop in stops) path(stop)
+                up()
+            }
+        }
     }
 
     /** Whether page [n] shows the picture tagged [tag]. The page is
@@ -192,6 +201,16 @@ class ScanTest {
             }
             compose.waitForIdle()
             Device.shot("scan-reordered")
+            // Back to the end in one fast swipe over pages 2 and 3: every
+            // place is right, not only the last.
+            compose.waitUntil(WAIT) { pageShows(4, "scan-id:2") }
+            assertFalse(pageShows(4, "scan-id:3"))
+            drag(1, 2, 3, 4, rest = false)
+            compose.waitUntil(WAIT) {
+                pageShows(1, "scan-id:1") && pageShows(2, "scan-id:0") && pageShows(3, "scan-id:2") && pageShows(4, "scan-id:3")
+            }
+            compose.waitForIdle()
+            Device.shot("scan-reordered-fast")
             // Then one deleted: three.
             shown("scan-page:4")
             compose.onNodeWithTag("scan-page:4").performClick()

@@ -198,7 +198,7 @@ private fun PageGrid(
     form: @Composable () -> Unit,
 ) {
     val grid = rememberLazyGridState()
-    // The page being dragged and how far it is from where it was laid out.
+    // The page being dragged and how far it is drawn from its place.
     var dragged by remember { mutableStateOf<Long?>(null) }
     var drift by remember { mutableStateOf(Offset.Zero) }
     val earlier = stringResource(R.string.move_earlier)
@@ -210,47 +210,48 @@ private fun PageGrid(
     LazyVerticalGrid(
         GridCells.Adaptive(104.dp),
         modifier.fillMaxWidth().testTag("scan-grid").pointerInput(Unit) {
-            // The place a move put the page in, until the grid is laid out
-            // with it there: the finger can move again before the next
-            // frame, and the old layout and page list would then measure
-            // the next move from where the page no longer is.
-            var settling: Int? = null
+            // A drag works on places, not on the pages drawn there: the
+            // grid's cell at each index stays where it is when pages are
+            // reordered, so the layout of the last frame says which place
+            // the finger is over even when the finger outruns the frames.
+            // The order during the drag is kept here, as the moves made
+            // it; the page list itself is redrawn only at the next frame.
+            var order = emptyList<Long>()
+            var finger = Offset.Zero
+            // Where on the page it was taken, from its centre.
+            var grip = Offset.Zero
+            fun cell(at: Offset) = grid.layoutInfo.visibleItemsInfo.firstOrNull { item ->
+                item.index < order.size &&
+                    at.x.toInt() in item.offset.x until item.offset.x + item.size.width &&
+                    at.y.toInt() in item.offset.y until item.offset.y + item.size.height
+            }
+            fun centreOf(index: Int): Offset? = grid.layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }
+                ?.let { Offset(it.offset.x + it.size.width / 2f, it.offset.y + it.size.height / 2f) }
+            fun end() { dragged = null; drift = Offset.Zero }
             detectDragGesturesAfterLongPress(
                 onDragStart = { at ->
-                    val hit = grid.layoutInfo.visibleItemsInfo.firstOrNull { item ->
-                        at.x.toInt() in item.offset.x until item.offset.x + item.size.width &&
-                            at.y.toInt() in item.offset.y until item.offset.y + item.size.height
-                    }
-                    dragged = (hit?.key as? Long)
+                    order = current.map { it.id }
+                    val hit = cell(at)
+                    dragged = hit?.let { order[it.index] }
+                    finger = at
+                    grip = hit?.let { at - centreOf(it.index)!! } ?: Offset.Zero
                     drift = Offset.Zero
                 },
                 onDrag = { change, by ->
                     change.consume()
                     val id = dragged ?: return@detectDragGesturesAfterLongPress
-                    drift += by
-                    val from = current.indexOfFirst { it.id == id }
-                    val me = grid.layoutInfo.visibleItemsInfo.firstOrNull { it.key == id } ?: return@detectDragGesturesAfterLongPress
-                    settling?.let { place ->
-                        if (me.index != place || from != place) return@detectDragGesturesAfterLongPress
-                        settling = null
-                    }
-                    val centre = Offset(me.offset.x + me.size.width / 2f, me.offset.y + me.size.height / 2f) + drift
-                    val over = grid.layoutInfo.visibleItemsInfo.firstOrNull { item ->
-                        item.key is Long && item.key != id &&
-                            centre.x.toInt() in item.offset.x until item.offset.x + item.size.width &&
-                            centre.y.toInt() in item.offset.y until item.offset.y + item.size.height
-                    } ?: return@detectDragGesturesAfterLongPress
-                    val to = current.indexOfFirst { it.id == over.key }
-                    if (from >= 0 && to >= 0) {
-                        // The page now lies where it is drawn: the drift
-                        // starts again from its new place.
-                        drift += Offset((me.offset.x - over.offset.x).toFloat(), (me.offset.y - over.offset.y).toFloat())
+                    finger += by
+                    val from = order.indexOf(id)
+                    val to = cell(finger)?.index
+                    if (to != null && to != from) {
+                        order = order.toMutableList().apply { add(to, removeAt(from)) }
                         move(from, to)
-                        settling = to
                     }
+                    // The page drawn under the finger, from its place.
+                    centreOf(order.indexOf(id))?.let { drift = finger - grip - it }
                 },
-                onDragEnd = { dragged = null; drift = Offset.Zero; settling = null },
-                onDragCancel = { dragged = null; drift = Offset.Zero; settling = null },
+                onDragEnd = { end() },
+                onDragCancel = { end() },
             )
         },
         state = grid,
