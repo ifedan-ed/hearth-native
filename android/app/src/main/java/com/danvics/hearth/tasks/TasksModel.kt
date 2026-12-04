@@ -54,7 +54,7 @@ class TasksModel(
         private set
 
     /** Its order (a list's; Today and Upcoming are by due whatever it is). */
-    var sort by mutableStateOf(TaskSortArg.Manual)
+    var sort by mutableStateOf(TaskSortArg.MANUAL)
         private set
 
     /** Finished tasks shown under the open ones. */

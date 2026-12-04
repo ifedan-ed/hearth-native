@@ -53,6 +53,8 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.input.ImeAction
@@ -193,6 +195,7 @@ fun listColour(c: String): Color = if (c.length == 7 && c.startsWith("#")) hex(c
  * sections), drawn from the device in the first frame, with quick add at
  * the foot. [onViews] opens the views (phones).
  */
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 private fun TaskListScreen(model: TasksModel, quickAsked: Int, onBack: (() -> Unit)?, onViews: (() -> Unit)?) {
     val words = TaskText.Words(stringResource(R.string.today), stringResource(R.string.tomorrow), stringResource(R.string.yesterday))
@@ -212,7 +215,9 @@ private fun TaskListScreen(model: TasksModel, quickAsked: Int, onBack: (() -> Un
     val list = model.view as? TaskViewArg.List
     val writable = list == null || (listOfNotNull(model.nav.inbox) + model.nav.lists).firstOrNull { it.id == list.id }?.writable != false
 
-    Column(Modifier.fillMaxSize().testTag("tasks")) {
+    // The tags as resource ids too, so the speed lane (uiautomator) finds
+    // quick add by its id.
+    Column(Modifier.fillMaxSize().semantics { testTagsAsResourceId = true }.testTag("tasks")) {
         HearthTopBar(title, onBack = onBack) {
             if (onViews != null) {
                 IconButton(onClick = onViews, modifier = Modifier.testTag("task-views-open")) {
@@ -250,8 +255,8 @@ private fun ViewMenu(model: TasksModel, canSections: Boolean, onNewSection: () -
         }
         DropdownMenu(open, onDismissRequest = { open = false }) {
             val sorts = listOf(
-                TaskSortArg.Manual to R.string.sort_manual, TaskSortArg.Due to R.string.sort_due,
-                TaskSortArg.Priority to R.string.sort_priority, TaskSortArg.Title to R.string.sort_title,
+                TaskSortArg.MANUAL to R.string.sort_manual, TaskSortArg.DUE to R.string.sort_due,
+                TaskSortArg.PRIORITY to R.string.sort_priority, TaskSortArg.TITLE to R.string.sort_title,
             )
             for ((s, label) in sorts) {
                 DropdownMenuItem(
@@ -420,7 +425,7 @@ private fun QuickAdd(model: TasksModel, quickAsked: Int, today: LocalDate, words
     LaunchedEffect(quickAsked) { if (quickAsked > 0) runCatching { focus.requestFocus() } }
     val highlight = MaterialTheme.colorScheme.primary
     val reading = model.reading
-    val add = {
+    val add: () -> Unit = {
         QuickAddSpan.begin()
         model.add()?.let(onAdded)
     }

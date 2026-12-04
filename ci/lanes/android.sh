@@ -429,12 +429,9 @@ tasks_speed() {
     adb shell input keyevent KEYCODE_BACK; sleep 1
   done
   tap Tasks || true; sleep 2
-  # Quick add at the foot (its placeholder, or the foot of the screen).
-  if ! tap "Add task"; then
-    local size; size=$(adb shell wm size | tr -d '\r' | sed -n 's/.*: \([0-9]*\)x\([0-9]*\)$/\1 \2/p' | tail -1)
-    read -r sw sh <<<"$size"
-    adb shell input tap $((sw / 2)) $((sh * 90 / 100))
-  fi
+  # Quick add at the foot, by its id (the Tasks screen gives its tags
+  # to uiautomator as resource ids).
+  tap_id quick-add || { failed+=(tasks-speed-quick-add); echo "Tasks' quick add not found" >&2; adb install -r -d "$apks/debug/app-debug.apk" >/dev/null; return 0; }
   sleep 1
   for i in 1 2 3 4 5; do
     adb shell input text "Speed%sline%s$i"; sleep 1
@@ -559,6 +556,18 @@ tap() {
   local pick=head; [ "${2:-}" = last ] && pick=tail
   local b; b=$(adb shell cat /data/local/tmp/ui.xml | grep -o "text=\"$1\"[^>]*bounds=\"[^\"]*\"" | sed 's/.*bounds="\[\([0-9]*\),\([0-9]*\)\]\[\([0-9]*\),\([0-9]*\)\]"/\1 \2 \3 \4/' | $pick -1 || true)
   [ -n "$b" ] || { echo "nothing shows \"$1\"" >&2; return 1; }
+  read -r x1 y1 x2 y2 <<<"$b"
+  adb shell input tap $(((x1 + x2) / 2)) $(((y1 + y2) / 2))
+}
+
+# tap_id ID: taps the element whose resource id is ID (a Compose test
+# tag, where the screen hands its tags to uiautomator); fails when none
+# shows.
+tap_id() {
+  wait_past_anr
+  adb shell uiautomator dump /data/local/tmp/ui.xml >/dev/null 2>&1 || true
+  local b; b=$(adb shell cat /data/local/tmp/ui.xml | grep -o "resource-id=\"$1\"[^>]*bounds=\"[^\"]*\"" | sed 's/.*bounds="\[\([0-9]*\),\([0-9]*\)\]\[\([0-9]*\),\([0-9]*\)\]"/\1 \2 \3 \4/' | head -1 || true)
+  [ -n "$b" ] || { echo "nothing has the id \"$1\"" >&2; return 1; }
   read -r x1 y1 x2 y2 <<<"$b"
   adb shell input tap $(((x1 + x2) / 2)) $(((y1 + y2) / 2))
 }

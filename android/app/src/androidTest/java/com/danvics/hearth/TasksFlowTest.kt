@@ -107,7 +107,7 @@ class TasksFlowTest {
             compose.onNodeWithTag("quick-add").performImeAction()
             compose.task("Call Ada")
             Device.shot("tasks-added")
-            val ada = core.tasksView(TaskViewArg.Upcoming, TaskSortArg.Manual, false, System.currentTimeMillis(), 0).groups.flatMap { it.rows }.first { it.summary == "Call Ada" }
+            val ada = core.tasksView(TaskViewArg.Upcoming, TaskSortArg.MANUAL, false, System.currentTimeMillis(), 0).groups.flatMap { it.rows }.first { it.summary == "Call Ada" }
             assertEquals(1, ada.due?.dayOffset)
             assertEquals(1.toUByte(), ada.priority)
             // Into another list and section, by its words.
