@@ -41,6 +41,8 @@ class OfficeDocsTest {
     fun onlyOfficeDocumentsAreTaken() {
         assertTrue(OfficeDocs.accepts("Minutes.DOCX", null))
         assertTrue(OfficeDocs.accepts(null, "application/vnd.oasis.opendocument.spreadsheet"))
+        assertTrue(OfficeDocs.accepts(null, "application/vnd.ms-word.document.macroenabled.12"))
+        assertTrue(OfficeDocs.accepts(null, "application/vnd.ms-excel.sheet.macroEnabled.12"))
         assertTrue(OfficeDocs.accepts("deck.pptx", "application/octet-stream"))
         assertFalse(OfficeDocs.accepts("photo.jpg", "image/jpeg"))
         assertFalse(OfficeDocs.accepts(null, null))

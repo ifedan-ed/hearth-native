@@ -117,7 +117,9 @@ object OfficeDocs {
     /** Whether a file named [name] or of [mime] is one Hearth takes from
      *  other apps: a kind Office edits (the manifest's filter). */
     fun accepts(name: String?, mime: String?): Boolean =
-        name?.substringAfterLast('.', "")?.lowercase() in WebKind.OFFICE || mime in MIMES
+        // MIME types compared in lower case, as Android keeps them (MIMES
+        // and the manifest's filter are written so).
+        name?.substringAfterLast('.', "")?.lowercase() in WebKind.OFFICE || mime?.lowercase() in MIMES
 
     /** The document another app opened (VIEW) or shared (SEND) with
      *  Hearth, or null for any other intent. */
@@ -162,21 +164,21 @@ object OfficeDocs {
     /** The MIME types the manifest names for Open in Hearth. */
     val MIMES = setOf(
         "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-        "application/vnd.ms-word.document.macroEnabled.12",
+        "application/vnd.ms-word.document.macroenabled.12",
         "application/vnd.openxmlformats-officedocument.wordprocessingml.template",
         "application/msword",
         "application/vnd.oasis.opendocument.text",
         "application/vnd.oasis.opendocument.text-template",
         "application/rtf", "text/rtf",
         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        "application/vnd.ms-excel.sheet.macroEnabled.12",
+        "application/vnd.ms-excel.sheet.macroenabled.12",
         "application/vnd.openxmlformats-officedocument.spreadsheetml.template",
         "application/vnd.ms-excel",
         "application/vnd.oasis.opendocument.spreadsheet",
         "application/vnd.oasis.opendocument.spreadsheet-template",
         "text/csv", "text/comma-separated-values",
         "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-        "application/vnd.ms-powerpoint.presentation.macroEnabled.12",
+        "application/vnd.ms-powerpoint.presentation.macroenabled.12",
         "application/vnd.openxmlformats-officedocument.presentationml.template",
         "application/vnd.openxmlformats-officedocument.presentationml.slideshow",
         "application/vnd.ms-powerpoint",
