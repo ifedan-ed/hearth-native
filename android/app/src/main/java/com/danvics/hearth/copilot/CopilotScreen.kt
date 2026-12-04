@@ -331,6 +331,8 @@ private fun Composer(model: CopilotModel, pickFile: (onPick: (Long) -> Unit) -> 
         model.returned?.let { if (text.isEmpty()) text = it; model.returned = null }
     }
     var models by remember { mutableStateOf(false) }
+    // Sent: the keyboard goes, so the answer has the screen to stream on.
+    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Surface(Modifier.widthIn(max = 760.dp).fillMaxWidth(), shape = RoundedCornerShape(24.dp), color = hearthColours.fill) {
             Column(Modifier.padding(6.dp)) {
@@ -384,7 +386,7 @@ private fun Composer(model: CopilotModel, pickFile: (onPick: (Long) -> Unit) -> 
                         }
                     } else {
                         FilledIconButton(
-                            onClick = { model.send(text); text = "" },
+                            onClick = { model.send(text); text = ""; keyboard?.hide() },
                             enabled = text.isNotBlank(),
                             modifier = Modifier.testTag("copilot-send"),
                         ) { Icon(painterResource(R.drawable.ic_send), stringResource(R.string.copilot_send)) }

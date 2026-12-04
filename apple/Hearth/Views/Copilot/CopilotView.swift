@@ -400,6 +400,9 @@ private struct Composer: View {
     let model: CopilotModel
     let attach: () -> Void
     @State private var text = ""
+    /// The field's focus: let go on Send, so the keyboard goes and the
+    /// answer has the screen to stream on.
+    @FocusState private var typing: Bool
     @Environment(\.colours) private var colours
 
     var body: some View {
@@ -420,6 +423,7 @@ private struct Composer: View {
                 .lineLimit(1...6)
                 .textFieldStyle(.plain)
                 .padding(.horizontal, 8)
+                .focused($typing)
                 .accessibilityIdentifier("copilot.field")
             HStack {
                 Button(action: attach) { Label { Text("Attach") } icon: { Image("ic_attach") } }
@@ -447,6 +451,7 @@ private struct Composer: View {
                     Button {
                         model.send(text)
                         text = ""
+                        typing = false
                     } label: { Label { Text("Send") } icon: { Image("ic_send") } }
                         .labelStyle(.iconOnly)
                         .buttonStyle(.borderedProminent)

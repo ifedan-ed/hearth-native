@@ -83,6 +83,9 @@ class CopilotFlowTest {
             Device.shot("copilot-answer")
             compose.onNodeWithTag("copilot-turns").performScrollToNode(hasTestTag("copilot-card-page"))
             Device.shot("copilot-page-card")
+            // The answer's actions may sit off screen below the card (and
+            // the keyboard): brought into view before the tap.
+            compose.onNodeWithTag("copilot-turns").performScrollToNode(hasTestTag("copilot-summary-open"))
             compose.onNodeWithTag("copilot-summary-open").performClick()
             compose.until("copilot-summary")
             Device.shot("copilot-summary")
