@@ -28,8 +28,9 @@
 #   android-ui     the lane's UI tests and screenshots on the worker's
 #                  own emulator (a phone; HN_DEVICE=tablet the tablet),
 #                  light, dark and large, against the stand-in on the
-#                  worker; HN_ONLY and HN_CLASS as on the test machine, taken from
-#                  this script's environment
+#                  worker; HN_CLASS as on the test machine, and HN_ONLY=talk, dav,
+#                  notes or transfer-budgets (any other HN_ONLY is
+#                  refused), taken from this script's environment
 #
 # What goes up is a folder made here, never the checkout itself: the
 # commit's files (git archive), the PDF engine at the commit's
@@ -108,6 +109,20 @@ case "$job" in
   android-quick | android-ui) platform=android ;;
   *) echo "unknown job $job ($jobs)" >&2; exit 2 ;;
 esac
+# HN_ONLY is refused unless the job acts on it: android-ui knows only the
+# values ci/eas/android-job.sh and the lane's attached step handle, and
+# any other value would quietly run the whole suite. Keep this list in
+# step with those two. For one flow, HN_CLASS names its test class.
+if [ -n "${HN_ONLY:-}" ]; then
+  only_known="talk dav notes transfer-budgets"
+  [ "$job" = android-ui ] ||
+    { echo "HN_ONLY is for android-ui only; $job does not read it" >&2; exit 2; }
+  case " $only_known " in
+    *" $HN_ONLY "*) ;;
+    *) echo "HN_ONLY=$HN_ONLY is not one android-ui honours ($only_known);" \
+      "for one flow use HN_CLASS=com.danvics.hearth.<Name>FlowTest" >&2; exit 2 ;;
+  esac
+fi
 # shellcheck source=/dev/null
 . "$here/ci/eas/settings.sh"
 
