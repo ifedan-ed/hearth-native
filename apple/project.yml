@@ -91,10 +91,13 @@ targets:
         CODE_SIGN_ENTITLEMENTS[sdk=iphone*]: Hearth/Hearth-iOS.entitlements
         CODE_SIGN_ENTITLEMENTS[sdk=macosx*]: Hearth/Hearth-macOS.entitlements
         # Office documents opened from other apps arrive as copies on
-        # iPhone and iPad (OfficeDocuments hands them over): NO there. macOS
-        # refuses NO for this key, so the Mac app leaves it out.
+        # iPhone and iPad (OfficeDocuments hands them over): NO there.
+        # macOS refuses NO, and with the key left out the Mac build still
+        # failed on NO (quick 7bc5b2bc): YES there, where the document
+        # types only let Finder hand a file to Hearth, which copies it in.
         INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace[sdk=iphoneos*]: NO
         INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace[sdk=iphonesimulator*]: NO
+        INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace[sdk=macosx*]: YES
   HearthFiles:
     type: app-extension
     supportedDestinations: [iOS]
