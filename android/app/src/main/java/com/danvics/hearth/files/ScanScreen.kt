@@ -42,6 +42,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -57,10 +58,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -73,6 +76,8 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.WindowCompat
 import com.danvics.hearth.R
 import com.danvics.hearth.notes.ActionSheet
 import com.danvics.hearth.ui.NavRow
@@ -123,6 +128,7 @@ fun ScanSaveDialog(model: FilesModel, scan: Scan, initialFolder: String, onDone:
     }
 
     Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        BarsOver(MaterialTheme.colorScheme.background)
         Surface(Modifier.fillMaxSize().testTag("scan-screen"), color = MaterialTheme.colorScheme.background) {
             Column(Modifier.fillMaxSize().statusBarsPadding()) {
                 val bg = MaterialTheme.colorScheme.background
@@ -276,6 +282,22 @@ private fun PageGrid(
         }
         item(key = "add") { AddCell(onAdd) }
         item(key = "form", span = { GridItemSpan(maxLineSpan) }) { form() }
+    }
+}
+
+/** The system bars' icons of a full-screen dialog, dark over a light
+ *  [background] and light over a dark one: the dialog's window has bars of
+ *  its own, white-iconed unless told (light mode lost its clock). */
+@Composable
+private fun BarsOver(background: Color) {
+    val view = LocalView.current
+    val light = background.luminance() > 0.5f
+    SideEffect {
+        val window = (view.parent as? DialogWindowProvider)?.window ?: return@SideEffect
+        WindowCompat.getInsetsController(window, view).apply {
+            isAppearanceLightStatusBars = light
+            isAppearanceLightNavigationBars = light
+        }
     }
 }
 
