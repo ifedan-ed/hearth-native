@@ -67,21 +67,15 @@ class TalkFlowTest {
             compose.waitUntilAtLeastOneExists(hasTestTag("reaction:local-1:👍"), 5_000)
 
             // A photo full screen; a tap closes it.
-            // The column can still move after the scroll: the keyboard from
-            // sending is still up, and its last resize settles the list to
-            // its foot, taking the photo out of the tree before the tap (the
-            // Dell's and GitHub's dark look, 2026-12-03; EAS's light look,
-            // 2026-12-04, where it went between the check and the tap). The
-            // scroll and the tap are repeated, half a second apart, until
-            // the tap lands; the last try's failure is the test's.
-            for (attempt in 1..5) {
-                compose.onNodeWithTag("messages").performScrollToNode(hasTestTag("picture:ada-103"))
-                compose.waitForIdle()
-                val tapped = runCatching { compose.onNodeWithTag("picture:ada-103").performClick() }
-                if (tapped.isSuccess) break
-                if (attempt == 5) tapped.getOrThrow()
-                Thread.sleep(500)
-            }
+            // The keyboard from sending may still be going down: its last
+            // resize moves the message list (the test machine's and GitHub's dark
+            // look, 2026-12-03; EAS's light look, 2026-12-04). The list is
+            // waited on until it is still, then scrolled to the photo,
+            // which is waited on until still, and tapped once.
+            compose.untilStill("messages")
+            compose.onNodeWithTag("messages").performScrollToNode(hasTestTag("picture:ada-103"))
+            compose.untilStill("picture:ada-103")
+            compose.onNodeWithTag("picture:ada-103").performClick()
             compose.until("viewer")
             Shots.shot("chat-photo")
             compose.onNodeWithTag("viewer").performClick()
