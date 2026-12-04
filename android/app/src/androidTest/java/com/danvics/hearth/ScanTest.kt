@@ -105,17 +105,20 @@ class ScanTest {
         val stops = over.map(::at)
         compose.onNodeWithTag("scan-grid").performTouchInput { down(start) }
         compose.mainClock.advanceTimeBy(1_000)
-        compose.onNodeWithTag("scan-grid").performTouchInput {
-            moveTo(start + Offset(-8f, 0f), delayMillis = 50)
-            // In steps, as a finger goes, resting on each page passed.
-            var here = start
-            for (stop in stops) {
+        compose.onNodeWithTag("scan-grid").performTouchInput { moveTo(start + Offset(-8f, 0f), delayMillis = 50) }
+        // In steps, as a finger goes, resting on each page passed: the
+        // grid is laid out again while the finger rests (a frame between
+        // the moves, as on a phone).
+        var here = start
+        for (stop in stops) {
+            compose.onNodeWithTag("scan-grid").performTouchInput {
                 for (k in 1..8) moveTo(here + (stop - here) * (k / 8f), delayMillis = 30)
-                moveTo(stop + Offset(-4f, 0f), delayMillis = 150)
-                here = stop + Offset(-4f, 0f)
+                moveTo(stop + Offset(-4f, 0f), delayMillis = 100)
             }
-            up()
+            compose.waitForIdle()
+            here = stop + Offset(-4f, 0f)
         }
+        compose.onNodeWithTag("scan-grid").performTouchInput { up() }
     }
 
     /** Whether page [n] shows the picture tagged [tag]. The page is

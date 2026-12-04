@@ -210,6 +210,11 @@ private fun PageGrid(
     LazyVerticalGrid(
         GridCells.Adaptive(104.dp),
         modifier.fillMaxWidth().testTag("scan-grid").pointerInput(Unit) {
+            // The place a move put the page in, until the grid is laid out
+            // with it there: the finger can move again before the next
+            // frame, and the old layout and page list would then measure
+            // the next move from where the page no longer is.
+            var settling: Int? = null
             detectDragGesturesAfterLongPress(
                 onDragStart = { at ->
                     val hit = grid.layoutInfo.visibleItemsInfo.firstOrNull { item ->
@@ -225,6 +230,10 @@ private fun PageGrid(
                     drift += by
                     val from = current.indexOfFirst { it.id == id }
                     val me = grid.layoutInfo.visibleItemsInfo.firstOrNull { it.key == id } ?: return@detectDragGesturesAfterLongPress
+                    settling?.let { place ->
+                        if (me.index != place || from != place) return@detectDragGesturesAfterLongPress
+                        settling = null
+                    }
                     val centre = Offset(me.offset.x + me.size.width / 2f, me.offset.y + me.size.height / 2f) + drift
                     val over = grid.layoutInfo.visibleItemsInfo.firstOrNull { item ->
                         item.key is Long && item.key != id &&
@@ -237,10 +246,11 @@ private fun PageGrid(
                         // starts again from its new place.
                         drift += Offset((me.offset.x - over.offset.x).toFloat(), (me.offset.y - over.offset.y).toFloat())
                         move(from, to)
+                        settling = to
                     }
                 },
-                onDragEnd = { dragged = null; drift = Offset.Zero },
-                onDragCancel = { dragged = null; drift = Offset.Zero },
+                onDragEnd = { dragged = null; drift = Offset.Zero; settling = null },
+                onDragCancel = { dragged = null; drift = Offset.Zero; settling = null },
             )
         },
         state = grid,
