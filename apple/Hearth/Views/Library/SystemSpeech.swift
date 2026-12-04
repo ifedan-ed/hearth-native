@@ -97,6 +97,7 @@ final class AloudNowPlaying {
             MPMediaItemPropertyTitle: title,
             MPMediaItemPropertyArtist: author,
             MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.audio.rawValue,
+            MPNowPlayingInfoPropertyPlaybackRate: 1.0,
         ]
         if let cover {
             info[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: cover.size) { _ in cover }
@@ -104,9 +105,13 @@ final class AloudNowPlaying {
         MPNowPlayingInfoCenter.default().nowPlayingInfo = info
     }
 
-    /// Playing or paused, for the lock screen's button.
+    /// Playing or paused, for the lock screen's button (iOS reads it from
+    /// the playback rate).
     func playing(_ on: Bool) {
-        MPNowPlayingInfoCenter.default().playbackState = on ? .playing : .paused
+        let center = MPNowPlayingInfoCenter.default()
+        guard var info = center.nowPlayingInfo else { return }
+        info[MPNowPlayingInfoPropertyPlaybackRate] = on ? 1.0 : 0.0
+        center.nowPlayingInfo = info
     }
 
     /// The run ended: the controls and Now Playing go.

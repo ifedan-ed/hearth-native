@@ -99,8 +99,10 @@ struct ReaderScreen: View {
     }
 
     /// Invisible elements whose values the UI tests read: the first words
-    /// on the page, and the sentence read aloud.
-    private var probes: some View {
+    /// on the page, and the sentence read aloud. Test builds only (VoiceOver
+    /// reads the page itself).
+    @ViewBuilder private var probes: some View {
+        #if HEARTH_TEST_SEAMS
         VStack {
             Color.clear.frame(width: 1, height: 1)
                 .accessibilityElement()
@@ -114,6 +116,7 @@ struct ReaderScreen: View {
                 .accessibilityIdentifier("aloud.piece")
         }
         .allowsHitTesting(false)
+        #endif
     }
 
     @ToolbarContentBuilder private var bar: some ToolbarContent {
