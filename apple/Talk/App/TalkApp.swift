@@ -1,9 +1,10 @@
 // Hearth Talk: chats and calls in an app of its own (docs/plans/
 // native-everything.md, section 1), over the same core. It shares no
 // group with Hearth: one sign-in for both comes from Hearth's app handoff
-// (AppHandoff), whose answer also brings Hearth's server. An answer is
-// taken only as the reply to a request Talk has just made while signed
-// out (HandoffWait): a link from anywhere else never changes the server.
+// (AppHandoff), whose answer also brings Hearth's server. The answer
+// comes through a Keychain group only the two apps hold (HandoffBox),
+// and is taken only as the reply to a request Talk has just made while
+// signed out (HandoffWait): a link never changes the server.
 
 import HearthKit
 import SwiftUI
@@ -65,7 +66,9 @@ struct TalkApp: App {
                 case .server: signedIn = false
                 case .failed: return
                 }
-                guard let answer = handoffWait.take(url, signedIn: signedIn) else { return }
+                // The link only says "look": the answer is in the Keychain
+                // group the two apps share, and is removed as it is read.
+                guard AppHandoff.isReturn(url), let answer = handoffWait.take(HandoffBox.take(), signedIn: signedIn) else { return }
                 if case .ready(let ready) = startup, ServerAddress.origin(ready.origin.absoluteString) == answer.server {
                     handoffCode = answer.code
                     return

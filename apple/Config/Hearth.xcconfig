@@ -13,6 +13,9 @@ HEARTH_APP_GROUP = group.com.danvics.hearth
 // Hearth Talk's own Keychain group (it shares none with Hearth).
 TALK_KEYCHAIN_GROUP = $(AppIdentifierPrefix)com.danvics.hearth.talk
 
+// The one Keychain group both apps hold: the app handoff's answer passes
+// through it (Shared/HandoffBox.swift) and nothing else is kept there.
+HANDOFF_KEYCHAIN_GROUP = $(AppIdentifierPrefix)com.danvics.hearth.handoff
 // Hearth's Apple ID in App Store Connect: Hearth Talk opens its listing
 // when Hearth is not installed.
 HEARTH_STORE_ID = 6840860585

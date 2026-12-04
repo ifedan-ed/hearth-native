@@ -19,6 +19,13 @@ request it has just opened itself while signed out (a nonce in memory,
 two minutes): its URL scheme can be opened by anything, so a link alone
 never changes the server or the account.
 
+The answer itself (the one-time code) never travels in a link, since a
+scheme can be claimed by any app: on Apple it passes through a Keychain
+access group the two apps alone hold. A universal link to Talk was the
+other choice; it works only for the built-in Hearth's host and needs an
+associated domain Talk's App ID does not have. This is the one thing
+the two apps share; each keeps its session in a group of its own.
+
 ## In-app updates (2026-12-01)
 
 Maintainer: native code cannot be replaced over the air, so the apps check

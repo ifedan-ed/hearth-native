@@ -90,11 +90,13 @@ struct RootView: View {
         Binding(get: { handoffNonce != nil }, set: { if !$0 { handoffNonce = nil } })
     }
 
-    /// Allowed: a one-time code from Hearth, returned to Hearth Talk by its
-    /// URL scheme with the request's nonce (on this device only).
+    /// Allowed: a one-time code from Hearth, left with the request's nonce
+    /// where only Hearth Talk reads it (HandoffBox); then Talk is opened,
+    /// by a link that carries nothing.
     private func handOff(nonce: String) async {
         do {
-            openURL(try await AppHandoff.allow(core: app.core, server: app.links.origin.absoluteString, nonce: nonce))
+            let answer = try await AppHandoff.allow(core: app.core, server: app.links.origin.absoluteString, nonce: nonce)
+            if HandoffBox.put(answer) { openURL(AppHandoff.returned) }
         } catch {
             app.failed(error)
         }

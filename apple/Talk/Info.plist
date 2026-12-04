@@ -2,16 +2,21 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<!-- Hearth Talk's settings (Config/Hearth.xcconfig). Talk shares no
-	     group with Hearth: its Keychain group is its own and it names no
-	     App Group (its settings and data stay in its own container); one
-	     sign-in for both comes from Hearth's app handoff (AppHandoff). The
+	<!-- Hearth Talk's settings (Config/Hearth.xcconfig). Talk's session
+	     is in a Keychain group of its own and it names no App Group (its
+	     settings and data stay in its own container); one sign-in for both
+	     comes from Hearth's app handoff (AppHandoff), whose answer passes
+	     through the one Keychain group the two apps share. The
 	     standard keys are generated from the build settings
 	     (GENERATE_INFOPLIST_FILE). -->
 	<key>HearthOrigin</key>
 	<string>$(HEARTH_ORIGIN)</string>
 	<key>HearthKeychainGroup</key>
 	<string>$(TALK_KEYCHAIN_GROUP)</string>
+	<!-- The Keychain group Hearth's app leaves the handoff's answer in
+	     (Shared/HandoffBox.swift). -->
+	<key>HearthHandoffGroup</key>
+	<string>$(HANDOFF_KEYCHAIN_GROUP)</string>
 	<!-- Talk's data folder's name (Hearth's is "Hearth"). -->
 	<key>HearthDataFolder</key>
 	<string>Talk</string>
@@ -45,7 +50,9 @@
 	<array>
 		<string>hearth</string>
 	</array>
-	<!-- Talk's scheme: Hearth's app returns the handoff's code by it. -->
+	<!-- Talk's scheme: Hearth's app opens Talk by it once the handoff's
+	     answer waits in the shared Keychain group (the link carries
+	     nothing). -->
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>

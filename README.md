@@ -590,9 +590,11 @@ Group in test builds, so its extensions use it too.
 Chats and calls in an app of their own (com.danvics.hearth.talk), for
 iPhone and iPad, over the same core. One sign-in for both: with Hearth on
 the device, Talk offers "Continue with Hearth"; Hearth asks to allow it
-and returns a one-time code and its server by Talk's URL scheme, and
-Talk exchanges the code for a session of its own (in its own Keychain
-group; it never reads Hearth's). Talk's sign-out ends only Talk's
+and leaves a one-time code and its server in a Keychain group only the
+two apps hold (no link carries them), and Talk, which takes an answer
+only to a request it has just made while signed out, exchanges the code
+for a session of its own (in its own Keychain group; it never reads
+Hearth's). Talk's sign-out ends only Talk's
 session; Hearth's ends both. Without Hearth, Talk has the same Server
 and sign-in screens. The apps share no group: Talk's settings and data
 ("Talk") stay in its own container.

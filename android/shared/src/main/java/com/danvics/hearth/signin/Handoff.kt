@@ -16,7 +16,10 @@ import android.net.Uri
  *
  * Both doors (Hearth's provider and activity) are guarded by
  * [PERMISSION], a signature permission declared by the shared manifest:
- * only an app signed with Hearth's key can ask.
+ * only an app signed with Hearth's key can ask. And both answer only for
+ * the server the asking app is on ([sameServer]): a code is made for
+ * Hearth's own server, so Talk on another one is offered nothing and no
+ * code is ever sent to a server it was not made by.
  */
 object Handoff {
     /** The signature permission both apps hold. */
@@ -43,13 +46,25 @@ object Handoff {
     /** The asking app's client name, as Hearth records the new session's. */
     const val EXTRA_CLIENT = "client"
 
+    /** The server the asking app is on (its origin). */
+    const val EXTRA_SERVER = "server"
+
+    /** Whether two server addresses are one Hearth: the same origin, a
+     *  trailing slash and letter case aside. Nothing given is no server. */
+    fun sameServer(a: String?, b: String?): Boolean {
+        fun origin(s: String?) = s?.trim()?.trimEnd('/')?.lowercase()?.takeIf { it.isNotEmpty() }
+        val (x, y) = origin(a) to origin(b)
+        return x != null && x == y
+    }
+
     /**
-     * The name Hearth is signed in as on this device, or null: Hearth not
-     * installed, not signed in, or not of our signature (the query is then
-     * refused). Blocking: called off the main thread.
+     * The name Hearth is signed in as on this device for [server], or
+     * null: Hearth not installed, not signed in, on another server, or
+     * not of our signature (the query is then refused). Blocking: called
+     * off the main thread.
      */
-    fun signedInName(context: Context): String? = try {
-        context.contentResolver.query(ACCOUNT, arrayOf(NAME), null, null, null)?.use { c ->
+    fun signedInName(context: Context, server: String): String? = try {
+        context.contentResolver.query(ACCOUNT, arrayOf(NAME), null, arrayOf(server), null)?.use { c ->
             if (c.moveToFirst()) c.getString(0)?.takeIf { it.isNotBlank() } else null
         }
     } catch (e: SecurityException) {
@@ -59,6 +74,8 @@ object Handoff {
         null
     }
 
-    /** The explicit intent that opens Hearth's confirm sheet for [client]. */
-    fun ask(client: String): Intent = Intent(ACTION).setPackage(HEARTH).putExtra(EXTRA_CLIENT, client)
+    /** The explicit intent that opens Hearth's confirm sheet for [client],
+     *  which is on [server]. */
+    fun ask(client: String, server: String): Intent =
+        Intent(ACTION).setPackage(HEARTH).putExtra(EXTRA_CLIENT, client).putExtra(EXTRA_SERVER, server)
 }

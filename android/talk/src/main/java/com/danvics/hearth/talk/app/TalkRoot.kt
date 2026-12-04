@@ -75,12 +75,13 @@ fun TalkRoot(core: TalkCore, passkeys: PasskeyPrompt, onServerKept: () -> Unit) 
         when (val s = state) {
             SessionState.SignedOut -> {
                 val model: SignInModel = viewModel(key = "signin-${core.origin}") { SignInModel(core.hearth, session) }
-                // Hearth signed in on this device: one tap, Hearth confirms,
-                // and its one-time code signs Talk in (Handoff). Without
-                // Hearth, or when it fails, the plain sign-in stays.
+                // Hearth signed in on this device to this server: one tap,
+                // Hearth confirms, and its one-time code signs Talk in
+                // (Handoff). Without Hearth, on another server, or when it
+                // fails, the plain sign-in stays.
                 val context = LocalContext.current
                 var hearthName by remember { mutableStateOf<String?>(null) }
-                LaunchedEffect(Unit) { hearthName = withContext(Dispatchers.IO) { Handoff.signedInName(context) } }
+                LaunchedEffect(core.origin) { hearthName = withContext(Dispatchers.IO) { Handoff.signedInName(context, core.origin) } }
                 val ask = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
                     r.data?.getStringExtra(Handoff.EXTRA_CODE)?.let(model::handoff)
                 }
@@ -90,7 +91,7 @@ fun TalkRoot(core: TalkCore, passkeys: PasskeyPrompt, onServerKept: () -> Unit) 
                     onServerKept = onServerKept,
                     passkeysOffered = core.origin == BuildConfig.HEARTH_ORIGIN,
                     continueAs = hearthName,
-                    onContinue = { runCatching { ask.launch(Handoff.ask("talk")) } },
+                    onContinue = { runCatching { ask.launch(Handoff.ask("talk", core.origin)) } },
                 )
             }
             SessionState.UpdateRequired -> Unavailable()

@@ -106,6 +106,7 @@ targets:
       - Talk
       - SharedUI
       - Shared/GroupStore.swift
+      - Shared/HandoffBox.swift
       - Shared/KeychainStore.swift
       - Shared/LaunchSettings.swift
       - Shared/Device.swift

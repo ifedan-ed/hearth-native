@@ -10,6 +10,10 @@
 	<string>$(HEARTH_KEYCHAIN_GROUP)</string>
 	<key>HearthAppGroup</key>
 	<string>$(HEARTH_APP_GROUP)</string>
+	<!-- The Keychain group the app handoff's answer passes through to
+	     Hearth Talk (Shared/HandoffBox.swift). -->
+	<key>HearthHandoffGroup</key>
+	<string>$(HANDOFF_KEYCHAIN_GROUP)</string>
 	<!-- The data folder's name in the App Group (Hearth Talk's is "Talk"). -->
 	<key>HearthDataFolder</key>
 	<string>Hearth</string>

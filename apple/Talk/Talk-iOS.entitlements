@@ -2,12 +2,14 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<!-- Talk's own Keychain group: its session alone. No App Group and
-	     no shared Keychain group: the App ID has none assigned, and Talk
-	     shares nothing with Hearth but the handoff's link. -->
+	<!-- Talk's own Keychain group first (the default group): its session
+	     alone. Then the handoff's group, the one thing shared with
+	     Hearth's app: the sign-in handoff's answer passes through it
+	     (Shared/HandoffBox.swift). No App Group. -->
 	<key>keychain-access-groups</key>
 	<array>
 		<string>$(TALK_KEYCHAIN_GROUP)</string>
+		<string>$(HANDOFF_KEYCHAIN_GROUP)</string>
 	</array>
 	<!-- No associated domains yet (the App ID has no such capability):
 	     passkeys for Hearth's domain wait for it; the password, mailed
