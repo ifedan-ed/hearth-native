@@ -1289,10 +1289,14 @@ dependencies = [
 name = "hearth-core-desktop"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
+ "hearth-core-updates",
  "interprocess",
  "qrcode",
+ "ring",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "tempfile",
  "thiserror",
  "uniffi",

@@ -184,7 +184,19 @@ them and the app shows nothing for the parts that are missing.
 ## 6. Updates
 
 The signed manifest of hearth-core-updates (docs/decisions.md, "In-app
-updates"), one per desktop platform, published by release/release.sh.
+updates"), one per desktop platform (`windows`, `macos`, `linux`, package
+`com.danvics.hearth.desktop`), published by release/release.sh.
+hearth-core-desktop's `updates` does the checks (the phones' own) over
+a fetcher the app hands in; whether a build updates itself is one
+setting per build (Store, repository, or downloaded from Hearth).
+
+Ask to Hearth: the release addresses (`releases/{platform}/latest`,
+`release-files/...`) open to a signed-in session ("Device") only. The
+desktop app holds no session, and the sync device's token opens only
+the sync API, WebDAV and the event stream. The manifest is signed and
+the file checked by its SHA-256, so either the desktop platforms' two
+addresses become readable with a sync device's token (asked through the
+service), or public. Until Hearth decides, the updater has no fetcher.
 The app asks Hearth, verifies the manifest against the release key built
 in, downloads and checks the file, then: Windows side-loaded MSIX,
 App Installer; Mac, the new .app replaces the old after its signature is
