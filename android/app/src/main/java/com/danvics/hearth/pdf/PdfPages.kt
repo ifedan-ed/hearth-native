@@ -162,15 +162,19 @@ fun PdfPages(
         // next ones in the way the reader is going first, far enough that
         // a fling passing two or three pages at once still lands on drawn
         // ones (the test machine's flings outran a lookahead of two), then the one
-        // behind. The cache holds them all (about a page each, an eighth
-        // of the app's memory in all).
+        // behind. As many ahead as the cache holds besides the page in
+        // view and the one behind (pagesAhead): large tablet pages get
+        // fewer, so drawing ahead never pushes out the page being read.
         val near = state.visiblePage
         var last by remember { mutableIntStateOf(near) }
         val step = if (near < last) -1 else 1
         SideEffect { last = near }
         LaunchedEffect(file, version, near, drawWidth) {
             val f = file ?: return@LaunchedEffect
-            val ahead = (1..LOOKAHEAD).map { near + it * step } + (near - step)
+            val size = sizes.getOrNull(near) ?: return@LaunchedEffect
+            val pageBytes = drawWidth.toLong() * (drawWidth * size.height / size.width).toLong() * 4
+            val count = pagesAhead(pageBytes, bitmaps.capacity, LOOKAHEAD)
+            val ahead = (1..count).map { near + it * step } + (near - step)
             for (p in ahead) if (p in sizes.indices) bitmaps.page(f, version, p, drawWidth)
         }
     }
@@ -229,7 +233,8 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.pinch(st
     }
 }
 
-/** How many pages ahead of the one in view are drawn before they show. */
+/** At most how many pages ahead of the one in view are drawn before they
+ *  show (fewer when the cache cannot hold them: pagesAhead). */
 private const val LOOKAHEAD = 4
 
 /** The PDF screen's first page drawn, from the screen's start. */

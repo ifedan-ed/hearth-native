@@ -24,7 +24,9 @@ import java.io.File
 class PageBitmaps : AutoCloseable {
     @OptIn(ExperimentalCoroutinesApi::class)
     private val thread = Dispatchers.IO.limitedParallelism(1)
-    private val cache = object : LruCache<String, Bitmap>((Runtime.getRuntime().maxMemory() / 8).toInt()) {
+    /** The cache's size in bytes: an eighth of the app's heap. */
+    val capacity: Long = Runtime.getRuntime().maxMemory() / 8
+    private val cache = object : LruCache<String, Bitmap>(capacity.toInt()) {
         override fun sizeOf(key: String, value: Bitmap) = value.byteCount
     }
     private var file: File? = null
@@ -89,4 +91,19 @@ class PageBitmaps : AutoCloseable {
     }
 
     private fun key(version: Int, page: Int, width: Int) = "$version:$page:$width"
+}
+
+/**
+ * How many pages ahead of the one in view to draw, given one page's
+ * picture size and the cache's: the cache must hold the page in view, the
+ * one behind and every page drawn ahead, or drawing ahead would push out
+ * the page being read (or a neighbour) and the pictures would be drawn
+ * again and again. Up to [most]; at least one, so turning onward is
+ * always drawn ahead (a cache that cannot hold three pages is a heap too
+ * small for the reader to be smooth anyway).
+ */
+fun pagesAhead(pageBytes: Long, capacity: Long, most: Int): Int {
+    if (pageBytes <= 0) return most
+    val held = (capacity / pageBytes).toInt()
+    return (held - 2).coerceIn(1, most)
 }
