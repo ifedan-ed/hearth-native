@@ -664,6 +664,8 @@ commands.
   has the state, Open Hearth Folder, Open Panel, Pause or Resume, Settings
   and Quit. Closing the window leaves the app in the background;
   `hearth-desktop --background` starts it that way (the login entry does).
+  One app serves every account: starting it again while it runs opens its
+  window, and `--background` then changes nothing.
 - Start at login writes or removes
   `~/.config/autostart/com.danvics.hearth.desktop.desktop`.
 

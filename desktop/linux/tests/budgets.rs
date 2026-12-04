@@ -11,8 +11,9 @@ mod common;
 use common::{Home, check, out_dir};
 
 /// One budget at a time: two apps measured side by side would share the
-/// machine's time and memory, and the idle app then exits without its
-/// result. Held for a whole measurement, whatever the test threads.
+/// machine's time and memory. Held for a whole measurement, whatever the
+/// test threads. (Each run has its own session bus, so side by side they
+/// would still be two apps: tests/instances.rs.)
 static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 /// Runs a budget `runs` times and gives every measurement.

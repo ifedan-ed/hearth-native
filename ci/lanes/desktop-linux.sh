@@ -46,7 +46,7 @@ export HEARTH_TEST_SHOTS=$out/shots
 # never reset between two apps (a reset races the next app to the display).
 xvfb=(xvfb-run -a -s "-screen 0 1600x1200x24 -nolisten tcp -noreset")
 step tests and screens
-"${xvfb[@]}" cargo test --release --locked -j "$jobs" --features test-seams --bins --test screens
+"${xvfb[@]}" cargo test --release --locked -j "$jobs" --features test-seams --bins --test screens --test instances
 step budgets
 "${xvfb[@]}" cargo test --release --locked -j "$jobs" --features test-seams --test budgets -- --test-threads 1
 cat "$HEARTH_TEST_SHOTS"/budget-panel.txt "$HEARTH_TEST_SHOTS"/budget-idle.txt

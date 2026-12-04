@@ -14,9 +14,16 @@
 //! - HEARTH_TEST_LOOK: `light`, `dark` or `large` (light with GNOME's
 //!   largest text, 1.5 times), for every mode.
 //!
+//! - HEARTH_TEST_INSTANCES: a file where the primary instance writes one
+//!   line per start it handles (`window` or `hidden`), its own and the
+//!   ones later starts hand it, and ends after the third (the
+//!   two-launches test).
+//!
 //! Each mode is explicit; a test-seams build with none of them runs as
 //! the app does (the tray included).
 
+use std::cell::Cell;
+use std::io::Write as _;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -32,6 +39,9 @@ pub(crate) struct Seams {
     budget: Option<String>,
     look: Option<String>,
     out: Option<PathBuf>,
+    instances: Option<PathBuf>,
+    /// Starts handled so far (HEARTH_TEST_INSTANCES).
+    starts: Cell<u32>,
 }
 
 impl Seams {
@@ -42,10 +52,33 @@ impl Seams {
             budget: var("HEARTH_TEST_BUDGET"),
             look: var("HEARTH_TEST_LOOK"),
             out: var("HEARTH_TEST_OUT").map(PathBuf::from),
+            instances: var("HEARTH_TEST_INSTANCES").map(PathBuf::from),
+            starts: Cell::new(0),
         }
     }
 
-    fn driven(&self) -> bool {
+    /// Notes a start the app handled; ends the app after the third.
+    pub(crate) fn note_start(&self, shared: &Rc<Shared>, hidden: bool) {
+        let Some(file) = &self.instances else { return };
+        let line = if hidden { "hidden\n" } else { "window\n" };
+        let written = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(file)
+            .and_then(|mut f| f.write_all(line.as_bytes()));
+        if let Err(e) = written {
+            eprintln!("hearth-desktop test run: {e}");
+            std::process::exit(1);
+        }
+        self.starts.set(self.starts.get() + 1);
+        if self.starts.get() == 3 {
+            let shared = shared.clone();
+            glib::idle_add_local_once(move || shared.quit());
+        }
+    }
+
+    /// Whether the run draws or measures this process.
+    pub(crate) fn driven(&self) -> bool {
         self.shot.is_some() || self.budget.is_some()
     }
 
