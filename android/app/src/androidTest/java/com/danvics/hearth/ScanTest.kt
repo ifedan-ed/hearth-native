@@ -31,6 +31,7 @@ import com.danvics.hearth.files.TestSeams
 import java.io.File
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -152,7 +153,11 @@ class ScanTest {
             compose.waitForIdle()
             Device.shot("scan-arrange")
 
-            // Page 2 lifted by a long press and dragged before page 1.
+            // Page 2 lifted by a long press and dragged before page 1. The
+            // check is read first while it must fail, so a pass after the
+            // drag means the page moved.
+            compose.waitUntil(WAIT) { pageShows(1, "scan-file:page-1.jpg") && pageShows(2, "scan-file:page-2.jpg") }
+            assertFalse(pageShows(1, "scan-file:page-2.jpg"))
             drag(2, 1)
             compose.waitUntil(WAIT) {
                 pageShows(1, "scan-file:page-2.jpg")
@@ -176,6 +181,8 @@ class ScanTest {
             compose.onNodeWithTag("scan-add").performClick()
             shown("scan-page:4")
             compose.waitForIdle()
+            compose.waitUntil(WAIT) { pageShows(4, "scan-id:3") }
+            assertFalse(pageShows(1, "scan-id:3"))
             drag(4, 3, 2, 1)
             compose.waitUntil(WAIT) {
                 pageShows(1, "scan-id:3")
