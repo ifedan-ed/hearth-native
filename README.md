@@ -757,6 +757,42 @@ private working set). The `desktop-windows` workflow runs
 all of it on GitHub's Windows runners and keeps the screenshots, the
 MSIX and the Arm64 library as artifacts.
 
+## Hearth Desktop on the Mac
+
+The Mac build of the Hearth app keeps a folder (~/Hearth by default) in
+step with the Hearth, through hearth-sync's service, one per account.
+The iPhone and iPad builds carry none of it.
+
+- Menu bar: an icon per state (up to date, syncing, paused, offline,
+  needs attention, signed out, not running). Its panel shows the state,
+  the files moving with their progress, recent changes (Open, Show in
+  Finder), what needs attention, and Open Hearth Folder, Open Hearth,
+  Pause or Resume, Settings and Quit.
+- Sign in to sync: the server and the folder, then the browser page with
+  its QR code and code; Open Browser Again and Cancel while it waits.
+- Needs attention: a large removal waits for Allow; a stop names its one
+  action (choose the folder again, confirm the server, sign in again, try
+  again); items not synced, with their reasons; conflicts, with Keep This
+  Copy and Keep Both.
+- Settings, Sync: the account (sign out, add one), folders to sync (an
+  outline of checks), network limits, start at login and notifications.
+- apple/Desktop holds the views (built for macOS only); DesktopKit in
+  apple/HearthKit holds their logic, over hearth-core-desktop-ffi
+  (library hearth_desktop), which `ci/apple/build-desktop-core.sh`
+  builds with the core as a universal static library whose own Rust
+  symbols are hidden, so it sits beside the core's in one app.
+- The service program is hearth-sync inside the app's bundle
+  (Contents/Library/LoginItems is the later home of its launch agent);
+  test builds name it with `HEARTH_TEST_SYNC_PROGRAM` (the stand-in,
+  hearth-sync-standin, with `HEARTH_STANDIN_SCENE` and
+  `HEARTH_STANDIN_GRANT`). `HEARTH_TEST_NO_BROWSER=1` keeps the sign-in
+  page closed.
+- Tests: DesktopKitTests (`swift test`, on Linux too, against the
+  stand-in when `HN_SYNC_STANDIN` names it; the status ask is held under
+  20 ms) and SyncUITests on a Mac (`ci/apple/desktop-tests.sh`: light
+  and dark, every screen kept). The desktop-mac workflow
+  runs both and checks that the iPhone build holds nothing of it.
+
 ## Release builds
 
 Release builds run on GitHub's runners with fastlane

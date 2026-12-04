@@ -40,10 +40,21 @@ targets:
     # Shared/: the core's settings, the Keychain and the background
     # session, compiled into the app and each extension. SharedUI/: the
     # sign-in and what both apps draw with (Hearth Talk compiles it too).
-    sources: [Hearth, Shared, SharedUI]
+    # Desktop/: Hearth Desktop's menu bar, sync window and Sync settings
+    # with their icons, on the Mac alone (the iPhone and iPad builds never
+    # carry them, nor DesktopKit and its library below).
+    sources:
+      - Hearth
+      - Shared
+      - SharedUI
+      - path: Desktop
+        destinationFilters: [macOS]
     dependencies:
       - package: HearthKit
         products: [HearthKit, HearthCore, HearthDesign]
+      - package: HearthKit
+        product: DesktopKit
+        destinationFilters: [macOS]
       # iPhone and iPad only: the Files app's provider (the Mac ships
       # without Finder integration in N1, plan D2). No share extension:
       # documents reach Hearth through the File Provider only (Maintainer,

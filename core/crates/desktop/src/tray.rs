@@ -129,7 +129,10 @@ pub fn stop_action(r: &StatusReport) -> Option<StopAction> {
         Some(StopKind::InstanceChanged) => StopAction::ConfirmServer,
         Some(StopKind::RootUnavailable) => StopAction::ConfirmFolder,
         Some(StopKind::SignedOut) => StopAction::SignInAgain,
-        Some(StopKind::ClientRefused | StopKind::ApiVersion | StopKind::DiskFull) | None => StopAction::TryAgain,
+        Some(
+            StopKind::ClientRefused | StopKind::ApiVersion | StopKind::DiskFull | StopKind::Forbidden | StopKind::Other,
+        )
+        | None => StopAction::TryAgain,
     })
 }
 

@@ -7,18 +7,23 @@
 // SwiftUI or UIKit, so it compiles and its tests run on Linux too
 // (ci/lanes/swift.sh), and most Swift changes need no Mac (plan 7.1).
 //
-// Two targets are made by the build scripts and never committed:
+// Four targets are made by the build scripts and never committed:
 //   - HearthCore: the bindings UniFFI writes (Sources/HearthCore/HearthCore.swift);
 //   - HearthCoreFFI: the core's C interface. On Apple platforms it is the
 //     XCFramework of ci/apple/build-core.sh (Frameworks/); on Linux, a
 //     system library over the core's .so, its header and module map
-//     written into Sources/HearthCoreFFI by ci/lanes/swift.sh.
+//     written into Sources/HearthCoreFFI by ci/lanes/swift.sh;
+//   - HearthDesktop and HearthDesktopFFI: the same for Hearth Desktop's
+//     shared code (hearth-core-desktop-ffi; ci/apple/build-desktop-core.sh,
+//     the Mac slice alone), which only the Mac app links (DesktopKit).
 import PackageDescription
 
 #if os(Linux)
 let coreFFI: Target = .systemLibrary(name: "HearthCoreFFI", path: "Sources/HearthCoreFFI")
+let desktopFFI: Target = .systemLibrary(name: "HearthDesktopFFI", path: "Sources/HearthDesktopFFI")
 #else
 let coreFFI: Target = .binaryTarget(name: "HearthCoreFFI", path: "Frameworks/HearthCoreFFI.xcframework")
+let desktopFFI: Target = .binaryTarget(name: "HearthDesktopFFI", path: "Frameworks/HearthDesktopFFI.xcframework")
 #endif
 
 let package = Package(
@@ -29,6 +34,8 @@ let package = Package(
         .library(name: "HearthCore", targets: ["HearthCore"]),
         .library(name: "HearthDesign", targets: ["HearthDesign"]),
         .library(name: "TalkKit", targets: ["TalkKit"]),
+        // The Mac app alone (apple/project.yml filters it to macOS).
+        .library(name: "DesktopKit", targets: ["DesktopKit"]),
     ],
     targets: [
         coreFFI,
@@ -47,6 +54,14 @@ let package = Package(
         // does: the core made, a folder listed and 1,000 items read
         // (.github/workflows/apple.yml, quick).
         .executableTarget(name: "provider-probe", dependencies: ["HearthKit", "HearthCore"], path: "Sources/ProviderProbe"),
+        // Hearth Desktop on the Mac (docs/plans/desktop.md): the menu bar
+        // panel's, sign-in's and Sync settings' logic below the views, over
+        // the desktop's shared code. Its tests drive the stand-in sync
+        // service (HN_SYNC_STANDIN), as the app runs the real one.
+        desktopFFI,
+        .target(name: "HearthDesktop", dependencies: ["HearthDesktopFFI"], path: "Sources/HearthDesktop"),
+        .target(name: "DesktopKit", dependencies: ["HearthDesktop", "HearthKit"]),
+        .testTarget(name: "DesktopKitTests", dependencies: ["DesktopKit", "HearthDesktop"]),
     ],
     swiftLanguageModes: [.v6]
 )

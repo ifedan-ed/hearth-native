@@ -174,6 +174,14 @@ pub enum StopKind {
     RootUnavailable,
     /// The disk is full.
     DiskFull,
+    /// Hearth refuses the device's rights on the folder (403 `forbidden`
+    /// on the feed).
+    Forbidden,
+    /// A kind this app does not know (a newer service): shown with the
+    /// service's own words and Try Again, never a report that cannot be
+    /// read.
+    #[serde(other)]
+    Other,
 }
 
 /// One item that is not synced, with the reason.

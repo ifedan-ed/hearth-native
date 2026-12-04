@@ -58,4 +58,7 @@ fn each_stop_kind_is_read_by_its_wire_name() {
     assert_eq!(kind("client_refused"), StopKind::ClientRefused);
     assert_eq!(kind("api_version"), StopKind::ApiVersion);
     assert_eq!(kind("disk_full"), StopKind::DiskFull);
+    assert_eq!(kind("forbidden"), StopKind::Forbidden);
+    // A newer service's kind still reads; the report is never lost.
+    assert_eq!(kind("a_kind_from_later"), StopKind::Other);
 }

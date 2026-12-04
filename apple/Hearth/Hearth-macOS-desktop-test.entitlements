@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  The Mac test build for Hearth Desktop's UI tests (.github/workflows/desktop-mac.yml):
+  outside the App Sandbox, as the Mac app ships (Hearth-macOS.entitlements has
+  no sandbox), so the sync service it starts reads the synced folder in the
+  home folder and listens at a socket in Application Support, as in a
+  release. The restricted entitlements (Keychain groups, associated domains,
+  App Groups) need a provisioning profile, which a test build has none of
+  (Config/CI.xcconfig).
+-->
+<plist version="1.0">
+<dict/>
+</plist>

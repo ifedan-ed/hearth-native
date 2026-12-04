@@ -171,8 +171,9 @@ them and the app shows nothing for the parts that are missing.
 6. The protocol types as a crate the app can depend on
    (`hearth-sync-control`), so they are not written twice.
 7. In the status report: `stop_kind`, the engine's `StopReason` by name
-   (`signed_out`, `client_refused`, `api_version`, `instance_changed`,
-   `root_unavailable`, `disk_full`), so the app offers the one action
+   or `PauseReason` (`signed_out`, `client_refused`, `forbidden`,
+   `api_version`, `instance_changed`, `root_unavailable`, `disk_full`;
+   a kind the app does not know reads as `other`), so the app offers the one action
    each stop needs (Confirm server, Confirm folder, Sign in again, Try
    again) without reading the sentence. Until then a stop is offered
    Try again.

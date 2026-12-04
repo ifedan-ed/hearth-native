@@ -4,12 +4,15 @@
 # ci/lanes/swift.sh - the Apple app's logic (apple/HearthKit) built and
 # tested on Linux against the core's Linux library: no Mac needed for
 # most Swift changes (plan 7.1). Steps:
-#   1. the core's .so and the stand-in Hearth (debug, quick to build);
-#   2. the Swift bindings from that library (UniFFI library mode), written
-#      into the package as its HearthCore target, with the C header and a
-#      module map as the HearthCoreFFI system library;
+#   1. the core's .so and the stand-in Hearth, Hearth Desktop's .so and
+#      the stand-in sync service (debug, quick to build);
+#   2. the Swift bindings from those libraries (UniFFI library mode),
+#      written into the package as its HearthCore and HearthDesktop
+#      targets, with the C headers and module maps as the HearthCoreFFI
+#      and HearthDesktopFFI system libraries;
 #   3. the stand-in started on a free port, and `swift test`, whose
-#      stand-in tests use it (HN_STANDIN_ORIGIN).
+#      stand-in tests use it (HN_STANDIN_ORIGIN) and the stand-in sync
+#      service (HN_SYNC_STANDIN).
 # Run with `testrun native <checkout> swift`, on GitHub by
 # .github/workflows/apple.yml (job linux), or anywhere the swift image runs.
 # Writes to $HN_OUT (default .work/out): swift-test.txt.
@@ -28,7 +31,8 @@ export CARGO_TARGET_DIR=$target
 step() { echo "== $* ($(date +%H:%M:%S))"; }
 
 step core and stand-in
-(cd core && cargo build -p hearth-core-ffi -p hearth-core-standin --locked -j "$jobs")
+(cd core && cargo build -p hearth-core-ffi -p hearth-core-standin -p hearth-core-desktop-ffi \
+  -p hearth-core-desktop-standin --locked -j "$jobs")
 
 step bindings
 kit=$root/apple/HearthKit
@@ -51,6 +55,27 @@ module HearthCoreFFI {
 }
 MAP
 
+# Hearth Desktop's bindings: one Swift module from two files, each over a
+# C module of its own (the one module map declares both).
+desk=$root/.work/swift-desktop-bindings
+rm -rf "$desk" && mkdir -p "$desk"
+(cd core && cargo run -q -p hearth-core-desktop-ffi --features bindgen --bin uniffi-bindgen-desktop --locked -j "$jobs" -- \
+  generate --library "$target/debug/libhearth_desktop.so" --language swift --out-dir "$desk")
+mkdir -p "$kit/Sources/HearthDesktop" "$kit/Sources/HearthDesktopFFI"
+cp "$desk/HearthDesktop.swift" "$desk/HearthDesktopTypes.swift" "$kit/Sources/HearthDesktop/"
+cp "$desk/HearthDesktopFFI.h" "$desk/HearthDesktopTypesFFI.h" "$kit/Sources/HearthDesktopFFI/"
+cat > "$kit/Sources/HearthDesktopFFI/module.modulemap" <<'MAP'
+module HearthDesktopFFI {
+    header "HearthDesktopFFI.h"
+    link "hearth_desktop"
+    export *
+}
+module HearthDesktopTypesFFI {
+    header "HearthDesktopTypesFFI.h"
+    export *
+}
+MAP
+
 step stand-in
 port=$((20000 + RANDOM % 20000))
 "$target/debug/hearth-standin" --listen "127.0.0.1:$port" &
@@ -64,6 +89,7 @@ done
 step swift test
 cd "$kit"
 export HN_STANDIN_ORIGIN="http://127.0.0.1:$port"
+export HN_SYNC_STANDIN="$target/debug/hearth-sync-standin"
 # The core here is a debug build: the speed budgets print their times
 # and are held on the macOS lane, whose core is the release build.
 export HN_CORE_DEBUG=1

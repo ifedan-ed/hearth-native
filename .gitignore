@@ -10,6 +10,7 @@
 /apple/build/
 /apple/HearthKit/.build/
 /apple/HearthKit/Sources/HearthCoreFFI/
+/apple/HearthKit/Sources/HearthDesktopFFI/
 *.xcframework/
 core.[0-9]*
 *.core
@@ -18,6 +19,7 @@ core.[0-9]*
 .DS_Store
 # Written by ci/apple/build-core.sh and ci/lanes/swift.sh from the core.
 /apple/HearthKit/Sources/HearthCore/
+/apple/HearthKit/Sources/HearthDesktop/
 /apple/HearthKit/Frameworks/
 release-live.apk
 fastlane/README.md
