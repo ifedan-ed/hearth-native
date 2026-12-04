@@ -55,7 +55,7 @@ class PdfAgreementTest {
                             val lines = grouped.map(::box)
                             assertTrue("$path p${i + 1}: no text", lines.isNotEmpty())
                             inkAgrees(path, i, page, lines)
-                            if (hasRendererText()) rendererTextAgrees(path, i, page, sizes[i].rotation.toInt(), lines, grouped.map { g -> g.joinToString("") { it.text } })
+                            if (hasRendererText()) rendererTextAgrees(path, i, page, grouped.toList())
                         }
                     }
                 }
@@ -115,46 +115,35 @@ class PdfAgreementTest {
      *  (getTextContents) comes without places by design ("unbounded"
      *  text: PdfPageTextContent made from the raw text has no bounds), so
      *  it is checked for the words; the places come from a selection
-     *  across each of the first engine lines (selectContent), whose text
-     *  must be that line's and whose boxes must hold the line's middle.
-     *  A selection with no boxes fails, saying what came back. A turned
-     *  page's points are turned back to the page's own space first. */
+     *  along each of the first engine lines (selectContent, from its first
+     *  glyph's middle to its last one's: along the text's own direction,
+     *  which on a turned page runs up or down the page as shown), whose
+     *  text must be that line's and whose boxes must hold the line's
+     *  middle. A selection with no boxes fails, saying what came back. */
     @android.annotation.SuppressLint("NewApi")
-    private fun rendererTextAgrees(path: String, i: Int, page: PdfRenderer.Page, rotation: Int, lines: List<DoubleArray>, texts: List<String>) {
-        // Selection points and boxes are in the page's own (unturned)
-        // space; the engine's boxes, like page.width/height, are as shown.
-        val w = page.width.toDouble()
-        val h = page.height.toDouble()
-        fun unturned(x: Double, y: Double): Pair<Double, Double> = when (rotation) {
-            90 -> y to w - x
-            180 -> w - x to h - y
-            270 -> h - y to x
-            else -> x to y
-        }
+    private fun rendererTextAgrees(path: String, i: Int, page: PdfRenderer.Page, lines: List<List<PdfGlyph>>) {
         val contents = page.textContents
         val words = contents.joinToString("") { it.text }.filterNot(Char::isWhitespace)
         assertTrue("$path p${i + 1}: PdfRenderer found no text (${contents.size} parts)", words.isNotEmpty())
-        for ((b, t) in lines.zip(texts).take(LINES_CHECKED)) {
+        for (glyphs in lines.take(LINES_CHECKED)) {
+            val t = glyphs.joinToString("") { it.text }
             val want = t.filterNot(Char::isWhitespace)
             assertTrue("$path p${i + 1}: \"$t\" not in PdfRenderer's text", words.contains(want))
-            val my = (b[1] + b[3]) / 2
-            val (sx, sy) = unturned(b[0] + 1, my)
-            val (ex, ey) = unturned(b[2] - 1, my)
-            val selection = page.selectContent(
-                SelectionBoundary(Point(sx.toInt(), sy.toInt())),
-                SelectionBoundary(Point(ex.toInt(), ey.toInt())),
-            )
-            assertNotNull("$path p${i + 1}: no selection across \"$t\"", selection)
+            fun middle(g: PdfGlyph) = Point(((g.rect.x0 + g.rect.x1) / 2).toInt(), ((g.rect.y0 + g.rect.y1) / 2).toInt())
+            val selection = page.selectContent(SelectionBoundary(middle(glyphs.first())), SelectionBoundary(middle(glyphs.last())))
+            assertNotNull("$path p${i + 1}: no selection along \"$t\"", selection)
             val parts = selection!!.selectedTextContents
             val got = parts.joinToString("") { it.text }.filterNot(Char::isWhitespace)
             val boxes = parts.flatMap { it.bounds }
-            assertTrue("$path p${i + 1}: selection across \"$t\" has no boxes (${parts.size} parts, text \"$got\")", boxes.isNotEmpty())
-            // The ends may lose a glyph to the boundary's rounding.
+            assertTrue("$path p${i + 1}: selection along \"$t\" has no boxes (${parts.size} parts, text \"$got\")", boxes.isNotEmpty())
+            // Each end may lose half a glyph to the boundary at its middle.
             assertTrue("$path p${i + 1}: selection \"$got\", engine \"$t\"", want.contains(got) && got.length >= want.length - 2)
-            val (mx, mid) = unturned((b[0] + b[2]) / 2, my)
+            val b = box(glyphs)
+            val mx = (b[0] + b[2]) / 2
+            val my = (b[1] + b[3]) / 2
             assertTrue(
                 "$path p${i + 1}: line ${b.toList()} outside PdfRenderer's boxes $boxes",
-                boxes.any { r -> mx >= r.left - TOLERANCE && mx <= r.right + TOLERANCE && mid >= r.top - TOLERANCE && mid <= r.bottom + TOLERANCE },
+                boxes.any { r -> mx >= r.left - TOLERANCE && mx <= r.right + TOLERANCE && my >= r.top - TOLERANCE && my <= r.bottom + TOLERANCE },
             )
         }
     }
