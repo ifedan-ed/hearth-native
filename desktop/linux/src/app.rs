@@ -32,20 +32,54 @@ const TURN: Duration = Duration::from_millis(250);
 /// What an app action does.
 type OnShared = dyn Fn(&Rc<Shared>);
 
-/// Starts the app; `background` starts it without its window.
-pub(crate) fn run(background: bool) -> glib::ExitCode {
-    let app = adw::Application::builder().application_id(APP_ID).build();
+/// Starts the app with its command line (`args`, the program first).
+///
+/// One app per session serves every account: GApplication makes the first
+/// start the primary instance on the session bus, and a later start (the
+/// login entry, the app's icon) hands its command line to it and ends.
+/// The command line, not a bare activation, is what is handed over, so
+/// the primary knows how the start was meant: `--background` (the login
+/// entry) leaves the window as it is, any other start shows it.
+pub(crate) fn run(args: &[String]) -> glib::ExitCode {
+    let app =
+        adw::Application::builder().application_id(APP_ID).flags(gio::ApplicationFlags::HANDLES_COMMAND_LINE).build();
     let started: Rc<RefCell<Option<Rc<Shared>>>> = Rc::default();
     let first = Cell::new(true);
-    app.connect_activate(move |app| {
+    let open = Rc::new(move |app: &adw::Application, background: bool| {
         let shared = started.borrow_mut().get_or_insert_with(|| Shared::start(app)).clone();
-        if first.replace(false) && (background || shared.starts_hidden()) {
-            return;
+        // The panel's budget starts hidden, as the login entry does.
+        let hidden = background || (first.replace(false) && shared.starts_hidden());
+        #[cfg(feature = "test-seams")]
+        shared.seams.note_start(&shared, hidden);
+        if !hidden {
+            shared.show_window();
         }
-        shared.show_window();
     });
-    // GApplication would take any argument as a file to open.
-    app.run_with_args(&std::env::args().take(1).collect::<Vec<_>>())
+    // A bare activation (the tray's Open, a test's): show the window.
+    let on_activate = open.clone();
+    app.connect_activate(move |app| on_activate(app, false));
+    app.connect_command_line(move |app, line| {
+        let background = line.arguments().iter().skip(1).any(|a| a.to_str() == Some("--background"));
+        open(app, background);
+        glib::ExitCode::SUCCESS
+    });
+    // Registered first, so a start that is not the primary says so before
+    // it hands over, instead of ending as a silent success.
+    if let Err(e) = app.register(gio::Cancellable::NONE) {
+        eprintln!("hearth-desktop: {e}");
+        return glib::ExitCode::FAILURE;
+    }
+    if app.is_remote() {
+        // A test run measures or draws this process: handed to another
+        // instance it would do neither, so it fails instead.
+        #[cfg(feature = "test-seams")]
+        if crate::seams::Seams::from_env().driven() {
+            eprintln!("hearth-desktop: another instance runs on this session bus; a test run needs its own");
+            return glib::ExitCode::from(3);
+        }
+        eprintln!("hearth-desktop: Hearth is already running; this start was handed to it");
+    }
+    app.run_with_args(args)
 }
 
 /// What the app holds while it runs.

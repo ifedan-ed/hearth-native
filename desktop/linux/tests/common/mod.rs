@@ -67,20 +67,29 @@ impl Home {
 
     /// Runs the app with `vars`, until it ends by itself (a driven run).
     pub(crate) fn run_app(&self, vars: &[(&str, &str)]) -> Output {
-        let mut c = Command::new(env!("CARGO_BIN_EXE_hearth-desktop"));
+        let mut c = Command::new("dbus-run-session");
+        c.arg("--").arg(env!("CARGO_BIN_EXE_hearth-desktop"));
+        self.app_env(&mut c);
+        for (k, v) in vars {
+            c.env(k, v);
+        }
+        c.output().unwrap()
+    }
+
+    /// The app's environment in this home.
+    ///
+    /// Each run gets a session bus of its own (`dbus-run-session`): the
+    /// app is one instance per session bus, so two runs on one bus would
+    /// be one app. Removing the bus's address is not "no bus": GLib then
+    /// starts one through dbus-launch for the X display, which every run
+    /// on that display shares.
+    pub(crate) fn app_env(&self, c: &mut Command) {
         c.env("HOME", self.dir.path())
             .env("XDG_CONFIG_HOME", self.config())
             .env("XDG_CACHE_HOME", self.dir.path().join("cache"))
             .env("XDG_DATA_HOME", self.dir.path().join("data"))
             .env("HEARTH_SYNC_PROGRAM", &self.program)
-            // No session bus: each app runs alone (GApplication is unique
-            // per bus), and nothing reaches a desktop's portals.
-            .env_remove("DBUS_SESSION_BUS_ADDRESS")
             .env("GTK_A11Y", "none");
-        for (k, v) in vars {
-            c.env(k, v);
-        }
-        c.output().unwrap()
     }
 }
 
