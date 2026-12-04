@@ -19,6 +19,25 @@ public class PanelTests
     }
 
     [Fact]
+    public async Task A_resting_panel_changes_nothing_until_it_is_live_again()
+    {
+        hearth.Status.Add(Reports.Status(Reports.Make(), TrayState.UpToDate, "Up to date"));
+        await hub.RefreshAsync();
+        panel.Live = false;
+        var raised = 0;
+        panel.PropertyChanged += (_, _) => raised++;
+        hearth.Status[0] = Reports.Status(Reports.Make(State.PausedByYou), TrayState.Paused, "Paused");
+        await hub.RefreshAsync();
+        Assert.Equal(0, raised);
+        Assert.Equal("Up to date", panel.StateLabel);
+        // The menu's Pause/Resume still reads the latest state.
+        Assert.True(panel.Paused);
+        panel.Live = true;
+        Assert.Equal("Paused", panel.StateLabel);
+        Assert.True(raised > 0);
+    }
+
+    [Fact]
     public async Task Syncing_shows_its_transfers_and_moves_them_in_place()
     {
         var transfers = new[] { new TransferLine("Photos/IMG_1.HEIC", Direction.Up, 1_000_000, 4_000_000) };

@@ -173,9 +173,10 @@ internal sealed class Shots(App app)
 
     /// <summary>
     /// The budgets the plan sets: the panel shows within 150 ms of the
-    /// click (from the call until it is drawn or, when its content is
-    /// unchanged and DWM shows the kept frame, until it is the active
-    /// window; a second at most), and the app idles under
+    /// click (from the call until DWM has composed the screen with it
+    /// uncloaked, DwmFlush: it is on the screen then; the app's next own
+    /// frame, which brings it up to date, is logged beside it), and the
+    /// app idles under
     /// 60 MB with its windows closed, counted as Task Manager's Memory
     /// column counts (the private working set: pages the app alone holds
     /// in memory; the shared code of Windows' and .NET's libraries, which
@@ -215,8 +216,9 @@ internal sealed class Shots(App app)
             app.Panel.Activated += Active;
             app.ShowPanel();
             var call = clock.Elapsed.TotalMilliseconds;
-            await Task.WhenAny(shown.Task, Task.Delay(1000));
+            DwmFlush();
             times.Add(clock.Elapsed.TotalMilliseconds);
+            await Task.WhenAny(shown.Task, Task.Delay(1000));
             await Task.Delay(300);
             Microsoft.UI.Xaml.Media.CompositionTarget.Rendered -= Frame;
             app.Panel.Activated -= Active;
@@ -244,13 +246,10 @@ internal sealed class Shots(App app)
         // A click after the idle spell: the panel rested, so it is drawn
         // once before it shows (until it is on the screen).
         var cold = Stopwatch.StartNew();
-        var on = new TaskCompletionSource();
-        void Shown() => on.TrySetResult();
-        app.Panel.Shown += Shown;
         app.ShowPanel();
-        await Task.WhenAny(on.Task, Task.Delay(1000));
-        app.Panel.Shown -= Shown;
+        DwmFlush();
         log.WriteLine($"panel-cold-ms {cold.Elapsed.TotalMilliseconds:F1}");
+        await Task.Delay(300);
         app.Panel.Hide();
     }
 

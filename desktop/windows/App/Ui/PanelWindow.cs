@@ -118,33 +118,17 @@ internal sealed class PanelWindow : Window
         }
         AppWindow.MoveAndResize(new Windows.Graphics.RectInt32(x, y, w, h));
         IsOpen = true;
-        if (!resting)
-        {
-            Reveal(hwnd);
-            return;
-        }
-        // Back from rest: the content is drawn once while still cloaked, so
-        // the panel never shows the empty frame it rested with.
+        Reveal(hwnd);
+        // Back from rest: DWM shows the frame it kept, the latest status
+        // follows in the next frame.
         resting = false;
-        host.Visibility = Visibility.Visible;
-        var revealed = false;
-        void Drawn(object? s, object e)
-        {
-            Microsoft.UI.Xaml.Media.CompositionTarget.Rendered -= Drawn;
-            if (!revealed && IsOpen)
-            {
-                revealed = true;
-                Reveal(hwnd);
-            }
-        }
-        Microsoft.UI.Xaml.Media.CompositionTarget.Rendered += Drawn;
+        vm.Live = true;
     }
 
     /// <summary>
-    /// Long hidden (the app's idle spell): the content leaves the layout, so
-    /// the status refreshes that follow change text nobody draws, and the
-    /// memory the app gave back stays given back. The next show draws it
-    /// once before uncloaking.
+    /// Long hidden (the app's idle spell): the panel stops following the
+    /// status (<see cref="PanelViewModel.Live"/>), so nothing redraws while
+    /// it is unseen and the memory the app gave back stays given back.
     /// </summary>
     public void Rest()
     {
@@ -153,7 +137,7 @@ internal sealed class PanelWindow : Window
             return;
         }
         resting = true;
-        host.Visibility = Visibility.Collapsed;
+        vm.Live = false;
     }
 
     private void Reveal(IntPtr hwnd)

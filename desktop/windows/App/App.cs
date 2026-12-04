@@ -173,7 +173,7 @@ internal sealed partial class App : Application, IXamlMetadataProvider
     {
         if (hub.Overall is { } overall)
         {
-            tray.Show(overall, panelVm.Paused);
+            tray.Show(overall, hub.Current?.Report?.State == State.PausedByYou);
         }
         var anyOpen = panel?.IsOpen == true || main is not null || settings is not null;
         timer.Interval = anyOpen ? Often : Seldom;

@@ -263,6 +263,10 @@ internal static class Native
 
     public const int DWMWA_CLOAK = 13;
 
+    /// <summary>Waits for DWM's next composition of the screen.</summary>
+    [DllImport("dwmapi.dll")]
+    public static extern int DwmFlush();
+
     [DllImport("dwmapi.dll")]
     public static extern int DwmSetWindowAttribute(IntPtr hWnd, int attribute, ref int value, int size);
 

@@ -24,6 +24,7 @@ public sealed class PanelViewModel : Observable
     private string? conflicts;
     private string? error;
     private bool busy;
+    private bool live = true;
 
     /// <summary>A panel over <paramref name="hub"/>; <paramref name="now"/> gives seconds since 1970.</summary>
     public PanelViewModel(Hub hub, IShell shell, Func<long> now)
@@ -31,7 +32,42 @@ public sealed class PanelViewModel : Observable
         this.hub = hub;
         this.shell = shell;
         this.now = now;
-        hub.Refreshed += () => Apply(hub.Current);
+        hub.Refreshed += () =>
+        {
+            if (live)
+            {
+                Apply(hub.Current);
+            }
+            else
+            {
+                // Unseen: the account is kept for the menu's Pause and
+                // Open folder, and nothing is raised, so nothing redraws.
+                shown = hub.Current;
+            }
+        };
+    }
+
+    /// <summary>
+    /// Whether the panel follows each refresh (true while it can be seen).
+    /// A panel at rest (closed a while) stops, so a refresh changes nothing
+    /// on the screen and the memory the app gave back stays given back;
+    /// set true again, it shows the latest status at once.
+    /// </summary>
+    public bool Live
+    {
+        get => live;
+        set
+        {
+            if (live == value)
+            {
+                return;
+            }
+            live = value;
+            if (value)
+            {
+                Apply(hub.Current);
+            }
+        }
     }
 
     /// <summary>Transfers in progress.</summary>
