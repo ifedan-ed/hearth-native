@@ -1,0 +1,299 @@
+// DesktopKit's logic: the pure parts on their own, and the models against
+// the stand-in sync service (core/crates/desktop-standin) at
+// HN_SYNC_STANDIN, run as the Mac app runs the real one: signed in through
+// `connect --events`, the service started, asked and stopped.
+
+import Foundation
+import Testing
+@testable import DesktopKit
+import HearthDesktop
+
+let syncStandin = ProcessInfo.processInfo.environment["HN_SYNC_STANDIN"]
+
+// MARK: Pure parts
+
+struct SyncPartsTests {
+    @Test func theOutlineNestsFoldersAndAFolderLeftOutTakesItsSubfoldersWithIt() {
+        let lines = [
+            FolderLine(path: "Photos/Raw", state: "synced"),
+            FolderLine(path: "Photos", state: "not synced"),
+            FolderLine(path: "Documents", state: "synced"),
+            FolderLine(path: "Shared/Team", state: "waiting"),
+            FolderLine(path: "Music", state: "something new"),
+        ]
+        let tree = SyncFolderTree.build(lines)
+        #expect(tree.map(\.name) == ["Documents", "Music", "Photos", "Shared"])
+        let photos = tree[2]
+        #expect(!photos.checked && photos.changeable)
+        #expect(photos.children?.first?.outByParent == true)
+        #expect(photos.children?.first?.checked == false)
+        #expect(photos.children?.first?.changeable == false)
+        // A parent the service did not list: shown, not changeable.
+        let shared = tree[3]
+        #expect(shared.choice == nil && !shared.changeable && shared.children?.first?.checked == false)
+        // A word this app does not know is shown as the word.
+        #expect(tree[1].choice == nil && tree[1].word == "something new")
+    }
+
+    @Test func keepBothTakesTheFirstFreeNameTheFindersWay() {
+        let original = URL(fileURLWithPath: "/h/Documents/Report.docx")
+        let taken: Set<String> = ["/h/Documents/Report 2.docx"]
+        #expect(SyncConflictFiles.freeName(for: original) { taken.contains($0.path) }.lastPathComponent == "Report 3.docx")
+        let bare = URL(fileURLWithPath: "/h/notes")
+        #expect(SyncConflictFiles.freeName(for: bare) { _ in false }.lastPathComponent == "notes 2")
+    }
+
+    @Test func pathsAreShownAsThePanelNamesThem() {
+        #expect(SyncPaths.name("Documents/Budget 2027.xlsx") == "Budget 2027.xlsx")
+        #expect(SyncPaths.folderName("Documents/Budget 2027.xlsx", root: "/Users/ada/Hearth") == "Documents")
+        #expect(SyncPaths.folderName("Budget.xlsx", root: "/Users/ada/Hearth") == "Hearth")
+        #expect(SyncPaths.shown("/Users/ada/Hearth", home: "/Users/ada") == "~/Hearth")
+        #expect(SyncPaths.shown("/Volumes/Disk/Hearth", home: "/Users/ada") == "/Volumes/Disk/Hearth")
+        #expect(SyncPaths.defaultFolder(home: "/Users/ada") == "/Users/ada/Hearth")
+    }
+
+    @Test func aZeroRateIsNoLimit() {
+        #expect(SyncRate(limited: true, kib: 0).limit == .none)
+        #expect(SyncRate(limited: true, kib: 512).limit == .rate(kibPerSecond: 512))
+        #expect(SyncRate(limited: false, kib: 512).limit == .none)
+        #expect(SyncRate(.rate(kibPerSecond: 64)) == SyncRate(limited: true, kib: 64))
+    }
+
+    @Test func conflictFilesAreKeptOneWayOrBoth() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "desktopkit-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let docs = root.appending(path: "Documents")
+        try FileManager.default.createDirectory(at: docs, withIntermediateDirectories: true)
+        let account = Account(id: "a1", server: "https://hearth.example", user: "ada", device: "d", folder: root.path)
+        let copyPath = "Documents/Report (conflict laptop, 2026-12-04 09.12.30).docx"
+        func write(_ path: String, _ text: String) throws {
+            try Data(text.utf8).write(to: root.appending(path: path))
+        }
+        var trashed: [String] = []
+        let files = SyncConflictFiles { trashed.append($0.lastPathComponent); try FileManager.default.removeItem(at: $0) }
+        let conflict = try #require(conflictCopy(path: copyPath))
+
+        try write("Documents/Report.docx", "theirs")
+        try write(copyPath, "mine")
+        let kept = try files.keepBoth(conflict, in: account)
+        #expect(kept.lastPathComponent == "Report 2.docx")
+        #expect(trashed.isEmpty)
+
+        try write(copyPath, "mine again")
+        try files.keepCopy(conflict, in: account)
+        #expect(trashed == ["Report.docx"])
+        #expect(try String(contentsOf: docs.appending(path: "Report.docx"), encoding: .utf8) == "mine again")
+        #expect(!FileManager.default.fileExists(atPath: root.appending(path: copyPath).path))
+    }
+}
+
+// MARK: Against the stand-in
+
+/// A program that runs the stand-in with a grant answer and a scene: the
+/// app names one program file, so each test's settings ride in a script.
+private func standin(grant: String, scene: String) throws -> (program: String, config: URL) {
+    // A short folder under /tmp, not the temporary directory: the service's
+    // control socket lives inside it, and a socket path must stay under
+    // 104 bytes (macOS) or 108 (Linux); lanes point TMPDIR deep into the
+    // checkout, and the Mac's /var/folders path is long too.
+    let dir = URL(filePath: "/tmp/dk-\(UUID().uuidString.prefix(8))")
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    let script = dir.appending(path: "service")
+    let text = "#!/bin/sh\nHEARTH_STANDIN_GRANT='\(grant)' HEARTH_STANDIN_SCENE='\(scene)' exec '\(syncStandin!)' \"$@\"\n"
+    try Data(text.utf8).write(to: script)
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+    let config = dir.appending(path: "config")
+    return (script.path, config)
+}
+
+/// An app's desktop and its models, signed in to the stand-in in `scene`.
+@MainActor
+private func signedIn(scene: String) async throws -> (Desktop, SyncModel) {
+    let (program, config) = try standin(grant: "allow 10", scene: scene)
+    let desktop = try Desktop(configDir: config.path, serviceProgram: program)
+    let signIn = SyncSignInModel(desktop: desktop, server: "hearth.example", folder: "/tmp/Hearth", deviceName: "laptop",
+                                 openPage: { _ in }, connected: { _ in })
+    signIn.start()
+    await signIn.finished()
+    #expect(signIn.step == .connected)
+    let model = SyncModel(desktop: desktop)
+    try await until(model) { $0.primary?.report != nil }
+    return (desktop, model)
+}
+
+/// Asks again until `done` holds (the service takes a moment to listen).
+@MainActor
+private func until(_ model: SyncModel, _ done: (SyncModel) -> Bool) async throws {
+    let deadline = Date().addingTimeInterval(10)
+    while true {
+        await model.refresh()
+        if done(model) { return }
+        guard Date() < deadline else {
+            Issue.record("the service never got there: \(model.overall)")
+            return
+        }
+        try await Task.sleep(for: .milliseconds(20))
+    }
+}
+
+@MainActor
+@Suite(.enabled(if: syncStandin != nil, "HN_SYNC_STANDIN names the stand-in sync service"))
+struct SyncStandinTests {
+    @Test func signInThenPauseResumeAndSignOut() async throws {
+        let (_, model) = try await signedIn(scene: "up-to-date")
+        #expect(model.overall.state == .upToDate)
+        #expect(model.primary?.account.server == "https://hearth.example")
+        #expect(model.activity(limit: 3).map(\.name) == ["Budget 2027.xlsx", "IMG_3118.HEIC", "index.html"])
+        await model.pauseOrResume()
+        #expect(model.overall.state == .paused && model.paused)
+        await model.pauseOrResume()
+        #expect(model.overall.state == .upToDate)
+        let id = try #require(model.primary?.account.id)
+        await model.signOut(id)
+        #expect(model.accounts.isEmpty && model.overall.state == .signedOut)
+    }
+
+    @Test func aDeniedAndAnExpiredGrantEndWithTheirReason() async throws {
+        for (answer, ending) in [("deny 10", SyncSignInModel.Ending.denied), ("expire 10", .expired)] {
+            let (program, config) = try standin(grant: answer, scene: "up-to-date")
+            let desktop = try Desktop(configDir: config.path, serviceProgram: program)
+            var opened: [URL] = []
+            let signIn = SyncSignInModel(desktop: desktop, server: "hearth.example", folder: "/tmp/Hearth",
+                                         deviceName: "laptop", openPage: { opened.append($0) }, connected: { _ in })
+            signIn.start()
+            await signIn.finished()
+            #expect(signIn.step == .ended(ending))
+            #expect(opened.first?.absoluteString.hasPrefix("https://hearth.example/connect") == true)
+            #expect(desktop.accounts().isEmpty)
+        }
+    }
+
+    @Test func aServerFieldThatIsNoAddressIsRefusedBeforeAnythingStarts() async throws {
+        let (program, config) = try standin(grant: "allow 10", scene: "up-to-date")
+        let desktop = try Desktop(configDir: config.path, serviceProgram: program)
+        let signIn = SyncSignInModel(desktop: desktop, server: "not an address", folder: "/tmp/Hearth",
+                                     deviceName: "laptop", openPage: { _ in }, connected: { _ in })
+        signIn.start()
+        #expect(signIn.serverProblem == "Not a web address" && signIn.step == .form)
+    }
+
+    @Test func cancelWhileWaitingEndsTheGrantAtOnce() async throws {
+        let (program, config) = try standin(grant: "allow 60000", scene: "up-to-date")
+        let desktop = try Desktop(configDir: config.path, serviceProgram: program)
+        let signIn = SyncSignInModel(desktop: desktop, server: "hearth.example", folder: "/tmp/Hearth",
+                                     deviceName: "laptop", openPage: { _ in }, connected: { _ in })
+        signIn.start()
+        let deadline = Date().addingTimeInterval(10)
+        while signIn.qr == nil, Date() < deadline { try await Task.sleep(for: .milliseconds(10)) }
+        let qr = try #require(signIn.qr)
+        #expect(qr.dark.count == Int(qr.size * qr.size))
+        let asked = Date()
+        signIn.cancel()
+        await signIn.finished()
+        #expect(Date().timeIntervalSince(asked) < 5)
+        #expect(signIn.step == .form && desktop.accounts().isEmpty)
+    }
+
+    @Test func aLargeRemovalWaitsForAllow() async throws {
+        let (_, model) = try await signedIn(scene: "mass-change")
+        let waiting = try #require(model.attention.first)
+        #expect(model.overall.state == .attention)
+        #expect(waiting.massChanges.first?.count == 1_204 && waiting.massChanges.first?.side == "Hearth")
+        await model.allow(waiting.account.id)
+        #expect(model.attention.isEmpty && model.overall.state == .upToDate)
+        await model.signOutAll()
+    }
+
+    @Test func aStopNamesItsActionAndTheActionClearsIt() async throws {
+        let (_, model) = try await signedIn(scene: "stopped")
+        let stop = try #require(model.attention.first?.stop)
+        #expect(stop.action == .confirmFolder)
+        await model.act(stop.action, account: try #require(model.primary?.account.id))
+        #expect(model.overall.state == .upToDate)
+        await model.signOutAll()
+    }
+
+    @Test func conflictsAndItemsNotSyncedAreShownWithTheirDetails() async throws {
+        let (_, conflicts) = try await signedIn(scene: "conflicts")
+        let copy = try #require(conflicts.attention.first?.conflicts.first)
+        #expect(copy.original == "Documents/Report.docx" && copy.device == "laptop")
+        let (_, problems) = try await signedIn(scene: "problems")
+        #expect(problems.attention.first?.problems.count == 2)
+        #expect(problems.overall.label == "2 items not synced")
+        await conflicts.signOutAll()
+        await problems.signOutAll()
+    }
+
+    @Test func whatAnAccountHasWhenItFirstAnswersIsNotTold() async throws {
+        let (program, config) = try standin(grant: "allow 10", scene: "conflicts")
+        let desktop = try Desktop(configDir: config.path, serviceProgram: program)
+        let model = SyncModel(desktop: desktop)
+        var told: [SyncNotice] = []
+        model.notify = { told.append($0) }
+        await model.refresh()
+        let signIn = SyncSignInModel(desktop: desktop, server: "hearth.example", folder: "/tmp/Hearth", deviceName: "laptop",
+                                     openPage: { _ in }, connected: { _ in })
+        signIn.start()
+        await signIn.finished()
+        try await until(model) { $0.primary?.report != nil }
+        await model.refresh()
+        #expect(told.isEmpty)
+        await model.signOutAll()
+    }
+
+    @Test func syncingShowsTransfersThatMove() async throws {
+        let (_, model) = try await signedIn(scene: "syncing")
+        #expect(model.overall.label == "Syncing 3 files")
+        let first = try #require(model.transfers.first)
+        #expect(first.fraction >= 0 && first.fraction <= 1)
+        #expect(model.transfers.count == 3)
+        await model.signOutAll()
+    }
+
+    @Test func selectiveSyncChecksAreSentAndReadBack() async throws {
+        let (desktop, model) = try await signedIn(scene: "up-to-date")
+        let folders = SyncFoldersModel(desktop: desktop, account: try #require(model.primary?.account.id))
+        await folders.load()
+        #expect(folders.folders.first { $0.name == "Photos" }?.children?.first?.checked == false)
+        await folders.set("Music", synced: false)
+        #expect(folders.folders.first { $0.name == "Music" }?.checked == false)
+        await folders.set("Photos/Raw", synced: true)
+        #expect(folders.folders.first { $0.name == "Photos" }?.children?.first?.checked == true)
+        await model.signOutAll()
+    }
+
+    @Test func settingsAreKeptAndLimitsReachTheService() async throws {
+        let (desktop, model) = try await signedIn(scene: "up-to-date")
+        final class Login: LoginItem { var on: [Bool] = []; func set(_ on: Bool) throws { self.on.append(on) } }
+        let login = Login()
+        let settings = SyncSettingsModel(desktop: desktop, login: login)
+        await settings.load()
+        #expect(settings.startAtLogin && settings.notifications)
+        await settings.setStartAtLogin(false)
+        await settings.setNotifications(false)
+        await settings.setLimits(upload: SyncRate(limited: true, kib: 256), download: SyncRate(limited: false, kib: 0))
+        #expect(settings.failure == nil)
+        let again = SyncSettingsModel(desktop: desktop, login: login)
+        await again.load()
+        #expect(!again.startAtLogin && !again.notifications)
+        #expect(again.upload == SyncRate(limited: true, kib: 256) && !again.download.limited)
+        #expect(login.on == [false])
+        await model.signOutAll()
+    }
+
+    /// Plan section 7: a status ask answers within 20 ms on an idle service.
+    @Test func aStatusAskAnswersWithinItsBudget() async throws {
+        let (desktop, model) = try await signedIn(scene: "up-to-date")
+        var times: [Double] = []
+        for _ in 0..<21 {
+            let start = ContinuousClock.now
+            _ = desktop.statuses()
+            let took = ContinuousClock.now - start
+            times.append(Double(took.components.attoseconds) / 1e15 + Double(took.components.seconds) * 1000)
+        }
+        let median = times.sorted()[times.count / 2]
+        print("budget desktop status-ask ms=\(median)")
+        #expect(median < 20, "a status ask took \(median) ms (median of 21)")
+        await model.signOutAll()
+    }
+}

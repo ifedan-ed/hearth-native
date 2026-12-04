@@ -129,5 +129,31 @@
     "ic_eye": "eye_24_regular",
     "ic_eye_off": "eye_off_24_regular",
     "ic_fingerprint": "fingerprint_24_regular"
+  },
+  "_about_desktop_mac": "The Mac's Hearth Desktop (apple/Desktop/Assets.xcassets/Icons, the Mac target alone): the menu bar icon per sync state (template images; syncing alternates its two frames) and the panel's and sync screens' icons.",
+  "desktop_mac": {
+    "sync_up_to_date": "cloud_checkmark_24_regular",
+    "sync_syncing_up": "cloud_arrow_up_24_regular",
+    "sync_syncing_down": "cloud_arrow_down_24_regular",
+    "sync_paused": "pause_circle_24_regular",
+    "sync_offline": "cloud_off_24_regular",
+    "sync_attention": "cloud_error_24_regular",
+    "sync_signed_out": "cloud_24_regular",
+    "sync_not_running": "cloud_dismiss_24_regular",
+    "sync_folder": "folder_24_regular",
+    "sync_folder_open": "folder_open_24_regular",
+    "sync_globe": "globe_24_regular",
+    "sync_pause": "pause_24_regular",
+    "sync_play": "play_24_regular",
+    "sync_settings": "settings_24_regular",
+    "sync_power": "power_24_regular",
+    "sync_open": "open_24_regular",
+    "sync_upload": "arrow_upload_24_regular",
+    "sync_download": "arrow_download_24_regular",
+    "sync_delete": "delete_24_regular",
+    "sync_move": "arrow_move_24_regular",
+    "sync_conflict": "document_copy_24_regular",
+    "sync_warning": "warning_24_regular",
+    "sync_file": "document_24_regular"
   }
 }

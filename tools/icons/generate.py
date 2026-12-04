@@ -15,7 +15,10 @@ package/ folder). Writes, for every entry:
 The "talk" list goes the same way into Hearth Talk's own folders
 (android/talk/src/main/res/drawable, apple/Talk/Assets.xcassets/Icons):
 each app ships only the icons it draws. The "shared" list goes into
-Android's shared module alone (android/shared: sign-in).
+Android's shared module alone (android/shared: sign-in). The
+"desktop_mac" list goes into the Mac's Hearth Desktop catalog alone
+(apple/Desktop/Assets.xcassets/Icons: the menu bar's template icons and the
+sync screens'), which only the Mac target compiles.
 
 Every Fluent icon at 24 px is a single <path> in a 24x24 box; one that is
 not stops the script rather than being drawn wrong. Drawables named in
@@ -35,6 +38,8 @@ TARGETS = {
     "talk": (ROOT / "android/talk/src/main/res/drawable", ROOT / "apple/Talk/Assets.xcassets/Icons"),
     # Android's shared library module (sign-in); no Apple folder.
     "shared": (ROOT / "android/shared/src/main/res/drawable", None),
+    # The Mac's Hearth Desktop (menu bar and sync screens); no Android folder.
+    "desktop_mac": (None, ROOT / "apple/Desktop/Assets.xcassets/Icons"),
 }
 
 
@@ -89,7 +94,8 @@ def main() -> None:
             (iconset / "Contents.json").write_text(json.dumps({"info": {"author": "xcode", "version": 1}, "properties": {"provides-namespace": False}}, indent=2) + "\n")
         for name, fluent in spec[key].items():
             data = path_of((icons_dir / f"{fluent}.svg").read_text(), fluent)
-            android(drawable, name, fluent, data, spec["version"])
+            if drawable is not None:
+                android(drawable, name, fluent, data, spec["version"])
             if iconset is not None:
                 apple(iconset, name, data)
         print(f"{key}: {len(spec[key])} icons written")

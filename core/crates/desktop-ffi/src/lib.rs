@@ -15,7 +15,7 @@ use hearth_core_desktop::conflict::{self, ConflictCopy};
 use hearth_core_desktop::connect::{Cancel, ConnectError, Connecting};
 use hearth_core_desktop::link::{self, Asked, LinkError};
 use hearth_core_desktop::protocol::{
-    ConnectEvent, FolderLine, Limit, Reply, Request, StatusReport, StopAction, StopKind,
+    ConnectEvent, FolderChoice, FolderLine, Limit, Reply, Request, StatusReport, StopAction, StopKind,
 };
 use hearth_core_desktop::qr::{self, Qr};
 use hearth_core_desktop::service::Program;
@@ -341,4 +341,11 @@ pub fn conflict_copy(path: String) -> Option<ConflictCopy> {
 #[uniffi::export]
 pub fn stop_action(kind: Option<StopKind>) -> StopAction {
     kind.map_or(StopAction::TryAgain, StopKind::action)
+}
+
+/// A selective sync folder's state as a value; none for a word this app
+/// does not know (a newer service), which the app shows as the word.
+#[uniffi::export]
+pub fn folder_choice(line: FolderLine) -> Option<FolderChoice> {
+    line.choice()
 }

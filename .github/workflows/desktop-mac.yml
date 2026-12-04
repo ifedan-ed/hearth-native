@@ -1,0 +1,139 @@
+# Hearth Desktop on the Mac (docs/plans/desktop.md, section 7), on GitHub's
+# macOS runners of the public mirror:
+#   core   the core and the desktop's Mac library (ci/apple/build-core.sh,
+#          which runs ci/apple/build-desktop-core.sh), cached by the core's
+#          hash under the same key as the apple workflow's, so either
+#          workflow's build serves both
+#   kit    DesktopKit's tests on macOS against the stand-in sync service
+#          (the speed budget of a status ask among them), and the iPhone
+#          build checked to carry nothing of the desktop
+#   ui     the Mac app's sync screens against the stand-in, light, dark and
+#          the largest text (ci/apple/desktop-tests.sh); the screenshots as
+#          the artifact apple-shots-desktop-mac (ci/apple-shots.sh RUN
+#          fetches them)
+name: desktop-mac
+
+on:
+  push:
+    paths:
+      - core/**
+      - apple/**
+      - ci/apple/**
+      - design/icons.json
+      - .github/workflows/desktop-mac.yml
+  workflow_dispatch:
+
+concurrency:
+  group: desktop-mac-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: "0"
+  XCODE: /Applications/Xcode_26.6.app
+
+jobs:
+  core:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/pdf-engine
+      - id: hash
+        run: echo "hash=$(ci/apple/build-core.sh --hash)" >> "$GITHUB_OUTPUT"
+      - id: cache
+        uses: actions/cache@v4
+        with:
+          path: .work/apple-core
+          key: apple-core-${{ steps.hash.outputs.hash }}
+      - if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            core/target
+          key: apple-core-target-${{ hashFiles('core/Cargo.lock', 'core/rust-toolchain.toml') }}
+          restore-keys: apple-core-target-
+      - name: Build the core
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          sudo xcode-select -s "$XCODE"
+          ci/apple/build-core.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-mac-core
+          path: .work/apple-core
+          retention-days: 14
+
+  kit:
+    needs: core
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: desktop-mac-core
+          path: .work/apple-core
+      - name: Set up
+        run: |
+          sudo xcode-select -s "$XCODE"
+          ci/apple/use-core.sh
+          brew install xcodegen
+          (cd apple && xcodegen generate)
+      - name: DesktopKit tests
+        run: |
+          cd apple/HearthKit
+          HN_SYNC_STANDIN="$GITHUB_WORKSPACE/.work/apple-core/hearth-sync-standin" swift test --filter DesktopKitTests 2>&1 | tee ../../.work/desktopkit-test.txt
+          exit "${PIPESTATUS[0]}"
+      - name: The iPhone build carries nothing of the desktop
+        run: |
+          xcodebuild -project apple/Hearth.xcodeproj -scheme Hearth -configuration Debug \
+            -destination 'generic/platform=iOS' -derivedDataPath .work/derived-ios \
+            CODE_SIGNING_ALLOWED=NO build > .work/build-ios.log 2>&1 || { grep -E -A5 'error:' .work/build-ios.log | head -80; exit 1; }
+          app=.work/derived-ios/Build/Products/Debug-iphoneos/Hearth.app
+          if nm -gU "$app/Hearth" | grep -q 'hearth_desktop\|hearth_core_desktop'; then
+            echo "the iPhone app links the desktop library" >&2; exit 1
+          fi
+          if xcrun assetutil --info "$app/Assets.car" | grep -q '"sync_'; then
+            echo "the iPhone app carries the desktop's icons" >&2; exit 1
+          fi
+          echo "iPhone app: $(du -sk "$app" | cut -f1) KB, nothing of the desktop"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-mac-kit-logs
+          path: |
+            .work/desktopkit-test.txt
+            .work/build-ios.log
+          retention-days: 14
+
+  ui:
+    needs: core
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: desktop-mac-core
+          path: .work/apple-core
+      - name: Set up
+        run: |
+          sudo xcode-select -s "$XCODE"
+          ci/apple/use-core.sh
+          brew install xcodegen
+          (cd apple && xcodegen generate)
+      - name: Sync screens
+        run: ci/apple/desktop-tests.sh
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: apple-shots-desktop-mac
+          path: .work/desktop-mac/shots
+          retention-days: 14
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-mac-results
+          path: |
+            .work/desktop-mac/results
+            .work/desktop-mac/logs
+          retention-days: 14

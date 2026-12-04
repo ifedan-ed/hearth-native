@@ -1,0 +1,9 @@
+// Hearth Desktop's Mac UI tests (ci/apple/desktop-tests.sh,
+// .github/workflows/desktop-mac.yml): CI's test build (CI.xcconfig) outside
+// the App Sandbox, as the Mac app ships (Hearth-macOS.entitlements has no
+// sandbox), so the sync service the app starts reads the home folder and
+// listens at its socket in Application Support as in a release. The UI test
+// runner takes the same entitlements, so it writes its screenshots straight
+// to HN_SHOTS.
+#include "CI.xcconfig"
+CODE_SIGN_ENTITLEMENTS[sdk=macosx*] = Hearth/Hearth-macOS-desktop-test.entitlements

@@ -170,6 +170,13 @@ them and the app shows nothing for the parts that are missing.
    6.2; Linux first by Maintainer's order of 2026-11-24).
 6. The protocol types as a crate the app can depend on
    (`hearth-sync-control`), so they are not written twice.
+7. In the status report, beside `stopped`'s words: `stop_kind`, which
+   guard stopped it (the engine's `PauseReason` but the large change:
+   `root_unavailable`, `instance_changed`, `signed_out`,
+   `client_refused`, `api_version`, `disk_full`, `no_home_mount`), so
+   the apps offer the stop's one action (Confirm folder, Confirm server,
+   Sign in again, Try again: hearth-core-desktop's `StopKind::action`)
+   without reading words.
 
 ## 6. Updates
 

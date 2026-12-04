@@ -20,9 +20,11 @@ import UIKit
 
 @MainActor
 final class HearthUITests: XCTestCase {
-    private let env = ProcessInfo.processInfo.environment
-    private var app: XCUIApplication!
-    private var device: String { env["HN_DEVICE"] ?? "local" }
+    // Internal, not private: the Mac's sync flows (SyncUITests.swift)
+    // extend this class and use the same helpers.
+    let env = ProcessInfo.processInfo.environment
+    var app: XCUIApplication!
+    var device: String { env["HN_DEVICE"] ?? "local" }
     private var split: Bool { device != "iphone" }
 
     override func setUp() async throws {
@@ -1050,18 +1052,18 @@ final class HearthUITests: XCTestCase {
         tap("signin.submit")
     }
 
-    private func element(_ id: String) -> XCUIElement {
+    func element(_ id: String) -> XCUIElement {
         app.descendants(matching: .any).matching(identifier: id).firstMatch
     }
 
-    private func wait(_ id: String, timeout: TimeInterval = 15, file: StaticString = #filePath, line: UInt = #line) {
+    func wait(_ id: String, timeout: TimeInterval = 15, file: StaticString = #filePath, line: UInt = #line) {
         if !element(id).waitForExistence(timeout: timeout) {
             shot("failed", id)
             XCTFail("\(id) did not appear", file: file, line: line)
         }
     }
 
-    private func tap(_ id: String) {
+    func tap(_ id: String) {
         let e = element(id)
         if !e.waitForExistence(timeout: 10) { shot("failed", id) }
         XCTAssertTrue(e.exists, "\(id) did not appear")
@@ -1094,7 +1096,7 @@ final class HearthUITests: XCTestCase {
         #endif
     }
 
-    private func type(_ id: String, _ text: String) {
+    func type(_ id: String, _ text: String) {
         let e = element(id)
         // A form's lower field may lie below the fold, made only once it is
         // scrolled to (the largest text sizes).
@@ -1597,10 +1599,11 @@ final class HearthUITests: XCTestCase {
 
     /// Writes the screen (the window, on the Mac) to HN_SHOTS and attaches it.
     /// `query: false` takes the whole screen without asking the app's
-    /// accessibility tree for its window.
-    private func shot(_ flow: String, _ step: String, query: Bool = true) {
+    /// accessibility tree for its window; `window` takes that window (the
+    /// Mac's menu bar panel, the sync window, Settings) instead of the first.
+    func shot(_ flow: String, _ step: String, query: Bool = true, window: XCUIElement? = nil) {
         #if os(macOS)
-        let shot = query ? app.windows.firstMatch.screenshot() : XCUIScreen.main.screenshot()
+        let shot = query ? (window ?? app.windows.firstMatch).screenshot() : XCUIScreen.main.screenshot()
         #else
         let shot = XCUIScreen.main.screenshot()
         #endif
