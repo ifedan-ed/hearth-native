@@ -45,6 +45,8 @@ struct InkEditorView: View {
     @Environment(\.colours) private var colours
     @State private var tools = InkToolState()
     @State private var model: InkEditModel?
+    /// Hearth's words when it refused the save made on Done.
+    @State private var failure: String?
 
     var body: some View {
         NavigationStack {
@@ -61,8 +63,15 @@ struct InkEditorView: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button {
                         Task {
-                            await model?.save(now: true)
-                            dismiss()
+                            // Hearth out of reach is no failure: the core
+                            // keeps the drawing and sends it later. A
+                            // refusal is told before the editor goes (the
+                            // core still holds what was drawn).
+                            if let refused = await model?.save(now: true) {
+                                failure = refused
+                            } else {
+                                dismiss()
+                            }
                         }
                     } label: { Text("Done").bold() }
                     .accessibilityIdentifier("ink.done")
@@ -81,6 +90,10 @@ struct InkEditorView: View {
         .task {
             guard model == nil, let d = try? await session.readInk(src) else { return }
             model = InkEditModel(src: src, session: session, drawing: d, saved: saved)
+        }
+        .alert(failure ?? "", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
+            Button("OK") { dismiss() }
+                .accessibilityIdentifier("ink.failure.ok")
         }
         .accessibilityIdentifier("ink.editor")
     }
@@ -136,15 +149,23 @@ final class InkEditModel {
     }
 
     /// Writes the drawing, merged by id with the file; strokes others drew
-    /// come back and are drawn.
-    func save(now: Bool) async {
+    /// come back and are drawn. With Hearth out of reach the core keeps
+    /// the change on the device and sends it later: that is a save too.
+    /// Answers Hearth's words when it refused the write (the drawing is
+    /// still dirty here and still kept by the core), nil otherwise.
+    @discardableResult
+    func save(now: Bool) async -> String? {
         if now { pendingSave?.cancel() }
         let ids = drawing.strokes.map(\.id)
         let added = ids.filter { !savedIds.contains($0) }
         let erased = savedIds.subtracting(ids).sorted()
-        guard dirty else { return }
-        // Offline or refused: still dirty, saved with the next change or Done.
-        guard let written = try? await session.saveInk(src, drawing, added: added, erased: erased) else { return }
+        guard dirty else { return nil }
+        let written: InkDrawing
+        do {
+            written = try await session.saveInk(src, drawing, added: added, erased: erased)
+        } catch {
+            return CoreErrors.message(error)
+        }
         dirty = false
         savedIds = Set(written.strokes.map(\.id))
         if Set(written.strokes.map(\.id)) != Set(drawing.strokes.map(\.id)) {
@@ -152,6 +173,7 @@ final class InkEditModel {
             reloaded += 1
         }
         saved()
+        return nil
     }
 }
 

@@ -476,6 +476,52 @@ async fn drawings_merge_by_stroke() {
     finish(run).await;
 }
 
+/// A drawing made with Hearth out of reach: the save keeps it on the
+/// device (it once failed, and the editors dropped the strokes), the
+/// drawing reads back as drawn, and the next refresh sends it, merged
+/// with what another device drew meanwhile.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_drawing_made_offline_is_kept_and_sent() {
+    let s = standin();
+    let dir = tempfile::tempdir().unwrap();
+    let (h, _) = device(&s.1, dir.path(), false).await;
+    let (e, run) = open(&h, "p-gift");
+    until("sync", || !e.path().is_empty()).await;
+    let src = h.notes_new_ink("p-gift".into(), 390.0).await.unwrap();
+    let path = e.file_path(src);
+    let empty = h.notes_read_ink(path.clone()).await.unwrap();
+    let stroke = |id: &str| InkStroke {
+        id: id.into(),
+        color: "#1d1d1f".into(),
+        width: 4.0,
+        highlighter: false,
+        points: vec![InkPoint { x: 1.0, y: 1.0, pressure: 0.4 }, InkPoint { x: 30.0, y: 20.0, pressure: 0.6 }],
+    };
+    post(&s.1, "/standin/network", r#"{"up":false}"#).await;
+    let mut mine = empty.clone();
+    mine.strokes.push(stroke("aaaaaaaaaaaa"));
+    let kept = h
+        .notes_save_ink(path.clone(), mine, vec!["aaaaaaaaaaaa".into()], vec![])
+        .await
+        .expect("a save with Hearth out of reach keeps the drawing");
+    assert_eq!(kept.strokes.len(), 1);
+    // The editor opened again, still offline: as drawn.
+    assert_eq!(h.notes_read_ink(path.clone()).await.unwrap().strokes.len(), 1);
+    post(&s.1, "/standin/network", r#"{"up":true}"#).await;
+    // Meanwhile another device draws in the same drawing.
+    let (other, _) = device(&s.1, tempfile::tempdir().unwrap().path(), false).await;
+    let mut theirs = empty.clone();
+    theirs.strokes.push(stroke("bbbbbbbbbbbb"));
+    other.notes_save_ink(path.clone(), theirs, vec!["bbbbbbbbbbbb".into()], vec![]).await.unwrap();
+    // Hearth is back: the refresh sends what waited.
+    h.notes_refresh().await.unwrap();
+    let mut ids: Vec<String> = other.notes_read_ink(path).await.unwrap().strokes.into_iter().map(|s| s.id).collect();
+    ids.sort();
+    assert_eq!(ids, ["aaaaaaaaaaaa", "bbbbbbbbbbbb"]);
+    e.close();
+    finish(run).await;
+}
+
 /// The budgets (plan 5.4): a list of 10,000 pages from the device in
 /// 100 ms, opening a kept page of 300 lines in 100 ms, a keystroke in a
 /// line of a 5,000-line page within a frame (16 ms). Measured on an

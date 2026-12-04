@@ -349,7 +349,13 @@ impl State {
             return json_answer(status, &answer);
         }
         if (signed_in || url.path().starts_with("/standin/notes/"))
-            && let Some(res) = self.notes.route(m, url, &token, &raw)
+            && let Some(res) = self.notes.route(
+                m,
+                url,
+                &token,
+                headers.iter().find(|(k, _)| k == "if-match").map(|(_, v)| v.as_str()),
+                &raw,
+            )
         {
             return res;
         }

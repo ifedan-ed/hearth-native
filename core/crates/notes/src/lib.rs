@@ -20,6 +20,7 @@ pub mod blocks;
 pub mod doc;
 pub mod freehand;
 pub mod ink;
+mod inksave;
 pub mod lines;
 pub mod list;
 pub mod merge;

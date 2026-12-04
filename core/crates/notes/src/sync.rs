@@ -26,8 +26,12 @@ pub const FIRST_NOTEBOOK: &str = "Notes";
 pub struct Notes {
     store: Arc<Store>,
     sink: Arc<dyn NotesSink>,
-    /// The account's folder: files staged for upload.
-    dir: PathBuf,
+    /// The account's folder: files staged for upload, drawings' changes
+    /// waiting for Hearth.
+    pub(crate) dir: PathBuf,
+    /// One drawing save or read at a time (inksave.rs: a save reads,
+    /// merges and writes, and its waiting change is one file).
+    pub(crate) ink: tokio::sync::Mutex<()>,
     /// The open pages, by id (weak: the app holds them).
     open: Mutex<HashMap<String, Weak<PageSession>>>,
 }
@@ -42,7 +46,7 @@ struct Change {
 impl Notes {
     /// Notes over an account's store and folder.
     pub fn new(store: Arc<Store>, dir: PathBuf, sink: Arc<dyn NotesSink>) -> Self {
-        Notes { store, sink, dir, open: Mutex::new(HashMap::new()) }
+        Notes { store, sink, dir, ink: tokio::sync::Mutex::new(()), open: Mutex::new(HashMap::new()) }
     }
 
     /// The notebooks and their sections, from the device.
@@ -84,11 +88,13 @@ impl Notes {
         Ok(out)
     }
 
-    /// Brings everything up to date with Hearth: queued changes and
-    /// unsaved pages first, then the notebooks and every section's pages.
+    /// Brings everything up to date with Hearth: queued changes, unsaved
+    /// pages and drawings first, then the notebooks and every section's
+    /// pages.
     pub async fn refresh(&self, api: &Client) -> Result<(), Error> {
         self.send_outbox(api).await?;
         self.send_dirty(api).await?;
+        self.send_ink(api).await?;
         let books = api.notes_notebooks().await?.notebooks;
         let mut rows = Vec::new();
         let mut sections = Vec::new();
@@ -480,47 +486,8 @@ impl Notes {
         src
     }
 
-    /// Reads a drawing from its file (`path` in the person's Files).
-    pub async fn read_ink(&self, api: &Client, path: &str) -> Result<Ink, Error> {
-        let dest = self.dir.join("notes-staging").join(format!("read-{}.svg", rand::random::<u64>()));
-        std::fs::create_dir_all(dest.parent().unwrap_or(&self.dir)).map_err(|e| Error::Internal(e.to_string()))?;
-        let a = api.fetch_to(&api.files_download_request(Some(path), None, None, None), &dest).await?;
-        if let Some(e) = a.refusal() {
-            let _ = std::fs::remove_file(&dest);
-            return Err(e.into());
-        }
-        let text = std::fs::read_to_string(&dest).unwrap_or_default();
-        let _ = std::fs::remove_file(&dest);
-        Ok(ink::from_svg(&text))
-    }
-
-    /// Saves a drawing: the file is read again and this device's strokes
-    /// added and erased since the last save are merged into it by id (so
-    /// another device's strokes stay), then written. Answers the drawing
-    /// as written.
-    pub async fn save_ink(
-        &self,
-        api: &Client,
-        path: &str,
-        mine: &Ink,
-        added: &HashSet<String>,
-        erased: &HashSet<String>,
-    ) -> Result<Ink, Error> {
-        let file = self.read_ink(api, path).await?;
-        let merged = ink::merge(&file, mine, added, erased);
-        let staged = self.stage(&ink::to_svg(&merged))?;
-        let len = std::fs::metadata(&staged).map(|m| m.len()).unwrap_or(0);
-        let req = api.files_upload_request(Some(path), None, Some(true), None);
-        let a = api.send_file(&req, &staged, 0, len).await;
-        let _ = std::fs::remove_file(&staged);
-        if let Some(e) = a?.refusal() {
-            return Err(e.into());
-        }
-        Ok(merged)
-    }
-
     /// Writes text to a staging file in the account's folder.
-    fn stage(&self, text: &str) -> Result<PathBuf, Error> {
+    pub(crate) fn stage(&self, text: &str) -> Result<PathBuf, Error> {
         let dir = self.dir.join("notes-staging");
         std::fs::create_dir_all(&dir).map_err(|e| Error::Internal(e.to_string()))?;
         let p = dir.join(format!("{}.svg", rand::random::<u64>()));
@@ -573,7 +540,7 @@ fn local_id(now: i64) -> String {
 }
 
 /// FNV-1a: a short, stable name for a cached file.
-fn fnv(s: &str) -> u64 {
+pub(crate) fn fnv(s: &str) -> u64 {
     s.bytes().fold(0xcbf29ce484222325, |h, b| (h ^ u64::from(b)).wrapping_mul(0x100000001b3))
 }
 

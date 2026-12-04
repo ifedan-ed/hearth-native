@@ -326,7 +326,7 @@ private fun Editor(
                 focusManager.clearFocus()
                 focused = null
             }
-            InkScreen(notes.core, files, src, events.pageWork) { drawing = null }
+            InkScreen(notes.core, files, src, events.pageWork, onProblem) { drawing = null }
         }
     }
 
