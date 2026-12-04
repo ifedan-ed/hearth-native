@@ -183,11 +183,18 @@ pub(crate) const END_STREAM: &str = "\0end";
 
 /// Writes an event stream on the raw connection, each event the moment it
 /// comes (tiny_http's own responses buffer chunked bodies), with a ping
-/// every 20 seconds as Hearth's; ends when the client goes.
+/// every 20 seconds as Hearth's; ends when the client goes, or when the
+/// network is taken away.
+///
+/// The body is chunked, one chunk an event, as Hearth's own stream is:
+/// that is what lets the stand-in end a stream. tiny_http keeps the
+/// connection for the client's next request, so dropping the writer
+/// closes nothing and a stream with no length would never end for the
+/// client; the last chunk does end it.
 fn stream_events(req: Request, rx: std::sync::mpsc::Receiver<String>) {
     use std::io::Write;
     let mut w = req.into_writer();
-    let head = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nX-Hearth-API: 1\r\nConnection: close\r\n\r\n";
+    let head = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nX-Hearth-API: 1\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n";
     if w.write_all(head.as_bytes()).and_then(|_| w.flush()).is_err() {
         return;
     }
@@ -198,9 +205,12 @@ fn stream_events(req: Request, rx: std::sync::mpsc::Receiver<String>) {
             Err(_) => return,
         };
         if text == END_STREAM {
+            // The last chunk: the client's stream ends here.
+            let _ = w.write_all(b"0\r\n\r\n").and_then(|_| w.flush());
             return;
         }
-        if w.write_all(text.as_bytes()).and_then(|_| w.flush()).is_err() {
+        let chunk = format!("{:x}\r\n{text}\r\n", text.len());
+        if w.write_all(chunk.as_bytes()).and_then(|_| w.flush()).is_err() {
             return;
         }
     }
