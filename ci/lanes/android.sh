@@ -426,9 +426,9 @@ library_steps() {
 library_budgets() {
   awk '
     function median(a, n,   i, j, t) { for (i = 2; i <= n; i++) { t = a[i]; for (j = i - 1; j > 0 && a[j] > t; j--) a[j + 1] = a[j]; a[j + 1] = t } return n % 2 ? a[(n + 1) / 2] : (a[n / 2] + a[n / 2 + 1]) / 2 }
-    $1 == "library-shelf-first-rows" { s[++sn] = $2 + 0 }
-    $1 == "library-book-open" { o[++on] = $2 + 0 }
-    $1 == "library-chapter-jump" { j[++jn] = $2 + 0 }
+    NF == 2 && $1 == "library-shelf-first-rows" { s[++sn] = $2 + 0 }
+    NF == 2 && $1 == "library-book-open" { o[++on] = $2 + 0 }
+    NF == 2 && $1 == "library-chapter-jump" { j[++jn] = $2 + 0 }
     END {
       if (sn) printf "speed-library-shelf-ms %.1f (median of %d; budget 412)\n", median(s, sn), sn
       if (on) printf "speed-library-book-open-ms %.1f (median of %d; budget 453)\n", median(o, on), on
@@ -440,6 +440,18 @@ library_budgets() {
     /^speed-library-chapter-jump-ms/ && $2 + 0 > 81 { bad = 1 }
     /not measured/ { bad = 1 }
     END { exit bad }' || { failed+=(library-budgets); echo "Library over budget" >&2; }
+}
+
+# The open and the jump taken apart: each step's median ms into its span
+# ("library-book-open @readium-opened 140.2"), and the open to Readium's
+# first place (its 100 ms debounce included). Logged, never judged.
+library_parts() {
+  awk '
+    function median(a, n,   i, j, t) { for (i = 2; i <= n; i++) { t = a[i]; for (j = i - 1; j > 0 && a[j] > t; j--) a[j + 1] = a[j]; a[j + 1] = t } return n % 2 ? a[(n + 1) / 2] : (a[n / 2] + a[n / 2 + 1]) / 2 }
+    NF == 3 && $2 ~ /^@/ { k = $1 " " $2; n[k]++; v[k, n[k]] = $3 + 0; if (!(k in seen)) { seen[k] = 1; order[++m] = k } }
+    NF == 2 && $1 == "library-book-placed" { k = $1; n[k]++; v[k, n[k]] = $2 + 0; if (!(k in seen)) { seen[k] = 1; order[++m] = k } }
+    END { for (i = 1; i <= m; i++) { k = order[i]; delete a; for (c = 1; c <= n[k]; c++) a[c] = v[k, c]; printf "part %s %.1f (median of %d)\n", k, median(a, n[k]), n[k] } }
+  ' "$1" | tee -a "$out/budgets.txt"
 }
 
 # The Library's budgets alone (HN_ONLY=library, the phone): signed in with
@@ -456,6 +468,7 @@ library_speed() {
   library_steps
   adb logcat -d -s hearth.timing:I | sed -n 's/.*hearth.timing: //p' > "$out/library-speed.txt"
   library_budgets "$out/library-speed.txt"
+  library_parts "$out/library-speed.txt"
   adb install -r -d "$apks/debug/app-debug.apk" >/dev/null
 }
 

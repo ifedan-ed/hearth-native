@@ -133,6 +133,7 @@ class ReaderActivity : FragmentActivity() {
         )
         setContentView(root)
         paintBackground()
+        Timings.step(LibraryModel.OPEN_SPAN, "activity-made")
 
         lifecycleScope.launch {
             // The book ready: the navigator, once (a turned screen has it).
@@ -160,6 +161,7 @@ class ReaderActivity : FragmentActivity() {
         supportFragmentManager.commitNow {
             add(R.id.reader_pages, EpubNavigatorFragment::class.java, Bundle(), NAVIGATOR)
         }
+        Timings.step(LibraryModel.OPEN_SPAN, "navigator-added")
     }
 
     /** Everything that follows the navigator: its place, taps, the
@@ -182,6 +184,9 @@ class ReaderActivity : FragmentActivity() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 nav.currentLocator.collect { loc ->
+                    // Readium tells the place 100 ms after it settles
+                    // (EpubNavigatorFragment's debounce): logged apart.
+                    if (first) Timings.end(LibraryModel.PLACED_SPAN)
                     model.located(loc, initial = first) { nav.firstVisibleElementLocator()?.text?.highlight }
                     first = false
                     jumpingTo?.let { if (it.href == loc.href) { Timings.end(LibraryModel.JUMP_SPAN); jumpingTo = null } }
@@ -285,6 +290,8 @@ class ReaderActivity : FragmentActivity() {
                         Timings.start(LibraryModel.JUMP_SPAN)
                         jumpingTo = loc
                         navigator?.go(loc, animated = false)
+                        Timings.step(LibraryModel.JUMP_SPAN, "go-returned")
+                        window.decorView.post { Timings.step(LibraryModel.JUMP_SPAN, "next-frame") }
                     }
                 }, onDismiss = { sheet = Sheet.None })
             }
@@ -359,6 +366,8 @@ class ReaderActivity : FragmentActivity() {
     private object Loaded : EpubNavigatorFragment.PaginationListener {
         override fun onPageLoaded() {
             Timings.end(LibraryModel.OPEN_SPAN)
+            // A chapter not yet loaded by the pager drawn at its place.
+            Timings.step(LibraryModel.JUMP_SPAN, "page-loaded")
         }
     }
 
@@ -386,6 +395,7 @@ class ReaderActivity : FragmentActivity() {
         /** Opens [fileId] in the reader (its open span started now). */
         fun open(context: Context, fileId: Long, title: String) {
             Timings.start(LibraryModel.OPEN_SPAN)
+            Timings.start(LibraryModel.PLACED_SPAN)
             context.startActivity(intent(context, fileId, title))
         }
     }

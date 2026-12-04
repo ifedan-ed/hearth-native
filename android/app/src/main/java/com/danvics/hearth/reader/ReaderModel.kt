@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.danvics.hearth.app.Timings
 import com.danvics.hearth.core.BookMark
 import com.danvics.hearth.core.CoreException
 import com.danvics.hearth.core.HearthInterface
@@ -22,6 +23,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import com.danvics.hearth.library.LibraryModel
 import org.readium.r2.shared.publication.Locator
 import org.readium.r2.shared.publication.Publication
 import org.readium.r2.shared.util.asset.AssetRetriever
@@ -111,6 +113,7 @@ class ReaderModel(app: Application, val core: HearthInterface, val fileId: Long)
                 null
             }
         }
+        step("kept")
         val b = kept ?: fresh.await() ?: run {
             failed = true
             return@launch
@@ -118,7 +121,8 @@ class ReaderModel(app: Application, val core: HearthInterface, val fileId: Long)
         book = b
         val pub = try {
             val local = withContext(Dispatchers.IO) { core.openFile(b.path).local }
-            open(File(local))
+            step("file-local")
+            open(File(local)).also { step("readium-opened") }
         } catch (e: CoreException) {
             null
         }
@@ -127,6 +131,7 @@ class ReaderModel(app: Application, val core: HearthInterface, val fileId: Long)
             return@launch
         }
         initial = locatorOf(pub, b)
+        step("place-found")
         publication = pub
         percent = b.percent
         ready = true
@@ -139,6 +144,9 @@ class ReaderModel(app: Application, val core: HearthInterface, val fileId: Long)
             if (!moved && f.place != kept.place) locatorOf(pub, f)?.let { jumps.tryEmit(it) }
         }
     }
+
+    /** The open taken apart in the timings log. */
+    private fun step(label: String) = Timings.step(LibraryModel.OPEN_SPAN, label)
 
     /** The EPUB at [file] opened by Readium (null: it is not one). */
     private suspend fun open(file: File): Publication? = withContext(Dispatchers.IO) {

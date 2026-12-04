@@ -216,6 +216,10 @@ class LibraryModel(val core: HearthInterface) : ViewModel() {
         /** A chapter chosen in Contents to its text drawn. */
         const val JUMP_SPAN = "library-chapter-jump"
 
+        /** A book's tap to Readium telling its first place (the open plus
+         *  Readium's 100 ms debounce of places): measured, not budgeted. */
+        const val PLACED_SPAN = "library-book-placed"
+
         /** Whether [b] opens in the native EPUB reader (else the PDF seam). */
         fun isEpub(b: LibraryBook) = b.kind == BookKind.EPUB
     }
