@@ -152,6 +152,9 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension, 
         // A folder added to or taken from the Files app's Favorites: a rank
         // (any, Unranked too) is a favourite, none is not.
         let favourite = (item.favoriteRank ?? nil) != nil
+        // The edit's base, read here: the version object is not Sendable,
+        // its content version (Data) is.
+        let baseContent = version.contentVersion
         nonisolated(unsafe) let completionHandler = completionHandler
         Task {
             var e = start
@@ -175,7 +178,7 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension, 
                     // has learnt of a newer one since, the edit must not go
                     // over it unseen: it waits as a conflict.
                     let current = Item(e, parent: catalog.parentIdentifier(e)).itemVersion.contentVersion
-                    let transfer = version.contentVersion == current
+                    let transfer = baseContent == current
                         ? try core.saveEdit(path: e.path, local: newContents.path)
                         : try core.saveOlderEdit(path: e.path, local: newContents.path)
                     try await Self.send(transfer, core: core)
