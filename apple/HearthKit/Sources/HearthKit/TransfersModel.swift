@@ -62,11 +62,14 @@ public final class TransfersModel {
     /// once there is one ("12.4 MB of 84 MB · 2.1 MB/s").
     public func figures(_ t: TransferInfo) -> String {
         let bytes = ByteCountFormatter.string(fromByteCount: min(t.size, max(done[t.id] ?? 0, t.done)), countStyle: .file)
-        var s = "\(bytes) of \(ByteCountFormatter.string(fromByteCount: t.size, countStyle: .file))"
-        if let rate = speed[t.id], rate > 0 {
-            s += " · \(ByteCountFormatter.string(fromByteCount: rate, countStyle: .file))/s"
-        }
-        return s
+        return "\(bytes) of \(ByteCountFormatter.string(fromByteCount: t.size, countStyle: .file))"
+    }
+
+    /// A moving transfer's speed ("2.1 MB/s"), shown small beside its
+    /// bytes; nil until bytes move.
+    public func speed(_ t: TransferInfo) -> String? {
+        guard let rate = speed[t.id], rate > 0 else { return nil }
+        return "\(ByteCountFormatter.string(fromByteCount: rate, countStyle: .file))/s"
     }
 
     public func resolve(_ t: TransferInfo, _ how: Resolution) {

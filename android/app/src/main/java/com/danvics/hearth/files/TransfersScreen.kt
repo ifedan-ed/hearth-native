@@ -5,6 +5,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -85,10 +86,18 @@ private fun Transfer(t: TransferInfo, done: Long, perSecond: Long, model: Transf
         headlineContent = { Text(t.name, maxLines = 1, overflow = TextOverflow.MiddleEllipsis) },
         supportingContent = {
             Column {
-                Text(
-                    TransferText.line(state, done, t.size, if (t.state == TransferState.QUEUED) perSecond else 0L),
-                    color = if (t.state == TransferState.CONFLICT || t.state == TransferState.FAILED) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Text(
+                        TransferText.line(state, done, t.size),
+                        color = if (t.state == TransferState.CONFLICT || t.state == TransferState.FAILED) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f),
+                    )
+                    // The speed, small and quiet at the end of the line.
+                    val speed = if (t.state == TransferState.QUEUED) TransferText.speed(perSecond) else null
+                    if (speed != null) {
+                        Text(speed, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline, modifier = Modifier.padding(start = 8.dp))
+                    }
+                }
                 if (t.state == TransferState.QUEUED && t.size > 0) {
                     LinearProgressIndicator(progress = { (done.toFloat() / t.size).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
                 }

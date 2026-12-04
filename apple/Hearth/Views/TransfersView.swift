@@ -64,11 +64,22 @@ struct TransfersView: View {
                 ProgressView(value: model.fraction(t))
                     .accessibilityIdentifier("transfer.progress")
             }
-            Text(t.state == .queued ? "\(TransfersModel.words(t)) · \(model.figures(t))" : TransfersModel.words(t))
-                .font(.footnote)
-                .monospacedDigit()
-                .accessibilityIdentifier("transfer.figures")
-                .foregroundStyle(t.state == .conflict || t.state == .failed ? Color(colours.danger) : Color(colours.muted))
+            HStack(alignment: .firstTextBaseline) {
+                Text(t.state == .queued ? "\(TransfersModel.words(t)) · \(model.figures(t))" : TransfersModel.words(t))
+                    .font(.footnote)
+                    .monospacedDigit()
+                    .accessibilityIdentifier("transfer.figures")
+                    .foregroundStyle(t.state == .conflict || t.state == .failed ? Color(colours.danger) : Color(colours.muted))
+                // The speed, small and quiet at the end of the line.
+                if t.state == .queued, let speed = model.speed(t) {
+                    Spacer(minLength: 8)
+                    Text(speed)
+                        .font(.caption2)
+                        .monospacedDigit()
+                        .foregroundStyle(.tertiary)
+                        .accessibilityIdentifier("transfer.speed")
+                }
+            }
             if t.state == .conflict {
                 HStack {
                     Button("Keep both") { model.resolve(t, .keepBoth) }
