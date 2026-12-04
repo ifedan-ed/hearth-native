@@ -534,7 +534,10 @@ final class HearthUITests: XCTestCase {
         choose("scan.crop", "Crop")
         wait("scan.crop.screen")
         let corner = element("scan.crop.br")
-        corner.press(forDuration: 0.1, thenDragTo: corner.coordinate(withNormalizedOffset: CGVector(dx: -3, dy: -4)).element)
+        // From the handle's middle to a point up and in from it (offsets
+        // in the handle's own size).
+        corner.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            .press(forDuration: 0.1, thenDragTo: corner.coordinate(withNormalizedOffset: CGVector(dx: -3, dy: -4)))
         shot("scan", "02-crop")
         tap("scan.crop.done")
         find("scan.add")
