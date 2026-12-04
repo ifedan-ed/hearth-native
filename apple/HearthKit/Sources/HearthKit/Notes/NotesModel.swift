@@ -172,9 +172,20 @@ public final class NotesModel {
         reloadBooks()
     }
 
-    /// The notebooks again from the device.
+    /// The notebooks again from the device. Set only when they changed:
+    /// every view that reads them (the iPhone's Notes root among them)
+    /// is drawn again on a set, a note opening under it too.
     func reloadBooks() {
-        books = (try? core.notesBooks()) ?? books
+        let read = (try? core.notesBooks()) ?? books
+        if read != books { books = read }
+    }
+
+    /// The shown list's scope kept on a folder that still exists (a
+    /// placeholder made on Hearth, or the folder deleted); set only when
+    /// it changed, as the notebooks are.
+    private func keepScope() {
+        let kept = current(scope)
+        if kept != scope { scope = kept }
     }
 
     /// How many pages a notebook or section has (the folders' counts).
@@ -331,7 +342,7 @@ public final class NotesModel {
         switch event {
         case .listChanged:
             reloadBooks()
-            scope = current(scope)
+            keepScope()
             reload()
             reindex()
             if !query.isEmpty { search(query) }
@@ -346,7 +357,7 @@ public final class NotesModel {
             // The device's store has Hearth's id already.
             made[from] = to
             reloadBooks()
-            scope = current(scope)
+            keepScope()
         }
         open = open.filter { $0.value.session != nil }
     }

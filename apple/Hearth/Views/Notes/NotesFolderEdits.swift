@@ -64,6 +64,7 @@ extension View {
                     Button { notes.editing = .move(folder) } label: {
                         Label { Text("Move") } icon: { Image("ic_folder_move") }
                     }
+                    .accessibilityIdentifier("folder.swipe.move")
                 }
             }
             .swipeActions(edge: .leading) {

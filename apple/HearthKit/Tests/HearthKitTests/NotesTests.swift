@@ -6,6 +6,7 @@
 import Foundation
 import HearthCore
 @testable import HearthKit
+import Observation
 import Testing
 
 @MainActor
@@ -389,6 +390,23 @@ struct NotesFoldersTests {
         return (NotesModel(core: core), core)
     }
 
+    /// The notebooks read again unchanged (every refresh does) are not
+    /// set again: a set draws every view that reads them, the iPhone's
+    /// Notes root under a note being opened among them.
+    @Test func unchangedNotebooksAreNotSetAgain() {
+        let (m, core) = model()
+        m.reloadBooks()
+        let changed = ChangeSeen()
+        withObservationTracking { _ = m.books } onChange: { changed.set() }
+        m.reloadBooks()
+        #expect(!changed.value)
+        core.noteBooks[1] = NoteBookInfo(id: 2, name: "Office", color: "", shared: false, canEdit: true,
+                                         sections: [NoteSectionInfo(id: 21, name: "Meetings", color: "")])
+        m.reloadBooks()
+        #expect(changed.value)
+        #expect(m.books[1].name == "Office")
+    }
+
     @Test func eachFolderAllowsWhatTheWebAllows() {
         let (m, _) = model()
         #expect(m.actions(notebook: 1) == FolderActions(newSection: true, rename: true, move: true, delete: true))
@@ -447,4 +465,13 @@ struct NotesFoldersTests {
         // Travel is gone: a view still on it shows every note.
         #expect(m.current(.section(12)) == .all)
     }
+}
+
+/// A flag an observation's change sets (from any thread).
+final class ChangeSeen: @unchecked Sendable {
+    private let lock = NSLock()
+    private var raised = false
+
+    func set() { lock.withLock { raised = true } }
+    var value: Bool { lock.withLock { raised } }
 }

@@ -24,11 +24,17 @@ struct NotesPhone: View {
     @State private var requests = NoteRequests.shared
 
     var body: some View {
+        // The folder shown, kept on one that exists (a placeholder made on
+        // Hearth, or the folder deleted). Read here rather than watched by
+        // an onChange of the notebooks: All Notes, the list at start, reads
+        // no notebooks, so a refresh's notebooks do not draw this view
+        // again while a note opens over it.
+        let shown = notes.current(scope)
         NavigationStack(path: $path) {
-            NotesList(notes: notes, scope: scope, account: account, folders: { path.append(.folders) }) { id, fresh in
+            NotesList(notes: notes, scope: shown, account: account, folders: { path.append(.folders) }) { id, fresh in
                 path.append(.note(id, fresh: fresh))
             }
-            .id(scope)
+            .id(shown)
             .navigationDestination(for: NotesRoute.self) { route in
                 switch route {
                 case .folders:
@@ -43,8 +49,6 @@ struct NotesPhone: View {
         }
         .modifier(NotesNotice(notes: notes))
         .modifier(FolderDialogs(notes: notes))
-        // A placeholder made on Hearth, or the folder shown deleted.
-        .onChange(of: notes.books) { scope = notes.current(scope) }
         .onChange(of: requests.pending, initial: true) {
             switch requests.take() {
             case .new: make(quick: false)

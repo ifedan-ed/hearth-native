@@ -167,6 +167,15 @@ final class HearthUITests: XCTestCase {
         shot("demo", "09-signed-out")
     }
 
+    /// An action by its identifier, in an alert, a dialog or a row's
+    /// swipe. iOS 26 gives an alert action's identifier to both the action
+    /// and the button inside it (the same control, nested), so the one
+    /// holding the other is the action.
+    private func alertAction(_ within: XCUIElement, _ id: String) -> XCUIElement {
+        let outer = within.buttons.matching(identifier: id).containing(.button, identifier: id)
+        return outer.count > 0 ? outer.element : within.buttons[id]
+    }
+
     /// Notes' folders changed as the web changes them (iPhone's folders):
     /// a notebook made from the bar, a section renamed from its context
     /// menu, moved to the top by its swipe, and the new notebook deleted
@@ -178,7 +187,7 @@ final class HearthUITests: XCTestCase {
         XCTAssertTrue(alert.waitForExistence(timeout: 10), "the name alert did not appear")
         alert.textFields.firstMatch.typeText("Garden")
         shot("notes", "02a-new-notebook")
-        alert.buttons["Create"].tap()
+        alertAction(alert, "folder.name.save").tap()
         find("notes.folder.All in Garden")
         shot("notes", "02b-notebook-made")
         // Renamed from the context menu (the name is in the field).
@@ -190,11 +199,11 @@ final class HearthUITests: XCTestCase {
         let field = alert.textFields.firstMatch
         XCTAssertEqual(field.value as? String, "Travel")
         field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 6) + "Trips")
-        alert.buttons["Save"].tap()
+        alertAction(alert, "folder.name.save").tap()
         find("notes.folder.Trips")
         // Moved by the swipe, to the top of Personal.
         element("notes.folder.Trips").swipeLeft()
-        app.buttons["Move"].firstMatch.tap()
+        alertAction(app, "folder.swipe.move").tap()
         wait("folder.places")
         shot("notes", "02c-move")
         tap("folder.place.top")
@@ -206,9 +215,8 @@ final class HearthUITests: XCTestCase {
         reveal("notes.folder.All in Garden")
         element("notes.folder.All in Garden").press(forDuration: 1.2)
         tap("folder.delete")
-        let byId = app.buttons["folder.delete.confirm"]
-        let confirm = byId.waitForExistence(timeout: 5) ? byId : app.buttons["Delete"].firstMatch
-        XCTAssertTrue(confirm.waitForExistence(timeout: 10), "no confirmation")
+        XCTAssertTrue(app.buttons["folder.delete.confirm"].firstMatch.waitForExistence(timeout: 10), "no confirmation")
+        let confirm = alertAction(app, "folder.delete.confirm")
         shot("notes", "02d-delete")
         confirm.tap()
         XCTAssertTrue(poll { !element("notes.folder.All in Garden").exists }, "the notebook is still there")
