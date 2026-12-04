@@ -25,6 +25,12 @@ public final class AppModel {
     public private(set) var notes: NotesModel?
     /// The Copilot, when the account has it on (CopilotModel).
     public private(set) var copilot: CopilotModel?
+    /// The signed-in account's Library; nil while signed out or when the
+    /// account has no Files (the Library comes with it).
+    public private(set) var library: LibraryModel?
+    /// The book open in the reader (a Library row or a file of Files),
+    /// until the reader closes.
+    public private(set) var reading: BookRequest?
     /// The signed-in account's Contacts and Calendar setup; nil while
     /// signed out.
     public private(set) var contactsSetup: ContactsSetupModel?
@@ -89,6 +95,7 @@ public final class AppModel {
             files = makeFiles()
             notes = makeNotes(kept)
             copilot = makeCopilot(kept)
+            library = makeLibrary(kept)
             contactsSetup = ContactsSetupModel(core: core, store: store, userId: kept.userId)
             budgets.coldStartBegan()
         }
@@ -215,6 +222,13 @@ public final class AppModel {
         notice = nil
     }
 
+    /// Show in Files: the folder holding `path`, opened in Files as a link
+    /// to it would be.
+    public func showInFiles(_ path: String) {
+        let parent = path.split(separator: "/").dropLast().joined(separator: "/")
+        route = .folder("/" + parent)
+    }
+
     /// The screen the route went to has opened it.
     public func routeOpened() {
         route = nil
@@ -256,6 +270,22 @@ public final class AppModel {
         FilesModel(core: core, budgets: budgets) { [weak self] in self?.filesChanged() }
     }
 
+    /// The Library for an account with Files.
+    private func makeLibrary(_ account: Account) -> LibraryModel? {
+        Navigation.places(account).contains { $0.destination == .library } ? LibraryModel(core: core, budgets: budgets) : nil
+    }
+
+    /// Opens a book in the reader.
+    public func read(fileId: Int64, title: String) {
+        reading = BookRequest(fileId: fileId, title: title)
+    }
+
+    /// The reader closed: the shelf shows the place and percent it saved.
+    public func readerClosed() {
+        reading = nil
+        library?.reload()
+    }
+
     /// Notes for an account that has them.
     private func makeNotes(_ account: Account) -> NotesModel? {
         guard Navigation.hasNotes(account) else { return nil }
@@ -276,6 +306,8 @@ public final class AppModel {
         notes?.stop()
         notes = makeNotes(account)
         copilot = makeCopilot(account)
+        library = makeLibrary(account)
+        reading = nil
         contactsSetup = ContactsSetupModel(core: core, store: store, userId: account.userId)
         sessionChanged(true)
         filesChanged()
@@ -302,7 +334,17 @@ public final class AppModel {
         notes?.stop()
         notes = nil
         copilot = nil
+        library = nil
+        reading = nil
         contactsSetup = nil
         sessionChanged(false)
     }
+}
+
+/// A book asked for in the reader.
+public struct BookRequest: Identifiable, Equatable, Sendable {
+    public let fileId: Int64
+    /// Its name until the book is read (the bar's title meanwhile).
+    public let title: String
+    public var id: Int64 { fileId }
 }

@@ -70,6 +70,11 @@ import com.danvics.hearth.files.Place
 import com.danvics.hearth.files.rememberNewActions
 import com.danvics.hearth.home.HomeScreen
 import com.danvics.hearth.notes.NotesModel
+import com.danvics.hearth.core.BookKind
+import com.danvics.hearth.library.LibraryModel
+import com.danvics.hearth.library.LibraryPlace
+import com.danvics.hearth.library.PdfOpening
+import com.danvics.hearth.reader.ReaderActivity
 import com.danvics.hearth.notes.NotesPlace
 import com.danvics.hearth.links.LinkModel
 import com.danvics.hearth.links.LinkRoute
@@ -79,7 +84,6 @@ import com.danvics.hearth.links.ShareScreen
 import com.danvics.hearth.links.WebScreen
 import com.danvics.hearth.links.WebViews
 import com.danvics.hearth.links.KeptOffice
-import com.danvics.hearth.links.openPlace
 import com.danvics.hearth.platform.PasskeyPrompt
 import com.danvics.hearth.provider.SystemFiles
 import com.danvics.hearth.settings.ConnectModel
@@ -203,9 +207,6 @@ private object Places {
     const val COPILOT = "copilot"
 }
 
-/** The web places the app keeps (Hearth's id, the place, its web path). */
-private class WebArea(val app: String, val place: String, val path: String, val label: Int, val icon: Int, val iconOn: Int)
-
 /** Notes is native (notes/NotesPlace.kt): shown when the account has it. */
 private const val NOTES_APP = "notes"
 
@@ -213,6 +214,9 @@ private const val NOTES_APP = "notes"
 private const val COPILOT_APP = "copilot"
 /** Tasks is native (tasks/TasksScreen.kt): shown when the account has it. */
 private const val TASKS_APP = "tasks"
+/** The Library comes with Files: everyone with files has it, and Hearth
+ *  lists no app of its own for it (library/LibraryPlace.kt, native). */
+private const val FILES_APP = "files"
 
 /**
  * What a phone is for (Maintainer, 2026-11-29: "App must not have everything.
@@ -224,22 +228,15 @@ private const val TASKS_APP = "tasks"
  * Office documents, PDFs and books open from Files full screen; contacts,
  * calendars and tasks sync into the phone's own apps. The rest of Hearth
  * stays in the browser.
- */
-private val webAreas = listOf(
-    // The Library comes with Files: everyone with files has it, and
-    // Hearth lists no app of its own for it.
-    WebArea("files", Places.LIBRARY, "/files/library", R.string.library, R.drawable.ic_app_library, R.drawable.ic_app_library_on),
-)
-
-/**
+ *
  * The signed-in app (docs/design.md, "Navigation"). Phones: the place
  * shown, and at its foot the search field, the pill (Home, Files, Notes,
- * Talk, Library: five fit the narrowest phone) and the round New button;
- * Settings opens over it from the account's button. Tablets: a sidebar
- * with the same places and Settings.
- * A file opened in Office, the PDF editor or the reader covers everything
- * with its own bar. Web places keep their views ([WebViews]) for the
- * session, so coming back to one is instant.
+ * Library: native, each when the account has it) and the round New
+ * button; Settings opens over it from the account's button. Tablets: a
+ * sidebar with the same places and Settings.
+ * A file opened in Office or the PDF app covers everything with its own
+ * bar (web screens, their views kept for the session in [WebViews]); a
+ * book opens in the native reader (reader/ReaderActivity.kt).
  */
 @Composable
 private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: SessionModel, links: LinkModel) {
@@ -297,6 +294,7 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
     var filesAppCard by remember { mutableStateOf(!prefs.getBoolean(FILES_APP_SEEN, false)) }
     LaunchedEffect(Unit) { if (filesAppCard) prefs.edit().putBoolean(FILES_APP_SEEN, true).apply() }
     val noApp = stringResource(R.string.no_app)
+    val cannotOpenBook = stringResource(R.string.cannot_open_book)
     val scope = rememberCoroutineScope()
     val openFilesApp: () -> Unit = { if (!SystemFiles.open(context)) scope.launch { snackbar.showSnackbar(noApp) } }
     // The sign-in's keyboard does not follow into the app (a quick tap can
@@ -309,7 +307,10 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
     }
 
     val wide = LocalConfiguration.current.screenWidthDp.dp >= WIDE
-    val areas = remember(s.account.apps) { webAreas.filter { a -> s.account.apps.any { it.id == a.app } } }
+    // The Library, native: its shelf's model for the session, when the
+    // account has Files.
+    val hasLibrary = s.account.apps.any { it.id == FILES_APP }
+    val library: LibraryModel? = if (hasLibrary) viewModel(key = "library-${services.origin}-${s.epoch}") { LibraryModel(services.hearth) } else null
     // Notes, native: its lists' model for the session, when the account has Notes.
     val hasNotes = s.account.apps.any { it.id == NOTES_APP }
     val notes: NotesModel? = if (hasNotes) viewModel(key = "notes-${services.origin}-${s.epoch}") { NotesModel(services.hearth, services.notes) } else null
@@ -412,11 +413,32 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
         onOffice = if (s.account.office.enabled) ({ kind, into -> newDocument = kind to into }) else null,
         onTypst = { newTypstIn = it },
     )
-    CollectOpenings(files, snackbar, onWeb = { next, name ->
-        webKept = kept.open(next)
-        web = next
-        webName = name
-    }, onPdf = { pdfPath = it.path })
+    // PDFs open through one seam (library/PdfOpening.kt), from Files,
+    // the Library and /reader links alike: the native PDF screen.
+    val pdf = remember { PdfOpening { _, path, _ -> pdfPath = path } }
+    // A file of the Library (or one added to it, or a /reader link):
+    // books in the native reader, PDFs through the seam; either way it is
+    // on the shelf after (opening puts it there).
+    val openBook: (Long, String, String, Boolean) -> Unit = { id, path, title, isPdf ->
+        if (isPdf) {
+            scope.launch {
+                runCatching { withContext(Dispatchers.IO) { services.hearth.readerOpen(id) } }
+                library?.opened()
+            }
+            pdf.open(id, path, title)
+        } else {
+            ReaderActivity.open(context, id, title)
+        }
+    }
+    CollectOpenings(
+        files, snackbar, pdf,
+        onBook = { e -> openBook(e.id, e.path, e.name.substringBeforeLast('.'), false) },
+        onWeb = { next, name ->
+            webKept = kept.open(next)
+            web = next
+            webName = name
+        },
+    )
     // The launcher's shortcuts to the recent files follow Recent: once the
     // first screen has settled, and whenever the list is read again from
     // Hearth. Off the main thread, and never part of the start.
@@ -467,7 +489,6 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
                 pushed = null
                 // A link to a place the app keeps opens that place; any
                 // other page of Hearth opens over everything.
-                val area = areas.firstOrNull { it.path == l.next.substringBefore('?') }
                 val pdfId = PDF_LINK.matchEntire(l.next.substringBefore('?'))?.groupValues?.get(1)?.toLongOrNull()
                 val pdfEntry = pdfId?.let { runCatching { services.hearth.fileEntryById(it) }.getOrNull() }
                 if (notes != null && l.next.substringBefore('?') == NOTES_PATH) {
@@ -477,8 +498,6 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
                     pdfPath = pdfEntry.path
                 } else if (tasks != null && l.next.substringBefore('?') == TASKS_PATH) {
                     openTasks()
-                } else if (area != null) {
-                    place = area.place
                 } else {
                     web = l.next
                     webName = null
@@ -488,6 +507,41 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
             is LinkRoute.HandedOver -> {
                 pushed = null
                 handedOver = l
+                links.done(l)
+            }
+            is LinkRoute.Library -> {
+                pushed = null
+                web = null
+                if (library != null) place = Places.LIBRARY
+                links.done(l)
+            }
+            is LinkRoute.Book -> {
+                pushed = null
+                web = null
+                if (library != null) {
+                    place = Places.LIBRARY
+                    // Its kind from the shelf, else from Hearth's reader.
+                    val id = l.fileId
+                    scope.launch {
+                        val known = library.items.firstOrNull { it.fileId == id }
+                        val (path, title, isPdf) = if (known != null) {
+                            Triple(known.path, known.title, known.kind == BookKind.PDF)
+                        } else {
+                            val b = try {
+                                withContext(Dispatchers.IO) { services.hearth.readerOpen(id) }
+                            } catch (e: com.danvics.hearth.core.CoreException) {
+                                null
+                            }
+                            if (b == null) {
+                                snackbar.showSnackbar(cannotOpenBook)
+                                return@launch
+                            }
+                            library.opened()
+                            Triple(b.path, b.title, b.kind == BookKind.PDF)
+                        }
+                        openBook(id, path, title, isPdf)
+                    }
+                }
                 links.done(l)
             }
             is LinkRoute.Talk -> {
@@ -519,14 +573,13 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
         }
     }
     if (getTalk) GetTalkSheet(onGet = { TalkHandoff.getTheApps(app, services.origin) }, onDismiss = { getTalk = false })
-    // The web places load ahead, once the first screen is up, so the first
-    // visit shows a page, not a loading one.
+    // The kept page loads ahead, once the first screen is up, so the first
+    // Office document or PDF shows a page, not a loading one. Office and
+    // the PDF app open from Files, so it comes with Files (Hearth lists
+    // neither as an app).
     LaunchedEffect(views) {
         delay(PREWARM_AFTER_MS)
-        for (a in areas) runCatching { openPlace(services.hearth, views, a.place, a.path) }
-        // Office, the PDF app and the reader open from Files, so the kept
-        // page comes with Files (Hearth lists none of them as apps).
-        if (s.account.apps.any { it.id == "files" }) runCatching { kept.warm() }
+        if (s.account.apps.any { it.id == FILES_APP }) runCatching { kept.warm() }
     }
 
     pdfPath?.let { path ->
@@ -626,6 +679,7 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
                 update = { updates?.let { UpdateRow(it) } },
                 offline = { com.danvics.hearth.settings.OfflineSection(services.hearth) { com.danvics.hearth.transfers.Work.transfers(app) } },
                 copilot = if (copilot != null) ({ ShowStepsRow(copilot) }) else null,
+                reader = if (library != null) ({ com.danvics.hearth.aloud.ReaderSettings(services.hearth) }) else null,
             ) { ContactsCalendarRow(accounts) { open(Places.CONTACTS_CALENDAR) } }
             Places.NOTES -> if (notes != null) {
                 NotesPlace(
@@ -651,21 +705,27 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
                 // The account lost Tasks while it was open.
                 LaunchedEffect(key) { place = Places.HOME; pushed = null }
             }
+            Places.LIBRARY -> if (library != null) {
+                LibraryPlace(
+                    library, wide,
+                    bottom = if (wide) 0.dp else 88.dp,
+                    account = if (wide) null else accountButton,
+                    onOpen = { b -> openBook(b.fileId, b.path, b.title, !LibraryModel.isEpub(b)) },
+                    onShowInFiles = { b -> place = Places.FILES; files.showFolder(b.path) },
+                    onProblem = { m -> scope.launch { snackbar.showSnackbar(m) } },
+                )
+            } else {
+                // The account lost Files while it was open.
+                LaunchedEffect(key) { place = Places.HOME; pushed = null }
+            }
             Places.CONTACTS_CALENDAR -> ContactsCalendarScreen(
                 accounts,
                 // Back is Settings, where it lives (also when Home's offer opened it).
                 onBack = { open(Places.SETTINGS) },
             )
             else -> {
-                val a = areas.firstOrNull { it.place == key }
-                if (a == null) {
-                    // The account lost the app while it was open.
-                    LaunchedEffect(key) { place = Places.HOME; pushed = null }
-                    return
-                }
-                WebScreen(services.hearth, views, a.place, a.path, stringResource(a.label), onBack = onBack) {
-                    if (!wide) accountButton()
-                }
+                // A place the app no longer has (an older app's saved one).
+                LaunchedEffect(key) { place = Places.HOME; pushed = null }
             }
         }
     }
@@ -674,7 +734,7 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
     // places (below PlaceBody: a local function is seen only after it).
     @Composable
     fun Content(key: String, onBack: (() -> Unit)?) {
-        val main = key == Places.HOME || key == Places.FILES || key == Places.NOTES || areas.any { it.place == key }
+        val main = key == Places.HOME || key == Places.FILES || key == Places.NOTES || key == Places.LIBRARY
         CompositionLocalProvider(LocalLeadButton provides if (main) copilotButton else null) { PlaceBody(key, onBack) }
     }
 
@@ -684,7 +744,8 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
         NavItem(Places.FILES, stringResource(R.string.files), R.drawable.ic_app_files, R.drawable.ic_app_files_on, "nav:files"),
     ) + listOfNotNull(
         notes?.let { NavItem(Places.NOTES, stringResource(R.string.notes), R.drawable.ic_app_notes, R.drawable.ic_app_notes_on, "nav:notes") },
-    ) + areas.map { NavItem(it.place, stringResource(it.label), it.icon, it.iconOn, "nav:${it.place}") }
+        library?.let { NavItem(Places.LIBRARY, stringResource(R.string.library), R.drawable.ic_app_library, R.drawable.ic_app_library_on, "nav:library") },
+    )
     val select: (NavItem) -> Unit = {
         Timings.start(Timings.tab(it.key))
         // Notes' list is read from the device as the tap is made (its
@@ -696,6 +757,11 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
         if (it.key == Places.TASKS && tasks != null) {
             Timings.start(TasksModel.LIST_SPAN)
             tasks.reload()
+        }
+        // The shelf too (its budget: the first rows drawn within 100 ms).
+        if (it.key == Places.LIBRARY && library != null) {
+            Timings.start(LibraryModel.SHELF_SPAN)
+            library.reload()
         }
         place = it.key
     }

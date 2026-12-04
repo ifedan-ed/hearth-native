@@ -121,7 +121,13 @@ fun Avatar(name: String, size: Dp = 32.dp) {
  * (a chevron for a screen that opens). 56 dp tall.
  */
 @Composable
-fun NavRow(icon: Int?, label: String, tag: String, trailing: (@Composable () -> Unit)? = null, onClick: () -> Unit) {
+fun NavRow(
+    icon: Int?, label: String, tag: String, trailing: (@Composable () -> Unit)? = null,
+    // A label that wraps instead of being cut, for a row whose trailing
+    // state leaves it little room at large text sizes.
+    wrap: Boolean = false,
+    onClick: () -> Unit,
+) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(onClick = onClick).padding(horizontal = Gutter).testTag(tag),
         verticalAlignment = Alignment.CenterVertically,
@@ -130,7 +136,11 @@ fun NavRow(icon: Int?, label: String, tag: String, trailing: (@Composable () -> 
             Icon(painterResource(icon), null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.width(16.dp))
         }
-        Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (wrap) {
+            Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f).padding(vertical = 8.dp))
+        } else {
+            Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
         trailing?.invoke()
     }
 }

@@ -74,6 +74,8 @@ talk_apks=android/talk/build/outputs/apk
 # disagrees (docs/decisions.md, "The speed lane's switch").
 gradle_() {
   local abis=$1 distribution=$2; shift 2
+  # No app build without the pinned Readium in place.
+  readium_fork || return 1
   (cd android && gradle --no-daemon --console=plain --stacktrace -Phearth.abis="$abis" -Phearth.distribution="$distribution" -Phearth.speedLane=on "$@")
 }
 
@@ -81,6 +83,8 @@ gradle_() {
 # as a release ships.
 gradle_release() {
   local abis=$1 distribution=$2; shift 2
+  # No app build without the pinned Readium in place.
+  readium_fork || return 1
   (cd android && gradle --no-daemon --console=plain --stacktrace -Phearth.abis="$abis" -Phearth.distribution="$distribution" -Phearth.speedLane=off "$@")
 }
 
@@ -126,6 +130,47 @@ expect_permissions() {
 
 # The no's for each of Talk's photo permissions.
 no_photos() { local p; for p in $photo_permissions; do echo "$p=no"; done; }
+
+# Hearth's own Readium Kotlin (projects/hearth-readium-kotlin, branch
+# hearth: upstream 3.3.0 plus Hearth's patches; never updated from
+# upstream by itself), at the commit android/READIUM_REV pins. Its files
+# are at .engine/readium-kotlin: ci/readium.sh unpack on this server and
+# the test machine (testrun copies .engine with the worktree), ci/eas-run.sh's
+# upload on EAS, the public copy's readium-kotlin/<commit> tag on GitHub
+# (.github/actions/readium). Its shared, streamer and navigator modules
+# are published to the local Maven repository at the version
+# android/gradle/libs.versions.toml names (readium), the only place the
+# app's build takes Readium from (android/settings.gradle.kts), and
+# published again whenever the pinned commit changes. Readium's own
+# build (its Gradle wrapper, buildSrc and plugins) stays apart from the
+# app's: as an included build its plugins and Gradle version would meet
+# the app's.
+readium_fork() {
+  local version rev src m2 got
+  version=$(sed -n 's/^readium = { strictly = "\(.*\)" }$/\1/p' android/gradle/libs.versions.toml)
+  [ -n "$version" ] || { echo "readium: no 'readium = { strictly = \"...\" }' in android/gradle/libs.versions.toml" >&2; return 1; }
+  rev=$(tr -d '[:space:]' < android/READIUM_REV)
+  src=.engine/readium-kotlin
+  m2=${HOME}/.m2/repository/org/readium/kotlin-toolkit/readium-navigator/$version
+  [ "$(cat "$m2/.hearth-rev" 2>/dev/null)" = "$rev" ] && return 0
+  got=$(cat "$src/.engine-rev" 2>/dev/null || true)
+  if [ "$got" != "$rev" ]; then
+    echo "readium: .engine/readium-kotlin is ${got:-missing}, android/READIUM_REV pins $rev (ci/readium.sh unpack kotlin)" >&2
+    return 1
+  fi
+  step "readium $version"
+  # Only the three modules the app uses, at Hearth's version (the
+  # command line's pom.version wins over the fork's gradle.properties).
+  # Unsigned: the fork signs only when a signing key is given
+  # (hearth-3.3.0-2), and a copy only this machine's builds read needs
+  # none. Skipping the sign tasks from here is not enough: the
+  # publication still lists the signature files and the publish fails.
+  (cd "$src" && ./gradlew --no-daemon --console=plain -Ppom.version="$version" \
+    :readium:readium-shared:publishToMavenLocal \
+    :readium:readium-streamer:publishToMavenLocal \
+    :readium:readium-navigator:publishToMavenLocal) || return 1
+  echo "$rev" > "$m2/.hearth-rev"
+}
 
 build() {
   step build
@@ -653,6 +698,90 @@ tasks_speed() {
   adb install -r -d "$apks/debug/app-debug.apk" >/dev/null
 }
 
+# tap_desc DESC: taps the middle of the node described DESC (an icon
+# button's content description: the reader's Contents).
+tap_desc() {
+  adb shell uiautomator dump /data/local/tmp/ui.xml >/dev/null 2>&1 || true
+  local b; b=$(adb shell cat /data/local/tmp/ui.xml | grep -o "content-desc=\"$1\"[^>]*bounds=\"[^\"]*\"" | sed 's/.*bounds="\[\([0-9]*\),\([0-9]*\)\]\[\([0-9]*\),\([0-9]*\)\]"/\1 \2 \3 \4/' | head -1 || true)
+  [ -n "$b" ] || { echo "nothing described \"$1\"" >&2; return 1; }
+  read -r x1 y1 x2 y2 <<<"$b"
+  adb shell input tap $(((x1 + x2) / 2)) $(((y1 + y2) / 2))
+}
+
+# The Library's steps on the installed app, signed in (StartupPrepare),
+# five rounds: the Library tab (its shelf from the device), the book
+# opened (to its first page drawn), Contents' jump to the other chapter (to its
+# page shown), back to the shelf and Home. The app's spans go to the log.
+library_steps() {
+  # The jump goes to the other chapter each round: the place is saved
+  # where the last one ended, and a jump to the chapter shown moves
+  # nothing (Readium tells no new place, so nothing would be measured).
+  local i target
+  for i in 1 2 3 4 5; do
+    if [ $((i % 2)) = 1 ]; then target="Two: The Lamp"; else target="One: The Quay"; fi
+    tap Library last || true; sleep 2
+    tap "Harbour Lights" last || true; sleep 4
+    # The bar is always shown.
+    tap_desc Contents || true; sleep 2
+    tap "$target" || true; sleep 3
+    adb shell input keyevent KEYCODE_BACK; sleep 2
+    tap Home last || true; sleep 1
+  done
+}
+
+# library_budgets FILE: the Library's spans in FILE (hearth.timing lines)
+# into budgets.txt as medians, judged against the web's own (measured on
+# live Hearth, build 16: shelf 412 ms, a book open at its place 453 ms, a
+# chapter jump 81 ms): the app is never slower.
+library_budgets() {
+  awk '
+    function median(a, n,   i, j, t) { for (i = 2; i <= n; i++) { t = a[i]; for (j = i - 1; j > 0 && a[j] > t; j--) a[j + 1] = a[j]; a[j + 1] = t } return n % 2 ? a[(n + 1) / 2] : (a[n / 2] + a[n / 2 + 1]) / 2 }
+    NF == 2 && $1 == "library-shelf-first-rows" { s[++sn] = $2 + 0 }
+    NF == 2 && $1 == "library-book-open" { o[++on] = $2 + 0 }
+    NF == 2 && $1 == "library-chapter-jump" { j[++jn] = $2 + 0 }
+    END {
+      if (sn) printf "speed-library-shelf-ms %.1f (median of %d; budget 412)\n", median(s, sn), sn
+      if (on) printf "speed-library-book-open-ms %.1f (median of %d; budget 453)\n", median(o, on), on
+      if (jn) printf "speed-library-chapter-jump-ms %.1f (median of %d; budget 81)\n", median(j, jn), jn
+      if (!sn || !on || !jn) print "speed-library: a span was not measured"
+    }' "$1" | tee -a "$out/budgets.txt" | awk '
+    /^speed-library-shelf-ms/ && $2 + 0 > 412 { bad = 1 }
+    /^speed-library-book-open-ms/ && $2 + 0 > 453 { bad = 1 }
+    /^speed-library-chapter-jump-ms/ && $2 + 0 > 81 { bad = 1 }
+    /not measured/ { bad = 1 }
+    END { exit bad }' || { failed+=(library-budgets); echo "Library over budget" >&2; }
+}
+
+# The open and the jump taken apart: each step's median ms into its span
+# ("library-book-open @readium-opened 140.2"), and the open to Readium's
+# first place (its 100 ms debounce included). Logged, never judged.
+library_parts() {
+  awk '
+    function median(a, n,   i, j, t) { for (i = 2; i <= n; i++) { t = a[i]; for (j = i - 1; j > 0 && a[j] > t; j--) a[j + 1] = a[j]; a[j + 1] = t } return n % 2 ? a[(n + 1) / 2] : (a[n / 2] + a[n / 2 + 1]) / 2 }
+    NF == 3 && $2 ~ /^@/ { k = $1 " " $2; n[k]++; v[k, n[k]] = $3 + 0; if (!(k in seen)) { seen[k] = 1; order[++m] = k } }
+    NF == 2 && $1 == "library-book-placed" { k = $1; n[k]++; v[k, n[k]] = $2 + 0; if (!(k in seen)) { seen[k] = 1; order[++m] = k } }
+    END { for (i = 1; i <= m; i++) { k = order[i]; delete a; for (c = 1; c <= n[k]; c++) a[c] = v[k, c]; printf "part %s %.1f (median of %d)\n", k, median(a, n[k]), n[k] } }
+  ' "$1" | tee -a "$out/budgets.txt"
+}
+
+# The Library's budgets alone (HN_ONLY=library, the phone): signed in with
+# the stand-in's cache, then the benchmark build compiled as installed.
+library_speed() {
+  step library budgets
+  instrument library-prepare -e class com.danvics.hearth.StartupPrepare
+  adb install -r -d "$apks/benchmark/app-benchmark.apk" >/dev/null
+  adb shell cmd package compile -f -m speed-profile $pkg >/dev/null
+  adb shell am force-stop $pkg
+  adb logcat -c
+  adb shell am start -W -n $pkg/.app.MainActivity --es hearth.origin "$origin" >/dev/null
+  sleep 4
+  library_steps
+  adb logcat -d -s hearth.timing:I | sed -n 's/.*hearth.timing: //p' > "$out/library-speed.txt"
+  library_budgets "$out/library-speed.txt"
+  library_parts "$out/library-speed.txt"
+  adb install -r -d "$apks/debug/app-debug.apk" >/dev/null
+}
+
 # What a person feels after the start (docs/design.md, "Speed"), on the
 # benchmark build signed in with StartupPrepare's cache: each tab's tap
 # to its first frame (the app's "tab <place>" spans; target 100 ms), the
@@ -960,6 +1089,19 @@ device_tests() {
     pull_shots
     return 0
   fi
+  # HN_ONLY=library: the Library's flow alone in light, dark and large,
+  # then its budgets on the phone (as emulator_ does on a booted one).
+  if [ "${HN_ONLY:-}" = library ]; then
+    local m
+    for m in light dark large; do
+      mode $m
+      instrument "$name-$m" -e class com.danvics.hearth.LibraryFlowTest
+    done
+    mode light
+    [ "$name" = phone ] && library_speed
+    pull_shots
+    return 0
+  fi
   # First, while the stand-in has started no mailed code.
   [ "$name" = phone ] && [ -z "${HN_CLASS:-}" ] && mail_link_check
   # HN_CLASS: only that test class, light only, nothing else (a quick
@@ -1171,6 +1313,25 @@ emulator_() {
       pull_shots
       halt
     done
+    emulator_end
+    return
+  fi
+  # HN_ONLY=library: the Library's flow alone (LibraryFlowTest: the
+  # shelf, a book at its place, read aloud) on the phone in light, dark
+  # and large, with its screenshots, then its budgets (library_speed).
+  if [ "${HN_ONLY:-}" = library ]; then
+    step "library on phone"
+    boot phone pixel_7
+    adb install -r -t "$apks/debug/app-debug.apk" >/dev/null
+    adb install -r -t "$apks/androidTest/debug/app-debug-androidTest.apk" >/dev/null
+    for m in light dark large; do
+      mode $m
+      instrument "phone-$m" -e class com.danvics.hearth.LibraryFlowTest
+    done
+    mode light
+    library_speed
+    pull_shots
+    halt
     emulator_end
     return
   fi

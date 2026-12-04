@@ -163,7 +163,7 @@ struct NotesListTests {
     @Test func notesIsANativePlace() {
         let a = account(apps: ["files", "notes"])
         #expect(Navigation.hasNotes(a))
-        #expect(Navigation.webPlaces(a).map(\.id) == ["reader"])
+        #expect(Navigation.webPlaces(a).isEmpty)
     }
 }
 

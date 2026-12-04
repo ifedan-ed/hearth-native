@@ -12,6 +12,9 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Read aloud goes on with the screen off: a media playback
+         foreground service (aloud/AloudService.kt). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <!-- Hearth's contacts and calendars in the system's own stores, through
          the app's system account and its sync adapters (no DAVx5). -->
     <uses-permission android:name="android.permission.READ_CONTACTS" />
@@ -154,6 +157,23 @@
                 <data android:mimeType="image/*" />
             </intent-filter>
         </activity>
+        <!-- The Library's reader (reader/ReaderActivity.kt): Readium's
+             navigator is a fragment, so a FragmentActivity of its own. -->
+        <activity
+            android:name=".reader.ReaderActivity"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:theme="@style/Theme.Hearth.Reader" />
+
+        <!-- Read aloud's media session and notification. -->
+        <service
+            android:name=".aloud.AloudService"
+            android:exported="true"
+            android:foregroundServiceType="mediaPlayback">
+            <intent-filter>
+                <action android:name="androidx.media3.session.MediaSessionService" />
+            </intent-filter>
+        </service>
 
         <!-- Hearth in the file picker and the Files app. -->
         <provider
@@ -255,6 +275,10 @@
         <package android:name="com.danvics.hearth.talk" />
         <intent>
             <action android:name="android.support.customtabs.action.CustomTabsService" />
+        </intent>
+        <!-- The system's text to speech engines (read aloud). -->
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
         </intent>
     </queries>
 </manifest>

@@ -114,6 +114,8 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+        // Readium's libraries are built with it and require it of the app.
+        isCoreLibraryDesugaringEnabled = true
     }
 
     packaging {
@@ -159,6 +161,16 @@ dependencies {
     // the motion predictor ahead of it.
     implementation(libs.androidx.graphics.core)
     implementation(libs.androidx.input.motionprediction)
+    // The Library's reader: Readium renders EPUBs in its navigator
+    // fragment (hosted by reader/ReaderActivity), from the device's copy.
+    implementation(libs.readium.shared)
+    implementation(libs.readium.streamer)
+    implementation(libs.readium.navigator)
+    implementation(libs.androidx.fragment.ktx)
+    coreLibraryDesugaring(libs.desugar.jdk.libs)
+    // Read aloud's media session, notification and lock screen controls.
+    implementation(libs.media3.session)
+    implementation(libs.media3.common.ktx)
 
     // The JVM tests: JNA's jar (its native part for the host).
     testImplementation(libs.jna)

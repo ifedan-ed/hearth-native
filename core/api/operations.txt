@@ -190,3 +190,21 @@ task-update
 task-complete
 task-move
 task-delete
+# The Library and the reader (internal/reader): the shelf, shelves, a file
+# opened with its place and highlights, an EPUB's chapters as clean HTML
+# (their text is what positions, highlights and read aloud count in), the
+# place saved
+reader-library
+reader-shelves
+reader-shelf-add
+reader-shelf-rename
+reader-shelf-delete
+reader-shelve
+reader-unshelve
+reader-forget
+reader-open
+reader-chapter
+reader-progress
+reader-mark-add
+reader-mark-change
+reader-mark-delete

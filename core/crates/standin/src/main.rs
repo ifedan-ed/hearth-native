@@ -77,6 +77,9 @@
 //!     source, a page, Markdown with a citation), stop, Show steps, models,
 //!     attachments and a page's HTML; `POST /standin/copilot`
 //!     `{"delay_ms": N}` slows the stream;
+//!   - the Library and reader (reader.rs): a small EPUB and PDF in
+//!     /Documents/Books, the shelf with the book half read and on a
+//!     shelf, opening, chapters as clean HTML, places, shelves;
 //!   - Talk (talk.rs): demo's keys released as Hearth's sealed copy, a
 //!     direct chat with Ben and a group, sealed with Hearth's own crypto;
 //!     sends, reads, typing, favourites, attachments, calls and the live
@@ -105,6 +108,7 @@ mod keep;
 mod notes;
 mod office;
 mod png;
+mod reader;
 mod releases;
 mod shares;
 mod signing;
@@ -407,6 +411,8 @@ struct State {
     dav: dav::Dav,
     /// Notes: notebooks, pages, co-editing and the event stream.
     notes: notes::Notes,
+    /// The Library and reader: the shelf, shelves, places.
+    library: reader::Library,
     /// The native builds offered to the in-app updater.
     releases: releases::Releases,
     /// Problem reports the apps sent (`GET /standin/reports` lists them).
@@ -475,6 +481,7 @@ impl State {
             self.dav.reset();
             self.notes.reset();
             self.tasks.reset();
+            self.library = reader::Library::fixed();
             self.wiped = false;
             self.down = false;
             self.talk = talk::Talk::seeded();
@@ -608,6 +615,9 @@ impl State {
             if let Some((status, v)) = self.copilot.route(m.as_str(), url.path(), &query, &body) {
                 return json_answer(status, &v);
             }
+        }
+        if signed_in && let Some(res) = self.library.route(m, url.path(), &self.tree, &body) {
+            return res;
         }
         if signed_in && let Some(res) = self.tree.route(m, url, headers, raw) {
             return res;

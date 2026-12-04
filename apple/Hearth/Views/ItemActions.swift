@@ -134,7 +134,8 @@ struct ItemMenu: View {
     }
 }
 
-/// Opens a file: Quick Look, the PDF screen, or Hearth's web screens.
+/// Opens a file: Quick Look, the PDF screen, the app's reader for books
+/// (BookOpener), or Hearth's web screens (office and Typst documents).
 @MainActor
 func openEntry(_ entry: FileEntry, files: FilesModel, presenter: Presenter, app: AppModel) async {
     switch await files.open(entry) {
@@ -144,6 +145,7 @@ func openEntry(_ entry: FileEntry, files: FilesModel, presenter: Presenter, app:
         // In the page kept for opens when there is one; otherwise a page of its own.
         if let kept = KeptOffice.current, await kept.open(path, title: title) { return }
         await app.openWeb(path, title: title)
+    case .book(let fileId, let title): await BookOpener.openBook(fileId: fileId, title: title, app: app)
     case nil: break
     }
 }

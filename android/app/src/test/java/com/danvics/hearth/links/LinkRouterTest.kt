@@ -54,10 +54,20 @@ class LinkRouterTest {
     }
 
     @Test
+    fun theLibraryAndTheReaderAreNative() {
+        assertEquals(LinkRoute.Library, r.route("https://hearth.example/files/library"))
+        assertEquals(LinkRoute.Library, r.route("https://hearth.example/files/library/b/12"))
+        assertEquals(LinkRoute.Library, r.route("https://hearth.example/reader"))
+        // A book or PDF in the web's reader: the native reader.
+        assertEquals(LinkRoute.Book(12), r.route("https://hearth.example/reader/12"))
+        assertEquals(LinkRoute.Book(12), r.route("https://hearth.example/reader/12?at=3"))
+        assertEquals(LinkRoute.Library, r.route("https://hearth.example/reader/x"))
+        // Another host's reader is not this Hearth's.
+        assertEquals(null, r.route("https://elsewhere.example/reader/12"))
+    }
+
+    @Test
     fun areasNotNativeYetGoToTheirWebScreens() {
-        assertEquals(LinkRoute.Web("/files/library"), r.route("https://hearth.example/files/library"))
-        assertEquals(LinkRoute.Web("/files/library/b/12"), r.route("https://hearth.example/files/library/b/12"))
-        assertEquals(LinkRoute.Web("/files/library"), r.route("https://hearth.example/reader"))
         // Talk is Hearth Talk's (an app of its own): handed to it, never a web screen here.
         assertEquals(LinkRoute.Talk("/talk/r/42?m=7"), r.route("https://hearth.example/talk/r/42?m=7"))
         // Mail is the phone's own app: its links stay the browser's.

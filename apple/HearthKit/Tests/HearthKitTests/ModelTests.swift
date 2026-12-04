@@ -255,11 +255,11 @@ struct LauncherAndSyncTests {
         // comes with Files (Hearth lists no app for it).
         let places = Navigation.places(a)
         #expect(places.map(\.id) == ["notes", "reader"])
-        #expect(places.last?.destination == .web(path: "/files/library"))
+        #expect(places.last?.destination == .library)
         #expect(places.last?.name == "Library")
-        // Notes is native; the others are web pages, kept warm.
+        // Notes and the Library are native: no web page to keep warm.
         #expect(places.first?.destination == .notes)
-        #expect(Navigation.webPlaces(a).map(\.id) == ["reader"])
+        #expect(Navigation.webPlaces(a).isEmpty)
         #expect(Navigation.places(account(apps: ["files", "notes"])).map(\.id) == ["notes", "reader"])
         #expect(Navigation.places(account(apps: ["calendar", "mail"])).isEmpty)
         #expect(Navigation.hasNotes(a))

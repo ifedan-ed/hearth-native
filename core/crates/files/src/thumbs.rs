@@ -13,7 +13,9 @@ impl Files {
     /// the device or Hearth. None: Hearth has no preview of it.
     pub async fn thumbnail(&self, api: &Client, path: &str, px: u32) -> Result<Option<PathBuf>, Error> {
         let path = normal(path);
-        let e = self.pictured(&path)?.ok_or(Error::NotCached)?;
+        // The folder's row, or a list's (a photo on Home's Recent whose
+        // folder was never opened had no picture: build 14).
+        let e = self.known_entry(&path)?.ok_or(Error::NotCached)?;
         if !e.has_preview {
             return Ok(None);
         }
@@ -68,22 +70,13 @@ impl Files {
         paths
             .iter()
             .map(|p| {
-                let Some(e) = self.pictured(&normal(p))? else { return Ok(None) };
+                let Some(e) = self.known_entry(&normal(p))? else { return Ok(None) };
                 let stem = stem(&e);
                 Ok(kept.get(&stem).map(|px| dir.join(format!("{stem}{px}"))))
             })
             .collect()
     }
 
-    /// The entry a thumbnail is of: the folder's row, or a list's (a
-    /// photo on Home's Recent whose folder was never opened had no
-    /// picture: build 14).
-    fn pictured(&self, path: &str) -> Result<Option<Entry>, Error> {
-        match self.store.entry(path)? {
-            Some(e) => Ok(Some(e)),
-            None => Ok(self.store.listed_entry(path)?),
-        }
-    }
 }
 
 /// A thumbnail's file name without its size: the file's id and etag, so

@@ -79,7 +79,7 @@ impl Files {
     /// stays as an opened one). Offline, an older copy is opened as it is.
     pub async fn open(&self, api: &Client, path: &str, progress: &Progress) -> Result<Opened, Error> {
         let path = normal(path);
-        let e = self.store.entry(&path)?.ok_or(Error::NotCached)?;
+        let e = self.known_entry(&path)?.ok_or(Error::NotCached)?;
         if let Some(c) = self.store.copy(&path)? {
             let local = self.copy_file(&c);
             if c.etag == e.etag && local.exists() {
@@ -116,7 +116,7 @@ impl Files {
     /// files are fetched by [`Files::catch_up`].
     pub fn keep(&self, path: &str, on: bool) -> Result<(), Error> {
         let path = normal(path);
-        let e = self.store.entry(&path)?.ok_or(Error::NotCached)?;
+        let e = self.known_entry(&path)?.ok_or(Error::NotCached)?;
         if on {
             self.store.pin(&path, e.is_dir)?;
             self.store.set_kept_below(&path, true)?;
@@ -219,7 +219,7 @@ impl Files {
             TransferKind::Download => {
                 let local = PathBuf::from(&t.local);
                 let rel = local.strip_prefix(&self.dir).map(|p| p.display().to_string()).unwrap_or(t.local.clone());
-                let id = self.store.entry(&t.remote)?.map(|e| e.id).unwrap_or(0);
+                let id = self.known_entry(&t.remote)?.map(|e| e.id).unwrap_or(0);
                 // Another copy of the file under an older name or id goes.
                 if let Some(old) = self.store.copy(&t.remote)?
                     && old.local != rel

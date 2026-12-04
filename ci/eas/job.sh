@@ -79,7 +79,14 @@ quick() {
   .work/apple-core/hearth-standin --listen 127.0.0.1:18990 &
   # Stopped with the job: a step ends only when its children have.
   trap "kill $!" EXIT
-  (cd apple/HearthKit && HN_STANDIN_ORIGIN=http://127.0.0.1:18990 swift test)
+  # HN_SWIFT_TEST_ARGS from ci/eas-run.sh, for diagnosis only (empty:
+  # the whole suite as always). Unquoted on purpose: its words are
+  # separate arguments.
+  local args=""
+  [ -f ci/eas/swift-test-args.txt ] && args=$(cat ci/eas/swift-test-args.txt)
+  [ -z "$args" ] || echo "swift test $args (HN_SWIFT_TEST_ARGS)"
+  # shellcheck disable=SC2086
+  (cd apple/HearthKit && HN_STANDIN_ORIGIN=http://127.0.0.1:18990 swift test $args)
   ci/apple/voice-probe.sh
   xcodebuild -project apple/Hearth.xcodeproj -scheme Hearth -configuration Debug \
     -destination 'generic/platform=iOS' -derivedDataPath .work/derived \

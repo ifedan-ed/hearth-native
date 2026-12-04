@@ -95,6 +95,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/pdf-engine
+      - uses: ./.github/actions/readium
       - uses: actions/download-artifact@v4
         with:
           name: apple-core
@@ -172,6 +173,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/pdf-engine
+      - uses: ./.github/actions/readium
       - uses: actions/download-artifact@v4
         with:
           name: apple-core
@@ -213,6 +215,7 @@ jobs:
         device: [iphone, ipad]
     steps:
       - uses: actions/checkout@v4
+      - uses: ./.github/actions/readium
       - uses: actions/download-artifact@v4
         with:
           name: apple-core
@@ -252,6 +255,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/pdf-engine
+      - uses: ./.github/actions/readium
       - uses: actions/download-artifact@v4
         with:
           name: apple-core

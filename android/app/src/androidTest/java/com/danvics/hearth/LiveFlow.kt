@@ -59,11 +59,11 @@ class LiveFlow {
             compose.backIfShown()
             compose.row("Documents")
 
+            // The Library, native: Hearth's shelf for the account.
             compose.onNodeWithTag("nav:library").performClick()
-            compose.until("web-page")
-            // The ticket's exchange and the web app's first page.
-            Thread.sleep(8_000)
-            Device.shot("live-web")
+            compose.until("library")
+            Thread.sleep(3_000)
+            Device.shot("live-library")
             Device.screencap("live")
         }
     }

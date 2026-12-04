@@ -1,4 +1,4 @@
--- 0007: Tasks on the device: the task lists with their sections, the
+-- 0008: Tasks on the device: the task lists with their sections, the
 -- tasks as the lists show them, the Inbox and default list, and the
 -- changes waiting for Hearth.
 

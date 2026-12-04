@@ -11,4 +11,10 @@
         <item name="android:windowBackground">@android:color/transparent</item>
         <item name="android:backgroundDimEnabled">false</item>
     </style>
+    <!-- The reader (reader/ReaderActivity.kt): Readium's navigator is built
+         of AppCompat views, so an AppCompat theme, light or dark with the
+         system. -->
+    <style name="Theme.Hearth.Reader" parent="Theme.AppCompat.DayNight.NoActionBar">
+        <item name="android:windowBackground">@color/window</item>
+    </style>
 </resources>

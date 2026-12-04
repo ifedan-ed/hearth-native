@@ -57,6 +57,23 @@ other choice; it works only for the built-in Hearth's host and needs an
 associated domain Talk's App ID does not have. This is the one thing
 the two apps share; each keeps its session in a group of its own.
 
+## Hearth's own Readium for iPhone and iPad (2026-12-04)
+
+Maintainer: fork Readium's Swift toolkit, as Hearth's PDF engine is forked.
+Stock Readium 3.11.1 waits a fixed 0.2 s after every chapter loads,
+0.3 s more before showing a place inside a chapter, and 0.3 s before it
+says where the page is, so a book can never open at its place as fast as
+the web's reader (453 ms) or jump chapters as fast (81 ms).
+
+- The fork, projects/hearth-readium-swift on Forgejo, is upstream's
+  3.11.1 with one small commit: the page says when its layout has
+  settled (two animation frames) instead of the fixed waits, and the
+  place is reported as soon as the page shown has loaded.
+- The app pins it by commit. Readium's BSD-3 licence and notice stay.
+- Nothing goes upstream, ever.
+- Android's Readium is measured the same way and forked only if it
+  shows the same fixed waits.
+
 ## In-app updates (2026-12-01)
 
 Maintainer: native code cannot be replaced over the air, so the apps check

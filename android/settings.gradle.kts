@@ -20,6 +20,14 @@ dependencyResolutionManagement {
             forRepository { maven("https://jitpack.io") }
             filter { includeGroup("com.github.davidliu") }
         }
+        // Readium only from the local Maven repository (and the local
+        // Maven repository only for Readium): Hearth's own
+        // build of it (ci/lanes/android.sh, readium_fork), never
+        // upstream's from Maven Central.
+        exclusiveContent {
+            forRepository { mavenLocal() }
+            filter { includeGroup("org.readium.kotlin-toolkit") }
+        }
     }
 }
 rootProject.name = "hearth-android"

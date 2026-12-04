@@ -176,24 +176,30 @@ if [ -n "$sim" ]; then
 else
   bin="$dd/Build/Products/Release/Hearth.app/Contents/MacOS/Hearth"
 fi
-# start [PATH|floor] [NOTE] [KEYS]: one plain start, given four seconds
-# (more when keys are typed), then ended; PATH opens that folder at start,
-# "floor" starts the empty window, NOTE opens a note (or "list", Notes'
-# list), KEYS letters typed into it.
+# start [PATH|floor] [NOTE] [KEYS] [LIBRARY]: one plain start, given four
+# seconds (more when keys are typed or a chapter is jumped to), then ended;
+# PATH opens that folder at start, "floor" starts the empty window, NOTE
+# opens a note (or "list", Notes' list), KEYS letters typed into it,
+# LIBRARY the Library's shelf ("shelf"), a book (its id) or a book and a
+# jump to its last chapter (ID:jump). A book opens from the shelf a second
+# after the shelf is up, as a tap would (the shelf readies it meanwhile).
 start() {
   local open= floor= wait=4
   if [ "${1:-}" = floor ]; then floor=1; else open=${1:-}; fi
   [ -n "${3:-}" ] && wait=$((4 + ${3} / 20))
+  case "${4:-}" in shelf|"") ;; *:jump) wait=10 ;; *) wait=6 ;; esac
   if [ -n "$sim" ]; then
     env SIMCTL_CHILD_HEARTH_TEST_ORIGIN="$origin" ${open:+SIMCTL_CHILD_HEARTH_TEST_OPEN="$open"} \
       ${floor:+SIMCTL_CHILD_HEARTH_TEST_FLOOR=1} \
       ${2:+SIMCTL_CHILD_HEARTH_TEST_NOTE="$2"} ${3:+SIMCTL_CHILD_HEARTH_TEST_TYPE="$3"} \
+      ${4:+SIMCTL_CHILD_HEARTH_TEST_LIBRARY="$4"} \
       xcrun simctl launch --terminate-running-process "$udid" com.danvics.hearth >/dev/null
     sleep "$wait"
     xcrun simctl terminate "$udid" com.danvics.hearth
   else
     env HEARTH_TEST_ORIGIN="$origin" HEARTH_TEST_STORAGE=1 ${open:+HEARTH_TEST_OPEN="$open"} \
-      ${floor:+HEARTH_TEST_FLOOR=1} ${2:+HEARTH_TEST_NOTE="$2"} ${3:+HEARTH_TEST_TYPE="$3"} "$bin" >/dev/null 2>&1 &
+      ${floor:+HEARTH_TEST_FLOOR=1} ${2:+HEARTH_TEST_NOTE="$2"} ${3:+HEARTH_TEST_TYPE="$3"} \
+      ${4:+HEARTH_TEST_LIBRARY="$4"} "$bin" >/dev/null 2>&1 &
     local pid=$!
     sleep "$wait"
     kill "$pid"
@@ -265,6 +271,18 @@ since=$(date "+%Y-%m-%d %H:%M:%S")
 for _ in 1 2 3 4; do start_pdf "/Documents/Long read.pdf"; done
 start_pdf "/Documents/Long read.pdf" 20
 budget_log "$since" >"$out/logs/budget-pdf-$device.log" 2>&1
+# The Library (plan section 3, "never slower" than the web Library): the
+# shelf from the device, the stand-in's book (id 60, kept on the device by
+# testBudgetsPrepare) opened from the shelf at its place, and a jump to its last chapter
+# from Contents. iPhone and iPad (the Mac reads books in Hearth's web
+# reader: its shelf alone).
+since=$(date "+%Y-%m-%d %H:%M:%S")
+for _ in 1 2 3 4 5; do start "" "" "" shelf; done
+if [ -n "$sim" ]; then
+  for _ in 1 2 3 4 5; do start "" "" "" 60; done
+  for _ in 1 2 3 4 5; do start "" "" "" 60:jump; done
+fi
+budget_log "$since" >"$out/logs/budget-library-$device.log" 2>&1
 
 # The transfer budgets (N1): one plain start that downloads the stand-in's
 # 64 MiB /Documents/Film.mp4 and uploads it again, through the background
@@ -364,6 +382,39 @@ for name, vals, budget in (("Notes' list from the device", notes_list, 100.0),
     ok &= med <= budget
     print(f"{device}: {name}: median {med:.1f} ms of {len(vals)} "
           f"({', '.join(f'{v:.1f}' for v in vals)}); budget {budget:.0f} ms: {'within' if med <= budget else 'OVER'}")
+# The Library on the raw time, against the web Library's medians on live
+# Hearth at a phone's size (390x844, five runs each, 2026-12-04):
+# never slower than the web.
+web_shelf_ms, web_open_ms, web_jump_ms = 412.0, 453.0, 81.0
+library = [("the Library's shelf from the device", values("library", r"budget library-shelf books=\d+ ms=([\d.]+)"), web_shelf_ms)]
+if device != "mac":
+    library += [("a book opened at its place", values("library", r"budget book-open ms=([\d.]+)"), web_open_ms),
+                ("a chapter jump from Contents", values("library", r"budget chapter-jump ms=([\d.]+)"), web_jump_ms)]
+for name, vals, budget in library:
+    if not vals:
+        print(f"{device}: {name}: no measurement"); ok = False; continue
+    med = statistics.median(vals)
+    ok &= med <= budget
+    print(f"{device}: {name}: median {med:.1f} ms of {len(vals)} "
+          f"({', '.join(f'{v:.1f}' for v in vals)}); the web's {budget:.0f} ms: {'within' if med <= budget else 'OVER'}")
+# A quick open or jump counts only where it landed: each one's first
+# drawing at the place asked for (the open's words on screen, the jump's
+# chapter shown), every one of them.
+if device != "mac":
+    for kind, timed in (("open", "book-open"), ("jump", "chapter-jump")):
+        landed = values("library", rf"budget reader-landed {kind} at-place=(\d)")
+        runs = len(values("library", rf"budget {timed} ms=([\d.]+)"))
+        good = sum(1 for v in landed if v == 1)
+        ok &= runs > 0 and good == runs == len(landed)
+        print(f"{device}: {kind}: at its place in {good} of {runs}: {'within' if runs and good == runs == len(landed) else 'OVER'}")
+# Where a book's open and a chapter jump spend their time: each step's
+# median time from the start (the book read, the publication, the
+# navigator made, Readium's move returned).
+for kind in ("open", "jump"):
+    for step in ("book", "publication", "navigator", "go"):
+        vals = values("library", rf"budget reader-step {kind}-{step} ms=([\d.]+)")
+        if vals:
+            print(f"{device}:   {kind}: {step} by median {statistics.median(vals):.1f} ms")
 # Where a cold start's time goes: the app's own part (from its first code
 # to the rows), and in it the core's making and the resume from the cache.
 root = values("cold", r"budget start-step root ms=([\d.]+)")

@@ -37,6 +37,7 @@ hearth-core-theme.workspace = true
 hearth-core-dav.workspace = true
 hearth-core-notes.workspace = true
 hearth-core-tasks.workspace = true
+hearth-core-reader.workspace = true
 hearth-core-talk.workspace = true
 hearth-core-copilot.workspace = true
 hearth-core-updates.workspace = true

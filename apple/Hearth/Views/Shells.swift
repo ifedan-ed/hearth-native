@@ -1,8 +1,8 @@
 // The signed-in frame (docs/design.md, "Navigation"). Phones: a tab bar
 // with Home, Files, Notes and Library; Settings from the account's
 // button. iPad and Mac: a sidebar with Home, Files' places, Notes (with
-// its notebooks and sections), Library and Settings. Notes is native
-// (Views/Notes); the Library is a web place. Mail is the phone's own app;
+// its notebooks and sections), Library and Settings. Notes (Views/Notes)
+// and the Library (Views/Library) are native. Mail is the phone's own app;
 // Talk is Hearth Talk, an app of its own (RootView's TalkHandoff hands it
 // Talk links). The app opens on Home, never on a grid of apps; the
 // web places are Hearth's pages in the app's own frame (WebPage.swift),
@@ -23,8 +23,9 @@ struct PhoneShell: View {
     let places: WebPlaces
     @Environment(AppModel.self) private var app
     /// Home, except in the budgets' test builds that open a folder at
-    /// start (Files is where that folder opens).
-    @State private var tab = LaunchSettings.testOpenPath == nil ? PhoneTab.home : PhoneTab.files
+    /// start (Files is where that folder opens) or the Library's shelf.
+    @State private var tab = LaunchSettings.testLibrary != nil ? PhoneTab.app(Navigation.library)
+        : LaunchSettings.testOpenPath == nil ? PhoneTab.home : PhoneTab.files
     @State private var settingsShown = false
     @State private var place = Place.myFiles
     @State private var presenter = Presenter()
@@ -56,6 +57,10 @@ struct PhoneShell: View {
                     Tab(value: PhoneTab.app(item.id)) {
                         if item.destination == .notes, let notes = app.notes {
                             NotesPhone(notes: notes, account: AccountButton(account: account, shown: $settingsShown))
+                        } else if item.destination == .library, let library = app.library {
+                            NavigationStack {
+                                LibraryScreen(library: library, account: AccountButton(account: account, shown: $settingsShown))
+                            }
                         } else {
                             NavigationStack { appScreen(item) }
                         }
@@ -68,7 +73,8 @@ struct PhoneShell: View {
             .modifier(CopilotPresentation())
             // A link to a folder, or a search asked for from outside: to
             // Files first (its stack opens it). A file and the scan (the
-            // system's search and quick actions) open over Files.
+            // system's search and quick actions) open over Files. A link
+            // to the Library: its tab.
             .onChange(of: app.route, initial: true) {
                 switch app.route {
                 case .folder?, .search?:
@@ -82,6 +88,9 @@ struct PhoneShell: View {
                     // on screen already), else over Files.
                     if tab != .home { tab = .files }
                     openSystemRoute(app: app, files: files, presenter: tab == .home ? homePresenter : presenter)
+                case .library?:
+                    tab = .app(Navigation.library)
+                    app.routeOpened()
                 default:
                     break
                 }
@@ -192,7 +201,8 @@ struct SplitShell: View {
     let places: WebPlaces
     @Environment(AppModel.self) private var app
     @Environment(\.colours) private var colours
-    @State private var selection: SidebarItem? = LaunchSettings.testOpenPath == nil ? .home : .place(.myFiles)
+    @State private var selection: SidebarItem? = LaunchSettings.testLibrary != nil ? .app(Navigation.library)
+        : LaunchSettings.testOpenPath == nil ? .home : .place(.myFiles)
     /// The detail column's one stack: what is pushed over the selection's
     /// screen. Emptied in the same change as the selection, so the column
     /// never holds a path of the screen it is leaving.
@@ -254,7 +264,8 @@ struct SplitShell: View {
             // A link to a folder, or a search asked for from outside: from
             // the top of Files (its stack opens it). A file (the system's
             // search, Open Recent File) opens over Files, where a file
-            // that is gone is told; the scan over what is shown.
+            // that is gone is told; the scan over what is shown. A
+            // link to the Library: its row.
             .onChange(of: app.route, initial: true) {
                 switch app.route {
                 case .folder?, .search?: select.wrappedValue = .place(.myFiles)
@@ -262,6 +273,9 @@ struct SplitShell: View {
                     select.wrappedValue = .place(.myFiles)
                     openSystemRoute(app: app, files: files, presenter: presenter)
                 case .scan?: openSystemRoute(app: app, files: files, presenter: presenter)
+                case .library?:
+                    select.wrappedValue = .app(Navigation.library)
+                    app.routeOpened()
                 default: break
                 }
             }
@@ -318,7 +332,9 @@ struct SplitShell: View {
             FilesStack(files: files, place: .myFiles, root: path, settingsShown: $settingsShown, account: account,
                        switcher: nil, presenter: presenter, presents: false, path: $detailPath)
         case .app(let id):
-            if let item = Navigation.webPlaces(account).first(where: { $0.id == id }), case .web(let path) = item.destination {
+            if id == Navigation.library, let library = app.library {
+                LibraryScreen(library: library, account: AccountButton(account: account, shown: $settingsShown))
+            } else if let item = Navigation.webPlaces(account).first(where: { $0.id == id }), case .web(let path) = item.destination {
                 AppWebScreen(key: "app.\(id)", path: path, title: item.name, places: places)
                     .toolbar { CopilotToolbarButton() }
             }

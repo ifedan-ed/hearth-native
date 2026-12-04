@@ -63,7 +63,7 @@ struct FilesModelTests {
         #expect(files.notice == "Taken already exists")
         #expect(await files.open(FileEntry(id: 7, path: "/b.epub", parent: "/", name: "b.epub", isDir: false, size: 1,
                                            mtimeMs: 0, etag: "", mime: "application/epub+zip", favourite: false,
-                                           shared: "", hasPreview: false, perms: 31, onDevice: .no)) == .web(path: "/reader/7", title: "b.epub"))
+                                           shared: "", hasPreview: false, perms: 31, onDevice: .no)) == .book(fileId: 7, title: "b.epub"))
         // Office documents open in Hearth Office, PDFs on the PDF screen.
         #expect(await files.open(FileEntry(id: 8, path: "/r.docx", parent: "/", name: "r.docx", isDir: false, size: 1,
                                            mtimeMs: 0, etag: "", mime: "application/octet-stream", favourite: false,
