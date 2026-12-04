@@ -189,17 +189,17 @@ no updater.
   every core crate.
 - Linux: `desktop/linux` (its own Cargo workspace: GTK stays out of the
   core's). ci/lanes/desktop-linux.sh on the test machine and
-  .github/workflows/desktop.yml's linux job: clippy, tests, and every
+  .github/workflows/desktop-linux.yml: clippy, tests, and every
   screen in light, dark and the largest text against the stand-in,
   rendered by the app itself to PNG under Xvfb (GTK draws its own title
   bar, so the picture is the whole window).
 - Windows: `desktop/windows` (a .NET solution: the app and its UI tests).
-  desktop.yml's windows job on GitHub's free Windows runners: the core
+  .github/workflows/desktop-windows.yml on GitHub's free Windows runners: the core
   for x64 and arm64, the C# bindings, the build, the tests, the
   screenshots of each screen (light, dark, the largest text) against the
   stand-in, and the MSIX.
 - macOS: the Hearth app's Mac target (apple/), the menu bar and settings
-  scenes; apple.yml's macOS job or an EAS macOS worker (ci/eas-run.sh,
+  scenes; .github/workflows/desktop-mac.yml on GitHub's macOS runners or an EAS macOS worker (ci/eas-run.sh,
   started by the main session).
 - Live: a temporary Hearth account per run, made and deleted, never
   Maintainer's; once the engine lands, the same flows against the real
