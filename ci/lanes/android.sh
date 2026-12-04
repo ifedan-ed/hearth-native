@@ -856,10 +856,11 @@ live() {
   if [ ${#failed[@]} -gt 0 ]; then echo "failed: ${failed[*]}" >&2; return 1; fi
 }
 
-# live, HN_ONLY=speed: a 200 MB upload and its download through the
-# app's core against the real Hearth on a phone (LiveTransferSpeed), MB/s
-# of each into budgets.txt; fails when the download is slower than the
-# upload.
+# live, HN_ONLY=speed: a 200 MB upload and its download three times as
+# one stream and three times as ranges, by turns, through the app's core
+# against the real Hearth on a phone (LiveTransferSpeed), MB/s of each
+# into budgets.txt; fails when the ranges' median download is slower than
+# the upload.
 live_speed() {
   build
   rm -rf "$shots"
@@ -887,7 +888,9 @@ live_speed() {
   elif awk -v d="$d" -v u="$u" 'BEGIN { exit !(d < u) }'; then
     failed+=("speed: download $d MB/s under upload $u MB/s")
   fi
-  echo "live 200 MB: download ${d:-?} MB/s, upload ${u:-?} MB/s (budget: download at least upload)" | tee -a "$out/budgets.txt"
+  local one
+  one=$(sed -n 's/^live-download-200mb-one-stream-median-mbs //p' "$out/budgets.txt")
+  echo "live 200 MB: download ${d:-?} MB/s as ranges (one stream ${one:-?}; medians of 3), upload ${u:-?} MB/s (budget: download at least upload)" | tee -a "$out/budgets.txt"
   if [ ${#failed[@]} -gt 0 ]; then echo "failed: ${failed[*]}" >&2; return 1; fi
 }
 

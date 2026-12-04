@@ -218,6 +218,9 @@ pub struct Transfers {
     /// Hearth answered a range with the whole file: downloads go as one
     /// stream from then on (this process).
     no_ranges: std::sync::atomic::AtomicBool,
+    /// The speed lane's test setting: downloads as one stream, to compare
+    /// with ranges on the same link ([`Transfers::set_downloads_one_stream`]).
+    one_stream: std::sync::atomic::AtomicBool,
     /// What the app should keep in its transfer log (Hearth refusing
     /// ranges), until it takes them ([`Transfers::take_notices`]).
     notices: Mutex<Vec<String>>,
@@ -239,6 +242,7 @@ impl Transfers {
             meters: Mutex::new(HashMap::new()),
             platform_sent: Mutex::new(HashMap::new()),
             no_ranges: Default::default(),
+            one_stream: Default::default(),
             notices: Mutex::new(Vec::new()),
         }
     }
@@ -247,6 +251,13 @@ impl Transfers {
     /// process; a new process starts unmetered until told.
     pub fn set_metered(&self, metered: bool) {
         self.metered.store(metered, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// Test setting, for the live speed lane only (never set by the apps):
+    /// downloads go as one stream, so a run can time one stream against
+    /// ranges on the same link. Off until set.
+    pub fn set_downloads_one_stream(&self, on: bool) {
+        self.one_stream.store(on, Ordering::Relaxed);
     }
 
     /// Whether downloads keeping files offline wait now: the network is
@@ -554,9 +565,13 @@ impl Transfers {
     }
 
     /// Whether `t` downloads as ranges: a file above one [`CHUNK`], from a
-    /// Hearth that has not refused ranges.
+    /// Hearth that has not refused ranges, unless the speed lane's test
+    /// setting asks for one stream.
     fn ranged(&self, t: &Transfer) -> bool {
-        t.kind == TransferKind::Download && t.size > CHUNK && !self.no_ranges.load(Ordering::Relaxed)
+        t.kind == TransferKind::Download
+            && t.size > CHUNK
+            && !self.no_ranges.load(Ordering::Relaxed)
+            && !self.one_stream.load(Ordering::Relaxed)
     }
 
     /// A large download's missing ranges, [`RANGES_AT_ONCE`] at a time,

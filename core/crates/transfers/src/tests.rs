@@ -641,3 +641,15 @@ async fn a_range_of_a_changed_file_takes_the_others_back() {
     }
     assert!(std::fs::read(&dest).unwrap() == new);
 }
+
+#[tokio::test]
+async fn the_speed_lanes_setting_makes_one_stream() {
+    let (_s, fake, api, t, dir) = setup().await;
+    let (data, dest, _) = large_download(&fake, &t, &dir, 2);
+    t.set_downloads_one_stream(true);
+    let r = t.run(&api, Duration::from_secs(20), None, &none).await.unwrap();
+    assert_eq!(r.finished.len(), 1);
+    assert!(std::fs::read(&dest).unwrap() == data);
+    assert!(fake.0.lock().unwrap().range_gets.is_empty(), "one request, no ranges");
+    assert!(t.take_notices().is_empty(), "a setting, not Hearth refusing ranges");
+}
