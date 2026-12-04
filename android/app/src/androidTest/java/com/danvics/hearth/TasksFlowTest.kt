@@ -98,6 +98,13 @@ class TasksFlowTest {
                 waitFor("in-sight-$n") { shown("task:Line $n") }
                 compose.onNodeWithTag("task:Line $n").assertIsDisplayed()
             }
+            // The keyboard put away and brought back: the list stays at its
+            // foot, the last rows in sight (not covered by the keyboard).
+            keyboard(it, false)
+            compose.onNodeWithTag("quick-add").performClick()
+            keyboard(it, true)
+            waitFor("foot-kept") { shown("task:Line 10") }
+            compose.onNodeWithTag("task:Line 10").assertIsDisplayed()
 
             // The views and lists.
             if (!wide) {
@@ -189,6 +196,27 @@ class TasksFlowTest {
             compose.task("Call the bank")
             Device.shot("tasks-new-task")
         }
+    }
+
+    /** Puts the keyboard away ([shown] false, as the system's own hide
+     *  does) or waits for it to be up. */
+    private fun keyboard(scenario: androidx.test.core.app.ActivityScenario<com.danvics.hearth.app.MainActivity>, shown: Boolean) {
+        fun up(): Boolean {
+            var v = false
+            scenario.onActivity { a ->
+                v = androidx.core.view.ViewCompat.getRootWindowInsets(a.window.decorView)
+                    ?.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime()) == true
+            }
+            return v
+        }
+        if (!shown) {
+            scenario.onActivity { a ->
+                androidx.core.view.WindowCompat.getInsetsController(a.window, a.window.decorView)
+                    .hide(androidx.core.view.WindowInsetsCompat.Type.ime())
+            }
+        }
+        waitFor(if (shown) "keyboard-up" else "keyboard-down") { up() == shown }
+        compose.waitForIdle()
     }
 
     /** Waits for [ok]; on a timeout the screen is kept as failed-[name]. */

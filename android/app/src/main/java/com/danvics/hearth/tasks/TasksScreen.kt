@@ -43,6 +43,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -216,6 +217,24 @@ private fun TaskListScreen(model: TasksModel, quickAsked: Int, onBack: (() -> Un
     // Each view opens at its top: one state for all would carry the
     // last view's scroll into the next (a short list opened at its foot).
     val rows = remember(model.view) { LazyListState() }
+    // The list's foot stays in sight when the list gets shorter (the
+    // keyboard coming back): a list at its end is kept at its end, so the
+    // rows just added are not hidden behind the keyboard. Without this the
+    // list keeps its first row and the last ones go below sight.
+    LaunchedEffect(rows) {
+        var height = 0
+        var atEnd = false
+        snapshotFlow { rows.layoutInfo.viewportSize.height to !rows.canScrollForward }.collect { (h, end) ->
+            val shrank = height > 0 && h < height
+            if (shrank && atEnd && !end) {
+                rows.scrollToItem(rows.layoutInfo.totalItemsCount - 1)
+                atEnd = true
+            } else {
+                atEnd = end
+            }
+            height = h
+        }
+    }
     // Each quick add's row checked once laid out, and scrolled to the
     // list's foot if it is not wholly in sight: the request made at Enter
     // reads the layout before the row and the keyboard's last move, so
