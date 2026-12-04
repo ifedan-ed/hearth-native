@@ -80,15 +80,17 @@ photo_permissions="android.permission.READ_MEDIA_IMAGES android.permission.READ_
 
 # permissions_of FILE: the permissions an APK, or an AAB's base module,
 # declares (aapt2 dump permissions). An AAB's manifest is in protobuf
-# form: it is put in a zip of its own and converted to binary first.
+# form: it is put in a zip of its own and converted to binary first. The
+# manifest alone: with the resource table, aapt2 convert also wants every
+# resource file the table names, which the zip does not hold.
 permissions_of() {
   local file=$1
   case $file in
     *.apk) aapt2 dump permissions "$file" ;;
     *.aab)
       local tmp; tmp=$(mktemp -d "$out/aab.XXXXXX")
-      unzip -q "$file" base/manifest/AndroidManifest.xml base/resources.pb -d "$tmp"
-      jar cfM "$tmp/proto.zip" -C "$tmp/base/manifest" AndroidManifest.xml -C "$tmp/base" resources.pb
+      unzip -q "$file" base/manifest/AndroidManifest.xml -d "$tmp"
+      jar cfM "$tmp/proto.zip" -C "$tmp/base/manifest" AndroidManifest.xml
       aapt2 convert --output-format binary -o "$tmp/binary.apk" "$tmp/proto.zip"
       aapt2 dump permissions "$tmp/binary.apk"
       rm -rf "$tmp" ;;
