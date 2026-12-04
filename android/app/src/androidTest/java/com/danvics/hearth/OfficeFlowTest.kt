@@ -120,18 +120,24 @@ class OfficeFlowTest {
             val c = call("GET", "/files/stat?path=" + java.net.URLEncoder.encode(path, "UTF-8").replace("+", "%20"))
             if (c.responseCode == 200) return c.inputStream.use { JSONObject(it.reader().readText()) }.getLong("id").also { c.disconnect() }
             c.disconnect()
+            // An import that failed says so at once: no waiting it out.
+            check(compose.onAllNodes(hasTestTag("office-error"), useUnmergedTree = true).fetchSemanticsNodes().isEmpty()) {
+                "$path: the app shows an error: " + said()
+            }
             if (System.currentTimeMillis() > until) {
                 // What the app shows instead: its error, or still busy.
                 Device.shot("office-not-made")
                 val shown = listOf("office-error", "office-busy", "office-import-open", "office-create", "typst-create")
                     .filter { compose.onAllNodes(hasTestTag(it), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
-                val said = compose.onAllNodes(hasTestTag("office-error"), useUnmergedTree = true).fetchSemanticsNodes()
-                    .flatMap { it.config.getOrElse(SemanticsProperties.Text) { emptyList() } }.joinToString()
-                error("$path was not made (shown: $shown; error: \"$said\")")
+                error("$path was not made (shown: $shown)")
             }
             Thread.sleep(200)
         }
     }
+
+    /** The text of the Office dialogs' error, if one shows. */
+    private fun said(): String = compose.onAllNodes(hasTestTag("office-error"), useUnmergedTree = true).fetchSemanticsNodes()
+        .flatMap { it.config.getOrElse(SemanticsProperties.Text) { emptyList() } }.joinToString()
 
     /** The stand-in's file with Hearth's [id], as the web sees it. */
     private fun item(id: Long): JSONObject {

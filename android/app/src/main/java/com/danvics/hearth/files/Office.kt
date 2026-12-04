@@ -285,6 +285,7 @@ fun OfficeImportDialog(core: HearthInterface, uri: Uri, onMade: (FileEntry) -> U
     var picking by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    val failed = stringResource(R.string.failed)
     val scope = rememberCoroutineScope()
     if (picking) {
         FolderPicker(core, R.string.folder, R.string.open, null, onPick = { folder = it; picking = false }, onDismiss = { picking = false })
@@ -330,12 +331,14 @@ fun OfficeImportDialog(core: HearthInterface, uri: Uri, onMade: (FileEntry) -> U
                     busy = true
                     error = null
                     scope.launch {
+                        // Any failure is said in the dialog: a hand-over never
+                        // ends quietly with no file.
                         try {
                             onMade(OfficeDocs.bring(context, core, uri, name, folder))
-                        } catch (e: CoreException) {
-                            error = e.said()
-                        } catch (e: java.io.IOException) {
-                            error = e.said()
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            error = e.said().ifEmpty { failed }
                         } finally {
                             busy = false
                         }
