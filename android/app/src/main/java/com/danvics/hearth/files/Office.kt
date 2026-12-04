@@ -298,6 +298,62 @@ fun OfficeImportDialog(core: HearthInterface, uri: Uri, onMade: (FileEntry) -> U
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.testTag("office-import-name"))
                 // The whole destination, every folder on the way, wrapped
+                // onto as many lines as it needs in the room left beside
+                // Change (never cut short: it is what the person checks
+                // before Open). A FlowRow cut it short on tablets.
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(painterResource(R.drawable.ic_folder), null)
+                    Text(
+                        if (folder == FilesModel.ROOT) stringResource(R.string.my_files) else OfficeDocs.where(folder),
+                        style = MaterialTheme.typography.bodyLarge,
+                        modifier = Modifier.weight(1f).padding(start = 12.dp).testTag("office-import-folder"),
+                    )
+                    TextButton(onClick = { picking = true }, enabled = !busy, modifier = Modifier.testTag("office-import-change")) {
+                        Text(stringResource(R.string.change))
+                    }
+                }
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("office-error")) }
+            }
+        },
+        confirmButton = {
+            if (busy) {
+                CircularProgressIndicator(Modifier.testTag("office-busy"))
+            } else {
+                TextButton(onClick = create, enabled = name.text.isNotBlank(), modifier = Modifier.testTag("office-create")) {
+                    Text(stringResource(R.string.create))
+                }
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(SharedR.string.cancel)) } },
+    )
+}
+
+/**
+ * A document another app handed over ([uri]): its name, the folder it
+ * goes into (the last one used, else My files; Change picks another),
+ * Open. The file in Hearth goes to [onMade] (which opens it in Office).
+ */
+@Composable
+fun OfficeImportDialog(core: HearthInterface, uri: Uri, onMade: (FileEntry) -> Unit, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val name = remember(uri) { runCatching { Uploads.nameOf(context, uri) }.getOrDefault("Document") }
+    var folder by remember { mutableStateOf(OfficeDocs.lastFolder(context)) }
+    var picking by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val failed = stringResource(R.string.failed)
+    val scope = rememberCoroutineScope()
+    if (picking) {
+        FolderPicker(core, R.string.folder, R.string.open, null, onPick = { folder = it; picking = false }, onDismiss = { picking = false })
+        return
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.open_in_hearth)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.testTag("office-import-name"))
+                // The whole destination, every folder on the way, wrapped
                 // onto as many lines as it needs (never cut short: it is
                 // what the person checks before Open); Change beside it,
                 // or on the line below when it does not fit.
