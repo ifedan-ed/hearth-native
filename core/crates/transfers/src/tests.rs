@@ -39,6 +39,9 @@ struct Hearth {
     range_times: Vec<std::time::Instant>,
     /// Time each ranged GET's answer waits.
     range_delay: Duration,
+    /// Ranges from this byte on are never answered (a process killed
+    /// while they are under way).
+    hold_from: Option<usize>,
     /// A range (by its start) answered 502 once.
     fail_range_once: Option<usize>,
     /// The file replaced after the first ranged GET (bytes, etag).
@@ -96,7 +99,11 @@ impl Respond for Fake {
                         ResponseTemplate::new(206)
                             .set_body_bytes(bytes[from..=to].to_vec())
                             .insert_header("Content-Range", format!("bytes {from}-{to}/{}", bytes.len()))
-                            .set_delay(if ranged { h.range_delay } else { Duration::ZERO })
+                            .set_delay(match h.hold_from {
+                                Some(held) if ranged && from >= held => Duration::from_secs(3600),
+                                _ if ranged => h.range_delay,
+                                _ => Duration::ZERO,
+                            })
                     }
                     None => ResponseTemplate::new(200).set_body_bytes(bytes.clone()),
                 };
@@ -371,14 +378,15 @@ async fn chunks_of_one_upload_go_at_once_with_progress_as_bytes_move() {
         }
         s2.lock().unwrap().push(m.per_second);
     };
-    let began = std::time::Instant::now();
     let r = t.run(&api, Duration::from_secs(30), None, &tick).await.unwrap();
     assert_eq!(r.finished.len(), 1);
-    assert!(began.elapsed() < Duration::from_millis(1800), "four chunks of 600 ms one by one take 2.4 s");
     let h = fake.0.lock().unwrap();
     assert_eq!(h.files["/film.mp4"].0, data);
+    // Together: the last chunk arrived before the first was answered (each
+    // answer waits 600 ms after its chunk arrives); one by one, each would
+    // wait for the answer before it.
     let spread = *h.chunk_times.iter().max().unwrap() - *h.chunk_times.iter().min().unwrap();
-    assert!(spread < Duration::from_millis(300), "the chunks were sent together: {spread:?} apart");
+    assert!(spread < h.chunk_delay, "the chunks were sent together: {spread:?} apart");
     assert!(
         before_confirmed.lock().unwrap().iter().any(|d| *d > 0),
         "bytes under way show before Hearth confirms a chunk"
@@ -501,7 +509,8 @@ async fn a_large_download_comes_as_ranges_at_once() {
     let c = CHUNK as usize;
     assert_eq!(starts, [0, c, 2 * c, 3 * c], "each range once");
     let spread = h.range_times.iter().max().unwrap().duration_since(*h.range_times.iter().min().unwrap());
-    assert!(spread < Duration::from_millis(300), "asked for at once, not one after another: {spread:?}");
+    // At once: the last range was asked for before the first was answered.
+    assert!(spread < h.range_delay, "asked for at once, not one after another: {spread:?}");
     assert!(!seen.lock().unwrap().is_empty(), "progress while ranges come");
     assert!(!part_file(&dest).exists());
 }
@@ -527,18 +536,32 @@ async fn a_stopped_download_fetches_only_the_ranges_it_lacks() {
 async fn a_download_killed_mid_range_goes_on_in_a_new_process() {
     let (_s, fake, api, t, dir) = setup().await;
     let (data, dest, id) = large_download(&fake, &t, &dir, 5);
-    fake.0.lock().unwrap().range_delay = Duration::from_millis(700);
-    // Killed while the second round of ranges is under way.
-    let _ = tokio::time::timeout(Duration::from_millis(1100), t.run(&api, Duration::from_secs(20), None, &none)).await;
+    let c = CHUNK as usize;
+    fake.0.lock().unwrap().hold_from = Some(4 * c);
+    // Killed once the first round is recorded and the second is asked for
+    // and under way (never answered): states, not a clock.
+    let killed = async {
+        loop {
+            let asked = fake.0.lock().unwrap().range_gets.len();
+            if asked == 6 && t.store.confirmed_chunks(id).unwrap().len() == 4 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    };
+    tokio::select! {
+        _ = killed => {}
+        r = t.run(&api, Duration::from_secs(60), None, &none) => panic!("ran to the end while held: {r:?}"),
+    }
     let kept = t.store.confirmed_chunks(id).unwrap();
     assert_eq!(kept.len(), 4, "the first round's ranges are recorded");
+    fake.0.lock().unwrap().hold_from = None;
     // The process is gone, its lease with it.
     t.store.release_transfer(id).unwrap();
     let again = Transfers::new(t.store.clone(), dir.path().into());
     fake.0.lock().unwrap().range_gets.clear();
     let r = again.run(&api, Duration::from_secs(20), None, &none).await.unwrap();
     assert_eq!(r.finished.len(), 1);
-    let c = CHUNK as usize;
     let mut after = fake.0.lock().unwrap().range_gets.clone();
     after.sort();
     assert_eq!(after, [4 * c, 5 * c], "only the ranges not recorded");
