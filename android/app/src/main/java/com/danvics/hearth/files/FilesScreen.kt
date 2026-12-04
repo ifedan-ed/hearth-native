@@ -269,6 +269,8 @@ private fun ListPane(
                     navigationIcon = {
                         if (place == Place.MyFiles && model.stack.size > 1) {
                             IconButton(onClick = { model.back(wide) }) { Icon(painterResource(R.drawable.ic_arrow_back), stringResource(SharedR.string.back)) }
+                        } else {
+                            com.danvics.hearth.ui.LocalLeadButton.current?.invoke()
                         }
                     },
                     actions = {

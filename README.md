@@ -30,13 +30,14 @@ changing PDFs with Hearth's own PDF engine.
 | hearth-core-files | Files on the device: folders from the cache, listed again with Hearth's validator (a 304 when unchanged); make, rename, move, delete and favourite, queued while offline and sent in order; favourites, recent, shared with and by one, links, search on the device (names) and on Hearth; sharing with Hearth's roles; opening, keeping files and folders offline and catching up (on Wi-Fi only if chosen), removing every download; the sort kept per device (one for Recent, one for the rest); thumbnails; the cache's change numbers for the system's file browsers |
 | hearth-core-dav | Contacts, calendars and tasks over CardDAV and CalDAV for the system's own stores: the client (address books and calendars, changes since a sync token, multiget, writes conditioned on the ETag), vCard and iCalendar read into the fields an address book or calendar holds and written back without losing what they do not hold, and the two-way sync of a collection (the device's changes up, a refused write merged three ways and sent again, Hearth's changes down, kept in one transaction once the platform has stored them) |
 | hearth-core-notes | Notes on the device: notebooks, sections and pages cached; the page's document as Hearth stores it (ProseMirror's JSON) and its co-editing state as the web keeps it (Yjs, through yrs), so edits made on the device are Yjs updates that merge with the web's; the flat lines the native editors draw, converted both ways without loss; edits made offline kept and merged when Hearth answers; search on the device; Hearth's ink files (the outlines drawn as the web draws them). `tools/notes/fixtures.sh` makes the compatibility fixtures with the web editor's own libraries and checks the core's states with them |
+| hearth-core-copilot | The Copilot on the device: a turn streamed from Hearth (its events read into steps, thoughts, words and results as the web reads them; words before a step are the model working, not the answer; failed steps never shown), the one live line and the Summary's timeline, citations numbered in reading order as Hearth numbers them, the answer's Markdown parsed into blocks (an open code fence, table row or emphasis held back until whole), result cards (figures, pages, files, presentations, reports, infographics) and proposals; the chats and conversations kept in the store for offline reading; pages and pictures fetched once and read from the device after |
 | hearth-crypt | Hearth's own crypto crate (Talk's and end-to-end folders' formats), kept as an unchanged copy of Hearth's `crypt/core` at the commit in `core/crates/crypt/HEARTH_REV`: refreshed only with `tools/crypt/sync.sh`, checked with `ci/crypt-check.sh` |
 | hearth-core-talk | Hearth Talk on the device: the person's keys opened as the web opens them (a passkey's PRF output, or Hearth's sealed copy, or new keys) and kept in the platform's secret store; rooms, members, messages, reactions, read marks, typing and presence kept in the store with messages sealed as Hearth sends them (never their clear text) and room keys sealed under a device key; the chat list and pages opened and folded on reading; sends shown at once through an outbox that survives the app stopping and the network going, each sealed in the room's key generation (a new one made when due); files, photos, voice notes and comics sealed into the chat and opened from it (the web's older WebM voice notes repackaged as CAF for Apple's players, no decoding); Hearth's live event stream into the store; calls' keys sealed into the room and LiveKit's token from Hearth |
 | hearth-core-theme | The accent colours of an instance's primary colour, derived as the web derives them |
 | hearth-core-updates | Updates of a build installed from Hearth rather than a store: Hearth's manifest of the newest build, taken only when its Ed25519 signature verifies with the key built into the app, it names this platform and app, and its build is higher than the running one; the build's file kept only when its size and SHA-256 are the signed ones |
 | hearth-core-pdf | PDFs with Hearth's PDF engine (projects/hearth-pdfcraft at `core/crates/pdf/ENGINE_REV`, the commit Hearth's server and web run): page sizes, each page's text with its glyphs' boxes, selection, search over every page with hits handed out in page order as they are found, comments (highlight, underline, ink, note, shapes, text boxes) and form fields read, added, deleted or filled as the server's edits make them, undo and redo until a save, the outline with its places, saved as an incremental update. The apps draw the pages with the platform's renderer |
 | hearth-core-ffi | The UniFFI interface the apps call (Swift, Kotlin; C# through uniffi-bindgen-cs) |
-| hearth-core-standin | A stand-in server with fixed data for the apps' UI tests and speed budgets (and signed test releases for the updater, with a test key of its own); Talk with real keys and sealed messages (a direct chat with Ben, a group), its live event stream, Ben answering and calling on request (`/standin/talk/ring`, `/standin/talk/typing`, `/standin/talk/big` for 10,000 messages); Notes with live co-editing as Hearth relays it (`/standin/notes/web-edit`, `/standin/notes/many`) |
+| hearth-core-standin | A stand-in server with fixed data for the apps' UI tests and speed budgets (and signed test releases for the updater, with a test key of its own); Talk with real keys and sealed messages (a direct chat with Ben, a group), its live event stream, Ben answering and calling on request (`/standin/talk/ring`, `/standin/talk/typing`, `/standin/talk/big` for 10,000 messages); Notes with live co-editing as Hearth relays it (`/standin/notes/web-edit`, `/standin/notes/many`); the Copilot's chats and a scripted answer streamed with its steps (`/standin/copilot` with `delay_ms` slows it) |
 
 Calls that reach the network are async. Reads of the offline store are
 synchronous and paged, so a screen draws its first rows from the device
@@ -214,6 +215,22 @@ PDF screen (native, over hearth-core-pdf; pages drawn by PdfRenderer):
   edits began from (a change made elsewhere meanwhile is a conflict in
   Transfers).
 
+Copilot (native, over hearth-core-copilot; when the account has it):
+- Its button leads the bars of Home, Files, Notes and the Library (the
+  account stays at the end); on tablets the same button in the detail's
+  bar. Phones open the chat, with Chats in its bar; tablets show the chats
+  beside the chat.
+- An answer drawn as it streams: while it works, one line of three dots
+  and the running step (a tap opens the Summary); the answer replaces it,
+  with its sources as chips that open the file in the app, Copy, Answer
+  again, Summary and Continue. Results as cards: figures and pictures,
+  pages (working, in a web view with no network and no session; Open and
+  Download), files, presentations, reports and infographics (Show in
+  Files). Proposals with Confirm and Decline. Hearth's own words when a
+  model fails.
+- The field: attach files from Files, the model when there is a choice,
+  Send and Stop. Settings' Show steps: Summary, Listed, Hidden.
+
 Notes (native, over hearth-core-notes; the same notes as Hearth's web):
 - The list: the folder's name large with how many notes it holds, the
   notes grouped (Pinned, Today, Previous 7 days, Previous 30 days, the
@@ -313,7 +330,8 @@ committed:
                                    HN_ONLY=pdf: the PDF screen's flow and
                                    PdfRenderer against the engine, both devices,
                                    all three modes, and its budgets: first page
-                                   200 ms, a page turn 16 ms)
+                                   200 ms, a page turn 16 ms; HN_ONLY=copilot:
+                                   the Copilot's flow alone, and its budgets)
     ci/lanes/android.sh release    the release APK (arm64-v8a, R8), unsigned
     ci/lanes/android.sh live       the debug build against a real Hearth with a test
                                    account (HN_LIVE_ORIGIN, HN_LIVE_USER,
@@ -429,6 +447,14 @@ iOS 26 and macOS 26, Swift 6 with strict concurrency.
   sidebar with the same places, Files' places and Settings (on the Mac,
   its Settings window). Mail is the phone's own app (a /mail link opens
   in the browser); the rest of Hearth stays in the browser.
+- Copilot (native, when the account has it): its button leads the bars
+  of Home, Files, Notes and the Library; it opens over the app (iPad and
+  Mac: the chats beside the chat). The answer drawn as it streams, one
+  live line of dots and the running step until it is written, the
+  Summary as a sheet (a dialog on iPad and the Mac), sources as chips
+  that open the file, result cards (pages in a web view with no network
+  and nothing kept), proposals, attach from Files, the model, Stop,
+  Answer again; Show steps in Settings.
 - Notes (native): the list as Apple Notes shows it (the folder's name
   as the large title with its count, notes in rounded cards by Pinned,
   Today, Previous 7 Days, Previous 30 Days, months and years, each with

@@ -62,6 +62,11 @@
 //!   - the app handoff: a signed-in app's `POST /auth/app-handoff` code
 //!     signs Hearth Talk in through `/auth/app-handoff/exchange`, a session
 //!     of its own that acts as its parent's and ends with it;
+//!   - the Copilot (copilot.rs): chats, a chat's windows, a scripted
+//!     answer streamed as Hearth streams one (steps, a failed one, a
+//!     source, a page, Markdown with a citation), stop, Show steps, models,
+//!     attachments and a page's HTML; `POST /standin/copilot`
+//!     `{"delay_ms": N}` slows the stream;
 //!   - Talk (talk.rs): demo's keys released as Hearth's sealed copy, a
 //!     direct chat with Ben and a group, sealed with Hearth's own crypto;
 //!     sends, reads, typing, favourites, attachments, calls and the live
@@ -77,6 +82,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use tiny_http::{Header, Method, Request, Response, Server};
 
+mod copilot;
 mod dav;
 mod files;
 mod notes;
@@ -129,7 +135,7 @@ fn main() {
 }
 
 /// One request: the body read and the answer written outside the lock.
-fn handle(state: &Mutex<State>, mut req: Request) {
+fn handle(shared: &Mutex<State>, mut req: Request) {
     let mut body = Vec::with_capacity(req.body_length().unwrap_or(0));
     let _ = req.as_reader().read_to_end(&mut body);
     let url = url::Url::parse(&format!("http://x{}", req.url())).expect("request path");
@@ -138,7 +144,7 @@ fn handle(state: &Mutex<State>, mut req: Request) {
         .iter()
         .map(|h| (h.field.as_str().as_str().to_ascii_lowercase(), h.value.as_str().to_string()))
         .collect();
-    let mut state = state.lock().unwrap_or_else(|e| e.into_inner());
+    let mut state = shared.lock().unwrap_or_else(|e| e.into_inner());
     if state.down && !url.path().starts_with("/standin/") {
         drop(state);
         // No answer a client can read: hyper (the core's HTTP) fails on
@@ -174,6 +180,35 @@ fn handle(state: &Mutex<State>, mut req: Request) {
             return stream_events(req, rx);
         }
     }
+    // A Copilot turn, streamed by hand outside the lock like the events,
+    // then kept in its chat.
+    if *req.method() == Method::Post && url.path().starts_with("/api/v1/copilot/") {
+        let bearer = headers
+            .iter()
+            .find(|(k, _)| k == "authorization")
+            .map(|(_, v)| v.trim_start_matches("Bearer ").to_string())
+            .unwrap_or_default();
+        let parent = state.parent_of(&bearer).unwrap_or_default();
+        if state.sessions.contains_key(&parent) {
+            let ask: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
+            match state.copilot.script(url.path(), &ask) {
+                Some(Ok(script)) => {
+                    let delay = state.copilot.delay_ms;
+                    drop(state);
+                    stream_script(req, &script, delay, |sent| {
+                        shared.lock().unwrap_or_else(|e| e.into_inner()).copilot.kept(&script, sent)
+                    });
+                    return;
+                }
+                Some(Err((status, v))) => {
+                    drop(state);
+                    let _ = req.respond(json_answer(status, &v));
+                    return;
+                }
+                None => {}
+            }
+        }
+    }
     let method = req.method().clone();
     let started = std::time::Instant::now();
     let answer = state.answer(&method, &url, &headers, body);
@@ -207,6 +242,56 @@ fn stream_events(req: Request, rx: std::sync::mpsc::Receiver<String>) {
             return;
         }
     }
+}
+
+/// Writes a Copilot turn's events on the raw connection, one each
+/// `delay` ms; a stop (`POST .../stop`) ends it with a stopped run, as
+/// Hearth does. `keep` is told how many of the script's events went out
+/// before the closing "done" is written: Hearth keeps the turn before it
+/// says done, so a client reading the chat on "done" finds it there.
+/// The body is chunked and ends with its last chunk, so a reader sees
+/// the response end (the raw writer alone leaves the socket open).
+fn stream_script(req: Request, s: &copilot::Script, delay: u64, keep: impl FnOnce(usize)) {
+    use std::io::Write;
+    let mut w = req.into_writer();
+    let head = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-store\r\nX-Hearth-API: 1\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n";
+    let chunk = |w: &mut Box<dyn Write + Send>, data: &[u8]| -> std::io::Result<()> {
+        write!(w, "{:x}\r\n", data.len())?;
+        w.write_all(data)?;
+        w.write_all(b"\r\n")?;
+        w.flush()
+    };
+    if w.write_all(head.as_bytes()).and_then(|_| w.flush()).is_err() {
+        keep(0);
+        return;
+    }
+    let mut keep = Some(keep);
+    let last = s.events.len().saturating_sub(1);
+    for (n, e) in s.events.iter().enumerate() {
+        if s.stop.load(std::sync::atomic::Ordering::SeqCst) {
+            if let Some(k) = keep.take() {
+                k(n);
+            }
+            let _ = chunk(&mut w, b"data: {\"type\":\"done\"}\n\n");
+            break;
+        }
+        if n == last
+            && let Some(k) = keep.take()
+        {
+            k(s.events.len());
+        }
+        if chunk(&mut w, e.as_bytes()).is_err() {
+            if let Some(k) = keep.take() {
+                k(n);
+            }
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(delay));
+    }
+    if let Some(k) = keep.take() {
+        k(s.events.len());
+    }
+    let _ = w.write_all(b"0\r\n\r\n").and_then(|_| w.flush());
 }
 
 /// What a request is answered with.
@@ -267,6 +352,8 @@ struct State {
     talk: talk::Talk,
     /// Hearth Talk signed in by the Hearth app (the app handoff).
     handoffs: Handoffs,
+    /// The Copilot: chats, settings, the scripted answer.
+    copilot: copilot::Copilot,
 }
 
 /// The app handoff as Hearth has it (internal/auth handoff.go): one-time
@@ -307,6 +394,7 @@ impl State {
             self.wiped = false;
             self.down = false;
             self.talk = talk::Talk::seeded();
+            self.copilot = copilot::Copilot::seeded();
             self.sessions.extend(web_session());
             return json_answer(204, &Value::Null);
         }
@@ -319,6 +407,13 @@ impl State {
         if *m == Method::Post && url.path() == "/standin/office/save" {
             let body: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
             return office::save(&mut self.tree, &body);
+        }
+        if *m == Method::Post && url.path() == "/standin/copilot" {
+            let v: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
+            if let Some(ms) = v["delay_ms"].as_u64() {
+                self.copilot.delay_ms = ms;
+            }
+            return json_answer(204, &Value::Null);
         }
         if *m == Method::Post && url.path() == "/standin/wipe" {
             self.wiped = true;
@@ -395,6 +490,23 @@ impl State {
             && let Some(res) = self.tree.signing_route(m, url, &raw)
         {
             return res;
+        }
+        if signed_in && url.path().starts_with("/api/v1/copilot/pages/") {
+            let len = copilot::PAGE.len();
+            return Response::new(
+                200.into(),
+                vec![Header::from_bytes("Content-Type", "text/html; charset=utf-8").unwrap()],
+                Box::new(std::io::Cursor::new(copilot::PAGE.as_bytes().to_vec())) as Box<dyn std::io::Read + Send>,
+                Some(len),
+                None,
+            );
+        }
+        if signed_in {
+            let query: HashMap<String, String> =
+                url.query_pairs().map(|(k, v)| (k.into_owned(), v.into_owned())).collect();
+            if let Some((status, v)) = self.copilot.route(m.as_str(), url.path(), &query, &body) {
+                return json_answer(status, &v);
+            }
         }
         if signed_in && let Some(res) = self.tree.route(m, url, headers, raw) {
             return res;
@@ -642,11 +754,13 @@ fn boot(token: &str, user: Option<&str>, pending: &[&str]) -> Value {
         ("office", "Office"),
         ("talk", "Talk"),
         ("reader", "Library"),
+        // The Copilot is on (copilot.rs answers it).
+        ("copilot", "Copilot"),
     ]
     .map(|(id, n)| json!({"id": id, "name": n, "path": format!("/{id}")}));
     let mut b = json!({
         "signedIn": user.is_some(), "apps": apps, "unread": 0, "mailUnread": 0, "confirmed": false,
-        "copilot": false, "token": token, "pending": pending,
+        "copilot": true, "token": token, "pending": pending,
         "theming": {"name": "Hearth", "primary": "#0f6cbd", "slogan": ""}
     });
     if let Some(u) = user {

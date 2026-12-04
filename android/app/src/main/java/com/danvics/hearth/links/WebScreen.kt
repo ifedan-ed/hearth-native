@@ -73,7 +73,7 @@ fun WebScreen(
     when {
         place.started -> WebPage(shown, views, place, onBack, tag = "web-page", actions = actions, pageHistory = pageHistory)
         problem != null -> Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-            HearthTopBar(title, onBack = onBack, actions = actions)
+            HearthTopBar(title, onBack = onBack, lead = com.danvics.hearth.ui.LocalLeadButton.current, actions = actions)
             Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
                 EmptyState(R.drawable.ic_offline, problem.orEmpty().ifEmpty { stringResource(SharedR.string.error_offline) }, modifier = Modifier)
                 TextButton(onClick = { problem = null; attempt++ }, modifier = Modifier.testTag("web-retry")) { Text(stringResource(R.string.retry)) }
@@ -82,7 +82,7 @@ fun WebScreen(
         // The ticket is one quick request: the bar and the ground show
         // meanwhile, never a spinner on a blank screen.
         else -> Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-            HearthTopBar(title, onBack = onBack, actions = actions)
+            HearthTopBar(title, onBack = onBack, lead = com.danvics.hearth.ui.LocalLeadButton.current, actions = actions)
         }
     }
 }

@@ -21,7 +21,7 @@
 //! system adapters), talk (Talk's rooms and sealed messages, the room
 //! keys sealed, the outbox) and notes (notebooks, pages, opened pages'
 //! documents and co-editing states, their changes waiting, pins, search's
-//! words).
+//! words) and copilot (the Copilot's chats and each opened chat's turns).
 
 use rusqlite::Connection;
 use std::path::Path;
@@ -29,6 +29,7 @@ use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 mod copies;
+mod copilot;
 mod dav;
 mod entries;
 mod lists;
@@ -40,6 +41,7 @@ mod talk;
 mod transfers;
 
 pub use copies::Copy;
+pub use copilot::CopilotChatRow;
 pub use dav::{DavItem, DavSaved, DavState};
 pub use entries::{Changes, Listing};
 pub use lists::ListRow;
@@ -57,6 +59,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0004_sort_settings.sql"),
     include_str!("../migrations/0005_talk.sql"),
     include_str!("../migrations/0006_notes.sql"),
+    include_str!("../migrations/0007_copilot.sql"),
 ];
 
 /// A store error: SQLite's, said plainly.

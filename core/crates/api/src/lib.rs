@@ -188,6 +188,21 @@ impl Client {
         headers: &[(&str, String)],
         body: Option<serde_json::Value>,
     ) -> Result<reqwest::Response, Error> {
+        let res = self.builder(method, path, query, headers, body)?.send().await.map_err(|_| Error::Offline)?;
+        self.note_api(res.headers());
+        Ok(res)
+    }
+
+    /// One request with the app's headers, the token and a JSON body,
+    /// ready to send (`send`, and `open_stream` with its own timeout).
+    fn builder(
+        &self,
+        method: reqwest::Method,
+        path: &str,
+        query: &[(&str, String)],
+        headers: &[(&str, String)],
+        body: Option<serde_json::Value>,
+    ) -> Result<reqwest::RequestBuilder, Error> {
         let url = self.base.join(path.trim_start_matches('/')).map_err(|e| Error::Decode(format!("path: {e}")))?;
         let mut req = self.http.request(method, url).header("X-Hearth-Client", "app").header("X-Hearth-App", &self.app);
         if !query.is_empty() {
@@ -202,9 +217,7 @@ impl Client {
         if let Some(b) = body {
             req = req.json(&b);
         }
-        let res = req.send().await.map_err(|_| Error::Offline)?;
-        self.note_api(res.headers());
-        Ok(res)
+        Ok(req)
     }
 
     fn note_api(&self, headers: &reqwest::header::HeaderMap) {

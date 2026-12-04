@@ -1,0 +1,29 @@
+[package]
+name = "hearth-core-copilot"
+description = "Hearth's Copilot on the device: chats kept for offline reading, a turn's events read as they stream, the answer's Markdown as blocks, the Summary of its workings"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+hearth-core-api.workspace = true
+hearth-core-store.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+rand.workspace = true
+time = { version = "0.3", default-features = false, features = ["parsing", "std"] }
+# The answer's Markdown, parsed once in the core into blocks both apps
+# draw natively (src/markdown.rs); no HTML output, no extensions beyond
+# tables, strikethrough and task lists.
+pulldown-cmark = { version = "0.13", default-features = false }
+
+[dev-dependencies]
+wiremock.workspace = true
+tempfile = "3"
+
+[lints]
+workspace = true

@@ -392,6 +392,51 @@ notes_budgets() {
     END { exit bad }' || { failed+=(notes-budgets); echo "Notes over budget" >&2; }
 }
 
+# tap_desc LABEL: taps the first view whose description is LABEL (an
+# icon button: the Copilot, Chats, Send).
+tap_desc() {
+  wait_past_anr
+  adb shell uiautomator dump /data/local/tmp/ui.xml >/dev/null 2>&1 || true
+  local b; b=$(adb shell cat /data/local/tmp/ui.xml | grep -o "content-desc=\"$1\"[^>]*bounds=\"[^\"]*\"" | sed 's/.*bounds="\[\([0-9]*\),\([0-9]*\)\]\[\([0-9]*\),\([0-9]*\)\]"/\1 \2 \3 \4/' | head -1 || true)
+  [ -n "$b" ] || { echo "nothing is \"$1\"" >&2; return 1; }
+  read -r x1 y1 x2 y2 <<<"$b"
+  adb shell input tap $(((x1 + x2) / 2)) $(((y1 + y2) / 2))
+}
+
+# The Copilot's budgets (plan 5.4) on the benchmark build signed in with
+# the stand-in's cache: Chats tapped to the list drawn from the device
+# within 100 ms; each streamed update drawn within a frame (16.7 ms) of
+# arriving (the copilot-stream-drawn spans of a scripted answer).
+copilot_speed() {
+  step copilot budgets
+  instrument copilot-prepare -e class com.danvics.hearth.StartupPrepare
+  adb install -r -d "$apks/benchmark/app-benchmark.apk" >/dev/null
+  adb shell cmd package compile -f -m speed-profile $pkg >/dev/null
+  adb shell am force-stop $pkg
+  adb logcat -c
+  adb shell am start -W -n $pkg/.app.MainActivity --es hearth.origin "$origin" >/dev/null
+  sleep 4
+  tap_desc Copilot || true; sleep 2
+  for _ in 1 2 3; do tap_desc Chats || true; sleep 2; adb shell input keyevent KEYCODE_BACK; sleep 1; done
+  tap "Ask Copilot" || true; sleep 1
+  adb shell input text "Make%sa%spage"; sleep 1
+  tap_desc Send || true; sleep 8
+  adb logcat -d -s hearth.timing:I | sed -n 's/.*hearth.timing: //p' > "$out/copilot-speed.txt"
+  awk '
+    $1 == "copilot-list" { l = $2 }
+    $1 == "copilot-stream-drawn" { v = $2 + 0; n++; t += v; if (v > m) m = v }
+    END {
+      if (l != "") printf "speed-copilot-list-ms %s (budget 100)\n", l
+      if (n) printf "speed-copilot-stream-drawn-mean-ms %.1f (max %.1f, %d updates; budget 16.7)\n", t / n, m, n
+      if (l == "" || !n) print "speed-copilot-missing (no list or no stream measured)"
+    }' "$out/copilot-speed.txt" | tee -a "$out/budgets.txt" | awk '
+    /^speed-copilot-list-ms/ && $2 + 0 > 100 { bad = 1 }
+    /^speed-copilot-stream-drawn-mean-ms/ && $2 + 0 > 16.7 { bad = 1 }
+    /^speed-copilot-missing/ { bad = 1 }
+    END { exit bad }' || { failed+=(copilot-budgets); echo "Copilot over budget" >&2; }
+  adb install -r -d "$apks/debug/app-debug.apk" >/dev/null
+}
+
 # Notes' budgets alone (HN_ONLY=notes, the phone): signed in with the
 # stand-in's cache, then the benchmark build compiled as installed.
 notes_speed() {
@@ -744,6 +789,18 @@ device_tests() {
     pull_shots
     return 0
   fi
+  # HN_ONLY=copilot: the Copilot's flow alone in light, dark and large
+  # with its screenshots; on the phone its budgets too.
+  if [ "${HN_ONLY:-}" = copilot ]; then
+    for m in light dark large; do
+      mode $m
+      instrument "$name-$m" -e class com.danvics.hearth.CopilotFlowTest
+    done
+    mode light
+    [ "$name" = phone ] && copilot_speed
+    pull_shots
+    return 0
+  fi
   # First, while the stand-in has started no mailed code.
   [ "$name" = phone ] && [ -z "${HN_CLASS:-}" ] && mail_link_check
   # HN_CLASS: only that test class, light only, nothing else (a quick
@@ -914,6 +971,26 @@ emulator_() {
       step "office on ${d%%:*}"
       boot "${d%%:*}" "${d#*:}"
       office_tests "${d%%:*}"
+      halt
+    done
+    emulator_end
+    return
+  fi
+  # HN_ONLY=copilot: the Copilot's flow alone (CopilotFlowTest), on the
+  # phone and the tablet in light, dark and large, with its screenshots;
+  # its budgets on the phone's benchmark build.
+  if [ "${HN_ONLY:-}" = copilot ]; then
+    for d in phone:pixel_7 tablet:pixel_tablet; do
+      step "copilot on ${d%%:*}"
+      boot "${d%%:*}" "${d#*:}"
+      adb install -r -t "$apks/debug/app-debug.apk" >/dev/null
+      adb install -r -t "$apks/androidTest/debug/app-debug-androidTest.apk" >/dev/null
+      for m in light dark large; do
+        mode $m
+        instrument "${d%%:*}-$m" -e class com.danvics.hearth.CopilotFlowTest
+      done
+      [ "${d%%:*}" = phone ] && copilot_speed
+      pull_shots
       halt
     done
     emulator_end

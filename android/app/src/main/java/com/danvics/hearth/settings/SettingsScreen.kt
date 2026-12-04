@@ -53,7 +53,8 @@ import com.danvics.hearth.core.Account
 
 /** Settings: the account, Hearth in the system's Files app, Hearth's
  *  contacts and calendars on the device ([contactsCalendar]'s row),
- *  files kept offline ([offline]: OfflineSection),
+ *  files kept offline ([offline]: OfflineSection), the Copilot's
+ *  Show steps ([copilot], when the account has it),
  *  connecting the device for sync, the version with an update on offer
  *  above it ([update]'s row), signing out. [onBack] is null where Settings is
  *  a place of its own (the tablets' sidebar). */
@@ -66,6 +67,7 @@ fun SettingsScreen(
     onBack: (() -> Unit)?,
     update: @Composable () -> Unit,
     offline: @Composable () -> Unit,
+    copilot: (@Composable () -> Unit)? = null,
     contactsCalendar: @Composable () -> Unit,
 ) {
     if (onBack != null) BackHandler(onBack = onBack)
@@ -90,6 +92,10 @@ fun SettingsScreen(
                 contactsCalendar()
                 Section(R.string.offline_files)
                 offline()
+                if (copilot != null) {
+                    Section(R.string.copilot)
+                    copilot()
+                }
                 Section(R.string.sync)
                 SyncItem(connect)
                 update()

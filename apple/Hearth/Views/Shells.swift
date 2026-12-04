@@ -65,6 +65,7 @@ struct PhoneShell: View {
             .sheet(isPresented: $settingsShown) {
                 NavigationStack { SettingsView(account: account, core: app.core) }
             }
+            .modifier(CopilotPresentation())
             // A link to a folder, or a search asked for from outside: to
             // Files first (its stack opens it). A file and the scan (the
             // system's search and quick actions) open over Files.
@@ -109,6 +110,7 @@ struct PhoneShell: View {
         if case .web(let path) = item.destination {
             AppWebScreen(key: "app.\(item.id)", path: path, title: item.name, places: places)
                 .toolbar {
+                    CopilotToolbarButton()
                     SettingsButton(shown: $settingsShown, account: account)
                 }
         }
@@ -247,6 +249,7 @@ struct SplitShell: View {
             }
             .modifier(ItemPresentations(files: files, presenter: presenter))
             .environment(presenter)
+            .modifier(CopilotPresentation())
             // A link to a folder, or a search asked for from outside: from
             // the top of Files (its stack opens it). A file (the system's
             // search, Open Recent File) opens over Files, where a file
@@ -316,6 +319,7 @@ struct SplitShell: View {
         case .app(let id):
             if let item = Navigation.webPlaces(account).first(where: { $0.id == id }), case .web(let path) = item.destination {
                 AppWebScreen(key: "app.\(id)", path: path, title: item.name, places: places)
+                    .toolbar { CopilotToolbarButton() }
             }
         case .notes(let scope):
             if let notes = app.notes {
@@ -460,6 +464,7 @@ struct FilesStack: View {
             if let switcher {
                 ToolbarItem(placement: Self.placesPlacement) { PlacesMenu(selection: switcher) }
             }
+            CopilotToolbarButton()
         }
         .toolbar {
             FilesToolbar(files: files, presenter: presenter, dir: place == .myFiles ? root : nil, place: place,
@@ -579,7 +584,7 @@ struct OptionalPresentations: ViewModifier {
     }
 }
 
-/// Home's bar: New ("+", into one's top folder), then the account
+/// Home's bar: the Copilot at its start; New ("+", into one's top folder), then the account
 /// (phones and iPad; the Mac's Settings is its own window).
 struct HomeToolbar: ToolbarContent {
     let files: FilesModel
@@ -588,6 +593,7 @@ struct HomeToolbar: ToolbarContent {
     let account: Account
 
     var body: some ToolbarContent {
+        CopilotToolbarButton()
         ToolbarItem(placement: .primaryAction) {
             NewMenu(dir: "/", files: files, presenter: presenter, mayCreate: true)
         }

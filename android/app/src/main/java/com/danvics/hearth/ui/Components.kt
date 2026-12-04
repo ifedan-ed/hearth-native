@@ -52,7 +52,7 @@ val Gutter: Dp = 16.dp
 /**
  * A screen's bar: [title] in Subtitle1 (20 sp semibold) on the page's own
  * colour (no fill, no shadow, no tint when scrolled), back when [onBack]
- * is given, then [actions].
+ * is given (else [lead], a place's leading button), then [actions].
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -60,6 +60,7 @@ fun HearthTopBar(
     title: String,
     onBack: (() -> Unit)? = null,
     backTag: String = "back",
+    lead: (@Composable () -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
     val bg = MaterialTheme.colorScheme.background
@@ -70,6 +71,8 @@ fun HearthTopBar(
                 IconButton(onClick = onBack, modifier = Modifier.testTag(backTag)) {
                     Icon(painterResource(R.drawable.ic_arrow_back), stringResource(SharedR.string.back))
                 }
+            } else {
+                lead?.invoke()
             }
         },
         actions = actions,
