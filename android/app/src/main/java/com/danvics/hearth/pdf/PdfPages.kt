@@ -176,8 +176,12 @@ fun PdfPages(
             val pageBytes = drawWidth.toLong() * (drawWidth * size.height / size.width).toLong() * 4
             bitmaps.fit(pageBytes)
             val count = pagesAhead(pageBytes, bitmaps.capacity, LOOKAHEAD)
+            // The pages on screen first, so drawing ahead never makes the
+            // one being opened or turned to wait on the one drawing thread
+            // (the tablet's first page went 172 -> 236 ms when it did).
+            val shown = state.list.layoutInfo.visibleItemsInfo.map { it.index }
             val ahead = (1..count).map { near + it * step } + (near - step)
-            for (p in ahead) if (p in sizes.indices) bitmaps.page(f, version, p, drawWidth)
+            for (p in shown + ahead) if (p in sizes.indices) bitmaps.page(f, version, p, drawWidth)
         }
     }
 }
