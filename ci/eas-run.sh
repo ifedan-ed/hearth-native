@@ -214,6 +214,14 @@ if [ "$platform" = android ]; then
   exit 0
 fi
 cp "$here/ci/eas/job.sh" "$here/ci/eas/ipa.sh" "$stage/ci/eas/"
+# HN_SWIFT_TEST_ARGS: words added to the quick job's `swift test` of
+# apple/HearthKit, for diagnosis (e.g. --no-parallel, --filter NAME).
+# Empty: the job as always. Only quick reads it.
+if [ -n "${HN_SWIFT_TEST_ARGS:-}" ] && [ "$job" != quick ]; then
+  echo "HN_SWIFT_TEST_ARGS is for quick only; $job does not read it" >&2
+  exit 2
+fi
+printf '%s\n' "${HN_SWIFT_TEST_ARGS:-}" > "$stage/ci/eas/swift-test-args.txt"
 cp "$here/ci/eas/ipa.yml" "$stage/.eas/build/ipa.yml"
 # eas-cli reads an Xcode project at ios/ before it uploads anything (the
 # scheme, the target, its bundle identifier); the apps' own project is
@@ -245,6 +253,6 @@ out=$(EAS_NO_VCS=1 EAS_PROJECT_ROOT="$stage" eas build --platform ios --profile 
   --message "$job $branch ${commit:0:12}")
 id=$(echo "$out" | jq -r '.[0].id')
 [ -n "$id" ] && [ "$id" != null ] || { echo "EAS did not start a build:" >&2; echo "$out" >&2; exit 1; }
-echo "build $id: $job of $branch at ${commit:0:12}"
+echo "build $id: $job of $branch at ${commit:0:12}${HN_SWIFT_TEST_ARGS:+ HN_SWIFT_TEST_ARGS=$HN_SWIFT_TEST_ARGS}"
 echo "https://expo.dev/accounts/$EAS_OWNER/projects/$EAS_SLUG/builds/$id"
 echo "results: ci/eas-fetch.sh $id"
