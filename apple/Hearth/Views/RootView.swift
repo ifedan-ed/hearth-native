@@ -75,6 +75,12 @@ struct RootView: View {
             WebSheet(request: screen.request, title: screen.title ?? webTitle(screen.next)) { app.webScreenClosed() }
         }
         #endif
+        // A document another app handed over: its folder, then Office.
+        .sheet(item: handedOver) { model in
+            if let files = app.files {
+                OfficeImportSheet(model: model, files: files) { app.handedOver = nil }
+            }
+        }
         .sheet(item: publicLink) { link in
             WebSheet(request: URLRequest(url: link.url), title: "Shared link") { app.routeOpened() }
         }
@@ -111,6 +117,11 @@ extension RootView {
         let path = next.split(separator: "?").first.map(String.init) ?? next
         let apps = app.account?.apps ?? []
         return apps.first { path == $0.path || path.hasPrefix($0.path + "/") }?.name ?? app.account?.instanceName ?? "Hearth"
+    }
+
+    /// A document handed over by another app; closing the sheet drops it.
+    private var handedOver: Binding<OfficeImport?> {
+        Binding(get: { app.handedOver }, set: { if $0 == nil { app.handedOver = nil } })
     }
 
     /// The web screen open; closing the sheet ends it.

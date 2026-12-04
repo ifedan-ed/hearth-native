@@ -41,6 +41,11 @@ class NewActions internal constructor(
     val media: () -> Unit,
     val files: () -> Unit,
     val folder: () -> Unit,
+    /** A new document, spreadsheet or presentation (in Office, when the
+     *  account has it: null otherwise). */
+    val office: ((com.danvics.hearth.core.OfficeKind) -> Unit)? = null,
+    /** A new Typst document (null: not offered here). */
+    val typst: (() -> Unit)? = null,
 )
 
 /**
@@ -49,7 +54,8 @@ class NewActions internal constructor(
  * time each was started. [onFolder] asks for the new folder's name and
  * [onScan] for a scan's name and place (their dialogs belong to the
  * screen), each with the folder it goes into. [onNote] shows Notes with a
- * new page (null: the account has no Notes).
+ * new page (null: the account has no Notes). [onOffice] asks for a new
+ * document's name with the folder it goes into (null: no Office).
  */
 @Composable
 fun rememberNewActions(
@@ -59,6 +65,8 @@ fun rememberNewActions(
     onScan: (Scan, String) -> Unit,
     onScanFailed: (String) -> Unit,
     onNote: (() -> Unit)? = null,
+    onOffice: ((com.danvics.hearth.core.OfficeKind, String) -> Unit)? = null,
+    onTypst: ((String) -> Unit)? = null,
 ): NewActions {
     val context = LocalContext.current
     // Where the picker's or camera's result goes: fixed when it was started.
@@ -78,7 +86,7 @@ fun rememberNewActions(
     val photos = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { model.upload(it, target) }
     val files = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { model.upload(it, target) }
     val scanner = rememberScanner(onScanned = { onScan(it, target) }, onFailed = onScanFailed)
-    return remember(model, onNote != null) {
+    return remember(model, onNote != null, onOffice != null, onTypst != null) {
         NewActions(
             note = onNote,
             scan = {
@@ -101,11 +109,14 @@ fun rememberNewActions(
                 if (seam != null) model.upload(seam(), target) else files.launch(arrayOf("*/*"))
             },
             folder = { onFolder(into()) },
+            office = onOffice?.let { o -> { kind -> o(kind, into()) } },
+            typst = onTypst?.let { t -> { t(into()) } },
         )
     }
 }
 
-/** The New button's sheet: the [actions] as rows, New note first. */
+/** The New button's sheet: the [actions] as rows, New note first, then
+ *  Office's documents. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NewSheet(actions: NewActions, onDismiss: () -> Unit) {
@@ -114,6 +125,14 @@ fun NewSheet(actions: NewActions, onDismiss: () -> Unit) {
         Column(Modifier.navigationBarsPadding().padding(bottom = 8.dp).testTag("new-sheet")) {
             actions.note?.let { note ->
                 NavRow(R.drawable.ic_app_notes, stringResource(R.string.new_note), "new-note") { onDismiss(); note() }
+            }
+            actions.office?.let { office ->
+                for (c in OfficeChoice.ALL) {
+                    NavRow(c.icon, stringResource(c.title), c.tag) { onDismiss(); office(c.kind) }
+                }
+            }
+            actions.typst?.let { typst ->
+                NavRow(R.drawable.ic_code, stringResource(R.string.new_typst), "new-typst") { onDismiss(); typst() }
             }
             NavRow(R.drawable.ic_scan, stringResource(R.string.scan), "new-scan") { onDismiss(); actions.scan() }
             NavRow(R.drawable.ic_image_add, stringResource(R.string.upload_photos), "new-media") { onDismiss(); actions.media() }

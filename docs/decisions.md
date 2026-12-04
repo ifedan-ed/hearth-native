@@ -264,3 +264,30 @@ kept ready is a frame inside a Hearth page and can only be handed over
 inside that page. It is made only on an unmetered network and dropped at
 Android's memory signals (running low, or in the background), as one
 web view holding an editor is the app's largest single use of memory.
+
+## Open in Hearth for office documents (Maintainer, 2026-12-04)
+
+Build 15 removed the share target that imported any file into Files
+(docs/plans/native-everything.md, 7b). Maintainer's 2026-12-04 decision adds
+one back for office documents only: Word, Excel, PowerPoint and
+OpenDocument files (the kinds Hearth's Office edits; FileEntry.office on
+Apple, WebKind.OFFICE and OfficeDocs.MIMES on Android) opened or shared
+from another app go into Hearth and open in Office, whose saves go to
+that file. iPhone, iPad and Mac: CFBundleDocumentTypes for those types,
+not opened in place (the system hands a copy, removed once staged).
+Android: MainActivity's ACTION_VIEW and ACTION_SEND filter on their MIME
+types. No other file is taken.
+
+Where it goes: the person picks the folder; the one offered is the folder
+the last document went to (per account), else My files. Never over a
+file already there: a taken name becomes "Name (2).docx", Hearth's own
+rule for new documents (the core's office_import, which sends it at once
+because the editor needs it on Hearth). Hearth out of reach at the start:
+nothing is queued and the app says so.
+
+Typst documents open at the file's own Files address in Hearth's web
+(/files/all/<path>), which opens a file in its editor; the Typst editor
+there carries export to PDF under the web's rule. New Typst documents
+start from Hearth's templates, copied into the core
+(core/crates/files/typst) at Hearth commit 135420ae.
+

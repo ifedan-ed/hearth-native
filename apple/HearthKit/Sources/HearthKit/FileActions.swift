@@ -20,15 +20,32 @@ extension FileEntry {
     public var isBook: Bool { mime == "application/epub+zip" || name.lowercased().hasSuffix(".epub") }
 
     /// Where Hearth's web opens the file, when it does: office documents in
-    /// Hearth Office (to edit), PDFs in the PDF app, books in the reader.
+    /// Hearth Office (to edit), Typst documents in the Typst editor, PDFs
+    /// in the PDF app, books in the reader.
     /// Anything else opens in the platform's viewer.
     public var webPath: String? {
         if isDir { return nil }
         let ext = (name as NSString).pathExtension.lowercased()
         if Self.office.contains(ext) { return "/office/\(id)" }
+        if isTypst { return Self.filesRoute(path) }
         if mime == "application/pdf" || ext == "pdf" { return "/pdf/\(id)" }
         if isBook { return "/reader/\(id)" }
         return nil
+    }
+
+    /// A Typst document: opened in Hearth's Typst editor (preview, editing
+    /// with others, export to PDF), which Hearth's web shows for the
+    /// file's own Files address ("the route is a file": its folder, with
+    /// the file open).
+    public var isTypst: Bool { !isDir && (name as NSString).pathExtension.lowercased() == "typ" }
+
+    /// Hearth's web address of a path in Files ("/files/all/Docs/a.typ"),
+    /// each part encoded as the web's routeOf does (encodeURIComponent).
+    static func filesRoute(_ path: String) -> String {
+        var allowed = CharacterSet.alphanumerics
+        allowed.insert(charactersIn: "-_.!~*'()")
+        let parts = path.split(separator: "/").map { $0.addingPercentEncoding(withAllowedCharacters: allowed) ?? String($0) }
+        return "/files/all" + (parts.isEmpty ? "" : "/" + parts.joined(separator: "/"))
     }
 
     /// An office document (opened in Hearth Office).

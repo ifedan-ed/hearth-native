@@ -69,6 +69,27 @@ pub struct Account {
     pub instance_name: String,
     /// The instance's primary colour, `#rrggbb` (theming): an accent only.
     pub primary: String,
+    /// What Office offers this person (Hearth's Boot.office). Default for
+    /// an account kept by a build from before it: Office off until Hearth
+    /// is read again.
+    #[serde(default)]
+    pub office: Office,
+}
+
+/// Office for one person, as Hearth's boot says it (internal/office,
+/// Capabilities): whether it is on, which extensions open in it and which
+/// of those it edits, and the format of new documents.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Office {
+    /// Office is available to the person.
+    pub enabled: bool,
+    /// Extensions that open in Office (lower case, no dot).
+    pub extensions: Vec<String>,
+    /// Those the editor edits; the rest open read only.
+    pub edit: Vec<String>,
+    /// New documents' format: `ooxml` (docx, xlsx, pptx) or `odf` (odt,
+    /// ods, odp).
+    pub format: String,
 }
 
 /// One app of the launcher.
@@ -97,6 +118,16 @@ impl Account {
                 .collect(),
             instance_name: if theming.name.is_empty() { "Hearth".into() } else { theming.name },
             primary: theming.primary,
+            office: b
+                .office
+                .as_ref()
+                .map(|o| Office {
+                    enabled: o.enabled,
+                    extensions: o.extensions.clone(),
+                    edit: o.edit.clone(),
+                    format: o.format.clone(),
+                })
+                .unwrap_or_default(),
         })
     }
 }

@@ -20,6 +20,8 @@ Hearth's side first or is queued behind the above.
 | Files: offline copies, favourites, sort, sharing, transfers | Done (build 14) |
 | Hearth in the phone's Files app and every app's picker (File Provider, DocumentsProvider) | Done |
 | No share target that imports files into Hearth | Build 15 (the share extension and Android's share target removed) |
+| Open in Hearth for office documents only (Maintainer, 2026-12-04: into a folder picked, then Office; decisions.md) | Build 16 (branch b16-office) |
+| New document, spreadsheet, presentation and Typst document from New, opened in their editors; .typ files in the Typst editor | Build 16 (branch b16-office) |
 | Contacts, Calendar, Tasks and Hearth Mail set up in the phone's own apps; Mail not in the app | Done |
 | Server typed at sign-in, empty at first | Done |
 | Talk out of the Hearth app; bar is Home, Files, Notes, Library | Build 15 (on branch polish-15) |
@@ -280,7 +282,8 @@ the Files app and in every app's picker, WhatsApp's and Mail's
 included) and Android's DocumentsProvider. Edits made in other apps save
 back to Hearth (the providers' writes, as the core's conditional
 uploads). No "Open in Hearth" and no share target that imports new files
-into the app: the share extension (apple/ShareExtension) and Android's
+into the app (office documents excepted, Maintainer 2026-12-04: they go into
+a folder picked and open in Office; decisions.md): the share extension (apple/ShareExtension) and Android's
 share target (ShareActivity) are gone (polish-15, 2026-12-03); sending
 a file out of Hearth (the item's Send a copy) stays. In Hearth Talk the attach sheet is Camera, Photo
 library and Files (Hearth reached through Files). Queued after the Talk

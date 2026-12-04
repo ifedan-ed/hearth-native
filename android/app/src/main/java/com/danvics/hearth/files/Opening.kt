@@ -15,10 +15,11 @@ sealed interface Opening {
 }
 
 /** Files that open as Hearth's web screens, full screen in the app's
- *  frame: office documents in Hearth Office (to edit), PDFs in Hearth's PDF
+ *  frame: office documents in Hearth Office (to edit), Typst documents in
+ *  Hearth's Typst editor, PDFs in Hearth's PDF
  *  app, books in its reader. */
 enum class WebKind {
-    Office, Pdf, Book;
+    Office, Typst, Pdf, Book;
 
     companion object {
         fun of(e: FileEntry): WebKind? = when {
@@ -26,12 +27,26 @@ enum class WebKind {
             e.mime == "application/pdf" || e.name.endsWith(".pdf", true) -> Pdf
             e.mime == "application/epub+zip" || e.name.endsWith(".epub", true) -> Book
             e.name.substringAfterLast('.', "").lowercase() in OFFICE -> Office
+            e.name.endsWith(".typ", true) -> Typst
             else -> null
+        }
+
+        /** Hearth's web address of a path in Files ("/files/all/Docs/a.typ"),
+         *  each part encoded as the web's routeOf does (encodeURIComponent):
+         *  Hearth's web opens a file's own address in its editor (a Typst
+         *  document in the Typst editor: preview, editing with others,
+         *  export to PDF). */
+        fun filesRoute(path: String): String {
+            val parts = path.split('/').filter { it.isNotEmpty() }.map { p ->
+                java.net.URLEncoder.encode(p, "UTF-8").replace("+", "%20")
+                    .replace("%21", "!").replace("%27", "'").replace("%28", "(").replace("%29", ")").replace("%7E", "~")
+            }
+            return "/files/all" + if (parts.isEmpty()) "" else "/" + parts.joinToString("/")
         }
 
         /** What Hearth Office edits: Word, Excel and PowerPoint, and their
          *  OpenDocument kinds (the web's office.ts list, its common part). */
-        private val OFFICE = setOf(
+        val OFFICE = setOf(
             "docx", "docm", "dotx", "doc", "odt", "ott", "rtf",
             "xlsx", "xlsm", "xltx", "xls", "ods", "ots", "csv",
             "pptx", "pptm", "potx", "ppsx", "ppt", "odp", "otp",

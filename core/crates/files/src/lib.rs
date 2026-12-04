@@ -21,7 +21,11 @@
 //!     what a finished transfer means for the cache;
 //!   - settings: the person's choices on the device (each list's sort,
 //!     keeping files offline on Wi-Fi only) and removing every download;
-//!   - thumbs: thumbnails in the size the app draws.
+//!   - thumbs: thumbnails in the size the app draws;
+//!   - office: a new document made by Hearth (New's document, spreadsheet
+//!     and presentation), the shared templates, a free name for a file
+//!     brought in from another app;
+//!   - typst: what a new Typst document starts from.
 //!
 //! N1 keeps folders current by listing them again (cheap with the
 //! validator) rather than by following the sync feed: the feed's entries
@@ -38,12 +42,16 @@ mod browse;
 mod changes;
 mod lists;
 mod offline;
+mod office;
 mod settings;
 mod sharing;
 mod thumbs;
+mod typst;
 
 pub use lists::List;
 pub use offline::{OPENED_ROOM, Opened};
+pub use office::{OfficeKind, OfficeTemplate};
+pub use typst::{TypstTemplate, typst_file_name};
 pub use settings::SortScope;
 pub use sharing::{Recipient, RecipientKind, Role, SHARE, ShareInfo, perms_for, role_of};
 

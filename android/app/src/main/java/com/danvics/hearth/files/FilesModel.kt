@@ -266,6 +266,7 @@ class FilesModel(
     fun openFile(e: FileEntry) {
         when (WebKind.of(e)) {
             WebKind.Office -> opening.tryEmit(Opening.Web("/office/${e.id}", e.name))
+            WebKind.Typst -> opening.tryEmit(Opening.Web(WebKind.filesRoute(e.path), e.name))
             WebKind.Pdf -> opening.tryEmit(Opening.Web("/pdf/${e.id}", e.name))
             WebKind.Book -> opening.tryEmit(Opening.Web("/reader/${e.id}", e.name))
             null -> fetch(e) { Opening.View(e, it) }

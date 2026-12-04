@@ -292,6 +292,12 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
     var webKept by rememberSaveable { mutableStateOf(false) }
     var newSheet by remember { mutableStateOf(false) }
     var newFolderIn by remember { mutableStateOf<String?>(null) }
+    // New's document asked for: its kind and the folder it goes into.
+    var newDocument by remember { mutableStateOf<Pair<com.danvics.hearth.core.OfficeKind, String>?>(null) }
+    // New Typst document asked for: the folder it goes into.
+    var newTypstIn by remember { mutableStateOf<String?>(null) }
+    // An office document another app handed over, waiting for its folder.
+    var handedOver by remember { mutableStateOf<LinkRoute.HandedOver?>(null) }
     // A scan made, waiting for its name and folder (the save dialog).
     var scanned by remember { mutableStateOf<Pair<com.danvics.hearth.files.Scan, String>?>(null) }
     // New note: Notes shown with a new note open in the native editor.
@@ -310,6 +316,8 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
         onScan = { scan, into -> scanned = scan to into },
         onScanFailed = { m -> if (m.isNotEmpty()) scope.launch { snackbar.showSnackbar(m) } },
         onNote = newNote,
+        onOffice = if (s.account.office.enabled) ({ kind, into -> newDocument = kind to into }) else null,
+        onTypst = { newTypstIn = it },
     )
     CollectOpenings(files, snackbar, onWeb = { next, name ->
         webKept = kept.open(next)
@@ -357,6 +365,11 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
                     web = l.next
                     webName = null
                 }
+                links.done(l)
+            }
+            is LinkRoute.HandedOver -> {
+                pushed = null
+                handedOver = l
                 links.done(l)
             }
             is LinkRoute.Talk -> {
@@ -543,6 +556,18 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
     if (newSheet) NewSheet(newActions, onDismiss = { newSheet = false })
     scanned?.let { (scan, into) ->
         com.danvics.hearth.files.ScanSaveDialog(files, scan, into, onDone = { scanned = null })
+    }
+    newDocument?.let { (kind, into) ->
+        com.danvics.hearth.files.NewDocumentDialog(services.hearth, kind, into, s.account.office.format,
+            onMade = { newDocument = null; files.openFile(it) }, onDismiss = { newDocument = null })
+    }
+    newTypstIn?.let { into ->
+        com.danvics.hearth.files.NewTypstDialog(services.hearth, into,
+            onMade = { newTypstIn = null; files.openFile(it) }, onDismiss = { newTypstIn = null })
+    }
+    handedOver?.let { h ->
+        com.danvics.hearth.files.OfficeImportDialog(services.hearth, android.net.Uri.parse(h.uri),
+            onMade = { handedOver = null; files.openFile(it) }, onDismiss = { handedOver = null })
     }
     newFolderIn?.let { into ->
         NameDialog(R.string.new_folder, R.string.create, "", onDone = { files.newFolder(it, into); newFolderIn = null }, onDismiss = { newFolderIn = null })

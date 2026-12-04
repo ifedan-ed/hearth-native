@@ -772,6 +772,25 @@ emulator_() {
     emulator_end
     return
   fi
+  # HN_ONLY=office: Office's flow alone (OfficeFlowTest: New's document,
+  # a document from another app taken in and edited), on the phone and
+  # the tablet in light, dark and large.
+  if [ "${HN_ONLY:-}" = office ]; then
+    for d in phone:pixel_7 tablet:pixel_tablet; do
+      step "office on ${d%%:*}"
+      boot "${d%%:*}" "${d#*:}"
+      adb install -r -t "$apks/debug/app-debug.apk" >/dev/null
+      adb install -r -t "$apks/androidTest/debug/app-debug-androidTest.apk" >/dev/null
+      for m in light dark large; do
+        mode $m
+        instrument "${d%%:*}-$m" -e class com.danvics.hearth.OfficeFlowTest
+      done
+      pull_shots
+      halt
+    done
+    emulator_end
+    return
+  fi
   # HN_ONLY=transfer-budgets: the phone and the transfer budgets alone.
   if [ "${HN_ONLY:-}" = transfer-budgets ]; then
     boot phone pixel_7

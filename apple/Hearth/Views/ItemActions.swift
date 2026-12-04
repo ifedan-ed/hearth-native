@@ -38,6 +38,13 @@ final class Presenter {
     /// New's "New note": set by the shell when the account has Notes (it
     /// shows Notes with a new page); nil hides the choice.
     @ObservationIgnored var newNote: (@MainActor () -> Void)?
+    /// New's documents: the format new ones are made in, set by the shell
+    /// when the account has Office (nil hides the choices).
+    @ObservationIgnored var officeFormat: String?
+    /// A new document's sheet, while it is up.
+    var newDocument: NewDocumentModel?
+    /// A new Typst document's sheet, while it is up.
+    var newTypst: NewTypstModel?
 }
 
 /// A copy handed to the system's file mover.
@@ -141,6 +148,12 @@ struct ItemPresentations: ViewModifier {
     func body(content: Content) -> some View {
         content
             .modifier(NewPresentations(files: files, presenter: presenter))
+            .sheet(item: $presenter.newDocument) { model in
+                NewDocumentSheet(model: model) { presenter.newDocument = nil }
+            }
+            .sheet(item: $presenter.newTypst) { model in
+                NewTypstSheet(model: model) { presenter.newTypst = nil }
+            }
             .quickLookPreview($presenter.previewing)
             // One alert for the three questions: several alerts on one view
             // left the Mac's delete question unshown.
