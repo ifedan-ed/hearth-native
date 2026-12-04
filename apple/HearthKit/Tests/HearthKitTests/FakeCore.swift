@@ -273,6 +273,66 @@ final class FakeCore: HearthProtocol, @unchecked Sendable {
         calls.append("ink save \(added) \(erased)")
         return drawing
     }
+
+    // Tasks (the Android app's; the Apple apps keep Reminders): an Inbox
+    // in memory, its rows in the order added, one plain group per view;
+    // enough for the protocol, and real should a test come to use it.
+    var taskRows: [TaskRow] = []
+    var taskSections: [String] = []
+    private(set) var tasksObserver: (any TasksObserver)?
+    private var tasksMade = 0
+    func tasksObserve(observer: any TasksObserver) { tasksObserver = observer }
+    func tasksNav(nowMs: Int64, utcOffsetMin: Int32) throws -> TasksNav {
+        let open = UInt32(taskRows.filter { !$0.done }.count)
+        let inbox = TaskListInfo(id: 1, name: "Inbox", color: "", owner: "", writable: true, hidden: false,
+                                 sections: taskSections, openCount: open)
+        return TasksNav(inbox: inbox, lists: [], today: 0, upcoming: 0, important: 0, all: open, defaultList: 1)
+    }
+    func tasksView(view: TaskViewArg, sort: TaskSortArg, showDone: Bool, nowMs: Int64, utcOffsetMin: Int32) throws -> TaskViewData {
+        let rows = taskRows.filter { showDone || !$0.done }
+        let groups = rows.isEmpty ? [] : [TaskGroup(kind: .plain, rows: rows, openCount: UInt32(rows.filter { !$0.done }.count))]
+        return TaskViewData(groups: groups, doneCount: UInt32(taskRows.filter(\.done).count), total: UInt32(taskRows.count))
+    }
+    func tasksDetail(id: String, nowMs: Int64, utcOffsetMin: Int32) throws -> TaskDetail? {
+        guard let row = taskRows.first(where: { $0.id == id }) else { return nil }
+        return TaskDetail(row: row, description: "", dueText: "", rrule: "", priorityValue: 0, writable: true, sections: taskSections)
+    }
+    func tasksParse(text: String, list: Int64, zone: String, nowMs: Int64, utcOffsetMin: Int32) async throws -> QuickReading {
+        QuickReading(text: text, title: text, list: list, due: nil, dueText: "", rrule: "", priority: nil, section: "", labels: [], spans: [])
+    }
+    func tasksQuickAdd(text: String, view: TaskViewArg, section: String, zone: String, read: QuickReading?,
+                       nowMs: Int64, utcOffsetMin: Int32) throws -> String {
+        tasksMade += 1
+        let id = "local-\(tasksMade)"
+        taskRows.append(TaskRow(id: id, list: 1, listName: "Inbox", listColor: "", section: section,
+                                summary: read?.title ?? text, depth: 0, children: 0, openChildren: 0, done: false,
+                                priority: 0, due: nil, repeats: false, hasNotes: false, hasReminders: false,
+                                labels: [], onHearth: false))
+        calls.append("tasks add \(text)")
+        return id
+    }
+    func tasksUpdate(id: String, edit: TaskEditArg) throws {
+        guard let i = taskRows.firstIndex(where: { $0.id == id }) else { throw CoreError.Offline }
+        if let s = edit.summary { taskRows[i].summary = s }
+        if let s = edit.section { taskRows[i].section = s }
+        calls.append("tasks update \(id)")
+    }
+    func tasksComplete(id: String, done: Bool, children: Bool, nowMs: Int64) throws {
+        guard let i = taskRows.firstIndex(where: { $0.id == id }) else { throw CoreError.Offline }
+        taskRows[i].done = done
+    }
+    func tasksMove(id: String, to: Int64) throws { calls.append("tasks move \(id) \(to)") }
+    func tasksDelete(id: String) throws { taskRows.removeAll { $0.id == id } }
+    func tasksSetSections(list: Int64, sections: [String], renamed: [TaskSectionRename]) throws {
+        for r in renamed {
+            for i in taskRows.indices where taskRows[i].section == r.from { taskRows[i].section = r.to }
+        }
+        taskSections = sections
+    }
+    func tasksRefresh() async throws { calls.append("tasks refresh") }
+    func tasksRun() async throws { calls.append("tasks run") }
+    func tasksStop() { calls.append("tasks stop") }
+    func tasksWaiting() throws -> UInt32 { UInt32(taskRows.filter { !$0.onHearth }.count) }
 }
 
 extension NotesScope {

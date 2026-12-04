@@ -92,6 +92,11 @@ class TasksModel(
     var added by mutableStateOf<String?>(null)
         private set
 
+    /** Quick adds made so far: the list brings each new row into sight
+     *  once (a reload later leaves the scroll as the person left it). */
+    var adds by mutableStateOf(0)
+        private set
+
     /** Hearth could not be reached at the last refresh. */
     var offline by mutableStateOf(false)
         private set
@@ -225,6 +230,7 @@ class TasksModel(
         reading = null
         reload()
         added = id
+        adds++
         return id
     }
 

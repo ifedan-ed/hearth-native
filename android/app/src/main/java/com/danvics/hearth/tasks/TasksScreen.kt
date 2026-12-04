@@ -4,6 +4,7 @@ import android.text.format.DateFormat
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -43,6 +44,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
@@ -213,6 +215,16 @@ private fun TaskListScreen(model: TasksModel, quickAsked: Int, onBack: (() -> Un
     var newSection by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf<String?>(null) }
     val rows = rememberLazyListState()
+    // Each quick add's row checked once laid out, and scrolled to the
+    // list's foot if it is not wholly in sight: the request made at Enter
+    // reads the layout before the row and the keyboard's last move, so
+    // it can fall short (a tablet's short list over the keyboard).
+    LaunchedEffect(model.adds) {
+        if (model.adds == 0) return@LaunchedEffect
+        withFrameNanos { }
+        val id = model.added ?: return@LaunchedEffect
+        model.itemIndex(id)?.let { showWhole(rows, it) }
+    }
     val list = model.view as? TaskViewArg.List
     val writable = list == null || (listOfNotNull(model.nav.inbox) + model.nav.lists).firstOrNull { it.id == list.id }?.writable != false
 
@@ -292,6 +304,21 @@ private fun bringIntoSight(rows: LazyListState, index: Int) {
     // The rows move up by as many items as the new one lies past the
     // last in sight, and one more: the last in sight may be cut off.
     rows.requestScrollToItem(rows.firstVisibleItemIndex + index - last + 1, rows.firstVisibleItemScrollOffset)
+}
+
+/** Scrolls the least that shows the item [index] whole, its foot at the
+ *  list's foot when it lay below. */
+private suspend fun showWhole(rows: LazyListState, index: Int) {
+    fun item() = rows.layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }
+    if (item() == null) rows.scrollToItem(index)
+    val row = item() ?: return
+    val info = rows.layoutInfo
+    val below = row.offset + row.size - (info.viewportEndOffset - info.afterContentPadding)
+    val above = info.viewportStartOffset + info.beforeContentPadding - row.offset
+    when {
+        below > 0 && above < 0 -> rows.scrollBy(minOf(below, -above).toFloat())
+        above > 0 -> rows.scrollBy(-above.toFloat())
+    }
 }
 
 /** A heading (none for a plain group) and its rows. */
