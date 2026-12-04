@@ -40,6 +40,22 @@ class StandIn : AutoCloseable {
         c.disconnect()
     }
 
+    /** Its network: [up] false answers every call as offline. */
+    fun network(up: Boolean) = post("/standin/network", """{"up":$up}""")
+
+    /** Its Library and files back as they started. */
+    fun reset() = post("/standin/reset", "{}")
+
+    private fun post(path: String, body: String) {
+        val c = java.net.URL("$origin$path").openConnection() as java.net.HttpURLConnection
+        c.requestMethod = "POST"
+        c.doOutput = true
+        c.setRequestProperty("Content-Type", "application/json")
+        c.outputStream.use { it.write(body.toByteArray()) }
+        check(c.responseCode == 204) { "$path: ${c.responseCode}" }
+        c.disconnect()
+    }
+
     /** The public half of its test release key. */
     fun releaseKey(): String {
         val text = java.net.URL("$origin/standin/release-key").readText()

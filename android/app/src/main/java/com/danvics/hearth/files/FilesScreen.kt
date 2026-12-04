@@ -131,11 +131,18 @@ fun FilesScreen(
 
 /**
  * Hands files opened in [model] to Android (a viewer, the share sheet),
- * or to [onWeb] for those Hearth's web screens open (PDFs, books). Runs
- * for the whole signed-in shell, so a file opened from Home opens too.
+ * to [onWeb] for those Hearth's web screens open (office documents), to
+ * [pdf] for PDFs and to [onBook] for books (the native reader). Runs for
+ * the whole signed-in shell, so a file opened from Home opens too.
  */
 @Composable
-fun CollectOpenings(model: FilesModel, snackbar: SnackbarHostState, onWeb: suspend (next: String, title: String) -> Unit) {
+fun CollectOpenings(
+    model: FilesModel,
+    snackbar: SnackbarHostState,
+    pdf: com.danvics.hearth.library.PdfOpening,
+    onBook: (com.danvics.hearth.core.FileEntry) -> Unit,
+    onWeb: suspend (next: String, title: String) -> Unit,
+) {
     val context = LocalContext.current
     val noApp = stringResource(R.string.no_app)
     LaunchedEffect(model) {
@@ -144,6 +151,14 @@ fun CollectOpenings(model: FilesModel, snackbar: SnackbarHostState, onWeb: suspe
                 is Opening.Web -> {
                     Timings.end(Timings.OPEN_FILE)
                     onWeb(o.next, o.title)
+                }
+                is Opening.Pdf -> {
+                    Timings.end(Timings.OPEN_FILE)
+                    pdf.open(o.entry.id, o.entry.path, o.entry.name)
+                }
+                is Opening.Book -> {
+                    Timings.end(Timings.OPEN_FILE)
+                    onBook(o.entry)
                 }
                 is Opening.View, is Opening.Send -> {
                     Timings.end(Timings.OPEN_FILE)

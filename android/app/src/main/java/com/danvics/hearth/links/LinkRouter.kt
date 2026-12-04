@@ -37,6 +37,14 @@ sealed interface LinkRoute {
      * link is handed to it, or "Get Hearth Talk" is offered.
      */
     data class Talk(val next: String) : LinkRoute
+
+    /** The Library (/files/library and below it, /reader): the native
+     *  shelf (library/LibraryPlace.kt). */
+    data object Library : LinkRoute
+
+    /** A file opened in the reader (/reader/<id>, the web's own link to
+     *  a book or a PDF in its reader): the native reader. */
+    data class Book(val fileId: Long) : LinkRoute
 }
 
 /**
@@ -48,8 +56,9 @@ sealed interface LinkRoute {
  * manifest's App Links paths; Hearth's assetlinks.json names the app.
  *
  *   /files/all/<path...>      that folder or file, native
- *   /files/library, /reader   the reader (the web's /reader moved to
- *                             /files/library): its web screen
+ *   /files/library[/...], /reader   the Library, native (the web's
+ *                             /reader moved to /files/library)
+ *   /reader/<id>              that file in the native reader
  *   /files, /files/<view>     Files at the root (Recent, Favourites and the
  *                             other views are not native yet)
  *   /talk...                  Hearth Talk's (an app of its own), path and
@@ -77,8 +86,8 @@ class LinkRouter(origin: String) {
         val segments = (uri.rawPath ?: "").split('/').filter { it.isNotEmpty() }
         return when (segments.firstOrNull()) {
             "s" -> if (segments.size >= 2) LinkRoute.Share(link) else null
-            "files" -> if (segments.getOrNull(1) == LIBRARY) LinkRoute.Web(webNext(uri)) else LinkRoute.Files(filesPath(segments.drop(1)))
-            "reader" -> LinkRoute.Web("/files/$LIBRARY")
+            "files" -> if (segments.getOrNull(1) == LIBRARY) LinkRoute.Library else LinkRoute.Files(filesPath(segments.drop(1)))
+            "reader" -> segments.getOrNull(1)?.toLongOrNull()?.takeIf { it > 0 }?.let { LinkRoute.Book(it) } ?: LinkRoute.Library
             // Mail is the phone's own app (2026-12-01): /mail is the browser's.
             "talk" -> LinkRoute.Talk(webNext(uri))
             "calendar" -> LinkRoute.Web(webNext(uri))

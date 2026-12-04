@@ -1,0 +1,203 @@
+package com.danvics.hearth
+
+import android.os.Handler
+import android.os.Looper
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextClearance
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
+import com.danvics.hearth.Flows.WAIT
+import com.danvics.hearth.Flows.goTo
+import com.danvics.hearth.Flows.password
+import com.danvics.hearth.Flows.until
+import com.danvics.hearth.aloud.Aloud
+import com.danvics.hearth.aloud.SpeechEngine
+import com.danvics.hearth.aloud.SpeechEngines
+import com.danvics.hearth.app.Timings
+import com.danvics.hearth.library.LibraryModel
+import com.danvics.hearth.reader.ReaderActivity
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * The Library, native, signed in as demo against the stand-in's Library:
+ * the shelf (Continue reading, the rows, a row's menu, the shelves), the
+ * book opened in the reader at its place ("She stood and watched it"),
+ * read aloud starting with that sentence and its highlight moving on, the
+ * media notification, Contents' jump to chapter Two, Aa. Every screen is
+ * kept; the spans recorded (the lane's benchmark run holds the budgets).
+ *
+ * Read aloud speaks through a timed engine (each piece "said" in
+ * [PIECE_MS]): the emulator has no voice data to rely on, and the flow
+ * checks the run, not the system's voice.
+ */
+@OptIn(ExperimentalTestApi::class)
+@RunWith(AndroidJUnit4::class)
+class LibraryFlowTest {
+    @get:Rule val compose = createEmptyComposeRule()
+
+    /** Says nothing, and ends each piece after [PIECE_MS]. */
+    private class TimedSpeech : SpeechEngine {
+        private val main = Handler(Looper.getMainLooper())
+        private var pending: Runnable? = null
+
+        override fun configure(language: String, voice: String, speed: Double) {}
+
+        override fun speak(text: String, onDone: () -> Unit) {
+            stop()
+            val r = Runnable { onDone() }
+            pending = r
+            main.postDelayed(r, PIECE_MS)
+        }
+
+        override fun stop() {
+            pending?.let(main::removeCallbacks)
+            pending = null
+        }
+
+        override fun shutdown() = stop()
+    }
+
+    @Before fun clean() {
+        Device.signedOut()
+        Device.resetStandin()
+        SpeechEngines.make = { TimedSpeech() }
+    }
+
+    @After fun quiet() {
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { Aloud.stop() }
+    }
+
+    private fun reader(): ReaderActivity? {
+        var found: ReaderActivity? = null
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            found = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED).filterIsInstance<ReaderActivity>().firstOrNull()
+        }
+        return found
+    }
+
+    private fun waitFor(name: String, ok: () -> Boolean) {
+        try {
+            compose.waitUntil(WAIT) { ok() }
+        } catch (e: androidx.compose.ui.test.ComposeTimeoutException) {
+            Device.shot("failed-$name")
+            throw AssertionError(name, e)
+        }
+    }
+
+    /** The reader's bar, brought by a tap on the page's middle when hidden. */
+    private fun bar() {
+        if (compose.onAllNodes(hasTestTag("reader-contents")).fetchSemanticsNodes().isEmpty()) {
+            val d = InstrumentationRegistry.getInstrumentation().targetContext.resources.displayMetrics
+            Device.readShell("input tap ${d.widthPixels / 2} ${d.heightPixels / 2}")
+        }
+        compose.until("reader-contents")
+    }
+
+    @Test
+    fun shelfBookAndReadAloud() {
+        Device.launch().use {
+            compose.until("login")
+            compose.password("demo", "demo")
+            compose.until("home")
+            Timings.start(LibraryModel.SHELF_SPAN)
+            compose.goTo("nav:library")
+            compose.until("library")
+            waitFor("shelf") { compose.onAllNodes(hasTestTag("book:Harbour Lights")).fetchSemanticsNodes().isNotEmpty() }
+            compose.until("continue:Harbour Lights")
+            compose.waitForIdle()
+            Device.shot("library-shelf")
+            Timings.last(LibraryModel.SHELF_SPAN)?.let { Device.record("library-shelf-first-rows-debug", it) }
+
+            // A row's menu; its shelves.
+            compose.onNodeWithTag("book-menu:Harbour Lights").performClick()
+            compose.until("book-sheet")
+            Device.shot("library-menu")
+            compose.onNodeWithTag("action:shelves").performClick()
+            compose.until("shelves-sheet")
+            Device.shot("library-shelves")
+            Device.readShell("input keyevent 4")
+            waitFor("shelves-closed") { compose.onAllNodes(hasTestTag("shelves-sheet")).fetchSemanticsNodes().isEmpty() }
+
+            // The kinds and the search.
+            compose.onNodeWithTag("kind:pdfs").performClick()
+            compose.until("book:Field Guide")
+            Device.shot("library-pdfs")
+            compose.onNodeWithTag("kind:all").performClick()
+            compose.onNodeWithTag("library-search").performTextInput("ellery")
+            waitFor("search") { compose.onAllNodes(hasTestTag("book:Field Guide")).fetchSemanticsNodes().isEmpty() }
+            compose.onNodeWithTag("library-search").performTextClearance()
+
+            // The book, at its place.
+            Timings.start(LibraryModel.OPEN_SPAN)
+            compose.onNodeWithTag("book:Harbour Lights").performClick()
+            waitFor("reader") { reader() != null }
+            waitFor("opened") { Timings.last(LibraryModel.OPEN_SPAN) != null }
+            Timings.last(LibraryModel.OPEN_SPAN)?.let { Device.record("library-book-open-debug", it) }
+            var first: String? = null
+            waitFor("at-place") {
+                first = runBlocking { reader()?.firstWordsOnScreen() }
+                first?.startsWith("She stood and watched it") == true
+            }
+            Device.shot("reader-page")
+
+            // Read aloud from the sentence on screen; its highlight moves on.
+            bar()
+            Device.shot("reader-bar")
+            compose.onNodeWithTag("reader-aloud").performClick()
+            compose.until("aloud-bar")
+            waitFor("aloud-start") { Aloud.state.value?.piece != null }
+            val start = Aloud.state.value!!.piece!!
+            assertTrue(start.text, start.text.startsWith("She stood and watched it"))
+            Device.shot("reader-aloud")
+            waitFor("aloud-advance") { (Aloud.state.value?.piece?.start ?: 0u) > start.start }
+            assertTrue(Aloud.state.value!!.piece!!.text.startsWith("The flame did not flicker"))
+            Device.shot("reader-aloud-next")
+            // The media notification, in the system's shade.
+            Device.readShell("cmd statusbar expand-notifications")
+            Thread.sleep(1500)
+            Device.screencap("aloud-notification")
+            Device.readShell("cmd statusbar collapse")
+            Thread.sleep(500)
+            compose.onNodeWithTag("aloud-toggle").performClick()
+            waitFor("aloud-paused") { Aloud.state.value?.playing == false }
+            compose.onNodeWithTag("aloud-stop").performClick()
+
+            // Contents: chapter Two.
+            bar()
+            compose.onNodeWithTag("reader-contents").performClick()
+            compose.until("contents")
+            Device.shot("reader-contents")
+            compose.onNodeWithTag("toc:Two: The Lamp").performClick()
+            waitFor("jumped") { Timings.last(LibraryModel.JUMP_SPAN) != null }
+            Timings.last(LibraryModel.JUMP_SPAN)?.let { Device.record("library-chapter-jump-debug", it) }
+            waitFor("chapter-two") { runBlocking { reader()?.firstWordsOnScreen() }?.let { it.startsWith("Two") || it.startsWith("On the third night") } == true }
+            Device.shot("reader-chapter-two")
+
+            // Aa.
+            bar()
+            compose.onNodeWithTag("reader-look").performClick()
+            compose.until("look")
+            Device.shot("reader-look")
+            Device.readShell("input keyevent 4")
+            Device.screencap("library")
+        }
+    }
+
+    private companion object {
+        /** How long the timed engine takes to "say" a piece. */
+        const val PIECE_MS = 1500L
+    }
+}

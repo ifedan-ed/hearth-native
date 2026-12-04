@@ -242,4 +242,41 @@
         <item quantity="one">%1$d note</item>
         <item quantity="other">%1$d notes</item>
     </plurals>
+    <!-- The Library and the reader (library/, reader/, aloud/). -->
+    <string name="nothing_read_yet">Nothing read yet</string>
+    <string name="continue_reading">Continue reading</string>
+    <string name="kind_all">All</string>
+    <string name="kind_books">Books</string>
+    <string name="kind_pdfs">PDFs</string>
+    <string name="kind_book">Book</string>
+    <string name="kind_pdf">PDF</string>
+    <string name="percent_read">%1$d%%</string>
+    <string name="shelves">Shelves</string>
+    <string name="new_shelf">New shelf</string>
+    <string name="show_in_files">Show in Files</string>
+    <string name="remove_from_library">Remove from Library</string>
+    <string name="add_to_library">Add to Library</string>
+    <string name="needs_hearth">Needs a connection to Hearth</string>
+    <string name="contents">Contents</string>
+    <string name="text_size">Text size</string>
+    <string name="theme_light">Light</string>
+    <string name="theme_sepia">Sepia</string>
+    <string name="theme_dark">Dark</string>
+    <string name="read_aloud">Read aloud</string>
+    <string name="play">Play</string>
+    <string name="pause">Pause</string>
+    <string name="previous_sentence">Previous sentence</string>
+    <string name="next_sentence">Next sentence</string>
+    <string name="stop">Stop</string>
+    <string name="reader">Reader</string>
+    <string name="voice">Voice</string>
+    <string name="system_voice">System voice</string>
+    <string name="speed">Speed</string>
+    <string name="speed_x">%1$sx</string>
+    <string name="cannot_open_book">This book cannot be opened</string>
+    <string name="read_aloud_channel">Read aloud</string>
+    <plurals name="highlights_n">
+        <item quantity="one">%1$d highlight</item>
+        <item quantity="other">%1$d highlights</item>
+    </plurals>
 </resources>
