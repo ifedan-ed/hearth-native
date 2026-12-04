@@ -218,7 +218,7 @@ class NotesFlowTest {
         // A Quick Note from outside (the intent the launcher's shortcuts and
         // the system's search send), as a cold start: Notes with a new note.
         val ctx = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
-        val quick = android.content.Intent(com.danvics.hearth.notes.NoteShortcuts.QUICK_NOTE)
+        val quick = android.content.Intent(com.danvics.hearth.shortcuts.AppShortcuts.QUICK_NOTE)
             .setClass(ctx, com.danvics.hearth.app.MainActivity::class.java)
             .putExtra(com.danvics.hearth.app.LaunchOrigin.EXTRA, Device.origin)
         androidx.test.core.app.ActivityScenario.launch<com.danvics.hearth.app.MainActivity>(quick).use {

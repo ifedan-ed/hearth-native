@@ -172,6 +172,10 @@ Files:
   app closed (a data-sync foreground service for long ones), and a
   catch-up with Hearth (changes made offline, kept folders) whenever a
   network is there and every few hours.
+- The launcher's shortcuts (a long press on Hearth's icon, and the
+  launcher's search): Scan and Search beside New note and Quick note, and
+  the four most recent files, each opening in the app. Signing out
+  removes the files' shortcuts.
 - Hearth in Android's file picker and Files app (a DocumentsProvider):
   browse, search, thumbnails, open (files kept offline also with no
   network), write (saved over Hearth's file only if it is still the
@@ -471,6 +475,13 @@ iOS 26 and macOS 26, Swift 6 with strict concurrency.
   removed there is a favourite on Hearth too. iOS gives third-party
   providers no "keep downloaded", so that stays in the app. The Mac app
   has no Finder integration yet.
+- Siri, Spotlight and the Shortcuts app also offer Search Hearth (a
+  phrase, shown in Files' search), Open Recent File (one of the recent
+  files) and, on iPhone and iPad, Scan Document (the document camera).
+- Spotlight finds the recent and favourite files (up to 500: name, kind,
+  folder, date, and the thumbnail when the device already has one); a
+  result opens the file in Hearth. The index is made from what is on the
+  device and emptied at sign-out.
 - Settings: the account, offline files (storage used, only on Wi-Fi,
   remove all downloads), connecting the device for sync (Hearth's device
   grant, approved in the system browser), Contacts and Calendar, signing

@@ -30,7 +30,7 @@ Hearth's side first or is queued behind the above.
 | Notes like Apple Notes (list by date, full-page editor, keyboard bar, checklists, tables, attachments) | Build 15 |
 | Handwriting kept as ink, a finger draws, Saber quality | Build 15 (first version); judged on the phone, improved next |
 | New Note and Quick Note; quick-capture inbox | Build 15: Quick Note into its own section. Next: capture from the share sheet, links with title and picture, voice |
-| Siri, Spotlight and the Shortcuts app (New Note, Quick Note, Search Hearth, Open recent file, Scan document); notes and recent files in iOS search; Android app shortcuts | The build right after 15 (being built now; Maintainer, 2026-12-03: 15 ships today without it) |
+| Siri, Spotlight and the Shortcuts app (New Note, Quick Note, Search Hearth, Open recent file, Scan document); notes and recent files in iOS search; Android app shortcuts | Build 16: all five in one App Shortcuts provider; notes and the recent and favourite files in Spotlight; Android: New note, Quick note, Scan, Search and the four newest recent files |
 | Tasks natively in the Android app (quick add as Todoist's, Inbox, sections, offline); iPhone keeps Reminders | Next (build 16) |
 | PDF: native reader, annotate, forms, sign, edit text, synced with the web | Next: the engine is in the core (same edits as the web, proven byte for byte); the screens are not started |
 | Library as a main tab, kept fast | Done as a tab; its screens are still the web's |

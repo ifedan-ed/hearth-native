@@ -159,6 +159,7 @@
     <string name="library">Library</string>
     <string name="notes">Notes</string>
     <string name="new_note">New note</string>
+    <string name="file_not_found">File not found</string>
     <string name="get_hearth_talk">Get Hearth Talk</string>
     <string name="get_the_apps">Get the apps</string>
     <string name="mail">Mail</string>

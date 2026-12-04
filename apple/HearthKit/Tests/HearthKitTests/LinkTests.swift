@@ -41,6 +41,25 @@ struct LinkTests {
         #expect(route("https://hearth.test/calendar/week/2026-11-28") == .webScreen("/calendar/week/2026-11-28"))
     }
 
+    @Test func theSystemsActionsAreTheAppsSchemeOnly() {
+        #expect(route("hearth:///file/Documents/Report.pdf") == .file("/Documents/Report.pdf"))
+        #expect(route("hearth:///search?q=annual%20report") == .search("annual report"))
+        #expect(route("hearth:///search") == .search(""))
+        #expect(route("hearth:///scan") == .scan)
+        #expect(route("hearth:///file") == nil)
+        // No pages of Hearth's: an https link never reaches them.
+        #expect(route("https://hearth.test/file/Documents/Report.pdf") == nil)
+        #expect(route("https://hearth.test/search?q=a") == nil)
+        #expect(route("https://hearth.test/scan") == nil)
+    }
+
+    @Test func aLinkToAFileOrFolderReadsBackAsItsRoute() {
+        let odd = "/My files/Café 100% #1?.pdf"
+        #expect(LinkRouter.link(to: odd, isDir: false).flatMap(router.route) == .file(odd))
+        #expect(LinkRouter.link(to: "/My files/Café", isDir: true).flatMap(router.route) == .folder("/My files/Café"))
+        #expect(LinkRouter.link(to: "/a.txt", isDir: false)?.scheme == "hearth")
+    }
+
     @Test func webAddresses() {
         #expect(router.webAddress("/mail?open=1:abc")?.absoluteString == "https://hearth.test/mail?open=1:abc")
     }

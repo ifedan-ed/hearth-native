@@ -74,10 +74,15 @@
                 <data android:pathPrefix="/reader/" />
                 <data android:pathPrefix="/app/signin/" />
             </intent-filter>
-            <!-- New note and Quick Note (notes/NoteShortcuts.kt). -->
+            <!-- The quick actions (shortcuts/AppShortcuts.kt): the
+                 launcher's shortcuts in res/xml/shortcuts.xml, Notes' pinned
+                 shortcuts and the recent files' own. -->
             <intent-filter>
                 <action android:name="com.danvics.hearth.NEW_NOTE" />
                 <action android:name="com.danvics.hearth.QUICK_NOTE" />
+                <action android:name="com.danvics.hearth.SCAN" />
+                <action android:name="com.danvics.hearth.SEARCH" />
+                <action android:name="com.danvics.hearth.OPEN_FILE" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />

@@ -385,6 +385,37 @@ final class HearthUITests: XCTestCase {
         files()
     }
 
+    /// What the system's search and quick actions open in the app, each
+    /// handed over at start as the app's own link (a tap on one of
+    /// Spotlight's results hands the app that link; Search Hearth and Open
+    /// Recent File follow the same routes): a phrase in Files' search, a
+    /// file opened from outside its list (its folder never listed on this
+    /// device), and a file that is gone.
+    func testSystemActions() throws {
+        try requireStandin()
+        launch(reset: true)
+        signIn("demo", "demo")
+        files()
+        app.terminate()
+
+        launch(reset: false, link: "hearth:///search?q=contr")
+        wait("search.results")
+        wait("file.Contract.pdf")
+        shot("system", "01-search")
+        app.terminate()
+
+        launch(reset: false, link: "hearth:///file/Documents/Contract.pdf")
+        wait("web.done")
+        Thread.sleep(forTimeInterval: 2)
+        shot("system", "02-file")
+        tap("web.done")
+        app.terminate()
+
+        launch(reset: false, link: "hearth:///file/Documents/Gone.pdf")
+        wait("files.notice")
+        shot("system", "03-gone")
+    }
+
     /// Files' places and search: Recent, Favourites, Shared with you (and
     /// Add to My files), Shared by you, Links, Offline; a file opened in
     /// Quick Look; the item menu; the search's results.

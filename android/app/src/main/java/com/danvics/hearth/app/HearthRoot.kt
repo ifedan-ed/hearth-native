@@ -76,6 +76,7 @@ import com.danvics.hearth.links.openPlace
 import com.danvics.hearth.platform.PasskeyPrompt
 import com.danvics.hearth.provider.SystemFiles
 import com.danvics.hearth.settings.ConnectModel
+import com.danvics.hearth.shortcuts.RecentShortcuts
 import com.danvics.hearth.settings.SettingsScreen
 import com.danvics.hearth.accounts.ContactsCalendarCard
 import com.danvics.hearth.accounts.ContactsCalendarRow
@@ -137,7 +138,11 @@ fun HearthRoot(services: CoreServices, passkeys: PasskeyPrompt, links: LinkModel
                     // Signed out (by the person, or by Hearth): Hearth's
                     // contacts and calendars leave the device too.
                     // Off the main thread: a removal may wait for a sync to let go.
-                    withContext(Dispatchers.IO) { SystemAccount.find(app)?.let { SystemAccount.remove(app, it) } }
+                    withContext(Dispatchers.IO) {
+                        SystemAccount.find(app)?.let { SystemAccount.remove(app, it) }
+                        // The launcher's shortcuts to the account's recent files too.
+                        RecentShortcuts.clear(app)
+                    }
                 }
                 val activity = androidx.activity.compose.LocalActivity.current
                 SignInScreen(
@@ -316,6 +321,14 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
         web = next
         webName = name
     })
+    // The launcher's shortcuts to the recent files follow Recent: once the
+    // first screen has settled, and whenever the list is read again from
+    // Hearth. Off the main thread, and never part of the start.
+    LaunchedEffect(files) {
+        delay(SHORTCUTS_AFTER_MS)
+        files.recentRead.collect { withContext(Dispatchers.IO) { RecentShortcuts.publish(app, services.hearth) } }
+    }
+    val fileNotFound = stringResource(R.string.file_not_found)
 
     // A link, opened now or before signing in, is followed here.
     val link by links.route.collectAsState()
@@ -335,7 +348,7 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
                 links.done(l)
             }
             is LinkRoute.NewNote -> {
-                // The app's shortcuts and Quick Settings tile.
+                // The launcher's shortcuts and Notes' pinned ones (AppShortcuts).
                 if (notes != null) {
                     pushed = null
                     web = null
@@ -361,6 +374,27 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
             }
             is LinkRoute.Talk -> {
                 if (!TalkHandoff.open(app, services.origin, l.next)) getTalk = true
+                links.done(l)
+            }
+            // The other quick actions (the launcher's shortcuts: AppShortcuts).
+            is LinkRoute.Search -> {
+                pushed = null
+                web = null
+                place = Places.FILES
+                files.search("")
+                links.done(l)
+            }
+            is LinkRoute.Scan -> {
+                pushed = null
+                web = null
+                newActions.scan()
+                links.done(l)
+            }
+            is LinkRoute.OpenFile -> {
+                pushed = null
+                web = null
+                Timings.start(Timings.OPEN_FILE)
+                files.openFileAt(l.path, fileNotFound)
                 links.done(l)
             }
             else -> Unit
@@ -580,6 +614,10 @@ private const val FILES_APP_SEEN = "files-app-seen"
 
 /** Notes' web path: a Hearth link to it opens the native place. */
 private const val NOTES_PATH = "/notes"
+
+/** How long after the shell's first screen the recent files' shortcuts
+ *  are first published. */
+private const val SHORTCUTS_AFTER_MS = 3000L
 
 /** How long after the shell's first screen the main web places start loading. */
 private const val PREWARM_AFTER_MS = 1500L

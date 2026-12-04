@@ -65,11 +65,24 @@ struct PhoneShell: View {
             .sheet(isPresented: $settingsShown) {
                 NavigationStack { SettingsView(account: account, core: app.core) }
             }
-            // A link to a folder: to Files first (its stack opens it).
+            // A link to a folder, or a search asked for from outside: to
+            // Files first (its stack opens it). A file and the scan (the
+            // system's search and quick actions) open over Files.
             .onChange(of: app.route, initial: true) {
-                if case .folder = app.route {
+                switch app.route {
+                case .folder?, .search?:
                     tab = .files
                     place = .myFiles
+                case .file?:
+                    tab = .files
+                    openSystemRoute(app: app, files: files, presenter: presenter)
+                case .scan?:
+                    // Over Home when Home is in front (its own sheets are
+                    // on screen already), else over Files.
+                    if tab != .home { tab = .files }
+                    openSystemRoute(app: app, files: files, presenter: tab == .home ? homePresenter : presenter)
+                default:
+                    break
                 }
             }
             // A note asked for (New, a shortcut, a control): to Notes,
@@ -95,6 +108,29 @@ struct PhoneShell: View {
                     SettingsButton(shown: $settingsShown, account: account)
                 }
         }
+    }
+}
+
+/// Opens what the system's search and quick actions ask for over the
+/// shell: a file as a tap on its row opens it (.file), or the document
+/// camera, scanning into the top folder (.scan; iPhone and iPad with a
+/// camera). The route is taken at once, so it opens only once.
+@MainActor
+func openSystemRoute(app: AppModel, files: FilesModel, presenter: Presenter) {
+    let route = app.route
+    app.routeOpened()
+    switch route {
+    case .file(let path)?:
+        Task {
+            guard let entry = await files.linkedFile(path) else { return }
+            await openEntry(entry, files: files, presenter: presenter, app: app)
+        }
+    case .scan?:
+        #if os(iOS)
+        if DocumentCamera.supported { presenter.scanInto = "/" }
+        #endif
+    default:
+        break
     }
 }
 
@@ -200,9 +236,19 @@ struct SplitShell: View {
             }
             .modifier(ItemPresentations(files: files, presenter: presenter))
             .environment(presenter)
-            // A link to a folder: from the top of Files (its stack opens it).
+            // A link to a folder, or a search asked for from outside: from
+            // the top of Files (its stack opens it). A file (the system's
+            // search, Open Recent File) opens over Files, where a file
+            // that is gone is told; the scan over what is shown.
             .onChange(of: app.route, initial: true) {
-                if case .folder = app.route { select.wrappedValue = .place(.myFiles) }
+                switch app.route {
+                case .folder?, .search?: select.wrappedValue = .place(.myFiles)
+                case .file?:
+                    select.wrappedValue = .place(.myFiles)
+                    openSystemRoute(app: app, files: files, presenter: presenter)
+                case .scan?: openSystemRoute(app: app, files: files, presenter: presenter)
+                default: break
+                }
             }
             .sheet(isPresented: $settingsShown) {
                 NavigationStack { SettingsView(account: account, core: app.core) }
@@ -294,6 +340,9 @@ struct FilesStack: View {
     /// in the detail column did not appear.
     let presents: Bool
     @State private var query = ""
+    /// The top's search field is open (a search asked for from outside
+    /// opens it).
+    @State private var searching = false
 
     init(files: FilesModel, place: Place, root: String, settingsShown: Binding<Bool>, account: Account,
          switcher: Binding<Place>?, presenter: Presenter, presents: Bool, path: Binding<[String]>? = nil) {
@@ -337,11 +386,30 @@ struct FilesStack: View {
                     }
             }
         }
-        // A link to a folder opens it here, with the folders above it.
+        // A link to a folder opens it here, with the folders above it; a
+        // search asked for from outside (Search Hearth) shows its results
+        // over the top, the phrase in the field.
         .onChange(of: app.route, initial: true) {
-            guard root == "/", case .folder(let path) = app.route else { return }
-            stackPath.wrappedValue = LinkRoute.chain(path)
-            app.routeOpened()
+            guard root == "/" else { return }
+            switch app.route {
+            case .folder(let path)?:
+                stackPath.wrappedValue = LinkRoute.chain(path)
+                app.routeOpened()
+            case .search(let phrase)?:
+                stackPath.wrappedValue = []
+                app.routeOpened()
+                // The field is opened first and takes the phrase on the
+                // main actor's next turn: on the Mac a phrase set in the
+                // same turn as the stack's appearing was lost (the field
+                // stayed empty, build 15's first Mac run).
+                searching = true
+                Task { @MainActor in
+                    query = phrase
+                    files.search.search(phrase)
+                }
+            default:
+                break
+            }
         }
         .task {
             // Test builds: open a folder once the start has settled, as a
@@ -355,7 +423,7 @@ struct FilesStack: View {
     /// The top and the folders pushed over it.
     private var content: some View {
         top
-            .modifier(Searching(query: $query, files: files))
+            .modifier(Searching(query: $query, files: files, presented: $searching))
             .navigationDestination(for: String.self) { folder($0) }
     }
 
@@ -459,12 +527,25 @@ struct SettingsButton: ToolbarContent {
 struct Searching: ViewModifier {
     @Binding var query: String
     let files: FilesModel
+    /// Whether the field is open, where the screen opens it itself
+    /// (Files' top, for Search Hearth); nil leaves that to the system.
+    var presented: Binding<Bool>?
 
     func body(content: Content) -> some View {
-        content
-            .searchable(text: $query, prompt: "Search")
+        field(content)
             .onChange(of: query) { files.search.search(query) }
             .onSubmit(of: .search) { Task { await files.search.askHearth(query) } }
+    }
+}
+
+extension Searching {
+    /// The content with its search field.
+    @ViewBuilder private func field(_ content: Content) -> some View {
+        if let presented {
+            content.searchable(text: $query, isPresented: presented, prompt: "Search")
+        } else {
+            content.searchable(text: $query, prompt: "Search")
+        }
     }
 }
 

@@ -7,6 +7,7 @@ import android.webkit.CookieManager
 import android.webkit.WebStorage
 import androidx.work.WorkManager
 import com.danvics.hearth.provider.SystemFiles
+import com.danvics.hearth.shortcuts.RecentShortcuts
 import java.io.File
 
 /**
@@ -15,9 +16,10 @@ import java.io.File
  * already deleted the session, its store, the copies, offline files and
  * thumbnails (its account folders); this deletes the rest: the queued
  * background work, the system accounts the app added (contacts and
- * calendar sync), the web screens' cookies and storage, the app's caches
- * and settings, and the sealed secrets with their Keystore key; and tells
- * the system's Files app that Hearth's root is gone.
+ * calendar sync), the launcher's shortcuts to the recent files, the web
+ * screens' cookies and storage, the app's caches and settings, and the
+ * sealed secrets with their Keystore key; and tells the system's Files
+ * app that Hearth's root is gone.
  *
  * A plain 401 (`unauthorized`) is a sign-out, not a wipe: the core's own
  * deletion is enough there.
@@ -29,6 +31,7 @@ object DeviceWipe {
     fun run(context: Context, secrets: SealedSecretStore) {
         step("work") { WorkManager.getInstance(context).cancelAllWork() }
         step("accounts") { removeOwnAccounts(context) }
+        step("shortcuts") { RecentShortcuts.clear(context) }
         step("web") {
             CookieManager.getInstance().removeAllCookies(null)
             CookieManager.getInstance().flush()

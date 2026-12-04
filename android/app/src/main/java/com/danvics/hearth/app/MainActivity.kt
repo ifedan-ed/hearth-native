@@ -15,13 +15,15 @@ import kotlinx.coroutines.async
 import com.danvics.hearth.links.LinkModel
 import com.danvics.hearth.links.LinkRouter
 import com.danvics.hearth.platform.CredentialManagerPasskeys
+import com.danvics.hearth.shortcuts.AppShortcuts
 
 /**
  * The one activity (singleTask: a link opened while the app runs arrives
  * in onNewIntent, not in a second copy). Edge to edge (the system bars
  * over the app's own surfaces); everything else is Compose, in
- * [HearthRoot]. An opened Hearth link is read by [LinkRouter] and left
- * with [LinkModel] for the screens to follow.
+ * [HearthRoot]. An opened Hearth link is read by [LinkRouter], a quick
+ * action from the launcher by [AppShortcuts], and left with [LinkModel]
+ * for the screens to follow.
  */
 class MainActivity : ComponentActivity() {
     private val links: LinkModel by viewModels()
@@ -68,11 +70,11 @@ class MainActivity : ComponentActivity() {
         take(intent)
     }
 
-    /** A New note shortcut's intent, or the link [intent] opens, if it is
-     *  one of this Hearth's; a link of
+    /** A quick action's route (the launcher's shortcuts), or the link
+     *  [intent] opens, if it is one of this Hearth's; a link of
      *  Hearth's with no place in the app (/mail) goes on to the browser. */
     private fun take(intent: Intent) {
-        com.danvics.hearth.notes.NoteShortcuts.routeOf(intent)?.let { links.offer(it); return }
+        AppShortcuts.routeOf(intent)?.let { links.offer(it); return }
         if (intent.action != Intent.ACTION_VIEW) return
         val data = intent.data ?: return
         val route = router.route(data.toString())

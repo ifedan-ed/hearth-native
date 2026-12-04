@@ -2,7 +2,6 @@
 
 import HearthCore
 import HearthKit
-import CoreSpotlight
 import SwiftUI
 
 struct RootView: View {
@@ -59,10 +58,9 @@ struct RootView: View {
             Button("Cancel", role: .cancel) {}
                 .accessibilityIdentifier("handoff.cancel")
         }
-        // A note found in Spotlight: Notes opens it (NoteSpotlight).
-        .onContinueUserActivity(CSSearchableItemActionType) { activity in
-            if let id = NoteSpotlight.noteId(of: activity) { NoteRequests.shared.ask(.open(id)) }
-        }
+        // A result of the system's search: a note opens in Notes, a file
+        // or folder through its link (SystemSearchResults).
+        .modifier(SystemSearchResults())
         // A file opened in Office, the PDF app or the reader (or a Hearth
         // page from a link) covers the screen on iPhone and iPad, under the
         // app's bar with the file's name; on the Mac, a sheet.

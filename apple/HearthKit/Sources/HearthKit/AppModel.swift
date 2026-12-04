@@ -65,6 +65,11 @@ public final class AppModel {
     /// the sign-in shows: the platform deletes everything the app holds
     /// for the account that the core does not (DeviceWipe).
     @ObservationIgnored public var wipe: @MainActor () -> Void = {}
+    /// Told when the device's lists of files may have changed (the start
+    /// with a kept session, a sign-in, the core's change reports, a list
+    /// read again from Hearth): the system's search index follows
+    /// (SearchIndexer), in its own time.
+    @ObservationIgnored public var filesChanged: @MainActor () -> Void = {}
 
     /// Opens signed in at once when a session is kept on the device, with
     /// the Files list read from the cache: the first frame needs no network.
@@ -77,7 +82,7 @@ public final class AppModel {
         self.store = store
         session = SessionModel(core: core)
         if let kept = session.account {
-            files = FilesModel(core: core, budgets: budgets)
+            files = makeFiles()
             notes = makeNotes(kept)
             contactsSetup = ContactsSetupModel(core: core, store: store, userId: kept.userId)
             budgets.coldStartBegan()
@@ -93,6 +98,9 @@ public final class AppModel {
     /// For the app's life (the root view's task): checks the kept session
     /// with Hearth and passes on what the core reports.
     public func run() async {
+        // After the first frame (this is the root view's task), never
+        // before it: the index is no part of the start.
+        if account != nil { filesChanged() }
         await withDiscardingTaskGroup { group in
             group.addTask { await self.session.restore() }
             group.addTask { await self.listen() }
@@ -104,6 +112,13 @@ public final class AppModel {
     @discardableResult
     public func open(_ url: URL) -> Bool {
         guard let r = links.route(url) else { return false }
+        follow(r)
+        return true
+    }
+
+    /// Goes where `r` leads: a link's route, or what the system's search
+    /// and quick actions ask for (a file, Files' search, the scan).
+    public func follow(_ r: LinkRoute) {
         switch (r, phase) {
         case (.signInLink(let link), .signedOut):
             Task { await signIn.openLink(link) }
@@ -113,10 +128,10 @@ public final class AppModel {
         case (.webScreen(let path), .signedIn):
             Task { await openWeb(path) }
         default:
-            // Folders and web screens wait for sign-in; public links need none.
+            // Folders, files, the search, the scan and web screens wait
+            // for sign-in; public links need none.
             route = r
         }
-        return true
     }
 
     /// Opens a screen of Hearth's that is not native yet, signed in.
@@ -164,14 +179,23 @@ public final class AppModel {
             if session.handle(event) { continue }
             switch event {
             case .signedOut, .wiped: break
-            case .folderChanged(let path): files?.folderChanged(path)
+            case .folderChanged(let path):
+                files?.folderChanged(path)
+                filesChanged()
             case .transfersChanged:
                 // A finished download changes a row's mark (on the device).
                 files?.transfers.reload()
                 files?.reloadShown()
+                filesChanged()
             case .transferProgress(let id, let done, let size): files?.transfers.progress(id: id, done: done, size: size)
             }
         }
+    }
+
+    /// The account's files; a list read again from Hearth is a change
+    /// of the device's lists.
+    private func makeFiles() -> FilesModel {
+        FilesModel(core: core, budgets: budgets) { [weak self] in self?.filesChanged() }
     }
 
     /// Notes for an account that has them.
@@ -184,11 +208,12 @@ public final class AppModel {
 
     /// Another account signed in (or the first): its places.
     private func signedIn(_ account: Account) {
-        files = FilesModel(core: core, budgets: budgets)
+        files = makeFiles()
         notes?.stop()
         notes = makeNotes(account)
         contactsSetup = ContactsSetupModel(core: core, store: store, userId: account.userId)
         sessionChanged(true)
+        filesChanged()
         if case .webScreen(let path) = route {
             route = nil
             Task { await openWeb(path) }

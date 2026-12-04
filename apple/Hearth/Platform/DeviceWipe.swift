@@ -3,7 +3,8 @@
 // deleted the session, its store, the copies, offline files and
 // thumbnails (its account folders in the App Group); this deletes the
 // rest: the Keychain items of the app's service, the File Provider
-// domain (the system deletes its items with it), the web places' cookies
+// domain (the system deletes its items with it), what Spotlight holds of
+// the account's files, the web places' cookies
 // and storage, the URL cache, the app's caches and temporary files, and
 // its settings. A plain 401 (`unauthorized`) is a sign-out: the core's
 // own deletion is enough there.
@@ -21,6 +22,7 @@ enum DeviceWipe {
             KeychainStore(group: group).deleteAll()
         }
         FilesDomain.signedOut()
+        SystemSearch.shared?.clear()
         WKWebsiteDataStore.default().removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast) {}
         URLCache.shared.removeAllCachedResponses()
         let fm = FileManager.default

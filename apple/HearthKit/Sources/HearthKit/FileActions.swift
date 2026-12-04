@@ -66,6 +66,22 @@ extension FilesModel {
         }
     }
 
+    /// The file at `path`, for opening it from outside its list (a result
+    /// of the system's search, Open Recent File): its row on the device,
+    /// read from Hearth with its folder first when the device never
+    /// listed that folder. Nil, with a notice, when there is no such file.
+    public func linkedFile(_ path: String) async -> FileEntry? {
+        do {
+            if let entry = try core.fileEntry(path: path) { return entry }
+            _ = try await core.refreshFolder(path: (path as NSString).deletingLastPathComponent)
+            if let entry = try core.fileEntry(path: path) { return entry }
+            notice = "File not found"
+        } catch {
+            tell(error)
+        }
+        return nil
+    }
+
     /// Makes a folder `name` in `dir`.
     public func makeFolder(in dir: String, name: String) async {
         await perform { _ = try await self.core.makeFolder(dir: dir, name: Self.cleaned(name)) }

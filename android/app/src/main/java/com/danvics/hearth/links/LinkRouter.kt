@@ -27,9 +27,20 @@ sealed interface LinkRoute {
      *  are in the fragment, which the core reads). */
     data class SignIn(val url: String) : LinkRoute
 
-    /** New note by the app's intent actions (not a link: NoteShortcuts'
+    /** New note by the app's intent actions (not a link: AppShortcuts'
      *  NEW_NOTE and QUICK_NOTE); [quick]: a Quick Note. */
     data class NewNote(val quick: Boolean) : LinkRoute
+
+    /** Files' search, ready for typing (not a link: AppShortcuts' SEARCH). */
+    data object Search : LinkRoute
+
+    /** The document scanner, into the top folder (not a link:
+     *  AppShortcuts' SCAN). */
+    data object Scan : LinkRoute
+
+    /** The file at [path], opened as a tap on its row opens it (not a
+     *  link: AppShortcuts' OPEN_FILE, the recent files' shortcuts). */
+    data class OpenFile(val path: String) : LinkRoute
 
     /**
      * A Talk link, at [next] ("/talk/r/12"): Talk is an app of its own,
