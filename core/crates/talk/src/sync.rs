@@ -154,11 +154,13 @@ fn room_row(r: &types::TalkRoomView) -> TalkRoomRow {
         joinable: r.link.as_deref().is_some_and(|l| !l.is_empty())
             || r.open.org == Some(true)
             || r.open.team.is_some_and(|t| t > 0),
+        standard: r.standard,
     }
 }
 
-/// A message as the store keeps it; its client id is read from the sealed
-/// header (bytes 38..54), never trusted from anywhere else.
+/// A message as the store keeps it; its client id is read from the
+/// header (bytes 38..54; the same place in a sealed message and a
+/// Standard room's), never trusted from anywhere else.
 pub(crate) fn row_of(m: &types::TalkMessage) -> TalkMessageRow {
     let body = unb64(&m.body).unwrap_or_default();
     let client = body.get(38..54).map(crate::hex).unwrap_or_default();

@@ -3,7 +3,9 @@
 // and ticks at the end of the last line; a photo alone with its caption as
 // a bubble under it; a voice note with its waveform; a sticker or GIF on
 // its own (a tap opens it full screen); the quote of a reply at the top;
-// the reactions in a chip over the bubble's foot.
+// the reactions in a chip over the bubble's foot. A message no member wrote
+// (a bot's, a guest's) has its writer's name over its run; a poll is a
+// bubble of answers to vote on; a bot's refusal reads in italics.
 
 import HearthKit
 import SwiftUI
@@ -17,6 +19,8 @@ struct MessageView: View {
     let quoted: ChatMessage?
     /// A sticker, GIF or photo was tapped: shown full screen.
     let openMedia: (ChatMessage) -> Void
+    /// An emoji given (or taken back) on this message: a poll's vote.
+    let react: (String) -> Void
     @Environment(TalkAppModel.self) private var app
     @Environment(\.colours) private var colours
     @ScaledMetric(relativeTo: .body) private var photoScaled: CGFloat = 236
@@ -31,6 +35,10 @@ struct MessageView: View {
 
     var body: some View {
         VStack(alignment: own ? .trailing : .leading, spacing: 3) {
+            // No member wrote it: whose it is (the server's, a guest's).
+            if item.startsRun && !own && message.senderId <= 0 && !message.senderName.isEmpty {
+                WriterLine(message: message)
+            }
             content
             if !message.reactions.isEmpty {
                 ReactionChip(reactions: message.reactions)
@@ -72,6 +80,10 @@ struct MessageView: View {
                 .frame(maxWidth: .infinity)
         case .deleted:
             bubble { textBody("Deleted", italic: true) }
+        case .poll(let question, let options):
+            bubble { PollView(question: question, options: options, vote: react) }
+        case .text(let text) where message.refused:
+            bubble { textBody(text, italic: true) }
         default:
             bubble { textBody(message.summary) }
         }

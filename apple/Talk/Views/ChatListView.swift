@@ -164,8 +164,12 @@ struct ChatRowView: View {
         .contentShape(Rectangle())
     }
 
+    /// The name, and a Standard room's mark after it.
     private var name: some View {
-        Text(row.chat.name).font(.body.weight(.semibold))
+        HStack(spacing: 5) {
+            Text(row.chat.name).font(.body.weight(.semibold))
+            if row.chat.standard { StandardMark() }
+        }
     }
 
     /// The time never wraps.

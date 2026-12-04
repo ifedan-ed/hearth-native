@@ -148,12 +148,13 @@ class SampleTalk(
     override suspend fun people(query: String): List<Person> =
         PEOPLE.filter { it.name.contains(query.trim(), ignoreCase = true) }
 
-    override suspend fun openDirect(userId: Long): Long =
+    // The samples make no new direct chats, so the kind asked is not used.
+    override suspend fun openDirect(userId: Long, standard: Boolean): Long =
         rooms.values.firstOrNull { it.peer?.userId == userId }?.id ?: error("no sample chat with $userId")
 
-    override suspend fun createGroup(name: String, userIds: List<Long>): Long {
+    override suspend fun createGroup(name: String, userIds: List<Long>, standard: Boolean): Long {
         val id = (rooms.keys.maxOrNull() ?: 0) + 1
-        rooms[id] = room(id, RoomKind.Group, name, null, null, null, at(today, 9, 41), members = userIds.size + 1)
+        rooms[id] = room(id, RoomKind.Group, name, null, null, null, at(today, 9, 41), members = userIds.size + 1, standard = standard)
         flow.tryEmit(TalkEvent.RoomsChanged)
         return id
     }
@@ -231,10 +232,10 @@ class SampleTalk(
     private fun room(
         id: Long, kind: RoomKind, name: String, picture: String?, peer: Person?, last: Preview?, lastAt: Long,
         unread: Int = 0, pinned: Boolean = false, muted: Boolean = false, typing: List<String> = emptyList(), online: Boolean = false,
-        members: Int = 2,
+        members: Int = 2, standard: Boolean = false,
     ): Room {
         picture?.let { pictures[id] = it }
-        return Room(id, kind, name, if (picture != null) 1L else 0L, peer, last, lastAt, unread, pinned, muted, typing, online, null, members)
+        return Room(id, kind, name, if (picture != null) 1L else 0L, peer, last, lastAt, unread, pinned, muted, typing, online, null, members, standard)
     }
 
     private fun preview(kind: Kind, text: String, sender: String? = null, own: Boolean = false, status: Status = Status.Read, durationMs: Long = 0) =
@@ -313,6 +314,7 @@ class SampleTalk(
             is Body.Card -> b.title
             is Body.Call -> if (b.video) "Video call" else "Call"
             is Body.Notice -> b.text
+            is Body.Poll -> b.question
             Body.Deleted -> "Deleted"
             Body.Unreadable -> ""
         }
@@ -329,6 +331,7 @@ class SampleTalk(
             is Body.Card -> Kind.Card
             is Body.Call -> Kind.Call
             is Body.Notice -> Kind.Notice
+            is Body.Poll -> Kind.Poll
             Body.Deleted -> Kind.Deleted
             Body.Unreadable -> Kind.Unreadable
         }

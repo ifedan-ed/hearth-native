@@ -92,6 +92,8 @@ pub enum TalkKind {
     Call,
     /// A line about the room.
     Notice,
+    /// A poll.
+    Poll,
     /// Deleted.
     Deleted,
     /// Not readable here.
@@ -113,6 +115,7 @@ impl From<core_talk::Kind> for TalkKind {
             K::Card => TalkKind::Card,
             K::Call => TalkKind::Call,
             K::Notice => TalkKind::Notice,
+            K::Poll => TalkKind::Poll,
             K::Deleted => TalkKind::Deleted,
             K::Unreadable => TalkKind::Unreadable,
         }
@@ -224,6 +227,9 @@ pub struct TalkRoom {
     pub call: Option<TalkCall>,
     /// How many members.
     pub members: u32,
+    /// A Standard room (the server reads it), not an Encrypted one; fixed
+    /// once made. The apps mark it in the list and the header.
+    pub standard: bool,
 }
 
 impl From<core_talk::Room> for TalkRoom {
@@ -254,6 +260,7 @@ impl From<core_talk::Room> for TalkRoom {
             online: r.online,
             call: r.call.map(|c| TalkCall { id: c.id, video: c.video, started_by: c.started_by, joined: c.joined }),
             members: r.members,
+            standard: r.standard,
         }
     }
 }
@@ -367,10 +374,31 @@ pub enum TalkBody {
         /// What happened.
         line: String,
     },
+    /// A poll; a vote is the option's emoji given as a reaction (`react`).
+    Poll {
+        /// What is asked.
+        question: String,
+        /// The answers, in order, with their votes.
+        options: Vec<TalkPollOption>,
+    },
     /// Deleted by its sender.
     Deleted,
     /// Could not be opened here.
     Unreadable,
+}
+
+/// One answer of a poll.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct TalkPollOption {
+    /// Its words.
+    pub text: String,
+    /// The reaction that votes for it (1️⃣, 2️⃣, ...); empty past the
+    /// tenth answer, which cannot be voted for.
+    pub emoji: String,
+    /// How many people voted for it.
+    pub votes: u32,
+    /// The person is one of them.
+    pub mine: bool,
 }
 
 impl From<payload::Body> for TalkBody {
@@ -388,6 +416,13 @@ impl From<payload::Body> for TalkBody {
             B::Card { kind, title, sub, url } => TalkBody::Card { kind, title, sub, url },
             B::Call { video } => TalkBody::Call { has_video: video },
             B::Notice { text } => TalkBody::Notice { line: text },
+            B::Poll { question, options } => TalkBody::Poll {
+                question,
+                options: options
+                    .into_iter()
+                    .map(|o| TalkPollOption { text: o.text, emoji: o.emoji, votes: o.votes, mine: o.mine })
+                    .collect(),
+            },
             B::Deleted => TalkBody::Deleted,
             B::Unreadable => TalkBody::Unreadable,
         }
@@ -428,12 +463,17 @@ pub struct TalkMessage {
     pub room_id: i64,
     /// Who sent it.
     pub sender_id: i64,
-    /// Their name.
+    /// Their name: a member's, a bot's or a guest's.
     pub sender_name: String,
     /// One's own.
     pub own: bool,
-    /// The Copilot's answer.
+    /// Written by a bot (the Copilot, a webhook, a bot, a command): shown
+    /// with a bot mark.
     pub bot: bool,
+    /// Written by a guest by link: shown with a guest mark.
+    pub guest: bool,
+    /// A bot's refusal (the Copilot could not answer).
+    pub refused: bool,
     /// When, Unix ms.
     pub sent_at_ms: i64,
     /// What it says.
@@ -460,6 +500,8 @@ impl From<core_talk::Message> for TalkMessage {
             sender_name: m.sender_name,
             own: m.own,
             bot: m.bot,
+            guest: m.guest,
+            refused: m.refused,
             sent_at_ms: m.sent_at_ms,
             body: m.body.into(),
             reply_to: m.reply_to.map(|q| TalkQuote { seq: q.seq, sender_name: q.sender_name, text: q.text }),
@@ -910,14 +952,16 @@ impl Talk {
         Ok(self.check(self.inner.people(&query).await)?.into_iter().map(Into::into).collect())
     }
 
-    /// Opens (or finds) a direct chat: its room id.
-    pub async fn open_direct(&self, user_id: i64) -> Result<i64, CoreError> {
-        self.check(self.inner.open_direct(user_id).await)
+    /// Opens (or finds) a direct chat: its room id. `standard`: made as a
+    /// Standard room (the server reads it) rather than Encrypted; an
+    /// existing chat keeps the kind it was made with.
+    pub async fn open_direct(&self, user_id: i64, standard: bool) -> Result<i64, CoreError> {
+        self.check(self.inner.open_direct(user_id, standard).await)
     }
 
-    /// Makes a group: its room id.
-    pub async fn create_group(&self, name: String, user_ids: Vec<i64>) -> Result<i64, CoreError> {
-        self.check(self.inner.create_group(&name, user_ids).await)
+    /// Makes a group, Standard or Encrypted (fixed once made): its room id.
+    pub async fn create_group(&self, name: String, user_ids: Vec<i64>, standard: bool) -> Result<i64, CoreError> {
+        self.check(self.inner.create_group(&name, user_ids, standard).await)
     }
 
     /// Starts a call.

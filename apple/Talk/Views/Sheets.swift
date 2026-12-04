@@ -180,48 +180,170 @@ struct UnlockView: View {
     }
 }
 
-/// New chat: people on this Hearth, searched by name; one opens the chat
-/// with them (made when there is none).
+/// New chat: the kind (Encrypted unless Standard is picked), New group,
+/// and people on this Hearth searched by name; one opens the chat with
+/// them (made when there is none; one that exists keeps its kind).
 struct NewChatSheet: View {
     let opened: (Int64) -> Void
     @Environment(TalkAppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
     @State private var query = ""
     @State private var people: [Person] = []
+    /// A one-to-one chat is Encrypted unless the person picks Standard.
+    @State private var standard = false
 
     var body: some View {
         NavigationStack {
-            List(people, id: \.userId) { person in
-                Button { Task { await open(person) } } label: {
-                    HStack(spacing: 12) {
-                        Initial(name: person.name, tone: Initials.tone(id: person.userId), size: 40).clipShape(Circle())
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(person.name).foregroundStyle(.primary)
-                            Text(person.username).font(.subheadline).foregroundStyle(.secondary)
-                        }
+            List {
+                Section {
+                    KindPicker(standard: $standard)
+                        .listRowSeparator(.hidden)
+                    NavigationLink {
+                        NewGroupView(opened: opened)
+                    } label: {
+                        Label { Text("New group") } icon: { HearthIcon(name: "ic_people_add", size: 22) }
+                    }
+                    .accessibilityIdentifier("chat.newGroup")
+                }
+                Section {
+                    ForEach(people, id: \.userId) { person in
+                        Button { Task { await open(person) } } label: { PersonRow(person: person) }
+                            .accessibilityIdentifier("person.\(person.username)")
                     }
                 }
-                .accessibilityIdentifier("person.\(person.username)")
             }
             .listStyle(.plain)
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always))
             .navigationTitle("New chat")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
-            .task(id: query) {
-                // A short pause so each letter does not ask Hearth.
-                try? await Task.sleep(for: .milliseconds(250))
-                people = (try? await app.talk?.people(query: query)) ?? []
-            }
+            .task(id: query) { if let found = await PeopleSearch.find(query, in: app) { people = found } }
         }
     }
 
     private func open(_ person: Person) async {
         do {
-            guard let id = try await app.talk?.openDirect(userId: person.userId) else { return }
+            guard let id = try await app.talk?.openDirect(userId: person.userId, standard: standard) else { return }
             opened(id)
         } catch {
             app.failed(error)
         }
+    }
+}
+
+/// New group: a name, the kind (Standard unless Encrypted is picked) and
+/// the people, ticked from Hearth's people search; Create makes it.
+struct NewGroupView: View {
+    let opened: (Int64) -> Void
+    @Environment(TalkAppModel.self) private var app
+    @State private var name = ""
+    @State private var query = ""
+    @State private var found: [Person] = []
+    @State private var picked: [Person] = []
+    /// A group is Standard unless the person picks Encrypted.
+    @State private var standard = true
+    @State private var making = false
+
+    var body: some View {
+        List {
+            Section {
+                TextField("Group name", text: $name)
+                    .accessibilityIdentifier("group.name")
+                KindPicker(standard: $standard)
+                    .listRowSeparator(.hidden)
+            }
+            Section {
+                // Those ticked stay at the top while the search changes.
+                ForEach(picked + found.filter { p in !picked.contains { $0.userId == p.userId } }, id: \.userId) { person in
+                    let on = picked.contains { $0.userId == person.userId }
+                    Button { toggle(person) } label: {
+                        HStack(spacing: 12) {
+                            PersonRow(person: person)
+                            Spacer(minLength: 0)
+                            HearthIcon(name: on ? "ic_selected" : "ic_unselected", size: 22)
+                                .foregroundStyle(on ? AnyShapeStyle(TintShapeStyle.tint) : AnyShapeStyle(.secondary))
+                        }
+                    }
+                    .accessibilityAddTraits(on ? .isSelected : [])
+                    .accessibilityIdentifier("pick.\(person.username)")
+                }
+            }
+        }
+        .listStyle(.plain)
+        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always))
+        .navigationTitle("New group")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Create") { Task { await create() } }
+                    .disabled(picked.isEmpty || making)
+                    .accessibilityIdentifier("group.create")
+            }
+        }
+        .task(id: query) { if let people = await PeopleSearch.find(query, in: app) { found = people } }
+    }
+
+    private func toggle(_ person: Person) {
+        if let i = picked.firstIndex(where: { $0.userId == person.userId }) {
+            picked.remove(at: i)
+        } else {
+            picked.append(person)
+        }
+    }
+
+    private func create() async {
+        making = true
+        defer { making = false }
+        do {
+            let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard let id = try await app.talk?.createGroup(name: title, userIds: picked.map(\.userId), standard: standard)
+            else { return }
+            opened(id)
+        } catch {
+            app.failed(error)
+        }
+    }
+}
+
+/// The room's kind, chosen when it is made and fixed after: Encrypted
+/// (sealed on the members' devices) or Standard (Hearth can read it).
+struct KindPicker: View {
+    @Binding var standard: Bool
+
+    var body: some View {
+        Picker("Kind", selection: $standard) {
+            Label { Text("Encrypted") } icon: { Image("ic_lock").renderingMode(.template) }.tag(false)
+            Label { Text("Standard") } icon: { Image("ic_lock_open").renderingMode(.template) }.tag(true)
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .accessibilityIdentifier("chat.kind")
+    }
+}
+
+/// A person in the new chat's lists: their initials, name and username.
+struct PersonRow: View {
+    let person: Person
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Initial(name: person.name, tone: Initials.tone(id: person.userId), size: 40).clipShape(Circle())
+            VStack(alignment: .leading, spacing: 1) {
+                Text(person.name).foregroundStyle(.primary)
+                Text(person.username).font(.subheadline).foregroundStyle(.secondary)
+            }
+        }
+    }
+}
+
+/// Hearth's people search as the new chat's lists ask it: after a short
+/// pause, so each letter does not ask Hearth; none found on an error, nil
+/// when a newer search replaced this one (the list keeps what it shows).
+enum PeopleSearch {
+    @MainActor
+    static func find(_ query: String, in app: TalkAppModel) async -> [Person]? {
+        try? await Task.sleep(for: .milliseconds(250))
+        guard !Task.isCancelled else { return nil }
+        return (try? await app.talk?.people(query: query)) ?? []
     }
 }

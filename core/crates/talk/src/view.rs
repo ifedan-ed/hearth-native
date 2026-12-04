@@ -110,6 +110,9 @@ pub struct Room {
     pub call: Option<RoomCall>,
     /// How many members.
     pub members: u32,
+    /// A Standard room (the server can read it), not an Encrypted one;
+    /// fixed when the room was made.
+    pub standard: bool,
 }
 
 /// A quoted message.
@@ -145,12 +148,18 @@ pub struct Message {
     pub room_id: i64,
     /// Who sent it.
     pub sender_id: i64,
-    /// Their name.
+    /// Their name: a member's, or for what no member wrote the name the
+    /// message carries (a bot's, a guest's, an imported writer's).
     pub sender_name: String,
     /// One's own.
     pub own: bool,
-    /// The Copilot's answer.
+    /// Written by a bot: the Copilot's answer, or in a Standard room a
+    /// webhook's, an outgoing bot's or a command's.
     pub bot: bool,
+    /// Written by a guest by link (Standard rooms).
+    pub guest: bool,
+    /// A bot's refusal: the Copilot could not answer (its words say why).
+    pub refused: bool,
     /// When, Unix ms.
     pub sent_at_ms: i64,
     /// What it says.
@@ -173,7 +182,13 @@ impl Talk {
         if let Some(o) = self.lock_opened().get(&(m.room, m.seq)) {
             return o.clone();
         }
-        let payload = self.with_ring(|r| Ok(r.open(&m.body)?)).ok().and_then(|(_, p)| serde_json::from_slice(&p).ok());
+        // The magic says how: a Standard room's message is read as it is
+        // (no keys), a sealed one is verified and opened with the ring.
+        let payload = if crate::plain::is_plain(&m.body) {
+            crate::plain::open(&m.body).ok().and_then(|p| serde_json::from_slice(p.payload).ok())
+        } else {
+            self.with_ring(|r| Ok(r.open(&m.body)?)).ok().and_then(|(_, p)| serde_json::from_slice(&p).ok())
+        };
         let mut opened = Opened { payload };
         // A call's key leaves the payload here: it is only ever handed to
         // LiveKit (calls.rs), never drawn or kept beside the message.
@@ -250,6 +265,7 @@ impl Talk {
                 joined: c.joined,
             }),
             members: r.members.max(0) as u32,
+            standard: r.standard,
         })
     }
 
@@ -263,8 +279,8 @@ impl Talk {
         let names = people.iter().map(|(k, v)| (*k, v.name.clone())).collect();
         let messages = self.page(r.id, None, 1, &self.read_context(r, names)?)?;
         Ok(messages.into_iter().next_back().map(|m| Preview {
-            sender_name: (kind == RoomKind::Group && !m.own)
-                .then(|| people.get(&m.sender_id).map(|p| p.name.clone()).unwrap_or_default()),
+            // The message's own name: a member's, or a bot's or guest's.
+            sender_name: (kind == RoomKind::Group && !m.own).then(|| m.sender_name.clone()),
             own: m.own,
             kind: m.body.kind(),
             text: m.body.line(),
@@ -371,15 +387,22 @@ impl Talk {
                 };
             }
         }
+        let reactions = fold.map(|f| f.reactions(self.me)).unwrap_or_default();
+        if let Body::Poll { options, .. } = &mut body {
+            count_votes(options, &reactions);
+        }
         let status = if own && m.seq <= ctx.read_to { Status::Read } else { Status::Sent };
+        let writer = Writer::of(m.sender, p);
         Message {
             key: m.client.clone(),
             seq: m.seq,
             room_id: m.room,
             sender_id: m.sender,
-            sender_name: ctx.names.get(&m.sender).cloned().unwrap_or_default(),
+            sender_name: writer.name.unwrap_or_else(|| ctx.names.get(&m.sender).cloned().unwrap_or_default()),
             own,
-            bot: p.and_then(|p| p.bot.as_deref()) == Some("copilot"),
+            bot: writer.bot,
+            guest: writer.guest,
+            refused: writer.refused,
             sent_at_ms: m.at,
             can_delete_for_everyone: own && body != Body::Deleted,
             reply_to: p.and_then(|p| p.reply.as_ref()).map(|q| Quote {
@@ -387,7 +410,7 @@ impl Talk {
                 sender_name: q.from.clone(),
                 text: q.text.clone(),
             }),
-            reactions: fold.map(|f| f.reactions(self.me)).unwrap_or_default(),
+            reactions,
             body,
             status,
             edited,
@@ -404,6 +427,8 @@ impl Talk {
             sender_name: ctx.names.get(&self.me).cloned().unwrap_or_default(),
             own: true,
             bot: false,
+            guest: false,
+            refused: false,
             sent_at_ms: o.at,
             body: p.as_ref().map(|p| Body::of(o.kind as u8, p)).unwrap_or(Body::Unreadable),
             reply_to: p.as_ref().and_then(|p| p.reply.as_ref()).map(|q| Quote {
@@ -418,6 +443,49 @@ impl Talk {
             },
             edited: false,
             can_delete_for_everyone: false,
+        }
+    }
+}
+
+/// Who wrote a message, when that is not simply a member: a bot (the
+/// Copilot, a webhook, an outgoing bot, a command) or a guest, and the
+/// name to show for them.
+struct Writer {
+    /// The name the message carries; None: the member's own name.
+    name: Option<String>,
+    bot: bool,
+    guest: bool,
+    refused: bool,
+}
+
+impl Writer {
+    /// Reads the writer from the header's sender and the payload. Names a
+    /// payload carries (`botName`, `from`) are taken only from what the
+    /// server wrote (sender 0) or a guest's message (below 0): Hearth
+    /// refuses them in a member's message of a Standard room, and an
+    /// Encrypted room's members could write anything, so a member's
+    /// message is always shown under the member's own name. The Copilot's
+    /// answer in an Encrypted room is sent by the asker's device and keeps
+    /// its `bot` mark, as before.
+    fn of(sender: i64, p: Option<&Payload>) -> Writer {
+        let bot_kind = p.and_then(|p| p.bot.as_deref());
+        let by_server = sender <= 0;
+        let bot = bot_kind.is_some_and(|b| by_server || b == "copilot");
+        let name = by_server
+            .then(|| p.and_then(|p| p.bot_name.clone().or_else(|| p.from.clone())))
+            .flatten()
+            .filter(|n| !n.is_empty());
+        Writer { name, bot, guest: sender < 0, refused: bot && p.and_then(|p| p.failed) == Some(true) }
+    }
+}
+
+/// Counts a poll's votes: each option's keycap reaction (payload.rs,
+/// poll_emoji), as folded from the message's reactions.
+fn count_votes(options: &mut [crate::payload::PollOption], reactions: &[Reaction]) {
+    for o in options.iter_mut().filter(|o| !o.emoji.is_empty()) {
+        if let Some(r) = reactions.iter().find(|r| r.emoji == o.emoji) {
+            o.votes = r.count;
+            o.mine = r.mine;
         }
     }
 }

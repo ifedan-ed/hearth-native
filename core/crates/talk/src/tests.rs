@@ -221,6 +221,101 @@ fn a_chat_folds_reactions_edits_deletions_and_ticks() {
     assert_eq!(f.talk.messages(1, None, 50).unwrap().last().unwrap().body, Body::Unreadable);
 }
 
+/// A Standard room on the device: its messages read without keys (the
+/// keys locked here), what the server wrote shown under the names it
+/// carries, a member's message always under the member's own name, a
+/// poll's votes counted from its keycap reactions, and a send written
+/// unsealed while the keys are locked.
+#[test]
+fn a_standard_room_reads_and_writes_without_keys() {
+    let f = Fixture::new();
+    f.store
+        .put_talk_room(&TalkRoomRow {
+            id: 3,
+            kind: "group".into(),
+            name: "Team".into(),
+            members: 3,
+            last_at: 3,
+            standard: true,
+            ..TalkRoomRow::default()
+        })
+        .unwrap();
+    let plain = |seq: i64, sender: i64, k: u8, reference: i64, payload: Value| {
+        let client: [u8; 16] = rand::random();
+        let body = crate::plain::build(k, 3, sender, reference, client, payload.to_string().as_bytes()).unwrap();
+        TalkMessageRow {
+            room: 3,
+            seq,
+            sender,
+            kind: k as i64,
+            reference,
+            generation: 0,
+            at: 1_000 + seq,
+            client: crate::hex(&client),
+            body,
+            hidden: false,
+        }
+    };
+    let poll = json!({"v": 1, "bot": "command", "botName": "Poll", "poll": {"question": "Lunch?", "options": ["Pizza", "Soup"]}});
+    let rows = vec![
+        plain(1, BEN, kind::MESSAGE, 0, json!({"v": 1, "text": "@Copilot summary please"})),
+        plain(
+            2,
+            0,
+            kind::MESSAGE,
+            0,
+            json!({"v": 1, "text": "Lunch is at one.", "bot": "copilot", "botName": "Copilot", "for": 1}),
+        ),
+        plain(3, -7, kind::MESSAGE, 0, json!({"v": 1, "text": "Hi", "from": "Ada", "guest": true})),
+        plain(
+            4,
+            0,
+            kind::MESSAGE,
+            0,
+            json!({"v": 1, "text": "No answer now.", "bot": "copilot", "botName": "Copilot", "failed": true}),
+        ),
+        // A member's message naming a bot is still the member's (Hearth
+        // refuses these; an older copy of one must not pose as a bot).
+        plain(5, BEN, kind::MESSAGE, 0, json!({"v": 1, "text": "Me", "botName": "CI", "from": "Someone"})),
+        plain(6, 0, kind::MESSAGE, 0, poll),
+        plain(7, BEN, kind::REACTION, 6, json!({"v": 1, "emoji": "2\u{FE0F}\u{20E3}", "on": true})),
+        plain(8, ME, kind::REACTION, 6, json!({"v": 1, "emoji": "2\u{FE0F}\u{20E3}", "on": true})),
+        plain(9, 5, kind::REACTION, 6, json!({"v": 1, "emoji": "1\u{FE0F}\u{20E3}", "on": true})),
+        plain(10, 0, kind::EDIT, 2, json!({"v": 1, "text": "Lunch is at half past one."})),
+    ];
+    f.store.put_talk_messages(&rows).unwrap();
+    f.talk.sign_out();
+    assert_ne!(f.talk.key_state(), KeyState::Ready, "the keys are locked");
+
+    let page = f.talk.messages(3, None, 50).unwrap();
+    let who: Vec<_> = page.iter().map(|m| (m.sender_name.as_str(), m.bot, m.guest, m.refused)).collect();
+    assert_eq!(
+        who,
+        [
+            ("Ben Okafor", false, false, false),
+            ("Copilot", true, false, false),
+            ("Ada", false, true, false),
+            ("Copilot", true, false, true),
+            ("Ben Okafor", false, false, false),
+            ("Poll", true, false, false),
+        ]
+    );
+    assert_eq!(page[1].body, Body::Text { text: "Lunch is at half past one.".into() }, "the server's own edit");
+    let Body::Poll { question, options } = &page[5].body else { panic!("{:?}", page[5].body) };
+    assert_eq!(question, "Lunch?");
+    let votes: Vec<_> = options.iter().map(|o| (o.text.as_str(), o.votes, o.mine)).collect();
+    assert_eq!(votes, [("Pizza", 1, false), ("Soup", 2, true)]);
+    assert_eq!(f.talk.rooms().unwrap()[0].last.as_ref().unwrap().sender_name.as_deref(), Some("Poll"));
+    assert!(f.talk.room(3).unwrap().unwrap().standard);
+
+    // Writing needs no keys either: the send waits in the outbox as ever.
+    let sent = f.talk.send_text(3, "Sent while locked", None).unwrap();
+    assert_eq!(sent.status, Status::Sending);
+    // An Encrypted room still does.
+    f.store.put_talk_room(&TalkRoomRow { id: 4, kind: "group".into(), ..TalkRoomRow::default() }).unwrap();
+    assert!(matches!(f.talk.send_text(4, "x", None), Err(crate::Error::Locked)));
+}
+
 #[test]
 fn a_group_shows_read_only_when_every_other_member_read() {
     let mut f = Fixture::new();

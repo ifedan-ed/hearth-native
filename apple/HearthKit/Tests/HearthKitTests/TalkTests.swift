@@ -133,6 +133,34 @@ struct ChatModelTests {
         #expect(try talk.messages(roomId: 4, beforeSeq: nil, limit: 50).last?.summary == "Lekki at sunset")
     }
 
+    /// The server writes as one sender (0) under many names: a bot's run
+    /// ends where another bot's begins, so each gets its own name line.
+    @Test func eachBotStartsItsOwnRun() {
+        let at = ChatTime.ms(talkNow)
+        let bot = { (key: String, name: String, ms: Int64) in
+            ChatMessage(key: key, seq: 1, roomId: 1, senderId: 0, senderName: name, own: false, bot: true, sentAtMs: at + ms,
+                        body: .text("x"))
+        }
+        let items = ChatModel.items([bot("b1", "CI", 0), bot("b2", "CI", 1000), bot("b3", "Copilot", 2000)], time: talkTime,
+                                    now: talkNow)
+        let runs = items.compactMap { item -> String? in
+            guard case .message(let m) = item else { return nil }
+            return "\(m.message.key)\(m.startsRun ? "<" : "")\(m.endsRun ? ">" : "")"
+        }
+        #expect(runs == ["b1<", "b2>", "b3<>"])
+    }
+
+    /// A group made as Standard is marked so in the list; one made as
+    /// Encrypted is not.
+    @Test func aNewGroupKeepsItsKind() async throws {
+        let talk = samples()
+        let team = try await talk.createGroup(name: "Team", userIds: [12, 13], standard: true)
+        let quiet = try await talk.createGroup(name: "Quiet", userIds: [12], standard: false)
+        #expect(try talk.room(id: team)?.standard == true)
+        #expect(try talk.room(id: quiet)?.standard == false)
+        #expect(try talk.room(id: team)?.members == 3)
+    }
+
     @Test func aGroupsStatusIsItsSizeAndTyping() {
         let chat = ChatModel(talk: samples(), roomId: 17, time: talkTime, now: { talkNow })
         #expect(chat.status == "10 members")

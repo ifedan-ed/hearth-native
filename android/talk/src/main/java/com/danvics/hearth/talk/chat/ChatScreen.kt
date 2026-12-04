@@ -130,6 +130,7 @@ fun ChatScreen(
             onView = model::view,
             onPlay = { m -> scope.launch { runCatching { player.toggle(scope, m.key, model.attachment(m)) } } },
             onRetry = model::retry,
+            onReact = model::react,
             picture = { m -> runCatching { model.attachment(m) }.getOrNull() },
         )
     }
@@ -215,7 +216,16 @@ private fun Header(ui: ChatUi, pictures: Pictures, showBack: Boolean, onBack: ()
                 } else Spacer(Modifier.width(12.dp))
                 Avatar(room.name, 44.dp, pictureKey(room), { pictures.of(room) })
                 Column(Modifier.weight(1f).padding(start = 14.dp)) {
-                    Text(room.name, fontSize = 18.sp, fontWeight = FontWeight.Medium, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            room.name, fontSize = 18.sp, fontWeight = FontWeight.Medium, color = c.text, maxLines = 1,
+                            overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
+                        )
+                        if (room.standard) {
+                            Spacer(Modifier.width(6.dp))
+                            com.danvics.hearth.talk.ui.StandardMark(modifier = Modifier.testTag("standard-mark"))
+                        }
+                    }
                     presenceText(ui.presence)?.let {
                         Text(it, fontSize = 13.5.sp, fontWeight = FontWeight.Medium, color = c.accent, maxLines = 1, modifier = Modifier.testTag("presence"))
                     }

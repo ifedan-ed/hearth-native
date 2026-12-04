@@ -79,6 +79,8 @@ class BubbleActions(
     val onView: (Message) -> Unit,
     val onPlay: (Message) -> Unit,
     val onRetry: (Message) -> Unit,
+    /** An emoji given (or taken back) on a message: a poll's vote. */
+    val onReact: (Message, String) -> Unit,
     /** The file of a message's picture (a photo, a sticker). */
     val picture: suspend (Message) -> String?,
 )
@@ -88,7 +90,9 @@ class BubbleActions(
  * accent's gradient at the end, others' on grey at the start; 20 dp
  * corners with 6 dp facing a neighbour of the same run; photos, stickers
  * and GIFs standing alone; the reaction chip over the foot. Pulled
- * towards the end it starts a reply; held, it opens its actions.
+ * towards the end it starts a reply; held, it opens its actions. A message
+ * no member wrote (a bot's, a guest's) has its writer's name over its run;
+ * a poll is a bubble of answers to vote on; a bot's refusal is in italics.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -110,6 +114,10 @@ fun BubbleItem(item: ChatItem.Bubble, playing: Pair<String, Float>?, actions: Bu
             .testTag("msg:${m.key}"),
         horizontalAlignment = if (m.own) Alignment.End else Alignment.Start,
     ) {
+        // No member wrote it: whose it is (the server's, a guest's).
+        if (item.first && !m.own && m.senderId <= 0 && m.senderName.isNotEmpty()) {
+            com.danvics.hearth.talk.ui.WriterLine(m, Modifier.padding(start = 14.dp, bottom = 3.dp))
+        }
         val time = clockText(times(m.sentAtMs))
         val click = Modifier.combinedClickable(
             onClick = { if (m.body is Body.Photo || m.body is Body.Sticker || m.body is Body.Gif || m.body is Body.Xkcd) actions.onView(m) else if (m.status is Status.Failed) actions.onRetry(m) },
@@ -126,6 +134,7 @@ fun BubbleItem(item: ChatItem.Bubble, playing: Pair<String, Float>?, actions: Bu
             is Body.Sticker -> Picture(m, StickerSide, RoundedCornerShape(0.dp), actions, click, meta = null, fit = true)
             is Body.Xkcd -> Picture(m, MaxBubble, RoundedCornerShape(12.dp), actions, click, meta = time, fit = true)
             is Body.Voice -> VoiceBubble(item, b, time, playing, actions, click)
+            is Body.Poll -> PollBubble(item, b, time, actions)
             else -> TextBubble(item, textOf(b), time, actions, click, quoted = item.quoted, cornersAbove = false)
         }
         if (m.reactions.isNotEmpty()) Reactions(m, c)
@@ -169,7 +178,7 @@ private fun TextBubble(
     val shape = shapeOf(m.own, item.first && !cornersAbove)
     val fill: Brush = if (m.own) c.own else SolidColor(c.other)
     val ink = if (m.own) c.ownText else c.otherText
-    val italic = m.body is Body.Deleted || m.body is Body.Unreadable
+    val italic = m.body is Body.Deleted || m.body is Body.Unreadable || m.refused
     // As wide as its widest line (Max): the quote above the text fills it.
     Column(
         Modifier.widthIn(max = MaxBubble).width(androidx.compose.foundation.layout.IntrinsicSize.Max)
@@ -183,6 +192,42 @@ private fun TextBubble(
                 fontStyle = if (italic) androidx.compose.ui.text.font.FontStyle.Italic else null,
             ),
         ) { Meta(m, time, c) }
+    }
+}
+
+/**
+ * A poll in its bubble: the question, then each answer as a row that votes
+ * (its emoji given as a reaction, taken back on a second tap) with its
+ * count, the person's own vote ticked; the time under them.
+ */
+@Composable
+private fun PollBubble(item: ChatItem.Bubble, poll: Body.Poll, time: String, actions: BubbleActions) {
+    val m = item.message
+    val c = talkColours
+    val ink = if (m.own) c.ownText else c.otherText
+    Column(
+        Modifier.widthIn(min = 220.dp, max = MaxBubble).clip(shapeOf(m.own, item.first))
+            .background(if (m.own) c.own else SolidColor(c.other)).padding(horizontal = 14.dp, vertical = 9.dp)
+            .testTag("poll:${m.key}"),
+    ) {
+        Text(poll.question, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = ink)
+        poll.options.forEachIndexed { i, o ->
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(RoundedCornerShape(10.dp))
+                    .then(if (o.emoji.isEmpty()) Modifier else Modifier.combinedClickable(onClick = { actions.onReact(m, o.emoji) }))
+                    .testTag("poll-option:$i"),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    painterResource(if (o.mine) R.drawable.ic_selected else R.drawable.ic_unselected), null,
+                    Modifier.size(20.dp), tint = if (o.mine) c.accent else ink.copy(alpha = 0.5f),
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(o.text, fontSize = 16.sp, color = ink, modifier = Modifier.weight(1f))
+                Text(o.votes.toString(), fontSize = 14.sp, color = ink.copy(alpha = 0.6f), modifier = Modifier.testTag("poll-votes:$i"))
+            }
+        }
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) { Meta(m, time, c) }
     }
 }
 

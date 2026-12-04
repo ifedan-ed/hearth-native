@@ -62,7 +62,15 @@ pub(crate) struct TalkEvent {
     pub(crate) ring: bool,
     #[serde(default)]
     pub(crate) rekey: bool,
+    /// With `typing`: the one writing is the server's ("copilot", in a
+    /// Standard room) rather than a person; `user` is then 0.
+    #[serde(default)]
+    pub(crate) bot: Option<String>,
 }
+
+/// The typing line's name for the Copilot answering in a Standard room
+/// (Hearth's own name for it, as the answer's `botName`).
+const COPILOT: &str = "Copilot";
 
 impl Talk {
     /// Starts the live stream (the app in the foreground); nothing when
@@ -164,7 +172,10 @@ impl Talk {
                     self.observer.room_changed(ev.room);
                 }
             }
-            "typing" if ev.user != self.me => {
+            // The Copilot answering is told as user 0 (no one's id), so it
+            // stops typing when its answer (sender 0) arrives, as people
+            // do; another 0 has no name to show and is left out.
+            "typing" if ev.user != self.me && (ev.user != 0 || ev.bot.as_deref() == Some("copilot")) => {
                 let until = now_ms() + TYPING_MS;
                 {
                     let mut live = self.lock_live();
@@ -263,6 +274,12 @@ impl Talk {
             return Vec::new();
         }
         let people = self.store.talk_people().unwrap_or_default();
-        users.iter().filter_map(|u| people.iter().find(|p| p.user == *u).map(|p| p.name.clone())).collect()
+        users
+            .iter()
+            .filter_map(|u| match u {
+                0 => Some(COPILOT.to_string()),
+                _ => people.iter().find(|p| p.user == *u).map(|p| p.name.clone()),
+            })
+            .collect()
     }
 }

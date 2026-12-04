@@ -21,9 +21,29 @@ pub struct Payload {
     /// A reaction given (true) or taken back; the Copilot's switch.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub on: Option<bool>,
-    /// "copilot" for the Copilot's answer.
+    /// What wrote it when no member did: "copilot" (the Copilot's
+    /// answer), and in a Standard room "webhook", "bot" (an outgoing bot's
+    /// answer) or "command" (a slash command's output).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bot: Option<String>,
+    /// The name a bot's message is shown under (Standard rooms; Hearth
+    /// writes it, a member's message never carries it).
+    #[serde(default, rename = "botName", skip_serializing_if = "Option::is_none")]
+    pub bot_name: Option<String>,
+    /// The writer's name when no member wrote it: a guest by link, or
+    /// someone in an imported chat with no account here.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<String>,
+    /// A guest by link wrote it (with `from`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub guest: Option<bool>,
+    /// With `bot`: the Copilot could not answer; `text` says why.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failed: Option<bool>,
+    /// A poll (a slash command's output): its question and options; the
+    /// votes are reactions with the options' keycap emoji.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub poll: Option<Poll>,
     /// The question the Copilot's answer is for.
     #[serde(default, rename = "for", skip_serializing_if = "Option::is_none")]
     pub for_seq: Option<i64>,
@@ -79,6 +99,43 @@ pub struct Reply {
     /// The start of its words (at most 140 characters).
     #[serde(default)]
     pub text: String,
+}
+
+/// A poll as Hearth's /poll command writes it.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Poll {
+    /// What is asked.
+    #[serde(default)]
+    pub question: String,
+    /// The answers, in order: the first is voted for with 1️⃣, the
+    /// second with 2️⃣, and so on ([`poll_emoji`]).
+    #[serde(default)]
+    pub options: Vec<String>,
+}
+
+/// The reaction that votes for a poll's option `i` (from 0): the keycaps
+/// 1️⃣ to 9️⃣, then 🔟. None past the tenth: there is no emoji to vote
+/// with, so such an option is shown and not counted.
+pub fn poll_emoji(i: usize) -> Option<String> {
+    match i {
+        0..=8 => Some(format!("{}\u{FE0F}\u{20E3}", i + 1)),
+        9 => Some("\u{1F51F}".into()),
+        _ => None,
+    }
+}
+
+/// One answer of a poll, with its votes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PollOption {
+    /// Its words.
+    pub text: String,
+    /// The reaction that votes for it; empty when it has none (past the
+    /// tenth).
+    pub emoji: String,
+    /// How many people voted for it.
+    pub votes: u32,
+    /// The person is one of them.
+    pub mine: bool,
 }
 
 /// A GIF or sticker from GIPHY, by GIPHY's own addresses.
@@ -209,6 +266,8 @@ pub enum Kind {
     Call,
     /// A line about the room.
     Notice,
+    /// A poll.
+    Poll,
     /// Deleted by its sender.
     Deleted,
     /// Could not be opened on this device.
@@ -335,6 +394,13 @@ pub enum Body {
         /// What happened.
         text: String,
     },
+    /// A poll, its votes counted from the message's reactions.
+    Poll {
+        /// What is asked.
+        question: String,
+        /// The answers, in order.
+        options: Vec<PollOption>,
+    },
     /// Deleted by its sender.
     Deleted,
     /// Could not be opened here (a key this device does not hold).
@@ -389,6 +455,21 @@ impl Body {
                 Body::File { media, caption }
             };
         }
+        if let Some(poll) = &p.poll {
+            // Votes are counted where the reactions are folded (view.rs).
+            let options = poll
+                .options
+                .iter()
+                .enumerate()
+                .map(|(i, text)| PollOption {
+                    text: text.clone(),
+                    emoji: poll_emoji(i).unwrap_or_default(),
+                    votes: 0,
+                    mine: false,
+                })
+                .collect();
+            return Body::Poll { question: poll.question.clone(), options };
+        }
         if let Some(c) = &p.card {
             return Body::Card {
                 kind: c.kind.clone(),
@@ -414,6 +495,7 @@ impl Body {
             Body::Card { .. } => Kind::Card,
             Body::Call { .. } => Kind::Call,
             Body::Notice { .. } => Kind::Notice,
+            Body::Poll { .. } => Kind::Poll,
             Body::Deleted => Kind::Deleted,
             Body::Unreadable => Kind::Unreadable,
         }
@@ -440,6 +522,7 @@ impl Body {
             Body::Gif { .. } => "GIF".into(),
             Body::Xkcd { title, .. } => format!("xkcd: {title}"),
             Body::Card { title, .. } => title.clone(),
+            Body::Poll { question, .. } => question.clone(),
             Body::Call { video: true } => "Video call".into(),
             Body::Call { video: false } => "Call".into(),
             Body::Deleted => "Deleted".into(),

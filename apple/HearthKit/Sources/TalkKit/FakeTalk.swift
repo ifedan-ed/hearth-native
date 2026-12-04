@@ -207,9 +207,24 @@ public final class FakeTalk: TalkService, @unchecked Sendable {
         return Samples.people.filter { q.isEmpty || $0.name.lowercased().contains(q) }
     }
 
-    public func openDirect(userId: Int64) async throws -> Int64 {
+    /// The sample chat with the person; the samples make no new ones, so
+    /// the kind asked for is not used.
+    public func openDirect(userId: Int64, standard: Bool) async throws -> Int64 {
         guard let chat = lock.withLock({ chats.values.first { $0.peer?.userId == userId } }) else { throw FakeTalkError.noMessage }
         return chat.id
+    }
+
+    /// A new group in memory, of the kind asked, empty, at the list's top.
+    public func createGroup(name: String, userIds: [Int64], standard: Bool) async throws -> Int64 {
+        let id = lock.withLock {
+            let id = (chats.keys.max() ?? 0) + 1
+            chats[id] = Chat(id: id, kind: .group, name: name, picture: 0, last: nil, lastAtMs: ChatTime.ms(Date()),
+                             members: UInt32(userIds.count + 1), standard: standard)
+            log[id] = []
+            return id
+        }
+        events.yield(.roomsChanged)
+        return id
     }
 
     public func startCall(roomId: Int64, video: Bool) async throws -> CallTicket {

@@ -8,7 +8,10 @@
 //! - [`view`]: what the apps draw, read from the store and opened
 //!   (reactions, edits and deletions folded in, ticks worked out);
 //! - [`send`]: optimistic sends through the outbox, a new key generation
-//!   made when the room needs one;
+//!   made when the room needs one (Encrypted rooms; a Standard room's
+//!   messages go unsealed, [`plain`]);
+//! - [`plain`]: Standard rooms' messages (magic `HRTC`), read and written
+//!   without keys;
 //! - [`media`]: files, pictures and voice notes sealed into a chat, and
 //!   opened from it;
 //! - [`events`]: Hearth's live stream into the store, the app told per
@@ -35,6 +38,7 @@ pub mod events;
 pub mod keys;
 pub mod media;
 pub mod payload;
+pub mod plain;
 pub mod push;
 pub mod send;
 pub mod sync;
@@ -43,7 +47,7 @@ pub mod voice;
 
 pub use calls::{CallInvite, CallJoin};
 pub use keys::KeyState;
-pub use payload::{Body, Kind, Media};
+pub use payload::{Body, Kind, Media, PollOption};
 pub use view::{Message, Person, Preview, Quote, Reaction, Room, RoomCall, RoomKind, Status};
 
 #[cfg(test)]
