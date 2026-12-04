@@ -17,8 +17,12 @@ public enum LinkRoute: Equatable, Sendable {
     /// The emailed sign-in link (/app/signin/code#a=..&c=..&s=..), whole:
     /// the core reads it (sign_in_link).
     case signInLink(URL)
-    /// A screen of Hearth's that is not native yet (/files/library,
-    /// /calendar, /reader and below): its path and query, opened as a web
+    /// The Library's shelf (/files/library, /reader).
+    case library
+    /// A book in the reader (/reader/<file id>), by its file id.
+    case book(Int64)
+    /// A screen of Hearth's that is not native yet (/calendar and below,
+    /// the Library's highlights): its path and query, opened as a web
     /// screen (the web ticket's seam).
     case webScreen(String)
     /// A Talk link (/talk and below): Talk is an app of its own, Hearth
@@ -61,7 +65,8 @@ public struct LinkRouter: Sendable {
         let web = LinkRoute.webScreen(path + (query.map { "?" + $0 } ?? ""))
         switch parts.first {
         case "files" where parts.count > 1 && parts[1] == "library":
-            return web
+            // The shelf is native; the highlights hub below it is not yet.
+            return parts.count == 2 ? .library : web
         case "files":
             // /files and /files/all/<path> are the folder tree (the web's
             // routeOf); Files' other views (recent, favourites, shared,
@@ -78,7 +83,12 @@ public struct LinkRouter: Sendable {
         // browser's (nil: the app hands it on).
         case "talk":
             return .talk(path + (query.map { "?" + $0 } ?? ""))
-        case "calendar", "reader":
+        case "reader":
+            // /reader/<id> (the web's reader route, a file id); /reader
+            // alone, or anything else under it, the shelf.
+            if parts.count >= 2, let id = Int64(parts[1]) { return .book(id) }
+            return .library
+        case "calendar":
             return web
         default:
             return nil

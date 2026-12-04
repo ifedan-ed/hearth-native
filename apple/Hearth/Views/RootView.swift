@@ -193,6 +193,13 @@ struct SignedInView: View {
                 if let kept { KeptSheet(kept: kept, open: open) }
             }
             #endif
+            // A link to a book (/reader/<id>): the reader, through the
+            // one place that decides where books open (BookOpener).
+            .onChange(of: app.route, initial: true) {
+                guard case .book(let id) = app.route else { return }
+                app.routeOpened()
+                Task { await BookOpener.openBook(fileId: id, title: "", app: app) }
+            }
             // Signed out: the web session goes with the app's.
             .onDisappear {
                 kept?.stop()

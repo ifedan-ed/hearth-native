@@ -355,6 +355,23 @@ final class HearthUITests: XCTestCase {
         shot("links", "04-get-talk")
         tap("talk.notnow")
         files()
+
+        // The Library's link: its native shelf; a book's: the reader on
+        // iPhone and iPad (the Mac's web reader, as BookOpener says).
+        app.terminate()
+        launch(reset: false, link: "hearth:///files/library")
+        wait("library.list")
+        shot("links", "05-library")
+        app.terminate()
+        launch(reset: false, link: "hearth:///reader/60")
+        #if os(iOS)
+        wait("reader.close", timeout: 20)
+        shot("links", "06-book")
+        tap("reader.close")
+        #else
+        wait("web.done")
+        tap("web.done")
+        #endif
     }
 
     /// Files' places and search: Recent, Favourites, Shared with you (and

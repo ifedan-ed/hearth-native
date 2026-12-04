@@ -70,11 +70,17 @@ struct PhoneShell: View {
             .sheet(isPresented: $settingsShown) {
                 NavigationStack { SettingsView(account: account, core: app.core) }
             }
-            // A link to a folder: to Files first (its stack opens it).
+            // A link to a folder: to Files first (its stack opens it). A
+            // link to the Library: its tab.
             .onChange(of: app.route, initial: true) {
-                if case .folder = app.route {
+                switch app.route {
+                case .folder:
                     tab = .files
                     place = .myFiles
+                case .library:
+                    tab = .app(Navigation.library)
+                    app.routeOpened()
+                default: break
                 }
             }
             // A note asked for (New, a shortcut, a control): to Notes,
@@ -207,8 +213,15 @@ struct SplitShell: View {
             .modifier(ItemPresentations(files: files, presenter: presenter))
             .environment(presenter)
             // A link to a folder: from the top of Files (its stack opens it).
+            // A link to the Library: its row.
             .onChange(of: app.route, initial: true) {
-                if case .folder = app.route { select.wrappedValue = .place(.myFiles) }
+                switch app.route {
+                case .folder: select.wrappedValue = .place(.myFiles)
+                case .library:
+                    select.wrappedValue = .app(Navigation.library)
+                    app.routeOpened()
+                default: break
+                }
             }
             .sheet(isPresented: $settingsShown) {
                 NavigationStack { SettingsView(account: account, core: app.core) }

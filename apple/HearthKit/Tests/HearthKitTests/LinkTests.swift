@@ -30,8 +30,16 @@ struct LinkTests {
         #expect(route("https://hearth.test/app/signin/other") == nil)
     }
 
-    @Test func screensNotNativeYet() {
-        #expect(route("https://hearth.test/files/library") == .webScreen("/files/library"))
+    @Test func screensByPath() {
+        // The Library and the reader are native; the highlights hub is not.
+        #expect(route("https://hearth.test/files/library") == .library)
+        #expect(route("hearth:///files/library") == .library)
+        #expect(route("https://hearth.test/files/library/highlights") == .webScreen("/files/library/highlights"))
+        #expect(route("https://hearth.test/reader/60") == .book(60))
+        #expect(route("https://hearth.test/reader/60?at=3") == .book(60))
+        #expect(route("hearth:///reader/61") == .book(61))
+        #expect(route("https://hearth.test/reader") == .library)
+        #expect(route("https://hearth.test/reader/abc") == .library)
         // Talk is Hearth Talk's: handed to that app, never a screen here.
         #expect(route("https://hearth.test/talk/r/42?m=7") == .talk("/talk/r/42?m=7"))
         #expect(LinkRouter.talkAppURL("/talk/r/42")?.absoluteString == "hearthtalk:///talk/r/42")
