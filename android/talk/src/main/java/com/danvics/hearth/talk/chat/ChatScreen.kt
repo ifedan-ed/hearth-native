@@ -139,9 +139,18 @@ fun ChatScreen(
     // shown asks for the next page.
     val atTop by remember { derivedStateOf { list.layoutInfo.visibleItemsInfo.lastOrNull()?.index == list.layoutInfo.totalItemsCount - 1 } }
     LaunchedEffect(atTop) { if (atTop) model.loadOlder() }
-    // A message sent goes to the bottom.
+    // A message sent, or one arriving while the newest is in view, goes to
+    // the bottom. The column keeps the item at its foot in place when
+    // several arrive at once (a bot's batch), so its index grows by the
+    // batch: whether the person was at the foot is read from that item's
+    // key (the newest before the change), not from the index alone.
     val newest = ui.items.lastOrNull()?.id
-    LaunchedEffect(newest) { if (list.firstVisibleItemIndex <= 2) list.scrollToItem(0) }
+    var footWas by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(newest) {
+        val foot = list.layoutInfo.visibleItemsInfo.firstOrNull()?.key
+        if (list.firstVisibleItemIndex <= 2 || (footWas != null && foot == footWas)) list.scrollToItem(0)
+        footWas = newest
+    }
 
     BackHandler(enabled = ui.viewing != null) { model.view(null) }
     Box(Modifier.fillMaxSize().background(c.ground).testTag("chat")) {

@@ -12,6 +12,7 @@ import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -80,10 +81,16 @@ class StandardRoomTest {
 
             // What only the server writes, and a vote.
             Shots.post("/standin/talk/bots", """{"name":"Team"}""")
+            // The newest (the refusal) at the foot: the column followed the
+            // batch. The others are scrolled to (the lazy column composes
+            // only what is near the screen).
             compose.waitUntilAtLeastOneExists(hasText("Copilot is not available right now."), 30_000)
-            compose.waitUntilAtLeastOneExists(hasText("Hello from the front desk"), 10_000)
-            compose.waitUntilAtLeastOneExists(hasText("CI"), 10_000)
-            compose.until("poll-option:1")
+            Shots.shot("standard-bots-arrived")
+            compose.onNodeWithTag("messages").performScrollToNode(hasText("Hello from the front desk"))
+            compose.waitUntilAtLeastOneExists(hasTestTagPrefix("writer:") and hasAnyDescendant(hasText("Guest")), 10_000)
+            compose.onNodeWithTag("messages").performScrollToNode(hasText("Build 412 passed"))
+            compose.waitUntilAtLeastOneExists(hasTestTagPrefix("writer:") and hasAnyDescendant(hasText("CI")), 10_000)
+            compose.onNodeWithTag("messages").performScrollToNode(hasTestTag("poll-option:1"))
             compose.onNodeWithTag("poll-option:1").performClick()
             compose.waitUntil(20_000) {
                 runCatching { compose.onNodeWithTag("poll-votes:1").assertTextEquals("1") }.isSuccess
