@@ -274,7 +274,8 @@ committed:
                                    (64 MiB down at 40 MB/s, up at 25 MB/s, or
                                    the step fails); needs /dev/kvm
                                    (HN_ONLY=notes: Notes' flow alone, both devices,
-                                   all three modes)
+                                   all three modes; HN_ONLY=capture: Quick
+                                   capture's and Scan's flows alone, all three)
     ci/lanes/android.sh release    the release APK (arm64-v8a, R8), unsigned
     ci/lanes/android.sh live       the debug build against a real Hearth with a test
                                    account (HN_LIVE_ORIGIN, HN_LIVE_USER,

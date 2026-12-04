@@ -632,6 +632,16 @@ device_tests() {
   fi
   adb install -r -t "$apks/debug/app-debug.apk" >/dev/null
   adb install -r -t "$apks/androidTest/debug/app-debug-androidTest.apk" >/dev/null
+  # HN_ONLY=capture: Quick capture's flow and Scan's (CaptureFlowTest,
+  # ScanTest) alone, in light, dark and large, with their screenshots.
+  if [ "${HN_ONLY:-}" = capture ]; then
+    for m in light dark large; do
+      mode $m
+      instrument "$name-$m" -e class com.danvics.hearth.CaptureFlowTest,com.danvics.hearth.ScanTest
+    done
+    pull_shots
+    return 0
+  fi
   # First, while the stand-in has started no mailed code.
   [ "$name" = phone ] && [ -z "${HN_CLASS:-}" ] && mail_link_check
   # HN_CLASS: only that test class, light only, nothing else (a quick
@@ -769,23 +779,6 @@ emulator_() {
       pull_shots
       halt
     done
-    emulator_end
-    return
-  fi
-  # HN_ONLY=capture or scan: Quick capture's flow (CaptureFlowTest) or
-  # Scan's (ScanTest) alone, on the phone in light, dark and large.
-  if [ "${HN_ONLY:-}" = capture ] || [ "${HN_ONLY:-}" = scan ]; then
-    local class=CaptureFlowTest
-    [ "$HN_ONLY" = scan ] && class=ScanTest
-    boot phone pixel_7
-    adb install -r -t "$apks/debug/app-debug.apk" >/dev/null
-    adb install -r -t "$apks/androidTest/debug/app-debug-androidTest.apk" >/dev/null
-    for m in light dark large; do
-      mode $m
-      instrument "phone-$m" -e class "com.danvics.hearth.$class"
-    done
-    pull_shots
-    halt
     emulator_end
     return
   fi
