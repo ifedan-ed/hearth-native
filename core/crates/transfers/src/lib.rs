@@ -89,6 +89,17 @@ pub const CHUNKS_AT_ONCE: usize = 4;
 /// file, and its one round trip is a small part of its time.
 pub const RANGES_AT_ONCE: usize = 4;
 
+/// Ranges of one download handed to the platform at the same time: more
+/// than the core's own [`RANGES_AT_ONCE`], because each platform range is
+/// a background task of its own (the system's daemon starts it, the file
+/// is moved and copied into place, the core told), and that cost comes
+/// once per round, not per byte. Four left a 64 MiB file two rounds and
+/// the iPhone's background download at 53.7 MB/s against 140.7 as one
+/// task on the simulator's local link; eight (Apple's StepPump window and
+/// its session's connections to one host) send a file of up to 80 MiB in
+/// one round.
+pub const PLATFORM_RANGES_AT_ONCE: usize = 8;
+
 /// How often progress goes out while bytes move.
 const TICK: Duration = Duration::from_millis(250);
 
@@ -857,7 +868,7 @@ impl Transfers {
 
     /// A large download's ranges not here and not out yet, as steps (the
     /// part file made at the file's length first), while `out` has room
-    /// and the download fewer than [`RANGES_AT_ONCE`] out. With every
+    /// and the download fewer than [`PLATFORM_RANGES_AT_ONCE`] out. With every
     /// range here but the file not in place (the app stopped between the
     /// two), none: the core's own sender puts it in place on its next run.
     fn platform_ranges(
@@ -873,7 +884,7 @@ impl Transfers {
         if issued.is_empty() {
             self.prepare_ranges(&mut t, &dest, &part_file(&dest))?;
         }
-        let mut room = RANGES_AT_ONCE.saturating_sub(issued.len());
+        let mut room = PLATFORM_RANGES_AT_ONCE.saturating_sub(issued.len());
         for n in self.missing_chunks(&t)? {
             if room == 0 || out.len() >= max {
                 break;
