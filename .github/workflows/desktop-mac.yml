@@ -7,8 +7,8 @@
 #   kit    DesktopKit's tests on macOS against the stand-in sync service
 #          (the speed budget of a status ask among them), and the iPhone
 #          build checked to carry nothing of the desktop
-#   ui     the Mac app's sync screens against the stand-in, light, dark and
-#          the largest text (ci/apple/desktop-tests.sh); the screenshots as
+#   ui     the Mac app's sync screens against the stand-in, light and dark
+#          (ci/apple/desktop-tests.sh; the Mac has no Dynamic Type); the screenshots as
 #          the artifact apple-shots-desktop-mac (ci/apple-shots.sh RUN
 #          fetches them)
 name: desktop-mac

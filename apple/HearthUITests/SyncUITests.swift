@@ -140,7 +140,6 @@ extension HearthUITests {
         app.launchEnvironment["HEARTH_TEST_NO_OFFER"] = "1"
         app.launchEnvironment["HEARTH_TEST_NO_BROWSER"] = "1"
         if env["HN_THEME"] == "dark" { app.launchEnvironment["HEARTH_TEST_APPEARANCE"] = "dark" }
-        if env["HN_TEXT"] == "xxxl" { app.launchEnvironment["HEARTH_TEST_TEXT"] = "xxxl" }
         app.launchArguments += ["-ApplePersistenceIgnoreState", "YES"]
         app.launch()
     }

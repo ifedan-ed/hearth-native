@@ -45,7 +45,6 @@ struct SyncSettingsPane: View {
             }
         }
         .frame(width: 520, height: 460)
-        .modifier(SyncTextSize())
         .tint(SyncTint.accent)
     }
 

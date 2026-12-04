@@ -16,8 +16,6 @@
 //                        emptied at start
 //   HEARTH_TEST_NO_BROWSER=1 the grant's page is not opened in the
 //                        system browser (the UI tests drive the app only)
-//   HEARTH_TEST_TEXT=xxxl the sync screens at the largest text size
-//                        (Dynamic Type's accessibility5)
 
 #if os(macOS)
 import AppKit
@@ -188,16 +186,6 @@ final class SyncHost {
     private static var testNoBrowser: Bool {
         #if HEARTH_TEST_SEAMS
         ProcessInfo.processInfo.environment["HEARTH_TEST_NO_BROWSER"] == "1"
-        #else
-        false
-        #endif
-    }
-
-    /// The sync screens' text size: the largest for the UI tests' large
-    /// look, else the system's.
-    static var testLargeText: Bool {
-        #if HEARTH_TEST_SEAMS
-        ProcessInfo.processInfo.environment["HEARTH_TEST_TEXT"] == "xxxl"
         #else
         false
         #endif

@@ -60,7 +60,6 @@ struct SyncPanel: View {
             foot
         }
         .frame(width: 360)
-        .modifier(SyncTextSize())
         .tint(SyncTint.accent)
         // One element holding the rest: an identifier on a plain stack
         // would be given to each child in its place.
@@ -331,18 +330,6 @@ enum SyncTint {
         case .upToDate, .syncing: accent
         case .attention: .orange
         case .paused, .offline, .signedOut, .notRunning: .secondary
-        }
-    }
-}
-
-/// The largest text size for the UI tests' large look (SyncHost); the
-/// system's otherwise.
-struct SyncTextSize: ViewModifier {
-    func body(content: Content) -> some View {
-        if SyncHost.testLargeText {
-            content.dynamicTypeSize(.accessibility5)
-        } else {
-            content
         }
     }
 }

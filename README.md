@@ -570,11 +570,11 @@ The iPhone and iPad builds carry none of it.
   test builds name it with `HEARTH_TEST_SYNC_PROGRAM` (the stand-in,
   hearth-sync-standin, with `HEARTH_STANDIN_SCENE` and
   `HEARTH_STANDIN_GRANT`). `HEARTH_TEST_NO_BROWSER=1` keeps the sign-in
-  page closed, `HEARTH_TEST_TEXT=xxxl` sets the largest text.
+  page closed.
 - Tests: DesktopKitTests (`swift test`, on Linux too, against the
   stand-in when `HN_SYNC_STANDIN` names it; the status ask is held under
-  20 ms) and SyncUITests on a Mac (`ci/apple/desktop-tests.sh`: light,
-  dark and largest text, every screen kept). The desktop-mac workflow
+  20 ms) and SyncUITests on a Mac (`ci/apple/desktop-tests.sh`: light
+  and dark, every screen kept). The desktop-mac workflow
   runs both and checks that the iPhone build holds nothing of it.
 
 ## Release builds

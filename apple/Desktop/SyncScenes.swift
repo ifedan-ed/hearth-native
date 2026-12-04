@@ -56,7 +56,6 @@ struct SyncWindow: View {
                 }
             }
         }
-        .modifier(SyncTextSize())
         .tint(SyncTint.accent)
         .navigationTitle(title)
         .onAppear(perform: LaunchSettings.applyTestAppearance)

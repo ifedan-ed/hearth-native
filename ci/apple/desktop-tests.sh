@@ -5,10 +5,11 @@
 #
 #   - builds the app and its UI tests once (build-for-testing, Release with
 #     Config/CI-desktop.xcconfig: CI's test settings, outside the sandbox);
-#   - runs the sync flows (SyncUITests.swift) in three looks: light, dark,
-#     and light at the largest text the sync screens take (Dynamic Type's
-#     accessibility5, HEARTH_TEST_TEXT; the Mac has no system-wide text
-#     size for apps); the app starts the stand-in sync service
+#   - runs the sync flows (SyncUITests.swift) light and dark, as
+#     ui-tests.sh mac does: the Mac has no Dynamic Type (SwiftUI's
+#     dynamicTypeSize changes nothing there; a run at accessibility5 drew
+#     the same pixels), so there is no larger-text look; the app starts
+#     the stand-in sync service
 #     (hearth-sync-standin from the core's build, .work/apple-core) in each
 #     test's scene;
 #   - after each look, the whole screen as the system took it.
@@ -48,7 +49,7 @@ for t in "${tests[@]}"; do only+=("-only-testing:HearthUITests/HearthUITests/$t"
 shots=$HOME/Library/Containers/com.danvics.hearth.uitests.xctrunner/Data/tmp/HearthShots
 
 rc=0
-for look in light:default dark:default light:xxxl; do
+for look in light:default dark:default; do
   theme=${look%%:*} text=${look##*:}
   name="mac-$theme-$text"
   step "sync UI tests ($name)"
