@@ -90,6 +90,13 @@ struct OfficeTests {
         #expect(OfficeImport(file: other, core: core, store: store, userId: 1).folder == "/Documents")
     }
 
+    @Test func theFolderReadsAsEveryFolderOnTheWay() {
+        let file = URL(fileURLWithPath: "/nowhere/Minutes.docx")
+        let shown = OfficeImport(file: file, core: FakeCore(), store: MemoryStore(), userId: 1)
+        shown.folder = "/Documents/Projects/2026/Quarterly reports"
+        #expect(shown.folderShown == "Documents › Projects › 2026 › Quarterly reports")
+    }
+
     @Test func typstNameFollowsTheChoiceUntilTyped() async {
         let core = FakeCore()
         let m = FilesModel(core: core, budgets: budgets()).newTypst(in: "/Documents")

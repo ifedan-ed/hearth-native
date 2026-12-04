@@ -38,6 +38,12 @@ class OfficeDocsTest {
     }
 
     @Test
+    fun aFolderReadsAsEveryFolderOnTheWay() {
+        assertEquals("Documents › Projects › 2026 › Quarterly reports", OfficeDocs.where("/Documents/Projects/2026/Quarterly reports"))
+        assertEquals("Documents", OfficeDocs.where("/Documents"))
+    }
+
+    @Test
     fun onlyOfficeDocumentsAreTaken() {
         assertTrue(OfficeDocs.accepts("Minutes.DOCX", null))
         assertTrue(OfficeDocs.accepts(null, "application/vnd.oasis.opendocument.spreadsheet"))

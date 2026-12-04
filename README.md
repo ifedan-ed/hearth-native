@@ -174,7 +174,7 @@ Files:
   letter, a report or a CV, opened in the Typst editor.
 - Open in Hearth: a Word, Excel, PowerPoint or OpenDocument file opened
   or shared from another app (Mail, Files) goes into the folder picked
-  (the last one used is offered), under "Name (2).docx" when the name is
+  (the last one used is offered, shown in full), under "Name (2).docx" when the name is
   taken, and opens in Office; edits save to that file. No other kind of
   file is taken.
 - Transfers: progress, conflicts (Keep both, Replace, Discard), retry and
@@ -284,6 +284,8 @@ committed:
                                    account (HN_LIVE_ORIGIN, HN_LIVE_USER,
                                    HN_LIVE_PASSWORD; HN_LIVE_RELEASE_APK also checks
                                    a signed APK's App Links)
+                                   (HN_ONLY=typst: a new Typst document in Hearth's
+                                   own editor on a phone)
     ci/android-sign.sh KEYSTORE ENVFILE APK
                                    signs it with the release key
 

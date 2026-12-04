@@ -1,30 +1,35 @@
 package com.danvics.hearth
 
 import android.content.Intent
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.core.content.FileProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
 import com.danvics.hearth.Flows.backIfShown
-import com.danvics.hearth.app.MainActivity
 import com.danvics.hearth.Flows.files
 import com.danvics.hearth.Flows.openRow
 import com.danvics.hearth.Flows.password
 import com.danvics.hearth.Flows.row
 import com.danvics.hearth.Flows.until
 import com.danvics.hearth.Flows.webPage
+import com.danvics.hearth.app.MainActivity
 import java.io.File
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -42,6 +47,8 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class OfficeFlowTest {
     @get:Rule val compose = createEmptyComposeRule()
+    /** Where the handed-over documents go: deep enough to wrap. */
+    private val deep = "/Documents/Projects/2026/Quarterly reports"
     private val context get() = InstrumentationRegistry.getInstrumentation().targetContext
 
     @Before fun clean() {
@@ -84,11 +91,55 @@ class OfficeFlowTest {
         }
     }
 
+    /** The stand-in's answer to a call of Hearth's API, as the demo account. */
+    private fun call(method: String, path: String, body: String? = null): java.net.HttpURLConnection {
+        val c = java.net.URL("${Device.origin}/api/v1$path").openConnection() as java.net.HttpURLConnection
+        c.requestMethod = method
+        c.setRequestProperty("Authorization", "Bearer s-demo")
+        if (body != null) {
+            c.doOutput = true
+            c.setRequestProperty("Content-Type", "application/json")
+            c.outputStream.use { it.write(body.toByteArray()) }
+        }
+        return c
+    }
+
+    /** A folder made on the stand-in, as another device would. */
+    private fun folder(path: String) {
+        val c = call("POST", "/files/folder", JSONObject().put("path", path).toString())
+        check(c.responseCode == 201) { "folder $path: ${c.responseCode}" }
+        c.disconnect()
+    }
+
+    /** The id Hearth gave the file at [path], once it is there (a new
+     *  document is made a moment before its editor opens). */
+    private fun idOf(path: String): Long {
+        val until = System.currentTimeMillis() + 10_000
+        while (true) {
+            val c = call("GET", "/files/stat?path=" + java.net.URLEncoder.encode(path, "UTF-8").replace("+", "%20"))
+            if (c.responseCode == 200) return c.inputStream.use { JSONObject(it.reader().readText()) }.getLong("id").also { c.disconnect() }
+            c.disconnect()
+            check(System.currentTimeMillis() < until) { "$path was not made" }
+            Thread.sleep(200)
+        }
+    }
+
     /** The stand-in's file with Hearth's [id], as the web sees it. */
     private fun item(id: Long): JSONObject {
-        val c = java.net.URL("${Device.origin}/api/v1/files/by-id/$id").openConnection() as java.net.HttpURLConnection
-        c.setRequestProperty("Authorization", "Bearer s-demo")
+        val c = call("GET", "/files/by-id/$id")
         return c.inputStream.use { JSONObject(it.reader().readText()) }.also { c.disconnect() }
+    }
+
+    /** Open in Hearth's destination: the whole of [deep], every folder on
+     *  the way, its text laid out without overflow; Change beside it or
+     *  below. */
+    private fun destinationShownWhole() {
+        val where = compose.onNodeWithTag("office-import-folder", useUnmergedTree = true)
+        where.assertTextEquals("Documents › Projects › 2026 › Quarterly reports")
+        val laid = mutableListOf<TextLayoutResult>()
+        where.fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(laid)
+        assertFalse("the destination is cut short", laid.single().hasVisualOverflow)
+        compose.onNodeWithTag("office-import-change", useUnmergedTree = true).assertIsDisplayed()
     }
 
     @Test
@@ -101,6 +152,8 @@ class OfficeFlowTest {
             lateinit var main: MainActivity
             lateinit var started: Intent
             scenario.onActivity { main = it; started = it.intent }
+            // A destination deep enough to wrap at the largest text.
+            for (p in listOf("/Documents/Projects", "/Documents/Projects/2026", deep)) folder(p)
             compose.password("demo", "demo")
             compose.files()
             // Into Documents: New makes the document in the folder shown.
@@ -117,10 +170,8 @@ class OfficeFlowTest {
             compose.until("office-template:Letter")
             Device.shot("office-new-document")
             compose.onNodeWithTag("office-create").performClick()
-            // The stand-in's first new file after a reset is 100001.
-            compose.webPage("/office/100001")
+            compose.webPage("/office/${idOf("/Documents/Plan.docx")}")
             Device.shot("office-new-opened")
-            assertEquals("/Documents/Plan.docx", item(100001).getString("path"))
             compose.backIfShown()
 
             // From another app: the folder to pick, then Office.
@@ -129,20 +180,24 @@ class OfficeFlowTest {
             oneActivityTookIt(main)
             compose.waitUntilAtLeastOneExists(hasText("Minutes.docx"), 10_000)
             compose.onNodeWithTag("office-import-change").performClick()
-            compose.until("pick:Documents")
-            compose.onNodeWithTag("pick:Documents").performClick()
+            for (step in deep.removePrefix("/").split('/')) {
+                compose.until("pick:$step")
+                compose.onNodeWithTag("pick:$step").performClick()
+            }
             compose.onNodeWithTag("picker-ok").performClick()
             compose.until("office-import-open")
+            // The whole destination, never cut short, and Change still there.
+            destinationShownWhole()
             Device.shot("office-import")
             compose.onNodeWithTag("office-import-open").performClick()
-            compose.webPage("/office/100002")
+            val minutes = idOf("$deep/Minutes.docx")
+            compose.webPage("/office/$minutes")
             Device.shot("office-import-opened")
-            assertEquals("/Documents/Minutes.docx", item(100002).getString("path"))
             // An edit in the editor saves to that file on Hearth.
-            Flows.inPage(scenario, "/office/100002",
+            Flows.inPage(scenario, "/office/$minutes",
                 "document.getElementById('doc').value='minutes, edited';document.getElementById('save').click();true")
             val until = System.currentTimeMillis() + 10_000
-            while (item(100002).getLong("size") != "minutes, edited".length.toLong()) {
+            while (item(minutes).getLong("size") != "minutes, edited".length.toLong()) {
                 check(System.currentTimeMillis() < until) { "the editor's save did not reach Hearth" }
                 Thread.sleep(200)
             }
@@ -152,12 +207,10 @@ class OfficeFlowTest {
             handOver("Minutes.docx", "again")
             compose.until("office-import-open")
             oneActivityTookIt(main)
-            compose.waitUntilAtLeastOneExists(hasText("Documents"), 10_000)
+            destinationShownWhole()
             compose.onNodeWithTag("office-import-open").performClick()
-            compose.webPage("/office/100003")
-            assertEquals("/Documents/Minutes (2).docx", item(100003).getString("path"))
+            compose.webPage("/office/${idOf("$deep/Minutes (2).docx")}")
             compose.backIfShown()
-            compose.row("Minutes (2).docx")
 
             // New Typst document: a letter, opened in the Typst editor
             // at its own address, straight in the editor.
@@ -171,7 +224,7 @@ class OfficeFlowTest {
             compose.onNodeWithTag("typst-create").performClick()
             // Its address as the web view loaded it, ?edit=1 included: the
             // editor, not the pages.
-            compose.webPage("/typst/100004?edit=1")
+            compose.webPage("/typst/${idOf("/Documents/Letter.typ")}?edit=1")
             Device.shot("typst-opened")
             compose.backIfShown()
             compose.row("Letter.typ")

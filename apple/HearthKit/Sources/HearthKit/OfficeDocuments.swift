@@ -140,6 +140,13 @@ public final class OfficeImport: Identifiable {
         folder = store.string(lastFolderKey) ?? "/"
     }
 
+    /// The folder as the person reads it: every folder from My files down
+    /// ("/Documents/Projects" reads "Documents › Projects"), never only
+    /// the last, so a deep one is told from another of the same name.
+    public var folderShown: String {
+        folder.split(separator: "/").joined(separator: " › ")
+    }
+
     /// Whether `url` is a document Hearth takes from other apps: a file of
     /// a kind Office edits (the list the app registers for).
     public static func accepts(_ url: URL) -> Bool {

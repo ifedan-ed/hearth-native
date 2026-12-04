@@ -148,7 +148,9 @@ struct OfficeImportSheet: View {
                     Text("My files").tag("/")
                     ForEach(files.places, id: \.path) { Text($0.name).tag($0.path) }
                     if model.folder != "/" && !files.places.contains(where: { $0.path == model.folder }) {
-                        Text((model.folder as NSString).lastPathComponent).tag(model.folder)
+                        // The whole path, wrapped as it needs: it is what the
+                        // person checks before Open.
+                        Text(model.folderShown).tag(model.folder)
                     }
                 }
                 .accessibilityIdentifier("office.import.folder")

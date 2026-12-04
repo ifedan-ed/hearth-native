@@ -34,7 +34,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.IntentCompat
 import com.danvics.hearth.R
@@ -114,6 +113,10 @@ object OfficeDocs {
         val base = name.trim().ifEmpty { start }
         return if (ext.isEmpty()) base else "$base.$ext"
     }
+
+    /** A folder as the person reads it: every folder from My files
+     *  down ("/Documents/Projects" reads "Documents › Projects"). */
+    fun where(folder: String): String = folder.trim('/').split('/').joinToString(" › ")
 
     /** Whether a file named [name] or of [mime] is one Hearth takes from
      *  other apps: a kind Office edits (the manifest's filter). */
@@ -293,19 +296,26 @@ fun OfficeImportDialog(core: HearthInterface, uri: Uri, onMade: (FileEntry) -> U
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.testTag("office-import-name"))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(painterResource(R.drawable.ic_folder), null)
-                    Text(
-                        if (folder == FilesModel.ROOT) stringResource(R.string.my_files) else folder.substringAfterLast('/'),
-                        style = MaterialTheme.typography.bodyLarge,
-                        // One line, cut short at the largest text sizes:
-                        // Change beside it left the name a few letters a
-                        // line ("Documen", "ts").
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f).padding(start = 12.dp).testTag("office-import-folder"),
-                    )
-                    TextButton(onClick = { picking = true }, enabled = !busy, modifier = Modifier.testTag("office-import-change")) {
+                // The whole destination, every folder on the way, wrapped
+                // onto as many lines as it needs (never cut short: it is
+                // what the person checks before Open); Change beside it,
+                // or on the line below when it does not fit.
+                androidx.compose.foundation.layout.FlowRow(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Row(Modifier.align(Alignment.CenterVertically), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(painterResource(R.drawable.ic_folder), null)
+                        Text(
+                            if (folder == FilesModel.ROOT) stringResource(R.string.my_files) else OfficeDocs.where(folder),
+                            style = MaterialTheme.typography.bodyLarge,
+                            modifier = Modifier.padding(start = 12.dp).testTag("office-import-folder"),
+                        )
+                    }
+                    TextButton(
+                        onClick = { picking = true }, enabled = !busy,
+                        modifier = Modifier.align(Alignment.CenterVertically).testTag("office-import-change"),
+                    ) {
                         Text(stringResource(R.string.change))
                     }
                 }

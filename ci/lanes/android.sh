@@ -845,6 +845,7 @@ live() {
   [ "${HN_ONLY:-}" = dav ] && { live_dav; return; }
   [ "${HN_ONLY:-}" = walk ] && { live_walk; return; }
   [ "${HN_ONLY:-}" = handoff ] && { live_handoff; return; }
+  [ "${HN_ONLY:-}" = typst ] && { live_typst; return; }
   build
   rm -rf "$shots" "$out/budgets.txt"
   adb start-server >/dev/null
@@ -949,6 +950,30 @@ live_dav() {
   origin=$HN_LIVE_ORIGIN instrument live-dav -e class com.danvics.hearth.LiveDav
   adb shell rm -f /data/local/tmp/hearth-live
   system_apps live "Live Hearth Contact" "Live Phone Event" 1796223600000
+  pull_shots
+  halt
+  if [ ${#failed[@]} -gt 0 ]; then echo "failed: ${failed[*]}" >&2; return 1; fi
+}
+
+# live, HN_ONLY=typst: a new Typst document on a phone against live
+# Hearth, opened in Hearth's own Typst editor in the app's web view (the
+# stand-in only draws a placeholder there): its source editor, then its
+# pages drawn in Preview, with a shot of each (LiveTypst; the document is
+# removed by the test).
+live_typst() {
+  build
+  rm -rf "$shots"
+  adb start-server >/dev/null
+  local secret=$root/.work/hearth-live
+  boot phone pixel_7
+  adb install -r -t "$apks/debug/app-debug.apk" >/dev/null
+  adb install -r -t "$apks/androidTest/debug/app-debug-androidTest.apk" >/dev/null
+  ( umask 077; printf '%s\n%s\n' "$HN_LIVE_USER" "$HN_LIVE_PASSWORD" > "$secret" )
+  adb push "$secret" /data/local/tmp/hearth-live >/dev/null
+  rm -f "$secret"
+  mode light
+  origin=$HN_LIVE_ORIGIN instrument live-typst -e class com.danvics.hearth.LiveTypst
+  adb shell rm -f /data/local/tmp/hearth-live
   pull_shots
   halt
   if [ ${#failed[@]} -gt 0 ]; then echo "failed: ${failed[*]}" >&2; return 1; fi
