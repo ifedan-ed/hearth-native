@@ -90,6 +90,9 @@ rm -rf "$stage/ci/eas" && mkdir -p "$stage/ci/eas"
 echo "$commit" > "$stage/ci/eas/commit.txt"
 cp "$here/ci/eas/easignore" "$stage/.easignore"
 eas_project_files "$stage"
+# eas-cli looks for eas.json in every project folder (the Android jobs use
+# none of its profiles).
+cp "$here/ci/eas/eas.json" "$stage/eas.json"
 if [ "$platform" = android ]; then
   cp "$here/ci/eas/android-job.sh" "$stage/ci/eas/"
   mkdir -p "$stage/.eas/workflows"
@@ -111,9 +114,11 @@ if [ "$platform" = android ]; then
     < "$inputs")
   id=$(echo "$out" | jq -r '.id')
   [ -n "$id" ] && [ "$id" != null ] || { echo "EAS did not start a run:" >&2; echo "$out" >&2; exit 1; }
-  echo "run $id: $job of $branch at ${commit:0:12}${HN_ONLY:+ HN_ONLY=$HN_ONLY}${HN_CLASS:+ HN_CLASS=$HN_CLASS}${HN_DEVICE:+ HN_DEVICE=$HN_DEVICE}"
+  # The run's id last, on a line of its own: callers that keep only the
+  # end of the output still get it.
   echo "$out" | jq -r '.url'
   echo "results: ci/eas-fetch.sh --workflow $id"
+  echo "run $id: $job of $branch at ${commit:0:12}${HN_ONLY:+ HN_ONLY=$HN_ONLY}${HN_CLASS:+ HN_CLASS=$HN_CLASS}${HN_DEVICE:+ HN_DEVICE=$HN_DEVICE}"
   exit 0
 fi
 cp "$here/ci/eas/job.sh" "$here/ci/eas/ipa.sh" "$stage/ci/eas/"
@@ -124,7 +129,6 @@ cp "$here/ci/eas/ipa.yml" "$stage/.eas/build/ipa.yml"
 # empty target. Nothing ever builds it.
 cp -R "$here/ci/eas/ios" "$stage/ios"
 cp "$here/ci/eas/apple.yml" "$stage/.eas/build/apple.yml"
-cp "$here/ci/eas/eas.json" "$stage/eas.json"
 (cd "$checkout" && ci/apple/build-core.sh --hash) > "$stage/ci/eas/core-hash.txt"
 
 # A signed build: the release lane writes Hearth's host over the

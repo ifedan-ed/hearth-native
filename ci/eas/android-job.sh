@@ -92,7 +92,11 @@ setup() {
 
   # Rust as core/rust-toolchain.toml pins it; cargo-ndk from the cache
   # when it is there.
-  curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none --no-modify-path
+  # The pinned version is also rustup's default: cargo run outside core/
+  # (cargo install below) needs one.
+  local rust_want
+  rust_want=$(sed -n 's/^channel = "\(.*\)"/\1/p' core/rust-toolchain.toml)
+  curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain "$rust_want" --no-modify-path
   (cd core && rustup toolchain install)
   command -v cargo-ndk || cargo install cargo-ndk --version "$cargo_ndk" --locked
   df -h --output=avail . | tail -1
@@ -185,6 +189,7 @@ pack() {
   for p in .work/out .work/eas-status; do
     [ -e "$p" ] && paths+=("$p")
   done
+  [ ${#paths[@]} -gt 0 ] || { echo "the job left nothing (its setup failed)" >&2; exit 1; }
   tar -czf .work/eas-out.tgz --exclude='*.apk' "${paths[@]}"
   ls -l .work/eas-out.tgz
   [ -f .work/eas-status ] || { echo "the job never ran" >&2; exit 1; }
