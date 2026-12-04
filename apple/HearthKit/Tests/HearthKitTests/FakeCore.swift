@@ -157,6 +157,7 @@ final class FakeCore: HearthProtocol, @unchecked Sendable {
     func retryTransfer(id: Int64) throws { calls.append("retry \(id)") }
     func runTransfers(budgetMs: UInt64, only: [Int64]?) async throws -> TransfersRun { TransfersRun(finished: 0, offline: false, more: false) }
     func saveEdit(path: String, local: String) throws -> Int64 { 1 }
+    func saveOlderEdit(path: String, local: String) throws -> Int64 { 1 }
     func searchHearth(q: String) async throws -> Bool { calls.append("search \(q)"); return true }
     func searchHere(q: String, sort: FileSort, limit: UInt64) throws -> [FileEntry] { found }
     func setFavourite(path: String, on: Bool) async throws { calls.append("favourite \(path) \(on)") }

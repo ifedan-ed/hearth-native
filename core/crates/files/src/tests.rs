@@ -271,8 +271,14 @@ impl Respond for OneFile {
             ("GET", "/api/v1/files/content") => {
                 ResponseTemplate::new(200).insert_header("ETag", format!("\"{}\"", g.0)).set_body_bytes(g.1.clone())
             }
-            ("PUT", "/api/v1/files/content") if g.2 => ResponseTemplate::new(412)
-                .set_body_json(serde_json::json!({"status": 412, "code": "changed", "message": "Changed"})),
+            // A write on a version Hearth has never had (an edit of an
+            // older version) is refused as any stale one is.
+            ("PUT", "/api/v1/files/content")
+                if g.2 || r.headers.get("if-match").is_some_and(|v| v.as_bytes() == b"\"an-older-version\"") =>
+            {
+                ResponseTemplate::new(412)
+                    .set_body_json(serde_json::json!({"status": 412, "code": "changed", "message": "Changed"}))
+            }
             ("PUT", "/api/v1/files/content") => {
                 g.1 = r.body.clone();
                 g.0 = format!("sent{}", g.1.len());
@@ -461,4 +467,33 @@ async fn a_name_from_hearth_never_leaves_the_copy_folder() {
     let held = std::path::PathBuf::from(transfer(&f, id).local);
     assert!(inside(&held, "edits"), "the edit is at {}", held.display());
     assert_eq!(std::fs::read(&target).unwrap(), b"the account", "the file the name pointed at is untouched");
+}
+
+/// An edit the file browser made from an older version than the device
+/// now holds does not go over the newer one: it waits as a conflict, the
+/// copy stays Hearth's, and keeping both sends the edit's bytes. (Saved
+/// as any edit, it replaced the newer version on the device's own word.)
+#[tokio::test]
+async fn an_edit_of_an_older_version_never_replaces_the_newer() {
+    let hearth = OneFile::new("e1", b"hello");
+    let dir = tempfile::tempdir().unwrap();
+    let (_s, f, a) = opened(&hearth, dir.path()).await;
+    // Hearth's file changes and the device learns of it; the edit handed
+    // over now was begun on the first version.
+    hearth.change("e2", b"theirs");
+    f.refresh(&a, "/").await.unwrap();
+    f.open(&a, "/a.txt", &none).await.unwrap();
+    let draft = dir.path().join("draft");
+    std::fs::write(&draft, b"my edit").unwrap();
+    let id = f.save_older_edit("/a.txt", &draft).unwrap();
+    send(&f, &a, None).await;
+    assert_eq!(transfer(&f, id).state, TransferState::Conflict);
+    assert_eq!(hearth.bytes(), b"theirs", "the newer version is still Hearth's file");
+    let c = f.copy("/a.txt").unwrap().unwrap();
+    assert_eq!((c.etag.as_str(), std::fs::read(f.copy_file(&c)).unwrap()), ("e2", b"theirs".to_vec()));
+    assert_eq!(std::fs::read(transfer(&f, id).local).unwrap(), b"my edit", "the edit waits in its own file");
+    f.resolve(id, Resolution::KeepBoth).unwrap();
+    send(&f, &a, None).await;
+    assert_eq!(transfer(&f, id).state, TransferState::Done);
+    assert_eq!(hearth.bytes(), b"my edit");
 }

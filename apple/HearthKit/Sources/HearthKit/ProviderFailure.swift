@@ -64,3 +64,16 @@ public enum ProviderFailure: Equatable, Sendable {
         }
     }
 }
+
+/// What the extension does when the Files app asks again for something
+/// it already asked for (the system repeats a request whose answer it
+/// did not get: the extension was stopped, the answer came too late).
+public enum ProviderRetry {
+    /// The upload already waiting for a new file at `path`, if any: a
+    /// repeated request to create the file goes on with it, where queuing
+    /// its bytes again made a second file on Hearth ("name (2)") or a
+    /// conflict with the first.
+    public static func waitingUpload(to path: String, in transfers: [TransferInfo]) -> Int64? {
+        transfers.first { $0.kind == .upload && $0.remote == path && ($0.state == .queued || $0.state == .failed) }?.id
+    }
+}

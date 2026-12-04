@@ -121,10 +121,16 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension, 
                     return
                 }
                 guard let url else { throw NSFileProviderError(.noSuchItem) }
-                let ids = try queueUploads(core: core, files: [Self.named(url, name)], into: dir)
-                for id in ids { try await Self.send(id, core: core) }
-                _ = try await core.refreshFolder(path: dir)
                 let path = dir == "/" ? "/\(name)" : "\(dir)/\(name)"
+                // The system asks again when it did not get an answer: the
+                // upload queued the first time is gone on with, not doubled.
+                if let waiting = ProviderRetry.waitingUpload(to: path, in: try core.transfers()) {
+                    try await Self.send(waiting, core: core)
+                } else {
+                    let ids = try queueUploads(core: core, files: [Self.named(url, name)], into: dir)
+                    for id in ids { try await Self.send(id, core: core) }
+                }
+                _ = try await core.refreshFolder(path: dir)
                 guard let e = try core.fileEntry(path: path) else { throw NSFileProviderError(.serverUnreachable) }
                 completionHandler(Item(e, parent: catalog.parentIdentifier(e)), [], false, nil)
             } catch {
@@ -164,8 +170,14 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension, 
                     e = catalog.item(id) ?? e
                 }
                 if changedFields.contains(.contents), let newContents {
-                    // Replaces only the version the edit started from.
-                    let transfer = try core.saveEdit(path: e.path, local: newContents.path)
+                    // Replaces only the version the edit started from: the
+                    // one the Files app names (baseVersion). If this device
+                    // has learnt of a newer one since, the edit must not go
+                    // over it unseen: it waits as a conflict.
+                    let current = Item(e, parent: catalog.parentIdentifier(e)).itemVersion.contentVersion
+                    let transfer = version.contentVersion == current
+                        ? try core.saveEdit(path: e.path, local: newContents.path)
+                        : try core.saveOlderEdit(path: e.path, local: newContents.path)
                     try await Self.send(transfer, core: core)
                     e = catalog.item(id) ?? e
                 }

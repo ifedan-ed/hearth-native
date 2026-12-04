@@ -25,6 +25,11 @@ use hearth_core_transfers::{Finished, Progress, Resolution};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+/// The version an edit of an older version is sent on
+/// ([`Files::save_older_edit`]): no file on Hearth has it, so the write
+/// is always refused as changed.
+const OLDER_VERSION: &str = "an-older-version";
+
 /// Room for copies made by opening files (not kept ones): 1 GiB.
 pub const OPENED_ROOM: i64 = 1 << 30;
 
@@ -247,12 +252,37 @@ impl Files {
     /// queued reads. The copy takes the new bytes too, under the etag it
     /// had, so the file opens as edited while the upload waits.
     pub fn save_edit(&self, path: &str, new_bytes: &Path) -> Result<i64, Error> {
+        self.save_edit_on(path, new_bytes, true)
+    }
+
+    /// Saves an edit that was made from an older version than the one
+    /// this device now holds (the system's file browser says which
+    /// version its edit started from): it must not replace the newer
+    /// version nobody looking at the edit has seen. The edit is kept in
+    /// its own file and sent on a version no file on Hearth has, so
+    /// Hearth refuses it and it waits as a conflict for the person to
+    /// settle (keep both, replace, discard). The copy stays Hearth's.
+    pub fn save_older_edit(&self, path: &str, new_bytes: &Path) -> Result<i64, Error> {
+        self.save_edit_on(path, new_bytes, false)
+    }
+
+    /// [`Files::save_edit`] (`current`), or [`Files::save_older_edit`].
+    fn save_edit_on(&self, path: &str, new_bytes: &Path, current: bool) -> Result<i64, Error> {
         let local = |x: std::io::Error| hearth_core_transfers::Error::Local(x.to_string());
         let path = normal(path);
         let e = self.store.entry(&path)?.ok_or(Error::NotCached)?;
-        let base = self.store.copy(&path)?.map(|c| c.etag).unwrap_or(e.etag.clone());
         let held = self.new_edit_file(&e)?;
         std::fs::copy(new_bytes, &held).map_err(local)?;
+        if !current {
+            return match self.transfers.upload(&held, false, &path, OLDER_VERSION, false) {
+                Ok(id) => Ok(id),
+                Err(x) => {
+                    remove_edit_file(&held);
+                    Err(x.into())
+                }
+            };
+        }
+        let base = self.store.copy(&path)?.map(|c| c.etag).unwrap_or(e.etag.clone());
         let dest = self.copy_path(&e);
         if let Some(p) = dest.parent() {
             std::fs::create_dir_all(p).map_err(local)?;
