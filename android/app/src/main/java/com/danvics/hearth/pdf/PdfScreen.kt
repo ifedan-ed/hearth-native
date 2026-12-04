@@ -328,15 +328,17 @@ private fun SearchBar(model: PdfModel, onBack: () -> Unit) {
     )
 }
 
-/** The page in view, "3 of 12"; a tap asks for a page to go to. */
+/** The page in view, "3 of 12"; a tap asks for a page to go to. Dark
+ *  in both themes: it sits on the paper, which is white in both (the
+ *  dark theme's inverse surface is light and vanished on it). */
 @Composable
 private fun PageChip(page: Int, count: Int, modifier: Modifier, onClick: () -> Unit) {
     Surface(
         shape = RoundedCornerShape(50),
-        color = MaterialTheme.colorScheme.inverseSurface.copy(alpha = 0.8f),
+        color = Color.Black.copy(alpha = 0.72f),
         modifier = modifier.padding(12.dp).clickable(onClick = onClick).testTag("pdf-page-chip"),
     ) {
-        Text(stringResource(R.string.pdf_page_of, page + 1, count), color = MaterialTheme.colorScheme.inverseOnSurface,
+        Text(stringResource(R.string.pdf_page_of, page + 1, count), color = Color.White,
             style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
     }
 }
