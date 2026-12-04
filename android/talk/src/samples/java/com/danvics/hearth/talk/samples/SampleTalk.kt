@@ -280,8 +280,6 @@ class SampleTalk(
         /** The call address the sample calls give (CallScreen shows the
          *  sample video stills instead of LiveKit for it). */
         const val SAMPLE_CALL_URL = "sample:"
-        /** The recent photos of the attach sheet (RECENT in the mockups). */
-        val RECENT = listOf("scene_sunset", "scene_food", "scene_mountains", "scene_city", "scene_flowers", "scene_beach", "scene_cake")
 
         private val ADA = Person(2, "Ada Okafor", "ada")
         private val PEOPLE = listOf(

@@ -23,6 +23,16 @@ have it, and the lane must, so:
   android-ui, GitHub's android workflow) build with on, for
   LiveTransferSpeed, and check that side. A separate off pass in every
   debug lane cost about 7 minutes on EAS and was dropped.
+## Talk's photos (2026-12-04)
+
+Before Google Play's review (its photo and video permissions policy):
+Hearth Talk for Android asks no permission to the device's photos. The
+attach sheet is Camera, Photo library and Files; Photo library is the
+system's photo picker (PickMultipleVisualMedia), which hands over only
+what the person picks and needs no permission. The strip of recent
+photos, which read MediaStore under READ_MEDIA_IMAGES, is gone with it.
+ci/lanes/android.sh fails a Talk build that declares READ_MEDIA_IMAGES,
+READ_MEDIA_VISUAL_USER_SELECTED or READ_EXTERNAL_STORAGE.
 
 ## In-app updates (2026-12-01)
 
@@ -51,10 +61,20 @@ silently.
   required). The system's confirmation always shows and Android installs
   only over the same signing key. iOS (ad hoc builds): Install opens
   Hearth's short-lived itms-services link; iOS asks.
-- Store builds have no updater, one explicit rule per platform. Android:
-  the installer package name; an app Google Play installed
-  (`com.android.vending`) is Play's to update (its policy, its key); any
-  other install has the updater. Apple: a build setting, `HEARTH_UPDATER`,
+- Store builds have no updater, one explicit rule per platform, decided
+  when the app is built. Android (2026-12-04, before Play's review; it
+  replaced a check of the installer package at run time, which left
+  REQUEST_INSTALL_PACKAGES in Play's build): Gradle's required
+  `hearth.distribution`, no default. `direct` (the APK on Get the apps,
+  and every debug, benchmark and test build) has the updater and the
+  permission; `play` (fastlane's play lane, the AAB) is Play's to update
+  (its policy, its key): BuildConfig.HEARTH_DISTRIBUTION turns the
+  updater off (updates/Distribution.kt) and src/play/AndroidManifest.xml
+  removes the permission and the installation receiver from the merged
+  manifest. fastlane's release lane names `direct`, its play lane `play`
+  and checks the AAB has no such permission; ci/lanes/android.sh's
+  release and play steps dump both builds' permissions and fail on a
+  wrong one. Hearth Talk has no updater and never the permission. Apple: a build setting, `HEARTH_UPDATER`,
   `NO` in Hearth.xcconfig (what Xcode Cloud's App Store and TestFlight
   archives read), and set for each type by the release lane
   (fastlane/Fastfile: `YES` for adhoc, `NO` for appstore; CI.xcconfig

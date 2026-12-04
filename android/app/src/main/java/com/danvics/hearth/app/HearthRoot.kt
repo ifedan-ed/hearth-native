@@ -251,13 +251,11 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
     val accounts: SystemAccountModel = viewModel(key = "accounts-${services.origin}-${s.epoch}") {
         SystemAccountModel(app as android.app.Application, services.hearth, s.account, services.origin)
     }
-    // The in-app updater (none for a build Play installed), one per start
-    // of the screen: Hearth is asked at start and whenever the app comes
-    // back (the core asks at most once a day); an installation the system
-    // ended without installing is offered again.
-    // Read once (a call into the package manager), not at every recomposition.
-    val updatesOn = remember { Distribution.updatesOn(app) }
-    val updates: UpdateModel? = if (updatesOn) {
+    // The in-app updater (none in Google Play's build: Distribution), one
+    // per start of the screen: Hearth is asked at start and whenever the
+    // app comes back (the core asks at most once a day); an installation
+    // the system ended without installing is offered again.
+    val updates: UpdateModel? = if (Distribution.current.updater) {
         viewModel(key = "updates-${s.epoch}") {
             val dir = java.io.File(app.cacheDir, "updates").path
             UpdateModel(services.updater(LaunchOrigin.releaseKey(app)), SystemInstaller(app), dir)

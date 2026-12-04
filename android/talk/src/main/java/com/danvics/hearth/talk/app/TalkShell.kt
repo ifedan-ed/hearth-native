@@ -31,7 +31,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -44,7 +43,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.danvics.hearth.talk.R
-import com.danvics.hearth.talk.attach.AttachModel
 import com.danvics.hearth.talk.attach.AttachSheet
 import com.danvics.hearth.talk.call.CallModel
 import com.danvics.hearth.talk.call.CallScreen
@@ -64,7 +62,6 @@ import com.danvics.hearth.talk.platform.Media
 import com.danvics.hearth.talk.settings.SettingsScreen
 import com.danvics.hearth.talk.ui.talkColours
 import java.time.ZoneId
-import kotlinx.coroutines.launch
 
 /** Width from which the list and the open chat stand side by side. */
 private val WIDE = 600.dp
@@ -139,7 +136,7 @@ private fun Shell(parts: TalkParts, server: String, answer: CallArgs?, onSignOut
         val chat: @Composable (Long, Boolean) -> Unit = { id, showBack ->
             val model: ChatModel = viewModel(key = "chat-$id") { ChatModel(talk, times, id) }
             BackHandler(enabled = showBack) { open = null }
-            ChatHost(model, times, pictures, parts, list, showBack, onBack = { open = null }) { video ->
+            ChatHost(model, times, pictures, list, showBack, onBack = { open = null }) { video ->
                 model.ui.value.room?.let { startCall(it.id, it.name, video) }
             }
         }
@@ -212,15 +209,17 @@ private fun NavBar(place: Place, list: ChatListModel, modifier: Modifier, onPlac
     }
 }
 
-/** The chat with its attach sheet, camera, photo picker and file picker. */
+/**
+ * The chat with its attach sheet, camera, photo picker and file picker.
+ * Photos come only through the system's photo picker (no permission).
+ */
 @Composable
 private fun ChatHost(
-    model: ChatModel, times: Times, pictures: Pictures, parts: TalkParts, list: ChatListModel,
+    model: ChatModel, times: Times, pictures: Pictures, list: ChatListModel,
     showBack: Boolean, onBack: () -> Unit, onCall: (Boolean) -> Unit,
 ) {
     val context = LocalContext.current
     var attaching by remember { mutableStateOf(false) }
-    val attach = remember { AttachModel(emptyList()) }
     var shot by remember { mutableStateOf<java.io.File?>(null) }
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
         shot?.let { f -> if (ok) model.sendFile(Media.picked(f, "image/jpeg")) else f.delete() }
@@ -229,10 +228,6 @@ private fun ChatHost(
     fun send(uris: List<Uri>) = uris.forEach { u -> Media.copy(context, u)?.let(model::sendFile) }
     val library = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { send(it) }
     val files = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { send(it) }
-    val scope = rememberCoroutineScope()
-    val askPhotos = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
-        scope.launch { attach.setRecent(parts.recent()) }
-    }
     val takePhoto = {
         attaching = false
         val (f, uri) = Media.cameraTarget(context)
@@ -245,23 +240,10 @@ private fun ChatHost(
         onAttach = { attaching = true }, onCamera = takePhoto,
     )
     if (attaching) {
-        LaunchedEffect(Unit) {
-            val recent = parts.recent()
-            attach.setRecent(recent)
-            // The strip needs the photos permission; asked once it is wanted.
-            if (recent.isEmpty() && !Media.maySeePhotos(context)) askPhotos.launch(Media.photosPermission)
-        }
         AttachSheet(
-            attach, onDismiss = { attaching = false }, onCamera = takePhoto,
+            onDismiss = { attaching = false }, onCamera = takePhoto,
             onLibrary = { attaching = false; library.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) },
             onFiles = { attaching = false; files.launch(arrayOf("*/*")) },
-            onSend = { chosen ->
-                attaching = false
-                chosen.forEach { p ->
-                    val picked = if (p.startsWith("content://")) Media.copy(context, Uri.parse(p)) else Media.picked(java.io.File(p), "image/png")
-                    picked?.let(model::sendFile)
-                }
-            },
         )
     }
 }

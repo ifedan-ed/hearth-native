@@ -44,7 +44,7 @@ fun interface Installer {
  * and when the app comes back; the core asks Hearth at most once a day)
  * and, on [install], downloads the build and checks its size and SHA-256
  * before [installer] sees it. Nothing installs without the system's own
- * confirmation. A store build has no model (Distribution).
+ * confirmation. Google Play's build has no model (Distribution).
  */
 class UpdateModel(
     private val updater: UpdaterInterface,

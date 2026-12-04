@@ -339,16 +339,20 @@ with cargo-ndk and writes the Kotlin bindings from it, so neither is
 committed:
 
     cd android
-    gradle -Phearth.abis=x86_64 -Phearth.speedLane=off assembleDebug testDebugUnitTest
+    gradle -Phearth.abis=x86_64 -Phearth.distribution=direct -Phearth.speedLane=off assembleDebug testDebugUnitTest
 
 `hearth.abis` names the device ABIs to build the core for (`arm64-v8a`,
-`x86_64`, or both, comma-separated). `hearth.speedLane` is `on` or `off`
-and must be given: `on` builds the core with its `speed-lane` feature, a
-test-only switch that makes downloads one stream so the live speed lane
-can compare it with ranges; `off` leaves it out, and releases always use
-`off`. Every build checks the result (`coreSwitchCheck`): the switch's
-symbol in each ABI's library and its Kotlin binding must be there when
-`on` and absent when `off`, or the build fails. The lane:
+`x86_64`, or both, comma-separated). `hearth.distribution` names where
+the build is installed from: `direct` (the APK on Get the apps, adb, and
+every debug and test build) has the in-app updater and
+REQUEST_INSTALL_PACKAGES; `play` (Google Play's AAB) has neither.
+`hearth.speedLane` is `on` or `off`: `on` builds the core with its
+`speed-lane` feature, a test-only switch that makes downloads one stream
+so the live speed lane can compare it with ranges; `off` leaves it out,
+and releases always use `off`. Every build checks the result
+(`coreSwitchCheck`): the switch's symbol in each ABI's library and its
+Kotlin binding must be there when `on` and absent when `off`, or the
+build fails. All three are required, with no default. The lane:
 
     ci/lanes/android.sh build      debug, benchmark and test APKs, lint
     ci/lanes/android.sh test       JVM tests (the bindings against the stand-in)
@@ -369,7 +373,10 @@ symbol in each ABI's library and its Kotlin binding must be there when
                                    the Copilot's flow alone, and its budgets;
                                    HN_ONLY=tasks: Tasks' flow and its budgets,
                                    the same way)
-    ci/lanes/android.sh release    the release APK (arm64-v8a, R8), unsigned
+    ci/lanes/android.sh release    the release APK (arm64-v8a, R8), unsigned, and
+                                   the check of its permissions
+    ci/lanes/android.sh play       both apps' Google Play AABs, unsigned, and the
+                                   check that neither can install apps
     ci/lanes/android.sh live       the debug build against a real Hearth with a test
                                    account (HN_LIVE_ORIGIN, HN_LIVE_USER,
                                    HN_LIVE_PASSWORD; HN_LIVE_RELEASE_APK also checks
@@ -391,8 +398,10 @@ Updates: an APK installed from Hearth checks Hearth for a newer signed
 build at start and once a day. Settings then shows Update available with
 Update: the core downloads the build and checks its size and SHA-256
 against the signed manifest, and Android's own installer asks to confirm
-(it installs only over an app signed with the same key). An app installed
-from Google Play has no updater. The trusted public key is
+(it installs only over an app signed with the same key). Google Play's
+build has no updater and no permission to install apps: Gradle's
+`hearth.distribution` (`direct` or `play`, required) decides it when the
+app is built. The trusted public key is
 `hearthReleaseKey` in `android/app/build.gradle.kts`. Updates come from
 the Hearth the app is signed in to; one with no releases offers none.
 
@@ -426,8 +435,9 @@ docs/design.md (Hearth Talk) has the look.
   copy, forward or delete. One bar: attach, the field with the camera,
   and the microphone (hold to record a voice note, AAC) that becomes Send.
   The bar rides on the keyboard.
-- Attach: the newest photos (chosen in order), Camera, Photo library and
-  Files (the system's picker, where Hearth is one of the places).
+- Attach: Camera, Photo library (the system's photo picker, so the app
+  holds no permission to the phone's photos) and Files (the system's
+  picker, where Hearth is one of the places).
 - Calls: LiveKit, end-to-end encrypted with the call's key from the core,
   in the system's own call handling (a self-managed ConnectionService:
   the full-screen incoming call, headsets, the audio route); the other
@@ -785,8 +795,9 @@ Release builds run on GitHub's runners with fastlane
   release certificate, and then a Maestro flow
   (`flows/maestro/release-smoke.yaml`) installs the signed APK on GitHub's
   emulator and checks that it starts on its sign-in screen. On request,
-  the same build is also uploaded as an AAB to Google Play's internal
-  track as a draft.
+  the app's Google Play build (`hearth.distribution=play`: no in-app
+  updater, no REQUEST_INSTALL_PACKAGES, checked in the AAB) is also
+  uploaded as an AAB to a Google Play track as a draft.
 - iOS: the iPhone and iPad app, signed ad hoc for the registered devices
   or for the App Store (TestFlight through pilot), with one profile per
   target made through the App Store Connect API. codesign verifies it deep

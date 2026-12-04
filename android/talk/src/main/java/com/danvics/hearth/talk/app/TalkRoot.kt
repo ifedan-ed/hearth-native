@@ -23,7 +23,6 @@ import com.danvics.hearth.talk.model.CoreTalk
 import com.danvics.hearth.talk.model.KeyState
 import com.danvics.hearth.talk.model.TalkEvent
 import com.danvics.hearth.talk.platform.CallPush
-import com.danvics.hearth.talk.platform.Media
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -130,7 +129,6 @@ private fun SignedIn(talk: CoreTalk, name: String, origin: String, passkeys: Pas
     val parts = remember(talk) {
         TalkParts(
             talk, name, null,
-            recent = { withContext(Dispatchers.IO) { Media.recent(context) } },
             newCall = { LiveKitEngine(context).let { it to it } },
         )
     }
