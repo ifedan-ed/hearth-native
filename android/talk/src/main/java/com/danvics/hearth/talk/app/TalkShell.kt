@@ -26,6 +26,7 @@ import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -64,6 +65,7 @@ import com.danvics.hearth.talk.platform.Media
 import com.danvics.hearth.talk.settings.SettingsScreen
 import com.danvics.hearth.talk.ui.talkColours
 import java.time.ZoneId
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 
 /** Width from which the list and the open chat stand side by side. */
@@ -76,23 +78,34 @@ enum class Place { Chats, Calls, Settings }
 data class CallArgs(val roomId: Long, val name: String, val video: Boolean, val callId: Long?)
 
 /**
+ * The call on the screen, held by the process and not by the activity: a
+ * rotation keeps the call's screen (its model is the activity's view
+ * model, which outlives it too), and a new process starts with none, so
+ * no call is ever joined again from saved state or an intent read twice.
+ * The shell clears it when it goes for good.
+ */
+internal object OnCall {
+    val args = MutableStateFlow<CallArgs?>(null)
+}
+
+/**
  * The signed-in app: the navigation bar (Chats, Calls, Settings), the
  * open chat over the list on a phone or beside it on a tablet, New chat,
  * the attach sheet and the call. Calls go through the system's call
  * handling (Calls); the core's incoming calls ring there.
  */
 @Composable
-fun TalkShell(parts: TalkParts, server: String, answer: CallArgs?, onSignOut: () -> Unit) {
+fun TalkShell(parts: TalkParts, server: String, onSignOut: () -> Unit) {
     val tone = parts.tone
     if (tone != null) {
-        androidx.compose.runtime.CompositionLocalProvider(com.danvics.hearth.talk.ui.LocalTone provides tone) { Shell(parts, server, answer, onSignOut) }
+        androidx.compose.runtime.CompositionLocalProvider(com.danvics.hearth.talk.ui.LocalTone provides tone) { Shell(parts, server, onSignOut) }
     } else {
-        Shell(parts, server, answer, onSignOut)
+        Shell(parts, server, onSignOut)
     }
 }
 
 @Composable
-private fun Shell(parts: TalkParts, server: String, answer: CallArgs?, onSignOut: () -> Unit) {
+private fun Shell(parts: TalkParts, server: String, onSignOut: () -> Unit) {
     val talk = parts.talk
     val context = LocalContext.current
     val times = remember { Times(ZoneId.systemDefault(), System::currentTimeMillis) }
@@ -101,7 +114,12 @@ private fun Shell(parts: TalkParts, server: String, answer: CallArgs?, onSignOut
     var place by rememberSaveable { mutableStateOf(Place.Chats) }
     var open by rememberSaveable { mutableStateOf<Long?>(null) }
     var newChat by rememberSaveable { mutableStateOf(false) }
-    var call by remember { mutableStateOf(answer) }
+    val call by OnCall.args.collectAsState()
+    // The shell gone for good (signed out, the activity closed; not a
+    // rotation): its call's screen goes with it.
+    DisposableEffect(talk) {
+        onDispose { if ((context as? android.app.Activity)?.isChangingConfigurations != true) OnCall.args.value = null }
+    }
 
     // The core's incoming calls ring in the system; its answers come back.
     LaunchedEffect(talk) {
@@ -111,21 +129,19 @@ private fun Shell(parts: TalkParts, server: String, answer: CallArgs?, onSignOut
     val request by Calls.requests.collectAsState()
     LaunchedEffect(request) {
         when (val r = request) {
-            is Calls.Request.Answer -> call = CallArgs(r.roomId, r.name, r.video, r.callId)
+            is Calls.Request.Answer -> OnCall.args.value = CallArgs(r.roomId, r.name, r.video, r.callId)
             is Calls.Request.Decline -> runCatching { talk.declineCall(r.roomId, r.callId) }
             else -> Unit
         }
         if (request !is Calls.Request.HangUp) Calls.requests.value = null
     }
-    LaunchedEffect(answer) { answer?.let { call = it } }
-
     val startCall = { roomId: Long, name: String, video: Boolean ->
         Calls.outgoing(context, roomId, name, video)
-        call = CallArgs(roomId, name, video, null)
+        OnCall.args.value = CallArgs(roomId, name, video, null)
     }
 
     call?.let { args ->
-        CallHost(parts, args, pictures) { call = null }
+        CallHost(parts, args, pictures) { OnCall.args.value = null }
         return
     }
     if (newChat) {
@@ -153,7 +169,7 @@ private fun Shell(parts: TalkParts, server: String, answer: CallArgs?, onSignOut
                 when (place) {
                     Place.Chats -> ChatListScreen(list, parts.accountName, parts.accountPicture, pictures, open, { open = it.id }, { place = Place.Settings }, bar)
                     Place.Calls -> CallsScreen(list, pictures, bar, { r, video -> startCall(r.id, r.name, video) }) { r ->
-                        r.call?.let { c -> call = CallArgs(r.id, r.name, c.video, c.id) }
+                        r.call?.let { c -> OnCall.args.value = CallArgs(r.id, r.name, c.video, c.id) }
                     }
                     Place.Settings -> SettingsScreen(parts.accountName, parts.accountPicture, server, bar, onSignOut)
                 }

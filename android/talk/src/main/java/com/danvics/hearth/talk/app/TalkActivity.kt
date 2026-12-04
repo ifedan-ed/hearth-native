@@ -5,9 +5,6 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import com.danvics.hearth.platform.CredentialManagerPasskeys
 import com.danvics.hearth.signin.ServerChoice
 import com.danvics.hearth.signin.ServerScreen
@@ -20,17 +17,18 @@ import com.danvics.hearth.talk.ui.TalkTheme
  * arrives in onNewIntent). Edge to edge; everything else is Compose. With
  * no server yet it shows the Server field; the test builds' sample chats
  * open with the `hearth.talk.samples` extra (Samples).
+ *
+ * It is the launcher's activity, so any app can start it with any
+ * extras: the only extra it acts on is the ringing call's own answer
+ * token ([Calls.answer]), which nothing outside this process knows.
  */
 class TalkActivity : ComponentActivity() {
-    /** A call answered from the system (its notification), for the shell. */
-    private var answer by mutableStateOf<CallArgs?>(null)
-
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        answer = answered(intent)
+        answered(intent)
         Samples.of(this, intent)?.let { parts ->
-            setContent { TalkTheme("") { TalkShell(parts, SAMPLE_SERVER, answer, onSignOut = {}) } }
+            setContent { TalkTheme("") { TalkShell(parts, SAMPLE_SERVER, onSignOut = {}) } }
             return
         }
         val origin = ServerChoice.chosen(this) ?: run {
@@ -39,24 +37,25 @@ class TalkActivity : ComponentActivity() {
         }
         val core = (application as TalkApplication).services(origin)
         val passkeys = CredentialManagerPasskeys(this)
-        setContent { TalkRoot(core, passkeys, answer, onServerKept = ::recreate) }
+        setContent { TalkRoot(core, passkeys, onServerKept = ::recreate) }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        answered(intent)?.let { answer = it }
+        answered(intent)
     }
 
-    /** The call [intent] answers (Answer on the incoming call's notification). */
-    private fun answered(intent: Intent): CallArgs? {
-        if (!intent.getBooleanExtra(Calls.EXTRA_ANSWER, false)) return null
-        Calls.stopRinging(this)
-        Calls.connection.value?.setActive()
-        return CallArgs(
-            intent.getLongExtra(Calls.EXTRA_ROOM, 0), intent.getStringExtra(Calls.EXTRA_NAME).orEmpty(),
-            intent.getBooleanExtra(Calls.EXTRA_VIDEO, false), intent.getLongExtra(Calls.EXTRA_CALL, 0),
-        )
+    /**
+     * Answer on the incoming call's notification: [intent] carries the
+     * ringing call's token, and the shell opens the call the system then
+     * asks for (Calls.requests). The token is read once: the activity
+     * made again (a rotation) answers nothing a second time.
+     */
+    private fun answered(intent: Intent) {
+        val token = intent.getStringExtra(Calls.EXTRA_ANSWER) ?: return
+        intent.removeExtra(Calls.EXTRA_ANSWER)
+        Calls.answer(this, token)
     }
 
     private companion object {

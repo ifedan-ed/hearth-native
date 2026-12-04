@@ -58,7 +58,7 @@ import com.danvics.hearth.talk.ui.talkColours
  * the core's (CoreTalk).
  */
 @Composable
-fun TalkRoot(core: TalkCore, passkeys: PasskeyPrompt, answer: CallArgs?, onServerKept: () -> Unit) {
+fun TalkRoot(core: TalkCore, passkeys: PasskeyPrompt, onServerKept: () -> Unit) {
     val session: SessionModel = viewModel(key = "session-${core.origin}") { SessionModel(core.hearth, core.events) }
     val state by session.session.collectAsState()
     val signedIn = state as? SessionState.SignedIn
@@ -94,7 +94,7 @@ fun TalkRoot(core: TalkCore, passkeys: PasskeyPrompt, answer: CallArgs?, onServe
                         null
                     }
                 }
-                if (talk == null) Unavailable() else SignedIn(talk, s.account.displayName, core.origin, passkeys, answer, session::signOut)
+                if (talk == null) Unavailable() else SignedIn(talk, s.account.displayName, core.origin, passkeys, session::signOut)
             }
         }
     }
@@ -106,7 +106,7 @@ fun TalkRoot(core: TalkCore, passkeys: PasskeyPrompt, answer: CallArgs?, onServe
  * device has no key and Hearth keeps no sealed copy, the passkey opens it.
  */
 @Composable
-private fun SignedIn(talk: CoreTalk, name: String, origin: String, passkeys: PasskeyPrompt, answer: CallArgs?, onSignOut: () -> Unit) {
+private fun SignedIn(talk: CoreTalk, name: String, origin: String, passkeys: PasskeyPrompt, onSignOut: () -> Unit) {
     val context = LocalContext.current
     var key by remember { mutableStateOf(talk.keyState()) }
     LaunchedEffect(talk) {
@@ -134,7 +134,7 @@ private fun SignedIn(talk: CoreTalk, name: String, origin: String, passkeys: Pas
             newCall = { LiveKitEngine(context).let { it to it } },
         )
     }
-    TalkShell(parts, origin.removePrefix("https://"), answer, onSignOut)
+    TalkShell(parts, origin.removePrefix("https://"), onSignOut)
 }
 
 /** The passkey opens Talk's key (its PRF output, through Credential Manager). */

@@ -50,11 +50,19 @@ object Calls {
     private const val RING_ID = 41
     const val ONGOING_ID = 42
 
-    /** Extras of the activity's intent that open a call. */
+    /** What Telecom carries about a call to the connection service. */
     const val EXTRA_ROOM = "talk.call.room"
     const val EXTRA_CALL = "talk.call.id"
     const val EXTRA_VIDEO = "talk.call.video"
     const val EXTRA_NAME = "talk.call.name"
+
+    /**
+     * The one extra of the activity's intent that answers a call: the
+     * ringing call's own token ([TalkConnection.answerToken]), put there
+     * by its notification's Answer. The activity is the launcher's and so
+     * open to every app: the call's ids are never read from an intent,
+     * only from the call ringing in this process.
+     */
     const val EXTRA_ANSWER = "talk.call.answer"
 
     /** The call the system knows of now (one at a time). */
@@ -108,6 +116,22 @@ object Calls {
         }
     }
 
+    /**
+     * Answer on the ringing call's notification, as the activity's intent
+     * brought it: taken only when [token] is the token of the call ringing
+     * now. The call's room, id and video come from that call. Anything
+     * else (another app's intent, an intent read again after the call was
+     * answered or ended) does nothing. True when the call was answered.
+     */
+    fun answer(context: Context, token: String?): Boolean {
+        val c = current.value?.takeIf { it.state == Connection.STATE_RINGING } ?: return false
+        if (!AnswerToken.matches(token, c.answerToken)) return false
+        stopRinging(context)
+        c.setActive()
+        requests.value = Request.Answer(c.roomId, c.callId, c.name, c.video)
+        return true
+    }
+
     /** The call is connected (the screen's model reached Live): the
      *  system marks it active and the foreground service holds it. */
     fun active(context: Context) {
@@ -139,14 +163,12 @@ object Calls {
 
     /** The full-screen call notification of a ringing call: Answer and Decline. */
     internal fun ring(context: Context, c: TalkConnection) {
+        // Opening shows the app; Answer also carries the call's token,
+        // which only this process knows (Calls.answer).
         val open = { answer: Boolean, code: Int ->
-            PendingIntent.getActivity(
-                context, code,
-                Intent(context, TalkActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                    .putExtra(EXTRA_ROOM, c.roomId).putExtra(EXTRA_CALL, c.callId).putExtra(EXTRA_VIDEO, c.video)
-                    .putExtra(EXTRA_NAME, c.name).putExtra(EXTRA_ANSWER, answer),
-                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-            )
+            val intent = Intent(context, TalkActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            if (answer) intent.putExtra(EXTRA_ANSWER, c.answerToken)
+            PendingIntent.getActivity(context, code, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         }
         val decline = PendingIntent.getService(
             context, 3, Intent(context, CallService::class.java).setAction(CallService.DECLINE),
@@ -224,6 +246,16 @@ object Calls {
     }
 }
 
+/**
+ * Whether an Answer intent's token is the ringing call's: both present
+ * and equal (compared in constant time).
+ */
+internal object AnswerToken {
+    fun matches(offered: String?, ringing: String?): Boolean =
+        !offered.isNullOrEmpty() && !ringing.isNullOrEmpty() &&
+            java.security.MessageDigest.isEqual(offered.toByteArray(), ringing.toByteArray())
+}
+
 /** One call as the system sees it. */
 class TalkConnection(
     private val context: Context,
@@ -232,6 +264,10 @@ class TalkConnection(
     val name: String,
     val video: Boolean,
 ) : Connection() {
+    /** What this call's Answer intent must carry: random, made with the
+     *  call, kept in memory only. */
+    val answerToken: String = java.util.UUID.randomUUID().toString()
+
     init {
         connectionProperties = PROPERTY_SELF_MANAGED
         audioModeIsVoip = true
