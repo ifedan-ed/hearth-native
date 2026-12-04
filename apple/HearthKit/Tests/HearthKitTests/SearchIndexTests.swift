@@ -8,7 +8,7 @@ import Testing
 @testable import HearthKit
 
 /// The system's index in memory: what it holds, and what was asked of it.
-actor MemoryIndex: SystemIndex {
+actor MemoryFilesIndex: SystemIndex {
     private(set) var held: [String: IndexedFile] = [:]
     private(set) var puts = 0
     private(set) var removes = 0
@@ -86,7 +86,7 @@ struct SearchIndexerTests {
         core.lists[.recent] = [listed("/Photos/sea.jpg", preview: true, mtime: 86_400_000), listed("/a.txt")]
         core.lists[.favourites] = [listed("/Docs", dir: true)]
         core.thumbnails = ["/Photos/sea.jpg": "/thumbs/7-e-96"]
-        let index = MemoryIndex()
+        let index = MemoryFilesIndex()
         let passes = Counter()
         let indexer = SearchIndexer(core: core, index: index, record: recordFile(), indexed: { passes.add() })
 
@@ -118,7 +118,7 @@ struct SearchIndexerTests {
     @Test func theRecordOutlivesTheProcessAndEverythingIsPutAgainAfterAWeek() async {
         let core = FakeCore()
         core.lists[.recent] = [listed("/a.txt"), listed("/b.txt")]
-        let index = MemoryIndex()
+        let index = MemoryFilesIndex()
         let record = recordFile()
         let clock = Clock(Date(timeIntervalSince1970: 1_000_000))
         await SearchIndexer(core: core, index: index, record: record, now: clock.now).run()
@@ -141,7 +141,7 @@ struct SearchIndexerTests {
     @Test func aRefusedPutIsTriedAgain() async {
         let core = FakeCore()
         core.lists[.recent] = [listed("/a.txt")]
-        let index = MemoryIndex()
+        let index = MemoryFilesIndex()
         let indexer = SearchIndexer(core: core, index: index, record: recordFile())
         await index.fail(true)
         await indexer.run()
@@ -155,7 +155,7 @@ struct SearchIndexerTests {
         let core = FakeCore()
         core.lists[.recent] = (0..<400).map { listed("/r\($0).txt") }
         core.lists[.favourites] = (0..<400).map { listed("/f\($0).txt") }
-        let index = MemoryIndex()
+        let index = MemoryFilesIndex()
         await SearchIndexer(core: core, index: index, record: recordFile()).run()
         let held = await index.held
         #expect(held.count == SearchIndexer.limit && SearchIndexer.limit == 500)
@@ -165,7 +165,7 @@ struct SearchIndexerTests {
     @Test func signOutAndWipeClearEverything() async {
         let core = FakeCore()
         core.lists[.recent] = [listed("/a.txt")]
-        let index = MemoryIndex()
+        let index = MemoryFilesIndex()
         let record = recordFile()
         let indexer = SearchIndexer(core: core, index: index, record: record)
         await indexer.run()
@@ -190,7 +190,7 @@ struct SearchIndexerTests {
     @Test func aBurstOfChangesIsOnePassAfterTheyHaveSettled() async {
         let core = FakeCore()
         core.lists[.recent] = [listed("/a.txt")]
-        let index = MemoryIndex()
+        let index = MemoryFilesIndex()
         let indexer = SearchIndexer(core: core, index: index, record: recordFile(), settle: .milliseconds(80))
         for _ in 0..<20 { indexer.changed() }
         // Not at once: the start of the app is never a pass.
