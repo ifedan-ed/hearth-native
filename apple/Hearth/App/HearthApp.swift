@@ -38,6 +38,10 @@ struct HearthApp: App {
                         }
                     }
                     .task { await TransferBudget.runIfAsked(app) }
+                    // Test builds: a note opened at start (its budgets).
+                    .task {
+                        if let id = LaunchSettings.testOpenNote { NoteRequests.shared.ask(id == "list" ? .show : .open(id)) }
+                    }
                     // The updater asks at start, at a sign-in and whenever
                     // the app comes to the front (the core asks Hearth at
                     // most once a day); only signed in, as Hearth answers.

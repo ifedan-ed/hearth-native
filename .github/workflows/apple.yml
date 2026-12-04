@@ -18,6 +18,17 @@ name: apple
 on:
   push:
   workflow_dispatch:
+    inputs:
+      # A run by hand may limit the UI tests to some devices (a JSON list,
+      # e.g. ["iphone"]) and leave out the live check, so the macOS
+      # runners do only what is needed.
+      devices:
+        description: The devices of the full job, as a JSON list
+        default: '["iphone", "ipad", "mac"]'
+      live:
+        description: Run the live check
+        type: boolean
+        default: true
 
 concurrency:
   group: apple-${{ github.ref }}
@@ -157,7 +168,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        device: [iphone, ipad, mac]
+        device: ${{ fromJSON(inputs.devices || '["iphone", "ipad", "mac"]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/pdf-engine
@@ -231,7 +242,7 @@ jobs:
           retention-days: 14
 
   live:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && inputs.live
     needs: quick
     runs-on: macos-26
     strategy:
