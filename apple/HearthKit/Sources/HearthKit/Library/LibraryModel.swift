@@ -247,11 +247,6 @@ public final class LibraryModel {
     }
 }
 
-extension FileEntry {
-    /// A PDF.
-    public var isPdf: Bool { mime == "application/pdf" || (name as NSString).pathExtension.lowercased() == "pdf" }
-}
-
 /// How a Library file's row and card read, as the web writes them.
 public struct LibraryFormat: Sendable {
     public let locale: Locale
