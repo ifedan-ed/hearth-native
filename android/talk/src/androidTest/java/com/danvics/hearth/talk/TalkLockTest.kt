@@ -59,16 +59,33 @@ class TalkLockTest {
             } finally {
                 // No PIN again, the screen on and the lock screen away, so
                 // the flows after this one start as they always do.
-                device.executeShellCommand("locksettings clear --old $PIN")
-                device.wakeUp()
-                device.executeShellCommand("wm dismiss-keyguard")
-                Thread.sleep(1_000)
-                check(!keyguard.isKeyguardLocked) { "the device stayed locked after the lock test" }
+                unlock(device, keyguard)
             }
         }
     }
 
+    /** The PIN gone and the lock screen away again: asked for until the
+     *  system says so. One request is not enough on a loaded emulator (the
+     *  first x86 run left the device locked, and every flow after this
+     *  test failed with it): the PIN is cleared, the screen woken and the
+     *  keyguard dismissed (as the lane does after a boot: the menu key)
+     *  each half second until the device is unlocked. */
+    private fun unlock(device: UiDevice, keyguard: KeyguardManager) {
+        val end = System.currentTimeMillis() + UNLOCK_WAIT_MS
+        do {
+            device.executeShellCommand("locksettings clear --old $PIN")
+            device.wakeUp()
+            device.executeShellCommand("wm dismiss-keyguard")
+            device.executeShellCommand("input keyevent 82")
+            Thread.sleep(500)
+        } while (keyguard.isKeyguardLocked && System.currentTimeMillis() < end)
+        check(!keyguard.isKeyguardLocked) { "the device stayed locked after the lock test" }
+    }
+
     private companion object {
+        /** How long the lock screen gets to go away after the test. */
+        const val UNLOCK_WAIT_MS = 30_000L
+
         /** The PIN the lock test sets and clears. */
         const val PIN = "1357"
     }
