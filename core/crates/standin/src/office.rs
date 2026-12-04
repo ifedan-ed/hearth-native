@@ -34,7 +34,10 @@ pub(crate) fn route(tree: &mut Tree, m: &Method, path: &str, body: &Value) -> Op
     match (m, path) {
         (Method::Get, "/api/v1/office/templates") => {
             let (id, kind, name, ext) = LETTER;
-            Some(json_answer(200, &json!({"templates": [{"id": id, "kind": kind, "name": name, "ext": ext, "size": 4096}]})))
+            Some(json_answer(
+                200,
+                &json!({"templates": [{"id": id, "kind": kind, "name": name, "ext": ext, "size": 4096}]}),
+            ))
         }
         (Method::Post, "/api/v1/office/new") => Some(new_document(tree, body)),
         _ => None,

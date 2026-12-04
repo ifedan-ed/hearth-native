@@ -132,7 +132,8 @@ async fn a_document_from_another_app_is_brought_in_and_edited_there() {
     assert!(a.id > 0, "Hearth's id, for the editor");
     assert!(!std::path::Path::new(&local).exists(), "the handed-over file goes once sent");
     // The same name again: beside it, never over it.
-    let b = h.office_import(staged(&h, "Minutes.docx", "other"), "/Documents".into(), "Minutes.docx".into()).await.unwrap();
+    let b =
+        h.office_import(staged(&h, "Minutes.docx", "other"), "/Documents".into(), "Minutes.docx".into()).await.unwrap();
     assert_eq!(b.name, "Minutes (2).docx");
     // A name taken on Hearth but never listed on this device (the root's
     // Budget 2026.xlsx): the folder is read from Hearth first.

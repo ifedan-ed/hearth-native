@@ -71,9 +71,10 @@ pub struct Account {
     pub primary: String,
     /// What Office offers this person (Hearth's Boot.office). Default for
     /// an account kept by a build from before it: Office off until Hearth
-    /// is read again.
+    /// is read again. Boxed: the account rides in the sign-in steps and
+    /// what a start found, which stay small.
     #[serde(default)]
-    pub office: Office,
+    pub office: Box<Office>,
 }
 
 /// Office for one person, as Hearth's boot says it (internal/office,
@@ -118,16 +119,17 @@ impl Account {
                 .collect(),
             instance_name: if theming.name.is_empty() { "Hearth".into() } else { theming.name },
             primary: theming.primary,
-            office: b
-                .office
-                .as_ref()
-                .map(|o| Office {
-                    enabled: o.enabled,
-                    extensions: o.extensions.clone(),
-                    edit: o.edit.clone(),
-                    format: o.format.clone(),
-                })
-                .unwrap_or_default(),
+            office: Box::new(
+                b.office
+                    .as_ref()
+                    .map(|o| Office {
+                        enabled: o.enabled,
+                        extensions: o.extensions.clone(),
+                        edit: o.edit.clone(),
+                        format: o.format.clone(),
+                    })
+                    .unwrap_or_default(),
+            ),
         })
     }
 }
