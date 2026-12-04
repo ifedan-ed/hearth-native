@@ -95,6 +95,12 @@ class NotesModel(
 
     private var searching: Job? = null
 
+    /** Notes deleted here whose deletion the core has not finished: kept
+     *  out of every read until it has, so a read already under way (a
+     *  move's, the core's word for an earlier change) cannot bring one
+     *  back. Main thread only. */
+    private val deleting = mutableSetOf<String>()
+
     init {
         reload()
         refresh()
@@ -134,7 +140,7 @@ class NotesModel(
         val nowMs = clock.now()
         val zone = clock.offsetMinutes(nowMs)
         val keep = rows.size.coerceAtLeast(PAGE)
-        rows = ended(emptyList()) { core.notesList(scope, keep.toUInt(), 0u, nowMs, zone) }
+        rows = ended(emptyList()) { core.notesList(scope, keep.toUInt(), 0u, nowMs, zone) }.filter { it.id !in deleting }
         count = ended(0) { core.notesCount(scope).toInt() }
         allCount = if (scope == NoteScopeArg.All) count else ended(0) { core.notesCount(NoteScopeArg.All).toInt() }
         books = ended(emptyList()) { core.notesBooks() }
@@ -200,7 +206,11 @@ class NotesModel(
 
     private fun searchHere(q: String) {
         val nowMs = clock.now()
-        found = if (q.isBlank()) emptyList() else ended(emptyList()) { core.notesSearch(q, nowMs, clock.offsetMinutes(nowMs)) }
+        found = if (q.isBlank()) {
+            emptyList()
+        } else {
+            ended(emptyList()) { core.notesSearch(q, nowMs, clock.offsetMinutes(nowMs)) }.filter { it.id !in deleting }
+        }
     }
 
     // --- Notes --------------------------------------------------------
@@ -243,22 +253,26 @@ class NotesModel(
     /** Deletes [row] (to Hearth's trash; queued while offline). */
     fun delete(row: NoteRow) {
         if (open == row.id) open = null
-        // Gone from the list at once; the core's word redraws it after.
+        // Gone from the list at once, and from every read until the core
+        // has deleted it; the core's word redraws the list after.
+        deleting += row.id
         rows = rows.filter { it.id != row.id }
         found = found.filter { it.id != row.id }
-        act { core.notesDelete(row.id) }
+        act(done = { deleting -= row.id }) { core.notesDelete(row.id) }
     }
 
     /** Moves [row] into [section]. */
     fun move(row: NoteRow, section: Long) = act { core.notesMove(row.id, section) }
 
-    private fun act(block: suspend () -> Unit) {
+    /** [block] off the main thread, then [done] and a [reload] on it. */
+    private fun act(done: () -> Unit = {}, block: suspend () -> Unit) {
         viewModelScope.launch {
             try {
                 withContext(Dispatchers.IO) { block() }
             } catch (e: CoreException) {
                 say(e)
             }
+            done()
             reload()
         }
     }
