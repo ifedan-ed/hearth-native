@@ -1,0 +1,68 @@
+# android-ui on an EAS Linux worker with KVM (EAS Workflows, a custom
+# job on a nested-virtualization worker, the kind EAS runs Android
+# emulators on; ci/eas-run.sh puts this file at .eas/workflows/ of the
+# upload and runs it): the Android lane's UI tests and screenshots on an
+# emulator of its own, against the stand-in started on the worker
+# (ci/eas/android-job.sh). The inputs are the lane's HN_ONLY, HN_CLASS
+# and HN_DEVICE; ci/eas-run.sh passes them from its environment. The
+# caches are android-quick's. Billed per minute.
+name: android-ui
+on:
+  workflow_dispatch:
+    inputs:
+      only:
+        type: string
+        required: false
+        default: ""
+      class:
+        type: string
+        required: false
+        default: ""
+      device:
+        type: string
+        required: false
+        default: phone
+jobs:
+  android_ui:
+    name: android-ui
+    runs_on: linux-large-nested-virtualization
+    image: ubuntu-26.04-jdk-17-ndk-r27b-sdk-58
+    env:
+      HN_EAS_JOB: android-ui
+      HN_ONLY: ${{ inputs.only }}
+      HN_CLASS: ${{ inputs.class }}
+      HN_DEVICE: ${{ inputs.device }}
+    steps:
+      - uses: eas/checkout
+      # A miss or a cache error is only logged: setup installs, the lane builds.
+      - uses: eas/restore_cache
+        with:
+          key: android-core-${{ hashFiles('core/Cargo.lock', 'core/rust-toolchain.toml') }}
+          restore_keys: android-core-
+          path: .work/core-cache
+      - uses: eas/restore_cache
+        with:
+          key: android-gradle-${{ hashFiles('android/gradle/libs.versions.toml', 'android/**/*.gradle.kts') }}
+          restore_keys: android-gradle-
+          path: .work/gradle-home
+      - name: Tools
+        run: ci/eas/android-job.sh setup
+      - name: Job
+        run: ci/eas/android-job.sh run
+      - uses: eas/save_cache
+        with:
+          key: android-core-${{ hashFiles('core/Cargo.lock', 'core/rust-toolchain.toml') }}
+          path: .work/core-cache
+      - uses: eas/save_cache
+        with:
+          key: android-gradle-${{ hashFiles('android/gradle/libs.versions.toml', 'android/**/*.gradle.kts') }}
+          path: .work/gradle-home
+      - name: Results
+        if: ${{ always() }}
+        run: ci/eas/android-job.sh pack
+      - uses: eas/upload_artifact
+        if: ${{ always() }}
+        with:
+          type: other
+          name: results
+          path: .work/eas-out.tgz

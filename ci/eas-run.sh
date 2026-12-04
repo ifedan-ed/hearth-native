@@ -1,9 +1,12 @@
 #!/bin/bash
-# ci/eas-run.sh CHECKOUT JOB - start one Apple job of a branch on an EAS
-# macOS worker, for when GitHub's macOS queue is long. A release is made
-# by release/release.sh, never from here.
+# ci/eas-run.sh CHECKOUT JOB - start one job of a branch on EAS: an Apple
+# job on a macOS worker, for when GitHub's macOS queue is long, or an
+# Android job on a Linux worker, so Android builds and UI tests need not
+# queue on the test machine. A release is made by release/release.sh, never from
+# here.
 #
 #   ci/eas-run.sh ../talk-apps-apple-6 talk-iphone
+#   HN_ONLY=talk ci/eas-run.sh ../b16-uploads android-ui
 #
 # CHECKOUT is any worktree of this repository; its HEAD commit is what
 # runs (tracked changes not committed are refused, so a result always
@@ -17,6 +20,16 @@
 #                build's file until ci/eas-fetch.sh brings it here;
 #                nothing publishes it (release/release.sh does that, from
 #                GitHub's build of main).
+# Android jobs are EAS Workflows custom jobs (ci/eas/android-*.yml), the
+# same lane as the test machine's (ci/lanes/android.sh through
+# ci/eas/android-job.sh):
+#   android-quick  the lane's build (debug, benchmark and test APKs,
+#                  lint) and its JVM tests, the core built there
+#   android-ui     the lane's UI tests and screenshots on the worker's
+#                  own emulator (a phone; HN_DEVICE=tablet the tablet),
+#                  light, dark and large, against the stand-in on the
+#                  worker; HN_ONLY and HN_CLASS as on the test machine, taken from
+#                  this script's environment
 #
 # What goes up is a folder made here, never the checkout itself: the
 # commit's files (git archive), the PDF engine at the commit's
@@ -26,20 +39,24 @@
 # commit and the core's hash written beside them. Nothing is built on
 # this server, and nothing goes through the public mirror.
 #
-# Prints the build's id and page, and the command that waits for it and
-# brings its screenshots back (ci/eas-fetch.sh).
+# Prints the build's (an Android job: the workflow run's) id and page, and
+# the command that waits for it and brings its screenshots back
+# (ci/eas-fetch.sh).
 #
 # Settings: release/eas.env (the EAS account, project and token file;
 # every one required). Each iOS build is billed by EAS per build, not
-# per minute (the account's plan credit, then its pay-as-you-go price).
+# per minute (the account's plan credit, then its pay-as-you-go price);
+# an Android job per minute of its worker.
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
-[ $# = 2 ] || { echo "usage: ci/eas-run.sh CHECKOUT quick|talk-iphone|full-iphone|talk-adhoc" >&2; exit 2; }
+jobs="quick|talk-iphone|full-iphone|talk-adhoc|android-quick|android-ui"
+[ $# = 2 ] || { echo "usage: ci/eas-run.sh CHECKOUT $jobs" >&2; exit 2; }
 checkout="$(cd "$1" && pwd)"
 job=$2
 case "$job" in
-  quick | talk-iphone | full-iphone | talk-adhoc) ;;
-  *) echo "unknown job $job (quick, talk-iphone, full-iphone, talk-adhoc)" >&2; exit 2 ;;
+  quick | talk-iphone | full-iphone | talk-adhoc) platform=ios ;;
+  android-quick | android-ui) platform=android ;;
+  *) echo "unknown job $job ($jobs)" >&2; exit 2 ;;
 esac
 # shellcheck source=/dev/null
 . "$here/ci/eas/settings.sh"
@@ -70,6 +87,35 @@ cp -a "$checkout/.engine/pdfcraft" "$stage/.engine/pdfcraft"
 
 # The worker's steps and settings, from this checkout.
 rm -rf "$stage/ci/eas" && mkdir -p "$stage/ci/eas"
+echo "$commit" > "$stage/ci/eas/commit.txt"
+cp "$here/ci/eas/easignore" "$stage/.easignore"
+eas_project_files "$stage"
+if [ "$platform" = android ]; then
+  cp "$here/ci/eas/android-job.sh" "$stage/ci/eas/"
+  mkdir -p "$stage/.eas/workflows"
+  cp "$here/ci/eas/$job.yml" "$stage/.eas/workflows/$job.yml"
+  # The lane's selections, as the workflow's inputs. eas-cli reads them
+  # from standard input when that is not a terminal (and waits for its
+  # end), so they always go that way, from a file.
+  inputs="$here/.work/eas/inputs-$job-${commit:0:12}.json"
+  if [ "$job" = android-ui ]; then
+    jq -n --arg only "${HN_ONLY:-}" --arg class "${HN_CLASS:-}" --arg device "${HN_DEVICE:-phone}" \
+      '{only: $only, class: $class, device: $device}' > "$inputs"
+  else
+    echo '{}' > "$inputs"
+  fi
+  trap 'rm -rf "$stage" "$inputs"' EXIT
+  cd "$stage"
+  # EAS_NO_VCS and EAS_PROJECT_ROOT as for the Apple build below.
+  out=$(EAS_NO_VCS=1 EAS_PROJECT_ROOT="$stage" eas workflow:run ".eas/workflows/$job.yml" --non-interactive --json \
+    < "$inputs")
+  id=$(echo "$out" | jq -r '.id')
+  [ -n "$id" ] && [ "$id" != null ] || { echo "EAS did not start a run:" >&2; echo "$out" >&2; exit 1; }
+  echo "run $id: $job of $branch at ${commit:0:12}${HN_ONLY:+ HN_ONLY=$HN_ONLY}${HN_CLASS:+ HN_CLASS=$HN_CLASS}${HN_DEVICE:+ HN_DEVICE=$HN_DEVICE}"
+  echo "$out" | jq -r '.url'
+  echo "results: ci/eas-fetch.sh --workflow $id"
+  exit 0
+fi
 cp "$here/ci/eas/job.sh" "$here/ci/eas/ipa.sh" "$stage/ci/eas/"
 cp "$here/ci/eas/ipa.yml" "$stage/.eas/build/ipa.yml"
 # eas-cli reads an Xcode project at ios/ before it uploads anything (the
@@ -79,10 +125,7 @@ cp "$here/ci/eas/ipa.yml" "$stage/.eas/build/ipa.yml"
 cp -R "$here/ci/eas/ios" "$stage/ios"
 cp "$here/ci/eas/apple.yml" "$stage/.eas/build/apple.yml"
 cp "$here/ci/eas/eas.json" "$stage/eas.json"
-cp "$here/ci/eas/easignore" "$stage/.easignore"
-echo "$commit" > "$stage/ci/eas/commit.txt"
 (cd "$checkout" && ci/apple/build-core.sh --hash) > "$stage/ci/eas/core-hash.txt"
-eas_project_files "$stage"
 
 # A signed build: the release lane writes Hearth's host over the
 # placeholder the public copy has in apple/Config/Hearth.xcconfig and
