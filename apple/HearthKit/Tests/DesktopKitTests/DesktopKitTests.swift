@@ -137,7 +137,11 @@ private func until(_ model: SyncModel, _ done: (SyncModel) -> Bool) async throws
 }
 
 @MainActor
-@Suite(.enabled(if: syncStandin != nil, "HN_SYNC_STANDIN names the stand-in sync service"))
+// One at a time: each test writes its service script and then starts it,
+// and a script still open for writing in one test while another test
+// forks is inherited by that child, so its exec fails with "Text file
+// busy" (ETXTBSY). The suite takes about two seconds in a row.
+@Suite(.serialized, .enabled(if: syncStandin != nil, "HN_SYNC_STANDIN names the stand-in sync service"))
 struct SyncStandinTests {
     @Test func signInThenPauseResumeAndSignOut() async throws {
         let (_, model) = try await signedIn(scene: "up-to-date")
