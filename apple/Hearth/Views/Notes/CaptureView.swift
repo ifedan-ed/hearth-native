@@ -54,7 +54,16 @@ struct CaptureView: View {
                 if voice.recording || draft.voice != nil {
                     Section { voiceRow }
                 }
-                Section { tools }
+            }
+            // The tools ride on the sheet's bottom edge, so the keyboard
+            // lifts them with it: at the largest text sizes a row inside
+            // the form lay under the keyboard until scrolled to.
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                VStack(spacing: 0) {
+                    Divider()
+                    tools.padding(.horizontal, 20).padding(.vertical, 10)
+                }
+                .background(.bar)
             }
             .accessibilityIdentifier("capture.sheet")
             .navigationTitle("Quick capture")
