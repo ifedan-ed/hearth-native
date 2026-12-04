@@ -258,10 +258,16 @@ with cargo-ndk and writes the Kotlin bindings from it, so neither is
 committed:
 
     cd android
-    gradle -Phearth.abis=x86_64 assembleDebug testDebugUnitTest
+    gradle -Phearth.abis=x86_64 -Phearth.speedLane=off assembleDebug testDebugUnitTest
 
 `hearth.abis` names the device ABIs to build the core for (`arm64-v8a`,
-`x86_64`, or both, comma-separated). The lane:
+`x86_64`, or both, comma-separated). `hearth.speedLane` is `on` or `off`
+and must be given: `on` builds the core with its `speed-lane` feature, a
+test-only switch that makes downloads one stream so the live speed lane
+can compare it with ranges; `off` leaves it out, and releases always use
+`off`. Every build checks the result (`coreSwitchCheck`): the switch's
+symbol in each ABI's library and its Kotlin binding must be there when
+`on` and absent when `off`, or the build fails. The lane:
 
     ci/lanes/android.sh build      debug, benchmark and test APKs, lint
     ci/lanes/android.sh test       JVM tests (the bindings against the stand-in)

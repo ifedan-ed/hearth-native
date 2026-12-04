@@ -37,6 +37,8 @@ step formatting
 cargo fmt --all --check
 step clippy
 cargo clippy --workspace --all-targets --locked -j "$jobs" -- -D warnings
+# The FFI with the speed lane's test switch too (the Android lane builds it).
+cargo clippy -p hearth-core-ffi --all-targets --features speed-lane --locked -j "$jobs" -- -D warnings
 step tests
 cargo test --workspace --locked -j "$jobs"
 [ "${1:-}" = quick ] && exit 0

@@ -123,7 +123,6 @@ final class FakeCore: HearthProtocol, @unchecked Sendable {
     func removeAllDownloads() throws { calls.append("remove downloads"); copies = [0, 0] }
     func delete(path: String) async throws { calls.append("delete \(path)"); try changeAnswer.get() }
     func downloadTo(path: String, dest: String) throws -> Int64 { 1 }
-    func setDownloadsOneStreamForTest(on: Bool) throws {}
     func dropPending(n: Int64) async throws { calls.append("drop \(n)") }
     func fileEntry(path: String) throws -> FileEntry? { rows.values.flatMap { $0 }.first { $0.path == path } }
     func fileEntryById(id: Int64) throws -> FileEntry? { rows.values.flatMap { $0 }.first { $0.id == id } }

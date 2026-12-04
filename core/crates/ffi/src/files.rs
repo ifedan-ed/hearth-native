@@ -824,14 +824,6 @@ impl Hearth {
         Ok(id)
     }
 
-    /// Test setting for the live speed lane (LiveTransferSpeed), never
-    /// called by the apps: downloads go as one stream while on, so one run
-    /// times one stream against ranges on the same link.
-    pub fn set_downloads_one_stream_for_test(&self, on: bool) -> Result<(), CoreError> {
-        self.files()?.transfers().set_downloads_one_stream(on);
-        Ok(())
-    }
-
     /// Queues a download of `path` into `dest` (a file the person picked).
     pub fn download_to(&self, path: String, dest: String) -> Result<i64, CoreError> {
         let f = self.files()?;
@@ -1116,5 +1108,20 @@ fn transfer_info(t: store::Transfer) -> TransferInfo {
         },
         error: t.error,
         purpose: t.purpose,
+    }
+}
+
+/// The live speed lane's switch, only in builds with the `speed-lane`
+/// feature (the Android lane's test builds, -Phearth.speedLane=on): a
+/// release app has neither the symbol nor its binding, so nothing shipped
+/// can turn ranged downloads off.
+#[cfg(feature = "speed-lane")]
+#[uniffi::export]
+impl Hearth {
+    /// Downloads go as one stream while on, so one run times one stream
+    /// against ranges on the same link (LiveTransferSpeed).
+    pub fn set_downloads_one_stream_for_test(&self, on: bool) -> Result<(), CoreError> {
+        self.files()?.transfers().set_downloads_one_stream(on);
+        Ok(())
     }
 }
