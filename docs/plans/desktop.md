@@ -247,5 +247,9 @@ idle service; the app idles under 60 MB of memory with its window closed
    macOS.
 5. Installers and the updater; the Store listing (Maintainer reserves the
    name in Partner Center) and the Developer ID certificate (Maintainer).
+   Hearth's Administration > Get the apps lists the Windows, macOS and
+   Linux builds once their releases exist, so every app installs from
+   one place (a Hearth web change; the sync-token read of desktop
+   releases merged there 2026-12-04).
 6. Files on demand and file manager states, after plain sync is in daily
    use.
