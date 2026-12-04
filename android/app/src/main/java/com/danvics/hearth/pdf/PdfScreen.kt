@@ -105,6 +105,22 @@ fun PdfScreen(model: PdfModel, core: HearthInterface, onClose: () -> Unit, onWeb
     val signedLevel = stringResource(R.string.pdf_signed_level)
 
     DisposableEffect(Unit) { onDispose { bitmaps.close() } }
+    // Memory given back when Android asks (running low, or the app hidden):
+    // the pictures drawn ahead can be a few hundred MB on a tablet, so
+    // only the page in view stays.
+    DisposableEffect(context) {
+        val trim = object : android.content.ComponentCallbacks2 {
+            override fun onTrimMemory(level: Int) {
+                @Suppress("DEPRECATION")
+                if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) bitmaps.trimTo(reader.visiblePage)
+            }
+            override fun onConfigurationChanged(newConfig: android.content.res.Configuration) = Unit
+            @Deprecated("Deprecated in Java")
+            override fun onLowMemory() = bitmaps.trimTo(reader.visiblePage)
+        }
+        context.registerComponentCallbacks(trim)
+        onDispose { context.unregisterComponentCallbacks(trim) }
+    }
     // The app going to the background saves (the screen may never come back).
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { scope.launch { model.save() } }
     val close: () -> Unit = {

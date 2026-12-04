@@ -7,34 +7,23 @@ import org.junit.Test
 /**
  * Drawing ahead against the page cache: at phone and large tablet page
  * sizes, the page in view is never pushed out by the pages drawn ahead
- * of it and the one behind (the cache's least-recently-used order,
- * modelled here as PageBitmaps' LruCache keeps it: by bytes).
+ * of it and the one behind (PageBitmaps' own PageCache, by bytes).
  */
 class PagesAheadTest {
     private val mb = 1024L * 1024
-
-    /** A byte-counted least-recently-used cache, as PageBitmaps' is. */
-    private class Lru(val capacity: Long) {
-        val pages = LinkedHashMap<Int, Long>(16, 0.75f, true)
-        fun put(page: Int, bytes: Long) {
-            pages[page] = bytes
-            while (pages.values.sum() > capacity) pages.remove(pages.keys.first())
-        }
-        fun get(page: Int) = pages[page]
-    }
 
     /** Reading onward from page 0 to [last]: each page shown, then the
      *  ones ahead and the one behind drawn as PdfPages does; the page in
      *  view must still be cached after every drawing ahead. */
     private fun readThrough(pageBytes: Long, capacity: Long, last: Int = 30) {
-        val cache = Lru(capacity)
+        val cache = PageCache<Int, Long>(capacity) { it }
         val ahead = pagesAhead(pageBytes, capacity, 4)
         for (near in 0..last) {
             if (cache.get(near) == null) cache.put(near, pageBytes)
             for (p in (1..ahead).map { near + it } + (near - 1)) {
                 if (p < 0) continue
                 if (cache.get(p) == null) cache.put(p, pageBytes)
-                assertTrue("page $near pushed out drawing $p (ahead $ahead)", cache.pages.containsKey(near))
+                assertTrue("page $near pushed out drawing $p (ahead $ahead)", near in cache.keys)
             }
         }
     }

@@ -4,7 +4,6 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
-import android.util.LruCache
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.withContext
@@ -29,16 +28,14 @@ import java.io.File
 class PageBitmaps(private val limit: Long = BASE) : AutoCloseable {
     @OptIn(ExperimentalCoroutinesApi::class)
     private val thread = Dispatchers.IO.limitedParallelism(1)
-    private val cache = object : LruCache<String, Bitmap>(BASE.toInt()) {
-        override fun sizeOf(key: String, value: Bitmap) = value.byteCount
-    }
+    private val cache = PageCache<String, Bitmap>(BASE) { it.byteCount.toLong() }
     private var file: File? = null
     private var version = -1
     private var fd: ParcelFileDescriptor? = null
     private var renderer: PdfRenderer? = null
 
     /** The cache's size now, in bytes. */
-    val capacity: Long get() = cache.maxSize().toLong()
+    val capacity: Long get() = cache.capacity
 
     /** Sizes the cache for pictures of [pageBytes] each: room for the page
      *  in view, the one behind and [LOOKAHEAD] ahead, within [BASE] and
@@ -46,8 +43,12 @@ class PageBitmaps(private val limit: Long = BASE) : AutoCloseable {
      *  fit the base size even once, and no page could be drawn ahead. */
     fun fit(pageBytes: Long) {
         val want = ((LOOKAHEAD + 2) * pageBytes).coerceIn(BASE, maxOf(BASE, limit))
-        if (want != capacity) cache.resize(want.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
+        if (want != capacity) cache.capacity = want
     }
+
+    /** Gives memory back (Android running low, or the app hidden): every
+     *  picture dropped but [page]'s, the one in view. */
+    fun trimTo(page: Int) = trimPictures(cache, page)
 
     /** The picture of [page] of [file] at [version], [width] pixels wide,
      *  when drawn already: no waiting, for the first frame. */
@@ -101,12 +102,19 @@ class PageBitmaps(private val limit: Long = BASE) : AutoCloseable {
 
     @Synchronized
     override fun close() {
-        cache.evictAll()
+        cache.clear()
         closeRenderer()
     }
 
-    private fun key(version: Int, page: Int, width: Int) = "$version:$page:$width"
+    private fun key(version: Int, page: Int, width: Int) = pageKey(version, page, width)
 }
+
+/** A picture's key in the cache: (version, page, width). */
+internal fun pageKey(version: Int, page: Int, width: Int) = "$version:$page:$width"
+
+/** Drops every picture in [cache] but [page]'s (any version or width). */
+internal fun <V : Any> trimPictures(cache: PageCache<String, V>, page: Int) =
+    cache.trimTo { it.split(':').getOrNull(1)?.toIntOrNull() == page }
 
 /** At most how many pages ahead of the one in view are drawn before they
  *  show (fewer when the cache cannot hold them: pagesAhead). */

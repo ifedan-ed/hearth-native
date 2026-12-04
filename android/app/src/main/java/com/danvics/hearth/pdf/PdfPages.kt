@@ -32,11 +32,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
@@ -190,26 +192,53 @@ fun PdfPages(
 @Composable
 private fun BoxScope.PagePicture(file: File?, version: Int, page: Int, width: Int, bitmaps: PageBitmaps, state: PdfReaderState) {
     var picture by remember(page) { mutableStateOf<Bitmap?>(null) }
-    // Only a page coming into view counts, not a redraw after an edit. A
-    // page brought in by scrolling is a turn; the pages on screen when the
-    // file opens (or after a jump) are logged apart as `pdf-page-open`:
-    // the first page has its own budget, and the others came with it.
-    var coming by remember(page) { mutableStateOf(true) }
-    val turn = remember(page) { Snapshot.withoutReadObservation { state.list.isScrollInProgress } }
+    val shown = remember(page) { Shown() }
     LaunchedEffect(file, version, page, width) {
         val f = file ?: return@LaunchedEffect
-        val asked = SystemClock.elapsedRealtimeNanos()
-        val cached = bitmaps.cached(version, page, width)
-        val b = cached ?: bitmaps.page(f, version, page, width)
         // Keep the old picture until the new one is there: no white flash
         // after an edit.
-        if (b != null) picture = b
-        // Only a page actually drawn counts as the first page shown.
-        if (b != null) Timings.end(FIRST_PAGE)
-        if (coming && b != null) PageTurns.record((SystemClock.elapsedRealtimeNanos() - asked) / 1e6, cached != null, turn)
-        coming = false
+        (bitmaps.cached(version, page, width) ?: bitmaps.page(f, version, page, width))?.let { picture = it }
     }
-    picture?.let { Image(it.asImageBitmap(), null, Modifier.matchParentSize(), contentScale = ContentScale.FillBounds) }
+    // Timed from the frame the page comes into view (placed on screen) to
+    // the frame that draws its picture (this box's draw): a picture drawn
+    // ahead shows in the very frame the page arrives, one not drawn yet
+    // leaves the page white until it is. Only the first time each page
+    // comes into view counts, not a redraw after an edit. A page brought
+    // in by scrolling is a turn; those on screen when the file opens (or
+    // after a jump) are logged apart as `pdf-page-open`, the first of
+    // them also ending the first-page time.
+    Box(
+        Modifier
+            .matchParentSize()
+            .onPlaced {
+                if (shown.placedAt == 0L) {
+                    shown.placedAt = SystemClock.elapsedRealtimeNanos()
+                    Snapshot.withoutReadObservation {
+                        shown.turn = state.list.isScrollInProgress
+                        shown.ready = picture != null
+                    }
+                }
+            }
+            .drawWithContent {
+                drawContent()
+                if (picture != null && !shown.logged && shown.placedAt != 0L) {
+                    shown.logged = true
+                    Timings.end(FIRST_PAGE)
+                    PageTurns.record((SystemClock.elapsedRealtimeNanos() - shown.placedAt) / 1e6, shown.ready, shown.turn)
+                }
+            },
+    ) {
+        picture?.let { Image(it.asImageBitmap(), null, Modifier.matchParentSize(), contentScale = ContentScale.FillBounds) }
+    }
+}
+
+/** One page's coming into view, for its timing (plain fields: set in
+ *  layout and draw, never read by composition). */
+private class Shown {
+    var placedAt = 0L
+    var turn = false
+    var ready = false
+    var logged = false
 }
 
 /** A highlighted range: the boxes filled in a soft yellow. */
