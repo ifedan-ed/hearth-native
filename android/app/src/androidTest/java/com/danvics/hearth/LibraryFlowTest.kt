@@ -4,6 +4,10 @@ import android.os.Handler
 import android.os.Looper
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -99,6 +103,13 @@ class LibraryFlowTest {
         withTimeoutOrNull(1_000) { reader()?.firstWordsOnScreen() }
     }
 
+    /** The sheet tagged [tag] closed, its closing drawn to the end (a
+     *  picture taken before would show it half way down). */
+    private fun sheetGone(tag: String) {
+        waitFor("$tag-gone") { compose.onAllNodes(hasTestTag(tag)).fetchSemanticsNodes().isEmpty() }
+        compose.waitForIdle()
+    }
+
     private fun waitFor(name: String, ok: () -> Boolean) {
         try {
             compose.waitUntil(WAIT) { ok() }
@@ -134,7 +145,7 @@ class LibraryFlowTest {
             compose.until("shelves-sheet")
             Device.shot("library-shelves")
             Device.readShell("input keyevent 4")
-            waitFor("shelves-closed") { compose.onAllNodes(hasTestTag("shelves-sheet")).fetchSemanticsNodes().isEmpty() }
+            sheetGone("shelves-sheet")
 
             // The kinds and the search.
             compose.onNodeWithTag("kind:pdfs").performClick()
@@ -188,7 +199,28 @@ class LibraryFlowTest {
             waitFor("jumped") { Timings.last(LibraryModel.JUMP_SPAN) != null }
             Timings.last(LibraryModel.JUMP_SPAN)?.let { Device.record("library-chapter-jump-debug", it) }
             waitFor("chapter-two") { firstWords()?.let { it.startsWith("Two") || it.startsWith("On the third night") } == true }
+            // The sheet gone (the jump outruns its closing), and the foot
+            // naming the chapter now shown.
+            sheetGone("contents")
+            waitFor("foot-two") {
+                compose.onAllNodes(hasTestTag("reader-foot") and hasAnyDescendant(hasText("Two: The Lamp")))
+                    .fetchSemanticsNodes().isNotEmpty()
+            }
             Device.shot("reader-chapter-two")
+            // Contents marks it as the chapter read.
+            compose.onNodeWithTag("reader-contents").performClick()
+            compose.until("contents")
+            compose.onNodeWithTag("toc:Two: The Lamp").assertIsSelected()
+            compose.onNodeWithTag("toc:One: The Quay").assertIsNotSelected()
+            Device.readShell("input keyevent 4")
+            sheetGone("contents")
+            // And Hearth has the place in chapter Two (index 3 of the
+            // spine: the note before it is outside the reading order).
+            val id = reader()!!.intent.getLongExtra("file-id", 0)
+            waitFor("saved-two") {
+                val (code, body) = Device.web("POST", "/api/v1/reader/$id/open")
+                code == 200 && org.json.JSONObject(body).getJSONObject("progress").getJSONObject("position").optInt("chapter", -1) == 3
+            }
 
             // Aa.
             bar()
@@ -198,7 +230,7 @@ class LibraryFlowTest {
             // Pages instead of scroll: the same chapter, laid out in pages.
             compose.onNodeWithTag("layout:pages").performClick()
             Device.readShell("input keyevent 4")
-            compose.waitUntil(WAIT) { compose.onAllNodes(hasTestTag("look")).fetchSemanticsNodes().isEmpty() }
+            sheetGone("look")
             waitFor("pages") { firstWords() != null }
             Device.shot("reader-pages")
             Device.readShell("input keyevent 4")
