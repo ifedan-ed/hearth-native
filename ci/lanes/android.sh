@@ -58,10 +58,20 @@ target=${CARGO_TARGET_DIR:-$root/core/target}
 apks=android/app/build/outputs/apk
 talk_apks=android/talk/build/outputs/apk
 
-# Gradle as the image has it (8.14.3, no wrapper jar in git).
+# Gradle as the image has it (8.14.3, no wrapper jar in git). The lane's
+# test builds have the core's speed-lane switch on (LiveTransferSpeed
+# calls it); its release step and fastlane's builds have it off. Either
+# way coreSwitchCheck, before every build, fails one whose core disagrees
+# (docs/decisions.md, "The speed lane's switch").
 gradle_() {
   local abis=$1; shift
-  (cd android && gradle --no-daemon --console=plain --stacktrace -Phearth.abis="$abis" "$@")
+  (cd android && gradle --no-daemon --console=plain --stacktrace -Phearth.abis="$abis" -Phearth.speedLane=on "$@")
+}
+
+# gradle_release ABIS ARGS: as gradle_, the switch off, as a release ships.
+gradle_release() {
+  local abis=$1; shift
+  (cd android && gradle --no-daemon --console=plain --stacktrace -Phearth.abis="$abis" -Phearth.speedLane=off "$@")
 }
 
 build() {
@@ -111,7 +121,7 @@ unit() {
 
 release() {
   step release
-  gradle_ arm64-v8a assembleRelease
+  gradle_release arm64-v8a assembleRelease
   rm -rf "$out/release" && mkdir -p "$out/release"
   cp "$apks/release/app-release-unsigned.apk" "$out/release/"
   cp "$talk_apks/release/talk-release-unsigned.apk" "$out/release/"
@@ -890,7 +900,7 @@ device_tests() {
   fi
   for m in light dark large; do
     mode $m
-    instrument "$name-$m" -e notClass com.danvics.hearth.StartupPrepare,com.danvics.hearth.HandoffSide,com.danvics.hearth.MailedCodeStart,com.danvics.hearth.LiveFlow,com.danvics.hearth.LiveSignOut,com.danvics.hearth.LiveFiles,com.danvics.hearth.TransferBudget,com.danvics.hearth.DavSyncTest,com.danvics.hearth.DavShowcase,com.danvics.hearth.LiveDav
+    instrument "$name-$m" -e notClass com.danvics.hearth.StartupPrepare,com.danvics.hearth.HandoffSide,com.danvics.hearth.MailedCodeStart,com.danvics.hearth.LiveFlow,com.danvics.hearth.LiveSignOut,com.danvics.hearth.LiveFiles,com.danvics.hearth.LiveTransferSpeed,com.danvics.hearth.TransferBudget,com.danvics.hearth.DavSyncTest,com.danvics.hearth.DavShowcase,com.danvics.hearth.LiveDav
   done
   mode light
   talk_tests "$name"
@@ -1136,6 +1146,7 @@ live() {
   [ "${HN_ONLY:-}" = walk ] && { live_walk; return; }
   [ "${HN_ONLY:-}" = handoff ] && { live_handoff; return; }
   [ "${HN_ONLY:-}" = typst ] && { live_typst; return; }
+  [ "${HN_ONLY:-}" = speed ] && { live_speed; return; }
   build
   rm -rf "$shots" "$out/budgets.txt"
   adb start-server >/dev/null
@@ -1173,6 +1184,44 @@ live() {
   done
   cat "$shots"/budgets-*.txt >> "$out/budgets.txt" 2>/dev/null || true
   cat "$out/budgets.txt" 2>/dev/null || true
+  if [ ${#failed[@]} -gt 0 ]; then echo "failed: ${failed[*]}" >&2; return 1; fi
+}
+
+# live, HN_ONLY=speed: a 200 MB upload and its download three times as
+# one stream and three times as ranges, by turns, through the app's core
+# against the real Hearth on a phone (LiveTransferSpeed), MB/s of each
+# into budgets.txt; fails when the ranges' median download is slower than
+# the upload.
+live_speed() {
+  build
+  rm -rf "$shots"
+  adb start-server >/dev/null
+  local secret=$root/.work/hearth-live
+  boot phone pixel_7
+  adb install -r -t "$apks/debug/app-debug.apk" >/dev/null
+  adb install -r -t "$apks/androidTest/debug/app-debug-androidTest.apk" >/dev/null
+  ( umask 077; printf '%s\n%s\n' "$HN_LIVE_USER" "$HN_LIVE_PASSWORD" > "$secret" )
+  adb push "$secret" /data/local/tmp/hearth-live >/dev/null
+  rm -f "$secret"
+  origin=$HN_LIVE_ORIGIN instrument phone-speed -e class com.danvics.hearth.LiveTransferSpeed
+  adb shell rm -f /data/local/tmp/hearth-live
+  pull_shots
+  halt
+  cat "$shots"/budgets-*.txt > "$out/budgets.txt" 2>/dev/null || true
+  cat "$out/budgets.txt" 2>/dev/null || true
+  # The budget: a download at least as fast as an upload over the same
+  # link (ranges at once down, chunks at once up).
+  local d u
+  d=$(sed -n 's/^live-download-200mb-mbs //p' "$out/budgets.txt")
+  u=$(sed -n 's/^live-upload-200mb-mbs //p' "$out/budgets.txt")
+  if [ -z "$d" ] || [ -z "$u" ]; then
+    failed+=("speed: no measurement")
+  elif awk -v d="$d" -v u="$u" 'BEGIN { exit !(d < u) }'; then
+    failed+=("speed: download $d MB/s under upload $u MB/s")
+  fi
+  local one
+  one=$(sed -n 's/^live-download-200mb-one-stream-median-mbs //p' "$out/budgets.txt")
+  echo "live 200 MB: download ${d:-?} MB/s as ranges (one stream ${one:-?}; medians of 3), upload ${u:-?} MB/s (budget: download at least upload)" | tee -a "$out/budgets.txt"
   if [ ${#failed[@]} -gt 0 ]; then echo "failed: ${failed[*]}" >&2; return 1; fi
 }
 

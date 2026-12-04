@@ -5,6 +5,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -44,6 +45,7 @@ import com.danvics.hearth.core.TransferState
 fun TransfersScreen(model: TransfersModel, onClose: () -> Unit) {
     BackHandler(onBack = onClose)
     val progress by model.progress.collectAsState()
+    val speed by model.speed.collectAsState()
     Scaffold(
         topBar = {
             TopAppBar(
@@ -64,7 +66,7 @@ fun TransfersScreen(model: TransfersModel, onClose: () -> Unit) {
             items(model.refused.size) { i -> Refused(model.refused[i]) { model.drop(it) } }
             items(model.transfers.size) { i ->
                 val t = model.transfers[i]
-                Transfer(t, progress[t.id] ?: t.done, model)
+                Transfer(t, maxOf(progress[t.id] ?: 0L, t.done), speed[t.id] ?: 0L, model)
             }
         }
     }
@@ -72,7 +74,7 @@ fun TransfersScreen(model: TransfersModel, onClose: () -> Unit) {
 
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-private fun Transfer(t: TransferInfo, done: Long, model: TransfersModel) {
+private fun Transfer(t: TransferInfo, done: Long, perSecond: Long, model: TransfersModel) {
     val state = when (t.state) {
         TransferState.QUEUED -> if (done > 0) stringResource(if (t.kind == TransferKind.UPLOAD) R.string.uploading else R.string.downloading) else stringResource(R.string.waiting)
         TransferState.DONE -> stringResource(R.string.done)
@@ -84,10 +86,18 @@ private fun Transfer(t: TransferInfo, done: Long, model: TransfersModel) {
         headlineContent = { Text(t.name, maxLines = 1, overflow = TextOverflow.MiddleEllipsis) },
         supportingContent = {
             Column {
-                Text(
-                    listOf(state, if (t.size > 0) "${EntryText.size(minOf(done, t.size))} / ${EntryText.size(t.size)}" else "").filter { it.isNotEmpty() }.joinToString(" · "),
-                    color = if (t.state == TransferState.CONFLICT || t.state == TransferState.FAILED) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Text(
+                        TransferText.line(state, done, t.size),
+                        color = if (t.state == TransferState.CONFLICT || t.state == TransferState.FAILED) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f),
+                    )
+                    // The speed, small and quiet at the end of the line.
+                    val speed = if (t.state == TransferState.QUEUED) TransferText.speed(perSecond) else null
+                    if (speed != null) {
+                        Text(speed, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline, modifier = Modifier.padding(start = 8.dp))
+                    }
+                }
                 if (t.state == TransferState.QUEUED && t.size > 0) {
                     LinearProgressIndicator(progress = { (done.toFloat() / t.size).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
                 }
@@ -96,11 +106,12 @@ private fun Transfer(t: TransferInfo, done: Long, model: TransfersModel) {
                         TransferState.CONFLICT -> {
                             OutlinedButton(onClick = { model.resolve(t, Resolution.KEEP_BOTH) }, modifier = Modifier.testTag("keep-both")) { Text(stringResource(R.string.keep_both)) }
                             OutlinedButton(onClick = { model.resolve(t, Resolution.REPLACE) }, modifier = Modifier.testTag("replace")) { Text(stringResource(R.string.replace)) }
-                            TextButton(onClick = { model.resolve(t, Resolution.DISCARD) }, modifier = Modifier.testTag("discard")) { Text(stringResource(R.string.discard)) }
+                            // One group of three choices, one emphasis.
+                            OutlinedButton(onClick = { model.resolve(t, Resolution.DISCARD) }, modifier = Modifier.testTag("discard")) { Text(stringResource(R.string.discard)) }
                         }
                         TransferState.FAILED -> {
                             OutlinedButton(onClick = { model.retry(t) }, modifier = Modifier.testTag("retry")) { Text(stringResource(R.string.retry)) }
-                            TextButton(onClick = { model.cancel(t) }) { Text(stringResource(SharedR.string.cancel)) }
+                            OutlinedButton(onClick = { model.cancel(t) }) { Text(stringResource(SharedR.string.cancel)) }
                         }
                         TransferState.QUEUED -> TextButton(onClick = { model.cancel(t) }, modifier = Modifier.testTag("cancel-transfer")) { Text(stringResource(SharedR.string.cancel)) }
                         else -> Unit

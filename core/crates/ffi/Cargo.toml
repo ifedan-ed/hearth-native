@@ -23,6 +23,9 @@ required-features = ["bindgen"]
 
 [features]
 bindgen = ["uniffi/cli"]
+# The live speed lane's test switch (set_downloads_one_stream_for_test):
+# on only in the Android lane's test builds, never in a release.
+speed-lane = []
 
 [dependencies]
 hearth-core-api.workspace = true

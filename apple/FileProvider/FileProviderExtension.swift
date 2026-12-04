@@ -245,5 +245,8 @@ final class ExtensionObserver: CoreObserver, @unchecked Sendable {
     func signedOut() {}
     func wiped() {}
     func transfersChanged() {}
-    func transferProgress(id: Int64, done: Int64, size: Int64) {}
+    func transferProgress(id: Int64, done: Int64, size: Int64, perSecond: Int64) {}
+    func transferNotice(text: String) {
+        Diagnostics.record("files", "transfers", detail: text, note: true)
+    }
 }

@@ -87,8 +87,13 @@ struct FilesModelTests {
         let files = FilesModel(core: core, budgets: budgets())
         let t = files.transfers
         #expect(t.fraction(t.items[0]) == 0.5)
-        t.progress(id: 1, done: 75, size: 100)
+        t.progress(id: 1, done: 75, size: 100, perSecond: 0)
         #expect(t.fraction(t.items[0]) == 0.75)
+        #expect(t.speed(t.items[0]) == nil, "no speed until there is one")
+        t.progress(id: 1, done: 80, size: 100, perSecond: 2_100_000)
+        let rate = ByteCountFormatter.string(fromByteCount: 2_100_000, countStyle: .file)
+        #expect(t.speed(t.items[0]) == "\(rate)/s")
+        #expect(!t.figures(t.items[0]).contains("/s"), "the speed apart from the bytes")
         #expect(TransfersModel.words(t.items[1]) == "Changed on Hearth")
         #expect(t.needsAttention && t.active == 2)
         #expect(TransfersModel.words(t.pending[0]) == "Move x.txt: Taken already exists")
@@ -126,14 +131,29 @@ final class RecordingSender: StepSender, @unchecked Sendable {
 
 @MainActor
 struct StepPumpTests {
-    func step(_ id: String, save: String = "") -> TransferStep {
+    func step(_ id: String, save: String = "", beginAtMs: Int64 = 0) -> TransferStep {
         TransferStep(step: id, transfer: 1, method: "PUT", url: "https://hearth.test/api/v1/files/content?path=%2Fa",
-                     headers: [Header(name: "If-Match", value: "\"e\"")], bodyFile: save.isEmpty ? "/tmp/body" : "", saveTo: save)
+                     headers: [Header(name: "If-Match", value: "\"e\"")], bodyFile: save.isEmpty ? "/tmp/body" : "", saveTo: save,
+                     beginAtMs: beginAtMs)
+    }
+
+    /// A step tried again carries its start time to the session, and the
+    /// session's count of bytes sent goes to the core.
+    @Test func aRetriedStepWaitsAndBytesSentAreTold() async {
+        let core = FakeCore()
+        core.steps = [step("now"), step("later", beginAtMs: 1_795_861_805_000)]
+        let sender = RecordingSender()
+        let pump = StepPump(core: core, sender: sender)
+        await pump.pump()
+        #expect(sender.sent[0].beginAt == nil)
+        #expect(sender.sent[1].beginAt == Date(timeIntervalSince1970: 1_795_861_805))
+        pump.sent(step: "now", bytes: 4096)
+        #expect(core.stepsSent.map(\.1) == [4096])
     }
 
     @Test func aWindowOfStepsAndAnswersBack() async {
         let core = FakeCore()
-        core.steps = (1...6).map { step("s\($0)") }
+        core.steps = (1...Int(StepPump.window) + 2).map { step("s\($0)") }
         let sender = RecordingSender()
         let pump = StepPump(core: core, sender: sender)
         await pump.pump()
@@ -142,7 +162,7 @@ struct StepPumpTests {
         #expect(sender.sent[0].request.httpMethod == "PUT" && sender.sent[0].bodyFile?.path == "/tmp/body")
         await pump.finished(step: "s1", status: 200, headers: ["ETag": "\"x\""], body: Data(), downloaded: nil, saveTo: nil)
         #expect(core.stepsDone.map(\.0) == ["s1"])
-        #expect(sender.sent.count == 5, "one place freed, one more step")
+        #expect(sender.sent.count == Int(StepPump.window) + 1, "one place freed, one more step")
     }
 
     @Test func aDownloadIsMovedBeforeTheCoreHears() async throws {

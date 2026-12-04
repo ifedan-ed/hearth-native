@@ -15,6 +15,8 @@ public final class TransfersModel {
     /// Bytes done per transfer, from the core's progress (between the
     /// list's reads).
     public private(set) var done: [Int64: Int64] = [:]
+    /// Each moving transfer's speed in bytes a second, from the core.
+    public private(set) var speed: [Int64: Int64] = [:]
     public private(set) var error: String?
     @ObservationIgnored private let core: any HearthProtocol
 
@@ -42,14 +44,32 @@ public final class TransfersModel {
         do {
             items = try core.transfers().filter { $0.state != .cancelled }
             pending = try core.pendingChanges()
-            for t in items where t.state == .done { done[t.id] = nil }
+            for t in items where t.state != .queued {
+                done[t.id] = nil
+                speed[t.id] = nil
+            }
         } catch {
             self.error = CoreErrors.message(error)
         }
     }
 
-    func progress(id: Int64, done: Int64, size: Int64) {
+    func progress(id: Int64, done: Int64, size: Int64, perSecond: Int64) {
         self.done[id] = done
+        speed[id] = perSecond
+    }
+
+    /// A transfer under way in figures: bytes done of all, and the speed
+    /// once there is one ("12.4 MB of 84 MB · 2.1 MB/s").
+    public func figures(_ t: TransferInfo) -> String {
+        let bytes = ByteCountFormatter.string(fromByteCount: min(t.size, max(done[t.id] ?? 0, t.done)), countStyle: .file)
+        return "\(bytes) of \(ByteCountFormatter.string(fromByteCount: t.size, countStyle: .file))"
+    }
+
+    /// A moving transfer's speed ("2.1 MB/s"), shown small beside its
+    /// bytes; nil until bytes move.
+    public func speed(_ t: TransferInfo) -> String? {
+        guard let rate = speed[t.id], rate > 0 else { return nil }
+        return "\(ByteCountFormatter.string(fromByteCount: rate, countStyle: .file))/s"
     }
 
     public func resolve(_ t: TransferInfo, _ how: Resolution) {

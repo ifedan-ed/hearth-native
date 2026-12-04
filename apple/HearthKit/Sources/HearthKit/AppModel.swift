@@ -244,7 +244,8 @@ public final class AppModel {
                 files?.transfers.reload()
                 files?.reloadShown()
                 filesChanged()
-            case .transferProgress(let id, let done, let size): files?.transfers.progress(id: id, done: done, size: size)
+            case .transferProgress(let id, let done, let size, let perSecond):
+                files?.transfers.progress(id: id, done: done, size: size, perSecond: perSecond)
             }
         }
     }

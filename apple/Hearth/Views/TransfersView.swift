@@ -9,6 +9,7 @@ struct TransfersView: View {
     let model: TransfersModel
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colours) private var colours
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         List {
@@ -62,12 +63,29 @@ struct TransfersView: View {
             }
             if t.state == .queued {
                 ProgressView(value: model.fraction(t))
+                    .accessibilityIdentifier("transfer.progress")
             }
-            Text(TransfersModel.words(t))
-                .font(.footnote)
-                .foregroundStyle(t.state == .conflict || t.state == .failed ? Color(colours.danger) : Color(colours.muted))
+            HStack(alignment: .firstTextBaseline) {
+                Text(t.state == .queued ? "\(TransfersModel.words(t)) · \(model.figures(t))" : TransfersModel.words(t))
+                    .font(.footnote)
+                    .monospacedDigit()
+                    .accessibilityIdentifier("transfer.figures")
+                    .foregroundStyle(t.state == .conflict || t.state == .failed ? Color(colours.danger) : Color(colours.muted))
+                // The speed, small and quiet at the end of the line.
+                if t.state == .queued, let speed = model.speed(t) {
+                    Spacer(minLength: 8)
+                    Text(speed)
+                        .font(.caption2)
+                        .monospacedDigit()
+                        .foregroundStyle(.tertiary)
+                        .accessibilityIdentifier("transfer.speed")
+                }
+            }
             if t.state == .conflict {
-                HStack {
+                // A row; one under another at the accessibility sizes,
+                // where three side by side would break their words.
+                let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
+                layout {
                     Button("Keep both") { model.resolve(t, .keepBoth) }
                         .accessibilityIdentifier("transfer.keepboth")
                     Button("Replace") { model.resolve(t, .replace) }

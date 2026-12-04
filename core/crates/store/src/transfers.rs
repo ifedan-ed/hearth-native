@@ -180,14 +180,31 @@ impl Store {
     /// `hold_keeps`: downloads that keep files offline wait (the person
     /// keeps them for Wi-Fi and the network is metered); the rest go.
     pub fn due_transfers(&self, limit: u64, hold_keeps: bool) -> Result<Vec<Transfer>, Error> {
+        self.due_transfers_by(limit, hold_keeps, now_ms())
+    }
+
+    /// [`Store::due_transfers`], counting those due by `until_ms` too
+    /// (Unix milliseconds): a platform that can start a request later
+    /// takes a transfer waiting to be tried again with its start time.
+    pub fn due_transfers_by(&self, limit: u64, hold_keeps: bool, until_ms: i64) -> Result<Vec<Transfer>, Error> {
         let conn = self.conn();
         let mut st = conn.prepare_cached(&format!(
-            "SELECT {COLS} FROM transfers WHERE state = 'queued' AND not_before <= ?1 AND lease <= ?1
+            "SELECT {COLS} FROM transfers WHERE state = 'queued' AND not_before <= ?4 AND lease <= ?1
                  AND NOT (?3 AND kind = 'download' AND purpose = 'keep')
              ORDER BY id LIMIT ?2"
         ))?;
-        let rows = st.query_map(params![now_ms(), limit as i64, hold_keeps], transfer_of)?;
+        let rows = st.query_map(params![now_ms(), limit as i64, hold_keeps, until_ms], transfer_of)?;
         Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// Whether queued transfers wait to be tried again later (their
+    /// `not_before` still to come).
+    pub fn waiting_transfers(&self) -> Result<bool, Error> {
+        Ok(self.conn().query_row(
+            "SELECT EXISTS (SELECT 1 FROM transfers WHERE state = 'queued' AND not_before > ?1)",
+            [now_ms()],
+            |r| r.get(0),
+        )?)
     }
 
     /// Takes a transfer for one sender for `for_ms`, if no other holds it:
@@ -291,8 +308,9 @@ impl Store {
     /// The step of that id, and forgets it (its answer is applied once).
     pub fn take_step(&self, step: &str) -> Result<Option<Step>, Error> {
         let conn = self.conn();
-        let mut st = conn
-            .prepare_cached("DELETE FROM transfer_steps WHERE step = ?1 RETURNING step, transfer, part, chunk, file")?;
+        let mut st = conn.prepare_cached(
+            "DELETE FROM transfer_steps WHERE step = ?1 AND part != 'sent' RETURNING step, transfer, part, chunk, file",
+        )?;
         Ok(st
             .query_row([step], |r| {
                 Ok(Step { step: r.get(0)?, transfer: r.get(1)?, part: r.get(2)?, chunk: r.get(3)?, file: r.get(4)? })
@@ -303,8 +321,9 @@ impl Store {
     /// The steps out with the platform.
     pub fn steps(&self) -> Result<Vec<Step>, Error> {
         let conn = self.conn();
-        let mut st =
-            conn.prepare_cached("SELECT step, transfer, part, chunk, file FROM transfer_steps ORDER BY issued")?;
+        let mut st = conn.prepare_cached(
+            "SELECT step, transfer, part, chunk, file FROM transfer_steps WHERE part != 'sent' ORDER BY issued",
+        )?;
         let rows = st.query_map([], |r| {
             Ok(Step { step: r.get(0)?, transfer: r.get(1)?, part: r.get(2)?, chunk: r.get(3)?, file: r.get(4)? })
         })?;
@@ -315,8 +334,57 @@ impl Store {
     /// was reinstalled, or its background session reset).
     pub fn clear_steps(&self) -> Result<Vec<Step>, Error> {
         let conn = self.conn();
-        let mut st = conn.prepare_cached("DELETE FROM transfer_steps RETURNING step, transfer, part, chunk, file")?;
+        let mut st = conn.prepare_cached(
+            "DELETE FROM transfer_steps WHERE part != 'sent' RETURNING step, transfer, part, chunk, file",
+        )?;
         let rows = st.query_map([], |r| {
+            Ok(Step { step: r.get(0)?, transfer: r.get(1)?, part: r.get(2)?, chunk: r.get(3)?, file: r.get(4)? })
+        })?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+}
+
+impl Store {
+    // A chunked upload's chunks that Hearth confirmed are rows of
+    // transfer_steps with the part `sent` (no step out: the platform never
+    // sees them). Chunks go several at a time and finish in any order, so
+    // a count would not do; the steps table keeps them beside the steps
+    // out, removed with their transfer.
+
+    /// Records that Hearth has chunk `n` (1-based) of transfer `id`.
+    pub fn chunk_confirmed(&self, id: i64, n: i64) -> Result<(), Error> {
+        self.conn().execute(
+            "INSERT OR IGNORE INTO transfer_steps (step, transfer, part, chunk, file, issued)
+             VALUES (?1, ?2, 'sent', ?3, '', ?4)",
+            params![format!("sent-{id}-{n}"), id, n, now_ms()],
+        )?;
+        Ok(())
+    }
+
+    /// The chunks of transfer `id` Hearth confirmed, in order.
+    pub fn confirmed_chunks(&self, id: i64) -> Result<Vec<i64>, Error> {
+        let conn = self.conn();
+        let mut st = conn
+            .prepare_cached("SELECT chunk FROM transfer_steps WHERE transfer = ?1 AND part = 'sent' ORDER BY chunk")?;
+        let rows = st.query_map([id], |r| r.get(0))?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// Forgets transfer `id`'s confirmed chunks (it starts again on
+    /// Hearth, or it ended).
+    pub fn forget_chunks(&self, id: i64) -> Result<(), Error> {
+        self.conn().execute("DELETE FROM transfer_steps WHERE transfer = ?1 AND part = 'sent'", [id])?;
+        Ok(())
+    }
+
+    /// The steps out with the platform for transfer `id`.
+    pub fn steps_of(&self, id: i64) -> Result<Vec<Step>, Error> {
+        let conn = self.conn();
+        let mut st = conn.prepare_cached(
+            "SELECT step, transfer, part, chunk, file FROM transfer_steps WHERE transfer = ?1 AND part != 'sent'
+             ORDER BY issued",
+        )?;
+        let rows = st.query_map([id], |r| {
             Ok(Step { step: r.get(0)?, transfer: r.get(1)?, part: r.get(2)?, chunk: r.get(3)?, file: r.get(4)? })
         })?;
         Ok(rows.collect::<Result<_, _>>()?)

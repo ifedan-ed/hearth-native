@@ -31,6 +31,10 @@ run=(docker run --rm --init
   -e HEARTH_WRITE_CORE_YJS
   # The Talk cross test writes its own vectors when asked (tools/crypt).
   -e HN_WRITE_VECTORS
+  # The ignored live speed test (standin/tests/live_speed.rs).
+  -e HN_LIVE_ORIGIN
+  -e HN_LIVE_USER
+  -e HN_LIVE_PASSWORD
   -v hearth-native-cargo:/usr/local/cargo/registry
   -v "${HN_TARGET:-hearth-native-target}:/target"
   -v "$root:/src"

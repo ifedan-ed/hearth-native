@@ -128,7 +128,8 @@ platform :android do
       project_dir: File.join(ROOT, "android"),
       module: app.fetch(:module),
       task: "assemble",
-      properties: { "hearth.abis" => "arm64-v8a" },
+      # speedLane off: no test switch in what ships.
+      properties: { "hearth.abis" => "arm64-v8a", "hearth.speedLane" => "off" },
       flags: "--no-daemon --console=plain",
       # The app has no wrapper jar in git (AGENTS.md): the runner's Gradle
       # (setup-gradle, the pinned 8.14.3).
@@ -160,7 +161,8 @@ platform :android do
       project_dir: File.join(ROOT, "android"),
       module: app.fetch(:module),
       task: "bundle",
-      properties: { "hearth.abis" => "arm64-v8a" },
+      # speedLane off: no test switch in what ships.
+      properties: { "hearth.abis" => "arm64-v8a", "hearth.speedLane" => "off" },
       flags: "--no-daemon --console=plain",
       # The app has no wrapper jar in git (AGENTS.md): the runner's Gradle
       # (setup-gradle, the pinned 8.14.3).

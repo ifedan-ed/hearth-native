@@ -936,8 +936,8 @@ final class HearthUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 3)
         shot("upload", "03-kept-both")
         tap("transfers.done")
-        let copy = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'file.Test upload (conflict'")).firstMatch
-        XCTAssertTrue(copy.waitForExistence(timeout: 15), "no conflict copy")
+        let copy = app.descendants(matching: .any)["file.Test upload (2).txt"]
+        XCTAssertTrue(copy.waitForExistence(timeout: 15), "no copy named as the web names it")
         shot("upload", "04-conflict-copy")
     }
 

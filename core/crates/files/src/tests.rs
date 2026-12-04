@@ -22,7 +22,7 @@ fn listing(folder: &str, kids: &[serde_json::Value]) -> serde_json::Value {
 
 fn files(dir: &std::path::Path) -> Files {
     let store = Arc::new(Store::in_memory().unwrap());
-    let t = Arc::new(Transfers::new(store.clone(), dir.into(), "Phone".into()));
+    let t = Arc::new(Transfers::new(store.clone(), dir.into()));
     Files::new(store, t, dir.into())
 }
 
@@ -30,7 +30,7 @@ fn api(s: &MockServer) -> Client {
     Client::new(&s.uri(), &AppId { platform: "ios".into(), build: 1 }).unwrap()
 }
 
-fn none(_: i64, _: i64, _: i64) {}
+fn none(_: &hearth_core_transfers::Moving) {}
 
 #[tokio::test]
 async fn an_unchanged_folder_costs_a_304() {

@@ -21,7 +21,7 @@
 //! the apps stay signed in until the person signs out.
 
 use std::path::Path;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
@@ -252,10 +252,26 @@ impl Client {
     /// body (an upload or a chunk), streamed: never more than a buffer of
     /// it in memory.
     pub async fn send_file(&self, req: &RawRequest, file: &Path, offset: u64, len: u64) -> Result<RawAnswer, Error> {
+        self.send_file_counted(req, file, offset, len, &Arc::new(AtomicU64::new(0))).await
+    }
+
+    /// [`Client::send_file`], adding each part of the body to `sent` as it
+    /// goes out (an upload's progress, read by whoever shows it; the bytes
+    /// are counted as the transport takes them, so the last buffer's worth
+    /// may still be on its way).
+    pub async fn send_file_counted(
+        &self,
+        req: &RawRequest,
+        file: &Path,
+        offset: u64,
+        len: u64,
+        sent: &Arc<AtomicU64>,
+    ) -> Result<RawAnswer, Error> {
         use tokio::io::{AsyncReadExt, AsyncSeekExt};
         let mut f = tokio::fs::File::open(file).await.map_err(|e| Error::Local(format!("{}: {e}", file.display())))?;
         f.seek(std::io::SeekFrom::Start(offset)).await.map_err(|e| Error::Local(e.to_string()))?;
-        let body = reqwest::Body::wrap_stream(tokio_util::io::ReaderStream::with_capacity(f.take(len), 1 << 20));
+        let counted = Counted { inner: f.take(len), sent: sent.clone() };
+        let body = reqwest::Body::wrap_stream(tokio_util::io::ReaderStream::with_capacity(counted, 1 << 20));
         let res = self
             .raw_builder(req)?
             .header(reqwest::header::CONTENT_LENGTH, len)
@@ -342,6 +358,63 @@ impl Client {
             }
         }
         Ok(RawAnswer { status, headers, body: Vec::new() })
+    }
+
+    /// One range of a download: sends `req` asking for `len` bytes at
+    /// `offset` and, when Hearth answers 206 for exactly that range, writes
+    /// them into `dest` at `offset` (the file already has its full length),
+    /// adding each read's bytes to `got`; answers whether it wrote them.
+    /// Any other answer comes back with its body unread and nothing
+    /// written: a 200 means Hearth sent the whole file instead (no ranges),
+    /// a 206 of another range a file of another length now; the caller
+    /// decides. Runs on the caller's task: the core spawns each range on
+    /// its runtime.
+    pub async fn fetch_range_to(
+        &self,
+        req: &RawRequest,
+        dest: &Path,
+        offset: u64,
+        len: u64,
+        got: &AtomicU64,
+    ) -> Result<(RawAnswer, bool), Error> {
+        use tokio::io::{AsyncSeekExt, AsyncWriteExt};
+        let range = format!("bytes={offset}-{}", offset + len - 1);
+        let mut res = self
+            .raw_builder(req)?
+            .header("Range", range)
+            .timeout(Duration::from_secs(3600))
+            .send()
+            .await
+            .map_err(|_| Error::Offline)?;
+        self.note_api(res.headers());
+        let status = res.status().as_u16();
+        let headers = answer_headers(res.headers());
+        let answer = RawAnswer { status, headers, body: Vec::new() };
+        // Exactly the range asked for, or the bytes would land elsewhere.
+        let want = format!("bytes {offset}-{}/", offset + len - 1);
+        if status != 206 || !answer.header("content-range").is_some_and(|r| r.starts_with(&want)) {
+            return Ok((answer, false));
+        }
+        let mut out = tokio::fs::OpenOptions::new()
+            .write(true)
+            .open(dest)
+            .await
+            .map_err(|e| Error::Local(format!("{}: {e}", dest.display())))?;
+        out.seek(std::io::SeekFrom::Start(offset)).await.map_err(|e| Error::Local(e.to_string()))?;
+        // One write per megabyte, not per network read (as fetch_to_with).
+        let mut out = tokio::io::BufWriter::with_capacity(1 << 20, out);
+        let mut written = 0u64;
+        while let Some(chunk) = res.chunk().await.map_err(|_| Error::Offline)? {
+            out.write_all(&chunk).await.map_err(|e| Error::Local(e.to_string()))?;
+            written += chunk.len() as u64;
+            got.fetch_add(chunk.len() as u64, Ordering::Relaxed);
+        }
+        out.flush().await.map_err(|e| Error::Local(e.to_string()))?;
+        // A connection that ended early is the network's, tried again.
+        if written != len {
+            return Err(Error::Offline);
+        }
+        Ok((answer, true))
     }
 
     fn raw_builder(&self, req: &RawRequest) -> Result<reqwest::RequestBuilder, Error> {
@@ -500,3 +573,26 @@ fn segments(s: &str) -> String {
 
 #[cfg(test)]
 mod tests;
+
+/// A reader that adds what it reads to a shared count: an upload body's
+/// bytes sent so far.
+struct Counted<R> {
+    inner: R,
+    sent: Arc<AtomicU64>,
+}
+
+impl<R: tokio::io::AsyncRead + Unpin> tokio::io::AsyncRead for Counted<R> {
+    fn poll_read(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+        buf: &mut tokio::io::ReadBuf<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        let before = buf.filled().len();
+        let r = std::pin::Pin::new(&mut self.inner).poll_read(cx, buf);
+        let read = buf.filled().len() - before;
+        if read > 0 {
+            self.sent.fetch_add(read as u64, Ordering::Relaxed);
+        }
+        r
+    }
+}

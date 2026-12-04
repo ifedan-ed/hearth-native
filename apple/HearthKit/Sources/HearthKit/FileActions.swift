@@ -162,9 +162,21 @@ extension FilesModel {
     /// A new file's place in the core's staging folder (same volume as the
     /// core's files), under a folder of its own so the name stays.
     public func stagingFile(named name: String) throws -> URL {
+        try stagingFolder().appendingPathComponent(Self.stagedName(name))
+    }
+
+    /// A new folder of its own in the core's staging folder, for a file
+    /// whose name is known only later (a photo library item's, read with
+    /// its bytes); the file's name there is ``stagedName(_:)``.
+    public func stagingFolder() throws -> URL {
         let dir = URL(fileURLWithPath: try core.stagingDir()).appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        return dir.appendingPathComponent(Self.cleaned(name).isEmpty ? "File" : Self.cleaned(name))
+        return dir
+    }
+
+    /// A name as a staged file has it (as Hearth takes it; "File" for none).
+    public nonisolated static func stagedName(_ name: String) -> String {
+        cleaned(name).isEmpty ? "File" : cleaned(name)
     }
 
     /// Copies a file the person picked into the staging folder and uploads
@@ -192,7 +204,7 @@ extension FilesModel {
     }
 
     /// A name as Hearth takes it: no slashes, no space at either end.
-    static func cleaned(_ name: String) -> String {
+    nonisolated static func cleaned(_ name: String) -> String {
         name.replacingOccurrences(of: "/", with: "-").trimmingCharacters(in: .whitespacesAndNewlines)
     }
 

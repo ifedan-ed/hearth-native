@@ -4,7 +4,9 @@
 # upload and runs it): the Android lane's UI tests and screenshots on an
 # emulator of its own, against the stand-in started on the worker
 # (ci/eas/android-job.sh). The inputs are the lane's HN_ONLY, HN_CLASS
-# and HN_DEVICE; ci/eas-run.sh passes them from its environment. The
+# and HN_DEVICE, and for HN_ONLY=speed the real Hearth and a temporary
+# account made for that run (HN_LIVE_*, deleted after it); ci/eas-run.sh
+# passes them from its environment. The
 # caches are android-quick's. Billed per minute.
 name: android-ui
 on:
@@ -22,6 +24,18 @@ on:
         type: string
         required: false
         default: phone
+      live_origin:
+        type: string
+        required: false
+        default: ""
+      live_user:
+        type: string
+        required: false
+        default: ""
+      live_password:
+        type: string
+        required: false
+        default: ""
 jobs:
   android_ui:
     name: android-ui
@@ -32,6 +46,9 @@ jobs:
       HN_ONLY: ${{ inputs.only }}
       HN_CLASS: ${{ inputs.class }}
       HN_DEVICE: ${{ inputs.device }}
+      HN_LIVE_ORIGIN: ${{ inputs.live_origin }}
+      HN_LIVE_USER: ${{ inputs.live_user }}
+      HN_LIVE_PASSWORD: ${{ inputs.live_password }}
     steps:
       - uses: eas/checkout
       # A miss or a cache error is only logged: setup installs, the lane builds.

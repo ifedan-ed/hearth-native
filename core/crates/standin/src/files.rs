@@ -32,7 +32,7 @@ pub(crate) struct Node {
 #[derive(Default)]
 pub(crate) struct Tree {
     pub(crate) nodes: BTreeMap<String, Node>,
-    uploads: HashMap<String, (String, BTreeMap<i64, Vec<u8>>)>,
+    uploads: HashMap<String, crate::keep::Upload>,
     pub(crate) shares: Shares,
     next_id: i64,
     /// Signing a PDF oneself (signing.rs).
@@ -45,6 +45,12 @@ const FILM: i64 = 64 << 20;
 const LONG_READ_PAGES: usize = 60;
 
 impl Tree {
+    /// With the chunked uploads a run before this one left under way.
+    pub(crate) fn with_uploads(mut self, uploads: HashMap<String, crate::keep::Upload>) -> Tree {
+        self.uploads = uploads;
+        self
+    }
+
     /// The tree every run starts from.
     pub(crate) fn fixed() -> Tree {
         let mut t = Tree { next_id: 100_000, shares: Shares::fixed(), ..Tree::default() };
@@ -255,6 +261,7 @@ impl Tree {
                 let id = json_body["id"].as_str().unwrap_or("").to_string();
                 let dest = normal(json_body["path"].as_str().unwrap_or(""));
                 self.uploads.insert(id.clone(), (dest.clone(), BTreeMap::new()));
+                crate::keep::upload_started(&id, &dest);
                 json_answer(
                     201,
                     &json!({"id": id, "path": dest, "size": json_body["size"], "chunks": [], "created": "2026-11-28T10:00:00Z"}),
@@ -264,6 +271,7 @@ impl Tree {
                 let n: i64 = parts[4].parse().unwrap_or(0);
                 match self.uploads.get_mut(parts[3]) {
                     Some(up) => {
+                        crate::keep::chunk_kept(parts[3], n, &body);
                         up.1.insert(n, body);
                         json_answer(204, &Value::Null)
                     }
@@ -285,11 +293,13 @@ impl Tree {
                 let answer = self.write(&dest, bytes, header("if-match"), overwrite);
                 if answer.status_code().0 == 200 {
                     self.uploads.remove(parts[3]);
+                    crate::keep::upload_ended(parts[3]);
                 }
                 answer
             }
             (Method::Delete, _) if parts.len() == 4 && parts[2] == "uploads" => {
                 self.uploads.remove(parts[3]);
+                crate::keep::upload_ended(parts[3]);
                 json_answer(204, &Value::Null)
             }
             _ if path.starts_with("/shares") => return self.share_route(m, path, &q, &json_body),
@@ -329,24 +339,30 @@ impl Tree {
         if n.is_dir {
             return problem(409, "is_dir", "A folder");
         }
-        let from: u64 = range
-            .as_deref()
-            .and_then(|r| r.strip_prefix("bytes=")?.trim_end_matches('-').parse().ok())
-            .filter(|f: &u64| *f < n.size as u64)
-            .unwrap_or(0);
-        let len = n.size as u64 - from;
+        // `bytes=FROM-` or `bytes=FROM-TO` (inclusive), as Hearth reads
+        // them; anything else, or past the end, is the whole file.
+        let size = n.size as u64;
+        let asked = range.as_deref().and_then(|r| {
+            let (a, b) = r.strip_prefix("bytes=")?.split_once('-')?;
+            let from: u64 = a.parse().ok()?;
+            let to: u64 = if b.is_empty() { size - 1 } else { b.parse::<u64>().ok()?.min(size - 1) };
+            (from <= to && from < size).then_some((from, to))
+        });
+        let partial = asked.is_some();
+        let (from, to) = asked.unwrap_or((0, size.saturating_sub(1)));
+        let len = if size == 0 { 0 } else { to + 1 - from };
         let reader: Box<dyn Read + Send> = match &n.bytes {
-            Some(b) => Box::new(std::io::Cursor::new(b[from as usize..].to_vec())),
-            None => Box::new(Pattern::new(n.id as u64, from, n.size as u64)),
+            Some(b) => Box::new(std::io::Cursor::new(b[from as usize..(from + len) as usize].to_vec())),
+            None => Box::new(Pattern::new(n.id as u64, from, from + len)),
         };
         let mut h = vec![
             Header::from_bytes("Content-Type", mime(p, false)).unwrap(),
             Header::from_bytes("ETag", format!("\"e{}-{}\"", n.id, n.version)).unwrap(),
         ];
-        if from > 0 {
-            h.push(Header::from_bytes("Content-Range", format!("bytes {from}-{}/{}", n.size - 1, n.size)).unwrap());
+        if partial {
+            h.push(Header::from_bytes("Content-Range", format!("bytes {from}-{to}/{size}")).unwrap());
         }
-        Response::new(if from > 0 { 206.into() } else { 200.into() }, h, reader, Some(len as usize), None)
+        Response::new(if partial { 206.into() } else { 200.into() }, h, reader, Some(len as usize), None)
     }
 
     /// A whole file written (a PUT, or a chunked upload's finish), with
