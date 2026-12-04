@@ -41,12 +41,17 @@ class PagesAheadTest {
 
     @Test
     fun tabletLargePagesKeepThePageInView() {
-        // A tablet at 1600 px wide, a letter page: about 13 MB a picture;
-        // a 512 MB heap's eighth holds four, so two ahead, not four.
+        // A tablet at 1600 px wide, a letter page: about 12.6 MiB a
+        // picture; a 512 MiB heap's eighth (64 MiB) holds five, so three
+        // ahead, not four; at 2000 px (about 19.7 MiB) it holds three, so
+        // one ahead.
         val page = 1600L * 2070 * 4
         val capacity = 512 * mb / 8
-        assertEquals(2, pagesAhead(page, capacity, 4))
+        assertEquals(3, pagesAhead(page, capacity, 4))
         readThrough(page, capacity)
+        val wide = 2000L * 2588 * 4
+        assertEquals(1, pagesAhead(wide, capacity, 4))
+        readThrough(wide, capacity)
     }
 
     @Test
