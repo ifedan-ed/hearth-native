@@ -435,6 +435,10 @@ private struct ScanCropView: View {
                 }
             }
             .padding(24)
+            // A container of its own, so its identifier does not pass down
+            // to the corner handles (a plain container's identifier names
+            // every child) and they keep theirs.
+            .accessibilityElement(children: .contain)
             .accessibilityIdentifier("scan.crop.screen")
             .navigationTitle("Crop")
             #if os(iOS)
@@ -489,6 +493,10 @@ private struct ScanCropView: View {
                 set(&c, Double(g.location.x / size.width), Double(g.location.y / size.height))
                 crop = c.clamped
             })
+            // A shape is no element on its own: the handle is made one, so
+            // it can be found and named.
+            .accessibilityElement()
+            .accessibilityLabel("Crop corner")
             .accessibilityIdentifier("scan.crop.\(corner)")
     }
 
