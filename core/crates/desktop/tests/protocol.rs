@@ -15,7 +15,7 @@ fn the_services_lines_are_read() {
     let Reply::Status(status) = &replies[0] else { panic!("{:?}", replies[0]) };
     assert_eq!(status.state, State::UpToDate);
     assert_eq!(status.mass_change[0].count, 500);
-    assert!(status.activity.is_empty() && status.transfers.is_empty());
+    assert!(status.activity.is_empty() && status.transfers.is_empty() && status.stop_kind.is_none());
     let Reply::Folders { folders } = &replies[1] else { panic!() };
     let choices: Vec<_> = folders.iter().map(|f| f.choice()).collect();
     assert_eq!(choices, [Some(FolderChoice::Synced), Some(FolderChoice::NotSynced), Some(FolderChoice::Waiting)]);

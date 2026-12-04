@@ -11,7 +11,7 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use hearth_core_desktop::protocol::{
     ActivityKind, ActivityLine, Direction, FolderLine, Limit, MassChangeLine, MountLine, ProblemLine, Reply, Request,
-    State, StatusReport, TransferLine,
+    State, StatusReport, StopKind, TransferLine,
 };
 
 /// One state of the service to draw.
@@ -159,8 +159,8 @@ impl Service {
         let now = now();
         StatusReport {
             state,
-            stopped: (state == State::Stopped)
-                .then(|| "The synced folder was replaced. Confirm the folder to sync it again.".into()),
+            stopped: (state == State::Stopped).then(|| "The synced folder was replaced".into()),
+            stop_kind: (state == State::Stopped).then_some(StopKind::RootUnavailable),
             watching: true,
             server: self.who.server.clone(),
             root: self.who.folder.clone(),

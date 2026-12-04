@@ -8,10 +8,11 @@
 //! publishes the protocol as a crate of its own (docs/plans/desktop.md,
 //! section 5, ask 6), this module becomes a re-export of it.
 //!
-//! Two parts are the desktop's asks and not in the service yet: the
-//! `activity` and `transfers` of a status report and the `limits`
-//! request. A service that does not send the two lists is read as having
-//! none to show (`#[serde(default)]` on exactly those fields); a service
+//! Three parts are the desktop's asks and not in the service yet: the
+//! `activity` and `transfers` of a status report, its `stop_kind`, and
+//! the `limits` request. A service that does not send the lists is read
+//! as having none to show, and one without `stop_kind` as a stop of no
+//! known kind (`#[serde(default)]` on exactly those fields); a service
 //! that does not know `limits` refuses it, and the app shows that.
 
 use serde::{Deserialize, Serialize};
@@ -118,6 +119,27 @@ pub enum State {
     Offline,
     /// A guard stopped it; the report's `stopped` says which.
     Stopped,
+}
+
+/// Which guard stopped the service: the engine's `StopReason`
+/// (hearth-sync's crates/core/src/failure.rs), by name, so the app offers
+/// the one action each needs (the desktop's ask 7; [`crate::tray::stop_action`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ffi", derive(uniffi::Enum))]
+pub enum StopKind {
+    /// Hearth answered 401, or the account is disabled.
+    SignedOut,
+    /// Hearth refuses this client (403 `client_refused`).
+    ClientRefused,
+    /// Hearth no longer speaks this service's sync API.
+    ApiVersion,
+    /// Another Hearth answers at the address.
+    InstanceChanged,
+    /// The synced folder is missing or was replaced.
+    RootUnavailable,
+    /// The disk is full.
+    DiskFull,
 }
 
 /// One item that is not synced, with the reason.
@@ -262,6 +284,10 @@ pub struct StatusReport {
     pub state: State,
     /// Why it stopped and what to do, when `state` is `stopped`.
     pub stopped: Option<String>,
+    /// Which guard stopped it (ask 7: absent from a service without it,
+    /// read as not known, whose action is Try again).
+    #[serde(default)]
+    pub stop_kind: Option<StopKind>,
     /// Whether the synced folder is watched (else the periodic scan finds
     /// changes).
     pub watching: bool,

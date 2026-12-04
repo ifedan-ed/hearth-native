@@ -18,7 +18,7 @@ use hearth_core_desktop::protocol::{ConnectEvent, FolderChoice, FolderLine, Limi
 use hearth_core_desktop::qr::{self, Qr};
 use hearth_core_desktop::service::Program;
 use hearth_core_desktop::settings::{self, Settings};
-use hearth_core_desktop::tray::{self, Seen, TrayView};
+use hearth_core_desktop::tray::{self, Seen, StopAction, TrayView};
 
 uniffi::setup_scaffolding!();
 
@@ -342,4 +342,11 @@ pub fn conflict_copy(path: String) -> Option<ConflictCopy> {
 #[uniffi::export]
 pub fn kept_name(copy: ConflictCopy, number: u32) -> String {
     conflict::kept_name(&copy, number)
+}
+
+/// The one action a stopped service's report asks of the person; none
+/// when it is not stopped.
+#[uniffi::export]
+pub fn stop_action(report: StatusReport) -> Option<StopAction> {
+    tray::stop_action(&report)
 }
