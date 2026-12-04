@@ -80,7 +80,9 @@ class OfficeFlowTest {
         Device.launch().use { scenario ->
             compose.password("demo", "demo")
             compose.files()
-            compose.row("Documents")
+            // Into Documents: New makes the document in the folder shown.
+            compose.openRow("Documents")
+            compose.row("Contract.pdf")
             openNew()
             compose.until("new-document")
             Device.shot("office-new-sheet")
@@ -133,7 +135,7 @@ class OfficeFlowTest {
             compose.row("Minutes (2).docx")
 
             // New Typst document: a letter, opened in the Typst editor
-            // (Hearth's web address of the file).
+            // at its own address, straight in the editor.
             openNew()
             compose.until("new-typst")
             compose.onNodeWithTag("new-typst", useUnmergedTree = true).performClick()
