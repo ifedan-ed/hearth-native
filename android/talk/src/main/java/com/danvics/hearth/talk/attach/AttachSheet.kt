@@ -25,6 +25,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.danvics.hearth.talk.R
@@ -72,6 +73,7 @@ private fun Choice(icon: Int, label: Int, tag: String, onClick: () -> Unit) {
             Icon(painterResource(icon), null, Modifier.size(28.dp), tint = c.onSoft)
         }
         Spacer(Modifier.height(10.dp))
-        Text(stringResource(label), fontSize = 14.sp, fontWeight = FontWeight.Medium, color = c.text)
+        // Centred: a long label wraps under its button at large text sizes.
+        Text(stringResource(label), fontSize = 14.sp, fontWeight = FontWeight.Medium, color = c.text, textAlign = TextAlign.Center)
     }
 }
