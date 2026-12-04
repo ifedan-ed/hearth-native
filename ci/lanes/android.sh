@@ -413,6 +413,10 @@ pdf_speed() {
     tap "Long read.pdf" || true; sleep 3
     for _ in $(seq 12); do adb shell input swipe $((sw / 2)) $((sh * 3 / 4)) $((sw / 2)) $((sh / 4)) 120; sleep 0.4; done
     sleep 1
+    # The reader's memory after the flings (pages drawn ahead are held in
+    # a cache of an eighth of the app's heap; the ones far behind age out).
+    [ "$round" = 2 ] && adb shell dumpsys meminfo $pkg | tr -d '\r' \
+      | awk '/TOTAL PSS:/ { printf "speed-pdf-reader-pss-mb %.0f (informational)\n", $3 / 1024 }' | tee -a "$out/budgets.txt"
     adb shell input keyevent KEYCODE_BACK; sleep 2
   done
   adb logcat -d -s hearth.timing:I | sed -n 's/.*hearth.timing: //p' > "$out/pdf-speed.txt"
