@@ -174,22 +174,26 @@ if [ -n "$sim" ]; then
 else
   bin="$dd/Build/Products/Release/Hearth.app/Contents/MacOS/Hearth"
 fi
-# start [PATH|floor]: one plain start, given four seconds, then ended;
-# PATH opens that folder at start, "floor" starts the empty window.
+# start [PATH|floor] [NOTE] [KEYS]: one plain start, given four seconds
+# (more when keys are typed), then ended; PATH opens that folder at start,
+# "floor" starts the empty window, NOTE opens a note (or "list", Notes'
+# list), KEYS letters typed into it.
 start() {
-  local open= floor=
+  local open= floor= wait=4
   if [ "${1:-}" = floor ]; then floor=1; else open=${1:-}; fi
+  [ -n "${3:-}" ] && wait=$((4 + ${3} / 20))
   if [ -n "$sim" ]; then
     env SIMCTL_CHILD_HEARTH_TEST_ORIGIN="$origin" ${open:+SIMCTL_CHILD_HEARTH_TEST_OPEN="$open"} \
       ${floor:+SIMCTL_CHILD_HEARTH_TEST_FLOOR=1} \
+      ${2:+SIMCTL_CHILD_HEARTH_TEST_NOTE="$2"} ${3:+SIMCTL_CHILD_HEARTH_TEST_TYPE="$3"} \
       xcrun simctl launch --terminate-running-process "$udid" com.danvics.hearth >/dev/null
-    sleep 4
+    sleep "$wait"
     xcrun simctl terminate "$udid" com.danvics.hearth
   else
     env HEARTH_TEST_ORIGIN="$origin" HEARTH_TEST_STORAGE=1 ${open:+HEARTH_TEST_OPEN="$open"} \
-      ${floor:+HEARTH_TEST_FLOOR=1} "$bin" >/dev/null 2>&1 &
+      ${floor:+HEARTH_TEST_FLOOR=1} ${2:+HEARTH_TEST_NOTE="$2"} ${3:+HEARTH_TEST_TYPE="$3"} "$bin" >/dev/null 2>&1 &
     local pid=$!
-    sleep 4
+    sleep "$wait"
     kill "$pid"
     wait "$pid" 2>/dev/null
   fi
@@ -225,6 +229,14 @@ budget_log "$since" >"$out/logs/budget-small-$device.log" 2>&1
 # hypervisor (GitHub's macOS runners).
 virtual=0
 if [ -n "$sim" ] || [ "$(sysctl -n kern.hv_vmm_present 2>/dev/null)" = 1 ]; then virtual=1; fi
+
+# Notes (plan 5.4 for native Notes): the list read from the device (2,000
+# notes, testBudgetsPrepare), a note opened, and 80 keys typed into it.
+since=$(date "+%Y-%m-%d %H:%M:%S")
+for _ in 1 2 3 4 5; do start "" list; done
+for _ in 1 2 3 4 5; do start "" p-groceries; done
+start "" p-groceries 80
+budget_log "$since" >"$out/logs/budget-notes-$device.log" 2>&1
 
 # The transfer budgets (N1): one plain start that downloads the stand-in's
 # 64 MiB /Documents/Film.mp4 and uploads it again, through the background
@@ -284,6 +296,10 @@ main = values("cold", r"budget cold-start-files ms=[\d.]+ main-ms=([\d.]+)")
 core = values("cold", r"budget start core-ms=([\d.]+)")
 resume = values("cold", r"budget start core-ms=[\d.]+ resume-ms=([\d.]+)")
 big = values("big", r"budget folder-first-rows entries=10000 ms=([\d.]+)")
+notes_list = values("notes", r"budget notes-list rows=\d+ ms=([\d.]+)")
+note_open = values("notes", r"budget note-open lines=\d+ ms=([\d.]+)")
+typing = values("notes", r"budget note-typing keys=\d+ median-ms=([\d.]+)")
+typing95 = values("notes", r"budget note-typing keys=\d+ median-ms=[\d.]+ p95-ms=([\d.]+)")
 floor = values("floor", r"budget floor ms=([\d.]+)")
 small = values("small", r"budget folder-first-rows entries=(?!10000 )\d+ ms=([\d.]+)")
 ok = True
@@ -301,6 +317,17 @@ for name, vals, floors, floor_name, budget in (
     print(f"{device}: {name}: median {med:.1f} ms of {len(vals)} ({', '.join(f'{v:.1f}' for v in vals)}); "
           f"floor ({floor_name}) {base:.1f} ms; own {own:.1f} ms; "
           f"budget {budget:.0f} ms on the {'own' if virtual else 'raw'} time: {'within' if judged <= budget else 'OVER'}")
+# Notes' budgets on the raw time (each is the app's own work alone: a read
+# from the device, a page laid out, a key handled).
+for name, vals, budget in (("Notes' list from the device", notes_list, 100.0),
+                           ("a note opened to its lines drawn", note_open, 100.0),
+                           ("a keystroke in a note (median of each run of 40)", typing, 16.0)):
+    if not vals:
+        print(f"{device}: {name}: no measurement"); ok = False; continue
+    med = statistics.median(vals)
+    ok &= med <= budget
+    print(f"{device}: {name}: median {med:.1f} ms of {len(vals)} "
+          f"({', '.join(f'{v:.1f}' for v in vals)}); budget {budget:.0f} ms: {'within' if med <= budget else 'OVER'}")
 # Where a cold start's time goes: the app's own part (from its first code
 # to the rows), and in it the core's making and the resume from the cache.
 root = values("cold", r"budget start-step root ms=([\d.]+)")
@@ -310,7 +337,8 @@ view = values("big", r"budget folder-first-rows entries=10000 ms=[\d.]+ view-ms=
 for name, vals in (("of which from the app's first code", main), ("making the core", core),
                    ("resuming from the cache", resume), ("to the root view on screen", root),
                    ("to the folder view on screen", folder), ("/Big: to its view on screen", view),
-                   ("pages read for /Big's first rows", pages)):
+                   ("pages read for /Big's first rows", pages),
+                   ("a keystroke in a note, the slowest but one in twenty", typing95)):
     if vals:
         unit = "" if name.startswith("pages") else " ms"
         print(f"{device}:   {name}: median {statistics.median(vals):.1f}{unit}")

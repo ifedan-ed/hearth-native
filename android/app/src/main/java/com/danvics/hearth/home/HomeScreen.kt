@@ -85,47 +85,58 @@ fun HomeScreen(
     val drawn = remember { booleanArrayOf(false) }
     // On a tablet Home keeps a readable width, in the middle.
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        // The rows shown are read once per composition, and the list's
+        // blocks never come and go (each holds its content or nothing): a
+        // block appearing, or a row read again while the list measured
+        // (a favourite marked elsewhere), disagreed with the measured
+        // count and threw IndexOutOfBounds in the list's measure.
+        val recentRows = (0 until minOf(recent.count, RECENT_ON_HOME)).mapNotNull { recent.row(it) }
+        val favouriteRows = (0 until minOf(favourites.count, FAVOURITES_ON_HOME)).mapNotNull { favourites.row(it) }
+        val recentKnown = recent.known
         LazyColumn(Modifier.widthIn(max = 840.dp).fillMaxSize().testTag("home"), contentPadding = PaddingValues(bottom = 88.dp)) {
             // Keys throughout: rows replacing the held place must not take
             // the place's slot (a frame showed a gap and a missing first row).
             item(key = "search") { TopSearchBar(onSearch) { account() } }
-            if (filesAppTip) item(key = "files-app") { FilesAppTip(onFilesApp, onDismissFilesApp) }
-            if (offer != null) item(key = "offer") { offer() }
+            item(key = "files-app") { if (filesAppTip) FilesAppTip(onFilesApp, onDismissFilesApp) }
+            item(key = "offer") { if (offer != null) offer() }
             item(key = "recent-head") {
                 SectionTitle(stringResource(R.string.recent)) {
-                    if (recent.count > 0) TextButton(onClick = onSeeAll, modifier = Modifier.testTag("see-all")) { Text(stringResource(R.string.see_all)) }
+                    if (recentRows.isNotEmpty()) TextButton(onClick = onSeeAll, modifier = Modifier.testTag("see-all")) { Text(stringResource(R.string.see_all)) }
                 }
             }
-            when {
-                recent.count > 0 -> items(minOf(recent.count, RECENT_ON_HOME), key = { "recent:" + (recent.row(it)?.entry?.path ?: it) }) { i ->
-                    val r = recent.row(i) ?: return@items
-                    Box(
-                        Modifier.drawWithContent {
-                            drawContent()
-                            // The cold start's mark: the first frame with Home's rows.
-                            if (!drawn[0]) {
-                                drawn[0] = true
-                                Timings.mark("start-first-rows")
-                                Timings.end(Timings.SIGN_IN)
-                            }
-                        },
-                    ) { EntryRow(model.core, r.entry, selected = false, onOpen = onOpen, fetch = model.fetchOf(r.entry)) }
-                }
-                recent.known -> item(key = "recent-empty") { EmptyState(R.drawable.ic_clock, stringResource(R.string.nothing_here), modifier = Modifier.fillMaxWidth().heightIn(min = 240.dp)) }
-                // Not read yet and nothing cached: the list's place is
-                // held, no spinner.
-                else -> item(key = "recent-wait") { Spacer(Modifier.height(240.dp)) }
+            items(recentRows.size, key = { "recent:" + recentRows[it].entry.path }) { i ->
+                val r = recentRows[i]
+                Box(
+                    Modifier.drawWithContent {
+                        drawContent()
+                        // The cold start's mark: the first frame with Home's rows.
+                        if (!drawn[0]) {
+                            drawn[0] = true
+                            Timings.mark("start-first-rows")
+                            Timings.end(Timings.SIGN_IN)
+                        }
+                    },
+                ) { EntryRow(model.core, r.entry, selected = false, onOpen = onOpen, fetch = model.fetchOf(r.entry)) }
             }
-            if (favourites.count > 0) {
-                item(key = "favourites-head") {
+            item(key = "recent-place") {
+                when {
+                    recentRows.isNotEmpty() -> {}
+                    recentKnown -> EmptyState(R.drawable.ic_clock, stringResource(R.string.nothing_here), modifier = Modifier.fillMaxWidth().heightIn(min = 240.dp))
+                    // Not read yet and nothing cached: the list's place is
+                    // held, no spinner.
+                    else -> Spacer(Modifier.height(240.dp))
+                }
+            }
+            item(key = "favourites-head") {
+                if (favouriteRows.isNotEmpty()) {
                     SectionTitle(stringResource(R.string.favourites)) {
                         TextButton(onClick = onSeeFavourites, modifier = Modifier.testTag("see-favourites")) { Text(stringResource(R.string.see_all)) }
                     }
                 }
-                items(minOf(favourites.count, FAVOURITES_ON_HOME), key = { "favourite:" + (favourites.row(it)?.entry?.path ?: it) }) { i ->
-                    val r = favourites.row(i) ?: return@items
-                    EntryRow(model.core, r.entry, selected = false, onOpen = onOpen, fetch = model.fetchOf(r.entry))
-                }
+            }
+            items(favouriteRows.size, key = { "favourite:" + favouriteRows[it].entry.path }) { i ->
+                val r = favouriteRows[i]
+                EntryRow(model.core, r.entry, selected = false, onOpen = onOpen, fetch = model.fetchOf(r.entry))
             }
         }
     }

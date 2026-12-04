@@ -280,7 +280,10 @@ impl Updates {
     /// build (iOS shows its own prompt).
     pub async fn install_link(&self, m: &Manifest) -> Result<String, Error> {
         let build = i64::try_from(m.build).map_err(|_| Error::Manifest("build".into()))?;
-        let out = self.api.native_release_install_link(&types::InstallLinkInputBody { build: Some(build) }).await?;
+        let out = self
+            .api
+            .native_release_install_link(&types::InstallLinkInputBody { build: Some(build), app: None })
+            .await?;
         if !out.url.starts_with("itms-services://") {
             return Err(Error::Link);
         }

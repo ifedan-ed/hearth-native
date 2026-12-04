@@ -38,6 +38,9 @@ rm -rf "$gen" && mkdir -p "$gen"
   generate --library "$target/debug/libhearth_core.so" --language swift --out-dir "$gen")
 mkdir -p "$kit/Sources/HearthCore" "$kit/Sources/HearthCoreFFI"
 cp "$gen/HearthCore.swift" "$kit/Sources/HearthCore/"
+# The bindings come back with the results too, so an agent on a machine
+# without cargo reads the interface it writes Swift against.
+mkdir -p "$out/bindings" && cp "$gen/HearthCore.swift" "$out/bindings/"
 cp "$gen/HearthCoreFFI.h" "$kit/Sources/HearthCoreFFI/"
 # UniFFI's module map names Apple's modules (Darwin); Linux's links the .so.
 cat > "$kit/Sources/HearthCoreFFI/module.modulemap" <<'MAP'

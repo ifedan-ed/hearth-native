@@ -61,6 +61,8 @@ import com.danvics.hearth.files.NewSheet
 import com.danvics.hearth.files.Place
 import com.danvics.hearth.files.rememberNewActions
 import com.danvics.hearth.home.HomeScreen
+import com.danvics.hearth.notes.NotesModel
+import com.danvics.hearth.notes.NotesPlace
 import com.danvics.hearth.links.LinkModel
 import com.danvics.hearth.links.LinkRoute
 import com.danvics.hearth.links.GetTalkSheet
@@ -70,7 +72,6 @@ import com.danvics.hearth.links.WebScreen
 import com.danvics.hearth.links.WebViews
 import com.danvics.hearth.links.forgetWebSession
 import com.danvics.hearth.links.KeptOffice
-import com.danvics.hearth.links.goToPage
 import com.danvics.hearth.links.openPlace
 import com.danvics.hearth.platform.PasskeyPrompt
 import com.danvics.hearth.provider.SystemFiles
@@ -176,6 +177,9 @@ private object Places {
 /** The web places the app keeps (Hearth's id, the place, its web path). */
 private class WebArea(val app: String, val place: String, val path: String, val label: Int, val icon: Int, val iconOn: Int)
 
+/** Notes is native (notes/NotesPlace.kt): shown when the account has it. */
+private const val NOTES_APP = "notes"
+
 /**
  * What a phone is for (Maintainer, 2026-11-29: "App must not have everything.
  * Just things people need to be on mobile"; 2026-11-30: "No notes? It's
@@ -190,7 +194,6 @@ private class WebArea(val app: String, val place: String, val path: String, val 
 private val webAreas = listOf(
     // The Library comes with Files: everyone with files has it, and
     // Hearth lists no app of its own for it.
-    WebArea("notes", Places.NOTES, "/notes", R.string.notes, R.drawable.ic_app_notes, R.drawable.ic_app_notes_on),
     WebArea("files", Places.LIBRARY, "/files/library", R.string.library, R.drawable.ic_app_library, R.drawable.ic_app_library_on),
 )
 
@@ -275,6 +278,9 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
 
     val wide = LocalConfiguration.current.screenWidthDp.dp >= WIDE
     val areas = remember(s.account.apps) { webAreas.filter { a -> s.account.apps.any { it.id == a.app } } }
+    // Notes, native: its lists' model for the session, when the account has Notes.
+    val hasNotes = s.account.apps.any { it.id == NOTES_APP }
+    val notes: NotesModel? = if (hasNotes) viewModel(key = "notes-${services.origin}-${s.epoch}") { NotesModel(services.hearth, services.notes) } else null
     var place by rememberSaveable { mutableStateOf(Places.HOME) }
     // Phones: Settings, opened over the shell.
     var pushed by rememberSaveable { mutableStateOf<String?>(null) }
@@ -288,13 +294,12 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
     var newFolderIn by remember { mutableStateOf<String?>(null) }
     // A scan made, waiting for its name and folder (the save dialog).
     var scanned by remember { mutableStateOf<Pair<com.danvics.hearth.files.Scan, String>?>(null) }
-    // New note: Notes shown with a new page (its place loads Hearth's /notes/new).
-    val notes = areas.firstOrNull { it.place == Places.NOTES }
-    val newNote: (() -> Unit)? = notes?.let { a ->
+    // New note: Notes shown with a new note open in the native editor.
+    val newNote: (() -> Unit)? = notes?.let { n ->
         {
             pushed = null
-            place = a.place
-            scope.launch { runCatching { goToPage(services.hearth, views, a.place, NEW_NOTE_PATH) } }
+            place = Places.NOTES
+            n.newNote()
         }
     }
     val newActions = rememberNewActions(
@@ -329,12 +334,24 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
                 files.openPath(l.path)
                 links.done(l)
             }
+            is LinkRoute.NewNote -> {
+                // The app's shortcuts and Quick Settings tile.
+                if (notes != null) {
+                    pushed = null
+                    web = null
+                    place = Places.NOTES
+                    notes.newNote(quick = l.quick)
+                }
+                links.done(l)
+            }
             is LinkRoute.Web -> {
                 pushed = null
                 // A link to a place the app keeps opens that place; any
                 // other page of Hearth opens over everything.
                 val area = areas.firstOrNull { it.path == l.next.substringBefore('?') }
-                if (area != null) {
+                if (notes != null && l.next.substringBefore('?') == NOTES_PATH) {
+                    place = Places.NOTES
+                } else if (area != null) {
                     place = area.place
                 } else {
                     web = l.next
@@ -415,6 +432,18 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
                 update = { updates?.let { UpdateRow(it) } },
                 offline = { com.danvics.hearth.settings.OfflineSection(services.hearth) { com.danvics.hearth.transfers.Work.transfers(app) } },
             ) { ContactsCalendarRow(accounts) { open(Places.CONTACTS_CALENDAR) } }
+            Places.NOTES -> if (notes != null) {
+                NotesPlace(
+                    notes, services.notes, wide,
+                    // Room for the phones' bar and New button.
+                    bottom = if (wide) 0.dp else 88.dp,
+                    account = if (wide) null else accountButton,
+                    onProblem = { m -> scope.launch { snackbar.showSnackbar(m) } },
+                )
+            } else {
+                // The account lost Notes while it was open.
+                LaunchedEffect(key) { place = Places.HOME; pushed = null }
+            }
             Places.CONTACTS_CALENDAR -> ContactsCalendarScreen(
                 accounts,
                 // Back is Settings, where it lives (also when Home's offer opened it).
@@ -438,8 +467,19 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
     val items = listOf(
         NavItem(Places.HOME, stringResource(R.string.home), R.drawable.ic_app_home, R.drawable.ic_app_home_on, "nav:home"),
         NavItem(Places.FILES, stringResource(R.string.files), R.drawable.ic_app_files, R.drawable.ic_app_files_on, "nav:files"),
+    ) + listOfNotNull(
+        notes?.let { NavItem(Places.NOTES, stringResource(R.string.notes), R.drawable.ic_app_notes, R.drawable.ic_app_notes_on, "nav:notes") },
     ) + areas.map { NavItem(it.place, stringResource(it.label), it.icon, it.iconOn, "nav:${it.place}") }
-    val select: (NavItem) -> Unit = { Timings.start(Timings.tab(it.key)); place = it.key }
+    val select: (NavItem) -> Unit = {
+        Timings.start(Timings.tab(it.key))
+        // Notes' list is read from the device as the tap is made (its
+        // budget: the first rows drawn within 100 ms).
+        if (it.key == Places.NOTES && notes != null) {
+            Timings.start(NotesModel.LIST_SPAN)
+            notes.reload()
+        }
+        place = it.key
+    }
 
     // A Surface, not a plain box: it gives everything inside the theme's
     // text colour (onBackground), light and dark.
@@ -473,12 +513,17 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
                 // comes back as it scrolls back or settles at its end, where
                 // the lists leave room under it: it never sits over a row or
                 // a heading being scrolled to (Gmail's and Drive's way).
-                var newShown by remember(place) { mutableStateOf(true) }
+                // An open note covers the screen, as Apple Notes' editor
+                // does: no bar and no New button over it; New shows again
+                // when the note closes.
+                val noteOpen = place == Places.NOTES && notes?.open != null
+                var newShown by remember(place, noteOpen) { mutableStateOf(true) }
                 val hideOnScroll = remember(place) {
                     object : NestedScrollConnection {
                         override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
                             if (consumed.y < -1f) newShown = false
-                            if (consumed.y > 1f || available.y < -1f) newShown = true
+                            // Back up, at the end, or pulled at the top.
+                            if (consumed.y > 1f || available.y < -1f || available.y > 1f) newShown = true
                             return Offset.Zero
                         }
                     }
@@ -486,9 +531,9 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
                 Column(Modifier.fillMaxSize()) {
                     Box(Modifier.weight(1f).nestedScroll(hideOnScroll).drawWithContent { drawContent(); Timings.end(Timings.tab(place)) }) {
                         Content(place, onBack = null)
-                        if (plus != null) PhoneNew(plus, newShown, Modifier.align(Alignment.BottomEnd))
+                        if (plus != null && !noteOpen) PhoneNew(plus, newShown, Modifier.align(Alignment.BottomEnd))
                     }
-                    PhoneFoot(items = items, selected = place, onSelect = select)
+                    if (!noteOpen) PhoneFoot(items = items, selected = place, onSelect = select)
                 }
             }
         }
@@ -533,8 +578,8 @@ private fun PhoneNew(onClick: () -> Unit, shown: Boolean, modifier: Modifier) {
 /** Home's card about the Files app was dismissed (SharedPreferences "shell"). */
 private const val FILES_APP_SEEN = "files-app-seen"
 
-/** Notes' page for a new note (a page in the last section used). */
-private const val NEW_NOTE_PATH = "/notes/new"
+/** Notes' web path: a Hearth link to it opens the native place. */
+private const val NOTES_PATH = "/notes"
 
 /** How long after the shell's first screen the main web places start loading. */
 private const val PREWARM_AFTER_MS = 1500L

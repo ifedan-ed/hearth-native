@@ -38,9 +38,13 @@ on:
         required: true
         default: "false"
       play:
-        description: also upload an AAB to Google Play's internal track
+        description: also upload an AAB to Google Play (a draft on play_track)
         required: true
         default: "false"
+      play_track:
+        description: the Play track for the AAB (internal, alpha, beta or production)
+        required: true
+        default: production
 
 concurrency:
   group: release
@@ -87,10 +91,11 @@ jobs:
         run: |
           export ANDROID_NDK_HOME=$ANDROID_NDK_LATEST_HOME
           bundle exec fastlane android release app:${{ inputs.app }}
-      # The app's AAB to Play's internal track (a draft). A refused upload
-      # does not hold back the checked APK: the AAB and Play's answer
+      # The app's AAB to a Play track (play_track) as a draft, sent for
+      # review by Maintainer in the Console. A refused upload does not hold
+      # back the checked APK: the AAB and Play's answer
       # (out/android/play-upload.txt) are sealed with the rest.
-      - name: Google Play internal track
+      - name: Google Play
         if: inputs.play == 'true'
         continue-on-error: true
         env:
@@ -103,7 +108,7 @@ jobs:
         run: |
           export ANDROID_NDK_HOME=$ANDROID_NDK_LATEST_HOME
           git checkout -- android/app/build.gradle.kts
-          bundle exec fastlane android play_internal app:${{ inputs.app }}
+          bundle exec fastlane android play app:${{ inputs.app }} track:${{ inputs.play_track }}
       - name: KVM for the emulator
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules

@@ -74,6 +74,13 @@
                 <data android:pathPrefix="/reader/" />
                 <data android:pathPrefix="/app/signin/" />
             </intent-filter>
+            <!-- New note and Quick Note (notes/NoteShortcuts.kt). -->
+            <intent-filter>
+                <action android:name="com.danvics.hearth.NEW_NOTE" />
+                <action android:name="com.danvics.hearth.QUICK_NOTE" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity>
 
         <!-- Hearth in the file picker and the Files app. -->

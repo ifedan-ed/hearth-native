@@ -20,6 +20,9 @@ public final class AppModel {
     public var signIn: SignInModel { session.signIn }
     /// The signed-in account's folders; nil while signed out.
     public private(set) var files: FilesModel?
+    /// The signed-in account's Notes; nil while signed out or when the
+    /// account has no Notes.
+    public private(set) var notes: NotesModel?
     /// The signed-in account's Contacts and Calendar setup; nil while
     /// signed out.
     public private(set) var contactsSetup: ContactsSetupModel?
@@ -53,6 +56,11 @@ public final class AppModel {
     /// own pieces follow (the system Files app's domain, the background
     /// transfers).
     @ObservationIgnored public var sessionChanged: @MainActor (_ signedIn: Bool) -> Void = { _ in }
+    /// The system's search notes are indexed into (Spotlight), set once at
+    /// start; each account's Notes follows it.
+    @ObservationIgnored public var notesIndexer: (any NotesIndexer)? {
+        didSet { if let notesIndexer { notes?.indexInto(notesIndexer) } }
+    }
     /// Told when Hearth wiped this device (O9, 401 `device_wiped`), before
     /// the sign-in shows: the platform deletes everything the app holds
     /// for the account that the core does not (DeviceWipe).
@@ -70,6 +78,7 @@ public final class AppModel {
         session = SessionModel(core: core)
         if let kept = session.account {
             files = FilesModel(core: core, budgets: budgets)
+            notes = makeNotes(kept)
             contactsSetup = ContactsSetupModel(core: core, store: store, userId: kept.userId)
             budgets.coldStartBegan()
         }
@@ -165,9 +174,19 @@ public final class AppModel {
         }
     }
 
+    /// Notes for an account that has them.
+    private func makeNotes(_ account: Account) -> NotesModel? {
+        guard Navigation.hasNotes(account) else { return nil }
+        let n = NotesModel(core: core, budgets: budgets)
+        if let notesIndexer { n.indexInto(notesIndexer) }
+        return n
+    }
+
     /// Another account signed in (or the first): its places.
     private func signedIn(_ account: Account) {
         files = FilesModel(core: core, budgets: budgets)
+        notes?.stop()
+        notes = makeNotes(account)
         contactsSetup = ContactsSetupModel(core: core, store: store, userId: account.userId)
         sessionChanged(true)
         if case .webScreen(let path) = route {
@@ -187,6 +206,8 @@ public final class AppModel {
         }
         budgets.coldStartAbandoned()
         files = nil
+        notes?.stop()
+        notes = nil
         contactsSetup = nil
         sessionChanged(false)
     }

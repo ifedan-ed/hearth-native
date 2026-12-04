@@ -9,6 +9,8 @@ import HearthCore
 public enum AppDestination: Equatable, Sendable {
     /// Native in this app.
     case files
+    /// Notes, native in this app (NotesModel).
+    case notes
     /// Not native yet: Hearth's web screen at `path` (AppModel.openWeb).
     case web(path: String)
 }
@@ -68,37 +70,41 @@ public enum Launcher {
 /// everything. Just things people need to be on mobile", "Talk in mobile
 /// too"; 2026-11-30: "No notes? It's important."; 2026-12-01: Mail out of
 /// the app, the phone's own Mail app over ActiveSync; the Library a main
-/// place): Home and Files are native and always there; Notes, Talk and
-/// the reader's Library (everyone with Files has it; Hearth lists no app
-/// of its own for it) are web places when the account has them, until
-/// their native screens (docs/plans/native-everything.md).
+/// place; Talk an app of its own): Home and Files are native and always
+/// there; Notes and the reader's Library (everyone with Files has it;
+/// Hearth lists no app of its own for it) follow when the account has
+/// them: Notes native, the Library a web place until its native screen
+/// (docs/plans/native-everything.md).
 /// Office documents, PDFs and books open from Files; contacts, calendars
 /// and tasks sync into the system's apps; the rest stays on the web.
 public enum Navigation {
-    /// The web places, in the bar's order: the place, the app of Hearth's
-    /// that brings it, its web path, and its name when not that app's.
-    static let places: [(id: String, needs: String, path: String, name: String?)] = [
-        ("notes", "notes", "/notes", nil),
-        ("reader", "files", "/files/library", "Library"),
+    /// The places after Home and Files, in the bar's order: the place, the
+    /// app of Hearth's that brings it, where it opens, and its name when
+    /// not that app's.
+    static let order: [(id: String, needs: String, destination: AppDestination, name: String?)] = [
+        ("notes", "notes", .notes, nil),
+        ("reader", "files", .web(path: "/files/library"), "Library"),
     ]
 
     /// The Library's place id.
     public static let library = "reader"
 
-    /// Notes' page for a new note (a page in the last section used).
-    public static let newNotePath = "/notes/new"
-
-    /// The account's web places, in that order: a name for each, and the
-    /// path the app opens. Phones show them after Home and Files (five
-    /// tabs at most); tablets list them in the sidebar.
-    public static func webPlaces(_ account: Account) -> [LauncherItem] {
-        places.compactMap { p in
-            account.apps.first { $0.id == p.needs }.map { LauncherItem(id: p.id, name: p.name ?? $0.name, destination: .web(path: p.path)) }
+    /// The account's places after Home and Files, in that order: a name
+    /// for each and where it opens. Phones show them after Home and Files
+    /// (five tabs at most); tablets list them in the sidebar.
+    public static func places(_ account: Account) -> [LauncherItem] {
+        order.compactMap { p in
+            account.apps.first { $0.id == p.needs }.map { LauncherItem(id: p.id, name: p.name ?? $0.name, destination: p.destination) }
         }
+    }
+
+    /// Those of them that are Hearth's web pages (kept warm).
+    public static func webPlaces(_ account: Account) -> [LauncherItem] {
+        places(account).filter { if case .web = $0.destination { true } else { false } }
     }
 
     /// Whether the account has Notes (New's "New note").
     public static func hasNotes(_ account: Account) -> Bool {
-        webPlaces(account).contains { $0.id == "notes" }
+        places(account).contains { $0.destination == .notes }
     }
 }

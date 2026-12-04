@@ -25,7 +25,7 @@ pub(crate) fn page(w: u32, h: u32) -> Vec<u8> {
         let band = y / line;
         let in_text = y > margin && y < h - margin && x >= margin && x < w - margin;
         let short = band % 10 == 9 && x > w / 2;
-        if in_text && band % 2 == 0 && !short { [200, 200, 204] } else { [255, 255, 255] }
+        if in_text && band.is_multiple_of(2) && !short { [200, 200, 204] } else { [255, 255, 255] }
     })
 }
 

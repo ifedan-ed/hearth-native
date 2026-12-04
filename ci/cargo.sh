@@ -11,6 +11,9 @@
 #     (hearth-native-cargo, and hearth-native-target or HN_TARGET for a
 #     second checkout), so nothing is written into the checkout as root.
 #
+#   - HEARTH_WRITE_CORE_YJS=1 is passed in: the Notes core's test then
+#     writes its own co-editing states for tools/notes/fixtures.sh --check.
+#
 #   ci/cargo.sh test --workspace --locked
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -25,6 +28,7 @@ run=(docker run --rm --init
   -e CARGO_INCREMENTAL=0
   -e TMPDIR=/target/tmp
   -e RUSTUP_TOOLCHAIN=1.100.0
+  -e HEARTH_WRITE_CORE_YJS
   # The Talk cross test writes its own vectors when asked (tools/crypt).
   -e HN_WRITE_VECTORS
   -v hearth-native-cargo:/usr/local/cargo/registry

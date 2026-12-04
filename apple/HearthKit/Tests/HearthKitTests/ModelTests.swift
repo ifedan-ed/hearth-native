@@ -36,7 +36,9 @@ struct AppModelTests {
         try? await Task.sleep(for: .milliseconds(50))
         #expect(app.account != nil)
         events.signedOut()
-        try? await Task.sleep(for: .milliseconds(50))
+        // Waited for, not a fixed pause: the event goes through the run
+        // loop's task, which a busy machine may start late.
+        for _ in 0..<100 where app.phase != .signedOut { try? await Task.sleep(for: .milliseconds(50)) }
         #expect(app.phase == .signedOut && app.files == nil)
         run.cancel()
     }
@@ -226,13 +228,15 @@ struct LauncherAndSyncTests {
         // Notes and the Library, whatever the account's order; nothing else
         // (Mail is the phone's own app, Talk is Hearth Talk). The Library
         // comes with Files (Hearth lists no app for it).
-        let places = Navigation.webPlaces(a)
+        let places = Navigation.places(a)
         #expect(places.map(\.id) == ["notes", "reader"])
         #expect(places.last?.destination == .web(path: "/files/library"))
         #expect(places.last?.name == "Library")
-        #expect(places.first?.destination == .web(path: "/notes"))
-        #expect(Navigation.webPlaces(account(apps: ["files", "notes"])).map(\.id) == ["notes", "reader"])
-        #expect(Navigation.webPlaces(account(apps: ["calendar", "mail"])).isEmpty)
+        // Notes is native; the others are web pages, kept warm.
+        #expect(places.first?.destination == .notes)
+        #expect(Navigation.webPlaces(a).map(\.id) == ["reader"])
+        #expect(Navigation.places(account(apps: ["files", "notes"])).map(\.id) == ["notes", "reader"])
+        #expect(Navigation.places(account(apps: ["calendar", "mail"])).isEmpty)
         #expect(Navigation.hasNotes(a))
         #expect(!Navigation.hasNotes(account(apps: ["files"])))
     }

@@ -2,6 +2,7 @@
 
 import HearthCore
 import HearthKit
+import CoreSpotlight
 import SwiftUI
 
 struct RootView: View {
@@ -57,6 +58,10 @@ struct RootView: View {
                 .accessibilityIdentifier("handoff.allow")
             Button("Cancel", role: .cancel) {}
                 .accessibilityIdentifier("handoff.cancel")
+        }
+        // A note found in Spotlight: Notes opens it (NoteSpotlight).
+        .onContinueUserActivity(CSSearchableItemActionType) { activity in
+            if let id = NoteSpotlight.noteId(of: activity) { NoteRequests.shared.ask(.open(id)) }
         }
         // A file opened in Office, the PDF app or the reader (or a Hearth
         // page from a link) covers the screen on iPhone and iPad, under the

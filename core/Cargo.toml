@@ -21,6 +21,9 @@ members = [
     "crates/files",
     # Contacts, calendars and tasks over CardDAV and CalDAV.
     "crates/dav",
+    # Notes: notebooks, pages, the page's document and co-editing state,
+    # offline edits, search, ink.
+    "crates/notes",
     # Hearth Talk: the person's keys, chats kept sealed, sending, the
     # live events, calls' keys (docs/plans/talk-core.md).
     "crates/talk",
@@ -49,7 +52,10 @@ members = [
 # The parity tests run the server's engine whole beside crates/pdf, in a
 # workspace of their own (pdf-parity/Cargo.toml) so the apps' lock file
 # and every build of the core stay free of the engine's other parts.
-exclude = ["pdf-parity"]
+#
+# tiny_http with one fix (vendor/tiny_http/HEARTH.md), the stand-in's HTTP
+# server: a dependency by path, not a member (its own code, its own lints).
+exclude = ["pdf-parity", "vendor/tiny_http"]
 
 [workspace.package]
 version = "0.1.0"
@@ -66,6 +72,7 @@ hearth-core-files = { path = "crates/files" }
 hearth-core-transfers = { path = "crates/transfers" }
 hearth-core-theme = { path = "crates/theme" }
 hearth-core-dav = { path = "crates/dav" }
+hearth-core-notes = { path = "crates/notes" }
 hearth-core-updates = { path = "crates/updates" }
 hearth-core-talk = { path = "crates/talk" }
 hearth-crypt = { path = "crates/crypt/core" }
@@ -148,6 +155,8 @@ strip = false
 # without these the apps would build other code than the web runs.
 # ci/pdf-engine.sh check holds them equal to the engine's.
 [patch.crates-io]
+# The stand-in's HTTP server, its thread pool fixed (vendor/tiny_http/HEARTH.md).
+tiny_http = { path = "vendor/tiny_http" }
 hayro = { git = "https://github.com/storytold/craft-libs", rev = "0a6e42b80bfd586aee6ee1144aa98cf1ea37a844" }
 hayro-interpret = { git = "https://github.com/storytold/craft-libs", rev = "0a6e42b80bfd586aee6ee1144aa98cf1ea37a844" }
 hayro-syntax = { git = "https://github.com/storytold/craft-libs", rev = "0a6e42b80bfd586aee6ee1144aa98cf1ea37a844" }

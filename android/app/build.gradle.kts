@@ -27,7 +27,7 @@ val hearthVersion = "1.5.1"
 // takes a build only when Hearth's manifest of it is signed by this key
 // (docs/decisions.md, "In-app updates"). The private half stays on Hearth.
 val hearthReleaseKey = "2tLc6jpqGAjwIy8IhxHVckK2M9/tKySN3Zc1o1xEPQI=" // gitleaks:allow (a public key)
-val hearthBuild = 14
+val hearthBuild = 15
 
 // The core, its bindings and the host library come from the shared module.
 evaluationDependsOn(":shared")
@@ -139,6 +139,10 @@ dependencies {
     // permission of the app's own).
     implementation(libs.mlkit.document.scanner)
     implementation(libs.androidx.work)
+    // Notes' drawings: the stroke under the pen in the front buffer, and
+    // the motion predictor ahead of it.
+    implementation(libs.androidx.graphics.core)
+    implementation(libs.androidx.input.motionprediction)
 
     // The JVM tests: JNA's jar (its native part for the host).
     testImplementation(libs.jna)
