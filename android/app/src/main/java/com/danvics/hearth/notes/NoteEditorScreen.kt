@@ -75,6 +75,7 @@ import com.danvics.hearth.app.words
 import com.danvics.hearth.core.CoreException
 import com.danvics.hearth.core.NoteEditorInterface
 import com.danvics.hearth.core.NoteLineKind
+import com.danvics.hearth.files.Scans
 import com.danvics.hearth.files.rememberScanner
 import com.danvics.hearth.platform.NotesEvents
 import com.danvics.hearth.ui.hearthColours
@@ -231,7 +232,17 @@ private fun Editor(
         shot = null
         if (ok && f.length() > 0) attachUris(listOf(Uri.fromFile(f))) else f.delete()
     }
-    val scanner = rememberScanner(onScanned = { attachUris(listOf(it.pdf)) }, onFailed = { if (it.isNotEmpty()) onProblem(it) })
+    // A scan in a note: its pages as one PDF (the core's), attached.
+    val scanner = rememberScanner(
+        onScanned = { scan ->
+            scope.launch {
+                runCatching { Scans.pdf(context, scan) }
+                    .onSuccess { attachUris(listOf(Uri.fromFile(it))) }
+                    .onFailure { onProblem(it.message.orEmpty()) }
+            }
+        },
+        onFailed = { if (it.isNotEmpty()) onProblem(it) },
+    )
 
     fun newDrawing() {
         val after = target()?.key

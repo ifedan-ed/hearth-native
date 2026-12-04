@@ -67,6 +67,15 @@ object Scans {
         }
     }
 
+    /** [scan] as one PDF in the app's cache, named as scans are: a note's
+     *  scan, put in as a file without the arrange screen. */
+    suspend fun pdf(context: Context, scan: Scan): File = withContext(Dispatchers.IO) {
+        val pages = keep(context, scan)
+        val out = File(pages.first().parentFile, fileName(defaultName(), ScanFormat.Pdf))
+        pdfFromScan(pages.map { it.path }, out.path)
+        out
+    }
+
     /** The pages kept for scans being arranged go (the arrange screen
      *  closed). */
     fun forget(context: Context) {
