@@ -76,7 +76,6 @@ impl Files {
             })
             .collect()
     }
-
 }
 
 /// A thumbnail's file name without its size: the file's id and etag, so
