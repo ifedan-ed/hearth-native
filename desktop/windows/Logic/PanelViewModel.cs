@@ -112,15 +112,20 @@ public sealed class PanelViewModel : Observable
     }
 
     /// <summary>
-    /// The attention row's title: the tray's own label when the service
-    /// stopped or a large change waits ("Needs attention"), the count of
-    /// items not synced otherwise; null when nothing waits.
+    /// The attention row's title, the most pressing first (the state line
+    /// above it already says "Needs attention"): "Syncing stopped", then
+    /// the first large removal ("Large removal on Hearth"), then the count
+    /// of items not synced; null when nothing waits.
     /// </summary>
     public static string? AttentionTitle(StatusReport report)
     {
-        if (report.State == Core.Types.State.Stopped || report.MassChange.Length > 0)
+        if (report.State == Core.Types.State.Stopped)
         {
-            return "Needs attention";
+            return "Syncing stopped";
+        }
+        if (report.MassChange.Length > 0)
+        {
+            return MassChangeItem.Of(report.MassChange[0]).Title;
         }
         return report.Problems.Length > 0 ? Format.Count((ulong)report.Problems.Length, "item not synced", "items not synced") : null;
     }

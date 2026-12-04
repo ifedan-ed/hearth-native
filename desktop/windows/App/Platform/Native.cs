@@ -239,6 +239,11 @@ internal static class Native
         public int biClrImportant;
     }
 
+    public const int DWMWA_CLOAK = 13;
+
+    [DllImport("dwmapi.dll")]
+    public static extern int DwmSetWindowAttribute(IntPtr hWnd, int attribute, ref int value, int size);
+
     [DllImport("dwmapi.dll")]
     public static extern int DwmGetWindowAttribute(IntPtr hWnd, int attribute, out RECT value, int size);
 

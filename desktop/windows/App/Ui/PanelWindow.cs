@@ -13,8 +13,11 @@ namespace Hearth.Desktop.Ui;
 /// <summary>
 /// The tray's panel, as OneDrive's: a borderless window with rounded
 /// corners and the acrylic backdrop, placed over the notification area by
-/// the icon's rectangle, closed when it loses focus. Kept between clicks
-/// (hidden, never closed) so it shows within the plan's 150 ms.
+/// the icon's rectangle, closed when it loses focus. Between clicks it is
+/// cloaked (DWM keeps it, unseen and out of reach), never hidden or
+/// closed: showing it again is an uncloak, well within the plan's 150 ms,
+/// where showing a hidden window waits for its first frame to be drawn
+/// again (160-200 ms on GitHub's runners).
 /// </summary>
 internal sealed class PanelWindow : Window
 {
@@ -23,7 +26,9 @@ internal sealed class PanelWindow : Window
 
     private readonly PanelViewModel vm;
     private readonly Actions actions;
+    private readonly Windows.UI.ViewManagement.UISettings ui = new();
     private DateTime hiddenAt;
+    private bool shown;
 
     /// <summary>What the panel's buttons ask of the app.</summary>
     public sealed record Actions(Action Attention, Action Conflicts, Action Settings, Action Quit, Action SignIn);
@@ -49,7 +54,7 @@ internal sealed class PanelWindow : Window
         Content = host;
         Activated += (_, e) =>
         {
-            if (e.WindowActivationState == WindowActivationState.Deactivated && AppWindow.IsVisible && !StayOpen)
+            if (e.WindowActivationState == WindowActivationState.Deactivated && IsOpen && !StayOpen)
             {
                 Hide();
             }
@@ -62,6 +67,9 @@ internal sealed class PanelWindow : Window
     /// </summary>
     public bool StayOpen { get; set; }
 
+    /// <summary>Whether the panel is on the screen.</summary>
+    public bool IsOpen { get; private set; }
+
     /// <summary>Whether it was hidden this instant by a click elsewhere (the tray icon's own click must not open it again).</summary>
     public bool JustHidden => DateTime.UtcNow - hiddenAt < TimeSpan.FromMilliseconds(300);
 
@@ -70,12 +78,18 @@ internal sealed class PanelWindow : Window
     {
         var hwnd = Microsoft.UI.Win32Interop.GetWindowFromWindowId(AppWindow.Id);
         var scale = GetDpiForWindow(hwnd) / 96.0;
-        var (w, h) = ((int)Math.Round(PanelWidth * scale), (int)Math.Round(PanelHeight * scale));
+        // Larger text (Accessibility, Text size) widens and lengthens the
+        // panel by half and a third of the growth, so rows keep one line.
+        var text = ui.TextScaleFactor;
+        var w = (int)Math.Round(PanelWidth * (1 + (text - 1) / 2) * scale);
+        var h = (int)Math.Round(PanelHeight * (1 + (text - 1) / 3) * scale);
         var anchor = icon is { } r ? new POINT { X = (r.Left + r.Right) / 2, Y = (r.Top + r.Bottom) / 2 } : new POINT { X = int.MaxValue / 2, Y = int.MaxValue / 2 };
         var info = new MONITORINFO { cbSize = System.Runtime.InteropServices.Marshal.SizeOf<MONITORINFO>() };
         GetMonitorInfoW(MonitorFromPoint(anchor, MONITOR_DEFAULTTONEAREST), ref info);
         var work = info.rcWork;
         var margin = (int)Math.Round(12 * scale);
+        h = Math.Min(h, work.Bottom - work.Top - 2 * margin);
+        w = Math.Min(w, work.Right - work.Left - 2 * margin);
         int x, y;
         if (icon is { } i && i.Top >= work.Bottom)
         {
@@ -100,16 +114,33 @@ internal sealed class PanelWindow : Window
             y = icon is { } rr ? Math.Clamp(anchor.Y - h / 2, work.Top + margin, work.Bottom - h - margin) : work.Bottom - h - margin;
         }
         AppWindow.MoveAndResize(new Windows.Graphics.RectInt32(x, y, w, h));
-        AppWindow.Show(true);
+        IsOpen = true;
+        if (!shown)
+        {
+            shown = true;
+            AppWindow.Show(true);
+        }
+        Cloak(hwnd, false);
         Activate();
         SetForegroundWindow(hwnd);
     }
 
-    /// <summary>Hides it (the window stays for the next click).</summary>
+    /// <summary>Takes it off the screen (cloaked: the window stays for the next click).</summary>
     public void Hide()
     {
+        if (!IsOpen)
+        {
+            return;
+        }
+        IsOpen = false;
         hiddenAt = DateTime.UtcNow;
-        AppWindow.Hide();
+        Cloak(Microsoft.UI.Win32Interop.GetWindowFromWindowId(AppWindow.Id), true);
+    }
+
+    private static void Cloak(IntPtr hwnd, bool on)
+    {
+        var value = on ? 1 : 0;
+        DwmSetWindowAttribute(hwnd, DWMWA_CLOAK, ref value, sizeof(int));
     }
 
     private UIElement Build()

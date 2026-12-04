@@ -61,6 +61,8 @@ internal sealed partial class App : Application, IXamlMetadataProvider
     /// <inheritdoc/>
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
+        // The app lives in the tray: closing its last window does not end it.
+        DispatcherShutdownMode = DispatcherShutdownMode.OnExplicitShutdown;
         Resources.MergedDictionaries.Add(new XamlControlsResources());
         Accent(Resources);
         queue = DispatcherQueue.GetForCurrentThread();
@@ -138,7 +140,13 @@ internal sealed partial class App : Application, IXamlMetadataProvider
         saved = await Task.Run(hub.Hearth.Settings);
         // The one setting drives Windows' own switch (the Run key or the
         // package's StartupTask), so the two never disagree.
-        _ = new Startup().Apply(saved.StartAtLogin);
+#if HEARTH_TEST_SEAMS
+        // A screenshot run leaves Windows' start-up list alone.
+        if (!Shots.Requested)
+#endif
+        {
+            _ = new Startup().Apply(saved.StartAtLogin);
+        }
         await hub.StartServicesAsync();
 #if HEARTH_TEST_SEAMS
         if (Shots.Requested)
@@ -167,7 +175,7 @@ internal sealed partial class App : Application, IXamlMetadataProvider
         {
             tray.Show(overall, panelVm.Paused);
         }
-        var anyOpen = panel?.AppWindow.IsVisible == true || main?.AppWindow.IsVisible == true || settings?.AppWindow.IsVisible == true;
+        var anyOpen = panel?.IsOpen == true || main is not null || settings is not null;
         timer.Interval = anyOpen ? Often : Seldom;
         Idle(anyOpen);
         attentionVm?.Apply(hub.Current);
@@ -211,7 +219,7 @@ internal sealed partial class App : Application, IXamlMetadataProvider
 
     private void TogglePanel()
     {
-        if (panel is { } p && (p.AppWindow.IsVisible || p.JustHidden))
+        if (panel is { } p && (p.IsOpen || p.JustHidden))
         {
             p.Hide();
             return;
@@ -236,7 +244,25 @@ internal sealed partial class App : Application, IXamlMetadataProvider
     private AttentionViewModel? attentionVm;
     private ConflictsViewModel? conflictsVm;
 
-    internal MainWindow Main => main ??= new MainWindow();
+    internal MainWindow Main
+    {
+        get
+        {
+            if (main is null)
+            {
+                main = new MainWindow();
+                main.Closed += (_, _) => main = null;
+            }
+            return main;
+        }
+    }
+
+    /// <summary>Closes the main window and Settings when open.</summary>
+    internal void CloseWindows()
+    {
+        main?.Close();
+        settings?.Close();
+    }
 
     internal SignInViewModel SignIn
     {
@@ -247,7 +273,7 @@ internal sealed partial class App : Application, IXamlMetadataProvider
                 signInVm = new SignInViewModel(hub.Hearth, shell, Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Hearth"), Environment.MachineName);
                 signInVm.SignedIn += () =>
                 {
-                    Main.AppWindow.Hide();
+                    main?.Close();
                     _ = AfterSignInAsync();
                 };
                 _ = signInVm.LoadAsync();
@@ -307,7 +333,18 @@ internal sealed partial class App : Application, IXamlMetadataProvider
 
     private AccountsViewModel? accountsVm;
 
-    internal SettingsWindow Settings => settings ??= new SettingsWindow(SettingsPages());
+    internal SettingsWindow Settings
+    {
+        get
+        {
+            if (settings is null)
+            {
+                settings = new SettingsWindow(SettingsPages());
+                settings.Closed += (_, _) => settings = null;
+            }
+            return settings;
+        }
+    }
 
     private SettingsWindow.Pages SettingsPages()
     {
@@ -320,7 +357,7 @@ internal sealed partial class App : Application, IXamlMetadataProvider
             new NetworkViewModel(hub.Hearth),
             General(),
             () => hub.Current?.Account.Id,
-            () => { settings!.AppWindow.Hide(); ShowSignIn(); });
+            () => { settings?.Close(); ShowSignIn(); });
     }
 
     private GeneralViewModel General()

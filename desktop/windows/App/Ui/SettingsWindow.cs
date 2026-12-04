@@ -23,7 +23,8 @@ internal enum SettingsPage
 /// <summary>
 /// Settings in Windows 11's Settings manner (docs/plans/desktop.md,
 /// section 3.5): Mica, the navigation pane at the left, each page a large
-/// title over cards of rows with their controls at the end.
+/// title over cards of rows with their controls at the end. Closing it
+/// ends it (as the main window: nothing kept while unseen).
 /// </summary>
 internal sealed class SettingsWindow : Window
 {
@@ -41,11 +42,6 @@ internal sealed class SettingsWindow : Window
         SystemBackdrop = new MicaBackdrop();
         ExtendsContentIntoTitleBar = true;
         AppWindow.SetIcon("Assets/Hearth.ico");
-        AppWindow.Closing += (_, e) =>
-        {
-            e.Cancel = true;
-            AppWindow.Hide();
-        };
         var titleBar = new Grid { Height = 48, Padding = new Thickness(16, 0, 0, 0) };
         var caption = Kit.Caption("Settings");
         caption.VerticalAlignment = VerticalAlignment.Center;
@@ -150,7 +146,7 @@ internal sealed class SettingsWindow : Window
         var body = new StackPanel { Spacing = 8 };
         var error = Kit.Bar(InfoBarSeverity.Error);
         body.Children.Add(error);
-        var tree = new TreeView { SelectionMode = TreeViewSelectionMode.None, CanDragItems = false, CanReorderItems = false };
+        var tree = new TreeView { SelectionMode = TreeViewSelectionMode.None, CanDragItems = false, CanReorderItems = false, ItemTemplate = NodeTemplate };
         Kit.AutomationName(tree, "Folders");
         body.Children.Add(Kit.Card(tree, new Thickness(4, 8, 4, 8)));
         void Draw()
@@ -174,6 +170,15 @@ internal sealed class SettingsWindow : Window
         }
         return body;
     }
+
+    /// <summary>
+    /// Each node's row shows the node's Content (the check built below):
+    /// without a template the tree prints the node's type name. TreeViewNode
+    /// is WinUI's own type, so {Binding} reads it without generated metadata.
+    /// </summary>
+    private static readonly DataTemplate NodeTemplate = (DataTemplate)Microsoft.UI.Xaml.Markup.XamlReader.Load(
+        "<DataTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'>" +
+        "<TreeViewItem Content='{Binding Content}' IsExpanded='{Binding IsExpanded, Mode=TwoWay}'/></DataTemplate>");
 
     /// <summary>A tree node holding the folder's check, name and note.</summary>
     private static TreeViewNode Node(FolderNode n)

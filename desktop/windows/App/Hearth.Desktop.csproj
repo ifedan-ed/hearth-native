@@ -36,6 +36,9 @@
     <!-- Startup speed (the panel's 150 ms budget). -->
     <PublishReadyToRun>true</PublishReadyToRun>
     <TieredPGO>true</TieredPGO>
+    <!-- Memory (the 60 MB idle budget): no background GC thread and its
+         heaps; the app's allocations are small and few. -->
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
     <!-- Program.cs holds Main: one instance, then the app. -->
     <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
   </PropertyGroup>

@@ -31,6 +31,15 @@ internal sealed class Shots(App app)
     private static readonly TimeSpan Patience = TimeSpan.FromSeconds(30);
     private readonly StreamWriter log = new(Required("HEARTH_TEST_LOG"), append: false) { AutoFlush = true };
 
+    /// <summary>The run under way, if any (Shell records into it).</summary>
+    public static Shots? Current { get; private set; }
+
+    /// <summary>
+    /// What the app asked the browser to open: written down, not opened (a
+    /// browser's window would cover the app's on the runner's screen).
+    /// </summary>
+    public void Opened(string uri) => log.WriteLine($"opened {uri}");
+
     /// <summary>Whether this run is a screenshot run.</summary>
     public static bool Requested => Environment.GetEnvironmentVariable("HEARTH_TEST_SHOTS") is { Length: > 0 };
 
@@ -38,6 +47,7 @@ internal sealed class Shots(App app)
     public async Task RunAsync()
     {
         var exit = 0;
+        Current = this;
         try
         {
             var settings = new Windows.UI.ViewManagement.UISettings();
@@ -163,7 +173,9 @@ internal sealed class Shots(App app)
 
     /// <summary>
     /// The budgets the plan sets: the panel shows within 150 ms of the
-    /// click (from the call to its first frame), and the app idles under
+    /// click (from the call until it is drawn or, when its content is
+    /// unchanged and DWM shows the kept frame, until it is the active
+    /// window; a second at most), and the app idles under
     /// 60 MB with its windows closed. Measured here; the script fails the
     /// run on them.
     /// </summary>
@@ -181,16 +193,24 @@ internal sealed class Shots(App app)
             var clock = Stopwatch.StartNew();
             var shown = new TaskCompletionSource();
             void Frame(object? s, object e) => shown.TrySetResult();
+            void Active(object s, WindowActivatedEventArgs e)
+            {
+                if (e.WindowActivationState != WindowActivationState.Deactivated)
+                {
+                    shown.TrySetResult();
+                }
+            }
             Microsoft.UI.Xaml.Media.CompositionTarget.Rendered += Frame;
+            app.Panel.Activated += Active;
             app.ShowPanel();
-            await shown.Task;
+            await Task.WhenAny(shown.Task, Task.Delay(1000));
             Microsoft.UI.Xaml.Media.CompositionTarget.Rendered -= Frame;
+            app.Panel.Activated -= Active;
             times.Add(clock.Elapsed.TotalMilliseconds);
         }
         log.WriteLine($"panel-ms {times.Skip(1).Max():F1}");
         app.Panel.Hide();
-        app.Main.AppWindow.Hide();
-        app.Settings.AppWindow.Hide();
+        app.CloseWindows();
         // Idle: what the app holds once its windows are closed and it has
         // trimmed (App.Idle), after the services' own settling.
         await Task.Delay(TimeSpan.FromSeconds(12));

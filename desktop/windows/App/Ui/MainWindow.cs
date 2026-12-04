@@ -8,7 +8,9 @@ namespace Hearth.Desktop.Ui;
 /// <summary>
 /// The app's window for sign-in, needs attention and conflicts: Mica, the
 /// content drawn into the title bar's area (Windows 11's look), one page
-/// at a time. Closing it hides it; the app lives in the tray.
+/// at a time. Closing it ends the window and frees what it drew (the app
+/// lives in the tray and makes a new one when asked: the 60 MB idle
+/// budget counts what a hidden window keeps).
 /// </summary>
 internal sealed class MainWindow : Window
 {
@@ -45,11 +47,6 @@ internal sealed class MainWindow : Window
         root.Children.Add(page);
         Content = root;
         SetTitleBar(titleBar);
-        AppWindow.Closing += (_, e) =>
-        {
-            e.Cancel = true;
-            AppWindow.Hide();
-        };
     }
 
     /// <summary>The page shown.</summary>

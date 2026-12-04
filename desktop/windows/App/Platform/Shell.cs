@@ -10,7 +10,17 @@ namespace Hearth.Desktop.Platform;
 internal sealed class Shell : IShell
 {
     /// <inheritdoc/>
-    public void OpenUri(string uri) => Start(uri);
+    public void OpenUri(string uri)
+    {
+#if HEARTH_TEST_SEAMS
+        if (Shots.Current is { } shots)
+        {
+            shots.Opened(uri);
+            return;
+        }
+#endif
+        Start(uri);
+    }
 
     /// <inheritdoc/>
     public void Open(string path) => Start(path);

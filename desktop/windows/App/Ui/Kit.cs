@@ -27,7 +27,9 @@ internal static class Kit
     /// <summary>Text in one of the type ramp's styles ("BodyTextBlockStyle"...).</summary>
     public static TextBlock Text(string text, string style = "BodyTextBlockStyle", string? brush = null)
     {
-        var t = new TextBlock { Text = text, Style = Res<Style>(style), TextTrimming = TextTrimming.CharacterEllipsis };
+        // One line, shortened at the end (the ramp's styles wrap): rows keep
+        // their height at any text size; Wrapped is the exception.
+        var t = new TextBlock { Text = text, Style = Res<Style>(style), TextWrapping = TextWrapping.NoWrap, TextTrimming = TextTrimming.CharacterEllipsis };
         if (brush is not null)
         {
             t.Foreground = Brush(brush);
@@ -53,9 +55,13 @@ internal static class Kit
     /// </summary>
     public static PathIcon Icon(string data, double size = 16, string? brush = null)
     {
-        var geometry = (Geometry)XamlBindingHelper.ConvertValue(typeof(Geometry), data);
-        geometry.Transform = new ScaleTransform { ScaleX = size / 20, ScaleY = size / 20 };
-        var icon = new PathIcon { Data = geometry, Width = size, Height = size };
+        // A geometry belongs to one element: each icon parses its own (a
+        // converted string is cached and shared, and a shared geometry
+        // draws in one place only).
+        var icon = (PathIcon)XamlReader.Load($"<PathIcon xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' Data='{data}'/>");
+        icon.Data.Transform = new ScaleTransform { ScaleX = size / 20, ScaleY = size / 20 };
+        icon.Width = size;
+        icon.Height = size;
         if (brush is not null)
         {
             icon.Foreground = Brush(brush);
@@ -68,7 +74,7 @@ internal static class Kit
     {
         Orientation = Orientation.Horizontal,
         Spacing = 8,
-        Children = { Icon(icon, size), new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center } },
+        Children = { Icon(icon, size), new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis } },
     };
 
     /// <summary>A button with an icon and a label.</summary>
