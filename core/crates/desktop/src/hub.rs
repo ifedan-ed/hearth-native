@@ -1,0 +1,267 @@
+//! The app's side of every account at once: the accounts list, the
+//! service's program and the asks an app makes of each account's
+//! service, as plain Rust for the Linux app (the Windows and Mac apps
+//! reach the same through hearth-core-desktop-ffi's `Desktop`).
+//!
+//! Every call blocks (a status ask, a sign-in event): the app calls them
+//! on a worker thread and hands the results to its UI thread. Nothing
+//! here keeps a thread of its own.
+
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard};
+
+use crate::SavedError;
+use crate::accounts::{Account, Accounts};
+use crate::connect::{Canceller, ConnectError, Connecting};
+use crate::link::{self, Asked, LinkError};
+use crate::protocol::{ConnectEvent, FolderLine, Limit, Reply, Request, StatusReport};
+use crate::service::Program;
+use crate::settings::{self, Settings};
+use crate::tray::{self, Seen, TrayView};
+
+/// Why a call did not do what was asked.
+#[derive(Debug, thiserror::Error)]
+pub enum HubError {
+    /// The account's service is not running.
+    #[error("not running")]
+    NotRunning,
+    /// The service refused, with its reason.
+    #[error("{0}")]
+    Refused(String),
+    /// No account by that id.
+    #[error("no such account")]
+    NoAccount,
+    /// The disk, the service's program or its answer failed.
+    #[error("{0}")]
+    Failed(String),
+}
+
+impl From<LinkError> for HubError {
+    fn from(e: LinkError) -> Self {
+        HubError::Failed(e.to_string())
+    }
+}
+
+impl From<SavedError> for HubError {
+    fn from(e: SavedError) -> Self {
+        HubError::Failed(e.to_string())
+    }
+}
+
+impl From<ConnectError> for HubError {
+    fn from(e: ConnectError) -> Self {
+        HubError::Failed(e.to_string())
+    }
+}
+
+impl From<std::io::Error> for HubError {
+    fn from(e: std::io::Error) -> Self {
+        HubError::Failed(e.to_string())
+    }
+}
+
+/// One account as the tray and the panel draw it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AccountStatus {
+    /// The account.
+    pub account: Account,
+    /// Its icon state and label.
+    pub tray: TrayView,
+    /// The service's report; none while it is not running.
+    pub report: Option<StatusReport>,
+}
+
+/// The app's accounts and the service's program.
+pub struct Hub {
+    config: PathBuf,
+    program: Program,
+    accounts: Mutex<Accounts>,
+}
+
+impl Hub {
+    /// Opens the app's state in `config` (the OS's config folder for the
+    /// app), with the sync service's program.
+    pub fn open(config: &Path, program: Program) -> Result<Arc<Hub>, HubError> {
+        let accounts = Accounts::load(config)?;
+        Ok(Arc::new(Hub { config: config.to_path_buf(), program, accounts: Mutex::new(accounts) }))
+    }
+
+    /// The connected accounts.
+    pub fn accounts(&self) -> Vec<Account> {
+        self.held().list().to_vec()
+    }
+
+    /// Asks each account's service for its status.
+    pub fn statuses(&self) -> Vec<AccountStatus> {
+        self.accounts().into_iter().map(|a| self.status_of(a)).collect()
+    }
+
+    /// The folders selective sync offers for account `id`.
+    pub fn folders(&self, id: &str) -> Result<Vec<FolderLine>, HubError> {
+        match self.ask(id, &Request::Folders)? {
+            Reply::Folders { folders } => Ok(folders),
+            other => Err(unexpected(&other)),
+        }
+    }
+
+    /// Asks account `id`'s service to do `request` (anything answered
+    /// with "done"); the service's words come back.
+    pub fn done(&self, id: &str, request: &Request) -> Result<String, HubError> {
+        match self.ask(id, request)? {
+            Reply::Done { text } => Ok(text),
+            other => Err(unexpected(&other)),
+        }
+    }
+
+    /// Sends the transfer limits to every account's service and keeps
+    /// them in the settings. A service that is not running gets them
+    /// from the settings when the app starts it.
+    pub fn set_limits(&self, upload: Limit, download: Limit) -> Result<(), HubError> {
+        let mut s = settings::load(&self.config)?;
+        s.upload = upload;
+        s.download = download;
+        settings::save(&self.config, &s)?;
+        for a in self.accounts() {
+            match self.ask(&a.id, &Request::Limits { up: upload, down: download }) {
+                Ok(_) | Err(HubError::NotRunning) => {}
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(())
+    }
+
+    /// Starts account `id`'s service (after sign-in, or from "Not
+    /// running"). The OS's login entry starts it otherwise.
+    pub fn start_service(&self, id: &str) -> Result<(), HubError> {
+        let home = self.home(id)?;
+        // Not waited for: the service outlives the app. Its exit is
+        // reaped by the OS once the app ends.
+        drop(self.program.start(&home)?);
+        Ok(())
+    }
+
+    /// The app's settings.
+    pub fn settings(&self) -> Result<Settings, HubError> {
+        Ok(settings::load(&self.config)?)
+    }
+
+    /// Saves the app's settings (the limits through [`Hub::set_limits`]).
+    pub fn save_settings(&self, settings: &Settings) -> Result<(), HubError> {
+        Ok(settings::save(&self.config, settings)?)
+    }
+
+    /// Starts signing in to `server`, syncing `folder`, as `device_name`.
+    pub fn sign_in(self: &Arc<Self>, server: &str, folder: &Path, device_name: &str) -> Result<SigningIn, HubError> {
+        let (id, home) = {
+            let held = self.held();
+            let id = held.next_id();
+            let home = held.home(&id);
+            (id, home)
+        };
+        let connecting = Connecting::start(&self.program, &home, server, folder, device_name)?;
+        Ok(SigningIn {
+            hub: Arc::clone(self),
+            id,
+            server: server.to_string(),
+            folder: folder.display().to_string(),
+            connecting: Some(connecting),
+        })
+    }
+
+    /// Signs account `id` out: its service is stopped, the device
+    /// disconnected on Hearth, the account removed. The folder stays.
+    pub fn sign_out(&self, id: &str) -> Result<(), HubError> {
+        let home = self.home(id)?;
+        match self.ask(id, &Request::Stop) {
+            Ok(_) | Err(HubError::NotRunning) => {}
+            Err(e) => return Err(e),
+        }
+        let out = self.program.disconnect(&home).output()?;
+        if !out.status.success() {
+            return Err(HubError::Refused(String::from_utf8_lossy(&out.stderr).trim().to_string()));
+        }
+        Ok(self.held().remove(id)?)
+    }
+
+    fn held(&self) -> MutexGuard<'_, Accounts> {
+        self.accounts.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn home(&self, id: &str) -> Result<PathBuf, HubError> {
+        let held = self.held();
+        held.list().iter().any(|a| a.id == id).then(|| held.home(id)).ok_or(HubError::NoAccount)
+    }
+
+    fn status_of(&self, account: Account) -> AccountStatus {
+        let report = match self.ask(&account.id, &Request::Status) {
+            Ok(Reply::Status(r)) => Some(*r),
+            _ => None,
+        };
+        let tray = tray::view(&report.as_ref().map_or(Seen::NotRunning, Seen::Report));
+        AccountStatus { account, tray, report }
+    }
+
+    fn ask(&self, id: &str, request: &Request) -> Result<Reply, HubError> {
+        let endpoint = {
+            let held = self.held();
+            if !held.list().iter().any(|a| a.id == id) {
+                return Err(HubError::NoAccount);
+            }
+            held.endpoint(id)
+        };
+        match link::ask(&endpoint, request)? {
+            Asked::NotRunning => Err(HubError::NotRunning),
+            Asked::Reply(Reply::Refused { text }) => Err(HubError::Refused(text)),
+            Asked::Reply(r) => Ok(r),
+        }
+    }
+}
+
+fn unexpected(reply: &Reply) -> HubError {
+    HubError::Failed(format!("the sync service answered something else: {reply:?}"))
+}
+
+/// A sign-in in progress. Its events are read on a worker thread
+/// ([`SigningIn::next_event`] blocks); Cancel comes from the UI through
+/// [`SigningIn::canceller`].
+pub struct SigningIn {
+    hub: Arc<Hub>,
+    id: String,
+    server: String,
+    folder: String,
+    connecting: Option<Connecting>,
+}
+
+impl SigningIn {
+    /// A handle that cancels this sign-in from any thread.
+    pub fn canceller(&self) -> Option<Canceller> {
+        self.connecting.as_ref().map(Connecting::canceller)
+    }
+
+    /// The next event (blocks). On `Connected` the account is kept and
+    /// its service started; after a final event, asking again is an error.
+    pub fn next_event(&mut self) -> Result<ConnectEvent, HubError> {
+        let c = self.connecting.as_mut().ok_or_else(|| HubError::Failed("the sign-in has ended".into()))?;
+        let event = c.next_event()?;
+        if let ConnectEvent::Connected { user, device } = &event {
+            let account = Account {
+                id: self.id.clone(),
+                server: self.server.clone(),
+                user: user.clone(),
+                device: device.clone(),
+                folder: self.folder.clone(),
+            };
+            self.hub.held().add(account)?;
+            self.hub.start_service(&self.id)?;
+        }
+        if event.is_final() {
+            self.connecting = None;
+        }
+        Ok(event)
+    }
+
+    /// The account id this sign-in will be kept under.
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+}

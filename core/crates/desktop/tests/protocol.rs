@@ -6,7 +6,7 @@
 //! engine without them is proved readable. Replace the fixture with lines
 //! the real service wrote once it runs on CI (docs/plans/desktop.md).
 
-use hearth_core_desktop::protocol::{FolderChoice, Limit, Reply, Request, State};
+use hearth_core_desktop::protocol::{FolderChoice, Limit, Reply, Request, State, StopAction, StopKind, stop_action};
 
 #[test]
 fn the_services_lines_are_read() {
@@ -15,7 +15,7 @@ fn the_services_lines_are_read() {
     let Reply::Status(status) = &replies[0] else { panic!("{:?}", replies[0]) };
     assert_eq!(status.state, State::UpToDate);
     assert_eq!(status.mass_change[0].count, 500);
-    assert!(status.activity.is_empty() && status.transfers.is_empty());
+    assert!(status.activity.is_empty() && status.transfers.is_empty() && status.stop.is_none());
     let Reply::Folders { folders } = &replies[1] else { panic!() };
     let choices: Vec<_> = folders.iter().map(|f| f.choice()).collect();
     assert_eq!(choices, [Some(FolderChoice::Synced), Some(FolderChoice::NotSynced), Some(FolderChoice::Waiting)]);
@@ -32,4 +32,17 @@ fn requests_are_written_as_the_service_reads_them() {
         line(&Request::Limits { up: Limit::rate(256).unwrap(), down: Limit::None }),
         r#"{"ask":"limits","up":{"kind":"rate","kib_per_second":256},"down":{"kind":"none"}}"#
     );
+}
+
+#[test]
+fn a_stop_names_its_one_action() {
+    let line = |kind: &str| format!(r#""{kind}""#);
+    let kind = |k: &str| serde_json::from_str::<StopKind>(&line(k)).unwrap();
+    assert_eq!(kind("root_unavailable").action(), StopAction::ConfirmFolder);
+    assert_eq!(kind("instance_changed").action(), StopAction::ConfirmServer);
+    assert_eq!(kind("signed_out").action(), StopAction::SignInAgain);
+    assert_eq!(kind("api_version").action(), StopAction::Update);
+    assert_eq!(kind("disk_full").action(), StopAction::TryAgain);
+    // A service before the desktop's ask 7 names no kind: Try again.
+    assert_eq!(stop_action(None), StopAction::TryAgain);
 }

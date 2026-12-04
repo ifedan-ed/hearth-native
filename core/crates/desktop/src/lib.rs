@@ -5,11 +5,14 @@
 //! The apps draw and ask; the sync service (hearth-sync, one per account)
 //! syncs. Nothing here touches the engine, its database or its token:
 //! the app reaches the service only through its control endpoint
-//! ([`link`]) and its commands ([`service`], [`connect`]). Not linked into
-//! the phone apps.
+//! ([`link`]) and its commands ([`service`], [`connect`]). [`hub`] puts
+//! them together for the Linux app, which links this crate as Rust. Not
+//! linked into the phone apps.
 
 pub mod accounts;
+pub mod conflict;
 pub mod connect;
+pub mod hub;
 pub mod link;
 pub mod protocol;
 pub mod qr;

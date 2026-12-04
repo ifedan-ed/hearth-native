@@ -8,11 +8,11 @@
 //! publishes the protocol as a crate of its own (docs/plans/desktop.md,
 //! section 5, ask 6), this module becomes a re-export of it.
 //!
-//! Two parts are the desktop's asks and not in the service yet: the
-//! `activity` and `transfers` of a status report and the `limits`
-//! request. A service that does not send the two lists is read as having
-//! none to show (`#[serde(default)]` on exactly those fields); a service
-//! that does not know `limits` refuses it, and the app shows that.
+//! Three parts are the desktop's asks and not in the service yet: the
+//! `activity`, `transfers` and `stop` of a status report and the `limits`
+//! request. A service that does not send them is read as having none
+//! (`#[serde(default)]` on exactly those fields); a service that does not
+//! know `limits` refuses it, and the app shows that.
 
 use serde::{Deserialize, Serialize};
 
@@ -118,6 +118,67 @@ pub enum State {
     Offline,
     /// A guard stopped it; the report's `stopped` says which.
     Stopped,
+}
+
+/// Which guard stopped the service (hearth-sync's PauseReason, without
+/// the large change, which the report carries in `mass_change`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ffi", derive(uniffi::Enum))]
+pub enum StopKind {
+    /// The synced folder is missing or is not the one set up (an
+    /// unplugged disk, a restored backup, a replaced folder).
+    RootUnavailable,
+    /// Hearth answered as another instance than the one set up.
+    InstanceChanged,
+    /// Signed out, the device removed, or the account disabled.
+    SignedOut,
+    /// Hearth refused this version of the service.
+    ClientRefused,
+    /// Hearth speaks no contract version the service speaks.
+    ApiVersion,
+    /// The disk is too full for the next download.
+    DiskFull,
+    /// Hearth lists no home mount for the account.
+    NoHomeMount,
+}
+
+/// The one action a stop needs, as the app offers it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "ffi", derive(uniffi::Enum))]
+pub enum StopAction {
+    /// The folder now in place is the one to sync (`confirm_root`).
+    ConfirmFolder,
+    /// The Hearth answering now is the person's (`confirm_instance`).
+    ConfirmServer,
+    /// Connect the device again (sign out, then sign in).
+    SignInAgain,
+    /// A newer app and service are needed (the updates check).
+    Update,
+    /// The cause is outside the app (space freed, the account fixed on
+    /// Hearth): ask the service to go on (`resume`).
+    TryAgain,
+}
+
+impl StopKind {
+    /// The one action this stop needs.
+    pub fn action(self) -> StopAction {
+        match self {
+            StopKind::RootUnavailable => StopAction::ConfirmFolder,
+            StopKind::InstanceChanged => StopAction::ConfirmServer,
+            StopKind::SignedOut => StopAction::SignInAgain,
+            StopKind::ClientRefused | StopKind::ApiVersion => StopAction::Update,
+            StopKind::DiskFull | StopKind::NoHomeMount => StopAction::TryAgain,
+        }
+    }
+}
+
+/// The action for a report's stop: its kind's, or Try again when the
+/// service does not say which guard it was (a service before ask 7):
+/// `resume` is the protocol's own "try again after a stop whose cause was
+/// fixed", and a guard whose cause is still there stops it again.
+pub fn stop_action(stop: Option<StopKind>) -> StopAction {
+    stop.map_or(StopAction::TryAgain, StopKind::action)
 }
 
 /// One item that is not synced, with the reason.
@@ -262,6 +323,12 @@ pub struct StatusReport {
     pub state: State,
     /// Why it stopped and what to do, when `state` is `stopped`.
     pub stopped: Option<String>,
+    /// Which guard stopped it, when `state` is `stopped` (the desktop's
+    /// ask 7: the engine's PauseReason as a word, so the app offers the
+    /// one action it needs without reading the sentence; absent from a
+    /// service without it, read as none).
+    #[serde(default)]
+    pub stop: Option<StopKind>,
     /// Whether the synced folder is watched (else the periodic scan finds
     /// changes).
     pub watching: bool,

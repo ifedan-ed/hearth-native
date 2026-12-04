@@ -116,6 +116,7 @@ mod tests {
         StatusReport {
             state,
             stopped: None,
+            stop: None,
             watching: true,
             server: "https://hearth.example".into(),
             root: "/home/a/Hearth".into(),

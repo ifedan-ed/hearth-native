@@ -11,7 +11,7 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use hearth_core_desktop::protocol::{
     ActivityKind, ActivityLine, Direction, FolderLine, Limit, MassChangeLine, MountLine, ProblemLine, Reply, Request,
-    State, StatusReport, TransferLine,
+    State, StatusReport, StopKind, TransferLine,
 };
 
 /// One state of the service to draw.
@@ -159,8 +159,8 @@ impl Service {
         let now = now();
         StatusReport {
             state,
-            stopped: (state == State::Stopped)
-                .then(|| "The synced folder was replaced. Confirm the folder to sync it again.".into()),
+            stopped: (state == State::Stopped).then(|| "The synced folder was replaced".into()),
+            stop: (state == State::Stopped).then_some(StopKind::RootUnavailable),
             watching: true,
             server: self.who.server.clone(),
             root: self.who.folder.clone(),
@@ -204,8 +204,8 @@ impl Service {
             return vec![];
         }
         vec![
-            "Documents/Report (conflict laptop 2026-12-04 0912).docx".into(),
-            "Projects/roadmap (conflict desktop 2026-12-03 1740).md".into(),
+            "Documents/Report (conflict laptop, 2026-12-04 09.12.41).docx".into(),
+            "Projects/roadmap (conflict desktop, 2026-12-03 17.40.05).md".into(),
         ]
     }
 
@@ -315,6 +315,20 @@ mod tests {
         for n in ["up-to-date", "syncing", "paused", "offline", "stopped", "mass-change", "problems", "conflicts"] {
             assert!(Scene::named(n).is_some(), "{n}");
         }
+    }
+
+    #[test]
+    fn the_conflict_copies_are_named_as_the_engine_names_them() {
+        let s = Service::new(Scene::Conflicts, who());
+        for path in s.status().conflicts {
+            assert!(hearth_core_desktop::conflict::Copy::parse(&path).is_some(), "{path}");
+        }
+    }
+
+    #[test]
+    fn a_stop_says_which_guard() {
+        let s = Service::new(Scene::Stopped, who());
+        assert_eq!(s.status().stop, Some(StopKind::RootUnavailable));
     }
 
     #[test]

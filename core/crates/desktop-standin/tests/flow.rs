@@ -106,3 +106,47 @@ fn the_windows_and_mac_interface_signs_in_pauses_and_signs_out() {
     assert!(d.accounts().is_empty());
     assert_eq!(d.overall(d.statuses()).state, TrayState::SignedOut);
 }
+
+#[test]
+fn the_linux_hub_signs_in_asks_and_signs_out() {
+    use hearth_core_desktop::hub::{Hub, HubError};
+    use hearth_core_desktop::tray::TrayState;
+
+    let config = tempfile::tempdir().unwrap();
+    let hub = Hub::open(config.path(), program("allow 10", "paused")).unwrap();
+    let mut s = hub.sign_in("https://hearth.example", Path::new("/tmp/Hearth"), "laptop").unwrap();
+    assert!(matches!(s.next_event().unwrap(), ConnectEvent::Grant { .. }));
+    assert!(matches!(s.next_event().unwrap(), ConnectEvent::Connected { .. }));
+    let id = s.id().to_string();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while hub.statuses()[0].report.is_none() {
+        assert!(Instant::now() < deadline, "the service never answered");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(hub.statuses()[0].tray.state, TrayState::Paused);
+    hub.done(&id, &Request::Resume).unwrap();
+    assert_eq!(hub.statuses()[0].tray.state, TrayState::UpToDate);
+    assert!(matches!(hub.done(&id, &Request::ApproveMassChange), Err(HubError::Refused(_))));
+    assert!(matches!(hub.done("a9", &Request::Pause), Err(HubError::NoAccount)));
+    hub.sign_out(&id).unwrap();
+    assert!(hub.accounts().is_empty());
+}
+
+#[test]
+fn cancel_from_another_thread_ends_a_waiting_grant_at_once() {
+    let homes = tempfile::tempdir().unwrap();
+    // The grant would wait a minute for an answer.
+    let p = program("allow 60000", "up-to-date");
+    let mut c =
+        Connecting::start(&p, &homes.path().join("a1"), "https://hearth.example", Path::new("/tmp/H"), "laptop")
+            .unwrap();
+    assert!(matches!(c.next_event().unwrap(), ConnectEvent::Grant { .. }));
+    let cancel = c.canceller();
+    let waiter = std::thread::spawn(move || c.next_event());
+    let t = Instant::now();
+    std::thread::sleep(Duration::from_millis(50));
+    cancel.cancel();
+    assert!(matches!(waiter.join().unwrap(), Ok(ConnectEvent::Failed { .. })));
+    assert!(t.elapsed() < Duration::from_secs(5), "{:?}", t.elapsed());
+    assert!(!homes.path().join("a1").join("standin.json").exists());
+}
