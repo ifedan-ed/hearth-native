@@ -561,7 +561,9 @@ custom jobs, `ci/eas/android-*.yml` over `ci/eas/android-job.sh`):
     ci/eas-run.sh <checkout> android-ui      UI tests, screenshots and speed
                                              budgets on the worker's emulator
                                              (a phone; HN_DEVICE=tablet the
-                                             tablet; HN_ONLY, HN_CLASS as the lane)
+                                             tablet; HN_ONLY, HN_CLASS as the lane;
+                                             HN_ONLY=speed with HN_LIVE_* a 200 MB
+                                             upload and download to a real Hearth)
     ci/eas-fetch.sh --workflow <run id>      into .work/eas/<run id>/out/
     ci/eas-log.sh --workflow <run id>        the log while it runs
     ci/eas-run.sh runs                       recent builds and runs, with status

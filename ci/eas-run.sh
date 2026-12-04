@@ -152,8 +152,11 @@ if [ "$platform" = android ]; then
   # end), so they always go that way, from a file.
   inputs="$here/.work/eas/inputs-$job-${commit:0:12}.json"
   if [ "$job" = android-ui ]; then
-    jq -n --arg only "${HN_ONLY:-}" --arg class "${HN_CLASS:-}" --arg device "${HN_DEVICE:-phone}" \
-      '{only: $only, class: $class, device: $device}' > "$inputs"
+    # HN_LIVE_* only for HN_ONLY=speed: a temporary account's password
+    # stays in the run's inputs, so it is made for the run and deleted after.
+    ( umask 077; jq -n --arg only "${HN_ONLY:-}" --arg class "${HN_CLASS:-}" --arg device "${HN_DEVICE:-phone}" \
+      --arg origin "${HN_LIVE_ORIGIN:-}" --arg user "${HN_LIVE_USER:-}" --arg password "${HN_LIVE_PASSWORD:-}" \
+      '{only: $only, class: $class, device: $device, live_origin: $origin, live_user: $user, live_password: $password}' > "$inputs" )
   else
     echo '{}' > "$inputs"
   fi

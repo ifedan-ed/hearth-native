@@ -25,7 +25,11 @@
 #                           system apps; HN_ONLY=talk and HN_CLASS as on
 #                           the test machine). HN_ONLY=dav, notes or
 #                           transfer-budgets run the lane's own
-#                           `emulator` step, which boots its devices.
+#                           `emulator` step, which boots its devices;
+#                           HN_ONLY=speed its `live` step (a 200 MB
+#                           upload and download against a real Hearth
+#                           over the internet, HN_LIVE_* from the run's
+#                           inputs).
 #   pack   .work/eas-out.tgz for the artifact step: the lane's output
 #          (.work/out: shots, instrument and logcat files, budgets, unit
 #          results, lint, the emulator's log) with Gradle's reports in
@@ -137,6 +141,11 @@ ui() {
     dav | notes | transfer-budgets)
       ci/retry-net.sh ci/lanes/android.sh build || return 1
       ci/lanes/android.sh emulator
+      return
+      ;;
+    speed)
+      ci/retry-net.sh ci/lanes/android.sh build || return 1
+      ci/lanes/android.sh live
       return
       ;;
   esac
