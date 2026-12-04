@@ -582,6 +582,9 @@ commands.
 - Start at login writes or removes
   `~/.config/autostart/com.danvics.hearth.desktop.desktop`.
 
+It draws with GTK's own CPU renderer (cairo; OpenGL and Vulkan are off),
+so it stays small while it waits in the background.
+
 The app keeps its state in `~/.config/hearth-desktop` (accounts,
 settings, the last server, and each account's service home under
 `accounts/<id>`).

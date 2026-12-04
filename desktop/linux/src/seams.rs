@@ -199,7 +199,23 @@ async fn idle_memory(shared: &Rc<Shared>, out: &std::path::Path) -> Result<(), S
         .find_map(|l| l.strip_prefix("VmRSS:"))
         .and_then(|v| v.trim().trim_end_matches("kB").trim().parse::<u64>().ok())
         .ok_or("no VmRSS")?;
-    std::fs::write(out, format!("{kib}\n")).map_err(|e| e.to_string())
+    // The parts beside the total, for whoever reads the result.
+    let parts: Vec<&str> = status.lines().filter(|l| l.starts_with("Rss")).collect();
+    // The biggest mappings, so a budget that breaks says what grew.
+    let smaps = std::fs::read_to_string("/proc/self/smaps").unwrap_or_default();
+    let mut per: std::collections::HashMap<String, u64> = Default::default();
+    let mut cur = String::new();
+    for l in smaps.lines() {
+        if l.contains('-') && l.split_whitespace().count() >= 5 && !l.starts_with(char::is_uppercase) {
+            cur = l.split_whitespace().nth(5).unwrap_or("[anon]").to_string();
+        } else if let Some(v) = l.strip_prefix("Rss:") {
+            *per.entry(cur.clone()).or_default() += v.trim().trim_end_matches("kB").trim().parse::<u64>().unwrap_or(0);
+        }
+    }
+    let mut v: Vec<_> = per.into_iter().collect();
+    v.sort_by_key(|x| std::cmp::Reverse(x.1));
+    let diag: Vec<String> = v.iter().take(8).map(|(k, n)| format!("{n} {k}")).collect();
+    std::fs::write(out, format!("{kib}\n{}\n{}\n", parts.join("; "), diag.join("\n"))).map_err(|e| e.to_string())
 }
 
 async fn pause(d: Duration) {

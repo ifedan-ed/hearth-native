@@ -23,7 +23,7 @@ fn measure(budget: &str, runs: usize) -> Vec<f64> {
                 ("HEARTH_TEST_OUT", file.to_str().unwrap()),
             ]);
             check(&out, budget);
-            std::fs::read_to_string(&file).unwrap().trim().parse().unwrap()
+            std::fs::read_to_string(&file).unwrap().lines().next().unwrap_or_default().trim().parse().unwrap()
         })
         .collect()
 }
@@ -43,6 +43,8 @@ fn the_panel_shows_within_150_ms_of_activation() {
 #[test]
 fn the_app_idles_under_60_mb_with_its_window_closed() {
     let kib = measure("idle", 1)[0];
-    std::fs::write(out_dir().join("budget-idle.txt"), format!("{kib} KiB resident\n")).unwrap();
-    assert!(kib < 60.0 * 1024.0, "{kib} KiB resident with the window closed");
+    let parts = std::fs::read_to_string(out_dir().join("budget-idle-0.txt")).unwrap();
+    let parts = parts.lines().nth(1).unwrap_or_default();
+    std::fs::write(out_dir().join("budget-idle.txt"), format!("{kib} KiB resident ({parts})\n")).unwrap();
+    assert!(kib < 60.0 * 1024.0, "{kib} KiB resident with the window closed ({parts})");
 }

@@ -76,8 +76,7 @@ impl Home {
             // No session bus: each app runs alone (GApplication is unique
             // per bus), and nothing reaches a desktop's portals.
             .env_remove("DBUS_SESSION_BUS_ADDRESS")
-            .env("GTK_A11Y", "none")
-            .env("GSK_RENDERER", "cairo");
+            .env("GTK_A11Y", "none");
         for (k, v) in vars {
             c.env(k, v);
         }
