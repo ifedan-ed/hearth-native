@@ -168,12 +168,20 @@ final class HearthUITests: XCTestCase {
     }
 
     /// An action by its identifier, in an alert, a dialog or a row's
-    /// swipe. iOS 26 gives an alert action's identifier to both the action
-    /// and the button inside it (the same control, nested), so the one
-    /// holding the other is the action.
-    private func alertAction(_ within: XCUIElement, _ id: String) -> XCUIElement {
-        let outer = within.buttons.matching(identifier: id).containing(.button, identifier: id)
-        return outer.count > 0 ? outer.element : within.buttons[id]
+    /// swipe. iOS 26 gives an alert action's identifier to the action and
+    /// to the button inside it, and XCUITest's `containing` matches both
+    /// (EAS 183043b2): the matches must all be one control, one inside the
+    /// other (two buttons side by side would be the app's bug, and fail
+    /// here), and the first, the outer, is tapped.
+    private func alertAction(_ within: XCUIElement, _ id: String,
+                             file: StaticString = #filePath, line: UInt = #line) -> XCUIElement {
+        let matches = within.buttons.matching(identifier: id)
+        let first = matches.element(boundBy: 0)
+        XCTAssertTrue(first.waitForExistence(timeout: 10), "no \(id)", file: file, line: line)
+        let frames = matches.allElementsBoundByIndex.map(\.frame)
+        XCTAssertTrue(frames.allSatisfy { frames[0].contains($0) || $0.contains(frames[0]) },
+                      "\(id) is \(frames.count) controls in different places: \(frames)", file: file, line: line)
+        return first
     }
 
     /// Notes' folders changed as the web changes them (iPhone's folders):
