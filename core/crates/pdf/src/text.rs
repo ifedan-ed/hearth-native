@@ -304,8 +304,16 @@ fn hits_on(text: &pdfcraft_render::PageText, page: u32, needle: &str, options: S
 /// between words (a hit across lines takes the lines it spans).
 fn context(text: &pdfcraft_render::PageText, range: Range<usize>) -> String {
     let line = |i: usize| text.line_of.get(i).copied();
-    // A word starts at `i` when it begins its line or has a space before it.
-    let starts_word = |i: usize| i == 0 || line(i) != line(i - 1) || text.space_before.get(i).copied().unwrap_or(false);
+    let blank = |i: usize| text.glyphs.get(i).is_some_and(|g| g.text.trim().is_empty());
+    // A cut before glyph `i` falls between words when `i` begins its line,
+    // has a space before it (a flag, or a space glyph on either side).
+    let starts_word = |i: usize| {
+        i == 0
+            || line(i) != line(i - 1)
+            || text.space_before.get(i).copied().unwrap_or(false)
+            || blank(i)
+            || blank(i - 1)
+    };
     let mut from = range.start.saturating_sub(CONTEXT);
     while from < range.start && (line(from) != line(range.start) || !starts_word(from)) {
         from += 1;
