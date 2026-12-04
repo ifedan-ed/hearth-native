@@ -51,7 +51,10 @@ for t in aarch64-apple-darwin x86_64-apple-darwin; do
   cargo rustc -p hearth-core-desktop-ffi --lib --release --locked --target "$t" --crate-type staticlib
   arch=${t%%-*}
   [ "$arch" = aarch64 ] && arch=arm64
-  xcrun ld -r -arch "$arch" -o "$work/$t.o" -exported_symbols_list "$work/exports.txt" \
+  # ld64 wants the platform and versions spelled out when it is called
+  # directly (clang would pass them): the app's macOS floor, this SDK.
+  xcrun ld -r -arch "$arch" -platform_version macos "${MACOSX_DEPLOYMENT_TARGET:-26.0}" "$(xcrun --sdk macosx --show-sdk-version)" \
+    -o "$work/$t.o" -exported_symbols_list "$work/exports.txt" \
     -force_load "$target/$t/release/libhearth_desktop.a"
   xcrun libtool -static -o "$work/$t.a" "$work/$t.o"
   slices+=("$work/$t.a")
