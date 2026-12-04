@@ -112,9 +112,9 @@ fun SignatureSheet(core: HearthInterface, onChosen: (Long) -> Unit, onDismiss: (
     var problem by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) {
         try {
-            val marks = core.savedSignatures().filter { it.role == SignatureRole.SIGNATURE }.sortedByDescending { it.isDefault }
+            val marks = coreCall { core.savedSignatures() }.filter { it.role == SignatureRole.SIGNATURE }.sortedByDescending { it.isDefault }
             for (m in marks) {
-                val path = core.signaturePicture(m.id)
+                val path = coreCall { core.signaturePicture(m.id) }
                 val b = withContext(Dispatchers.IO) { BitmapFactory.decodeFile(path) } ?: continue
                 saved += m.id to b.asImageBitmap()
             }
@@ -127,7 +127,7 @@ fun SignatureSheet(core: HearthInterface, onChosen: (Long) -> Unit, onDismiss: (
     val keep: (ByteArray, SignatureSource) -> Unit = { png, source ->
         scope.launch {
             try {
-                onChosen(core.addSignature(SignatureRole.SIGNATURE, source, png))
+                onChosen(coreCall { core.addSignature(SignatureRole.SIGNATURE, source, png) })
             } catch (e: CoreException) {
                 problem = e.words()
             }

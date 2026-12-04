@@ -127,6 +127,7 @@ class PdfFlowTest {
             compose.onNodeWithTag("pdf-sign-pad").performTouchInput {
                 swipe(Offset(width * 0.1f, height * 0.6f), Offset(width * 0.8f, height * 0.4f), 300)
             }
+            compose.waitForIdle()
             Device.shot("pdf-signature")
             compose.onNodeWithTag("pdf-sign-use").performClick()
             compose.until("pdf-sign-bar")

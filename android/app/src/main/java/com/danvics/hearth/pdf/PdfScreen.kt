@@ -201,7 +201,7 @@ fun PdfScreen(model: PdfModel, core: HearthInterface, onClose: () -> Unit, onWeb
             model.sizes.getOrNull(page)?.let { s -> sign.placeAt(page, s.width / 2, s.height * 0.75, s.width, s.height) }
             foot = Foot.Sign
             scope.launch {
-                sign.certificates = runCatching { core.signCertificates() }.getOrNull()
+                sign.certificates = runCatching { coreCall { core.signCertificates() } }.getOrNull()
                 sign.with = sign.certificates?.preferred ?: SignWith.PICTURE
             }
         }, onDismiss = { sheet = null })
