@@ -684,7 +684,7 @@ impl Hearth {
         }
         let store = Arc::new(Store::open(&self.store_path(user_id))?);
         let dir = self.account_dir(user_id);
-        let transfers = Arc::new(Transfers::new(store.clone(), dir.clone(), self.config.device_name.clone()));
+        let transfers = Arc::new(Transfers::new(store.clone(), dir.clone()));
         transfers.set_metered(self.metered.load(std::sync::atomic::Ordering::Relaxed));
         let sink = Arc::new(notes::Sink(self.notes_observer.clone()));
         *self.notes.lock().unwrap_or_else(|e| e.into_inner()) =

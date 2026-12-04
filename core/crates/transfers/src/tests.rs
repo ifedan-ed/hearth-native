@@ -150,7 +150,7 @@ async fn setup() -> (MockServer, Fake, Client, Transfers, tempfile::TempDir) {
     Mock::given(any()).respond_with(fake.clone()).mount(&s).await;
     let api = Client::new(&s.uri(), &AppId { platform: "android".into(), build: 1 }).unwrap();
     let dir = tempfile::tempdir().unwrap();
-    let t = Transfers::new(Arc::new(Store::in_memory().unwrap()), dir.path().into(), "Ada's phone".into());
+    let t = Transfers::new(Arc::new(Store::in_memory().unwrap()), dir.path().into());
     (s, fake, api, t, dir)
 }
 
@@ -183,8 +183,7 @@ async fn a_small_upload_is_one_put_and_a_new_name_never_replaces() {
     t.run(&api, Duration::from_secs(10), None, &none).await.unwrap();
     let h = fake.0.lock().unwrap();
     assert_eq!(h.files["/a.txt"].0, b"hello");
-    let copy = h.files.keys().find(|k| k.starts_with("/a (conflict Ada's phone, ")).expect("a conflict copy");
-    assert!(copy.ends_with(").txt"));
+    assert_eq!(h.files["/a (2).txt"].0, b"other", "kept beside it as the web names a copy");
     assert!(g.exists(), "a file not handed over stays");
 }
 
@@ -425,7 +424,7 @@ async fn an_upload_from_before_counts_its_chunks() {
 async fn no_hearth_means_wait_and_try_again() {
     let dir = tempfile::tempdir().unwrap();
     let api = Client::new("http://127.0.0.1:9", &AppId { platform: "ios".into(), build: 1 }).unwrap();
-    let t = Transfers::new(Arc::new(Store::in_memory().unwrap()), dir.path().into(), "d".into());
+    let t = Transfers::new(Arc::new(Store::in_memory().unwrap()), dir.path().into());
     let f = dir.path().join("a");
     std::fs::write(&f, b"x").unwrap();
     let id = t.upload(&f, false, "/a", "", false).unwrap();

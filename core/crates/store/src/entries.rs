@@ -100,6 +100,14 @@ impl Store {
             .optional()?)
     }
 
+    /// The names of the cached folder's entries.
+    pub fn names_in(&self, parent: &str) -> Result<Vec<String>, Error> {
+        let conn = self.conn();
+        let mut st = conn.prepare_cached("SELECT name FROM entries WHERE parent = ?1")?;
+        let names = st.query_map([parent], |r| r.get(0))?.collect::<Result<Vec<String>, _>>()?;
+        Ok(names)
+    }
+
     /// How many entries the cached folder has.
     pub fn count(&self, parent: &str) -> Result<u64, Error> {
         let conn = self.conn();

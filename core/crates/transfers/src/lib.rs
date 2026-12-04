@@ -53,7 +53,7 @@ mod meter;
 mod names;
 use meter::Meter;
 pub use meter::Moving;
-pub use names::conflict_name;
+use names::keep_both_name;
 
 #[cfg(test)]
 mod tests;
@@ -184,8 +184,6 @@ pub struct Transfers {
     /// The account's folder: the staging area for handed-over files and
     /// the platform's step files live below it.
     dir: PathBuf,
-    /// The device's name, for conflict copies' names.
-    device: String,
     /// Transfers this process is sending now.
     busy: Mutex<HashSet<i64>>,
     /// The platform said the network is metered (mobile data, a hotspot).
@@ -206,11 +204,10 @@ pub const WIFI_ONLY: &str = "offline-wifi-only";
 
 impl Transfers {
     /// The transfers of the account whose folder is `dir`.
-    pub fn new(store: Arc<Store>, dir: PathBuf, device: String) -> Self {
+    pub fn new(store: Arc<Store>, dir: PathBuf) -> Self {
         Transfers {
             store,
             dir,
-            device,
             busy: Mutex::new(HashSet::new()),
             metered: Default::default(),
             checked: Mutex::new(HashSet::new()),
@@ -878,8 +875,11 @@ impl Transfers {
         }
         match how {
             Resolution::KeepBoth => {
+                // Named as the web names a kept copy, beside the folder's
+                // entries the device knows.
                 let (dir, name) = split(&t.remote);
-                t.remote = hearth_core_store::join(&dir, &conflict_name(&name, &self.device, now_ms()));
+                let taken = self.store.names_in(&dir)?;
+                t.remote = hearth_core_store::join(&dir, &keep_both_name(&name, taken.iter().map(String::as_str)));
                 t.base_etag.clear();
                 t.overwrite = false;
             }

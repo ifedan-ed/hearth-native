@@ -135,7 +135,7 @@ async fn files_end_to_end() {
     h.resolve_conflict(id, Resolution::KeepBoth).unwrap();
     h.run_transfers(10_000, None).await.unwrap();
     h.refresh_folder("/Inbox".into()).await.unwrap();
-    assert!(names(&h, "/Inbox").iter().any(|n| n.starts_with("note (conflict Test phone, ")));
+    assert!(names(&h, "/Inbox").iter().any(|n| n == "note (2).txt"), "kept beside it as the web names a copy");
 
     // Open (a copy, then the same copy without a fetch), and an edit of
     // an old version is a conflict.

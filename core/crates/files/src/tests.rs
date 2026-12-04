@@ -22,7 +22,7 @@ fn listing(folder: &str, kids: &[serde_json::Value]) -> serde_json::Value {
 
 fn files(dir: &std::path::Path) -> Files {
     let store = Arc::new(Store::in_memory().unwrap());
-    let t = Arc::new(Transfers::new(store.clone(), dir.into(), "Phone".into()));
+    let t = Arc::new(Transfers::new(store.clone(), dir.into()));
     Files::new(store, t, dir.into())
 }
 

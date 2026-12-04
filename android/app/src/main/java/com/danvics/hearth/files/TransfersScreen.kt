@@ -106,11 +106,12 @@ private fun Transfer(t: TransferInfo, done: Long, perSecond: Long, model: Transf
                         TransferState.CONFLICT -> {
                             OutlinedButton(onClick = { model.resolve(t, Resolution.KEEP_BOTH) }, modifier = Modifier.testTag("keep-both")) { Text(stringResource(R.string.keep_both)) }
                             OutlinedButton(onClick = { model.resolve(t, Resolution.REPLACE) }, modifier = Modifier.testTag("replace")) { Text(stringResource(R.string.replace)) }
-                            TextButton(onClick = { model.resolve(t, Resolution.DISCARD) }, modifier = Modifier.testTag("discard")) { Text(stringResource(R.string.discard)) }
+                            // One group of three choices, one emphasis.
+                            OutlinedButton(onClick = { model.resolve(t, Resolution.DISCARD) }, modifier = Modifier.testTag("discard")) { Text(stringResource(R.string.discard)) }
                         }
                         TransferState.FAILED -> {
                             OutlinedButton(onClick = { model.retry(t) }, modifier = Modifier.testTag("retry")) { Text(stringResource(R.string.retry)) }
-                            TextButton(onClick = { model.cancel(t) }) { Text(stringResource(SharedR.string.cancel)) }
+                            OutlinedButton(onClick = { model.cancel(t) }) { Text(stringResource(SharedR.string.cancel)) }
                         }
                         TransferState.QUEUED -> TextButton(onClick = { model.cancel(t) }, modifier = Modifier.testTag("cancel-transfer")) { Text(stringResource(SharedR.string.cancel)) }
                         else -> Unit
