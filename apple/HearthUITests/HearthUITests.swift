@@ -489,8 +489,8 @@ final class HearthUITests: XCTestCase {
     }
 
     /// Files' places and search: Recent, Favourites, Shared with you (and
-    /// Add to My files), Shared by you, Links, Offline; a file opened in
-    /// Quick Look; the item menu; the search's results.
+    /// Add to My files), Shared by you, Links, Offline; a PDF opened from
+    /// the item menu (the PDF screen); the search's results.
     func testPlacesAndSearch() throws {
         try requireStandin()
         launch(reset: true)
@@ -514,7 +514,7 @@ final class HearthUITests: XCTestCase {
         shot("files", "01-menu")
         choose("action.open", "Open")
         Thread.sleep(forTimeInterval: 3)
-        shot("files", "02-quicklook", query: false)
+        shot("files", "02-opened", query: false)
         closePreview()
         wait("file.Contract.pdf")
 
@@ -1656,9 +1656,10 @@ final class HearthUITests: XCTestCase {
         field.typeText(text)
     }
 
-    /// Closes Quick Look (Done on iOS; on the Mac its panel takes no
-    /// synthesized keys, so the app is started again, signed in, and
-    /// Documents opened unless `signedInAgain` is false).
+    /// Closes Quick Look or the PDF screen (Done or Close on iOS; on the
+    /// Mac Quick Look's panel takes no synthesized keys, so the app is
+    /// started again, signed in, and Documents opened unless
+    /// `signedInAgain` is false).
     private func closePreview(signedInAgain: Bool = true) {
         #if os(macOS)
         app.terminate()
@@ -1667,6 +1668,9 @@ final class HearthUITests: XCTestCase {
         files()
         tap("file.Documents")
         #else
+        // A PDF opens on Hearth's PDF screen, whose button is Close.
+        let close = app.buttons["pdf.close"].firstMatch
+        if close.exists { close.tap(); return }
         let done = app.buttons["Done"].firstMatch
         if done.waitForExistence(timeout: 5) { done.tap() } else { app.swipeDown() }
         #endif
