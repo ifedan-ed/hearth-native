@@ -215,16 +215,19 @@ struct IsolatedPage: View {
     }
 }
 
-/// The rule list that blocks every load (http, https, file, ...): the
-/// page's own HTML string needs none.
+/// The rule list that blocks every load over a network or from disk
+/// (http, https, ws, wss, ftp, file): the page's own HTML string needs
+/// none. Only those schemes: a rule on every URL also blocked the page's
+/// own document (about:blank), which then showed blank; data: and blob:
+/// stay, as they come from the page itself.
 @MainActor
 private enum NoNetwork {
     static var rules: WKContentRuleList?
-    static let json = #"[{"trigger":{"url-filter":".*"},"action":{"type":"block"}}]"#
+    static let json = #"[{"trigger":{"url-filter":"^(https?|wss?|ftp|file):"},"action":{"type":"block"}}]"#
 
     static func list() async -> WKContentRuleList? {
         if let rules { return rules }
-        rules = try? await WKContentRuleListStore.default().compileContentRuleList(forIdentifier: "copilot-no-network", encodedContentRuleList: json)
+        rules = try? await WKContentRuleListStore.default().compileContentRuleList(forIdentifier: "copilot-no-network-2", encodedContentRuleList: json)
         return rules
     }
 }

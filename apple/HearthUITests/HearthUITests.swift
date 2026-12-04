@@ -308,8 +308,10 @@ final class HearthUITests: XCTestCase {
         wait("home")
         wait("copilot.open")
         shot("copilot", "01-home-button")
-        // Slow enough to see the line move.
-        _ = standinCall("POST", "/standin/copilot", #"{"delay_ms":160}"#)
+        // Slow enough that the live line is still there when the
+        // simulator gets to look at it: about 40 s for the whole answer
+        // (typing and tapping alone can take over 10 s here).
+        _ = standinCall("POST", "/standin/copilot", #"{"delay_ms":600}"#)
         tap("copilot.open")
         wait("copilot.field")
         shot("copilot", "02-new-chat")
@@ -324,11 +326,13 @@ final class HearthUITests: XCTestCase {
         shot("copilot", "04-summary-live")
         tap("copilot.summary.close")
         // Done: the answer replaces the line; Summary among its actions.
-        wait("copilot.summary.open", timeout: 40)
+        wait("copilot.summary.open", timeout: 90)
         XCTAssertFalse(element("copilot.working").exists, "the line stayed after the answer")
         wait("copilot.answer")
         shot("copilot", "05-answer")
         find("copilot.card.page")
+        // The preview draws the page itself (its button), not a blank box.
+        XCTAssertTrue(app.webViews.buttons["Click me"].firstMatch.waitForExistence(timeout: 10), "the page's preview is blank")
         shot("copilot", "06-page-card")
         tap("copilot.summary.open")
         wait("copilot.summary")
@@ -338,6 +342,7 @@ final class HearthUITests: XCTestCase {
         if element("copilot.list").waitForExistence(timeout: 3) { tap("copilot.list") }
         wait("copilot.chats")
         shot("copilot", "08-chats")
+        _ = standinCall("POST", "/standin/copilot", #"{"delay_ms":25}"#)
     }
 
     func testTwoFactor() throws {
