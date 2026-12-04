@@ -299,10 +299,24 @@ fn hits_on(text: &pdfcraft_render::PageText, page: u32, needle: &str, options: S
         .collect()
 }
 
-/// The words around `range` on its own line, on one line of text.
+/// The words around `range` on its own line, on one line of text: up to
+/// [`CONTEXT`] characters each side, kept to the hit's line and cut only
+/// between words (a hit across lines takes the lines it spans).
 fn context(text: &pdfcraft_render::PageText, range: Range<usize>) -> String {
-    let from = range.start.saturating_sub(CONTEXT);
-    let to = (range.end + CONTEXT).min(text.glyphs.len());
+    let line = |i: usize| text.line_of.get(i).copied();
+    // A word starts at `i` when it begins its line or has a space before it.
+    let starts_word = |i: usize| i == 0 || line(i) != line(i - 1) || text.space_before.get(i).copied().unwrap_or(false);
+    let mut from = range.start.saturating_sub(CONTEXT);
+    while from < range.start && (line(from) != line(range.start) || !starts_word(from)) {
+        from += 1;
+    }
+    let last = range.end.saturating_sub(1).max(range.start);
+    let mut to = (range.end + CONTEXT).min(text.glyphs.len());
+    // `to` is past the end: the glyph at `to` must start a word (or the
+    // text end there), and the kept glyphs stay on the hit's last line.
+    while to > range.end && (line(to - 1) != line(last) || (to < text.glyphs.len() && !starts_word(to))) {
+        to -= 1;
+    }
     text.text_of(from..to).split_whitespace().collect::<Vec<_>>().join(" ")
 }
 

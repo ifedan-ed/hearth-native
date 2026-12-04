@@ -81,6 +81,25 @@ fn search_hands_out_hits_in_page_order() {
 }
 
 #[test]
+fn a_hits_context_is_whole_words_of_its_own_line() {
+    // The line before "The harbour office lists ..." ends "Page 1, line 5.
+    // Notes on rope, sails and buoys."; forty characters back from the hit
+    // used to start mid-word in it ("e 5. Notes on rope, sails and buoys.").
+    let pdf = open(corpus::text(1));
+    let mut sink = Hits::default();
+    search(&pdf, "harbour office", &mut sink);
+    let hit = &sink.hits[0];
+    assert!(hit.context.starts_with("The harbour office lists wind"), "{}", hit.context);
+    // Cut on the right at a word's end, still on the hit's line.
+    let mut far = Hits::default();
+    search(&pdf, "The harbour", &mut far);
+    let c = &far.hits[0].context;
+    let line = corpus::LINE;
+    assert!(line.starts_with(c.as_str()), "{c}");
+    assert!(line[c.len()..].is_empty() || line[c.len()..].starts_with(' '), "cut mid-word: {c}");
+}
+
+#[test]
 fn search_stops_when_told() {
     let pdf = open(corpus::text(40));
     let mut sink = Hits { limit: Some(2), ..Hits::default() };

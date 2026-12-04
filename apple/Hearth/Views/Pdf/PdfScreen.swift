@@ -156,6 +156,8 @@ struct PdfScreen: View {
         Button { jumpAsked = true } label: {
             Text("\(reader.visiblePage + 1) of \(model.sizes.count)")
                 .font(.callout.monospacedDigit())
+                // At the largest sizes it would cover the page it names.
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 6)
                 .background(.thinMaterial, in: Capsule())

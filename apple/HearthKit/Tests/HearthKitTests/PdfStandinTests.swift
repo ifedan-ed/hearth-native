@@ -45,6 +45,12 @@ struct PdfStandinTests {
         #expect(m.fieldOrder.map(\.name) == ["name", "agree", "size", "colour"])
         #expect(m.mayEdit)
 
+        // Search: a hit on each page, its context whole words of its own
+        // line (it once began mid-word in the line before).
+        m.search("harbour office")
+        try await eventually { m.hits.count == 2 && !m.searching }
+        #expect(m.hits.allSatisfy { $0.context.hasPrefix("The harbour office lists wind") }, "\(m.hits.map(\.context))")
+
         // Annotate: the shown copy changes, the history grows; the
         // eraser takes the oval, undo brings it back, redo takes it again.
         let v0 = m.version
