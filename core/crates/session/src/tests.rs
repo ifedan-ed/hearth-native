@@ -134,7 +134,8 @@ async fn a_kept_session_is_only_for_the_hearth_that_made_it() {
     assert_eq!(mem.get(keys::SESSION).as_deref(), Some("app1"), "the session stays its own Hearth's");
 
     // Back on its own Hearth: signed in as before.
-    let back = Session::new(Client::new(&home.uri(), &AppId { platform: "ios".into(), build: 1 }).unwrap(), mem.clone());
+    let back =
+        Session::new(Client::new(&home.uri(), &AppId { platform: "ios".into(), build: 1 }).unwrap(), mem.clone());
     assert_eq!(back.restore_kept().map(|a| a.username).as_deref(), Some("ada"));
     assert!(matches!(back.restore().await.unwrap(), Restored::SignedIn { offline: false, .. }));
 }
@@ -153,7 +154,8 @@ async fn a_session_from_before_origins_is_bound_once() {
     sess.sign_in("ada", "pw").await.unwrap();
     mem.delete(keys::ORIGIN);
 
-    let updated = Session::new(Client::new(&home.uri(), &AppId { platform: "ios".into(), build: 2 }).unwrap(), mem.clone());
+    let updated =
+        Session::new(Client::new(&home.uri(), &AppId { platform: "ios".into(), build: 2 }).unwrap(), mem.clone());
     assert!(updated.restore_kept().is_some());
     assert_eq!(mem.get(keys::ORIGIN), Some(home.uri()));
     let elsewhere = Session::new(
