@@ -347,6 +347,63 @@ impl Client {
         Ok(RawAnswer { status, headers, body: Vec::new() })
     }
 
+    /// One range of a download: sends `req` asking for `len` bytes at
+    /// `offset` and, when Hearth answers 206 for exactly that range, writes
+    /// them into `dest` at `offset` (the file already has its full length),
+    /// adding each read's bytes to `got`; answers whether it wrote them.
+    /// Any other answer comes back with its body unread and nothing
+    /// written: a 200 means Hearth sent the whole file instead (no ranges),
+    /// a 206 of another range a file of another length now; the caller
+    /// decides. Runs on the caller's task: the core spawns each range on
+    /// its runtime.
+    pub async fn fetch_range_to(
+        &self,
+        req: &RawRequest,
+        dest: &Path,
+        offset: u64,
+        len: u64,
+        got: &AtomicU64,
+    ) -> Result<(RawAnswer, bool), Error> {
+        use tokio::io::{AsyncSeekExt, AsyncWriteExt};
+        let range = format!("bytes={offset}-{}", offset + len - 1);
+        let mut res = self
+            .raw_builder(req)?
+            .header("Range", range)
+            .timeout(Duration::from_secs(3600))
+            .send()
+            .await
+            .map_err(|_| Error::Offline)?;
+        self.note_api(res.headers());
+        let status = res.status().as_u16();
+        let headers = answer_headers(res.headers());
+        let answer = RawAnswer { status, headers, body: Vec::new() };
+        // Exactly the range asked for, or the bytes would land elsewhere.
+        let want = format!("bytes {offset}-{}/", offset + len - 1);
+        if status != 206 || !answer.header("content-range").is_some_and(|r| r.starts_with(&want)) {
+            return Ok((answer, false));
+        }
+        let mut out = tokio::fs::OpenOptions::new()
+            .write(true)
+            .open(dest)
+            .await
+            .map_err(|e| Error::Local(format!("{}: {e}", dest.display())))?;
+        out.seek(std::io::SeekFrom::Start(offset)).await.map_err(|e| Error::Local(e.to_string()))?;
+        // One write per megabyte, not per network read (as fetch_to_with).
+        let mut out = tokio::io::BufWriter::with_capacity(1 << 20, out);
+        let mut written = 0u64;
+        while let Some(chunk) = res.chunk().await.map_err(|_| Error::Offline)? {
+            out.write_all(&chunk).await.map_err(|e| Error::Local(e.to_string()))?;
+            written += chunk.len() as u64;
+            got.fetch_add(chunk.len() as u64, Ordering::Relaxed);
+        }
+        out.flush().await.map_err(|e| Error::Local(e.to_string()))?;
+        // A connection that ended early is the network's, tried again.
+        if written != len {
+            return Err(Error::Offline);
+        }
+        Ok((answer, true))
+    }
+
     fn raw_builder(&self, req: &RawRequest) -> Result<reqwest::RequestBuilder, Error> {
         let method = reqwest::Method::from_bytes(req.method.as_bytes()).map_err(|e| Error::Decode(e.to_string()))?;
         let mut b = self.http.request(method, &req.url);

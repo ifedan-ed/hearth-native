@@ -858,7 +858,8 @@ live() {
 
 # live, HN_ONLY=speed: a 200 MB upload and its download through the
 # app's core against the real Hearth on a phone (LiveTransferSpeed), MB/s
-# of each into budgets.txt.
+# of each into budgets.txt; fails when the download is slower than the
+# upload.
 live_speed() {
   build
   rm -rf "$shots"
@@ -876,6 +877,17 @@ live_speed() {
   halt
   cat "$shots"/budgets-*.txt > "$out/budgets.txt" 2>/dev/null || true
   cat "$out/budgets.txt" 2>/dev/null || true
+  # The budget: a download at least as fast as an upload over the same
+  # link (ranges at once down, chunks at once up).
+  local d u
+  d=$(sed -n 's/^live-download-200mb-mbs //p' "$out/budgets.txt")
+  u=$(sed -n 's/^live-upload-200mb-mbs //p' "$out/budgets.txt")
+  if [ -z "$d" ] || [ -z "$u" ]; then
+    failed+=("speed: no measurement")
+  elif awk -v d="$d" -v u="$u" 'BEGIN { exit !(d < u) }'; then
+    failed+=("speed: download $d MB/s under upload $u MB/s")
+  fi
+  echo "live 200 MB: download ${d:-?} MB/s, upload ${u:-?} MB/s (budget: download at least upload)" | tee -a "$out/budgets.txt"
   if [ ${#failed[@]} -gt 0 ]; then echo "failed: ${failed[*]}" >&2; return 1; fi
 }
 

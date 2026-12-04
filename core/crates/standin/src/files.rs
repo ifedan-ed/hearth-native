@@ -322,24 +322,30 @@ impl Tree {
         if n.is_dir {
             return problem(409, "is_dir", "A folder");
         }
-        let from: u64 = range
-            .as_deref()
-            .and_then(|r| r.strip_prefix("bytes=")?.trim_end_matches('-').parse().ok())
-            .filter(|f: &u64| *f < n.size as u64)
-            .unwrap_or(0);
-        let len = n.size as u64 - from;
+        // `bytes=FROM-` or `bytes=FROM-TO` (inclusive), as Hearth reads
+        // them; anything else, or past the end, is the whole file.
+        let size = n.size as u64;
+        let asked = range.as_deref().and_then(|r| {
+            let (a, b) = r.strip_prefix("bytes=")?.split_once('-')?;
+            let from: u64 = a.parse().ok()?;
+            let to: u64 = if b.is_empty() { size - 1 } else { b.parse::<u64>().ok()?.min(size - 1) };
+            (from <= to && from < size).then_some((from, to))
+        });
+        let partial = asked.is_some();
+        let (from, to) = asked.unwrap_or((0, size.saturating_sub(1)));
+        let len = if size == 0 { 0 } else { to + 1 - from };
         let reader: Box<dyn Read + Send> = match &n.bytes {
-            Some(b) => Box::new(std::io::Cursor::new(b[from as usize..].to_vec())),
-            None => Box::new(Pattern::new(n.id as u64, from, n.size as u64)),
+            Some(b) => Box::new(std::io::Cursor::new(b[from as usize..(from + len) as usize].to_vec())),
+            None => Box::new(Pattern::new(n.id as u64, from, from + len)),
         };
         let mut h = vec![
             Header::from_bytes("Content-Type", mime(p, false)).unwrap(),
             Header::from_bytes("ETag", format!("\"e{}-{}\"", n.id, n.version)).unwrap(),
         ];
-        if from > 0 {
-            h.push(Header::from_bytes("Content-Range", format!("bytes {from}-{}/{}", n.size - 1, n.size)).unwrap());
+        if partial {
+            h.push(Header::from_bytes("Content-Range", format!("bytes {from}-{to}/{size}")).unwrap());
         }
-        Response::new(if from > 0 { 206.into() } else { 200.into() }, h, reader, Some(len as usize), None)
+        Response::new(if partial { 206.into() } else { 200.into() }, h, reader, Some(len as usize), None)
     }
 
     /// A whole file written (a PUT, or a chunked upload's finish), with

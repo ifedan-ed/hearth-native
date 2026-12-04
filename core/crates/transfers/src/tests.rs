@@ -1,8 +1,10 @@
 //! The machine against a fake Hearth that keeps what it is sent: one-PUT
 //! and chunked uploads (several chunks at once, progress as bytes move,
 //! going on with the chunks Hearth has after a stop), conflicts and their
-//! settling, downloads resumed, the platform's steps, and a Hearth that is
-//! not there.
+//! settling, downloads resumed, large downloads as ranges at once (only
+//! the missing ones after a stop, from the start when the file changed,
+//! one stream from a Hearth without ranges), the platform's steps, and a
+//! Hearth that is not there.
 
 use super::*;
 use hearth_core_api::AppId;
@@ -31,6 +33,18 @@ struct Hearth {
     drop_once: Option<i64>,
     /// Time each chunk's answer waits.
     chunk_delay: Duration,
+    /// The start of each ranged GET (`bytes=FROM-TO`), in arrival order.
+    range_gets: Vec<usize>,
+    /// When each ranged GET arrived.
+    range_times: Vec<std::time::Instant>,
+    /// Time each ranged GET's answer waits.
+    range_delay: Duration,
+    /// A range (by its start) answered 502 once.
+    fail_range_once: Option<usize>,
+    /// The file replaced after the first ranged GET (bytes, etag).
+    change_after_first: Option<(Vec<u8>, String)>,
+    /// Ranges answered with the whole file (200), as a server without them.
+    no_ranges: bool,
 }
 
 #[derive(Clone, Default)]
@@ -55,13 +69,35 @@ impl Respond for Fake {
         let parts: Vec<&str> = path.split('/').collect();
         match (r.method.as_str(), path) {
             ("GET", "/files/content") => {
-                let Some((bytes, etag)) = h.files.get(&q["path"]) else { return problem(404, "not_found") };
-                let from = r
-                    .headers
-                    .get("Range")
-                    .and_then(|v| v.to_str().ok()?.strip_prefix("bytes=")?.trim_end_matches('-').parse::<usize>().ok());
-                let t = match from {
-                    Some(f) => ResponseTemplate::new(206).set_body_bytes(bytes[f..].to_vec()),
+                let p = q["path"].clone();
+                let Some((bytes, etag)) = h.files.get(&p).cloned() else { return problem(404, "not_found") };
+                let asked = r.headers.get("Range").and_then(|v| {
+                    let (a, b) = v.to_str().ok()?.strip_prefix("bytes=")?.split_once('-')?;
+                    let from: usize = a.parse().ok()?;
+                    let to: usize = if b.is_empty() { bytes.len() - 1 } else { b.parse().ok()? };
+                    // A range with its end is one of a ranged download's; an
+                    // open one, a single stream resumed.
+                    Some((from, to.min(bytes.len() - 1), !b.is_empty()))
+                });
+                let t = match asked {
+                    _ if h.no_ranges => ResponseTemplate::new(200).set_body_bytes(bytes.clone()),
+                    Some((from, to, ranged)) => {
+                        if ranged {
+                            h.range_gets.push(from);
+                            h.range_times.push(std::time::Instant::now());
+                            if let Some(new) = h.change_after_first.take() {
+                                h.files.insert(p.clone(), new);
+                            }
+                        }
+                        if h.fail_range_once == Some(from) {
+                            h.fail_range_once = None;
+                            return problem(502, "bad_gateway");
+                        }
+                        ResponseTemplate::new(206)
+                            .set_body_bytes(bytes[from..=to].to_vec())
+                            .insert_header("Content-Range", format!("bytes {from}-{to}/{}", bytes.len()))
+                            .set_delay(if ranged { h.range_delay } else { Duration::ZERO })
+                    }
                     None => ResponseTemplate::new(200).set_body_bytes(bytes.clone()),
                 };
                 t.insert_header("ETag", format!("\"{etag}\""))
@@ -436,4 +472,98 @@ async fn no_hearth_means_wait_and_try_again() {
     assert!(t.store.due_transfers(10, false).unwrap().is_empty(), "not before its wait");
     t.wake().unwrap();
     assert_eq!(t.store.due_transfers(10, false).unwrap().len(), 1);
+}
+
+/// A file of `ranges` whole ranges and a bit, on the fake Hearth as
+/// /v.bin (etag "ev"), and the download of it queued.
+fn large_download(fake: &Fake, t: &Transfers, dir: &tempfile::TempDir, ranges: usize) -> (Vec<u8>, PathBuf, i64) {
+    let data = bytes(CHUNK as usize * ranges + 1234);
+    fake.0.lock().unwrap().files.insert("/v.bin".into(), (data.clone(), "ev".into()));
+    let dest = dir.path().join("copies").join("v.bin");
+    let id = t.download("/v.bin", &dest, data.len() as i64, "ev", "keep").unwrap();
+    (data, dest, id)
+}
+
+#[tokio::test]
+async fn a_large_download_comes_as_ranges_at_once() {
+    let (_s, fake, api, t, dir) = setup().await;
+    let (data, dest, _) = large_download(&fake, &t, &dir, 3);
+    fake.0.lock().unwrap().range_delay = Duration::from_millis(400);
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let s2 = seen.clone();
+    let r =
+        t.run(&api, Duration::from_secs(20), None, &move |m: &Moving| s2.lock().unwrap().push(m.done)).await.unwrap();
+    assert_eq!(r.finished.len(), 1);
+    assert!(std::fs::read(&dest).unwrap() == data, "every range in its place");
+    let h = fake.0.lock().unwrap();
+    let mut starts = h.range_gets.clone();
+    starts.sort();
+    let c = CHUNK as usize;
+    assert_eq!(starts, [0, c, 2 * c, 3 * c], "each range once");
+    let spread = h.range_times.iter().max().unwrap().duration_since(*h.range_times.iter().min().unwrap());
+    assert!(spread < Duration::from_millis(300), "asked for at once, not one after another: {spread:?}");
+    assert!(!seen.lock().unwrap().is_empty(), "progress while ranges come");
+    assert!(!part_file(&dest).exists());
+}
+
+#[tokio::test]
+async fn a_stopped_download_fetches_only_the_ranges_it_lacks() {
+    let (_s, fake, api, t, dir) = setup().await;
+    let (data, dest, id) = large_download(&fake, &t, &dir, 3);
+    let c = CHUNK as usize;
+    fake.0.lock().unwrap().fail_range_once = Some(2 * c);
+    let r = t.run(&api, Duration::from_secs(20), None, &none).await.unwrap();
+    assert_eq!(r.finished.len(), 0, "a range failed: the download waits");
+    assert_eq!(t.store.confirmed_chunks(id).unwrap().len(), 3, "the other ranges are kept");
+    fake.0.lock().unwrap().range_gets.clear();
+    t.retry(id).unwrap();
+    let r = t.run(&api, Duration::from_secs(20), None, &none).await.unwrap();
+    assert_eq!(r.finished.len(), 1);
+    assert_eq!(fake.0.lock().unwrap().range_gets, [2 * c], "only the missing range again");
+    assert!(std::fs::read(&dest).unwrap() == data);
+}
+
+#[tokio::test]
+async fn a_download_killed_mid_range_goes_on_in_a_new_process() {
+    let (_s, fake, api, t, dir) = setup().await;
+    let (data, dest, id) = large_download(&fake, &t, &dir, 5);
+    fake.0.lock().unwrap().range_delay = Duration::from_millis(700);
+    // Killed while the second round of ranges is under way.
+    let _ = tokio::time::timeout(Duration::from_millis(1100), t.run(&api, Duration::from_secs(20), None, &none)).await;
+    let kept = t.store.confirmed_chunks(id).unwrap();
+    assert_eq!(kept.len(), 4, "the first round's ranges are recorded");
+    // The process is gone, its lease with it.
+    t.store.release_transfer(id).unwrap();
+    let again = Transfers::new(t.store.clone(), dir.path().into());
+    fake.0.lock().unwrap().range_gets.clear();
+    let r = again.run(&api, Duration::from_secs(20), None, &none).await.unwrap();
+    assert_eq!(r.finished.len(), 1);
+    let c = CHUNK as usize;
+    let mut after = fake.0.lock().unwrap().range_gets.clone();
+    after.sort();
+    assert_eq!(after, [4 * c, 5 * c], "only the ranges not recorded");
+    assert!(std::fs::read(&dest).unwrap() == data);
+}
+
+#[tokio::test]
+async fn a_file_changed_on_hearth_mid_download_starts_over() {
+    let (_s, fake, api, t, dir) = setup().await;
+    let (_, dest, _) = large_download(&fake, &t, &dir, 2);
+    let new: Vec<u8> = bytes(CHUNK as usize * 2 + 99).into_iter().map(|b| b ^ 0x5a).collect();
+    fake.0.lock().unwrap().change_after_first = Some((new.clone(), "ev2".into()));
+    let r = t.run(&api, Duration::from_secs(20), None, &none).await.unwrap();
+    assert_eq!(r.finished.len(), 1);
+    assert_eq!(r.finished[0].transfer.etag, "ev2");
+    assert!(std::fs::read(&dest).unwrap() == new, "the new file's bytes, none of the old");
+}
+
+#[tokio::test]
+async fn a_hearth_without_ranges_gets_one_stream() {
+    let (_s, fake, api, t, dir) = setup().await;
+    let (data, dest, _) = large_download(&fake, &t, &dir, 2);
+    fake.0.lock().unwrap().no_ranges = true;
+    let r = t.run(&api, Duration::from_secs(20), None, &none).await.unwrap();
+    assert_eq!(r.finished.len(), 1);
+    assert!(std::fs::read(&dest).unwrap() == data);
+    assert!(t.no_ranges.load(Ordering::Relaxed), "said once, then one stream");
 }

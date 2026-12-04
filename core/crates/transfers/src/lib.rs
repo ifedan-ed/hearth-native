@@ -3,7 +3,8 @@
 //!
 //! A transfer is a row of the store (hearth-core-store's transfers) and a
 //! small state machine of steps: a download is one request (resumed with
-//! a Range when the core sends it); an upload of up to [`CHUNK`] bytes is
+//! a Range when the core sends it), or for a file above [`CHUNK`] its
+//! ranges, [`RANGES_AT_ONCE`] at a time; an upload of up to [`CHUNK`] bytes is
 //! one PUT, a larger one is Hearth's chunked upload (start, the chunks,
 //! finish). Each step's result is committed before the next step, so the
 //! app can be stopped between any two and goes on from there (plan 2.2,
@@ -16,6 +17,16 @@
 //! or the app going goes on with the chunks still missing: before going
 //! on, the core asks Hearth which chunks it has. Only when Hearth no longer
 //! knows the upload (404: it expired) does it start again.
+//!
+//! A large download goes the same way down: ranged GETs of [`CHUNK`]
+//! bytes, [`RANGES_AT_ONCE`] at once, each written into its place in the
+//! part file (which has the file's length from the start) and recorded
+//! when whole, so a download stopped anywhere fetches only the ranges it
+//! lacks. Every range must carry the ETag the download began with; a
+//! different one means the file changed on Hearth, and the download
+//! starts over. A Hearth that answers a range with the whole file (200)
+//! takes no ranges: that is written to stderr and its downloads go as
+//! one stream.
 //!
 //! Progress goes out as bytes move, not only per committed step, with a
 //! speed over the last few seconds ([`Moving`]).
@@ -69,6 +80,14 @@ const PARALLEL: usize = 3;
 /// platform: enough to fill a mobile uplink that one request leaves idle
 /// between its round trips, few enough not to crowd the other transfers.
 pub const CHUNKS_AT_ONCE: usize = 4;
+
+/// Ranges of one download fetched at the same time by the core: as the
+/// chunks going up, enough to fill a link that one stream leaves idle
+/// between its round trips (one stream from a cloud phone to Hearth
+/// moved 3.4 MB/s while four chunks went up at 5.7 MB/s). A file of at
+/// most one [`CHUNK`] stays one request: below that a range is the whole
+/// file, and its one round trip is a small part of its time.
+pub const RANGES_AT_ONCE: usize = 4;
 
 /// How often progress goes out while bytes move.
 const TICK: Duration = Duration::from_millis(250);
@@ -196,6 +215,9 @@ pub struct Transfers {
     /// Bytes the platform reported sent for each step out (its id), with
     /// the step's transfer: added to what Hearth confirmed for progress.
     platform_sent: Mutex<HashMap<String, (i64, i64)>>,
+    /// Hearth answered a range with the whole file: downloads go as one
+    /// stream from then on (this process).
+    no_ranges: std::sync::atomic::AtomicBool,
 }
 
 /// The setting (the store's settings row) that holds downloads keeping
@@ -213,6 +235,7 @@ impl Transfers {
             checked: Mutex::new(HashSet::new()),
             meters: Mutex::new(HashMap::new()),
             platform_sent: Mutex::new(HashMap::new()),
+            no_ranges: Default::default(),
         }
     }
 
@@ -379,6 +402,7 @@ impl Transfers {
     ) -> Result<Next, Error> {
         let part = self.part_of(t)?;
         let answer = match part {
+            Part::Get if self.ranged(t) => return self.fetch_ranges(api, t, start, budget, progress).await,
             Part::Get => {
                 let dest = PathBuf::from(&t.local);
                 let partial = part_file(&dest);
@@ -386,6 +410,8 @@ impl Transfers {
                 let range = (have > 0 && have < t.size).then(|| format!("bytes={have}-"));
                 if range.is_none() {
                     let _ = std::fs::remove_file(&partial);
+                    // Ranges of an earlier try went with their part file.
+                    self.store.forget_chunks(t.id)?;
                 }
                 if let Some(p) = dest.parent() {
                     std::fs::create_dir_all(p).map_err(|e| Error::Local(format!("{}: {e}", p.display())))?;
@@ -518,6 +544,169 @@ impl Transfers {
         match stop {
             Some(answer) => self.apply(t, Part::Chunk(0), &answer),
             None => Ok(Next::Continue),
+        }
+    }
+
+    /// Whether `t` downloads as ranges: a file above one [`CHUNK`], from a
+    /// Hearth that has not refused ranges.
+    fn ranged(&self, t: &Transfer) -> bool {
+        t.kind == TransferKind::Download && t.size > CHUNK && !self.no_ranges.load(Ordering::Relaxed)
+    }
+
+    /// A large download's missing ranges, [`RANGES_AT_ONCE`] at a time,
+    /// each written into place in the part file and recorded when whole.
+    /// The part file has the file's length; one of another length (a
+    /// single stream's, from an earlier build or try) keeps its whole
+    /// ranges from the start. Ends with the file in place once every range
+    /// is there, or with the transfer's next step: the same after a stop
+    /// (offline, refused), from the start after the file changed on
+    /// Hearth, as one stream after Hearth refused ranges.
+    async fn fetch_ranges(
+        &self,
+        api: &Client,
+        t: &mut Transfer,
+        start: Instant,
+        budget: Duration,
+        progress: &Progress,
+    ) -> Result<Next, Error> {
+        let dest = PathBuf::from(&t.local);
+        let partial = part_file(&dest);
+        self.prepare_ranges(t, &dest, &partial)?;
+        let mut waiting = self.missing_chunks(t)?.into_iter();
+        let mut under_way: HashMap<i64, Arc<AtomicU64>> = HashMap::new();
+        let mut gets = tokio::task::JoinSet::new();
+        let mut every = tokio::time::interval(TICK);
+        every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        // What stops new ranges (those under way are let finish).
+        let mut stop: Option<RangeStop> = None;
+        let mut began = false;
+        loop {
+            let starting = stop.is_none() && (!began || start.elapsed() < budget);
+            while starting && gets.len() < RANGES_AT_ONCE {
+                let Some(n) = waiting.next() else { break };
+                let got = Arc::new(AtomicU64::new(0));
+                under_way.insert(n, got.clone());
+                let (req, file, (off, len)) = (
+                    api.files_download_request(Some(&t.remote), None, None, None),
+                    partial.clone(),
+                    chunk_range(t.size, n),
+                );
+                let api = api.clone();
+                gets.spawn(async move {
+                    let a = api.fetch_range_to(&req, &file, off as u64, len as u64, &got).await;
+                    (n, a.unwrap_or_else(|e| (RawAnswer::from_error(&e), false)))
+                });
+            }
+            began = true;
+            if gets.is_empty() {
+                break;
+            }
+            tokio::select! {
+                joined = gets.join_next() => {
+                    let Some(joined) = joined else { break };
+                    let (n, (answer, written)) = joined.map_err(|e| Error::Local(format!("range task: {e}")))?;
+                    under_way.remove(&n);
+                    match self.range_answer(t, &answer, written) {
+                        None => {
+                            self.store.chunk_confirmed(t.id, n)?;
+                            t.done_bytes = self.confirmed_bytes(t)?;
+                            self.commit(t)?;
+                            self.store.renew_transfer(t.id, LEASE_MS)?;
+                        }
+                        // The file changed outranks any other stop: what
+                        // else went wrong was of the old file.
+                        Some(why) => {
+                            if stop.is_none() || matches!(why, RangeStop::Changed { .. }) {
+                                stop = Some(why);
+                            }
+                        }
+                    }
+                }
+                _ = every.tick() => {}
+            }
+            let moving: i64 = under_way.values().map(|g| g.load(Ordering::Relaxed) as i64).sum();
+            self.tell(progress, t.id, t.done_bytes + moving, t.size);
+        }
+        match stop {
+            Some(RangeStop::Refused(answer)) => self.apply(t, Part::Get, &answer),
+            Some(RangeStop::Changed { etag, size }) => {
+                // The file is another now: its bytes from the start.
+                let _ = std::fs::remove_file(&partial);
+                self.store.forget_chunks(t.id)?;
+                t.etag = etag;
+                t.size = size;
+                t.done_bytes = 0;
+                self.commit(t)?;
+                Ok(Next::Continue)
+            }
+            Some(RangeStop::NoRanges) => {
+                eprintln!("hearth-core: Hearth answered a range with the whole file; downloads go as one stream");
+                self.no_ranges.store(true, Ordering::Relaxed);
+                let _ = std::fs::remove_file(&partial);
+                self.store.forget_chunks(t.id)?;
+                t.done_bytes = 0;
+                self.commit(t)?;
+                Ok(Next::Continue)
+            }
+            None if self.missing_chunks(t)?.is_empty() => {
+                let whole = RawAnswer {
+                    status: 200,
+                    headers: vec![("etag".into(), format!("\"{}\"", t.etag))],
+                    body: Vec::new(),
+                };
+                self.apply(t, Part::Get, &whole)
+            }
+            None => Ok(Next::Continue),
+        }
+    }
+
+    /// The part file at the file's length, its ranges recorded: a part
+    /// file of another length (one stream's, of an earlier build or try)
+    /// counts its whole ranges from the start; none, or a longer one, none.
+    fn prepare_ranges(&self, t: &mut Transfer, dest: &Path, partial: &Path) -> Result<(), Error> {
+        let local = |e: std::io::Error| Error::Local(format!("{}: {e}", partial.display()));
+        if let Some(p) = dest.parent() {
+            std::fs::create_dir_all(p).map_err(|e| Error::Local(format!("{}: {e}", p.display())))?;
+        }
+        let len = std::fs::metadata(partial).map(|m| m.len() as i64).ok();
+        if len != Some(t.size) {
+            let have = len.filter(|l| *l < t.size).unwrap_or(0);
+            let f =
+                std::fs::OpenOptions::new().create(true).write(true).truncate(false).open(partial).map_err(local)?;
+            if len.is_some_and(|l| l > t.size) {
+                f.set_len(0).map_err(local)?;
+            }
+            f.set_len(t.size as u64).map_err(local)?;
+            self.store.forget_chunks(t.id)?;
+            for n in 1..=have / CHUNK {
+                self.store.chunk_confirmed(t.id, n)?;
+            }
+        }
+        t.done_bytes = self.confirmed_bytes(t)?;
+        self.commit(t).map(|_| ())
+    }
+
+    /// What a range's answer means for the download: nothing (the range
+    /// is in place, of the file the download began with) or why it stops.
+    /// A 206 of another ETag, or not of the range asked for (`written`
+    /// false: the file has another length), is a changed file. The first
+    /// ETag seen is the download's when it had none.
+    fn range_answer(&self, t: &mut Transfer, a: &RawAnswer, written: bool) -> Option<RangeStop> {
+        match a.status {
+            206 => {
+                let etag = a.header("etag").map(|e| e.trim_matches('"').to_string()).unwrap_or_default();
+                if t.etag.is_empty() && written {
+                    t.etag = etag;
+                    return None;
+                }
+                if written && (etag.is_empty() || etag == t.etag) {
+                    return None;
+                }
+                let size = a.header("content-range").and_then(|r| r.rsplit('/').next()?.parse().ok()).unwrap_or(t.size);
+                Some(RangeStop::Changed { etag, size })
+            }
+            200 => Some(RangeStop::NoRanges),
+            _ => Some(RangeStop::Refused(a.clone())),
         }
     }
 
@@ -1056,6 +1245,16 @@ impl Part {
 /// The chunks of an upload of `size` bytes.
 fn chunk_count(size: i64) -> i64 {
     (size + CHUNK - 1) / CHUNK
+}
+
+/// Why a ranged download stopped fetching ranges.
+enum RangeStop {
+    /// Offline, refused, Hearth unwell: the answer, applied as a Get's.
+    Refused(RawAnswer),
+    /// The file changed on Hearth: its new ETag and size.
+    Changed { etag: String, size: i64 },
+    /// Hearth sent the whole file for a range: it takes none.
+    NoRanges,
 }
 
 /// Chunk n's (1-based) offset and length.
