@@ -397,17 +397,25 @@ fn collection_of(r: &Response) -> Option<Collection> {
             p.child(DAV, "write").is_some() || p.child(DAV, "write-content").is_some() || p.child(DAV, "all").is_some()
         })
     });
-    let color = r.text(APPLE, "calendar-color");
+    let color = plain_colour(&r.text(APPLE, "calendar-color"));
     Some(Collection {
         href: r.href.clone(),
         kind,
         name: r.text(DAV, "displayname"),
-        // Apple writes #RRGGBBAA; the platforms take #rrggbb.
-        color: if color.len() == 9 { color[..7].to_ascii_lowercase() } else { color.to_ascii_lowercase() },
+        color,
         ctag: r.text(CS, "getctag"),
         components,
         writable,
     })
+}
+
+/// A calendar's colour as the platforms take it, `#rrggbb`: Apple writes
+/// `#RRGGBBAA`, whose alpha is dropped. The text is the server's, so it
+/// is cut only when it is ASCII (nine bytes holding a longer character
+/// have no boundary at byte 7, and cutting there panicked).
+fn plain_colour(server: &str) -> String {
+    let c = if server.len() == 9 && server.is_ascii() { &server[..7] } else { server };
+    c.to_ascii_lowercase()
 }
 
 /// The component of a `<cal:comp name="VEVENT"/>`.
@@ -432,4 +440,22 @@ fn encode_path(p: &str) -> String {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::plain_colour;
+
+    /// Apple's alpha is dropped; a colour of nine bytes that are not nine
+    /// characters is left as sent, where cutting it at byte 7 once
+    /// panicked (and took the calendar list with it).
+    #[test]
+    fn a_calendars_colour_is_cut_only_where_it_can_be() {
+        assert_eq!(plain_colour("#FF2968FF"), "#ff2968");
+        assert_eq!(plain_colour("#0E61B9"), "#0e61b9");
+        assert_eq!(plain_colour(""), "");
+        let odd = "#aaaaa\u{e9}a";
+        assert_eq!(odd.len(), 9);
+        assert_eq!(plain_colour(odd), odd);
+    }
 }
