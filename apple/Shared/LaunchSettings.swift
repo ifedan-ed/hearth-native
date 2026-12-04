@@ -91,6 +91,9 @@ struct LaunchSettings {
     }
 
     private func makeCore(observer: CoreObserver, platform: String, deviceName: String) throws -> Hearth {
+        // The store, the cached files and the unsent work never go into
+        // the device's backups (DataFolder).
+        try DataFolder.keptOffBackups(dataDir)
         let config = CoreConfig(origin: origin, dataDir: dataDir.path, platform: platform, build: Device.build,
                                 version: Device.version, deviceName: deviceName)
         return try Hearth(config: config, secrets: secrets, observer: observer)
