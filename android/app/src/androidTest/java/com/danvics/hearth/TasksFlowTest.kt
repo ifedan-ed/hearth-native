@@ -130,9 +130,12 @@ class TasksFlowTest {
             waitFor("completed") { gone("task:Call Ada") }
 
             // Moved into another section from its sheet.
+            // A view opens at its top, whatever the last one's scroll (the
+            // Inbox's was at its foot after the adds).
             view("view:list:Errands")
-            compose.task("Buy milk")
             compose.until("group:Shops")
+            compose.onNodeWithTag("group:Shops").assertIsDisplayed()
+            compose.task("Buy milk")
             compose.task("Buy stamps")
             compose.onNodeWithTag("task:Buy stamps").performClick()
             compose.until("task-sheet")
