@@ -467,6 +467,69 @@ final class HearthUITests: XCTestCase {
         shot("changes", "07-deleted")
     }
 
+    /// Office around its editor: a new document named on New's sheet and
+    /// opened in Office; a new Typst letter from Hearth's template, opened
+    /// in its editor; a document "another app" hands over (the test seam's
+    /// Inbox file), put in a folder picked on its sheet and opened.
+    func testOffice() throws {
+        executionTimeAllowance = 300
+        try requireStandin()
+        app = XCUIApplication()
+        app.launchEnvironment["HEARTH_TEST_HANDOVER"] = "Minutes.docx"
+        launchPrepared(reset: true)
+        signIn("demo", "demo")
+
+        // Handed over: offered My files; Documents picked, then Open.
+        wait("office.import.name", timeout: 30)
+        shot("office", "01-open-in")
+        tap("office.import.folder")
+        #if os(macOS)
+        choose("", "Documents")
+        #else
+        // The picker's menu item: the one on top (a folder row of that name
+        // may lie under the sheet).
+        let item = app.buttons.matching(NSPredicate(format: "label == 'Documents'"))
+        XCTAssertTrue(item.firstMatch.waitForExistence(timeout: 5), "the folder menu did not open")
+        let shown = item.allElementsBoundByIndex.last(where: \.isHittable)
+        XCTAssertNotNil(shown, "Documents is not in the folder menu")
+        shown?.tap()
+        #endif
+        shot("office", "02-open-in-folder")
+        tap("office.import.open")
+        wait("web.done", timeout: 30)
+        Thread.sleep(forTimeInterval: 2)
+        shot("office", "03-open-in-opened")
+        tap("web.done")
+
+        files()
+        tap("new.menu")
+        shot("office", "04-new-menu")
+        choose("new.office.document", "New document")
+        wait("office.new.name")
+        type("office.new.name", "Plan")
+        XCTAssertEqual(element("office.new.file").label, "Plan.docx")
+        shot("office", "05-new-document")
+        tap("office.new.create")
+        wait("web.done", timeout: 30)
+        Thread.sleep(forTimeInterval: 2)
+        shot("office", "06-new-opened")
+        tap("web.done")
+
+        tap("new.menu")
+        choose("new.typst", "New Typst document")
+        wait("typst.new.template")
+        app.segmentedControls["typst.new.template"].buttons["Letter"].tap()
+        XCTAssertEqual(element("typst.new.file").label, "Letter.typ")
+        shot("office", "07-new-typst")
+        tap("typst.new.create")
+        wait("web.done", timeout: 30)
+        Thread.sleep(forTimeInterval: 2)
+        shot("office", "08-typst-opened")
+        tap("web.done")
+        wait("file.Letter.typ")
+        wait("file.Plan.docx")
+    }
+
     /// An upload (the test seam's file, as a picked one), the same name
     /// again: a conflict in Transfers, kept both.
     func testUploadConflict() throws {

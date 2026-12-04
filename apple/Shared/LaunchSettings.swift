@@ -253,6 +253,23 @@ struct LaunchSettings {
         #endif
     }
 
+    /// An office document "another app" hands over once signed in
+    /// (HEARTH_TEST_HANDOVER, its name), test builds only: a small file
+    /// made in the app's own Inbox, as the system's "Open in" leaves one
+    /// (a UI test cannot drive another app's share sheet).
+    static var testHandedOver: URL? {
+        #if HEARTH_TEST_SEAMS
+        guard let name = ProcessInfo.processInfo.environment["HEARTH_TEST_HANDOVER"] else { return nil }
+        let inbox = FileManager.default.temporaryDirectory.appendingPathComponent("Inbox", isDirectory: true)
+        try? FileManager.default.createDirectory(at: inbox, withIntermediateDirectories: true)
+        let file = inbox.appendingPathComponent(name)
+        try? Data("A document from another app.\n".utf8).write(to: file)
+        return file
+        #else
+        return nil
+        #endif
+    }
+
     /// Whether a fresh start was asked for (HEARTH_TEST_RESET), test builds
     /// only: the app's own settings are emptied too.
     static var testReset: Bool {

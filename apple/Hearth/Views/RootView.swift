@@ -171,6 +171,8 @@ struct SignedInView: View {
         shell
             // Once per account, after sign-in: Contacts and Calendar.
             .task(id: account.userId) {
+                // Test builds: a document handed over once signed in.
+                if let doc = LaunchSettings.testHandedOver { app.open(doc) }
                 guard let setup = app.contactsSetup else { return }
                 if LaunchSettings.testSkipsOffers { setup.offerSeen() }
                 offerShown = setup.offerDue

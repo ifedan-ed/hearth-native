@@ -27,25 +27,22 @@ extension FileEntry {
         if isDir { return nil }
         let ext = (name as NSString).pathExtension.lowercased()
         if Self.office.contains(ext) { return "/office/\(id)" }
-        if isTypst { return Self.filesRoute(path) }
+        if isTypst { return "/typst/\(id)" }
         if mime == "application/pdf" || ext == "pdf" { return "/pdf/\(id)" }
         if isBook { return "/reader/\(id)" }
         return nil
     }
 
     /// A Typst document: opened in Hearth's Typst editor (preview, editing
-    /// with others, export to PDF), which Hearth's web shows for the
-    /// file's own Files address ("the route is a file": its folder, with
-    /// the file open).
+    /// with others, export to PDF) at its own address, /typst/<id>, as an
+    /// office file at /office/<id>.
     public var isTypst: Bool { !isDir && (name as NSString).pathExtension.lowercased() == "typ" }
 
-    /// Hearth's web address of a path in Files ("/files/all/Docs/a.typ"),
-    /// each part encoded as the web's routeOf does (encodeURIComponent).
-    static func filesRoute(_ path: String) -> String {
-        var allowed = CharacterSet.alphanumerics
-        allowed.insert(charactersIn: "-_.!~*'()")
-        let parts = path.split(separator: "/").map { $0.addingPercentEncoding(withAllowedCharacters: allowed) ?? String($0) }
-        return "/files/all" + (parts.isEmpty ? "" : "/" + parts.joined(separator: "/"))
+    /// Where a document just made opens: webPath, and for a Typst one
+    /// straight in its editor (?edit=1) rather than on its pages.
+    public var madePath: String? {
+        guard let path = webPath else { return nil }
+        return isTypst ? path + "?edit=1" : path
     }
 
     /// An office document (opened in Hearth Office).

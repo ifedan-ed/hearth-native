@@ -26,14 +26,15 @@ class OfficeDocsTest {
     }
 
     @Test
-    fun typstNamesFollowTheChoiceUntilTypedAndOpenAtTheFilesAddress() {
+    fun typstNamesFollowTheChoiceUntilTypedAndOpenAtTheirOwnAddress() {
         val (blank, letter) = TypstChoice.ALL.take(2)
         assertEquals("Letter", TypstChoice.nameAfter("Document", letter))
         assertEquals("To Ada", TypstChoice.nameAfter("To Ada", letter))
         assertEquals("Essay.typ", TypstChoice.fileName(" Essay.TYP ", blank))
         assertEquals("Document.typ", TypstChoice.fileName(" ", blank))
-        assertEquals("/files/all/Docs/Essay%20one.typ", WebKind.filesRoute("/Docs/Essay one.typ"))
-        assertEquals("/files/all/A%26B/x(1).typ", WebKind.filesRoute("/A&B/x(1).typ"))
+        assertEquals("/typst/9", WebKind.path(entry("/Docs/Essay one.typ", 9)))
+        assertEquals("/typst/9?edit=1", WebKind.madePath(entry("/Docs/Essay one.typ", 9)))
+        assertEquals("/office/5", WebKind.madePath(entry("/Plan.docx", 5)))
     }
 
     @Test
@@ -65,3 +66,10 @@ class OfficeDocsTest {
         }
     }
 }
+
+/** A file at `path` with id `id`, for the web addresses above. */
+private fun entry(path: String, id: Long) = com.danvics.hearth.core.FileEntry(
+    id = id, path = path, parent = path.substringBeforeLast('/').ifEmpty { "/" }, name = path.substringAfterLast('/'),
+    isDir = false, size = 0, mtimeMs = 0, etag = "", mime = "", favourite = false, shared = "", hasPreview = false, perms = 31,
+    onDevice = com.danvics.hearth.core.OnDevice.NO,
+)

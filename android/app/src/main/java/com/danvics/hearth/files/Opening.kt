@@ -31,18 +31,20 @@ enum class WebKind {
             else -> null
         }
 
-        /** Hearth's web address of a path in Files ("/files/all/Docs/a.typ"),
-         *  each part encoded as the web's routeOf does (encodeURIComponent):
-         *  Hearth's web opens a file's own address in its editor (a Typst
-         *  document in the Typst editor: preview, editing with others,
-         *  export to PDF). */
-        fun filesRoute(path: String): String {
-            val parts = path.split('/').filter { it.isNotEmpty() }.map { p ->
-                java.net.URLEncoder.encode(p, "UTF-8").replace("+", "%20")
-                    .replace("%21", "!").replace("%27", "'").replace("%28", "(").replace("%29", ")").replace("%7E", "~")
-            }
-            return "/files/all" + if (parts.isEmpty()) "" else "/" + parts.joinToString("/")
+        /** Where Hearth's web opens the file, when it does: each kind at
+         *  its own address by the file's id (a Typst document in the Typst
+         *  editor: preview, editing with others, export to PDF). */
+        fun path(e: FileEntry): String? = when (of(e)) {
+            Office -> "/office/${e.id}"
+            Typst -> "/typst/${e.id}"
+            Pdf -> "/pdf/${e.id}"
+            Book -> "/reader/${e.id}"
+            null -> null
         }
+
+        /** Where a document just made opens: path, and a Typst one
+         *  straight in its editor (?edit=1) rather than on its pages. */
+        fun madePath(e: FileEntry): String? = path(e)?.let { if (of(e) == Typst) "$it?edit=1" else it }
 
         /** What Hearth Office edits: Word, Excel and PowerPoint, and their
          *  OpenDocument kinds (the web's office.ts list, its common part). */

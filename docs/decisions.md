@@ -285,9 +285,13 @@ rule for new documents (the core's office_import, which sends it at once
 because the editor needs it on Hearth). Hearth out of reach at the start:
 nothing is queued and the app says so.
 
-Typst documents open at the file's own Files address in Hearth's web
-(/files/all/<path>), which opens a file in its editor; the Typst editor
-there carries export to PDF under the web's rule. New Typst documents
+Typst documents open at their own address in Hearth's web, /typst/<id>
+(Hearth branch typst-route), as office files at /office/<id>; a new one
+at /typst/<id>?edit=1, straight in the editor. Files' address
+(/files/all/<path>) was tried first: it drew the file over a web Files
+list the app's Done does not reach, under a second bar. In the app's web
+view the editor's bar keeps Edit, View, Cite and Export (PDF, under the
+web's rule); the app's bar has the rest. New Typst documents
 start from Hearth's templates, copied into the core
 (core/crates/files/typst) at Hearth commit 135420ae.
 

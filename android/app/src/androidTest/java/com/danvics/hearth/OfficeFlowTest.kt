@@ -142,7 +142,7 @@ class OfficeFlowTest {
             compose.waitUntilAtLeastOneExists(hasText("Letter.typ"), 10_000)
             Device.shot("typst-new")
             compose.onNodeWithTag("typst-create").performClick()
-            compose.webPage("/files/all/Documents/Letter.typ")
+            compose.webPage("/typst/100004?edit=1")
             Device.shot("typst-opened")
             compose.backIfShown()
             compose.row("Letter.typ")

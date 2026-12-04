@@ -105,8 +105,9 @@ struct OfficeTests {
     }
 
     @Test func typstAndOfficeOpenInHearthsEditors() {
-        #expect(entry("/Docs/Essay one.typ").webPath == "/files/all/Docs/Essay%20one.typ")
+        #expect(entry("/Docs/Essay one.typ", id: 9).webPath == "/typst/9")
+        #expect(entry("/Docs/Essay one.typ", id: 9).madePath == "/typst/9?edit=1")
         #expect(entry("/Plan.docx", id: 5).webPath == "/office/5")
-        #expect(FileEntry.filesRoute("/A&B/x(1).typ") == "/files/all/A%26B/x(1).typ")
+        #expect(entry("/Plan.docx", id: 5).madePath == "/office/5")
     }
 }

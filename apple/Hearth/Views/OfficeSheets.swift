@@ -193,7 +193,7 @@ struct OfficeImportSheet: View {
 /// opens a moment after.
 @MainActor
 func openMade(_ entry: FileEntry, app: AppModel) async {
-    guard let path = entry.webPath else { return }
+    guard let path = entry.madePath else { return }
     try? await Task.sleep(for: .milliseconds(450))
     if let kept = KeptOffice.current, await kept.open(path, title: entry.name) { return }
     await app.openWeb(path, title: entry.name)

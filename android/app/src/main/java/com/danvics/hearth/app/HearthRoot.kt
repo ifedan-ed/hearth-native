@@ -559,15 +559,15 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
     }
     newDocument?.let { (kind, into) ->
         com.danvics.hearth.files.NewDocumentDialog(services.hearth, kind, into, s.account.office.format,
-            onMade = { newDocument = null; files.openFile(it) }, onDismiss = { newDocument = null })
+            onMade = { newDocument = null; files.openMade(it) }, onDismiss = { newDocument = null })
     }
     newTypstIn?.let { into ->
         com.danvics.hearth.files.NewTypstDialog(services.hearth, into,
-            onMade = { newTypstIn = null; files.openFile(it) }, onDismiss = { newTypstIn = null })
+            onMade = { newTypstIn = null; files.openMade(it) }, onDismiss = { newTypstIn = null })
     }
     handedOver?.let { h ->
         com.danvics.hearth.files.OfficeImportDialog(services.hearth, android.net.Uri.parse(h.uri),
-            onMade = { handedOver = null; files.openFile(it) }, onDismiss = { handedOver = null })
+            onMade = { handedOver = null; files.openMade(it) }, onDismiss = { handedOver = null })
     }
     newFolderIn?.let { into ->
         NameDialog(R.string.new_folder, R.string.create, "", onDone = { files.newFolder(it, into); newFolderIn = null }, onDismiss = { newFolderIn = null })
