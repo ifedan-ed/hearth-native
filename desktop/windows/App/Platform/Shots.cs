@@ -176,8 +176,12 @@ internal sealed class Shots(App app)
     /// click (from the call until it is drawn or, when its content is
     /// unchanged and DWM shows the kept frame, until it is the active
     /// window; a second at most), and the app idles under
-    /// 60 MB with its windows closed. Measured here; the script fails the
-    /// run on them.
+    /// 60 MB with its windows closed, counted as Task Manager's Memory
+    /// column counts (the private working set: pages the app alone holds
+    /// in memory; the shared code of Windows' and .NET's libraries, which
+    /// every app maps, is not its own). Measured here; the script fails the
+    /// run on them, and the log keeps the whole working set and the
+    /// private commit beside it.
     /// </summary>
     private async Task Budgets()
     {
@@ -233,7 +237,8 @@ internal sealed class Shots(App app)
         var me = Process.GetCurrentProcess();
         me.Refresh();
         Mem("idle");
-        log.WriteLine($"idle-mb {me.WorkingSet64 / 1048576.0:F1}");
+        log.WriteLine($"idle-mb {Counters().PrivateWorkingSetSize / 1048576.0:F1}");
+        log.WriteLine($"working-set-mb {me.WorkingSet64 / 1048576.0:F1}");
         log.WriteLine($"private-mb {me.PrivateMemorySize64 / 1048576.0:F1}");
 
         // A click after the idle spell: the panel rested, so it is drawn
@@ -252,7 +257,17 @@ internal sealed class Shots(App app)
     private void Mem(string when)
     {
         var me = Process.GetCurrentProcess();
-        log.WriteLine($"mem {when}: ws {me.WorkingSet64 / 1048576.0:F1} private {me.PrivateMemorySize64 / 1048576.0:F1} gc-heap {GC.GetTotalMemory(false) / 1048576.0:F1} committed {GC.GetGCMemoryInfo().TotalCommittedBytes / 1048576.0:F1} threads {me.Threads.Count} modules {me.Modules.Count}");
+        log.WriteLine($"mem {when}: ws {me.WorkingSet64 / 1048576.0:F1} private-ws {Counters().PrivateWorkingSetSize / 1048576.0:F1} private {me.PrivateMemorySize64 / 1048576.0:F1} gc-heap {GC.GetTotalMemory(false) / 1048576.0:F1} committed {GC.GetGCMemoryInfo().TotalCommittedBytes / 1048576.0:F1} threads {me.Threads.Count} modules {me.Modules.Count}");
+    }
+
+    private static PROCESS_MEMORY_COUNTERS_EX2 Counters()
+    {
+        var c = new PROCESS_MEMORY_COUNTERS_EX2 { cb = (uint)Marshal.SizeOf<PROCESS_MEMORY_COUNTERS_EX2>() };
+        if (!GetProcessMemoryInfo(GetCurrentProcess(), ref c, c.cb))
+        {
+            throw new System.ComponentModel.Win32Exception();
+        }
+        return c;
     }
 
     /// <summary>Reads <paramref name="window"/>'s frame from the screen into a PNG at <paramref name="path"/>.</summary>

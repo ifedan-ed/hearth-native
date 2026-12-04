@@ -592,7 +592,8 @@ without packaging.
 `ci/windows/shots.ps1` runs the test build against the stand-in in every
 scene and takes every screen in light, dark and the largest text size,
 and checks the budgets: the panel shows within 150 ms, the app idles
-under 60 MB with its windows closed. The `desktop-windows` workflow runs
+under 60 MB with its windows closed (Task Manager's Memory column, the
+private working set). The `desktop-windows` workflow runs
 all of it on GitHub's Windows runners and keeps the screenshots, the
 MSIX and the Arm64 library as artifacts.
 

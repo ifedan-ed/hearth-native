@@ -52,14 +52,21 @@ internal sealed class MainWindow : Window
     /// <summary>The page shown.</summary>
     public UIElement? Page => page.Content as UIElement;
 
-    /// <summary>Shows <paramref name="content"/> at <paramref name="width"/> x <paramref name="height"/> effective pixels.</summary>
+    /// <summary>
+    /// Shows <paramref name="content"/> at <paramref name="width"/> x
+    /// <paramref name="height"/> effective pixels at 100 % text, larger with
+    /// larger text (as the panel), within the screen's work area.
+    /// </summary>
     public void Show(string title, Func<UIElement> content, double width, double height)
     {
         Title = title == "Hearth" ? "Hearth" : $"{title} - Hearth";
         caption.Text = Title;
         Kit.Themed(page, content);
         var scale = Platform.Native.GetDpiForWindow(Microsoft.UI.Win32Interop.GetWindowFromWindowId(AppWindow.Id)) / 96.0;
-        AppWindow.Resize(new Windows.Graphics.SizeInt32((int)(width * scale), (int)(height * scale)));
+        var area = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Primary).WorkArea;
+        AppWindow.Resize(new Windows.Graphics.SizeInt32(
+            Math.Min((int)(width * Kit.TextGrowth(0.5) * scale), area.Width),
+            Math.Min((int)(height * Kit.TextGrowth(1 / 3.0) * scale), area.Height)));
         Center();
         AppWindow.Show(true);
         Activate();

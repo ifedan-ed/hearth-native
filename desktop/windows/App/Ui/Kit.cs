@@ -251,6 +251,16 @@ internal static class Kit
         host.ActualThemeChanged += (_, _) => host.Content = build();
     }
 
+    private static readonly Windows.UI.ViewManagement.UISettings Ui = new();
+
+    /// <summary>
+    /// How much a window or column grows with Windows' text size
+    /// (Accessibility, Text size): <paramref name="share"/> of the text's
+    /// own growth, so at 225 % text a share of one half makes it 1.6 times
+    /// as wide. Icons and margins do not grow; text does.
+    /// </summary>
+    public static double TextGrowth(double share) => 1 + (Ui.TextScaleFactor - 1) * share;
+
     /// <summary>A bold weight for emphasis inside a line.</summary>
     public static readonly Windows.UI.Text.FontWeight SemiBold = FontWeights.SemiBold;
 }

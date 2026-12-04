@@ -26,7 +26,6 @@ internal sealed class PanelWindow : Window
 
     private readonly PanelViewModel vm;
     private readonly Actions actions;
-    private readonly Windows.UI.ViewManagement.UISettings ui = new();
     private readonly ContentControl host;
     private bool resting;
     private DateTime hiddenAt;
@@ -85,9 +84,8 @@ internal sealed class PanelWindow : Window
         var scale = GetDpiForWindow(hwnd) / 96.0;
         // Larger text (Accessibility, Text size) widens and lengthens the
         // panel by half and a third of the growth, so rows keep one line.
-        var text = ui.TextScaleFactor;
-        var w = (int)Math.Round(PanelWidth * (1 + (text - 1) / 2) * scale);
-        var h = (int)Math.Round(PanelHeight * (1 + (text - 1) / 3) * scale);
+        var w = (int)Math.Round(PanelWidth * Kit.TextGrowth(0.5) * scale);
+        var h = (int)Math.Round(PanelHeight * Kit.TextGrowth(1 / 3.0) * scale);
         var anchor = icon is { } r ? new POINT { X = (r.Left + r.Right) / 2, Y = (r.Top + r.Bottom) / 2 } : new POINT { X = int.MaxValue / 2, Y = int.MaxValue / 2 };
         var info = new MONITORINFO { cbSize = System.Runtime.InteropServices.Marshal.SizeOf<MONITORINFO>() };
         GetMonitorInfoW(MonitorFromPoint(anchor, MONITOR_DEFAULTTONEAREST), ref info);

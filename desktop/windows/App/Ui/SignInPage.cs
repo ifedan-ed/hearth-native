@@ -203,7 +203,7 @@ internal static class SignInPage
 
     private static UIElement Centered(UIElement column) => new ScrollViewer
     {
-        Content = new Border { Child = column, MaxWidth = 360, Padding = new Thickness(24, 0, 24, 24), HorizontalAlignment = HorizontalAlignment.Center },
+        Content = new Border { Child = column, MaxWidth = 360 * Kit.TextGrowth(0.5), Padding = new Thickness(24, 0, 24, 24), HorizontalAlignment = HorizontalAlignment.Center },
         HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
     };
 }

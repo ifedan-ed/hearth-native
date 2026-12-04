@@ -6,7 +6,8 @@
 # a fresh start of the app; the app writes what Windows gave it (theme,
 # text scale) and the script fails when it is not the look asked for.
 # The budgets (docs/plans/desktop.md, section 6) fail the run too: the
-# panel shows within 150 ms; the app idles under 60 MB, windows closed.
+# panel shows within 150 ms (and after an idle spell); the app idles under
+# 60 MB with its windows closed, as Task Manager counts (private working set).
 #
 #   ci/windows/shots.ps1 -App <Hearth.exe> -Standin <hearth-sync-standin.exe> -Out <folder>
 param(
@@ -114,7 +115,8 @@ foreach ($look in $looks) {
         if ($idle) {
             $mb = [double]$idle.Groups[1].Value
             $private = ($facts | Select-String '^private-mb (.+)$').Matches.Groups[1].Value
-            $budgets += "$($look.Name)/$($run.Name): idle $mb MB (private $private MB)"
+            $ws = ($facts | Select-String "^working-set-mb (.+)$").Matches.Groups[1].Value
+            $budgets += "$($look.Name)/$($run.Name): idle $mb MB private working set (working set $ws MB, private commit $private MB)"
             if ($mb -gt $idleBudgetMb) { $failures += "$($look.Name)/$($run.Name): idle $mb MB (budget $idleBudgetMb)" }
         }
     }

@@ -200,6 +200,28 @@ internal static class Native
     [DllImport("psapi.dll")]
     public static extern bool EmptyWorkingSet(IntPtr process);
 
+    /// <summary>PROCESS_MEMORY_COUNTERS_EX2 (Windows 10 22H2 and 11 on).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct PROCESS_MEMORY_COUNTERS_EX2
+    {
+        public uint cb;
+        public uint PageFaultCount;
+        public nuint PeakWorkingSetSize;
+        public nuint WorkingSetSize;
+        public nuint QuotaPeakPagedPoolUsage;
+        public nuint QuotaPagedPoolUsage;
+        public nuint QuotaPeakNonPagedPoolUsage;
+        public nuint QuotaNonPagedPoolUsage;
+        public nuint PagefileUsage;
+        public nuint PeakPagefileUsage;
+        public nuint PrivateUsage;
+        public nuint PrivateWorkingSetSize;
+        public ulong SharedCommitUsage;
+    }
+
+    [DllImport("psapi.dll", SetLastError = true)]
+    public static extern bool GetProcessMemoryInfo(IntPtr process, ref PROCESS_MEMORY_COUNTERS_EX2 counters, uint size);
+
     [DllImport("kernel32.dll")]
     public static extern IntPtr GetCurrentProcess();
 

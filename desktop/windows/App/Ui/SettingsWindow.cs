@@ -84,8 +84,10 @@ internal sealed class SettingsWindow : Window
     public void Show(SettingsPage page)
     {
         var scale = Platform.Native.GetDpiForWindow(Microsoft.UI.Win32Interop.GetWindowFromWindowId(AppWindow.Id)) / 96.0;
-        AppWindow.Resize(new Windows.Graphics.SizeInt32((int)(900 * scale), (int)(640 * scale)));
         var area = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Primary).WorkArea;
+        AppWindow.Resize(new Windows.Graphics.SizeInt32(
+            Math.Min((int)(900 * Kit.TextGrowth(0.5) * scale), area.Width),
+            Math.Min((int)(640 * Kit.TextGrowth(1 / 3.0) * scale), area.Height)));
         AppWindow.Move(new Windows.Graphics.PointInt32(area.X + (area.Width - AppWindow.Size.Width) / 2, area.Y + (area.Height - AppWindow.Size.Height) / 2));
         nav.SelectedItem = nav.MenuItems.OfType<NavigationViewItem>().First(i => (SettingsPage)i.Tag == page);
         Open(page);
@@ -183,12 +185,14 @@ internal sealed class SettingsWindow : Window
     /// <summary>A tree node holding the folder's check, name and note.</summary>
     private static TreeViewNode Node(FolderNode n)
     {
-        var check = new CheckBox { MinWidth = 0, Padding = new Thickness(8, 0, 0, 0) };
+        // Content centred on the box (the template's default sets text, not
+        // an icon and text, on the box's line).
+        var check = new CheckBox { MinWidth = 0, Padding = new Thickness(8, 0, 0, 0), VerticalContentAlignment = VerticalAlignment.Center };
         var name = new TextBlock { Text = n.Name, VerticalAlignment = VerticalAlignment.Center };
         var note = Kit.Caption("");
         note.VerticalAlignment = VerticalAlignment.Center;
         note.Margin = new Thickness(12, 0, 0, 0);
-        check.Content = new StackPanel { Orientation = Orientation.Horizontal, Children = { Kit.Icon(FluentIcons.Folder, 16), new Border { Width = 8 }, name, note } };
+        check.Content = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Children = { Kit.Icon(FluentIcons.Folder, 16), new Border { Width = 8 }, name, note } };
         Kit.AutomationName(check, n.Path);
         var node = new TreeViewNode { Content = check, IsExpanded = true };
         foreach (var c in n.Children)
