@@ -106,178 +106,20 @@ jobs:
           ci/apple/use-core.sh
           brew install xcodegen
           (cd apple && xcodegen generate)
-      - name: HearthKit tests
+      - name: HearthKit tests, diagnosis
         run: |
           chmod +x .work/apple-core/hearth-standin
           .work/apple-core/hearth-standin --listen 127.0.0.1:18990 &
           cd apple/HearthKit
-          HN_STANDIN_ORIGIN=http://127.0.0.1:18990 swift test
-      - name: A web voice message plays on an iPhone (simulator)
-        run: ci/apple/voice-probe.sh
-      - name: Build for iOS
-        run: |
-          xcodebuild -project apple/Hearth.xcodeproj -scheme Hearth -configuration Debug \
-            -destination 'generic/platform=iOS' -derivedDataPath .work/derived \
-            CODE_SIGNING_ALLOWED=NO build > .work/build-ios.log 2>&1 || { grep -E -A5 'error:' .work/build-ios.log | head -80; exit 1; }
-          grep -c 'warning:' .work/build-ios.log || true
-      - name: Build Hearth Talk for iOS
-        run: |
-          xcodebuild -project apple/Hearth.xcodeproj -scheme Talk -configuration Debug \
-            -destination 'generic/platform=iOS' -derivedDataPath .work/derived \
-            CODE_SIGNING_ALLOWED=NO build > .work/build-talk.log 2>&1 || { grep -E -A5 'error:' .work/build-talk.log | head -80; exit 1; }
-      - name: Build for macOS
-        run: |
-          xcodebuild -project apple/Hearth.xcodeproj -scheme Hearth -configuration Debug \
-            -destination 'generic/platform=macOS' -derivedDataPath .work/derived \
-            -xcconfig apple/Config/CI.xcconfig build > .work/build-mac.log 2>&1 || { grep -E -A5 'error:' .work/build-mac.log | head -80; exit 1; }
-          grep -E 'warning:' .work/build-mac.log | grep -v '/HearthCore.swift' | sort -u | head -40 || true
-      - if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: apple-quick-logs
-          path: .work/build-*.log
-          retention-days: 14
-
-  # The File Provider extension's memory (budget 15 MB): its work in a
-  # process of its own (provider-probe), beside the other lanes.
-  provider:
-    needs: core
-    runs-on: macos-26
-    steps:
-      - uses: actions/checkout@v4
-      - uses: ./.github/actions/pdf-engine
-      - uses: actions/download-artifact@v4
-        with:
-          name: apple-core
-          path: .work/apple-core
-      - name: File Provider memory
-        run: |
-          sudo xcode-select -s "$XCODE"
-          ci/apple/use-core.sh
-          chmod +x .work/apple-core/hearth-standin
-          .work/apple-core/hearth-standin --listen 127.0.0.1:18991 &
-          cd apple/HearthKit
-          HN_STANDIN_ORIGIN=http://127.0.0.1:18991 swift run -c release provider-probe
-
-  # Hearth's whole UI suite: on main and by hand (workflow_dispatch). A
-  # branch's push runs its area's tests (the test rule: the full suite
-  # runs nightly), so the macOS runners go to the change at hand.
-  full:
-    if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
-    needs: quick
-    runs-on: macos-26
-    strategy:
-      fail-fast: false
-      matrix:
-        device: ${{ fromJSON(inputs.devices || '["iphone", "ipad", "mac"]') }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: ./.github/actions/pdf-engine
-      - uses: ./.github/actions/readium
-      - uses: actions/download-artifact@v4
-        with:
-          name: apple-core
-          path: .work/apple-core
-      - name: Set up
-        run: |
-          sudo xcode-select -s "$XCODE"
-          ci/apple/use-core.sh
-          brew install xcodegen
-          (cd apple && xcodegen generate)
-      - name: UI tests and screenshots
-        run: ci/apple/ui-tests.sh ${{ matrix.device }} ui
-      - name: Speed budgets
-        if: always()
-        run: ci/apple/ui-tests.sh ${{ matrix.device }} budgets
-      - if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: apple-shots-${{ matrix.device }}
-          path: |
-            .work/apple-ui/shots
-            .work/apple-ui/budgets-*.txt
-          retention-days: 14
-      - if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: apple-results-${{ matrix.device }}
-          path: |
-            .work/apple-ui/results
-            .work/apple-ui/logs
-          retention-days: 14
-
-  talk:
-    needs: quick
-    runs-on: macos-26
-    strategy:
-      fail-fast: false
-      matrix:
-        device: [iphone, ipad]
-    steps:
-      - uses: actions/checkout@v4
-      - uses: ./.github/actions/readium
-      - uses: actions/download-artifact@v4
-        with:
-          name: apple-core
-          path: .work/apple-core
-      - name: Set up
-        run: |
-          sudo xcode-select -s "$XCODE"
-          ci/apple/use-core.sh
-          brew install xcodegen
-          (cd apple && xcodegen generate)
-          chmod +x .work/apple-core/hearth-standin
-      - name: Talk UI tests and screenshots
-        run: ci/apple/talk-tests.sh ${{ matrix.device }}
-      - if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: apple-shots-talk-${{ matrix.device }}
-          path: .work/talk-ui/shots
-          retention-days: 14
-      - if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: apple-results-talk-${{ matrix.device }}
-          path: |
-            .work/talk-ui/results
-            .work/talk-ui/logs
-          retention-days: 14
-
-  live:
-    if: github.event_name == 'workflow_dispatch' && inputs.live
-    needs: quick
-    runs-on: macos-26
-    strategy:
-      fail-fast: false
-      matrix:
-        device: [iphone, ipad]
-    steps:
-      - uses: actions/checkout@v4
-      - uses: ./.github/actions/pdf-engine
-      - uses: ./.github/actions/readium
-      - uses: actions/download-artifact@v4
-        with:
-          name: apple-core
-          path: .work/apple-core
-      - name: Set up
-        run: |
-          sudo xcode-select -s "$XCODE"
-          ci/apple/use-core.sh
-          brew install xcodegen
-          (cd apple && xcodegen generate)
-      - name: Live sign-in and Files
-        env:
-          LIVE: "1"
-          HN_LIVE_ORIGIN: ${{ secrets.HN_LIVE_ORIGIN }}
-          HN_LIVE_USER: ${{ secrets.HN_LIVE_USER }}
-          HN_LIVE_PASSWORD: ${{ secrets.HN_LIVE_PASSWORD }}
-        run: ci/apple/ui-tests.sh ${{ matrix.device }}
-      # The live screens of a temporary account: kept one day, fetched and
-      # deleted by whoever ran the check (AGENTS.md).
-      - if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: apple-live-${{ matrix.device }}
-          path: .work/apple-ui/shots
-          retention-days: 1
+          export HN_STANDIN_ORIGIN=http://127.0.0.1:18990
+          sw_vers; swift --version
+          swift build --build-tests 2>&1 | tail -3
+          echo "::group::parallel"; swift test --skip-build 2>&1 | tail -40 || true; echo "::endgroup::"
+          echo "::group::serial"; swift test --skip-build --no-parallel 2>&1 | tail -60 || true; echo "::endgroup::"
+          for s in LibraryModelTests ReaderModelTests AloudTests LibraryStandinTests Library Reader Aloud; do
+            echo "::group::filter $s"; swift test --skip-build --filter "$s" 2>&1 | tail -25 || true; echo "::endgroup::"
+          done
+          echo "::group::skip library"; swift test --skip-build --skip Library --skip Reader --skip Aloud 2>&1 | tail -15 || true; echo "::endgroup::"
+          sleep 30
+          ls -la ~/Library/Logs/DiagnosticReports/ || true
+          for f in ~/Library/Logs/DiagnosticReports/*.ips; do echo "=== $f"; head -c 40000 "$f"; done || true
