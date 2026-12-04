@@ -1,5 +1,7 @@
 package com.danvics.hearth
 
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
@@ -66,6 +68,11 @@ class CopilotFlowTest {
             compose.until("copilot-field")
             Device.shot("copilot-new-chat")
             compose.onNodeWithTag("copilot-field").performTextInput("Make a page from my welcome file")
+            // Send turns on with the words; a slow first frame can lag the
+            // typing, and a tap on it still off does nothing.
+            compose.waitUntil(WAIT) {
+                compose.onNodeWithTag("copilot-send").fetchSemanticsNode().config.getOrNull(SemanticsProperties.Disabled) == null
+            }
             compose.onNodeWithTag("copilot-send").performClick()
             compose.until("copilot-working")
             Device.shot("copilot-working")
@@ -105,6 +112,8 @@ class CopilotFlowTest {
 
             // A source chip opens the file in Files.
             compose.waitUntil(WAIT) { shown("copilot-source") }
+            // The chips follow the answer, below the screen's end.
+            compose.onNodeWithTag("copilot-turns").performScrollToNode(hasTestTag("copilot-source"))
             compose.onAllNodes(hasTestTag("copilot-source")).onFirst().performClick()
             compose.waitUntil(WAIT) { !shown("copilot-field") }
             Device.shot("copilot-source-opened")
