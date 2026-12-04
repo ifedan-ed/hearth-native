@@ -60,7 +60,8 @@ talk_apks=android/talk/build/outputs/apk
 # Gradle as the image has it (8.14.3, no wrapper jar in git).
 gradle_() {
   local abis=$1; shift
-  readium_fork
+  # No app build without the pinned Readium in place.
+  readium_fork || return 1
   (cd android && gradle --no-daemon --console=plain --stacktrace -Phearth.abis="$abis" "$@")
 }
 
@@ -94,10 +95,13 @@ readium_fork() {
   step "readium $version"
   # Only the three modules the app uses, at Hearth's version (the
   # command line's pom.version wins over the fork's gradle.properties).
+  # Unsigned: Readium's build signs every publication for Maven Central,
+  # and a copy only this machine's builds read needs no signature (and
+  # there is no key here to sign with).
   (cd "$src" && ./gradlew --no-daemon --console=plain -Ppom.version="$version" \
-    :readium:readium-shared:publishToMavenLocal \
-    :readium:readium-streamer:publishToMavenLocal \
-    :readium:readium-navigator:publishToMavenLocal)
+    :readium:readium-shared:publishToMavenLocal -x :readium:readium-shared:signMavenPublication \
+    :readium:readium-streamer:publishToMavenLocal -x :readium:readium-streamer:signMavenPublication \
+    :readium:readium-navigator:publishToMavenLocal -x :readium:readium-navigator:signMavenPublication) || return 1
   echo "$rev" > "$m2/.hearth-rev"
 }
 
