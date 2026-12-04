@@ -53,11 +53,17 @@ public struct LinkRouter: Sendable {
     }
 
     /// The route of `url`, or nil when it is not a link the app opens (an
-    /// other host, or a path the app has no screen for).
-    ///
+    /// other host, or a path the app has no screen for). Nil too for a
+    /// path with a "." or ".." name or a backslash, however encoded: no
+    /// page of Hearth's has one, and such a path would name another page
+    /// to whatever resolved it later (the web ticket's "next").
     public func route(_ url: URL) -> LinkRoute? {
-        guard let (path, query) = appPath(url) else { return nil }
-        let parts = path.split(separator: "/", omittingEmptySubsequences: true).map(String.init)
+        guard let (rawPath, query) = appPath(url) else { return nil }
+        let parts = rawPath.split(separator: "/", omittingEmptySubsequences: true).map(String.init)
+        guard !parts.contains(where: { Self.odd($0.removingPercentEncoding ?? $0) }) else { return nil }
+        // The path made again from its names: one slash first and no
+        // empty name ("//host/..." would read as another site's address).
+        let path = "/" + parts.joined(separator: "/")
         let web = LinkRoute.webScreen(path + (query.map { "?" + $0 } ?? ""))
         switch parts.first {
         case "files" where parts.count > 1 && parts[1] == "library":
@@ -83,6 +89,12 @@ public struct LinkRouter: Sendable {
         default:
             return nil
         }
+    }
+
+    /// A name no path of Hearth's has: one that climbs or stays ("..",
+    /// "."), or carries a backslash (a slash to some readers).
+    private static func odd(_ name: String) -> Bool {
+        name == "." || name == ".." || name.contains("\\")
     }
 
     /// Whether `url` is on Hearth itself: the origin's scheme, host and
