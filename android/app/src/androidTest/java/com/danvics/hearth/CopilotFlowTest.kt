@@ -123,7 +123,7 @@ class CopilotFlowTest {
             compose.until("account")
             compose.onNodeWithTag("account").performClick()
             compose.until("settings")
-            compose.onNodeWithTag("settings").performScrollToNode(hasTestTag("copilot-show-steps"))
+            compose.onNodeWithTag("settings").performScrollToNode(hasTestTag("copilot-steps:hidden"))
             compose.onNodeWithTag("copilot-steps:listed").performClick()
             compose.waitUntil(WAIT) {
                 compose.onNodeWithTag("copilot-steps:listed").fetchSemanticsNode().config.getOrNull(SemanticsProperties.Selected) == true

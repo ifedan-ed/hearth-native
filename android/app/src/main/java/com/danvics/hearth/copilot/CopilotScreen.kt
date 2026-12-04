@@ -11,6 +11,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -27,6 +30,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -37,9 +41,6 @@ import androidx.compose.material3.InputChip
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -55,6 +56,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
@@ -405,19 +407,30 @@ fun ShowStepsRow(model: CopilotModel) {
         CopilotSteps.LISTED to R.string.copilot_steps_listed,
         CopilotSteps.HIDDEN to R.string.copilot_steps_hidden,
     )
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).testTag("copilot-show-steps")) {
-        Text(stringResource(R.string.copilot_show_steps), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(bottom = 8.dp))
-        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-            options.forEachIndexed { i, (s, label) ->
-                SegmentedButton(
-                    selected = model.prefs.steps == s,
-                    onClick = { model.setSteps(s) },
-                    shape = SegmentedButtonDefaults.itemShape(i, options.size),
-                    modifier = Modifier.testTag("copilot-steps:${s.name.lowercase()}"),
-                    // The fill shows the choice; without the check mark the
-                    // words keep their room in large text.
-                    icon = {},
-                ) { Text(stringResource(label), maxLines = 1) }
+    // Radio rows, one under another: every word fits at any text size, the
+    // mark shows the choice besides the colour, and each row says it is a
+    // radio button and whether it is chosen.
+    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp).testTag("copilot-show-steps")) {
+        Text(
+            stringResource(R.string.copilot_show_steps),
+            style = MaterialTheme.typography.bodyLarge,
+            modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 4.dp),
+        )
+        Column(Modifier.selectableGroup()) {
+            options.forEach { (s, label) ->
+                val chosen = model.prefs.steps == s
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .selectable(selected = chosen, onClick = { model.setSteps(s) }, role = Role.RadioButton)
+                        .padding(horizontal = 16.dp)
+                        .testTag("copilot-steps:${s.name.lowercase()}"),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    RadioButton(selected = chosen, onClick = null)
+                    Text(stringResource(label), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(start = 16.dp))
+                }
             }
         }
     }
