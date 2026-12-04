@@ -1,0 +1,9 @@
+<!-- Every package of the solution, at one version each (central package
+     management): the Windows App SDK's current stable release and the
+     tests' runner. Raised on purpose, never floating. -->
+<Project>
+  <ItemGroup>
+    <PackageVersion Include="Microsoft.WindowsAppSDK" Version="2.7.0" />
+    <PackageVersion Include="xunit.v3" Version="4.0.3" />
+  </ItemGroup>
+</Project>

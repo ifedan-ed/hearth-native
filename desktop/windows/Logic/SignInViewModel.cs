@@ -1,0 +1,239 @@
+using Hearth.Desktop.Core;
+using Hearth.Desktop.Core.Types;
+
+namespace Hearth.Desktop.Logic;
+
+/// <summary>Where the sign-in is: the form, or waiting for Hearth's page.</summary>
+public enum SignInStage
+{
+    /// <summary>Server, folder, Continue.</summary>
+    Form,
+    /// <summary>The grant's page is open; its QR code and Cancel show.</summary>
+    Waiting,
+}
+
+/// <summary>
+/// Signing in (docs/plans/desktop.md, section 3.1): the Server field
+/// (empty at first, the servers of the accounts already here offered),
+/// the synced folder, Continue; then the service's device grant: Hearth's
+/// page opens in the browser (passwords, second factors and passkeys stay
+/// there), the window shows the page's QR code for a phone that is signed
+/// in, and Cancel. Denied, expired or failed come back to the form with
+/// the reason in an InfoBar.
+/// </summary>
+public sealed class SignInViewModel : Observable
+{
+    private readonly IHearth hearth;
+    private readonly IShell shell;
+    private string server = "";
+    private string folder;
+    private SignInStage stage = SignInStage.Form;
+    private bool busy;
+    private Qr? qr;
+    private string verifyUrl = "";
+    private string code = "";
+    private string? problem;
+    private string problemDetail = "";
+    private ISigningIn? signing;
+
+    /// <summary>
+    /// A sign-in whose folder starts at <paramref name="defaultFolder"/>
+    /// (Hearth in the person's home folder) under the device name
+    /// <paramref name="deviceName"/> (the computer's name).
+    /// </summary>
+    public SignInViewModel(IHearth hearth, IShell shell, string defaultFolder, string deviceName)
+    {
+        this.hearth = hearth;
+        this.shell = shell;
+        folder = defaultFolder;
+        DeviceName = deviceName;
+    }
+
+    /// <summary>After the device is connected (the account is kept and its service started).</summary>
+    public event Action? SignedIn;
+
+    /// <summary>What the person typed in Server.</summary>
+    public string Server { get => server; set { if (Set(ref server, value)) { Raise(nameof(CanContinue)); } } }
+
+    /// <summary>The synced folder.</summary>
+    public string Folder { get => folder; set { if (Set(ref folder, value)) { Raise(nameof(CanContinue)); } } }
+
+    /// <summary>The device's name on Hearth.</summary>
+    public string DeviceName { get; }
+
+    /// <summary>The servers already used here, offered under the field.</summary>
+    public IReadOnlyList<string> KnownServers { get; private set; } = [];
+
+    /// <summary>The form or the wait.</summary>
+    public SignInStage Stage
+    {
+        get => stage;
+        private set
+        {
+            if (Set(ref stage, value))
+            {
+                Raise(nameof(IsForm));
+                Raise(nameof(IsWaiting));
+            }
+        }
+    }
+
+    /// <summary>Whether the form shows.</summary>
+    public bool IsForm => stage == SignInStage.Form;
+
+    /// <summary>Whether the wait shows.</summary>
+    public bool IsWaiting => stage == SignInStage.Waiting;
+
+    /// <summary>Whether Continue is under way (the button waits).</summary>
+    public bool Busy { get => busy; private set { if (Set(ref busy, value)) { Raise(nameof(CanContinue)); } } }
+
+    /// <summary>Whether Continue can be pressed.</summary>
+    public bool CanContinue => !busy && server.Trim().Length > 0 && folder.Trim().Length > 0;
+
+    /// <summary>The QR code of Hearth's page, for a phone.</summary>
+    public Qr? QrCode { get => qr; private set => Set(ref qr, value); }
+
+    /// <summary>Hearth's page for this grant.</summary>
+    public string VerifyUrl { get => verifyUrl; private set => Set(ref verifyUrl, value); }
+
+    /// <summary>The code to type on the page, when the server gives one.</summary>
+    public string Code { get => code; private set { if (Set(ref code, value)) { Raise(nameof(HasCode)); } } }
+
+    /// <summary>Whether there is a code to show.</summary>
+    public bool HasCode => code.Length > 0;
+
+    /// <summary>The InfoBar's title ("Sign-in denied"); null when there is none.</summary>
+    public string? Problem { get => problem; private set { if (Set(ref problem, value)) { Raise(nameof(HasProblem)); } } }
+
+    /// <summary>The InfoBar's words after the title (the service's reason).</summary>
+    public string ProblemDetail { get => problemDetail; private set => Set(ref problemDetail, value); }
+
+    /// <summary>Whether the InfoBar shows.</summary>
+    public bool HasProblem => problem is not null;
+
+    /// <summary>Reads the servers of the accounts already here, for the field's suggestions.</summary>
+    public async Task LoadAsync()
+    {
+        var accounts = await Task.Run(hearth.Accounts);
+        KnownServers = accounts.Select(a => HearthDesktopMethods.ServerShown(a.Server)).Distinct().ToList();
+        Raise(nameof(KnownServers));
+    }
+
+    /// <summary>
+    /// Continue: shapes the server's address, starts the grant and follows
+    /// it to its end. Returns when the sign-in ended (connected, denied,
+    /// expired, failed or cancelled).
+    /// </summary>
+    public async Task ContinueAsync()
+    {
+        if (!CanContinue)
+        {
+            return;
+        }
+        var origin = HearthDesktopMethods.ServerOrigin(server);
+        if (origin is null)
+        {
+            Show("Not a web address", "");
+            return;
+        }
+        Server = HearthDesktopMethods.ServerShown(origin);
+        Busy = true;
+        Problem = null;
+        try
+        {
+            var current = await Task.Run(() => hearth.SignIn(origin, folder.Trim(), DeviceName));
+            signing = current;
+            while (true)
+            {
+                var ev = await Task.Run(current.NextEvent);
+                if (!ReferenceEquals(signing, current))
+                {
+                    return; // Cancelled meanwhile.
+                }
+                if (Handle(ev))
+                {
+                    return;
+                }
+            }
+        }
+        catch (DesktopException e)
+        {
+            if (signing is not null)
+            {
+                Back("Couldn't sign in", Errors.Text(e));
+            }
+        }
+        finally
+        {
+            Busy = false;
+        }
+    }
+
+    /// <summary>Opens Hearth's page again (the browser's tab was closed).</summary>
+    public void OpenAgain()
+    {
+        if (verifyUrl.Length > 0)
+        {
+            shell.OpenUri(verifyUrl);
+        }
+    }
+
+    /// <summary>Cancel: ends the grant and goes back to the form.</summary>
+    public void Cancel()
+    {
+        var current = signing;
+        signing = null;
+        Stage = SignInStage.Form;
+        QrCode = null;
+        if (current is not null)
+        {
+            _ = Task.Run(current.Cancel);
+        }
+    }
+
+    /// <summary>Takes one event; true when the sign-in has ended.</summary>
+    private bool Handle(ConnectEvent ev)
+    {
+        switch (ev)
+        {
+            case ConnectEvent.Grant g:
+                VerifyUrl = g.VerifyUrl;
+                Code = g.Code;
+                QrCode = HearthDesktopMethods.QrCode(g.VerifyUrl);
+                Stage = SignInStage.Waiting;
+                shell.OpenUri(g.VerifyUrl);
+                return false;
+            case ConnectEvent.Connected:
+                signing = null;
+                Stage = SignInStage.Form;
+                SignedIn?.Invoke();
+                return true;
+            case ConnectEvent.Denied:
+                Back("Sign-in denied", "");
+                return true;
+            case ConnectEvent.Expired:
+                Back("Sign-in expired", "");
+                return true;
+            case ConnectEvent.Failed f:
+                Back("Couldn't sign in", f.Text);
+                return true;
+            default:
+                Back("Couldn't sign in", ev.ToString());
+                return true;
+        }
+    }
+
+    private void Back(string title, string detail)
+    {
+        signing = null;
+        Stage = SignInStage.Form;
+        QrCode = null;
+        Show(title, detail);
+    }
+
+    private void Show(string title, string detail)
+    {
+        ProblemDetail = detail;
+        Problem = title;
+    }
+}

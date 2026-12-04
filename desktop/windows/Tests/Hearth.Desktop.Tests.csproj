@@ -1,0 +1,22 @@
+<!-- The view models' tests (xUnit v3 on the Microsoft Testing Platform:
+     `dotnet test`), with fakes of the shared code and the OS, and one
+     run against the stand-in service itself (HEARTH_TEST_STANDIN names
+     its program, HEARTH_STANDIN_GRANT="allow 50" and
+     HEARTH_STANDIN_SCENE=up-to-date its settings; required: the run
+     fails without them rather than skip). -->
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Hearth.Desktop.Tests</RootNamespace>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" />
+    <Using Include="Xunit" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Logic/Hearth.Desktop.Logic.csproj" />
+  </ItemGroup>
+</Project>

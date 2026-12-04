@@ -1,0 +1,6 @@
+<Solution>
+  <Project Path="Bindings/Hearth.Desktop.Bindings.csproj" />
+  <Project Path="Logic/Hearth.Desktop.Logic.csproj" />
+  <Project Path="Tests/Hearth.Desktop.Tests.csproj" />
+  <Project Path="App/Hearth.Desktop.csproj" />
+</Solution>
