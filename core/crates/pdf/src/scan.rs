@@ -47,11 +47,7 @@ pub fn scan_pdf(pages: &[Vec<u8>]) -> Result<Vec<u8>, PdfError> {
             .as_bytes(),
         );
         let draw = format!("q {pw} 0 0 {ph} 0 0 cm /Im0 Do Q");
-        object(
-            &mut out,
-            content,
-            format!("<< /Length {} >>\nstream\n{draw}\nendstream", draw.len()).as_bytes(),
-        );
+        object(&mut out, content, format!("<< /Length {} >>\nstream\n{draw}\nendstream", draw.len()).as_bytes());
         let space = if comps == 1 { "/DeviceGray" } else { "/DeviceRGB" };
         let mut img = format!(
             "<< /Type /XObject /Subtype /Image /Width {w} /Height {h} /ColorSpace {space} /BitsPerComponent 8 /Filter /DCTDecode /Length {} >>\nstream\n",

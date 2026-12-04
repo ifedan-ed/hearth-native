@@ -91,7 +91,9 @@ fn picture_name(address: &str, kind: &str) -> String {
         .and_then(|u| u.path_segments().and_then(|mut s| s.next_back().map(str::to_string)))
         .unwrap_or_default();
     let known = ["jpg", "jpeg", "png", "gif", "webp", "heic", "avif"];
-    let ext_ok = last.rsplit_once('.').is_some_and(|(stem, e)| !stem.is_empty() && known.contains(&e.to_ascii_lowercase().as_str()));
+    let ext_ok = last
+        .rsplit_once('.')
+        .is_some_and(|(stem, e)| !stem.is_empty() && known.contains(&e.to_ascii_lowercase().as_str()));
     if ext_ok && last.len() <= 100 {
         return last;
     }
@@ -272,7 +274,8 @@ mod tests {
 
     #[test]
     fn twitter_tags_and_bad_pictures() {
-        let html = r#"<meta name="twitter:title" content="Tweeted"><meta name="twitter:image" content="javascript:alert(1)">"#;
+        let html =
+            r#"<meta name="twitter:title" content="Tweeted"><meta name="twitter:image" content="javascript:alert(1)">"#;
         let p = parse(html, &base());
         assert_eq!(p.title.as_deref(), Some("Tweeted"));
         assert_eq!(p.image, None);

@@ -185,7 +185,8 @@ pub struct NoteRow {
 
 fn row_of(l: NoteListed, now: i64, offset: i32) -> NoteRow {
     // A capture waiting for the inbox is listed under it already.
-    let section = if l.page.section == notes::INBOX_PENDING { notes::QUICK_SECTION.to_string() } else { l.section_name };
+    let section =
+        if l.page.section == notes::INBOX_PENDING { notes::QUICK_SECTION.to_string() } else { l.section_name };
     let group = match list::group_of(l.page.updated, l.pinned, now, offset) {
         Group::Pinned => NoteGroup::Pinned,
         Group::Today => NoteGroup::Today,

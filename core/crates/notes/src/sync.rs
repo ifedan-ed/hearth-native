@@ -225,8 +225,7 @@ impl Notes {
             Some(b) => b,
             None => api.notes_notebook_create(&types::NNameBodyBody { name: FIRST_NOTEBOOK.into() }).await?.id,
         };
-        let s =
-            api.notes_section_create(book, &types::NSectionCreateInputBody { name: FIRST_NOTEBOOK.into() }).await?;
+        let s = api.notes_section_create(book, &types::NSectionCreateInputBody { name: FIRST_NOTEBOOK.into() }).await?;
         self.refresh(api).await?;
         Ok(s.id)
     }
@@ -550,9 +549,8 @@ pub(crate) async fn ensure_inbox(store: &Store, sink: &Arc<dyn NotesSink>, api: 
                 Some(b) => b,
                 None => api.notes_notebook_create(&types::NNameBodyBody { name: FIRST_NOTEBOOK.into() }).await?.id,
             };
-            let s = api
-                .notes_section_create(book, &types::NSectionCreateInputBody { name: QUICK_SECTION.into() })
-                .await?;
+            let s =
+                api.notes_section_create(book, &types::NSectionCreateInputBody { name: QUICK_SECTION.into() }).await?;
             load_tree(store, api).await?;
             s.id
         }

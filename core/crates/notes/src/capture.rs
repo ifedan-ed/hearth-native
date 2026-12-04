@@ -14,11 +14,11 @@
 //! The files wait in the account's folder (`notes-capture/`), never in
 //! the app's temporary places, so a capture survives the app stopping.
 
+use crate::Error;
 use crate::blocks::{Block, Kind};
 use crate::lines::{self, Line, Run};
 use crate::link;
 use crate::sync::Notes;
-use crate::Error;
 use hearth_core_api::{Client, Error as ApiError};
 use hearth_core_store::NotePageRow;
 use std::path::{Path, PathBuf};
@@ -380,7 +380,8 @@ mod tests {
     #[test]
     fn a_recording_or_pictures_are_titled_with_the_time() {
         let at = 1_764_857_100_000; // 2025-12-04 14:05 UTC
-        let v = Capture { voice: Some("a.m4a".into()), transcript: "Buy milk".into(), now_ms: at, ..Default::default() };
+        let v =
+            Capture { voice: Some("a.m4a".into()), transcript: "Buy milk".into(), now_ms: at, ..Default::default() };
         let (title, blocks) = v.page();
         assert_eq!(title, "Voice note 2025-12-04 14.05");
         assert_eq!(texts(&blocks), ["Buy milk"]);
