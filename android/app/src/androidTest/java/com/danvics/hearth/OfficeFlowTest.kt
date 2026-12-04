@@ -145,7 +145,9 @@ class OfficeFlowTest {
             compose.waitUntilAtLeastOneExists(hasText("Letter.typ"), 10_000)
             Device.shot("typst-new")
             compose.onNodeWithTag("typst-create").performClick()
-            compose.webPage("/typst/100004?edit=1")
+            // The page's path (WebPath holds no query; ?edit=1 is
+            // OfficeDocsTest's madePath).
+            compose.webPage("/typst/100004")
             Device.shot("typst-opened")
             compose.backIfShown()
             compose.row("Letter.typ")
