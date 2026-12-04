@@ -67,7 +67,7 @@ foreach ($look in $looks) {
         Remove-Item -Recurse -Force $dir, (Join-Path $env:USERPROFILE 'Hearth') -ErrorAction SilentlyContinue
         New-Item -ItemType Directory -Force $dir | Out-Null
         $shots = ($run.Screens | ForEach-Object {
-            $file = if ($_ -eq 'panel') { "panel-$($run.Name)" } else { $_ }
+            $file = if ($_ -in 'panel', 'attention') { "$_-$($run.Name)" } else { $_ }
             "$_=$(Join-Path $Out "$($look.Name)\$file.png")"
         }) -join ';'
         $log = Join-Path $dir 'run.log'
@@ -103,6 +103,12 @@ foreach ($look in $looks) {
             $ms = [double]$panel.Groups[1].Value
             $budgets += "$($look.Name)/$($run.Name): panel $ms ms"
             if ($ms -gt $panelBudgetMs) { $failures += "$($look.Name)/$($run.Name): panel took $ms ms (budget $panelBudgetMs)" }
+        }
+        $cold = ($facts | Select-String '^panel-cold-ms (.+)$').Matches
+        if ($cold) {
+            $ms = [double]$cold.Groups[1].Value
+            $budgets += "$($look.Name)/$($run.Name): panel after idle $ms ms"
+            if ($ms -gt $panelBudgetMs) { $failures += "$($look.Name)/$($run.Name): panel after idle took $ms ms (budget $panelBudgetMs)" }
         }
         $idle = ($facts | Select-String '^idle-mb (.+)$').Matches
         if ($idle) {

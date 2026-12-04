@@ -27,6 +27,8 @@ internal sealed class PanelWindow : Window
     private readonly PanelViewModel vm;
     private readonly Actions actions;
     private readonly Windows.UI.ViewManagement.UISettings ui = new();
+    private readonly ContentControl host;
+    private bool resting;
     private DateTime hiddenAt;
     private bool shown;
 
@@ -49,7 +51,7 @@ internal sealed class PanelWindow : Window
         AppWindow.SetPresenter(presenter);
         AppWindow.IsShownInSwitchers = false;
         AppWindow.SetIcon("Assets/Hearth.ico");
-        var host = new ContentControl { HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch };
+        host = new ContentControl { HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch };
         Kit.Themed(host, Build);
         Content = host;
         Activated += (_, e) =>
@@ -66,6 +68,9 @@ internal sealed class PanelWindow : Window
     /// run, whose runner may not give it the focus); false in use.
     /// </summary>
     public bool StayOpen { get; set; }
+
+    /// <summary>After each show, once the panel is on the screen.</summary>
+    public event Action? Shown;
 
     /// <summary>Whether the panel is on the screen.</summary>
     public bool IsOpen { get; private set; }
@@ -115,6 +120,46 @@ internal sealed class PanelWindow : Window
         }
         AppWindow.MoveAndResize(new Windows.Graphics.RectInt32(x, y, w, h));
         IsOpen = true;
+        if (!resting)
+        {
+            Reveal(hwnd);
+            return;
+        }
+        // Back from rest: the content is drawn once while still cloaked, so
+        // the panel never shows the empty frame it rested with.
+        resting = false;
+        host.Visibility = Visibility.Visible;
+        var revealed = false;
+        void Drawn(object? s, object e)
+        {
+            Microsoft.UI.Xaml.Media.CompositionTarget.Rendered -= Drawn;
+            if (!revealed && IsOpen)
+            {
+                revealed = true;
+                Reveal(hwnd);
+            }
+        }
+        Microsoft.UI.Xaml.Media.CompositionTarget.Rendered += Drawn;
+    }
+
+    /// <summary>
+    /// Long hidden (the app's idle spell): the content leaves the layout, so
+    /// the status refreshes that follow change text nobody draws, and the
+    /// memory the app gave back stays given back. The next show draws it
+    /// once before uncloaking.
+    /// </summary>
+    public void Rest()
+    {
+        if (IsOpen || resting || !shown)
+        {
+            return;
+        }
+        resting = true;
+        host.Visibility = Visibility.Collapsed;
+    }
+
+    private void Reveal(IntPtr hwnd)
+    {
         if (!shown)
         {
             shown = true;
@@ -123,6 +168,7 @@ internal sealed class PanelWindow : Window
         Cloak(hwnd, false);
         Activate();
         SetForegroundWindow(hwnd);
+        Shown?.Invoke();
     }
 
     /// <summary>Takes it off the screen (cloaked: the window stays for the next click).</summary>

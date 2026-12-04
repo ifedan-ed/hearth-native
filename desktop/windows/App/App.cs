@@ -204,6 +204,7 @@ internal sealed partial class App : Application, IXamlMetadataProvider
             return;
         }
         trimmed = true;
+        panel?.Rest();
         GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
         Native.EmptyWorkingSet(Native.GetCurrentProcess());
     }

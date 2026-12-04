@@ -235,6 +235,18 @@ internal sealed class Shots(App app)
         Mem("idle");
         log.WriteLine($"idle-mb {me.WorkingSet64 / 1048576.0:F1}");
         log.WriteLine($"private-mb {me.PrivateMemorySize64 / 1048576.0:F1}");
+
+        // A click after the idle spell: the panel rested, so it is drawn
+        // once before it shows (until it is on the screen).
+        var cold = Stopwatch.StartNew();
+        var on = new TaskCompletionSource();
+        void Shown() => on.TrySetResult();
+        app.Panel.Shown += Shown;
+        app.ShowPanel();
+        await Task.WhenAny(on.Task, Task.Delay(1000));
+        app.Panel.Shown -= Shown;
+        log.WriteLine($"panel-cold-ms {cold.Elapsed.TotalMilliseconds:F1}");
+        app.Panel.Hide();
     }
 
     private void Mem(string when)
