@@ -9,6 +9,7 @@ struct TransfersView: View {
     let model: TransfersModel
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colours) private var colours
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         List {
@@ -81,7 +82,10 @@ struct TransfersView: View {
                 }
             }
             if t.state == .conflict {
-                HStack {
+                // A row; one under another at the accessibility sizes,
+                // where three side by side would break their words.
+                let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
+                layout {
                     Button("Keep both") { model.resolve(t, .keepBoth) }
                         .accessibilityIdentifier("transfer.keepboth")
                     Button("Replace") { model.resolve(t, .replace) }
