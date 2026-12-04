@@ -96,7 +96,7 @@ public final class PdfModel: Identifiable {
     /// The form field being filled (its place in `fieldOrder`).
     public private(set) var field: Int?
 
-    @ObservationIgnored let core: any HearthProtocol
+    @ObservationIgnored public let core: any HearthProtocol
     /// When it was asked for, and where its first page's time goes (the
     /// app's; none in tests).
     @ObservationIgnored public var opened: ContinuousClock.Instant?

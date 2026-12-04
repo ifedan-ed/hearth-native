@@ -342,9 +342,3 @@ struct PdfSignatureSheet: View {
         #endif
     }
 }
-
-#if os(iOS)
-typealias PlatformImage = UIImage
-#else
-typealias PlatformImage = NSImage
-#endif

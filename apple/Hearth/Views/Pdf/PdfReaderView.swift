@@ -135,10 +135,8 @@ final class PdfReader {
 }
 
 #if os(iOS)
-typealias PlatformColor = UIColor
 typealias PlatformViewRepresentable = UIViewRepresentable
 #else
-typealias PlatformColor = NSColor
 typealias PlatformViewRepresentable = NSViewRepresentable
 #endif
 
