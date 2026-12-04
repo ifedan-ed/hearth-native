@@ -31,8 +31,10 @@ object Handoff {
     /** Hearth's provider answering only the signed-in person's name. */
     const val AUTHORITY = "com.danvics.hearth.handoff"
 
-    /** The provider's one table: the signed-in account's name. */
-    val ACCOUNT: Uri = Uri.parse("content://$AUTHORITY/account")
+    /** The provider's one table: the signed-in account's name. Read
+     *  when asked for, so the rules here that need no device
+     *  ([sameServer]) are tested without one. */
+    val ACCOUNT: Uri get() = Uri.parse("content://$AUTHORITY/account")
 
     /** The provider's column. */
     const val NAME = "name"
