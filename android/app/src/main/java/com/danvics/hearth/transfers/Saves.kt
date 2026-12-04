@@ -21,12 +21,23 @@ object Saves {
 
     /** Queues [path] (its [name] and [mime]) to be saved in Downloads. */
     fun save(context: Context, core: HearthInterface, path: String, name: String, mime: String) {
-        val dir = File(core.stagingDir(), "save").apply { mkdirs() }
-        val dest = File(dir, "${System.nanoTime()}-$name")
+        val dest = place(File(core.stagingDir()))
         val id = core.downloadTo(path, dest.path)
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putString(id.toString(), listOf(dest.path, name, mime).joinToString("\u0000")).commit()
         Work.transfers(context)
+    }
+
+    /**
+     * Where a save waits in [staging] until it is copied to Downloads: a
+     * file named by the clock alone. The file's own name comes from Hearth
+     * (or whatever answers at the address typed in) and is no part of the
+     * path, so a name like "../../x" cannot point outside the folder; it is
+     * kept beside the transfer and given to MediaStore as the display name.
+     */
+    internal fun place(staging: File): File {
+        val dir = File(staging, "save").apply { mkdirs() }
+        return File(dir, System.nanoTime().toString())
     }
 
     /** Copies every finished save into Downloads; drops cancelled ones. */

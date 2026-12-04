@@ -111,7 +111,10 @@ struct ItemMenu: View {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         do {
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-            let copy = dir.appendingPathComponent(entry.name)
+            // Under the copy's own name: the core has made Hearth's name
+            // one plain file name (a name from Hearth is never joined into
+            // a path as sent).
+            let copy = dir.appendingPathComponent(local.lastPathComponent)
             try FileManager.default.copyItem(at: local, to: copy)
             presenter.exporting = ExportedFile(url: copy)
         } catch {

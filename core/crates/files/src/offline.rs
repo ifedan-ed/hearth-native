@@ -3,7 +3,11 @@
 //! transfer means for the cache.
 //!
 //! A copy lives at `<account>/copies/<id>/<name>`, under the file's own
-//! name so the platform's viewers know its type. Kept copies (pinned, or
+//! name so the platform's viewers know its type. The name comes from
+//! whatever answered at the address typed in, so it is never joined into
+//! a path as sent: [`local_name`] makes it one plain file name first, and
+//! a name like `../../account.sqlite` stays inside the copy's folder.
+//! Kept copies (pinned, or
 //! inside a pinned folder) stay; copies made by opening are removed
 //! oldest first once they pass [`OPENED_ROOM`].
 //!
@@ -36,10 +40,24 @@ pub struct Opened {
     pub stale: bool,
 }
 
+/// A file's name as one plain file name on the device: `/`, `\` and
+/// control characters (NUL among them) become `_`, and so does a name
+/// that is empty, `.` or `..`. Joined to a folder, the result is always
+/// a file directly inside that folder, whatever Hearth (or something
+/// posing as it) called the file. The extension is kept, so viewers
+/// still know the type.
+pub(crate) fn local_name(name: &str) -> String {
+    let plain: String = name.chars().map(|c| if matches!(c, '/' | '\\') || c.is_control() { '_' } else { c }).collect();
+    match plain.as_str() {
+        "" | "." | ".." => "_".into(),
+        _ => plain,
+    }
+}
+
 impl Files {
     /// Where a file's copy goes on the device.
     fn copy_path(&self, e: &Entry) -> PathBuf {
-        self.dir.join("copies").join(e.id.to_string()).join(&e.name)
+        self.dir.join("copies").join(e.id.to_string()).join(local_name(&e.name))
     }
 
     /// The copy of a file, if one is on the device.
@@ -288,7 +306,7 @@ impl Files {
         loop {
             let dir = edits.join(format!("{now}-{n}"));
             match std::fs::create_dir(&dir) {
-                Ok(()) => return Ok(dir.join(&e.name)),
+                Ok(()) => return Ok(dir.join(local_name(&e.name))),
                 Err(x) if x.kind() == std::io::ErrorKind::AlreadyExists => n += 1,
                 Err(x) => return Err(local(x).into()),
             }

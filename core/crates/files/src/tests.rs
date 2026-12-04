@@ -413,3 +413,52 @@ async fn a_discarded_edit_leaves_no_copy_of_it() {
     let o = f.open(&a, "/a.txt", &none).await.unwrap();
     assert_eq!(std::fs::read(&o.local).unwrap(), b"hello");
 }
+
+/// A file whose name is a path out of its folder (from a Hearth that is
+/// not one: the address is whatever was typed in) is still kept inside
+/// the copies folder, and so is an edit of it; nothing is written where
+/// the name points. The name was once joined into the path as sent.
+#[tokio::test]
+async fn a_name_from_hearth_never_leaves_the_copy_folder() {
+    assert_eq!(super::offline::local_name("../../account-1.sqlite"), ".._.._account-1.sqlite");
+    assert_eq!(super::offline::local_name("a\\b\0c\n.txt"), "a_b_c_.txt");
+    for odd in ["", ".", ".."] {
+        assert_eq!(super::offline::local_name(odd), "_");
+    }
+    assert_eq!(super::offline::local_name("Résumé (2).pdf"), "Résumé (2).pdf", "an ordinary name is kept");
+
+    let root = tempfile::tempdir().unwrap();
+    let dir = root.path().join("data").join("account");
+    std::fs::create_dir_all(&dir).unwrap();
+    // What the name points at from copies/<id>/ and from edits/<n>/.
+    let target = dir.join("account-1.sqlite");
+    std::fs::write(&target, b"the account").unwrap();
+    let mut listed = item("/evil", false, "e1");
+    listed["name"] = "../../account-1.sqlite".into();
+    let s = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api/v1/files/list"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(listing("/", &[listed])))
+        .mount(&s)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api/v1/files/content"))
+        .respond_with(ResponseTemplate::new(200).insert_header("ETag", "\"e1\"").set_body_bytes(b"hello".to_vec()))
+        .mount(&s)
+        .await;
+    let f = files(&dir);
+    let a = api(&s);
+    f.refresh(&a, "/").await.unwrap();
+    let o = f.open(&a, "/evil", &none).await.unwrap();
+    let inside = |p: &std::path::Path, folder: &str| {
+        p.starts_with(dir.join(folder)) && !p.components().any(|c| c == std::path::Component::ParentDir)
+    };
+    assert!(inside(&o.local, "copies"), "the copy is at {}", o.local.display());
+    assert_eq!(std::fs::read(&o.local).unwrap(), b"hello");
+    let draft = dir.join("draft");
+    std::fs::write(&draft, b"my edit").unwrap();
+    let id = f.save_edit("/evil", &draft).unwrap();
+    let held = std::path::PathBuf::from(transfer(&f, id).local);
+    assert!(inside(&held, "edits"), "the edit is at {}", held.display());
+    assert_eq!(std::fs::read(&target).unwrap(), b"the account", "the file the name pointed at is untouched");
+}
