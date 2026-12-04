@@ -117,6 +117,13 @@ class ScanTest {
         }
     }
 
+    /** Whether page [n] shows the picture tagged [tag]. The page is
+     *  clickable, so the merged tree folds its picture into it: the
+     *  unmerged tree keeps the picture as its descendant. */
+    private fun pageShows(n: Int, tag: String): Boolean =
+        compose.onAllNodes(hasTestTag("scan-page:$n") and hasAnyDescendant(hasTestTag(tag)), useUnmergedTree = true)
+            .fetchSemanticsNodes().isNotEmpty()
+
     /** Scrolls the grid to [tag] and waits for it. */
     private fun shown(tag: String) {
         compose.waitUntil(WAIT) {
@@ -148,7 +155,7 @@ class ScanTest {
             // Page 2 lifted by a long press and dragged before page 1.
             drag(2, 1)
             compose.waitUntil(WAIT) {
-                compose.onAllNodes(hasTestTag("scan-page:1") and hasAnyDescendant(hasTestTag("scan-file:page-2.jpg"))).fetchSemanticsNodes().isNotEmpty()
+                pageShows(1, "scan-file:page-2.jpg")
             }
 
             // The first page turned, then cropped by its corner.
@@ -171,7 +178,7 @@ class ScanTest {
             compose.waitForIdle()
             drag(4, 3, 2, 1)
             compose.waitUntil(WAIT) {
-                compose.onAllNodes(hasTestTag("scan-page:1") and hasAnyDescendant(hasTestTag("scan-id:3"))).fetchSemanticsNodes().isNotEmpty()
+                pageShows(1, "scan-id:3")
             }
             compose.waitForIdle()
             Device.shot("scan-reordered")
