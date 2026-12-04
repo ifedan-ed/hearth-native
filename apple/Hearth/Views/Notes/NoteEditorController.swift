@@ -114,8 +114,6 @@ final class NoteEditorController: NSObject {
     /// The line Return is making, while it is made (an empty last line
     /// has no characters to carry it).
     @ObservationIgnored private var splitting: LineBox?
-    /// When the keystroke being handled began (the typing budget).
-    @ObservationIgnored private var keyBegan: ContinuousClock.Instant?
 
     init(session: NoteSession, colours: HearthColours) {
         self.session = session
@@ -453,10 +451,7 @@ final class NoteEditorController: NSObject {
         }
         refreshMarkers()
         caretMoved()
-        if let began = keyBegan {
-            keyBegan = nil
-            session.typed(in: ContinuousClock.now - began)
-        }
+        session.keyHandled()
     }
 
     /// The title's look, whatever was typed into it.
@@ -619,7 +614,7 @@ final class NoteEditorController: NSObject {
     /// A change the view is about to make: Return and Delete keep lists,
     /// code and blocks as Apple Notes keeps them; anything else goes on.
     fileprivate func shouldChange(_ range: NSRange, _ replacement: String) -> Bool {
-        keyBegan = ContinuousClock.now
+        session.keyBegan()
         guard session.canEdit else { return false }
         let lines = session.lines
         // Delete across a line end (at a line's start, or forward at the
