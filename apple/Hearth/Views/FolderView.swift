@@ -123,8 +123,8 @@ struct FileRow: View {
     let app: AppModel
     /// A second line instead of size and date (a share's who and role).
     var detail: String? = nil
-    /// Draw the folder's chevron (the Mac's rows; on iPhone and iPad the
-    /// row's menu button stands at the end instead, as one mark, not two).
+    /// Draw the folder's chevron (the Mac's rows; iPhone and iPad rows end
+    /// clean, as Files' do).
     var chevron = true
     @Environment(\.colours) private var colours
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -135,6 +135,9 @@ struct FileRow: View {
 
     /// Swipes on the row (the lazy stack's own; a List draws its own).
     var swipes = true
+    /// The favourite's star on the row: off in Favourites' own lists,
+    /// where every row is one and the star says nothing.
+    var star = true
 
     var body: some View {
         if let entry {
@@ -147,7 +150,8 @@ struct FileRow: View {
         }
     }
 
-    /// The row, its menu beside it (iOS) and on a long press or right click.
+    /// The row, its menu on a long press (with the picture lifted above it)
+    /// or a right click, as Files' rows: no button per row.
     private func rowWithMenu(_ entry: FileEntry) -> some View {
             HStack(spacing: 0) {
                 Group {
@@ -165,30 +169,8 @@ struct FileRow: View {
                 // its images into the button, so they carry no element of
                 // their own).
                 .accessibilityValue(Self.marks(entry))
-                #if os(iOS)
-                // The same items as a menu beside the row, a tap away (the
-                // Mac has the right click, its own way, and no extra control
-                // per row: a folder of 10,000 draws its first rows faster).
-                Menu { ItemMenu(entry: entry, files: files, presenter: presenter, app: app) } label: {
-                    // A plain image, not HearthIcon: the menu's label must stay
-                    // in the accessibility tree (HearthIcon hides itself).
-                    // The horizontal ellipsis, the platform's "more"
-                    // (the vertical one is Android's).
-                    Image("ic_more_horizontal").renderingMode(.template).resizable().frame(width: 22, height: 22)
-                        .frame(minWidth: 44, minHeight: 44)
-                        .contentShape(Rectangle())
-                }
-                .menuStyle(.button)
-                .buttonStyle(.borderless)
-                .menuIndicator(.hidden)
-                .foregroundStyle(Color(colours.muted))
-                .accessibilityLabel("More")
-                .accessibilityIdentifier("file.\(entry.name).menu")
-                .padding(.trailing, 8)
-                #endif
             }
-            // The separator under the whole row, the menu button too
-            // (under the tappable part alone it stopped short of the edge).
+            // The separator under the whole row, to its trailing edge.
             .overlay(alignment: .bottom) {
                 Rectangle()
                     .fill(Color(colours.border))
@@ -240,7 +222,7 @@ struct FileRow: View {
         .contentShape(Rectangle())
     }
 
-    /// Folders' chevrons: the Mac only, where a row has no menu button.
+    /// Folders' chevrons: the Mac only (Finder's list shows them).
     static var chevrons: Bool {
         #if os(macOS)
         true
@@ -259,16 +241,19 @@ struct FileRow: View {
             Thumbnail(entry: entry, files: files, width: iconWidth)
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
+                    // One line, shortened in the middle (the extension
+                        // stays): two lines broke names mid-word at the
+                        // largest text sizes ("IMG_1006.jp" / "g").
                     Text(entry.name)
                         .foregroundStyle(Color(colours.text))
-                        .lineLimit(2)
+                        .lineLimit(1)
                         .truncationMode(.middle)
                     Text(detail ?? (entry.isDir ? formats.date(ms: entry.mtimeMs) : "\(formats.size(entry.size)) · \(formats.date(ms: entry.mtimeMs))"))
                         .font(.subheadline)
                         .foregroundStyle(Color(colours.muted))
                 }
                 Spacer(minLength: 0)
-                if entry.favourite {
+                if entry.favourite && star {
                     Image(systemName: "star.fill")
                         .font(.footnote)
                         .foregroundStyle(Color(colours.favourite))

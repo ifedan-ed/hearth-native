@@ -1316,10 +1316,10 @@ final class HearthUITests: XCTestCase {
         XCTAssertTrue(row.waitForExistence(timeout: 10), "file.\(name) did not appear")
         row.rightClick()
         #else
+        // A long press, as Files' rows: the menu with the item's picture.
         find("file.\(name)")
         scrollTo(onScreen("file.\(name)"))
-        wait("file.\(name).menu")
-        onScreen("file.\(name).menu").tap()
+        onScreen("file.\(name)").press(forDuration: 1.0)
         #endif
     }
 

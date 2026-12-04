@@ -423,7 +423,8 @@ open_() {
 # is answered Wait, so it stops covering the screen being checked.
 wait_past_anr() {
   adb shell uiautomator dump /data/local/tmp/anr.xml >/dev/null 2>&1 || return 0
-  local x; x=$(adb shell cat /data/local/tmp/anr.xml)
+  # The dump can fail without saying so (no file): nothing to answer then.
+  local x; x=$(adb shell cat /data/local/tmp/anr.xml 2>/dev/null) || return 0
   grep -q "responding" <<<"$x" || return 0
   local b; b=$(grep -o 'text="Wait"[^>]*bounds="[^"]*"' <<<"$x" | sed 's/.*bounds="\[\([0-9]*\),\([0-9]*\)\]\[\([0-9]*\),\([0-9]*\)\]"/\1 \2 \3 \4/' | head -1 || true)
   [ -n "$b" ] || return 0
