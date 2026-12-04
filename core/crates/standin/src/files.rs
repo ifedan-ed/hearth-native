@@ -35,10 +35,14 @@ pub(crate) struct Tree {
     uploads: HashMap<String, (String, BTreeMap<i64, Vec<u8>>)>,
     pub(crate) shares: Shares,
     next_id: i64,
+    /// Signing a PDF oneself (signing.rs).
+    pub(crate) signing: crate::signing::Signing,
 }
 
 /// The size of the large file for the transfer budgets.
 const FILM: i64 = 64 << 20;
+/// The long PDF's pages (enough to turn through for a while).
+const LONG_READ_PAGES: usize = 60;
 
 impl Tree {
     /// The tree every run starts from.
@@ -67,6 +71,16 @@ impl Tree {
         add("/Documents/Letters", true, 80_000, 10);
         add("/Documents/Contract.pdf", false, 230_114, 11);
         add("/Documents/Film.mp4", false, FILM, 12);
+        // A real PDF (pages, an outline, a form) for the PDF screens.
+        let form = hearth_core_pdf::corpus::sample();
+        add("/Documents/Harbour form.pdf", false, form.len() as i64, 13);
+        // A long one for the PDF screens' page-turn budget.
+        let long = hearth_core_pdf::corpus::text(LONG_READ_PAGES);
+        add("/Documents/Long read.pdf", false, long.len() as i64, 14);
+        // A turned page (/Rotate 90): where drawing and the engine's places
+        // most easily disagree.
+        let turned = hearth_core_pdf::corpus::text_with(2, 90);
+        add("/Documents/Turned.pdf", false, turned.len() as i64, 15);
         for i in 0..24 {
             add(&format!("/Photos/IMG_{:04}.jpg", 1000 + i), false, 3_100_000 + i, 20 + i);
         }
@@ -81,6 +95,9 @@ impl Tree {
             let name = if dir { format!("/Big/folder {i:05}") } else { format!("/Big/file {i:05}.txt") };
             add(&name, dir, i, 100 + i);
         }
+        t.nodes.get_mut("/Documents/Harbour form.pdf").expect("added above").bytes = Some(form);
+        t.nodes.get_mut("/Documents/Long read.pdf").expect("added above").bytes = Some(long);
+        t.nodes.get_mut("/Documents/Turned.pdf").expect("added above").bytes = Some(turned);
         t
     }
 

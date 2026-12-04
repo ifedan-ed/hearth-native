@@ -36,6 +36,11 @@
 //!   - a web page to capture (`GET /standin/link`, with Open Graph tags,
 //!     and its picture `/standin/link-picture.png`), for Quick capture's
 //!     links;
+//!   - a real PDF, /Documents/Harbour form.pdf (two pages, an outline, a
+//!     form), signing it oneself (signing.rs: saved signatures, a Hearth
+//!     certificate, the signing as a box comment through Hearth's own PDF
+//!     engine) and `GET /standin/pdf?path=`: a PDF's comments, field
+//!     values and signings as the web would read them;
 //!   - native releases for the in-app updater (releases.rs): nothing until
 //!     a test offers a build with `POST /standin/release` (and nothing
 //!     again after `{"case":"none"}`; `/standin/reset` leaves the offer, so
@@ -79,6 +84,7 @@ mod office;
 mod png;
 mod releases;
 mod shares;
+mod signing;
 mod talk;
 
 fn main() {
@@ -385,6 +391,11 @@ impl State {
         if signed_in && let Some(res) = office::route(&mut self.tree, m, url.path(), &body) {
             return res;
         }
+        if (signed_in || url.path() == "/standin/pdf")
+            && let Some(res) = self.tree.signing_route(m, url, &raw)
+        {
+            return res;
+        }
         if signed_in && let Some(res) = self.tree.route(m, url, headers, raw) {
             return res;
         }
@@ -422,7 +433,8 @@ impl State {
                     .with_header(Header::from_bytes("Content-Type", "image/png").unwrap()),
             );
         }
-        if *m == Method::Get && !path.starts_with("/api/") {
+        // The stand-in's own controls and checks (`/standin/...`) are no page.
+        if *m == Method::Get && !path.starts_with("/api/") && !path.starts_with("/standin/") {
             // Hearth's page as the app's tests need it: its path, a link one
             // page further (the bar's back walks the page's history), and
             // the covered foot the app told it (--app-bottom-inset), shown

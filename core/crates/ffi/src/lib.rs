@@ -22,6 +22,7 @@ mod files;
 mod notes;
 mod office;
 mod pdf;
+mod signing;
 mod talk;
 mod updates;
 pub use dav::*;
@@ -29,6 +30,7 @@ pub use files::*;
 pub use notes::*;
 pub use office::*;
 pub use pdf::*;
+pub use signing::*;
 pub use talk::*;
 pub use updates::*;
 

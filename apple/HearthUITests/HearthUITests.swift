@@ -295,6 +295,109 @@ final class HearthUITests: XCTestCase {
         #endif
     }
 
+    /// A PDF from Files on the PDF screen: its pages, the contents, the
+    /// pages sheet and a search; a pen stroke and a rectangle, undo and
+    /// redo; the form filled field by field; a signature drawn, placed
+    /// and signed; then closed, and the stand-in reads, as the web would,
+    /// the comments, the values and the signing the app made.
+    func testPdf() throws {
+        try requireStandin()
+        continueAfterFailure = true
+        launch(reset: true)
+        signIn("demo", "demo")
+        files()
+        tap("file.Documents")
+        find("file.Harbour form.pdf")
+        tap("file.Harbour form.pdf")
+        wait("pdf.pages", timeout: 20)
+        Thread.sleep(forTimeInterval: 1)
+        shot("pdf", "01-reader")
+
+        // The contents, then the pages.
+        tap("pdf.more")
+        tap("pdf.menu.outline")
+        wait("pdf.outline.1")
+        shot("pdf", "02-outline")
+        tap("pdf.outline.1")
+        tap("pdf.more")
+        tap("pdf.menu.pages")
+        wait("pdf.thumb.1")
+        Thread.sleep(forTimeInterval: 1)
+        shot("pdf", "03-pages")
+        tap("pdf.thumb.0")
+
+        // Search: the hits listed as found.
+        tap("pdf.search")
+        type("pdf.search.field", "harbour office")
+        wait("pdf.hit.1")
+        shot("pdf", "04-search")
+        tap("pdf.hit.1")
+        tap("pdf.search.close")
+
+        // Annotate: a stroke, a rectangle, undo, redo.
+        tap("pdf.annotate")
+        wait("pdf.annotate.bar")
+        let tools = element("pdf.tools")
+        tools.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.15))
+            .press(forDuration: 0.05, thenDragTo: tools.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.18)))
+        tap("pdf.tool.rectangle")
+        tools.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.28))
+            .press(forDuration: 0.05, thenDragTo: tools.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.36)))
+        Thread.sleep(forTimeInterval: 1)
+        shot("pdf", "05-annotate")
+        tap("pdf.undo")
+        tap("pdf.redo")
+        tap("pdf.annotate.done")
+
+        // Fill: the text field, the tick box, a radio button, a choice.
+        tap("pdf.more")
+        tap("pdf.menu.fill")
+        wait("pdf.form.bar")
+        type("pdf.field.text", "Ada")
+        shot("pdf", "06-fill")
+        tap("pdf.field.next")
+        wait("pdf.field.check")
+        // The switch at the row's end (a tap on its middle lands on the label).
+        element("pdf.field.check").coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
+        tap("pdf.field.next")
+        wait("pdf.field.radio.large")
+        tap("pdf.field.radio.large")
+        tap("pdf.field.next")
+        wait("pdf.field.choice")
+        tap("pdf.field.choice")
+        let blue = app.buttons["Blue"].firstMatch
+        if blue.waitForExistence(timeout: 5) { blue.tap() }
+        shot("pdf", "06b-choice")
+        tap("pdf.field.done")
+
+        // Sign: drawn, placed by a press, signed.
+        tap("pdf.more")
+        tap("pdf.menu.sign")
+        wait("pdf.sign.pad")
+        let pad = element("pdf.sign.pad")
+        pad.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.6))
+            .press(forDuration: 0.05, thenDragTo: pad.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.4)))
+        shot("pdf", "07-signature")
+        tap("pdf.sign.use")
+        wait("pdf.sign.bar")
+        element("pdf.pages").coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.7)).tap()
+        shot("pdf", "08-sign-place")
+        tap("pdf.sign.go")
+        XCTAssertTrue(poll(seconds: 30) { !element("pdf.sign.bar").exists }, "not signed")
+
+        // Closed: what the web reads from Hearth.
+        tap("pdf.close")
+        var web = ""
+        XCTAssertTrue(poll(seconds: 30) {
+            web = String(decoding: standinCall("GET", "/standin/pdf?path=/Documents/Harbour%20form.pdf"), as: UTF8.self)
+            return web.contains("\"markId\"") && web.contains("\"name\":[\"Ada\"]")
+        }, "the web does not read the app's changes: \(web)")
+        XCTAssertTrue(web.contains("\"kind\":\"Ink\""), web)
+        XCTAssertTrue(web.contains("\"kind\":\"Square\""), web)
+        XCTAssertTrue(web.contains("\"size\":[\"large\"]"), web)
+        XCTAssertTrue(web.contains("\"colour\":[\"Blue\"]"), web)
+    }
+
     /// A password, then a wrong and a right authenticator code.
     func testTwoFactor() throws {
         try requireStandin()
@@ -417,8 +520,8 @@ final class HearthUITests: XCTestCase {
     }
 
     /// Files' places and search: Recent, Favourites, Shared with you (and
-    /// Add to My files), Shared by you, Links, Offline; a file opened in
-    /// Quick Look; the item menu; the search's results.
+    /// Add to My files), Shared by you, Links, Offline; a PDF opened from
+    /// the item menu (the PDF screen); the search's results.
     func testPlacesAndSearch() throws {
         try requireStandin()
         launch(reset: true)
@@ -442,7 +545,7 @@ final class HearthUITests: XCTestCase {
         shot("files", "01-menu")
         choose("action.open", "Open")
         Thread.sleep(forTimeInterval: 3)
-        shot("files", "02-quicklook", query: false)
+        shot("files", "02-opened", query: false)
         closePreview()
         wait("file.Contract.pdf")
 
@@ -1852,9 +1955,10 @@ final class HearthUITests: XCTestCase {
         field.typeText(text)
     }
 
-    /// Closes Quick Look (Done on iOS; on the Mac its panel takes no
-    /// synthesized keys, so the app is started again, signed in, and
-    /// Documents opened unless `signedInAgain` is false).
+    /// Closes Quick Look or the PDF screen (Done or Close on iOS; on the
+    /// Mac Quick Look's panel takes no synthesized keys, so the app is
+    /// started again, signed in, and Documents opened unless
+    /// `signedInAgain` is false).
     private func closePreview(signedInAgain: Bool = true) {
         #if os(macOS)
         app.terminate()
@@ -1863,6 +1967,9 @@ final class HearthUITests: XCTestCase {
         files()
         tap("file.Documents")
         #else
+        // A PDF opens on Hearth's PDF screen, whose button is Close.
+        let close = app.buttons["pdf.close"].firstMatch
+        if close.exists { close.tap(); return }
         let done = app.buttons["Done"].firstMatch
         if done.waitForExistence(timeout: 5) { done.tap() } else { app.swipeDown() }
         #endif

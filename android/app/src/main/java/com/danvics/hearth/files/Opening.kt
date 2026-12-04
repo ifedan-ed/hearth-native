@@ -10,14 +10,17 @@ sealed interface Opening {
     /** To another app, through the share sheet. */
     data class Send(val entry: FileEntry, val local: String) : Opening
 
-    /** As Hearth's web screen at [next] (office documents, PDFs, books). */
+    /** As Hearth's web screen at [next] (office documents, books). */
     data class Web(val next: String, val title: String) : Opening
+
+    /** On the native PDF screen (pdf/PdfScreen). */
+    data class Pdf(val entry: FileEntry) : Opening
 }
 
-/** Files that open as Hearth's web screens, full screen in the app's
- *  frame: office documents in Hearth Office (to edit), Typst documents in
- *  Hearth's Typst editor, PDFs in Hearth's PDF
- *  app, books in its reader. */
+/** Files that open full screen in the app's frame: office documents in
+ *  Hearth Office (to edit), Typst documents in Hearth's Typst editor and
+ *  books in Hearth's reader, as web screens; PDFs on the native PDF
+ *  screen. */
 enum class WebKind {
     Office, Typst, Pdf, Book;
 

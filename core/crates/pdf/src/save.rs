@@ -78,18 +78,41 @@ impl Pdf {
     /// once they are on the device.
     pub fn save_to(&mut self, path: &Path) -> Result<Saved, PdfError> {
         let (saved, reopened) = self.written()?;
-        let io = |e: std::io::Error| PdfError::Io(e.to_string());
-        let name = path.file_name().ok_or_else(|| PdfError::Io("no file name".into()))?;
-        let part = path.with_file_name(format!(".{}.saving", name.to_string_lossy()));
-        let written = std::fs::write(&part, saved.bytes.as_slice())
-            .and_then(|()| std::fs::File::open(&part)?.sync_all())
-            .and_then(|()| std::fs::rename(&part, path));
-        if let Err(e) = written {
-            let _ = std::fs::remove_file(&part);
-            return Err(io(e));
-        }
+        write_whole(path, &saved.bytes)?;
         self.commit(&saved, reopened);
         Ok(saved)
+    }
+
+    /// The document as it stands, unsaved edits included, for the
+    /// platform's renderer to draw (PDFKit and PdfRenderer read files, not
+    /// the engine's objects): the bytes a save would write, but nothing is
+    /// saved, so the edits stay undoable and the core's copy unchanged. Not
+    /// read back as a save is: the save checks what it keeps.
+    pub fn shown_bytes(&self) -> Result<Arc<Vec<u8>>, PdfError> {
+        if !self.cos.is_modified() {
+            return Ok(self.saved.clone());
+        }
+        self.encode().map(Arc::new)
+    }
+
+    /// [`Pdf::shown_bytes`] written to `path` (a file of the app's own
+    /// beside the copy), replaced whole so a renderer never reads half.
+    pub fn write_shown(&self, path: &Path) -> Result<(), PdfError> {
+        write_whole(path, &self.shown_bytes()?)
+    }
+
+    /// The edits written after the saved bytes, as the server's save
+    /// writes them.
+    fn encode(&self) -> Result<Vec<u8>, PdfError> {
+        let opts = SaveOptions { mod_date: Some(self.clock.pdf_date()), drop_unlinked: true, ..SaveOptions::default() };
+        if pdfcraft_forms::has_password_values(&self.cos) {
+            let mut copy = self.cos.clone();
+            pdfcraft_forms::clear_password_values(&mut copy)?;
+            pdfcraft_cos::write_incremental(&copy, &opts)
+        } else {
+            pdfcraft_cos::write_incremental(&self.cos, &opts)
+        }
+        .map_err(|e| PdfError::Engine(e.to_string()))
     }
 
     /// The new bytes and the document read back from them, or the bytes
@@ -98,16 +121,7 @@ impl Pdf {
         if !self.cos.is_modified() {
             return Ok((Saved { bytes: self.saved.clone(), incremental: true }, None));
         }
-        let opts = SaveOptions { mod_date: Some(self.clock.pdf_date()), drop_unlinked: true, ..SaveOptions::default() };
-        let bytes = if pdfcraft_forms::has_password_values(&self.cos) {
-            let mut copy = self.cos.clone();
-            pdfcraft_forms::clear_password_values(&mut copy)?;
-            pdfcraft_cos::write_incremental(&copy, &opts)
-        } else {
-            pdfcraft_cos::write_incremental(&self.cos, &opts)
-        }
-        .map_err(|e| PdfError::Engine(e.to_string()))?;
-        let bytes = Arc::new(bytes);
+        let bytes = Arc::new(self.encode()?);
         let password = self.password.as_deref();
         let unreadable = |e: String| PdfError::Engine(format!("the saved file does not read back: {e}"));
         let reopened = pdfcraft_cos::Document::open_with_password(bytes.clone(), password)
@@ -118,12 +132,28 @@ impl Pdf {
         Ok((Saved { bytes, incremental }, Some(reopened)))
     }
 
-    /// The saved bytes become the base of further edits.
+    /// The saved bytes become the base of further edits (and the end of
+    /// what can be undone: history.rs).
     fn commit(&mut self, saved: &Saved, reopened: Option<pdfcraft_cos::Document>) {
         if let Some(doc) = reopened {
             self.saved = saved.bytes.clone();
             self.cos = doc;
             self.reset_text();
+            self.clear_history();
         }
     }
+}
+
+/// Writes `bytes` to `path` through a file beside it, synced and renamed
+/// over it, so the file is never half written.
+fn write_whole(path: &Path, bytes: &[u8]) -> Result<(), PdfError> {
+    let name = path.file_name().ok_or_else(|| PdfError::Io("no file name".into()))?;
+    let part = path.with_file_name(format!(".{}.saving", name.to_string_lossy()));
+    let written = std::fs::write(&part, bytes)
+        .and_then(|()| std::fs::File::open(&part)?.sync_all())
+        .and_then(|()| std::fs::rename(&part, path));
+    written.map_err(|e| {
+        let _ = std::fs::remove_file(&part);
+        PdfError::Io(e.to_string())
+    })
 }

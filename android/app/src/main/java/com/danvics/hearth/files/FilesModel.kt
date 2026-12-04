@@ -270,9 +270,14 @@ class FilesModel(
         }
     }
 
-    /** Opens a file: a PDF or a book as Hearth's web screen, anything else
-     *  from its copy on the device (fetched first when it has none). */
+    /** Opens a file: a PDF on the PDF screen, an office document, a Typst
+     *  document or a book as Hearth's web screen, anything else from its copy on the device
+     *  (fetched first when it has none). */
     fun openFile(e: FileEntry) {
+        if (WebKind.of(e) == WebKind.Pdf) {
+            opening.tryEmit(Opening.Pdf(e))
+            return
+        }
         val web = WebKind.path(e)
         if (web != null) opening.tryEmit(Opening.Web(web, e.name)) else fetch(e) { Opening.View(e, it) }
     }

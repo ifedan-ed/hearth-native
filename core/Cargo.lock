@@ -1450,6 +1450,7 @@ dependencies = [
  "hearth-core-dav",
  "hearth-core-ffi",
  "hearth-core-notes",
+ "hearth-core-pdf",
  "hearth-core-talk",
  "hearth-crypt",
  "reqwest",

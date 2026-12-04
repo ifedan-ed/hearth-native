@@ -304,6 +304,61 @@ fn rgb(c: PdfColor) -> [u8; 3] {
     [c.red, c.green, c.blue]
 }
 
+/// A shape the annotate bar draws, in view space.
+#[derive(Debug, Clone, Copy, PartialEq, uniffi::Enum)]
+pub enum PdfShape {
+    /// A rectangle.
+    Rectangle {
+        /// Its box.
+        rect: PdfRect,
+    },
+    /// An oval inside a box.
+    Oval {
+        /// Its box.
+        rect: PdfRect,
+    },
+    /// A straight line.
+    Line {
+        /// Its start.
+        from: PdfPoint,
+        /// Its end.
+        to: PdfPoint,
+    },
+    /// A line with an arrowhead at `to`.
+    Arrow {
+        /// Its start.
+        from: PdfPoint,
+        /// What it points at.
+        to: PdfPoint,
+    },
+}
+
+impl From<PdfShape> for pdf::DrawnShape {
+    fn from(s: PdfShape) -> Self {
+        let r = |r: PdfRect| [r.x0, r.y0, r.x1, r.y1];
+        let p = |p: PdfPoint| [p.x, p.y];
+        match s {
+            PdfShape::Rectangle { rect } => pdf::DrawnShape::Rectangle(r(rect)),
+            PdfShape::Oval { rect } => pdf::DrawnShape::Oval(r(rect)),
+            PdfShape::Line { from, to } => pdf::DrawnShape::Line { from: p(from), to: p(to) },
+            PdfShape::Arrow { from, to } => pdf::DrawnShape::Arrow { from: p(from), to: p(to) },
+        }
+    }
+}
+
+/// One bookmark of the document's outline.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct PdfOutlineEntry {
+    /// Its title.
+    pub title: String,
+    /// 0 for a top-level bookmark, 1 under it, ...
+    pub depth: u32,
+    /// The page it goes to (none: it goes elsewhere).
+    pub page: Option<u32>,
+    /// How far down that page, in points, when it says.
+    pub top: Option<f64>,
+}
+
 /// A comment in the file.
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct PdfComment {
@@ -481,6 +536,26 @@ impl PdfDocument {
         self.pdf().page_count()
     }
 
+    /// A point in the PDF's user space (PDFKit's page coordinates) in the
+    /// page's view space.
+    pub fn view_point(&self, page: u32, user: PdfPoint) -> Result<PdfPoint, PdfError> {
+        let [x, y] = self.pdf().view_point(page, [user.x, user.y])?;
+        Ok(PdfPoint { x, y })
+    }
+
+    /// A point in the page's view space in the PDF's user space.
+    pub fn user_point(&self, page: u32, view: PdfPoint) -> Result<PdfPoint, PdfError> {
+        let [x, y] = self.pdf().user_point(page, [view.x, view.y])?;
+        Ok(PdfPoint { x, y })
+    }
+
+    /// Writes the document as it stands, unsaved edits included, to `path`
+    /// for the platform's renderer to draw (nothing is saved; see
+    /// `save_to`).
+    pub fn write_shown(&self, path: String) -> Result<(), PdfError> {
+        Ok(self.pdf().write_shown(Path::new(&path))?)
+    }
+
     /// Every page's size as shown, to lay the pages out before drawing.
     pub fn page_sizes(&self) -> Vec<PdfPageSize> {
         self.pdf()
@@ -563,22 +638,74 @@ impl PdfDocument {
 
     /// The comments in the file, as it stands now.
     pub fn comments(&self) -> Vec<PdfComment> {
+        self.pdf().comments().into_iter().map(comment).collect()
+    }
+
+    /// The document's bookmarks, in reading order.
+    pub fn outline(&self) -> Vec<PdfOutlineEntry> {
         self.pdf()
-            .comments()
-            .into_iter()
-            .map(|c| PdfComment {
-                page: c.page,
-                index: c.index,
-                kind: c.kind,
-                id: c.id,
-                author: c.author,
-                contents: c.contents,
-                modified: c.modified,
-                rect: rect(c.rect),
-                color: c.color.map(|c| c.to_vec()),
-                in_reply_to: c.in_reply_to,
-            })
+            .outline()
+            .iter()
+            .map(|e| PdfOutlineEntry { title: e.title.clone(), depth: e.depth, page: e.page, top: e.top })
             .collect()
+    }
+
+    /// Draws a shape. Returns the comment's id.
+    pub fn add_shape(
+        &self,
+        page: u32,
+        shape: PdfShape,
+        style: PdfCommentStyle,
+        contents: String,
+        author: String,
+    ) -> Result<String, PdfError> {
+        Ok(self.pdf().add_shape(page, shape.into(), style.into(), &contents, &author)?)
+    }
+
+    /// Places a text box showing `text` (12 points when `font_size` is
+    /// none). Returns the comment's id.
+    pub fn add_text_box(
+        &self,
+        page: u32,
+        rect: PdfRect,
+        text: String,
+        font_size: Option<f64>,
+        style: PdfCommentStyle,
+        author: String,
+    ) -> Result<String, PdfError> {
+        let r = [rect.x0, rect.y0, rect.x1, rect.y1];
+        Ok(self.pdf().add_text_box(page, r, &text, font_size, style.into(), &author)?)
+    }
+
+    /// The comment the eraser touches at `at`, within `reach` points.
+    pub fn comment_at(&self, page: u32, at: PdfPoint, reach: f64) -> Option<PdfComment> {
+        self.pdf().comment_at(page, [at.x, at.y], reach).map(comment)
+    }
+
+    /// Deletes a comment (its page and index, from [`PdfDocument::comments`]
+    /// or [`PdfDocument::comment_at`]) with its replies.
+    pub fn delete_comment(&self, page: u32, index: u32) -> Result<(), PdfError> {
+        Ok(self.pdf().delete_comment(page, index)?)
+    }
+
+    /// Whether an edit can be undone (edits since the last save).
+    pub fn can_undo(&self) -> bool {
+        self.pdf().can_undo()
+    }
+
+    /// Whether an undone edit can be made again.
+    pub fn can_redo(&self) -> bool {
+        self.pdf().can_redo()
+    }
+
+    /// Takes back the last edit; false when there was none.
+    pub fn undo(&self) -> bool {
+        self.pdf().undo()
+    }
+
+    /// Makes the last undone edit again; false when there was none.
+    pub fn redo(&self) -> bool {
+        self.pdf().redo()
     }
 
     /// Highlights or underlines text (quads from a selection or a hit).
@@ -655,6 +782,22 @@ impl PdfDocument {
     pub fn save_to(&self, path: String) -> Result<PdfSaved, PdfError> {
         let saved = self.pdf().save_to(Path::new(&path))?;
         Ok(PdfSaved { size: saved.bytes.len() as u64, incremental: saved.incremental })
+    }
+}
+
+/// The core's comment as the apps'.
+fn comment(c: pdf::Comment) -> PdfComment {
+    PdfComment {
+        page: c.page,
+        index: c.index,
+        kind: c.kind,
+        id: c.id,
+        author: c.author,
+        contents: c.contents,
+        modified: c.modified,
+        rect: rect(c.rect),
+        color: c.color.map(|c| c.to_vec()),
+        in_reply_to: c.in_reply_to,
     }
 }
 

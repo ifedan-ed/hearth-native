@@ -231,6 +231,19 @@ final class FakeCore: HearthProtocol, @unchecked Sendable {
         try officeAnswer.get()
         return entry("\(dir == "/" ? "" : dir)/\(name)", id: 71)
     }
+    // Signing a PDF: the PDF screen's own tests run over the real core
+    // (PdfStandinTests); here only `calls` records what was asked.
+    func savedSignatures() async throws -> [SavedSignature] { [] }
+    func addSignature(role: SignatureRole, source: SignatureSource, png: Data) async throws -> Int64 {
+        calls.append("signature \(source)")
+        return 1
+    }
+    func signaturePicture(id: Int64) async throws -> String { throw CoreError.Offline }
+    func signCertificates() async throws -> SignCertificates { SignCertificates(hearth: false, own: false, preferred: .picture) }
+    func signPdf(path: String, upload: Int64?, place: SignPlace, signature: Int64?, with: SignWith, reason: String) async throws -> PdfSigned {
+        calls.append("sign \(path)")
+        throw CoreError.Offline
+    }
 
     // Contacts and calendars: app passwords by id and their state; the
     // tests read `calls` for what was made and revoked.

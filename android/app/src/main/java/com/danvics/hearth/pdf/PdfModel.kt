@@ -1,0 +1,491 @@
+package com.danvics.hearth.pdf
+
+import android.util.Log
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.danvics.hearth.app.coreCall
+import com.danvics.hearth.app.words
+import com.danvics.hearth.core.CoreException
+import com.danvics.hearth.core.FileEntry
+import com.danvics.hearth.core.HearthInterface
+import com.danvics.hearth.core.PdfColor
+import com.danvics.hearth.core.PdfCommentStyle
+import com.danvics.hearth.core.PdfDocument
+import com.danvics.hearth.core.PdfException
+import com.danvics.hearth.core.PdfFieldInput
+import com.danvics.hearth.core.PdfFieldKind
+import com.danvics.hearth.core.PdfFieldValue
+import com.danvics.hearth.core.PdfFormField
+import com.danvics.hearth.core.PdfGlyphRange
+import com.danvics.hearth.core.PdfHit
+import com.danvics.hearth.core.PdfMarkup
+import com.danvics.hearth.core.PdfOutlineEntry
+import com.danvics.hearth.core.PdfPageSize
+import com.danvics.hearth.core.PdfPoint
+import com.danvics.hearth.core.PdfQuad
+import com.danvics.hearth.core.PdfRect
+import com.danvics.hearth.core.PdfSearchOptions
+import com.danvics.hearth.core.PdfSearchSink
+import com.danvics.hearth.core.PdfShape
+import com.danvics.hearth.core.SignPlace
+import com.danvics.hearth.core.SignWith
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
+
+/**
+ * One open PDF on the PDF screen, as the web's PDF editor works it
+ * (web/src/screens/pdf): read it, annotate it, fill its form, sign it.
+ *
+ * Every change to the file is the core's engine (the core's PdfDocument:
+ * the same steps Hearth's server runs for the web, so the bytes match),
+ * made on the document in memory; the pages are drawn by Android's
+ * PdfRenderer from a copy the core writes after each change
+ * ([shownFile]), so what is drawn is what will be saved. Nothing reaches
+ * the file until [save] (the screen calls it when it closes or the app
+ * goes to the background): the core's copy is written, then sent with the
+ * core's conditional upload (`saveEdit`), which replaces only the version
+ * the edits started from, so a change made elsewhere meanwhile is a
+ * conflict for the person to settle in Transfers, never overwritten.
+ *
+ * Calls into the document run on one worker thread, in order; the state
+ * the screen draws is Compose state, set on the main thread.
+ */
+class PdfModel(
+    private val core: HearthInterface,
+    val entry: FileEntry,
+    /** The app's cache folder: where the shown copy is written. */
+    private val cacheDir: File,
+    /** Starts the transfers after an upload was queued (WorkManager). */
+    private val sendQueued: () -> Unit,
+    private val scope: CoroutineScope,
+) {
+    /** Where the screen stands. */
+    sealed interface Phase {
+        data object Opening : Phase
+        /** The file asks for a password (again, when [wrong]). */
+        data class Password(val wrong: Boolean) : Phase
+        data object Ready : Phase
+        /** It cannot be opened; [words] say why. */
+        data class Failed(val words: String) : Phase
+    }
+
+    var phase by mutableStateOf<Phase>(Phase.Opening)
+        private set
+
+    /** Every page's size as shown, in points (the core's). */
+    var sizes by mutableStateOf<List<PdfPageSize>>(emptyList())
+        private set
+
+    /** The file the pages are drawn from, and its version: bumped after
+     *  every change so the pages are drawn again. */
+    var shown by mutableStateOf<File?>(null)
+        private set
+    var version by mutableIntStateOf(0)
+        private set
+
+    var outline by mutableStateOf<List<PdfOutlineEntry>>(emptyList())
+        private set
+    var fields by mutableStateOf<List<PdfFormField>>(emptyList())
+        private set
+    var canUndo by mutableStateOf(false)
+        private set
+    var canRedo by mutableStateOf(false)
+        private set
+
+    /** The file may be changed: the person may edit it on Hearth, and it
+     *  is no XFA form. */
+    var mayEdit by mutableStateOf(false)
+        private set
+
+    /** A signed PDF whose change waits for the person's agreement. */
+    var askSignatures by mutableStateOf(false)
+        private set
+
+    /** A short line to show (a refusal, a failure); cleared when shown. */
+    var notice by mutableStateOf<String?>(null)
+
+    /** The form needs its scripts: it is filled on the web (the screen
+     *  offers Hearth's PDF page); cleared when answered. */
+    var needsWeb by mutableStateOf(false)
+
+    /** The tool in hand; Read when none. */
+    var tool by mutableStateOf(Tool.Read)
+
+    /** The colour of the pen, shapes and text boxes, and the highlighter's. */
+    var ink by mutableStateOf(InkColour.Black)
+    var marker by mutableStateOf(InkColour.Yellow)
+
+    /** The search: its words, its hits as found, whether it runs. */
+    var query by mutableStateOf("")
+    val hits = mutableStateListOf<PdfHit>()
+    var searching by mutableStateOf(false)
+        private set
+    /** The hit shown on the page. */
+    var hit by mutableStateOf<PdfHit?>(null)
+
+    /** The form field being filled (its place in [fieldOrder]). */
+    var field by mutableStateOf<Int?>(null)
+        private set
+
+    private var doc: PdfDocument? = null
+    private var local: String? = null
+    private var password: String? = null
+    private var search: Job? = null
+    private var searchStop: AtomicBoolean? = null
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val worker = Dispatchers.IO.limitedParallelism(1)
+
+    /** The account's username: who comments are by, as on the web. */
+    private val author: String get() = core.account()?.username.orEmpty()
+
+    /** Opens the file: its copy on the device (fetched when there is no
+     *  current one), then the document. */
+    fun open(password: String? = null) {
+        this.password = password
+        phase = Phase.Opening
+        scope.launch {
+            val opened = try {
+                withContext(worker) {
+                    val copy = local ?: core.openFile(entry.path).local
+                    local = copy
+                    PdfDocument.open(copy, password)
+                }
+            } catch (e: PdfException.NeedsPassword) {
+                phase = Phase.Password(wrong = false)
+                return@launch
+            } catch (e: PdfException.WrongPassword) {
+                phase = Phase.Password(wrong = true)
+                return@launch
+            } catch (e: PdfException) {
+                phase = Phase.Failed(e.words())
+                return@launch
+            } catch (e: CoreException) {
+                phase = Phase.Failed(e.words())
+                return@launch
+            }
+            show(opened, File(local!!))
+        }
+    }
+
+    /** The document opened: its pages laid out, drawn from [file]. */
+    private suspend fun show(opened: PdfDocument, file: File) {
+        val (s, o, f, xfa) = withContext(worker) { Quad(opened.pageSizes(), opened.outline(), opened.formFields(), opened.isXfa()) }
+        doc?.close()
+        doc = opened
+        sizes = s
+        outline = o
+        fields = f
+        mayEdit = entry.perms.toInt() and 2 != 0 && !xfa
+        shown = file
+        version++
+        refreshHistory()
+        phase = Phase.Ready
+    }
+
+    private data class Quad<A, B, C, D>(val a: A, val b: B, val c: C, val d: D)
+
+    // ---- Annotate ----------------------------------------------------
+
+    /** Freehand strokes with the pen (view-space points of one page). */
+    fun ink(page: Int, strokes: List<List<PdfPoint>>) = edit {
+        it.addInk(page.toUInt(), strokes, style(ink, width = PEN_WIDTH), "", author)
+    }
+
+    /** A highlight of the glyphs [range] on [page] (the highlighter). */
+    fun highlight(page: Int, range: PdfGlyphRange) = edit {
+        val quads = it.selectionQuads(page.toUInt(), range)
+        if (quads.isNotEmpty()) it.addMarkup(page.toUInt(), PdfMarkup.HIGHLIGHT, quads, style(marker), "", author)
+    }
+
+    /** A shape drawn with the shapes tool. */
+    fun shape(page: Int, shape: PdfShape) = edit { it.addShape(page.toUInt(), shape, style(ink, width = SHAPE_WIDTH), "", author) }
+
+    /** A text box with [text] in [rect]. */
+    fun textBox(page: Int, rect: PdfRect, text: String) = edit {
+        it.addTextBox(page.toUInt(), rect, text, null, style(ink), author)
+    }
+
+    /** The eraser at [at]: the comment under it goes. */
+    fun erase(page: Int, at: PdfPoint) = edit { d ->
+        d.commentAt(page.toUInt(), at, ERASER_REACH)?.let { d.deleteComment(it.page, it.index) }
+    }
+
+    fun undo() = edit { it.undo() }
+    fun redo() = edit { it.redo() }
+
+    // ---- Text --------------------------------------------------------
+
+    /** The glyph at [at] on [page], to start or stretch a selection. */
+    suspend fun glyphAt(page: Int, at: PdfPoint): UInt? = withContext(worker) {
+        runCatching { doc?.glyphAt(page.toUInt(), at) }.getOrNull()
+    }
+
+    /** The quads of glyphs [range] on [page] (a selection's look). */
+    suspend fun quads(page: Int, range: PdfGlyphRange): List<PdfQuad> = withContext(worker) {
+        runCatching { doc?.selectionQuads(page.toUInt(), range) }.getOrNull().orEmpty()
+    }
+
+    /** Searches every page; hits arrive in page order as they are found. */
+    fun search(words: String) {
+        query = words
+        searchStop?.set(true)
+        search?.cancel()
+        hits.clear()
+        hit = null
+        val d = doc ?: return
+        if (words.isBlank()) {
+            searching = false
+            return
+        }
+        val stop = AtomicBoolean(false)
+        searchStop = stop
+        searching = true
+        search = scope.launch {
+            val sink = object : PdfSearchSink {
+                override fun hit(hit: PdfHit): Boolean {
+                    if (stop.get()) return false
+                    scope.launch(Dispatchers.Main) { if (!stop.get()) hits.add(hit) }
+                    return true
+                }
+
+                override fun pageDone(page: UInt): Boolean = !stop.get()
+            }
+            withContext(Dispatchers.IO) { d.search(words, PdfSearchOptions(caseSensitive = false, wholeWords = false), sink) }
+            if (!stop.get()) searching = false
+        }
+    }
+
+    // ---- Forms -------------------------------------------------------
+
+    /** The fields a person fills, in the form's tab order: those with a
+     *  place on a page, neither buttons nor signatures nor read only. */
+    val fieldOrder: List<PdfFormField>
+        get() = fields.filter { f ->
+            f.widgets.isNotEmpty() && !f.readOnly && f.kind != PdfFieldKind.PUSH_BUTTON && f.kind != PdfFieldKind.SIGNATURE
+        }
+
+    /** Starts filling at the field [index] of [fieldOrder] (none: ends). */
+    fun goToField(index: Int?) {
+        field = index?.takeIf { it in fieldOrder.indices }
+    }
+
+    /** The field whose widget is at [at] on [page], to fill it. */
+    fun fieldAt(page: Int, at: PdfPoint): Int? = fieldOrder.indexOfFirst { f ->
+        f.widgets.any { w -> w.page.toInt() == page && at.x in w.rect.x0..w.rect.x1 && at.y in w.rect.y0..w.rect.y1 }
+    }.takeIf { it >= 0 }
+
+    /** Fills the field [name] with [input] (one undoable step). */
+    fun fill(name: String, input: PdfFieldInput) = edit { it.fill(listOf(PdfFieldValue(name, input))) }
+
+    // ---- Saving and signing ------------------------------------------
+
+    /** Writes the edits into the core's copy and queues the conditional
+     *  upload. Answers the upload's transfer id (none: nothing to save). */
+    suspend fun save(): Long? {
+        settle()
+        return saveNow()
+    }
+
+    /** Waits for the edits under way (a field's value goes in as its bar
+     *  leaves it, which may be as the screen closes). */
+    suspend fun settle() {
+        kotlinx.coroutines.yield()
+        edits.toList().joinAll()
+    }
+
+    private suspend fun saveNow(): Long? = withContext(worker) {
+        val d = doc ?: return@withContext null
+        val path = local ?: return@withContext null
+        if (!d.isModified()) return@withContext null
+        try {
+            d.saveTo(path)
+            core.saveEdit(entry.path, path).also { sendQueued() }
+        } catch (e: PdfException) {
+            withContext(Dispatchers.Main) { notice = e.words() }
+            null
+        } catch (e: CoreException) {
+            withContext(Dispatchers.Main) { notice = e.words() }
+            null
+        }
+    }.also { withContext(Dispatchers.Main) { refreshHistory() } }
+
+    /** Signs the file at [place] with the saved signature [signature] and
+     *  [with]'s certificate: the edits go first, then Hearth signs, then
+     *  the signed file is shown. Answers the level reached, or null. */
+    suspend fun sign(place: SignPlace, signature: Long, with: SignWith): String? {
+        val upload = save()
+        return try {
+            val signed = coreCall { core.signPdf(entry.path, upload, place, signature, with, "") }
+            local = signed.local
+            val reopened = withContext(worker) { PdfDocument.open(signed.local, password) }
+            show(reopened, File(signed.local))
+            signed.level
+        } catch (e: CoreException) {
+            notice = e.words()
+            null
+        } catch (e: PdfException) {
+            notice = e.words()
+            null
+        }
+    }
+
+    /** The person agreed that changing this signed PDF may make its
+     *  signatures invalid (as the web asks); the edit is tried again. */
+    fun agreeSignaturesMayBreak() {
+        askSignatures = false
+        val retry = pendingSigned ?: return
+        pendingSigned = null
+        scope.launch {
+            withContext(worker) { doc?.agreeSignaturesMayBreak() }
+            edit(retry)
+        }
+    }
+
+    fun declineSignatures() {
+        askSignatures = false
+        pendingSigned = null
+    }
+
+    private var pendingSigned: ((PdfDocument) -> Unit)? = null
+
+    /** Closes the document (after [save]). */
+    fun close() {
+        searchStop?.set(true)
+        doc?.close()
+        doc = null
+    }
+
+    // ---- The one way a change is made ----------------------------------
+
+    /**
+     * Runs [change] on the document, then writes the shown copy and has the
+     * pages drawn again. A signed PDF asks first; a refusal is shown.
+     */
+    private fun edit(change: (PdfDocument) -> Unit) {
+        val d = doc ?: return
+        val job = scope.launch {
+            val failed = withContext(worker) {
+                try {
+                    change(d)
+                    d.writeShown(shownFile().path)
+                    null
+                } catch (e: PdfException.Signed) {
+                    e
+                } catch (e: PdfException) {
+                    Log.w(TAG, "edit", e)
+                    e
+                }
+            }
+            when (failed) {
+                null -> {
+                    shown = shownFile()
+                    version++
+                    fields = withContext(worker) { d.formFields() }
+                }
+                is PdfException.Signed -> {
+                    pendingSigned = change
+                    askSignatures = true
+                }
+                is PdfException.NeedsScripts -> needsWeb = true
+                else -> notice = failed.words()
+            }
+            refreshHistory()
+        }
+        edits += job
+        job.invokeOnCompletion { scope.launch(Dispatchers.Main) { edits.remove(job) } }
+    }
+
+    /** Edits launched and not finished (main thread only). */
+    private val edits = mutableListOf<Job>()
+
+    private suspend fun refreshHistory() {
+        val d = doc ?: return
+        val (u, r) = withContext(worker) { d.canUndo() to d.canRedo() }
+        canUndo = u
+        canRedo = r
+    }
+
+    /** The copy the pages are drawn from while there are unsaved edits. */
+    private fun shownFile() = File(File(cacheDir, "pdf-shown").apply { mkdirs() }, "${entry.id}.pdf")
+
+    private fun style(c: InkColour, width: Double? = null) =
+        PdfCommentStyle(color = PdfColor(c.red.toUByte(), c.green.toUByte(), c.blue.toUByte()), opacity = null, width = width)
+
+    companion object {
+        private const val TAG = "hearth.pdf"
+
+        /** The pen's width and the shapes', in points (the web's pdf.js
+         *  ink default is 1; a finger's line reads better a little wider). */
+        const val PEN_WIDTH = 2.0
+        const val SHAPE_WIDTH = 2.0
+
+        /** How far from a comment the eraser still takes it, in points. */
+        const val ERASER_REACH = 6.0
+    }
+}
+
+/** What a press on the page does. */
+enum class Tool { Read, Pen, Highlighter, Text, Rectangle, Oval, Line, Arrow, Eraser, Fill }
+
+/** The few colours the annotate bar offers (the web's defaults among them). */
+enum class InkColour(val red: Int, val green: Int, val blue: Int) {
+    Black(0x1b, 0x1b, 0x1b),
+    Red(0xe3, 0x22, 0x22),
+    Blue(0x1e, 0x6f, 0xd9),
+    Green(0x2e, 0x9e, 0x5c),
+    Yellow(0xff, 0xd4, 0x00),
+}
+
+/** A PDF refusal as the screen says it. */
+fun PdfException.words(): String = when (this) {
+    is PdfException.NotPermitted -> "The document does not allow $what"
+    is PdfException.XfaForm -> "This form cannot be changed here"
+    is PdfException.NeedsScripts -> "This form runs scripts"
+    is PdfException.Signed -> "The document is signed"
+    is PdfException.Unreadable -> "This PDF cannot be opened"
+    is PdfException.BadValue -> reason
+    else -> message.orEmpty()
+}
+
+/**
+ * Keeps the open PDF across the activity's recreation (a turn of the
+ * phone): one [PdfModel] at a time, closed when another opens, when the
+ * screen closes, or with the session.
+ */
+class PdfHolder(private val core: HearthInterface, private val cacheDir: File, private val sendQueued: () -> Unit) : androidx.lifecycle.ViewModel() {
+    var model: PdfModel? = null
+        private set
+
+    /** The model for [entry]: the one open when it is that file's. */
+    fun open(entry: FileEntry): PdfModel {
+        model?.takeIf { it.entry.path == entry.path }?.let { return it }
+        model?.close()
+        // From here to the first page on screen (PdfPages ends it).
+        com.danvics.hearth.app.Timings.start(FIRST_PAGE)
+        return PdfModel(core, entry, cacheDir, sendQueued, viewModelScope).also {
+            model = it
+            it.open()
+        }
+    }
+
+    /** The screen closed (after saving). */
+    fun closed() {
+        model?.close()
+        model = null
+    }
+
+    override fun onCleared() = closed()
+}
+

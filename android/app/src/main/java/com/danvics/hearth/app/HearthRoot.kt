@@ -54,6 +54,9 @@ import com.danvics.hearth.R
 import com.danvics.hearth.core.Account
 import com.danvics.hearth.core.FileEntry
 import com.danvics.hearth.files.CollectOpenings
+import com.danvics.hearth.pdf.PdfHolder
+import com.danvics.hearth.pdf.PdfScreen
+import com.danvics.hearth.transfers.Work
 import com.danvics.hearth.files.FilesModel
 import com.danvics.hearth.files.FilesScreen
 import com.danvics.hearth.files.NameDialog
@@ -295,6 +298,11 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
     var webName by rememberSaveable { mutableStateOf<String?>(null) }
     // The open went to the kept page (KeptOffice), not a page of its own.
     var webKept by rememberSaveable { mutableStateOf(false) }
+    // A PDF open on the PDF screen, by path (kept when the activity is made again).
+    var pdfPath by rememberSaveable { mutableStateOf<String?>(null) }
+    val pdfs: PdfHolder = viewModel(key = "pdf-${services.origin}-${s.epoch}") {
+        PdfHolder(services.hearth, app.cacheDir) { Work.transfers(app) }
+    }
     var newSheet by remember { mutableStateOf(false) }
     var newFolderIn by remember { mutableStateOf<String?>(null) }
     // New's document asked for: its kind and the folder it goes into.
@@ -331,7 +339,7 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
         webKept = kept.open(next)
         web = next
         webName = name
-    })
+    }, onPdf = { pdfPath = it.path })
     // The launcher's shortcuts to the recent files follow Recent: once the
     // first screen has settled, and whenever the list is read again from
     // Hearth. Off the main thread, and never part of the start.
@@ -373,8 +381,13 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
                 // A link to a place the app keeps opens that place; any
                 // other page of Hearth opens over everything.
                 val area = areas.firstOrNull { it.path == l.next.substringBefore('?') }
+                val pdfId = PDF_LINK.matchEntire(l.next.substringBefore('?'))?.groupValues?.get(1)?.toLongOrNull()
+                val pdfEntry = pdfId?.let { runCatching { services.hearth.fileEntryById(it) }.getOrNull() }
                 if (notes != null && l.next.substringBefore('?') == NOTES_PATH) {
                     place = Places.NOTES
+                } else if (pdfEntry != null) {
+                    // A PDF this device knows opens on the PDF screen.
+                    pdfPath = pdfEntry.path
                 } else if (area != null) {
                     place = area.place
                 } else {
@@ -425,6 +438,23 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
         // Office, the PDF app and the reader open from Files, so the kept
         // page comes with Files (Hearth lists none of them as apps).
         if (s.account.apps.any { it.id == "files" }) runCatching { kept.warm() }
+    }
+
+    pdfPath?.let { path ->
+        val entry = remember(path) { runCatching { services.hearth.fileEntry(path) }.getOrNull() }
+        if (entry == null) {
+            pdfPath = null
+        } else {
+            PdfScreen(pdfs.open(entry), services.hearth, onClose = { pdfs.closed(); pdfPath = null }, onWeb = { next ->
+                // A form with scripts: saved and closed here, filled on Hearth's page.
+                pdfs.closed()
+                pdfPath = null
+                webKept = false
+                web = next
+                webName = entry.name
+            })
+            return
+        }
     }
 
     web?.let { next ->
@@ -653,6 +683,8 @@ private const val NOTES_PATH = "/notes"
 /** How long after the shell's first screen the recent files' shortcuts
  *  are first published. */
 private const val SHORTCUTS_AFTER_MS = 3000L
+/** Hearth's web address of a file's PDF screen, `/pdf/<id>`. */
+private val PDF_LINK = Regex("/pdf/(\\d+)")
 
 /** How long after the shell's first screen the main web places start loading. */
 private const val PREWARM_AFTER_MS = 1500L

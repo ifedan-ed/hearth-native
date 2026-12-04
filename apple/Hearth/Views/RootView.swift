@@ -79,6 +79,13 @@ struct RootView: View {
                 OfficeImportSheet(model: model, files: files) { app.handedOver = nil }
             }
         }
+        // A PDF on the PDF screen: full screen on iPhone and iPad, a large
+        // sheet on the Mac.
+        #if os(iOS)
+        .fullScreenCover(item: pdfScreen) { PdfScreen(model: $0) }
+        #else
+        .sheet(item: pdfScreen) { PdfScreen(model: $0).frame(minWidth: 900, minHeight: 640) }
+        #endif
         .sheet(item: publicLink) { link in
             WebSheet(request: URLRequest(url: link.url), title: "Shared link") { app.routeOpened() }
         }
@@ -120,6 +127,11 @@ extension RootView {
     /// A document handed over by another app; closing the sheet drops it.
     private var handedOver: Binding<OfficeImport?> {
         Binding(get: { app.handedOver }, set: { if $0 == nil { app.handedOver = nil } })
+    }
+
+    /// The PDF open; closing the screen saves and ends it.
+    private var pdfScreen: Binding<PdfModel?> {
+        Binding(get: { app.pdf }, set: { if $0 == nil { app.closePdf() } })
     }
 
     /// The web screen open; closing the sheet ends it.
