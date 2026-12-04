@@ -20,12 +20,14 @@ use std::sync::{Arc, Mutex};
 mod dav;
 mod files;
 mod notes;
+mod office;
 mod pdf;
 mod talk;
 mod updates;
 pub use dav::*;
 pub use files::*;
 pub use notes::*;
+pub use office::*;
 pub use pdf::*;
 pub use talk::*;
 pub use updates::*;
@@ -182,6 +184,22 @@ pub struct Account {
     pub instance_name: String,
     /// The accent colour, `#rrggbb` (may be empty).
     pub primary: String,
+    /// What Office offers this person.
+    pub office: OfficeAccess,
+}
+
+/// Office for the signed-in person (Hearth's boot): New's documents are
+/// offered when `enabled`, named with `format`'s extension.
+#[derive(uniffi::Record)]
+pub struct OfficeAccess {
+    /// Office is available to the person.
+    pub enabled: bool,
+    /// Extensions that open in Office (lower case, no dot).
+    pub extensions: Vec<String>,
+    /// Those the editor edits; the rest open read only.
+    pub edit: Vec<String>,
+    /// New documents' format: `ooxml` or `odf`.
+    pub format: String,
 }
 
 /// One app of the launcher.
@@ -204,6 +222,12 @@ impl From<session::Account> for Account {
             apps: a.apps.into_iter().map(|l| AppLink { id: l.id, name: l.name, path: l.path }).collect(),
             instance_name: a.instance_name,
             primary: a.primary,
+            office: OfficeAccess {
+                enabled: a.office.enabled,
+                extensions: a.office.extensions,
+                edit: a.office.edit,
+                format: a.office.format,
+            },
         }
     }
 }

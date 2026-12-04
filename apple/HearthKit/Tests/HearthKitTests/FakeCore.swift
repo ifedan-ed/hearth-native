@@ -203,6 +203,28 @@ final class FakeCore: HearthProtocol, @unchecked Sendable {
         return 1
     }
 
+    // Office: the templates Hearth offers, and what New and Open in Hearth
+    // made (`calls`); officeAnswer fails them when set.
+    var templates: [OfficeTemplate] = []
+    var officeAnswer: Result<Void, CoreError> = .success(())
+    func officeTemplates() async throws -> [OfficeTemplate] { templates }
+    func officeNew(dir: String, kind: OfficeKind, name: String, template: Int64?) async throws -> FileEntry {
+        calls.append("office new \(dir) \(kind) \(name) \(template.map(String.init) ?? "blank")")
+        try officeAnswer.get()
+        return entry("\(dir == "/" ? "" : dir)/\(name).docx", id: 70)
+    }
+    func typstNew(dir: String, name: String, template: TypstTemplate) async throws -> FileEntry {
+        calls.append("typst new \(dir) \(name) \(template)")
+        try officeAnswer.get()
+        return entry("\(dir == "/" ? "" : dir)/\(name).typ", id: 72)
+    }
+    func officeImport(local: String, dir: String, name: String) async throws -> FileEntry {
+        let text = (try? String(contentsOfFile: local, encoding: .utf8)) ?? "-"
+        calls.append("office import \(dir) \(name) \(text)")
+        try officeAnswer.get()
+        return entry("\(dir == "/" ? "" : dir)/\(name)", id: 71)
+    }
+
     // Contacts and calendars: app passwords by id and their state; the
     // tests read `calls` for what was made and revoked.
     var davStates: [Int64: DavAccountState] = [:]
@@ -391,7 +413,8 @@ extension Optional {
 func account(_ id: Int64 = 1, apps: [String] = ["files", "mail"]) -> Account {
     Account(userId: id, username: "ada", displayName: "Ada",
             apps: apps.map { AppLink(id: $0, name: $0.capitalized, path: "/\($0)") },
-            instanceName: "Hearth", primary: "#0f6cbd")
+            instanceName: "Hearth", primary: "#0f6cbd",
+            office: OfficeAccess(enabled: true, extensions: ["docx", "xlsx", "pptx"], edit: ["docx", "xlsx", "pptx"], format: "ooxml"))
 }
 
 func entry(_ path: String, dir: Bool = false, id: Int64 = 1) -> FileEntry {

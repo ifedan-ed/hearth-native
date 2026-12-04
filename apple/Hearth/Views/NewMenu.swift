@@ -31,7 +31,9 @@ struct NewMenu: View {
 }
 
 /// The things one can make or add into `dir`: a note and a quick capture
-/// (in Notes, when the account has it), a scan, a folder, photos, a photo taken now (iPhone
+/// (in Notes, when the account has it), a document, spreadsheet or
+/// presentation (in Office, when the account has it), a Typst document, a
+/// scan, a folder, photos, a photo taken now (iPhone
 /// and iPad), files. Each choice only says what it is
 /// for; the pickers belong to the Presenter's presentations
 /// (NewPresentations), so Home's round actions start the same ones.
@@ -49,6 +51,18 @@ struct NewChoices: View {
             Button { presenter.capturing = true } label: { Label { Text("Quick capture") } icon: { Image("ic_note_quick") } }
                 .accessibilityIdentifier("new.capture")
         }
+        if let format = presenter.officeFormat {
+            ForEach(OfficeKind.all, id: \.self) { kind in
+                Button { presenter.newDocument = files.newDocument(kind, in: dir, format: format) } label: {
+                    Label { Text(kind.title) } icon: { Image(kind.icon) }
+                }
+                .accessibilityIdentifier("new.office.\(kind)")
+            }
+        }
+        Button { presenter.newTypst = files.newTypst(in: dir) } label: {
+            Label { Text("New Typst document") } icon: { Image("ic_code") }
+        }
+        .accessibilityIdentifier("new.typst")
         #if os(iOS)
         if DocumentCamera.supported {
             Button { presenter.scanInto = dir } label: { Label { Text("Scan") } icon: { Image("ic_scan") } }

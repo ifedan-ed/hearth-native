@@ -167,7 +167,18 @@ Files:
   folder scans last went to. The PDF is made by the core, the same file
   on every platform; queued like any upload, so it works offline.
 - Office documents, PDFs and books open in one Hearth page the app keeps
-  ready on Wi-Fi, readied for the documents Files shows.
+  ready on Wi-Fi, readied for the documents Files shows. Typst documents
+  open in Hearth's Typst editor (preview, editing with others, export to
+  PDF).
+- New document, spreadsheet and presentation (when the account has
+  Office): a name and Blank or a shared template; Hearth makes the file
+  in the folder and it opens in Office. New Typst document: Blank, a
+  letter, a report or a CV, opened in the Typst editor.
+- Open in Hearth: a Word, Excel, PowerPoint or OpenDocument file opened
+  or shared from another app (Mail, Files) goes into the folder picked
+  (the last one used is offered, shown in full), under "Name (2).docx" when the name is
+  taken, and opens in Office; edits save to that file. No other kind of
+  file is taken.
 - Transfers: progress, conflicts (Keep both, Replace, Discard), retry and
   cancel; changes made offline that Hearth refused, to drop.
 - In the background (WorkManager): uploads and downloads go on with the
@@ -285,6 +296,8 @@ committed:
                                    account (HN_LIVE_ORIGIN, HN_LIVE_USER,
                                    HN_LIVE_PASSWORD; HN_LIVE_RELEASE_APK also checks
                                    a signed APK's App Links)
+                                   (HN_ONLY=typst: a new Typst document in Hearth's
+                                   own editor on a phone)
     ci/android-sign.sh KEYSTORE ENVFILE APK
                                    signs it with the release key
 
@@ -472,7 +485,11 @@ iOS 26 and macOS 26, Swift 6 with strict concurrency.
   delete. Favourites are Hearth's own: a star made in the app shows on
   the web and the other way round.
   New: a folder, or uploads from Photos, the camera (iPhone and iPad) or
-  files.
+  files; a document, spreadsheet or presentation (Office, Blank or a
+  shared template) and a Typst document (Blank, letter, report, CV), each
+  opened in its editor. Open in Hearth from Mail or Files for Word,
+  Excel, PowerPoint and OpenDocument files: into the folder picked (the
+  last one used is offered), then Office.
 - Sharing: a link with its access (Can view, Can edit, Upload only), a
   password and an end date; people, groups and addresses with Can view or
   Can edit and "May share on"; a copy sent through the share sheet.

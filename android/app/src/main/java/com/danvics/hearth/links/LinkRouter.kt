@@ -48,6 +48,11 @@ sealed interface LinkRoute {
      * link is handed to it, or "Get Hearth Talk" is offered.
      */
     data class Talk(val next: String) : LinkRoute
+
+    /** An office document another app opened or shared with Hearth
+     *  ([uri], readable by this app): it goes into a folder the person
+     *  picks, then opens in Office (files/Office.kt). */
+    data class HandedOver(val uri: String) : LinkRoute
 }
 
 /**

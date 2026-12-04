@@ -20,15 +20,29 @@ extension FileEntry {
     public var isBook: Bool { mime == "application/epub+zip" || name.lowercased().hasSuffix(".epub") }
 
     /// Where Hearth's web opens the file, when it does: office documents in
-    /// Hearth Office (to edit), PDFs in the PDF app, books in the reader.
+    /// Hearth Office (to edit), Typst documents in the Typst editor, PDFs
+    /// in the PDF app, books in the reader.
     /// Anything else opens in the platform's viewer.
     public var webPath: String? {
         if isDir { return nil }
         let ext = (name as NSString).pathExtension.lowercased()
         if Self.office.contains(ext) { return "/office/\(id)" }
+        if isTypst { return "/typst/\(id)" }
         if mime == "application/pdf" || ext == "pdf" { return "/pdf/\(id)" }
         if isBook { return "/reader/\(id)" }
         return nil
+    }
+
+    /// A Typst document: opened in Hearth's Typst editor (preview, editing
+    /// with others, export to PDF) at its own address, /typst/<id>, as an
+    /// office file at /office/<id>.
+    public var isTypst: Bool { !isDir && (name as NSString).pathExtension.lowercased() == "typ" }
+
+    /// Where a document just made opens: webPath, and for a Typst one
+    /// straight in its editor (?edit=1) rather than on its pages.
+    public var madePath: String? {
+        guard let path = webPath else { return nil }
+        return isTypst ? path + "?edit=1" : path
     }
 
     /// An office document (opened in Hearth Office).

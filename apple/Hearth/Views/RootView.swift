@@ -48,7 +48,7 @@ struct RootView: View {
                 if app.account != nil { handoffAsked = true }
                 return
             }
-            if !app.open(url), url.scheme == "https" { openURL(url) }
+            if !app.open(HandedOver.readable(url)), url.scheme == "https" { openURL(url) }
         }
         .task { if let link = LaunchSettings.testLink { app.open(link) } }
         .confirmationDialog("Sign in to Hearth Talk as \(app.account?.displayName ?? "")", isPresented: $handoffAsked,
@@ -73,6 +73,12 @@ struct RootView: View {
             WebSheet(request: screen.request, title: screen.title ?? webTitle(screen.next)) { app.webScreenClosed() }
         }
         #endif
+        // A document another app handed over: its folder, then Office.
+        .sheet(item: handedOver) { model in
+            if let files = app.files {
+                OfficeImportSheet(model: model, files: files) { app.handedOver = nil }
+            }
+        }
         .sheet(item: publicLink) { link in
             WebSheet(request: URLRequest(url: link.url), title: "Shared link") { app.routeOpened() }
         }
@@ -109,6 +115,11 @@ extension RootView {
         let path = next.split(separator: "?").first.map(String.init) ?? next
         let apps = app.account?.apps ?? []
         return apps.first { path == $0.path || path.hasPrefix($0.path + "/") }?.name ?? app.account?.instanceName ?? "Hearth"
+    }
+
+    /// A document handed over by another app; closing the sheet drops it.
+    private var handedOver: Binding<OfficeImport?> {
+        Binding(get: { app.handedOver }, set: { if $0 == nil { app.handedOver = nil } })
     }
 
     /// The web screen open; closing the sheet ends it.
@@ -158,6 +169,8 @@ struct SignedInView: View {
         shell
             // Once per account, after sign-in: Contacts and Calendar.
             .task(id: account.userId) {
+                // Test builds: a document handed over once signed in.
+                if let doc = LaunchSettings.testHandedOver { app.open(doc) }
                 guard let setup = app.contactsSetup else { return }
                 if LaunchSettings.testSkipsOffers { setup.offerSeen() }
                 offerShown = setup.offerDue

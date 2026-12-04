@@ -366,7 +366,7 @@ impl Tree {
         json_answer(200, &self.item(p, &node))
     }
 
-    fn new_node(&mut self, is_dir: bool, size: i64, bytes: Option<Vec<u8>>) -> Node {
+    pub(crate) fn new_node(&mut self, is_dir: bool, size: i64, bytes: Option<Vec<u8>>) -> Node {
         self.next_id += 1;
         Node {
             id: self.next_id,
@@ -447,6 +447,10 @@ pub(crate) fn mime(name: &str, dir: bool) -> &'static str {
         "video/mp4"
     } else if lower.ends_with(".xlsx") {
         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    } else if lower.ends_with(".docx") {
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    } else if lower.ends_with(".pptx") {
+        "application/vnd.openxmlformats-officedocument.presentationml.presentation"
     } else {
         "text/plain"
     }

@@ -97,6 +97,8 @@ struct PhoneShell: View {
                     presenter.notes = app.notes
                     homePresenter.notes = app.notes
                 }
+                presenter.officeFormat = officeFormat(account)
+                homePresenter.officeFormat = officeFormat(account)
                 await prewarm(places, account: account, core: app.core)
             }
         }
@@ -151,6 +153,13 @@ struct TabLabel: View {
 @MainActor
 func openNewNote() {
     NoteRequests.shared.ask(.new)
+}
+
+/// New documents' format when the account has Office, else nil (New then
+/// offers no documents).
+@MainActor
+func officeFormat(_ account: Account) -> String? {
+    account.office.enabled ? account.office.format : nil
 }
 
 /// The web places start loading a moment after the first screen is up, so
@@ -268,6 +277,7 @@ struct SplitShell: View {
                     presenter.newNote = openNewNote
                     presenter.notes = app.notes
                 }
+                presenter.officeFormat = officeFormat(account)
                 await prewarm(places, account: account, core: app.core)
             }
         }

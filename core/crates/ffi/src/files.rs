@@ -1035,7 +1035,7 @@ impl Hearth {
 
 /// A cache row with whether its bytes are on the device. A kept file
 /// with no copy yet is fetching (its download queued or under way).
-fn row(f: &files::Files, e: Entry) -> Result<FileEntry, CoreError> {
+pub(crate) fn row(f: &files::Files, e: Entry) -> Result<FileEntry, CoreError> {
     let on_device = if e.is_dir {
         if f.kept_by(&e.path)?.is_some() { OnDevice::Kept } else { OnDevice::No }
     } else {

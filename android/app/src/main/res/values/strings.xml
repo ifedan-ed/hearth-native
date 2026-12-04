@@ -258,4 +258,17 @@
         <item quantity="one">%1$d note</item>
         <item quantity="other">%1$d notes</item>
     </plurals>
+    <string name="new_document">New document</string>
+    <string name="new_spreadsheet">New spreadsheet</string>
+    <string name="new_presentation">New presentation</string>
+    <string name="document_name">Document</string>
+    <string name="spreadsheet_name">Spreadsheet</string>
+    <string name="presentation_name">Presentation</string>
+    <string name="template">Template</string>
+    <string name="blank">Blank</string>
+    <string name="open_in_hearth">Open in Hearth</string>
+    <string name="new_typst">New Typst document</string>
+    <string name="typst_letter">Letter</string>
+    <string name="typst_report">Report</string>
+    <string name="typst_cv">CV</string>
 </resources>

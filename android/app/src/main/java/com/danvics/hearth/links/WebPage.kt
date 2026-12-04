@@ -144,8 +144,9 @@ fun WebPage(
     }
 }
 
-/** The path of the page a web screen shows, in its semantics: not read
- *  aloud (no accessibility role reads a custom key); for the UI tests. */
+/** The address of the page a web screen shows (path and query,
+ *  WebPlace.path), in its semantics: not read aloud (no accessibility
+ *  role reads a custom key); for the UI tests. */
 val WebPath = SemanticsPropertyKey<String>("WebPath")
 var SemanticsPropertyReceiver.webPath by WebPath
 

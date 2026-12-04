@@ -56,6 +56,12 @@ uploads-chunk stream
 uploads-finish both
 uploads-abort
 
+# Office: a new document, spreadsheet or presentation made in a folder
+# (blank in the admins' format, or from a shared template), and the
+# templates offered on New
+office-new
+office-templates
+
 # Sharing (roles are permission bits, read and written in hearth-core-files)
 shares-of
 shares-mine

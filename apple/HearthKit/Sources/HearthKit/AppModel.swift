@@ -111,6 +111,7 @@ public final class AppModel {
     /// Answers whether it is one the app opens.
     @discardableResult
     public func open(_ url: URL) -> Bool {
+        if url.isFileURL { return take(file: url) }
         guard let r = links.route(url) else { return false }
         follow(r)
         return true
@@ -132,6 +133,18 @@ public final class AppModel {
             // for sign-in; public links need none.
             route = r
         }
+    }
+
+    /// A document another app handed over ("Open in Hearth"), waiting
+    /// for its folder: the root's sheet shows it while set.
+    public var handedOver: OfficeImport?
+
+    /// A file another app handed over: an office document, signed in,
+    /// waits for its folder (handedOver); anything else is not taken.
+    private func take(file url: URL) -> Bool {
+        guard OfficeImport.accepts(url), let account else { return false }
+        handedOver = OfficeImport(file: url, core: core, store: store, userId: account.userId)
+        return true
     }
 
     /// Opens a screen of Hearth's that is not native yet, signed in.
@@ -222,12 +235,13 @@ public final class AppModel {
 
     /// The session ended. A wiped device (O9) first deletes the app's own
     /// data (DeviceWipe) and what the model keeps per account (the
-    /// Contacts and Calendar setup's values); the system's file roots go
+    /// Contacts and Calendar setup's values, Office's last folder); the system's file roots go
     /// with the session (sessionChanged).
     private func signedOut(wiped: Bool) {
         if wiped {
             wipe()
             store.removeAll(prefix: ContactsSetupModel.storePrefix)
+            store.removeAll(prefix: OfficeImport.storePrefix)
         }
         budgets.coldStartAbandoned()
         files = nil

@@ -23,6 +23,9 @@
 //!     their conditions, thumbnails, favourites, recent, search and
 //!     sharing (shares.rs); `POST /standin/reset` puts the tree back as it
 //!     started, for tests that change it;
+//!   - Office (office.rs): Office in the boot, new documents and the
+//!     shared template, and a stand-in for the editor's page at
+//!     `/office/<id>` whose Save writes the file it opened;
 //!   - Notes (notes.rs): two notebooks of everyday pages changed at fixed
 //!     distances from the start (Today, last week, ...), pages made,
 //!     saved, renamed, moved and deleted, live co-editing as Hearth relays
@@ -72,6 +75,7 @@ use tiny_http::{Header, Method, Request, Response, Server};
 mod dav;
 mod files;
 mod notes;
+mod office;
 mod png;
 mod releases;
 mod shares;
@@ -305,6 +309,11 @@ impl State {
             self.down = !up["up"].as_bool().unwrap_or(true);
             return json_answer(204, &Value::Null);
         }
+        // The editor's save (office.rs): the engine's, so no session.
+        if *m == Method::Post && url.path() == "/standin/office/save" {
+            let body: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
+            return office::save(&mut self.tree, &body);
+        }
         if *m == Method::Post && url.path() == "/standin/wipe" {
             self.wiped = true;
             return json_answer(204, &Value::Null);
@@ -373,6 +382,9 @@ impl State {
                 None => json_answer(404, &json!({"status": 404, "code": "not_found", "message": "Not here"})),
             };
         }
+        if signed_in && let Some(res) = office::route(&mut self.tree, m, url.path(), &body) {
+            return res;
+        }
         if signed_in && let Some(res) = self.tree.route(m, url, headers, raw) {
             return res;
         }
@@ -418,7 +430,9 @@ impl State {
             // Notes' pages look like Hearth's Notes (a notebook's sections
             // and pages, a page open), so the apps' pictures show the place
             // as it is; every other path is a plain page.
-            let (title, body) = notes_page(path).unwrap_or_else(|| ("Hearth".into(), "<h1>Hearth</h1>".into()));
+            let (title, body) = notes_page(path)
+                .or_else(|| office::editor_page(&self.tree, path))
+                .unwrap_or_else(|| ("Hearth".into(), "<h1>Hearth</h1>".into()));
             let page = format!(
                 "<!doctype html><meta name=viewport content='width=device-width, viewport-fit=cover'><meta name=color-scheme content='light dark'><title>{title} - Hearth</title>\
                  <style>body{{font:16px -apple-system,system-ui,sans-serif;margin:0;padding:12px 16px}}nav a{{display:block;padding:8px 0;color:inherit}}small{{opacity:.6}}</style>\
@@ -630,6 +644,7 @@ fn boot(token: &str, user: Option<&str>, pending: &[&str]) -> Value {
             _ => (2, "Two Factor"),
         };
         b["user"] = json!({"id": id, "username": u, "displayName": display});
+        b["office"] = office::capabilities();
     }
     b
 }
