@@ -91,6 +91,7 @@ impl CoreObserver for Quiet {
     fn wiped(&self) {}
     fn transfers_changed(&self) {}
     fn transfer_progress(&self, _: i64, _: i64, _: i64, _: i64) {}
+    fn transfer_notice(&self, _: String) {}
 }
 
 /// A signed-in core of `platform` at `build`.

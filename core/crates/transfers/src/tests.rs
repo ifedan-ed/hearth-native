@@ -566,4 +566,78 @@ async fn a_hearth_without_ranges_gets_one_stream() {
     assert_eq!(r.finished.len(), 1);
     assert!(std::fs::read(&dest).unwrap() == data);
     assert!(t.no_ranges.load(Ordering::Relaxed), "said once, then one stream");
+    let notices = t.take_notices();
+    assert_eq!(notices.len(), 1, "one line for the app's transfer log: {notices:?}");
+    assert!(notices[0].contains("one stream"));
+    assert!(t.take_notices().is_empty(), "taken once");
+}
+
+/// What a background URLSession does with a download step: fetch into
+/// the step's file (a new one), hand back the answer.
+async fn fetch(api: &Client, s: &PlatformStep) -> RawAnswer {
+    let to = s.save_to.as_ref().unwrap();
+    let _ = std::fs::remove_file(to);
+    api.fetch_to(&s.request, to).await.unwrap()
+}
+
+#[tokio::test]
+async fn the_platform_gets_a_large_download_as_ranges() {
+    let (_s, fake, api, t, dir) = setup().await;
+    let (data, dest, id) = large_download(&fake, &t, &dir, 3);
+    let steps = t.next_steps(&api, 10).unwrap();
+    assert_eq!(steps.len(), RANGES_AT_ONCE, "four ranges at once");
+    let ranges: HashSet<String> = steps
+        .iter()
+        .map(|s| s.request.headers.iter().find(|(k, _)| k == "Range").expect("a ranged request").1.clone())
+        .collect();
+    assert_eq!(ranges.len(), RANGES_AT_ONCE, "each its own range");
+    // The first comes back failed: the others go on, it is asked again.
+    let failed = RawAnswer { status: 502, ..Default::default() };
+    assert!(t.step_done(&steps[0].step, &failed).unwrap().is_none());
+    let mut done = None;
+    for s in &steps[1..] {
+        let a = fetch(&api, s).await;
+        done = t.step_done(&s.step, &a).unwrap();
+    }
+    assert!(done.is_none(), "one range missing");
+    assert_eq!(t.store.confirmed_chunks(id).unwrap().len(), 3);
+    let t2 = t.store.transfer(id).unwrap().unwrap();
+    assert!(t2.not_before_ms > 0, "the failed range waits its time");
+    t.store.save_transfer(&Transfer { not_before_ms: 0, ..t2 }).unwrap();
+    let again = t.next_steps(&api, 10).unwrap();
+    assert_eq!(again.len(), 1, "only the missing range");
+    let a = fetch(&api, &again[0]).await;
+    let f = t.step_done(&again[0].step, &a).unwrap().expect("finished with the last range");
+    assert_eq!(f.transfer.etag, "ev");
+    assert!(std::fs::read(&dest).unwrap() == data, "every range in its place");
+    let left: Vec<_> = std::fs::read_dir(dir.path().join("steps")).unwrap().collect();
+    assert!(left.is_empty(), "the ranges' files are gone");
+}
+
+#[tokio::test]
+async fn a_range_of_a_changed_file_takes_the_others_back() {
+    let (_s, fake, api, t, dir) = setup().await;
+    let (_, dest, id) = large_download(&fake, &t, &dir, 3);
+    let steps = t.next_steps(&api, 10).unwrap();
+    let new: Vec<u8> = bytes(CHUNK as usize * 2 + 7).into_iter().map(|b| b ^ 0x33).collect();
+    fake.0.lock().unwrap().files.insert("/v.bin".into(), (new.clone(), "ev2".into()));
+    let a = fetch(&api, &steps[1]).await;
+    assert!(t.step_done(&steps[1].step, &a).unwrap().is_none());
+    // The others' answers, of either file, count for nothing now.
+    let late = fetch(&api, &steps[2]).await;
+    assert!(t.step_done(&steps[2].step, &late).unwrap().is_none());
+    let row = t.store.transfer(id).unwrap().unwrap();
+    assert_eq!((row.etag.as_str(), row.size), ("ev2", new.len() as i64));
+    assert!(t.store.confirmed_chunks(id).unwrap().is_empty());
+    // The new file, as its ranges.
+    let mut finished = None;
+    while finished.is_none() {
+        let steps = t.next_steps(&api, 10).unwrap();
+        assert!(!steps.is_empty());
+        for s in &steps {
+            let a = fetch(&api, s).await;
+            finished = finished.or(t.step_done(&s.step, &a).unwrap());
+        }
+    }
+    assert!(std::fs::read(&dest).unwrap() == new);
 }

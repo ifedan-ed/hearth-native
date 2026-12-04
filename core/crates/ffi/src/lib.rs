@@ -146,6 +146,10 @@ pub trait CoreObserver: Send + Sync {
     /// its speed in bytes a second over the last few seconds (0 until
     /// there is a span to tell).
     fn transfer_progress(&self, id: i64, done: i64, size: i64, per_second: i64);
+    /// A line for the app's transfer log (Hearth answering ranges with
+    /// whole files, so downloads go as one stream): kept with the app's
+    /// diagnostics, never shown on a screen.
+    fn transfer_notice(&self, text: String);
     /// Hearth ended the session: show sign-in.
     fn signed_out(&self);
     /// Hearth wiped this device (401 `device_wiped`): the core has already
@@ -729,6 +733,13 @@ impl Hearth {
             .as_ref()
             .map(|(_, f)| f.shared_store())
             .ok_or(CoreError::SignedOut)
+    }
+
+    /// The transfers' notices to the observer, for the app's transfer log.
+    fn tell_notices(&self, f: &Files) {
+        for n in f.transfers().take_notices() {
+            self.observer.transfer_notice(n);
+        }
     }
 
     fn files(&self) -> Result<Arc<Files>, CoreError> {

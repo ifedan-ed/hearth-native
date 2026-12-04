@@ -34,6 +34,7 @@ impl CoreObserver for Seen {
     }
     fn transfers_changed(&self) {}
     fn transfer_progress(&self, _: i64, _: i64, _: i64, _: i64) {}
+    fn transfer_notice(&self, _: String) {}
 }
 
 fn item(p: &str, dir: bool) -> serde_json::Value {

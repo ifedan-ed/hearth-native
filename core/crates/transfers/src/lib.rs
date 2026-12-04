@@ -218,6 +218,9 @@ pub struct Transfers {
     /// Hearth answered a range with the whole file: downloads go as one
     /// stream from then on (this process).
     no_ranges: std::sync::atomic::AtomicBool,
+    /// What the app should keep in its transfer log (Hearth refusing
+    /// ranges), until it takes them ([`Transfers::take_notices`]).
+    notices: Mutex<Vec<String>>,
 }
 
 /// The setting (the store's settings row) that holds downloads keeping
@@ -236,6 +239,7 @@ impl Transfers {
             meters: Mutex::new(HashMap::new()),
             platform_sent: Mutex::new(HashMap::new()),
             no_ranges: Default::default(),
+            notices: Mutex::new(Vec::new()),
         }
     }
 
@@ -437,6 +441,8 @@ impl Transfers {
                 })
             }
             Part::Chunk(_) => return self.send_chunks(api, t, start, budget, progress).await,
+            // Only the platform's steps are single ranges.
+            Part::Range(_) => return Ok(Next::Continue),
             Part::Finish => {
                 let body = self.finish_body(t);
                 let cond = quoted(&t.base_etag);
@@ -629,25 +635,8 @@ impl Transfers {
         }
         match stop {
             Some(RangeStop::Refused(answer)) => self.apply(t, Part::Get, &answer),
-            Some(RangeStop::Changed { etag, size }) => {
-                // The file is another now: its bytes from the start.
-                let _ = std::fs::remove_file(&partial);
-                self.store.forget_chunks(t.id)?;
-                t.etag = etag;
-                t.size = size;
-                t.done_bytes = 0;
-                self.commit(t)?;
-                Ok(Next::Continue)
-            }
-            Some(RangeStop::NoRanges) => {
-                eprintln!("hearth-core: Hearth answered a range with the whole file; downloads go as one stream");
-                self.no_ranges.store(true, Ordering::Relaxed);
-                let _ = std::fs::remove_file(&partial);
-                self.store.forget_chunks(t.id)?;
-                t.done_bytes = 0;
-                self.commit(t)?;
-                Ok(Next::Continue)
-            }
+            Some(RangeStop::Changed { etag, size }) => self.changed_on_hearth(t, etag, size),
+            Some(RangeStop::NoRanges) => self.without_ranges(t),
             None if self.missing_chunks(t)?.is_empty() => {
                 let whole = RawAnswer {
                     status: 200,
@@ -658,6 +647,54 @@ impl Transfers {
             }
             None => Ok(Next::Continue),
         }
+    }
+
+    /// The file changed on Hearth mid-download: its bytes from the start,
+    /// as the new file (its ETag and size); ranges out with the platform
+    /// are taken back, so their answers of either file count for nothing.
+    fn changed_on_hearth(&self, t: &mut Transfer, etag: String, size: i64) -> Result<Next, Error> {
+        self.take_steps_back(t)?;
+        let _ = std::fs::remove_file(part_file(Path::new(&t.local)));
+        t.etag = etag;
+        t.size = size;
+        t.done_bytes = 0;
+        self.commit(t)
+    }
+
+    /// Hearth answered a range with the whole file: it takes no ranges.
+    /// Said in the app's transfer log and on stderr, once; downloads go
+    /// as one stream from here on, this one from the start.
+    fn without_ranges(&self, t: &mut Transfer) -> Result<Next, Error> {
+        if !self.no_ranges.swap(true, Ordering::Relaxed) {
+            let notice = "Hearth answered a range with the whole file: downloads go as one stream";
+            eprintln!("hearth-core: {notice}");
+            self.notices.lock().unwrap_or_else(|e| e.into_inner()).push(notice.into());
+        }
+        self.take_steps_back(t)?;
+        let _ = std::fs::remove_file(part_file(Path::new(&t.local)));
+        t.done_bytes = 0;
+        self.commit(t)
+    }
+
+    /// What the app keeps in its transfer log, taken once.
+    pub fn take_notices(&self) -> Vec<String> {
+        std::mem::take(&mut *self.notices.lock().unwrap_or_else(|e| e.into_inner()))
+    }
+
+    /// The transfer's steps out with the platform taken back (their files
+    /// removed; their answers, when they come, are of no step) and its
+    /// recorded chunks or ranges forgotten.
+    fn take_steps_back(&self, t: &Transfer) -> Result<(), Error> {
+        for s in self.store.steps_of(t.id)? {
+            if let Some(s) = self.store.take_step(&s.step)?
+                && Path::new(&s.file).starts_with(self.dir.join("steps"))
+            {
+                let _ = std::fs::remove_file(&s.file);
+            }
+        }
+        self.platform_sent.lock().unwrap_or_else(|e| e.into_inner()).retain(|_, (id, _)| *id != t.id);
+        self.store.forget_chunks(t.id)?;
+        Ok(())
     }
 
     /// The part file at the file's length, its ranges recorded: a part
@@ -746,7 +783,12 @@ impl Transfers {
         };
         for id in held {
             let Some(t) = self.store.transfer(id)? else { continue };
-            if t.state == TransferState::Queued && matches!(self.part_of(&t)?, Part::Chunk(_)) {
+            if t.state != TransferState::Queued {
+                continue;
+            }
+            if self.ranged(&t) {
+                self.platform_ranges(api, &t, max, &mut out)?;
+            } else if matches!(self.part_of(&t)?, Part::Chunk(_)) {
                 self.platform_chunks(api, &t, max, &mut out)?;
             }
         }
@@ -761,6 +803,7 @@ impl Transfers {
             // The platform holds it now, not this process.
             self.busy.lock().unwrap_or_else(|e| e.into_inner()).remove(&t.id);
             let made = match self.part_of(&t)? {
+                Part::Get if self.ranged(&t) => self.platform_ranges(api, &t, max, &mut out),
                 Part::Chunk(_) => self.platform_chunks(api, &t, max, &mut out),
                 part => self.platform_step(api, &t, part, &mut out),
             };
@@ -791,6 +834,37 @@ impl Transfers {
             }
             if !issued.contains(&n) {
                 self.platform_step(api, t, Part::Chunk(n), out)?;
+                room -= 1;
+            }
+        }
+        Ok(())
+    }
+
+    /// A large download's ranges not here and not out yet, as steps (the
+    /// part file made at the file's length first), while `out` has room
+    /// and the download fewer than [`RANGES_AT_ONCE`] out. With every
+    /// range here but the file not in place (the app stopped between the
+    /// two), none: the core's own sender puts it in place on its next run.
+    fn platform_ranges(
+        &self,
+        api: &Client,
+        t: &Transfer,
+        max: usize,
+        out: &mut Vec<PlatformStep>,
+    ) -> Result<(), Error> {
+        let mut t = t.clone();
+        let dest = PathBuf::from(&t.local);
+        let issued: HashSet<i64> = self.store.steps_of(t.id)?.into_iter().map(|s| s.chunk).collect();
+        if issued.is_empty() {
+            self.prepare_ranges(&mut t, &dest, &part_file(&dest))?;
+        }
+        let mut room = RANGES_AT_ONCE.saturating_sub(issued.len());
+        for n in self.missing_chunks(&t)? {
+            if room == 0 || out.len() >= max {
+                break;
+            }
+            if !issued.contains(&n) {
+                self.platform_step(api, &t, Part::Range(n), out)?;
                 room -= 1;
             }
         }
@@ -829,6 +903,13 @@ impl Transfers {
                 copy_range(Path::new(&t.local), &f, off as u64, len as u64)?;
                 (api.uploads_chunk_request(&t.upload_id, n), Some(f.clone()), None, f)
             }
+            Part::Range(n) => {
+                let (off, len) = chunk_range(t.size, n);
+                let mut req = api.files_download_request(Some(&t.remote), None, None, None);
+                req.headers.push(("Range".into(), format!("bytes={off}-{}", off + len - 1)));
+                let f = files.join(format!("{step}.range"));
+                (req, None, Some(f.clone()), f)
+            }
             Part::Finish => {
                 let body = self.finish_body(t);
                 let f = write_json(serde_json::to_value(&body).map_err(|e| Error::Local(e.to_string()))?)?;
@@ -840,7 +921,10 @@ impl Transfers {
             step: step.clone(),
             transfer: t.id,
             part: part.name().into(),
-            chunk: if let Part::Chunk(n) = part { n } else { 0 },
+            chunk: match part {
+                Part::Chunk(n) | Part::Range(n) => n,
+                _ => 0,
+            },
             file: file.display().to_string(),
         })?;
         let begin_at_ms = if t.not_before_ms > now_ms() { t.not_before_ms } else { 0 };
@@ -885,10 +969,14 @@ impl Transfers {
             "put" => Part::Put,
             "start" => Part::Start,
             "chunk" => Part::Chunk(s.chunk),
+            "range" => Part::Range(s.chunk),
             _ => Part::Finish,
         };
-        // The step's own files: a body sent, never the download's part file.
-        if part != Part::Get && made.starts_with(self.dir.join("steps")) {
+        // The step's own files: a body sent, never the download's part
+        // file; a range's, once copied into place below.
+        let steps_dir = self.dir.join("steps");
+        let _range_file = RemoveOnDrop(matches!(part, Part::Range(_)).then(|| made.clone()));
+        if !matches!(part, Part::Get | Part::Range(_)) && made.starts_with(&steps_dir) {
             let _ = std::fs::remove_file(&made);
         }
         if t.state != TransferState::Queued {
@@ -899,12 +987,57 @@ impl Transfers {
         let current = self.part_of(&t)?;
         let applies = match part {
             Part::Chunk(n) => matches!(current, Part::Chunk(_)) && self.missing_chunks(&t)?.contains(&n),
+            Part::Range(n) => self.ranged(&t) && self.missing_chunks(&t)?.contains(&n),
             _ => part == current,
         };
         if !applies {
             return Ok(None);
         }
+        if let Part::Range(n) = part {
+            return self.range_done(&mut t, n, &made, answer);
+        }
         Ok(match self.apply(&mut t, part, answer)? {
+            Next::Finished(f) => Some(*f),
+            _ => None,
+        })
+    }
+
+    /// A range the platform fetched: copied into its place in the part
+    /// file and recorded, the file put in place once every range is
+    /// there; or, as the core's own ranges, the download's stop.
+    fn range_done(&self, t: &mut Transfer, n: i64, saved: &Path, a: &RawAnswer) -> Result<Option<Finished>, Error> {
+        let (off, len) = chunk_range(t.size, n);
+        let want = format!("bytes {off}-{}/", off + len - 1);
+        let whole = a.status == 206
+            && a.header("content-range").is_some_and(|r| r.starts_with(&want))
+            && std::fs::metadata(saved).is_ok_and(|m| m.len() as i64 == len);
+        let next = match self.range_answer(t, a, whole) {
+            None => {
+                let partial = part_file(Path::new(&t.local));
+                copy_into(saved, &partial, off as u64)?;
+                self.store.chunk_confirmed(t.id, n)?;
+                t.done_bytes = self.confirmed_bytes(t)?;
+                if self.missing_chunks(t)?.is_empty() {
+                    let all = RawAnswer {
+                        status: 200,
+                        headers: vec![("etag".into(), format!("\"{}\"", t.etag))],
+                        body: Vec::new(),
+                    };
+                    self.apply(t, Part::Get, &all)?
+                } else {
+                    self.commit(t)?
+                }
+            }
+            Some(RangeStop::Changed { etag, size }) => self.changed_on_hearth(t, etag, size)?,
+            Some(RangeStop::NoRanges) => self.without_ranges(t)?,
+            Some(RangeStop::Refused(answer)) => self.apply(t, Part::Get, &answer)?,
+        };
+        // Ranges taken back (a changed file, no ranges) leave the
+        // transfer to whoever sends next.
+        if self.store.steps_of(t.id)?.is_empty() {
+            self.store.release_transfer(t.id)?;
+        }
+        Ok(match next {
             Next::Finished(f) => Some(*f),
             _ => None,
         })
@@ -1024,12 +1157,7 @@ impl Transfers {
     /// Hearth no longer knows the chunked upload: it starts again, and
     /// answers still out for the old one are let go.
     fn restart(&self, t: &mut Transfer) -> Result<Next, Error> {
-        for s in self.store.steps_of(t.id)? {
-            if let Some(s) = self.store.take_step(&s.step)? {
-                let _ = std::fs::remove_file(&s.file);
-            }
-        }
-        self.store.forget_chunks(t.id)?;
+        self.take_steps_back(t)?;
         self.unchecked(t.id);
         t.upload_id.clear();
         t.next_chunk = 0;
@@ -1228,6 +1356,9 @@ enum Part {
     /// missing, from this one.
     Chunk(i64),
     Finish,
+    /// A range of a large download (1-based, as chunks), sent by the
+    /// platform.
+    Range(i64),
 }
 
 impl Part {
@@ -1238,6 +1369,7 @@ impl Part {
             Part::Start => "start",
             Part::Chunk(_) => "chunk",
             Part::Finish => "finish",
+            Part::Range(_) => "range",
         }
     }
 }
@@ -1255,6 +1387,28 @@ enum RangeStop {
     Changed { etag: String, size: i64 },
     /// Hearth sent the whole file for a range: it takes none.
     NoRanges,
+}
+
+/// Removes a file when dropped (a range's saved answer, whatever came of it).
+struct RemoveOnDrop(Option<PathBuf>);
+
+impl Drop for RemoveOnDrop {
+    fn drop(&mut self) {
+        if let Some(f) = &self.0 {
+            let _ = std::fs::remove_file(f);
+        }
+    }
+}
+
+/// `from`'s bytes written into `to` at `offset` (a range into its place).
+fn copy_into(from: &Path, to: &Path, offset: u64) -> Result<(), Error> {
+    use std::io::{Seek, SeekFrom};
+    let local = |e: std::io::Error| Error::Local(format!("{}: {e}", to.display()));
+    let mut src = std::fs::File::open(from).map_err(|e| Error::Local(format!("{}: {e}", from.display())))?;
+    let mut dst = std::fs::OpenOptions::new().write(true).open(to).map_err(local)?;
+    dst.seek(SeekFrom::Start(offset)).map_err(local)?;
+    std::io::copy(&mut src, &mut dst).map_err(local)?;
+    Ok(())
 }
 
 /// Chunk n's (1-based) offset and length.

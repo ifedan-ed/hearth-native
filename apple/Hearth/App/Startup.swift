@@ -32,7 +32,10 @@ enum Startup {
             let began = ContinuousClock.now
             let settings = try LaunchSettings.read()
             // The system's Files app hears of every folder that changed.
-            let events = CoreEvents(onFolderChanged: { _ in FilesDomain.changed() })
+            let events = CoreEvents(
+                onFolderChanged: { _ in FilesDomain.changed() },
+                onNotice: { Diagnostics.record("app", "transfers", detail: $0, note: true) }
+            )
             let core = try settings.makeCore(observer: events)
             // Only on Wi-Fi: the core hears whether the network is metered.
             Metered.watch(core)

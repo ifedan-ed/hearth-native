@@ -698,6 +698,7 @@ impl Hearth {
             })
             .await
             .map_err(CoreError::from);
+        self.tell_notices(&f);
         let o = self.signed_out_check(r)?;
         Ok(OpenedFile { local: o.local.display().to_string(), etag: o.etag, stale: o.stale })
     }
@@ -873,6 +874,7 @@ impl Hearth {
             .run(self.session.api(), Duration::from_millis(budget_ms), only.as_deref(), &progress)
             .await
             .map_err(CoreError::from);
+        self.tell_notices(&f);
         let report = self.signed_out_check(r)?;
         for fin in &report.finished {
             self.apply_finished(&f, fin)?;
@@ -923,6 +925,7 @@ impl Hearth {
             body,
         };
         let r = f.transfers().step_done(&step, &answer).map_err(CoreError::from);
+        self.tell_notices(&f);
         if let Some(fin) = self.signed_out_check(r)? {
             self.apply_finished(&f, &fin)?;
         }

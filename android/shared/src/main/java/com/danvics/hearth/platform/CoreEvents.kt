@@ -72,4 +72,11 @@ class CoreEvents : CoreObserver {
         bytes.value = bytes.value + (id to done)
         rates.value = rates.value + (id to perSecond)
     }
+
+    /** A line for the transfer log: the device's log (logcat's System.err;
+     *  Android keeps no diagnostics of its own yet, and the JVM tests have
+     *  no android.util.Log), never a screen. */
+    override fun transferNotice(text: String) {
+        System.err.println("HearthTransfers: $text")
+    }
 }
