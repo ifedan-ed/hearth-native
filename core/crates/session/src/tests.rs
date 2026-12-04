@@ -92,12 +92,15 @@ async fn restores_offline_and_signs_out_only_on_unauthorized() {
         assert!(mem.get(k).is_none(), "{k} is forgotten");
     }
 
-    // Hearth unreachable (the same address, nothing answering there any
-    // more): still signed in, from what was kept.
+    // Hearth unreachable: still signed in, from what was kept. Played by
+    // an address where nothing answers, the kept session bound to it (a
+    // session is read only for its own Hearth).
     sess.sign_in("ada", "pw").await.unwrap();
-    let uri = s.uri();
-    drop(s);
-    let offline = Session::new(Client::new(&uri, &AppId { platform: "ios".into(), build: 1 }).unwrap(), mem.clone());
+    mem.set(keys::ORIGIN, "http://127.0.0.1:9");
+    let offline = Session::new(
+        Client::new("http://127.0.0.1:9", &AppId { platform: "ios".into(), build: 1 }).unwrap(),
+        mem.clone(),
+    );
     let Restored::SignedIn { account, offline: true } = offline.restore().await.unwrap() else { panic!() };
     assert_eq!(account.username, "ada");
     assert!(mem.get(keys::SESSION).is_some());
