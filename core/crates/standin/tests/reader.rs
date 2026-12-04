@@ -60,7 +60,8 @@ impl CoreObserver for Seen {
     fn signed_out(&self) {}
     fn wiped(&self) {}
     fn transfers_changed(&self) {}
-    fn transfer_progress(&self, _: i64, _: i64, _: i64) {}
+    fn transfer_progress(&self, _: i64, _: i64, _: i64, _: i64) {}
+    fn transfer_notice(&self, _: String) {}
 }
 
 async fn signed_in(origin: &str, dir: &std::path::Path) -> (Arc<Hearth>, Arc<Seen>) {
