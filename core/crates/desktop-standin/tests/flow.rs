@@ -118,6 +118,7 @@ fn the_linux_hub_signs_in_asks_and_signs_out() {
     assert!(matches!(s.next_event().unwrap(), ConnectEvent::Grant { .. }));
     assert!(matches!(s.next_event().unwrap(), ConnectEvent::Connected { .. }));
     let id = s.id().to_string();
+    assert_eq!(hub.last_server().as_deref(), Some("https://hearth.example"));
     let deadline = Instant::now() + Duration::from_secs(10);
     while hub.statuses()[0].report.is_none() {
         assert!(Instant::now() < deadline, "the service never answered");

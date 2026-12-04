@@ -150,6 +150,13 @@ impl Hub {
         Ok(settings::save(&self.config, settings)?)
     }
 
+    /// The last server signed in to, for the Server field (none before
+    /// the first sign-in, or when its file cannot be read: the field is
+    /// then empty, as on a first start).
+    pub fn last_server(&self) -> Option<String> {
+        crate::server::last(&self.config).ok().flatten()
+    }
+
     /// Starts signing in to `server`, syncing `folder`, as `device_name`.
     pub fn sign_in(self: &Arc<Self>, server: &str, folder: &Path, device_name: &str) -> Result<SigningIn, HubError> {
         let (id, home) = {
@@ -252,6 +259,7 @@ impl SigningIn {
                 folder: self.folder.clone(),
             };
             self.hub.held().add(account)?;
+            crate::server::keep(&self.hub.config, &self.server)?;
             self.hub.start_service(&self.id)?;
         }
         if event.is_final() {

@@ -17,6 +17,7 @@ pub mod link;
 pub mod protocol;
 pub mod qr;
 mod saved;
+pub mod server;
 pub mod service;
 pub mod settings;
 pub mod tray;
