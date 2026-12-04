@@ -71,9 +71,16 @@ step bindings
 cargo run -q -p hearth-core-desktop-ffi --features bindgen --bin uniffi-bindgen-desktop --locked -- \
   generate --library "$target/aarch64-apple-darwin/release/libhearth_desktop.a" --language swift --out-dir "$work/swift"
 cp "$work/swift/HearthDesktop.swift" "$work/swift/HearthDesktopTypes.swift" "$out/"
-cp "$work/swift/HearthDesktopFFI.h" "$work/swift/HearthDesktopTypesFFI.h" "$work/headers/"
-# One module map, two C modules: each Swift file imports its own.
-cat "$work/swift/HearthDesktopFFI.modulemap" "$work/swift/HearthDesktopTypesFFI.modulemap" >"$work/headers/module.modulemap"
+# Two C modules, each Swift file imports its own; each in a folder named
+# after it, with its own module.modulemap. Xcode copies every
+# xcframework's headers into one include/ folder, where the core's
+# module.modulemap already sits, and Clang finds a module in the folder
+# of its name there.
+for m in HearthDesktopFFI HearthDesktopTypesFFI; do
+  mkdir -p "$work/headers/$m"
+  cp "$work/swift/$m.h" "$work/headers/$m/"
+  cp "$work/swift/$m.modulemap" "$work/headers/$m/module.modulemap"
+done
 
 step stand-in
 cargo build -p hearth-core-desktop-standin --release --locked --target aarch64-apple-darwin
