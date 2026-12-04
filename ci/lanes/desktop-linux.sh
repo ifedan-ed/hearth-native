@@ -42,8 +42,9 @@ cargo build --manifest-path "$root/core/Cargo.toml" -p hearth-core-desktop-stand
 export HEARTH_SYNC_PROGRAM=$target/debug/hearth-sync-standin
 export HEARTH_TEST_SHOTS=$out/shots
 
-# One X server for the run: 24-bit colour, a screen larger than the window.
-xvfb=(xvfb-run -a -s "-screen 0 1600x1200x24 -nolisten tcp")
+# One X server for the run: 24-bit colour, a screen larger than the window,
+# never reset between two apps (a reset races the next app to the display).
+xvfb=(xvfb-run -a -s "-screen 0 1600x1200x24 -nolisten tcp -noreset")
 step tests and screens
 "${xvfb[@]}" cargo test --release --locked -j "$jobs" --features test-seams --bins --test screens
 step budgets
