@@ -285,7 +285,7 @@ public final class ReaderModel {
     /// run to its end inside the saving task, aborted the Mac tests
     /// ("freed pointer was not the last allocation", the task allocator's
     /// order check) once the place went on to the real core.
-    nonisolated static func pause(_ delay: Duration) async throws {
+    public nonisolated static func pause(_ delay: Duration) async throws {
         guard delay > .zero else { return }
         let (seconds, attoseconds) = delay.components
         try await Task.sleep(nanoseconds: UInt64(seconds) * 1_000_000_000 + UInt64(attoseconds / 1_000_000_000))
