@@ -697,6 +697,18 @@ device_tests() {
   fi
   adb install -r -t "$apks/debug/app-debug.apk" >/dev/null
   adb install -r -t "$apks/androidTest/debug/app-debug-androidTest.apk" >/dev/null
+  # HN_ONLY=tasks: Tasks' flow alone in light, dark and large, then (the
+  # phone) its budgets.
+  if [ "${HN_ONLY:-}" = tasks ]; then
+    for m in light dark large; do
+      mode $m
+      instrument "$name-$m" -e class com.danvics.hearth.TasksFlowTest
+    done
+    mode light
+    [ "$name" = phone ] && tasks_speed
+    pull_shots
+    return 0
+  fi
   # First, while the stand-in has started no mailed code.
   [ "$name" = phone ] && [ -z "${HN_CLASS:-}" ] && mail_link_check
   # HN_CLASS: only that test class, light only, nothing else (a quick
@@ -704,8 +716,6 @@ device_tests() {
   if [ -n "${HN_CLASS:-}" ]; then
     mode light
     instrument "$name-light" -e class "$HN_CLASS"
-    # Tasks' flow brings its budgets along (the phone).
-    [ "$name" = phone ] && [ "$HN_CLASS" = com.danvics.hearth.TasksFlowTest ] && tasks_speed
     pull_shots
     return 0
   fi
