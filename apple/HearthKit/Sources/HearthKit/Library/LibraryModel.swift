@@ -282,11 +282,13 @@ public struct LibraryFormat: Sendable {
         let seconds = abs(date.timeIntervalSince(now))
         if seconds < 45 { return "Just now" }
         if seconds < 86400 * 7 {
-            let f = RelativeDateTimeFormatter()
-            f.locale = locale
-            f.calendar = calendar
-            f.unitsStyle = .full
-            return f.localizedString(for: date, relativeTo: now)
+            // swift-foundation's style: the style's anchor is the date
+            // described, the date formatted is the moment it is seen from.
+            // The same words on Apple platforms and on Linux (where
+            // Foundation has no RelativeDateTimeFormatter, so the Linux lane
+            // could not build).
+            return Date.AnchoredRelativeFormatStyle(anchor: date, presentation: .numeric, unitsStyle: .wide,
+                                                    locale: locale, calendar: calendar).format(now)
         }
         return date.formatted(Date.FormatStyle(locale: locale, calendar: calendar, timeZone: calendar.timeZone)
             .day().month(.abbreviated).year())

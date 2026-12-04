@@ -6,23 +6,26 @@ import HearthCore
 
 final class FakeCore: HearthProtocol, @unchecked Sendable {
     // Test-only: the tests set these from the main actor before a call.
-    var kept: Account?
-    var restored = Restored(account: nil, offline: false)
-    var signInAnswer: Result<SignInStep, CoreError> = .failure(.Offline)
-    var codeAnswer: Result<SignInStep, CoreError> = .failure(.Offline)
-    var rows: [String: [FileEntry]] = [:]
-    var refreshAnswer: Result<Bool, CoreError> = .success(false)
-    var polls: [GrantState] = []
-    var grant = DeviceGrant(verifyUrl: "https://hearth.test/connect/g1", code: "", expiresIn: 60, interval: 1)
-    var device: String?
-    private(set) var calls: [String] = []
-    private(set) var pageReads = 0
+    // Every one is @Locked: the fake's async functions run on the global
+    // executor, while the models (on the main actor) call its other
+    // functions and start tasks of their own that call it too.
+    @Locked var kept: Account?
+    @Locked var restored = Restored(account: nil, offline: false)
+    @Locked var signInAnswer: Result<SignInStep, CoreError> = .failure(.Offline)
+    @Locked var codeAnswer: Result<SignInStep, CoreError> = .failure(.Offline)
+    @Locked var rows: [String: [FileEntry]] = [:]
+    @Locked var refreshAnswer: Result<Bool, CoreError> = .success(false)
+    @Locked var polls: [GrantState] = []
+    @Locked var grant = DeviceGrant(verifyUrl: "https://hearth.test/connect/g1", code: "", expiresIn: 60, interval: 1)
+    @Locked var device: String?
+    @Locked private(set) var calls: [String] = []
+    @Locked private(set) var pageReads = 0
     /// The sort of every folder page read, in order.
-    private(set) var sortsAsked: [FileSort] = []
+    @Locked private(set) var sortsAsked: [FileSort] = []
     /// What the core keeps: the sorts, Only on Wi-Fi, the copies' bytes.
-    var sorts: [SortScope: FileSort] = [:]
-    var wifiOnly = false
-    var copies: [Int64] = [0, 0]
+    @Locked var sorts: [SortScope: FileSort] = [:]
+    @Locked var wifiOnly = false
+    @Locked var copies: [Int64] = [0, 0]
 
     func restoreKept() throws -> Account? { kept }
     func account() -> Account? { kept }
@@ -61,8 +64,8 @@ final class FakeCore: HearthProtocol, @unchecked Sendable {
     }
     func signOut() async { calls.append("sign out") }
     func syncDevice() -> String? { device }
-    var linkAnswer: SignInLink = .otherDevice(address: "ada@example.test", code: "111222")
-    var ticket = WebTicket(exchangeUrl: "https://hearth.test/api/v1/auth/web-ticket/exchange", ticket: "wt+1",
+    @Locked var linkAnswer: SignInLink = .otherDevice(address: "ada@example.test", code: "111222")
+    @Locked var ticket = WebTicket(exchangeUrl: "https://hearth.test/api/v1/auth/web-ticket/exchange", ticket: "wt+1",
                            next: "/mail?open=1:a b", expiresIn: 60)
     func emailCodeStart(address: String) async throws { calls.append("mail \(address)") }
     func emailCodeVerify(address: String, code: String) async throws -> SignInStep {
@@ -88,7 +91,7 @@ final class FakeCore: HearthProtocol, @unchecked Sendable {
     }
     func nativeInfo() async throws -> NativeInfo { NativeInfo(api: 1, minIos: 0, minMacos: 0, minAndroid: 0) }
     /// Report a problem: what the next send answers (an id or an error).
-    var reportAnswer: Result<Int64, CoreError> = .success(1)
+    @Locked var reportAnswer: Result<Int64, CoreError> = .success(1)
     func sendReport(device: String, text: String) async throws -> Int64 {
         calls.append("report \(device) \(text)")
         return try reportAnswer.get()
@@ -96,18 +99,18 @@ final class FakeCore: HearthProtocol, @unchecked Sendable {
 
     // Files beyond folders: lists, changes, transfers, sharing. The tests
     // set what they read and read `calls` for what was asked.
-    var lists: [FileList: [ListEntry]] = [:]
-    var keptEntries: [FileEntry] = []
-    var found: [FileEntry] = []
-    var transferList: [TransferInfo] = []
-    var pendingList: [PendingChange] = []
-    var steps: [TransferStep] = []
-    var stepsOut: [String] = []
-    var stepsDone: [(String, UInt16)] = []
-    var lost: [String] = []
-    var shares: [ShareEntry] = []
-    var recipients: [ShareRecipient] = []
-    var changeAnswer: Result<Void, CoreError> = .success(())
+    @Locked var lists: [FileList: [ListEntry]] = [:]
+    @Locked var keptEntries: [FileEntry] = []
+    @Locked var found: [FileEntry] = []
+    @Locked var transferList: [TransferInfo] = []
+    @Locked var pendingList: [PendingChange] = []
+    @Locked var steps: [TransferStep] = []
+    @Locked var stepsOut: [String] = []
+    @Locked var stepsDone: [(String, UInt16)] = []
+    @Locked var lost: [String] = []
+    @Locked var shares: [ShareEntry] = []
+    @Locked var recipients: [ShareRecipient] = []
+    @Locked var changeAnswer: Result<Void, CoreError> = .success(())
     func addToMyFiles(shareId: Int64) async throws -> FileEntry { calls.append("place \(shareId)"); return entry("/x") }
     func cancelTransfer(id: Int64) throws { calls.append("cancel \(id)") }
     func catchUp(budgetMs: UInt64) async throws -> TransfersRun { calls.append("catch up"); return TransfersRun(finished: 0, offline: false, more: false) }
@@ -191,15 +194,15 @@ final class FakeCore: HearthProtocol, @unchecked Sendable {
 
     // Contacts and calendars: app passwords by id and their state; the
     // tests read `calls` for what was made and revoked.
-    var davStates: [Int64: DavAccountState] = [:]
-    var davNextId: Int64 = 41
-    var davAnswer: Result<Void, CoreError> = .success(())
+    @Locked var davStates: [Int64: DavAccountState] = [:]
+    @Locked var davNextId: Int64 = 41
+    @Locked var davAnswer: Result<Void, CoreError> = .success(())
     func davAccountCreate(device: String) async throws -> DavAccountInfo {
         calls.append("dav account \(device)")
         throw CoreError.Offline
     }
     /// The Hearth Mail mailboxes Hearth offers for the profile.
-    var davMailboxes: [ProfileMailboxInfo] = []
+    @Locked var davMailboxes: [ProfileMailboxInfo] = []
     func davProfileMailboxes() async throws -> [ProfileMailboxInfo] {
         try davAnswer.get()
         return davMailboxes
@@ -214,7 +217,7 @@ final class FakeCore: HearthProtocol, @unchecked Sendable {
     }
     func davAccountExists(id: Int64) async throws -> Bool { (davStates[id] ?? .gone) != .gone }
     /// Runs while a state check waits for Hearth (to change things meanwhile).
-    var whileCheckingState: (@Sendable () async -> Void)?
+    @Locked var whileCheckingState: (@Sendable () async -> Void)?
     func davAccountState(id: Int64) async throws -> DavAccountState {
         try davAnswer.get()
         await whileCheckingState?()
@@ -228,14 +231,14 @@ final class FakeCore: HearthProtocol, @unchecked Sendable {
 
     // Notes: the lists' rows by scope, the pages' editors by id; the
     // tests read `calls` for what was asked.
-    var noteBooks: [NoteBookInfo] = []
-    var noteRows: [NotesScope: [NoteRow]] = [:]
-    var noteFound: [NoteRow] = []
-    var noteFoundOnHearth: [NoteRow] = []
-    var noteEditors: [String: FakeNoteEditor] = [:]
-    var newNoteId = "local-1"
-    private(set) var notesObserver: (any NotesObserver)?
-    private(set) var listReads = 0
+    @Locked var noteBooks: [NoteBookInfo] = []
+    @Locked var noteRows: [NotesScope: [NoteRow]] = [:]
+    @Locked var noteFound: [NoteRow] = []
+    @Locked var noteFoundOnHearth: [NoteRow] = []
+    @Locked var noteEditors: [String: FakeNoteEditor] = [:]
+    @Locked var newNoteId = "local-1"
+    @Locked private(set) var notesObserver: (any NotesObserver)?
+    @Locked private(set) var listReads = 0
     func notesObserve(observer: any NotesObserver) { notesObserver = observer }
     func notesBooks() throws -> [NoteBookInfo] { noteBooks }
     func notesList(scope: NoteScopeArg, limit: UInt32, offset: UInt32, nowMs: Int64, utcOffsetMin: Int32) throws -> [NoteRow] {
@@ -276,16 +279,16 @@ final class FakeCore: HearthProtocol, @unchecked Sendable {
 
     // The Library and reader: the shelf, shelves and books the tests set;
     // `calls` records the changes and `places` the places saved.
-    var libraryBooks: [LibraryBook] = []
-    var libraryShelves: [LibraryShelf] = []
-    var libraryListed = true
-    var libraryOffline: Set<Int64> = []
-    var keptBook: ReaderBook?
-    var openAnswer: Result<ReaderBook, CoreError> = .failure(.Offline)
-    var placeQuote = TextQuote(before: "", highlight: "", after: "")
-    var located: UInt32?
-    var places: [(chapter: Int64, at: Double, words: String?)] = []
-    var speech = SpeechSettings(voice: "", speed: 1)
+    @Locked var libraryBooks: [LibraryBook] = []
+    @Locked var libraryShelves: [LibraryShelf] = []
+    @Locked var libraryListed = true
+    @Locked var libraryOffline: Set<Int64> = []
+    @Locked var keptBook: ReaderBook?
+    @Locked var openAnswer: Result<ReaderBook, CoreError> = .failure(.Offline)
+    @Locked var placeQuote = TextQuote(before: "", highlight: "", after: "")
+    @Locked var located: UInt32?
+    @Locked var places: [(chapter: Int64, at: Double, words: String?)] = []
+    @Locked var speech = SpeechSettings(voice: "", speed: 1)
     func readerListed() throws -> Bool { libraryListed }
     func readerItems() throws -> [LibraryBook] { libraryBooks }
     func readerContinue() throws -> [LibraryBook] {
@@ -471,13 +474,13 @@ let links = LinkRouter(origin: URL(string: "https://hearth.test")!)
 /// generated async methods from this module is the suspect in the quick
 /// run's task-allocator abort, and the controller takes the protocol.
 final class FakeReadAloud: ReadAloudProtocol, @unchecked Sendable {
-    var pieces: [AloudPieceInfo]
-    private(set) var at = -1
+    @Locked var pieces: [AloudPieceInfo]
+    @Locked private(set) var at = -1
     /// What the next call fails with, once.
-    var failure: CoreError?
+    @Locked var failure: CoreError?
 
     init(pieces: [AloudPieceInfo]) {
-        self.pieces = pieces
+        _pieces = Locked(wrappedValue: pieces)
     }
 
     func start(chapter: Int64, offset: UInt32) async throws -> AloudPieceInfo? {
@@ -509,4 +512,40 @@ func libraryBook(_ id: Int64, _ title: String, kind: BookKind = .epub, author: S
     LibraryBook(fileId: id, path: "/Books/\(title).\(kind == .pdf ? "pdf" : "epub")", name: "\(title).\(kind == .pdf ? "pdf" : "epub")",
                 kind: kind, title: title, author: author, percent: percent, readAtMs: readAt, openedAtMs: readAt,
                 marks: marks, shelves: shelves)
+}
+
+/// A fake's state, read and changed both by the tests and models on the
+/// main actor and by the fake's own async functions, which run on the
+/// global executor: every read, write and in-place change (an append, a
+/// subscript set) is made under a lock, so the two never race. Unlocked,
+/// the Library's tests raced on the fake's arrays (a model's background
+/// task appending while the test appended) and corrupted the heap: the
+/// quick runs' task-allocator abort, "freed pointer was not the last
+/// allocation".
+@propertyWrapper
+final class Locked<Value>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value: Value
+
+    init(wrappedValue: Value) {
+        value = wrappedValue
+    }
+
+    var wrappedValue: Value {
+        get {
+            lock.lock()
+            defer { lock.unlock() }
+            return value
+        }
+        set {
+            lock.lock()
+            defer { lock.unlock() }
+            value = newValue
+        }
+        _modify {
+            lock.lock()
+            defer { lock.unlock() }
+            yield &value
+        }
+    }
 }
