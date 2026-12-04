@@ -632,11 +632,7 @@ impl NoteEditor {
     }
 
     /// The work behind the page while it is open: run it when the page
-    /// opens, and again (after a pause) whenever it answers while the page
-    /// is still open. It answers after `close` (Hearth out of reach then:
-    /// kept and sent later, no error), and before it only with a refusal
-    /// that trying at once will not change; Hearth being out of reach
-    /// never ends it. A run while one is going answers at once.
+    /// opens; it answers after `close`. Offline: kept and sent later.
     pub async fn run(&self) -> Result<(), CoreError> {
         let api = self.hearth.session.api().clone();
         let r = self.session.clone().run(api).await;
@@ -646,13 +642,10 @@ impl NoteEditor {
         }
     }
 
-    /// Ends the run (what is left is sent and saved first; with no run
-    /// going it is kept on the device here). A page made on the device
-    /// with nothing in it is dropped: answers true then.
+    /// Ends the run (what is left is sent and saved first). A page made
+    /// on the device with nothing in it is dropped: answers true then.
     pub fn close(&self) -> bool {
-        // The store failing here is the one case with nothing left to do:
-        // the run's own keeps fail the same way and are told through `run`.
-        let _ = self.session.close();
+        self.session.close();
         self.hearth.notes().ok().and_then(|n| n.drop_if_empty(&self.session).ok()).unwrap_or(false)
     }
 

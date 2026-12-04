@@ -26,12 +26,8 @@ pub const FIRST_NOTEBOOK: &str = "Notes";
 pub struct Notes {
     store: Arc<Store>,
     sink: Arc<dyn NotesSink>,
-    /// The account's folder: files staged for upload, drawings' changes
-    /// waiting for Hearth.
-    pub(crate) dir: PathBuf,
-    /// One drawing save or read at a time (inksave.rs: a save reads,
-    /// merges and writes, and its waiting change is one file).
-    pub(crate) ink: tokio::sync::Mutex<()>,
+    /// The account's folder: files staged for upload.
+    dir: PathBuf,
     /// The open pages, by id (weak: the app holds them).
     open: Mutex<HashMap<String, Weak<PageSession>>>,
 }
@@ -46,7 +42,7 @@ struct Change {
 impl Notes {
     /// Notes over an account's store and folder.
     pub fn new(store: Arc<Store>, dir: PathBuf, sink: Arc<dyn NotesSink>) -> Self {
-        Notes { store, sink, dir, ink: tokio::sync::Mutex::new(()), open: Mutex::new(HashMap::new()) }
+        Notes { store, sink, dir, open: Mutex::new(HashMap::new()) }
     }
 
     /// The notebooks and their sections, from the device.
@@ -88,13 +84,11 @@ impl Notes {
         Ok(out)
     }
 
-    /// Brings everything up to date with Hearth: queued changes, unsaved
-    /// pages and drawings first, then the notebooks and every section's
-    /// pages.
+    /// Brings everything up to date with Hearth: queued changes and
+    /// unsaved pages first, then the notebooks and every section's pages.
     pub async fn refresh(&self, api: &Client) -> Result<(), Error> {
         self.send_outbox(api).await?;
         self.send_dirty(api).await?;
-        self.send_ink(api).await?;
         let books = api.notes_notebooks().await?.notebooks;
         let mut rows = Vec::new();
         let mut sections = Vec::new();
@@ -146,11 +140,7 @@ impl Notes {
     }
 
     /// Pages with edits Hearth has not saved and no open session: synced
-    /// and saved now (an open page's own loop does its own). Each page
-    /// on its own: one that Hearth refuses never holds up the pages after
-    /// it or the lists ([`Notes::refused_page`]). Only what stops every
-    /// page alike (Hearth out of reach or unable, the session ended) ends
-    /// the round.
+    /// and saved now (an open page's own loop does its own).
     async fn send_dirty(&self, api: &Client) -> Result<(), Error> {
         for id in self.store.dirty_note_pages()? {
             if self.session_of(&id).is_some() {
@@ -158,92 +148,10 @@ impl Notes {
             }
             let Some(row) = self.store.note_page(&id)? else { continue };
             let s = PageSession::open(self.store.clone(), self.sink.clone(), &row.page)?;
-            s.close()?;
-            match s.clone().run(api.clone()).await {
-                Ok(()) => {}
-                Err(Error::Api(ApiError::Api { status, .. }))
-                    if (400..500).contains(&status) && status != 408 && status != 429 =>
-                {
-                    self.refused_page(&s, status)?;
-                }
-                Err(e) => return Err(e),
-            }
+            s.close();
+            s.clone().run(api.clone()).await?;
         }
         Ok(())
-    }
-
-    /// Hearth refused a page's unsent edits with `status`, and will go on
-    /// refusing them.
-    ///
-    /// Gone, or no longer the person's to edit (404, 410, 403): what the
-    /// device holds is kept as a new page made on the device, in a
-    /// section the person can write to, and the old page's rows go (the
-    /// lists then show what Hearth has, if anything). Nothing typed is
-    /// lost and nothing is left to be refused again.
-    ///
-    /// A page made on the device whose section is gone moves to a section
-    /// the person can write to and is made there by the next round.
-    ///
-    /// Any other refusal: the page stays as it is, unsent, and is tried
-    /// again by the next round.
-    fn refused_page(&self, s: &PageSession, status: u16) -> Result<(), Error> {
-        if !matches!(status, 403 | 404 | 410) {
-            return Ok(());
-        }
-        let held = s.held();
-        let old = s.id();
-        let Some(row) = self.store.note_page(&old)?.map(|l| l.page) else { return Ok(()) };
-        let section = self.writable_section(row.section)?;
-        if old.starts_with("local-") {
-            if section != row.section {
-                self.store.put_note_page(&NotePageRow { section, ..row })?;
-                self.sink.list_changed();
-            }
-            return Ok(());
-        }
-        if held.changed {
-            let now = hearth_core_store::now_ms();
-            let id = local_id(now);
-            // A page made on the device, holding the document as it is:
-            // the next round makes it on Hearth (PageSession::create).
-            let y = crate::ycodec::YPage::new();
-            y.seed(&held.doc);
-            self.store.put_note_page(&NotePageRow {
-                id: id.clone(),
-                section,
-                title: held.title.clone(),
-                snippet: snippet_of(&held.doc.plain_text()),
-                created: now,
-                updated: now,
-                level: 0,
-                placed: false,
-            })?;
-            self.store.put_note_body(&hearth_core_store::NoteBody {
-                id: id.clone(),
-                base_doc: serde_json::to_string(&Node::empty_doc()).unwrap_or_default(),
-                etag: String::new(),
-                path: String::new(),
-                can_edit: true,
-                base_sv: Vec::new(),
-                yseq: 0,
-                state: y.state(),
-                acked: Vec::new(),
-                dirty: true,
-            })?;
-            self.store.set_note_words(&id, &held.title, &held.doc.plain_text())?;
-        }
-        // The old page's rows, its unsent state with them: the copy holds
-        // the text now.
-        self.store.remove_note_page(&old)?;
-        self.sink.list_changed();
-        Ok(())
-    }
-
-    /// `section` when it is still there in a notebook the person can
-    /// change, else the first section that is; `section` itself when the
-    /// person has none (the page then waits on the device).
-    fn writable_section(&self, section: i64) -> Result<i64, Error> {
-        Ok(self.default_section(Some(section))?.unwrap_or(section))
     }
 
     /// Sends the queued changes in order, until Hearth cannot be reached.
@@ -323,7 +231,7 @@ impl Notes {
     pub fn new_page(&self, section: i64) -> Result<NotePageRow, Error> {
         let now = hearth_core_store::now_ms();
         let row = NotePageRow {
-            id: local_id(now),
+            id: format!("local-{now}-{:06x}", rand::random::<u32>() & 0xffffff),
             section,
             title: String::new(),
             snippet: String::new(),
@@ -486,8 +394,47 @@ impl Notes {
         src
     }
 
+    /// Reads a drawing from its file (`path` in the person's Files).
+    pub async fn read_ink(&self, api: &Client, path: &str) -> Result<Ink, Error> {
+        let dest = self.dir.join("notes-staging").join(format!("read-{}.svg", rand::random::<u64>()));
+        std::fs::create_dir_all(dest.parent().unwrap_or(&self.dir)).map_err(|e| Error::Internal(e.to_string()))?;
+        let a = api.fetch_to(&api.files_download_request(Some(path), None, None, None), &dest).await?;
+        if let Some(e) = a.refusal() {
+            let _ = std::fs::remove_file(&dest);
+            return Err(e.into());
+        }
+        let text = std::fs::read_to_string(&dest).unwrap_or_default();
+        let _ = std::fs::remove_file(&dest);
+        Ok(ink::from_svg(&text))
+    }
+
+    /// Saves a drawing: the file is read again and this device's strokes
+    /// added and erased since the last save are merged into it by id (so
+    /// another device's strokes stay), then written. Answers the drawing
+    /// as written.
+    pub async fn save_ink(
+        &self,
+        api: &Client,
+        path: &str,
+        mine: &Ink,
+        added: &HashSet<String>,
+        erased: &HashSet<String>,
+    ) -> Result<Ink, Error> {
+        let file = self.read_ink(api, path).await?;
+        let merged = ink::merge(&file, mine, added, erased);
+        let staged = self.stage(&ink::to_svg(&merged))?;
+        let len = std::fs::metadata(&staged).map(|m| m.len()).unwrap_or(0);
+        let req = api.files_upload_request(Some(path), None, Some(true), None);
+        let a = api.send_file(&req, &staged, 0, len).await;
+        let _ = std::fs::remove_file(&staged);
+        if let Some(e) = a?.refusal() {
+            return Err(e.into());
+        }
+        Ok(merged)
+    }
+
     /// Writes text to a staging file in the account's folder.
-    pub(crate) fn stage(&self, text: &str) -> Result<PathBuf, Error> {
+    fn stage(&self, text: &str) -> Result<PathBuf, Error> {
         let dir = self.dir.join("notes-staging");
         std::fs::create_dir_all(&dir).map_err(|e| Error::Internal(e.to_string()))?;
         let p = dir.join(format!("{}.svg", rand::random::<u64>()));
@@ -533,14 +480,8 @@ impl Notes {
     }
 }
 
-/// The id of a page made on the device at `now` (Hearth gives it its own
-/// once it is made there).
-fn local_id(now: i64) -> String {
-    format!("local-{now}-{:06x}", rand::random::<u32>() & 0xffffff)
-}
-
 /// FNV-1a: a short, stable name for a cached file.
-pub(crate) fn fnv(s: &str) -> u64 {
+fn fnv(s: &str) -> u64 {
     s.bytes().fold(0xcbf29ce484222325, |h, b| (h ^ u64::from(b)).wrapping_mul(0x100000001b3))
 }
 

@@ -350,7 +350,7 @@ async fn an_unsent_edit_survives_what_happens_to_the_copy() {
 
     // Keep both: the edit's own bytes go up.
     hearth.refuse_puts(false);
-    f.resolve(id, Resolution::KeepBoth).unwrap();
+    f.transfers().resolve(id, Resolution::KeepBoth).unwrap();
     send(&f, &a, None).await;
     assert_eq!(transfer(&f, id).state, TransferState::Done);
     assert_eq!(hearth.bytes(), b"my edit");
@@ -407,7 +407,7 @@ async fn a_discarded_edit_leaves_no_copy_of_it() {
     let id = edit(&f, dir.path(), b"my edit");
     send(&f, &a, None).await;
     let local = transfer(&f, id).local;
-    f.resolve(id, Resolution::Discard).unwrap();
+    f.transfers().resolve(id, Resolution::Discard).unwrap();
     assert!(!std::path::Path::new(&local).exists());
     assert!(f.copy("/a.txt").unwrap().is_none());
     let o = f.open(&a, "/a.txt", &none).await.unwrap();

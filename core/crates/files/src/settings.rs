@@ -69,10 +69,9 @@ impl Files {
 
     /// Removes every download from the device: every pin, every copy (kept
     /// or opened) and the downloads queued to keep files. Answers the
-    /// folders whose rows' marks changed. An edit made on the device that
-    /// Hearth does not have yet is not among them: it waits in a file of
-    /// its own until it is sent (offline.rs, `save_edit`), so nothing
-    /// unsent is lost.
+    /// folders whose rows' marks changed. A copy an upload still reads (an
+    /// edit made on the device, not on Hearth yet) stays until it is sent,
+    /// as an opened copy: nothing unsent is lost.
     pub fn remove_all_downloads(&self) -> Result<Vec<String>, Error> {
         let mut dirs: Vec<String> = Vec::new();
         for (path, _) in self.store.pins()? {
@@ -82,6 +81,10 @@ impl Files {
         self.store.cancel_queued_downloads("keep")?;
         for c in self.store.all_copies()? {
             let file = self.copy_file(&c);
+            if self.store.upload_reads(&file.display().to_string())? {
+                self.store.put_copy(&hearth_core_store::Copy { kept: false, ..c })?;
+                continue;
+            }
             let _ = std::fs::remove_file(file);
             self.store.remove_copy(&c.path)?;
             dirs.push(hearth_core_store::parent_of(&c.path));

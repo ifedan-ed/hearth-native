@@ -828,7 +828,7 @@ impl Hearth {
 
     /// Stops a transfer.
     pub fn cancel_transfer(&self, id: i64) -> Result<(), CoreError> {
-        self.files()?.cancel(id)?;
+        self.files()?.transfers().cancel(id)?;
         self.observer.transfers_changed();
         Ok(())
     }
@@ -847,7 +847,7 @@ impl Hearth {
             Resolution::Replace => transfers::Resolution::Replace,
             Resolution::Discard => transfers::Resolution::Discard,
         };
-        self.files()?.resolve(id, how)?;
+        self.files()?.transfers().resolve(id, how)?;
         self.observer.transfers_changed();
         Ok(())
     }

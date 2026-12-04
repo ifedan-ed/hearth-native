@@ -223,17 +223,15 @@ impl Store {
         )?)
     }
 
-    /// The uploads to `remote` that Hearth does not have yet (waiting, under
-    /// way, failed or in conflict), oldest first: the edits of one file
-    /// are settled against each other by these.
-    pub fn pending_uploads(&self, remote: &str) -> Result<Vec<Transfer>, Error> {
-        let conn = self.conn();
-        let mut st = conn.prepare_cached(&format!(
-            "SELECT {COLS} FROM transfers WHERE kind = 'upload' AND remote = ?1
-                 AND state IN ('queued', 'failed', 'conflict') ORDER BY id"
-        ))?;
-        let rows = st.query_map([remote], transfer_of)?;
-        Ok(rows.collect::<Result<_, _>>()?)
+    /// Whether an upload not finished yet sends the file `local` (an edit
+    /// of a copy, which must stay until Hearth has it).
+    pub fn upload_reads(&self, local: &str) -> Result<bool, Error> {
+        Ok(self.conn().query_row(
+            "SELECT EXISTS (SELECT 1 FROM transfers WHERE kind = 'upload' AND local = ?1
+                 AND state IN ('queued', 'failed', 'conflict'))",
+            [local],
+            |r| r.get(0),
+        )?)
     }
 
     /// The queued download of `remote`, if one is waiting.
