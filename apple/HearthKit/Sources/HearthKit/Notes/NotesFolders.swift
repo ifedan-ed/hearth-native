@@ -157,8 +157,9 @@ extension NotesModel {
 
     /// Runs a folder change: the folders and the list are read again
     /// whatever happened (a refusal puts Hearth's tree back), and a
-    /// refusal is said once.
-    private func folderChange<T>(_ change: () async throws -> T) async -> T? {
+    /// refusal is said once. The change's result crosses from the core's
+    /// call back to the main actor, so it is Sendable (a scope, or none).
+    private func folderChange<T: Sendable>(_ change: () async throws -> T) async -> T? {
         defer {
             reloadBooks()
             show(scope)
