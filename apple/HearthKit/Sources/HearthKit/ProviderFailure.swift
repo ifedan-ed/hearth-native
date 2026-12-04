@@ -27,6 +27,21 @@ public enum ProviderFailure: Equatable, Sendable {
     /// stays as it was and the system tries again later.
     case cannotSynchronize
 
+    /// What the Files app is told after the extension sent an upload and
+    /// the transfer stands in `state` (nil: no such transfer any more):
+    /// nil only when Hearth has the bytes. Anything else is a failure the
+    /// Files app must hear of, or it shows the edit as saved and later
+    /// puts Hearth's version over it: still waiting (Hearth out of reach)
+    /// is tried again later; refused, in conflict or stopped stays the
+    /// person's to settle in the app.
+    public static func afterUpload(_ state: TransferState?) -> ProviderFailure? {
+        switch state {
+        case .done: nil
+        case .queued: .serverUnreachable
+        case .failed, .conflict, .cancelled, nil: .cannotSynchronize
+        }
+    }
+
     /// The case for an error the extension met.
     public static func of(_ error: any Error) -> ProviderFailure {
         guard let e = error as? CoreError else { return .cannotSynchronize }

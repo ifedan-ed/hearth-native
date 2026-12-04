@@ -122,7 +122,7 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension, 
                 }
                 guard let url else { throw NSFileProviderError(.noSuchItem) }
                 let ids = try queueUploads(core: core, files: [Self.named(url, name)], into: dir)
-                _ = try await core.runTransfers(budgetMs: 600_000, only: ids)
+                for id in ids { try await Self.send(id, core: core) }
                 _ = try await core.refreshFolder(path: dir)
                 let path = dir == "/" ? "/\(name)" : "\(dir)/\(name)"
                 guard let e = try core.fileEntry(path: path) else { throw NSFileProviderError(.serverUnreachable) }
@@ -166,12 +166,7 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension, 
                 if changedFields.contains(.contents), let newContents {
                     // Replaces only the version the edit started from.
                     let transfer = try core.saveEdit(path: e.path, local: newContents.path)
-                    _ = try await core.runTransfers(budgetMs: 600_000, only: [transfer])
-                    if let t = try core.transfers().first(where: { $0.id == transfer }), t.state == .conflict {
-                        // The app shows the conflict to settle; the Files
-                        // app keeps Hearth's version meanwhile.
-                        throw NSFileProviderError(.cannotSynchronize)
-                    }
+                    try await Self.send(transfer, core: core)
                     e = catalog.item(id) ?? e
                 }
                 completionHandler(Item(e, parent: catalog.parentIdentifier(e)), [], false, nil)
@@ -203,6 +198,29 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension, 
 
     // MARK: Helpers
 
+    /// Sends one upload now and throws unless Hearth took it: the Files
+    /// app is told an item is saved only when it is (ProviderFailure
+    /// .afterUpload). The core keeps the bytes meanwhile (a conflict or a
+    /// refusal is settled in the app; a waiting one is sent later).
+    private static func send(_ transfer: Int64, core: Hearth) async throws {
+        _ = try await core.runTransfers(budgetMs: 600_000, only: [transfer])
+        let state = try core.transfers().first(where: { $0.id == transfer })?.state
+        if let failure = ProviderFailure.afterUpload(state) { throw providerError(failure) }
+    }
+
+    /// The Files app's own error for a failure's case.
+    static func providerError(_ failure: ProviderFailure) -> NSFileProviderError {
+        let code: NSFileProviderError.Code = switch failure {
+        case .serverUnreachable: .serverUnreachable
+        case .notAuthenticated: .notAuthenticated
+        case .noSuchItem: .noSuchItem
+        case .filenameCollision: .filenameCollision
+        case .insufficientQuota: .insufficientQuota
+        case .cannotSynchronize: .cannotSynchronize
+        }
+        return NSFileProviderError(code)
+    }
+
     static func id(_ identifier: NSFileProviderItemIdentifier) -> String {
         identifier == .rootContainer ? ProviderCatalog.root : identifier.rawValue
     }
@@ -222,15 +240,7 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension, 
     static func error(_ e: Error, _ operation: String = "call") -> Error {
         Diagnostics.record("files", operation, e)
         if (e as NSError).domain == NSFileProviderErrorDomain { return e }
-        let code: NSFileProviderError.Code = switch ProviderFailure.of(e) {
-        case .serverUnreachable: .serverUnreachable
-        case .notAuthenticated: .notAuthenticated
-        case .noSuchItem: .noSuchItem
-        case .filenameCollision: .filenameCollision
-        case .insufficientQuota: .insufficientQuota
-        case .cannotSynchronize: .cannotSynchronize
-        }
-        return NSFileProviderError(code)
+        return providerError(ProviderFailure.of(e))
     }
 }
 

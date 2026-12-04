@@ -177,15 +177,18 @@ class HearthDocumentsProvider : DocumentsProvider() {
         val draft = Uploads.stage(core, documentId.substringAfterLast('/'))
         if (opened != null && !mode.contains('t')) File(opened.local).copyTo(draft, overwrite = true) else draft.createNewFile()
         return ParcelFileDescriptor.open(draft, pfdMode, writes) { e ->
-            if (e == null) {
+            if (e != null) {
+                // The writer gave up: nothing to save.
+                draft.delete()
+            } else {
                 try {
-                    core.saveEdit(documentId, draft.path)
+                    Uploads.saveDraft(core, documentId, draft)
                     Work.transfers(context!!)
                 } catch (x: CoreException) {
-                    Log.w(TAG, "save $documentId", x)
+                    // The core took nothing: what was written stays in staging.
+                    Log.w(TAG, "save $documentId: kept at ${draft.path}", x)
                 }
             }
-            draft.delete()
         }
     }
 

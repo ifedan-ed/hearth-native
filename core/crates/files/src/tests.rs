@@ -4,6 +4,7 @@
 use super::*;
 use hearth_core_api::{AppId, Client};
 use hearth_core_store::TransferState;
+use hearth_core_transfers::Resolution;
 use std::sync::Mutex;
 use std::time::Duration;
 use wiremock::matchers::{header, method, path, query_param};
@@ -236,4 +237,179 @@ async fn a_listing_waits_for_the_changes_made_offline() {
         ["b.txt"]
     );
     assert!(f.pending().unwrap().is_empty());
+}
+
+/// A Hearth holding one file, /a.txt: listed, fetched, and replaced by a
+/// PUT unless it is told to refuse them as changed (412).
+#[derive(Clone)]
+struct OneFile(Arc<Mutex<(String, Vec<u8>, bool)>>);
+
+impl OneFile {
+    fn new(etag: &str, bytes: &[u8]) -> Self {
+        OneFile(Arc::new(Mutex::new((etag.into(), bytes.to_vec(), false))))
+    }
+    /// Someone else changes the file on Hearth.
+    fn change(&self, etag: &str, bytes: &[u8]) {
+        let mut g = self.0.lock().unwrap();
+        (g.0, g.1) = (etag.into(), bytes.to_vec());
+    }
+    fn refuse_puts(&self, on: bool) {
+        self.0.lock().unwrap().2 = on;
+    }
+    fn bytes(&self) -> Vec<u8> {
+        self.0.lock().unwrap().1.clone()
+    }
+}
+
+impl Respond for OneFile {
+    fn respond(&self, r: &Request) -> ResponseTemplate {
+        let mut g = self.0.lock().unwrap();
+        match (r.method.as_str(), r.url.path()) {
+            ("GET", "/api/v1/files/list") => {
+                ResponseTemplate::new(200).set_body_json(listing("/", &[item("/a.txt", false, &g.0)]))
+            }
+            ("GET", "/api/v1/files/content") => {
+                ResponseTemplate::new(200).insert_header("ETag", format!("\"{}\"", g.0)).set_body_bytes(g.1.clone())
+            }
+            ("PUT", "/api/v1/files/content") if g.2 => ResponseTemplate::new(412)
+                .set_body_json(serde_json::json!({"status": 412, "code": "changed", "message": "Changed"})),
+            ("PUT", "/api/v1/files/content") => {
+                g.1 = r.body.clone();
+                g.0 = format!("sent{}", g.1.len());
+                ResponseTemplate::new(200).set_body_json(item("/a.txt", false, &g.0))
+            }
+            _ => ResponseTemplate::new(404),
+        }
+    }
+}
+
+/// /a.txt opened on the device (its copy holds Hearth's bytes), against a
+/// [`OneFile`] Hearth.
+async fn opened(hearth: &OneFile, dir: &std::path::Path) -> (MockServer, Files, Client) {
+    let s = MockServer::start().await;
+    Mock::given(wiremock::matchers::any()).respond_with(hearth.clone()).mount(&s).await;
+    let f = files(dir);
+    let a = api(&s);
+    f.refresh(&a, "/").await.unwrap();
+    f.open(&a, "/a.txt", &none).await.unwrap();
+    (s, f, a)
+}
+
+/// Saves `bytes` as an edit of /a.txt, as a file browser hands them over.
+fn edit(f: &Files, dir: &std::path::Path, bytes: &[u8]) -> i64 {
+    let draft = dir.join("draft");
+    std::fs::write(&draft, bytes).unwrap();
+    f.save_edit("/a.txt", &draft).unwrap()
+}
+
+/// Runs the transfers (all, or one) and tells Files what finished.
+async fn send(f: &Files, a: &Client, only: Option<i64>) {
+    let only = only.map(|id| vec![id]);
+    let r = f.transfers().run(a, Duration::from_secs(10), only.as_deref(), &none).await.unwrap();
+    for fin in &r.finished {
+        f.finished(fin).unwrap();
+    }
+}
+
+fn transfer(f: &Files, id: i64) -> hearth_core_store::Transfer {
+    f.store().transfer(id).unwrap().unwrap()
+}
+
+/// An edit Hearth has not taken (the file changed there too: a conflict)
+/// survives everything done to the file's copy meanwhile: Hearth's newer
+/// version fetched over it, the file gone from Hearth, every download
+/// removed. Keep both then sends the edit, not Hearth's own bytes. The
+/// upload once read the copy itself, which each of these replaced or
+/// deleted.
+#[tokio::test]
+async fn an_unsent_edit_survives_what_happens_to_the_copy() {
+    let hearth = OneFile::new("e1", b"hello");
+    let dir = tempfile::tempdir().unwrap();
+    let (_s, f, a) = opened(&hearth, dir.path()).await;
+    hearth.change("e2", b"theirs");
+    hearth.refuse_puts(true);
+    let id = edit(&f, dir.path(), b"my edit");
+    send(&f, &a, None).await;
+    assert_eq!(transfer(&f, id).state, TransferState::Conflict);
+    let held = || std::fs::read(transfer(&f, id).local).ok();
+
+    // The folder is listed again and the file opened: Hearth's version.
+    f.refresh(&a, "/").await.unwrap();
+    let o = f.open(&a, "/a.txt", &none).await.unwrap();
+    assert_eq!(std::fs::read(&o.local).unwrap(), b"theirs");
+    assert_eq!(held().as_deref(), Some(&b"my edit"[..]), "the edit after Hearth's version was fetched");
+
+    // The file leaves Hearth (renamed or deleted there).
+    f.forget_bytes("/a.txt").unwrap();
+    assert_eq!(held().as_deref(), Some(&b"my edit"[..]), "the edit after the file left Hearth");
+
+    // Every download removed.
+    f.open(&a, "/a.txt", &none).await.unwrap();
+    f.remove_all_downloads().unwrap();
+    assert_eq!(held().as_deref(), Some(&b"my edit"[..]), "the edit after every download was removed");
+
+    // Keep both: the edit's own bytes go up.
+    hearth.refuse_puts(false);
+    f.resolve(id, Resolution::KeepBoth).unwrap();
+    send(&f, &a, None).await;
+    assert_eq!(transfer(&f, id).state, TransferState::Done);
+    assert_eq!(hearth.bytes(), b"my edit");
+    assert!(held().is_none(), "the edit's file goes once Hearth has it");
+}
+
+/// Two saves of one file before either is sent: each upload sends the
+/// whole of its own version (the first once sent the first bytes of the
+/// second, cut at its own length). When the later one reaches Hearth the
+/// earlier is dropped; when the earlier one does, the later follows it
+/// instead of meeting it as a conflict. The copy ends as Hearth's file.
+#[tokio::test]
+async fn two_saves_of_one_file_each_send_their_own_bytes() {
+    // The later save reaches Hearth first.
+    let hearth = OneFile::new("e1", b"hello");
+    let dir = tempfile::tempdir().unwrap();
+    let (_s, f, a) = opened(&hearth, dir.path()).await;
+    let first = edit(&f, dir.path(), b"one");
+    let second = edit(&f, dir.path(), b"the second version");
+    let t1 = transfer(&f, first);
+    assert_eq!((std::fs::read(&t1.local).unwrap(), t1.size), (b"one".to_vec(), 3), "the first upload's own bytes");
+    send(&f, &a, Some(second)).await;
+    assert_eq!(hearth.bytes(), b"the second version");
+    assert_eq!(transfer(&f, first).state, TransferState::Cancelled, "the earlier save is not sent over the later");
+    assert!(!std::path::Path::new(&t1.local).exists());
+    let c = f.copy("/a.txt").unwrap().unwrap();
+    assert_eq!((c.etag.as_str(), std::fs::read(f.copy_file(&c)).unwrap()), ("sent18", b"the second version".to_vec()));
+
+    // The earlier save reaches Hearth first.
+    let hearth = OneFile::new("e1", b"hello");
+    let dir = tempfile::tempdir().unwrap();
+    let (_s, f, a) = opened(&hearth, dir.path()).await;
+    let first = edit(&f, dir.path(), b"one");
+    let second = edit(&f, dir.path(), b"the second version");
+    send(&f, &a, Some(first)).await;
+    assert_eq!(hearth.bytes(), b"one");
+    assert_eq!(transfer(&f, second).base_etag, "sent3", "the later save replaces the earlier one's version");
+    let c = f.copy("/a.txt").unwrap().unwrap();
+    assert_eq!(std::fs::read(f.copy_file(&c)).unwrap(), b"the second version", "the copy still shows the latest save");
+    send(&f, &a, None).await;
+    assert_eq!(hearth.bytes(), b"the second version");
+    let c = f.copy("/a.txt").unwrap().unwrap();
+    assert_eq!((c.etag.as_str(), std::fs::read(f.copy_file(&c)).unwrap()), ("sent18", b"the second version".to_vec()));
+}
+
+/// A discarded edit leaves nothing behind: its file goes, and the copy
+/// that showed it (bytes Hearth never got) goes too.
+#[tokio::test]
+async fn a_discarded_edit_leaves_no_copy_of_it() {
+    let hearth = OneFile::new("e1", b"hello");
+    let dir = tempfile::tempdir().unwrap();
+    let (_s, f, a) = opened(&hearth, dir.path()).await;
+    hearth.refuse_puts(true);
+    let id = edit(&f, dir.path(), b"my edit");
+    send(&f, &a, None).await;
+    let local = transfer(&f, id).local;
+    f.resolve(id, Resolution::Discard).unwrap();
+    assert!(!std::path::Path::new(&local).exists());
+    assert!(f.copy("/a.txt").unwrap().is_none());
+    let o = f.open(&a, "/a.txt", &none).await.unwrap();
+    assert_eq!(std::fs::read(&o.local).unwrap(), b"hello");
 }

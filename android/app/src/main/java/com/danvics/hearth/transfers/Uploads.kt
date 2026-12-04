@@ -3,6 +3,7 @@ package com.danvics.hearth.transfers
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
+import com.danvics.hearth.core.CoreException
 import com.danvics.hearth.core.HearthInterface
 import java.io.File
 
@@ -29,6 +30,23 @@ object Uploads {
     /** Queues a file already in staging (the camera's picture). */
     fun queueStaged(context: Context, core: HearthInterface, file: File, dir: String, name: String): Long =
         core.upload(file.path, true, dir, name, false).also { Work.transfers(context) }
+
+    /**
+     * Hands the core what was written to [draft] (a file in staging) as
+     * an edit of [path]. The draft is deleted only once the core holds the
+     * bytes in a file of its own (saveEdit). When the core cannot take
+     * them as an edit of that file (it is no longer known on the device:
+     * moved or deleted meanwhile), the draft itself is queued as a file of
+     * that name in the same folder, never over one that is there (a taken
+     * name is a conflict the person settles), and goes when it is sent.
+     * Throws when that fails too: the draft then stays where it is.
+     */
+    fun saveDraft(core: HearthInterface, path: String, draft: File): Long =
+        try {
+            core.saveEdit(path, draft.path).also { draft.delete() }
+        } catch (e: CoreException) {
+            core.upload(draft.path, true, path.substringBeforeLast('/').ifEmpty { "/" }, path.substringAfterLast('/'), false)
+        }
 
     /** A new file in staging for [name]. */
     fun stage(core: HearthInterface, name: String): File {

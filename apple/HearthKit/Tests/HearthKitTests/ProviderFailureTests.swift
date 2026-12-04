@@ -29,6 +29,18 @@ struct ProviderFailureTests {
         #expect(refused(502) == .serverUnreachable)
     }
 
+    /// Only an upload Hearth took is reported as saved: one that failed
+    /// (quota, a read-only share) or still waits was once reported as
+    /// saved too.
+    @Test func onlyAFinishedUploadIsSaved() {
+        #expect(ProviderFailure.afterUpload(.done) == nil)
+        #expect(ProviderFailure.afterUpload(.queued) == .serverUnreachable)
+        #expect(ProviderFailure.afterUpload(.failed) == .cannotSynchronize)
+        #expect(ProviderFailure.afterUpload(.conflict) == .cannotSynchronize)
+        #expect(ProviderFailure.afterUpload(.cancelled) == .cannotSynchronize)
+        #expect(ProviderFailure.afterUpload(nil) == .cannotSynchronize)
+    }
+
     @Test func anyOtherErrorIsNotPassedThrough() {
         #expect(ProviderFailure.of(URLError(.badURL)) == .cannotSynchronize)
     }
