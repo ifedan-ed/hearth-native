@@ -91,10 +91,11 @@ class WebViews(private val context: Context, private val host: String) {
         view.addJavascriptInterface(place.scroll, "HearthApp")
         view.webChromeClient = object : WebChromeClient() {
             // The page's errors in the device's log (hearth.web), where a
-            // web screen that fails on a phone can be read.
+            // web screen that fails on a phone can be read, without the
+            // addresses they came with (WebConsole).
             override fun onConsoleMessage(m: ConsoleMessage): Boolean {
                 if (m.messageLevel() == ConsoleMessage.MessageLevel.ERROR || m.messageLevel() == ConsoleMessage.MessageLevel.WARNING) {
-                    Log.w("hearth.web", "${m.message()} (${m.sourceId()}:${m.lineNumber()})")
+                    Log.w("hearth.web", WebConsole.line(m.message(), m.sourceId(), m.lineNumber()))
                 }
                 return true
             }

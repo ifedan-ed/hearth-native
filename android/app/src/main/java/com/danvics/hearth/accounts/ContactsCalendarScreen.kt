@@ -198,7 +198,7 @@ private fun openSystem(context: android.content.Context, intent: Intent) {
     try {
         context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     } catch (e: android.content.ActivityNotFoundException) {
-        android.util.Log.i("hearth.accounts", "no app for $intent")
+        android.util.Log.i("hearth.accounts", "no app for ${intent.action}")
     }
 }
 
