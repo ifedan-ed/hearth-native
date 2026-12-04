@@ -38,6 +38,12 @@ object Timings {
         Trace.beginAsyncSection(name, 0)
     }
 
+    /** Forgets the span [name] without ending it (it can no longer end:
+     *  its screen went). */
+    fun drop(name: String) {
+        if (started.remove(name) != null) Trace.endAsyncSection(name, 0)
+    }
+
     /** Ends the span [name], if it was started and not ended yet. */
     fun end(name: String) {
         val t0 = started.remove(name) ?: return

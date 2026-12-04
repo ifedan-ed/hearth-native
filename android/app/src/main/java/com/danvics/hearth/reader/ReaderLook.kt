@@ -6,8 +6,9 @@ import org.readium.r2.navigator.epub.EpubPreferences
 import org.readium.r2.navigator.preferences.Theme
 
 /** The reader's page as the person set it on this device (Aa): the
- *  theme and the text size, kept in SharedPreferences "reader". */
-data class ReaderLook(val theme: String, val size: Double) {
+ *  theme, the text size, and scroll or pages (scroll, as the web reads
+ *  by default), kept in SharedPreferences "reader". */
+data class ReaderLook(val theme: String, val size: Double, val scroll: Boolean = true) {
     /** Readium's preferences for it ([dark]: the system's dark mode, for
      *  the theme that follows the system). */
     fun preferences(dark: Boolean) = EpubPreferences(
@@ -18,6 +19,7 @@ data class ReaderLook(val theme: String, val size: Double) {
             else -> if (dark) Theme.DARK else Theme.LIGHT
         },
         fontSize = size,
+        scroll = scroll,
     )
 
     /** One step larger or smaller, within the sizes offered. */
@@ -28,6 +30,7 @@ data class ReaderLook(val theme: String, val size: Double) {
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit {
             putString("theme", theme)
             putFloat("size", size.toFloat())
+            putBoolean("scroll", scroll)
         }
     }
 
@@ -43,7 +46,7 @@ data class ReaderLook(val theme: String, val size: Double) {
 
         fun of(context: Context): ReaderLook {
             val p = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
-            return ReaderLook(p.getString("theme", AUTO) ?: AUTO, p.getFloat("size", 1f).toDouble())
+            return ReaderLook(p.getString("theme", AUTO) ?: AUTO, p.getFloat("size", 1f).toDouble(), p.getBoolean("scroll", true))
         }
     }
 }

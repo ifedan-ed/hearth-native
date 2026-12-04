@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.res.Configuration
 import android.os.Bundle
 import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.activity.enableEdgeToEdge
@@ -24,6 +25,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -55,8 +57,6 @@ import kotlinx.coroutines.withContext
 import org.readium.r2.navigator.Decoration
 import org.readium.r2.navigator.epub.EpubNavigatorFactory
 import org.readium.r2.navigator.epub.EpubNavigatorFragment
-import org.readium.r2.navigator.input.InputListener
-import org.readium.r2.navigator.input.TapEvent
 import org.readium.r2.navigator.util.DirectionalNavigationAdapter
 import org.readium.r2.shared.ExperimentalReadiumApi
 import org.readium.r2.shared.publication.Locator
@@ -78,7 +78,6 @@ class ReaderActivity : FragmentActivity() {
         viewModelFactory { initializer { ReaderModel(application, core, fileId) } }
     }
 
-    private var chrome by mutableStateOf(true)
     private var sheet by mutableStateOf(Sheet.None)
     private var look by mutableStateOf(ReaderLook(ReaderLook.AUTO, 1.0))
     private val snackbar = SnackbarHostState()
@@ -112,12 +111,14 @@ class ReaderActivity : FragmentActivity() {
         val root = FrameLayout(this)
         val pages = FragmentContainerView(this).apply { id = R.id.reader_pages }
         root.addView(pages, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        // The text keeps clear of the system's bars (the page's colour runs under them).
-        ViewCompat.setOnApplyWindowInsetsListener(pages) { v, insets ->
-            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
-            v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+        // The text keeps clear of the system's bars and of the reader's
+        // own (always shown, as the web's): the page's colour runs under them.
+        ViewCompat.setOnApplyWindowInsetsListener(pages) { _, insets ->
+            systemBars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+            fitPages()
             insets
         }
+        this.pages = pages
         val primary = runCatching { core.account()?.primary }.getOrNull().orEmpty()
         root.addView(
             ComposeView(this).apply { setContent { HearthTheme(primary) { Top() } } },
@@ -134,15 +135,14 @@ class ReaderActivity : FragmentActivity() {
         setContentView(root)
         paintBackground()
         Timings.step(LibraryModel.OPEN_SPAN, "activity-made")
+        Loaded.shown = this
+        // A jump left unfinished by an earlier reader ends nowhere.
+        Timings.drop(LibraryModel.JUMP_SPAN)
 
         lifecycleScope.launch {
             // The book ready: the navigator, once (a turned screen has it).
             androidx.compose.runtime.snapshotFlow { model.ready }.collect { ready ->
-                if (ready && navigator == null) {
-                    show()
-                    // The page whole: the bar comes back with a tap.
-                    chrome = false
-                }
+                if (ready && navigator == null) show()
                 if (ready) follow()
             }
         }
@@ -172,23 +172,22 @@ class ReaderActivity : FragmentActivity() {
         if (following) return
         val nav = navigator ?: return
         following = true
-        // Sides turn the page; the middle shows or hides the bar.
+        // Sides turn the page.
         nav.addInputListener(DirectionalNavigationAdapter(nav, animatedTransition = true))
-        nav.addInputListener(object : InputListener {
-            override fun onTap(event: TapEvent): Boolean {
-                chrome = !chrome
-                return true
-            }
-        })
-        var first = true
+        // Readium's places: first the locator it was given (its state's
+        // starting value), then, once the page is drawn, where it really
+        // went (100 ms later: its debounce). Both are the opening, not a
+        // move of the person's: nothing is saved for them.
+        var settled = false
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 nav.currentLocator.collect { loc ->
-                    // Readium tells the place 100 ms after it settles
-                    // (EpubNavigatorFragment's debounce): logged apart.
-                    if (first) Timings.end(LibraryModel.PLACED_SPAN)
-                    model.located(loc, initial = first) { nav.firstVisibleElementLocator()?.text?.highlight }
-                    first = false
+                    val initial = !settled
+                    if (pageShown && !settled) {
+                        settled = true
+                        Timings.end(LibraryModel.PLACED_SPAN)
+                    }
+                    model.located(loc, initial = initial) { nav.firstVisibleElementLocator()?.text?.highlight }
                     jumpingTo?.let { if (it.href == loc.href) { Timings.end(LibraryModel.JUMP_SPAN); jumpingTo = null } }
                 }
             }
@@ -278,7 +277,7 @@ class ReaderActivity : FragmentActivity() {
     private fun Top() {
         val b = model.book
         ReaderBar(
-            shown = chrome || !model.ready,
+            modifier = Modifier.onSizeChanged { topBar = it.height; fitPages() },
             title = b?.title ?: intent.getStringExtra(TITLE).orEmpty(),
             onBack = { finish() },
             onContents = { sheet = Sheet.Contents },
@@ -315,7 +314,8 @@ class ReaderActivity : FragmentActivity() {
         val mine = aloud?.takeIf { it.fileId == fileId }
         Box {
             ReaderFoot(
-                shown = chrome && model.ready,
+                shown = model.ready,
+                modifier = Modifier.onSizeChanged { footBar = it.height; fitPages() },
                 chapter = model.chapter?.let { c -> b?.toc?.lastOrNull { it.chapter <= c }?.title ?: b?.chapters?.getOrNull(c.toInt())?.title }.orEmpty(),
                 percent = model.percent.toInt().coerceIn(0, 100),
                 aloud = mine,
@@ -362,15 +362,40 @@ class ReaderActivity : FragmentActivity() {
     override fun onDestroy() {
         // Leaving the book ends its read aloud (the screen turned off does not).
         if (isFinishing && ::core.isInitialized && Aloud.state.value?.fileId == fileId) Aloud.stop()
+        if (Loaded.shown === this) Loaded.shown = null
         super.onDestroy()
     }
 
-    /** The first page drawn: the book's opening span ends. */
+    /** A page drawn in this activity's navigator. */
+    private var pageShown = false
+
+    /** A page drawn: the first ends the book's opening span. An object,
+     *  as the navigator's factory outlives a turned screen's activity:
+     *  it tells the activity shown now ([shown]), never an old one. */
     private object Loaded : EpubNavigatorFragment.PaginationListener {
+        var shown: ReaderActivity? = null
+
         override fun onPageLoaded() {
+            shown?.pageShown = true
             Timings.end(LibraryModel.OPEN_SPAN)
             // A chapter not yet loaded by the pager drawn at its place.
             Timings.step(LibraryModel.JUMP_SPAN, "page-loaded")
+        }
+    }
+
+    private lateinit var pages: View
+    private var systemBars = androidx.core.graphics.Insets.NONE
+    private var topBar = 0
+    private var footBar = 0
+
+    /** The pages between the bars (the reader's, or the system's where
+     *  they are taller): set again only when a height changes. */
+    private fun fitPages() {
+        if (!::pages.isInitialized) return
+        val top = maxOf(systemBars.top, topBar)
+        val bottom = maxOf(systemBars.bottom, footBar)
+        if (pages.paddingTop != top || pages.paddingBottom != bottom || pages.paddingLeft != systemBars.left || pages.paddingRight != systemBars.right) {
+            pages.setPadding(systemBars.left, top, systemBars.right, bottom)
         }
     }
 

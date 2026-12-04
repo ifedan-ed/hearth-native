@@ -105,7 +105,18 @@ class ReadAloudPlayerTest {
                 until { synchronized(engine.said) { engine.said.size } > before || p.state.value.ended }
             }
             assertEquals(3L, p.state.value.piece!!.chapter)
-            assertTrue(engine.said.last().startsWith("On the third night"))
+            // Chapter Two from its start: its heading, and the first
+            // sentence after it (one piece, or two when the heading is
+            // a piece of its own).
+            var said = synchronized(engine.said) { engine.said.last() }
+            assertTrue(said, said.startsWith("Two: The Lamp"))
+            if (!said.contains("On the third night")) {
+                val heard = synchronized(engine.said) { engine.said.size }
+                withContext(Dispatchers.Main) { engine.finish() }
+                until { synchronized(engine.said) { engine.said.size } > heard }
+                said = synchronized(engine.said) { engine.said.last() }
+            }
+            assertTrue(said, said.contains("On the third night"))
 
             // Stopped: no piece, and the engine quiet.
             withContext(Dispatchers.Main) { p.stop() }

@@ -75,6 +75,9 @@ class LibraryFlowTest {
         Device.signedOut()
         Device.resetStandin()
         SpeechEngines.make = { TimedSpeech() }
+        // The reader's look as new (an earlier run's Aa left its size).
+        InstrumentationRegistry.getInstrumentation().targetContext
+            .getSharedPreferences("reader", android.content.Context.MODE_PRIVATE).edit().clear().commit()
     }
 
     @After fun quiet() {
@@ -105,14 +108,8 @@ class LibraryFlowTest {
         }
     }
 
-    /** The reader's bar, brought by a tap on the page's middle when hidden. */
-    private fun bar() {
-        if (compose.onAllNodes(hasTestTag("reader-contents")).fetchSemanticsNodes().isEmpty()) {
-            val d = InstrumentationRegistry.getInstrumentation().targetContext.resources.displayMetrics
-            Device.readShell("input tap ${d.widthPixels / 2} ${d.heightPixels / 2}")
-        }
-        compose.until("reader-contents")
-    }
+    /** The reader's bar (always shown, as the web's). */
+    private fun bar() = compose.until("reader-contents")
 
     @Test
     fun shelfBookAndReadAloud() {
@@ -163,7 +160,6 @@ class LibraryFlowTest {
 
             // Read aloud from the sentence on screen; its highlight moves on.
             bar()
-            Device.shot("reader-bar")
             compose.onNodeWithTag("reader-aloud").performClick()
             compose.until("aloud-bar")
             waitFor("aloud-start") { Aloud.state.value?.piece != null }
@@ -199,6 +195,12 @@ class LibraryFlowTest {
             compose.onNodeWithTag("reader-look").performClick()
             compose.until("look")
             Device.shot("reader-look")
+            // Pages instead of scroll: the same chapter, laid out in pages.
+            compose.onNodeWithTag("layout:pages").performClick()
+            Device.readShell("input keyevent 4")
+            compose.waitUntil(WAIT) { compose.onAllNodes(hasTestTag("look")).fetchSemanticsNodes().isEmpty() }
+            waitFor("pages") { firstWords() != null }
+            Device.shot("reader-pages")
             Device.readShell("input keyevent 4")
             Device.screencap("library")
         }

@@ -402,18 +402,20 @@ tap_desc() {
 
 # The Library's steps on the installed app, signed in (StartupPrepare),
 # five rounds: the Library tab (its shelf from the device), the book
-# opened (to its first page drawn), Contents' jump to chapter Two (to its
+# opened (to its first page drawn), Contents' jump to the other chapter (to its
 # page shown), back to the shelf and Home. The app's spans go to the log.
 library_steps() {
-  local size; size=$(adb shell wm size | tr -d '\r' | sed -n 's/.*: \([0-9]*\)x\([0-9]*\)$/\1 \2/p' | tail -1)
-  read -r sw sh <<<"$size"
-  for _ in 1 2 3 4 5; do
+  # The jump goes to the other chapter each round: the place is saved
+  # where the last one ended, and a jump to the chapter shown moves
+  # nothing (Readium tells no new place, so nothing would be measured).
+  local i target
+  for i in 1 2 3 4 5; do
+    if [ $((i % 2)) = 1 ]; then target="Two: The Lamp"; else target="One: The Quay"; fi
     tap Library last || true; sleep 2
     tap "Harbour Lights" last || true; sleep 4
-    # The page's middle brings the bar.
-    adb shell input tap $((sw / 2)) $((sh / 2)); sleep 1
+    # The bar is always shown.
     tap_desc Contents || true; sleep 2
-    tap "Two: The Lamp" || true; sleep 3
+    tap "$target" || true; sleep 3
     adb shell input keyevent KEYCODE_BACK; sleep 2
     tap Home last || true; sleep 1
   done

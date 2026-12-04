@@ -6,6 +6,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -44,18 +45,18 @@ import com.danvics.hearth.R
 import com.danvics.hearth.aloud.AloudState
 import com.danvics.hearth.core.BookTocEntry
 
-/** The reader's bar: back, the title, Contents, Aa and Read aloud; shown
- *  and hidden by a tap on the page's middle. */
+/** The reader's bar: back, the title, Contents, Aa and Read aloud;
+ *  always shown, as the web's (the pages are laid out below it). */
 @Composable
 fun ReaderBar(
-    shown: Boolean,
     title: String,
     onBack: () -> Unit,
     onContents: () -> Unit,
     onLook: () -> Unit,
     onAloud: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    AnimatedVisibility(shown, enter = fadeIn(), exit = fadeOut()) {
+    Box(modifier) {
         Surface(color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth().testTag("reader-bar")) {
             Row(Modifier.statusBarsPadding().heightIn(min = 56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onBack, modifier = Modifier.testTag("reader-back")) {
@@ -94,7 +95,8 @@ fun ReaderFoot(
     onToggle: () -> Unit,
     onNext: () -> Unit,
     onStop: () -> Unit,
-) {
+    modifier: Modifier = Modifier,
+) = Box(modifier) {
     if (aloud != null && !aloud.ended) {
         Surface(color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth().testTag("aloud-bar")) {
             Row(
@@ -119,7 +121,7 @@ fun ReaderFoot(
                 }
             }
         }
-        return
+        return@Box
     }
     AnimatedVisibility(shown, enter = fadeIn(), exit = fadeOut()) {
         Surface(color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth().testTag("reader-foot")) {
@@ -185,6 +187,18 @@ fun LookSheet(look: ReaderLook, onLook: (ReaderLook) -> Unit, onDismiss: () -> U
                         onClick = { onLook(look.copy(theme = if (look.theme == t) ReaderLook.AUTO else t)) },
                         shape = SegmentedButtonDefaults.itemShape(i, themes.size),
                         modifier = Modifier.testTag("theme:$t"),
+                        icon = {},
+                    ) { Text(stringResource(label)) }
+                }
+            }
+            val layouts = listOf(true to R.string.layout_scroll, false to R.string.layout_pages)
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(top = 12.dp)) {
+                layouts.forEachIndexed { i, (scroll, label) ->
+                    SegmentedButton(
+                        selected = look.scroll == scroll,
+                        onClick = { onLook(look.copy(scroll = scroll)) },
+                        shape = SegmentedButtonDefaults.itemShape(i, layouts.size),
+                        modifier = Modifier.testTag(if (scroll) "layout:scroll" else "layout:pages"),
                         icon = {},
                     ) { Text(stringResource(label)) }
                 }
