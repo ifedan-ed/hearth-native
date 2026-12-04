@@ -28,8 +28,10 @@
 #   android-ui     the lane's UI tests and screenshots on the worker's
 #                  own emulator (a phone; HN_DEVICE=tablet the tablet),
 #                  light, dark and large, against the stand-in on the
-#                  worker; HN_ONLY and HN_CLASS as on the test machine, taken from
-#                  this script's environment
+#                  worker; HN_CLASS as on the test machine, and an HN_ONLY the
+#                  job acts on (dav, notes, transfer-budgets, or one the
+#                  commit's lane checks in device_tests(); any other is
+#                  refused), taken from this script's environment
 #
 # What goes up is a folder made here, never the checkout itself: the
 # commit's files (git archive), the PDF engine at the commit's
@@ -115,6 +117,24 @@ esac
   { echo "$checkout has changes that are not committed; commit them first" >&2; exit 1; }
 commit=$(git -C "$checkout" rev-parse HEAD)
 branch=$(git -C "$checkout" rev-parse --abbrev-ref HEAD)
+# HN_ONLY is refused unless the job acts on it, as any other value would
+# quietly run the whole suite. android-ui acts on the values
+# ci/eas/android-job.sh sends to the lane's emulator step (dav, notes,
+# transfer-budgets) and those the commit's own lane checks in
+# device_tests() (talk, and whatever a branch adds there). For one flow,
+# HN_CLASS names its test class.
+if [ -n "${HN_ONLY:-}" ]; then
+  [ "$job" = android-ui ] ||
+    { echo "HN_ONLY is for android-ui only; $job does not read it" >&2; exit 2; }
+  only_known="dav notes transfer-budgets $(git -C "$checkout" show "$commit:ci/lanes/android.sh" |
+    awk '/^device_tests\(\) \{/,/^\}/' |
+    sed -n 's/.*if \[ "\${HN_ONLY:-}" = \([a-z-]*\) \].*/\1/p' | tr '\n' ' ')"
+  case " $only_known " in
+    *" $HN_ONLY "*) ;;
+    *) echo "HN_ONLY=$HN_ONLY is not one android-ui acts on at ${commit:0:12} ($only_known);" \
+      "for one flow use HN_CLASS=com.danvics.hearth.<Name>FlowTest" >&2; exit 2 ;;
+  esac
+fi
 
 # The upload, on disk (never /tmp), removed when the build has started.
 stage="$here/.work/eas/stage-$job-${commit:0:12}"
