@@ -404,7 +404,7 @@ tasks_budgets() {
       if (ln) printf "speed-tasks-list-first-rows-max-ms %.1f (mean %.1f, %d opens; budget 100)\n", lm, ls / ln, ln
       if (qn) printf "speed-tasks-quick-add-to-frame-mean-ms %.1f (max %.1f, %d adds)\n", qs / qn, qm, qn
       if (wn) printf "speed-tasks-quick-add-work-mean-ms %.1f (max %.1f, %d adds; budget 16)\n", ws / wn, wm, wn
-      if (!ln || !wn) print "speed-tasks-missing (no list or quick-add spans)"
+      if (!ln || wn < 5) printf "speed-tasks-missing (%d list opens, %d of 5 quick adds measured)\n", ln, wn
     }' "$1" | tee -a "$out/budgets.txt" | awk '
     /^speed-tasks-missing/ { bad = 1 }
     /^speed-tasks-list-first-rows-max-ms/ && $2 + 0 > 100 { bad = 1 }
@@ -431,9 +431,9 @@ tasks_speed() {
   tap Tasks || true; sleep 2
   # Quick add at the foot, by its id (the Tasks screen gives its tags
   # to uiautomator as resource ids).
-  tap_id quick-add || { failed+=(tasks-speed-quick-add); echo "Tasks' quick add not found" >&2; adb install -r -d "$apks/debug/app-debug.apk" >/dev/null; return 0; }
-  sleep 1
   for i in 1 2 3 4 5; do
+    tap_id quick-add || { failed+=(tasks-speed-quick-add); echo "Tasks' quick add not found" >&2; break; }
+    sleep 1
     adb shell input text "Speed%sline%s$i"; sleep 1
     adb shell input keyevent KEYCODE_ENTER; sleep 1
   done

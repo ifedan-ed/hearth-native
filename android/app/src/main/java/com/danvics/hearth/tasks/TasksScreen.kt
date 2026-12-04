@@ -425,9 +425,12 @@ private fun QuickAdd(model: TasksModel, quickAsked: Int, today: LocalDate, words
     LaunchedEffect(quickAsked) { if (quickAsked > 0) runCatching { focus.requestFocus() } }
     val highlight = MaterialTheme.colorScheme.primary
     val reading = model.reading
+    // Added, the caret stays for the next one (Todoist's way: several
+    // in a row without tapping the field again).
     val add: () -> Unit = {
         QuickAddSpan.begin()
         model.add()?.let(onAdded)
+        runCatching { focus.requestFocus() }
     }
     Column(Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(horizontal = 12.dp, vertical = 8.dp)) {
         if (reading != null && reading.text == model.quick) ReadingLine(model, reading, today, words)
