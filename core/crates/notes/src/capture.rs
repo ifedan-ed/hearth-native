@@ -294,7 +294,9 @@ impl Notes {
     /// change sent and saved); an editor's own goes on.
     async fn done_with(&self, api: &Client, s: std::sync::Arc<crate::PageSession>, mine: bool) -> Result<(), Error> {
         if mine {
-            s.close();
+            // Closing keeps the page; a failed keep is the change's error,
+            // not one to drop on the floor.
+            s.close()?;
             s.run(api.clone()).await?;
         }
         Ok(())
