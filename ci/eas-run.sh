@@ -11,6 +11,8 @@
 #   quick        the apple workflow's quick job (builds, HearthKit tests)
 #   talk-iphone  its "talk (iphone)" job (ci/apple/talk-tests.sh iphone)
 #   full-iphone  its "full (iphone)" job (ci/apple/ui-tests.sh iphone)
+#   desktop-mac  the desktop-mac workflow's kit and ui jobs (DesktopKit's
+#                tests, ci/apple/desktop-tests.sh)
 #   talk-adhoc   not a test: Hearth Talk's signed ad hoc IPA, the release
 #                workflow's ios job (ci/eas/ipa.sh), signed with the EAS
 #                project's secret variables. The IPA stays on EAS as the
@@ -34,12 +36,12 @@
 # per minute (the account's plan credit, then its pay-as-you-go price).
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
-[ $# = 2 ] || { echo "usage: ci/eas-run.sh CHECKOUT quick|talk-iphone|full-iphone|talk-adhoc" >&2; exit 2; }
+[ $# = 2 ] || { echo "usage: ci/eas-run.sh CHECKOUT quick|talk-iphone|full-iphone|desktop-mac|talk-adhoc" >&2; exit 2; }
 checkout="$(cd "$1" && pwd)"
 job=$2
 case "$job" in
-  quick | talk-iphone | full-iphone | talk-adhoc) ;;
-  *) echo "unknown job $job (quick, talk-iphone, full-iphone, talk-adhoc)" >&2; exit 2 ;;
+  quick | talk-iphone | full-iphone | desktop-mac | talk-adhoc) ;;
+  *) echo "unknown job $job (quick, talk-iphone, full-iphone, desktop-mac, talk-adhoc)" >&2; exit 2 ;;
 esac
 # shellcheck source=/dev/null
 . "$here/ci/eas/settings.sh"

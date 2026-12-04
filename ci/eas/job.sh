@@ -19,6 +19,10 @@
 #            talk-iphone  the workflow's "talk (iphone)" job
 #            full-iphone  the workflow's "full (iphone)" job: UI tests
 #                         and screenshots, then the speed budgets
+#            desktop-mac  the desktop-mac workflow's kit and ui jobs:
+#                         DesktopKit's tests against the stand-in sync
+#                         service, then the Mac app's sync screens
+#                         (ci/apple/desktop-tests.sh)
 #   pack   .work/eas-out.tgz for the artifact step: the screenshots,
 #          result bundles, logs and budgets the job left (run even
 #          after a failed job, so a failure still brings its pictures)
@@ -112,6 +116,16 @@ full_iphone() {
   return $rc
 }
 
+# The desktop-mac workflow's kit and ui jobs on one worker.
+desktop_mac() {
+  project || return 1
+  local rc=0
+  (cd apple/HearthKit && HN_SYNC_STANDIN="$root/.work/apple-core/hearth-sync-standin" \
+    swift test --filter DesktopKitTests) > .work/build-desktopkit.log 2>&1 || { tail -60 .work/build-desktopkit.log; rc=1; }
+  ci/apple/desktop-tests.sh || rc=1
+  return $rc
+}
+
 run() {
   local job=${HN_EAS_JOB:?HN_EAS_JOB is not set (ci/eas/eas.json sets it per profile)}
   echo "job $job, commit $(cat ci/eas/commit.txt)"
@@ -120,6 +134,7 @@ run() {
     quick) (quick) ;;
     talk-iphone) (talk_iphone) ;;
     full-iphone) (full_iphone) ;;
+    desktop-mac) (desktop_mac) ;;
     *) echo "unknown job $job" >&2; (exit 2) ;;
   esac
   rc=$?
@@ -132,6 +147,7 @@ pack() {
   local paths=() p
   for p in .work/talk-ui/shots .work/talk-ui/results .work/talk-ui/logs \
     .work/apple-ui/shots .work/apple-ui/results .work/apple-ui/logs .work/apple-ui/budgets-*.txt \
+    .work/desktop-mac/shots .work/desktop-mac/results .work/desktop-mac/logs \
     .work/build-*.log .work/eas-status; do
     [ -e "$p" ] && paths+=("$p")
   done

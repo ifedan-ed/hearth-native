@@ -31,6 +31,12 @@
         "HN_EAS_JOB": "full-iphone"
       }
     },
+    "desktop-mac": {
+      "extends": "apple",
+      "env": {
+        "HN_EAS_JOB": "desktop-mac"
+      }
+    },
     "talk-adhoc": {
       "extends": "apple",
       "environment": "production",

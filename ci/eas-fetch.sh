@@ -1,7 +1,7 @@
 #!/bin/bash
 # ci/eas-fetch.sh BUILD - wait for an EAS job (ci/eas-run.sh printed its
 # id) and bring its results to Linux: .work/eas/<build>/ gets the
-# screenshots (talk-ui/shots or apple-ui/shots), result bundles and logs
+# screenshots (talk-ui/shots, apple-ui/shots or desktop-mac/shots), result bundles and logs
 # the job packed, and times.txt (how long the build waited for a worker
 # and how long it ran); for a signed build (job talk-adhoc), the IPA and
 # ios/ with its verification report. Prints the screenshots' paths. Look
