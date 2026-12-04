@@ -197,6 +197,19 @@ struct NoteSessionTests {
         #expect(session.lines.map(\.plain) == ["Whole milk"])
     }
 
+    /// The core's run ended while the page is open (a refusal): the page's
+    /// work is started again, and it ends for good once the page is left.
+    @Test func thePagesWorkIsStartedAgainWhileItIsOpen() async throws {
+        let (_, editor, session) = page([.make(.paragraph, runs: [.plain("Milk")])])
+        editor.refusals = 2
+        let work = Task { await session.run(pause: .milliseconds(10)) }
+        for _ in 0..<400 where editor.runs < 3 { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(editor.runs == 3, "started again after each of the two refusals")
+        session.close()
+        await work.value
+        #expect(editor.runs == 3, "not started again once left")
+    }
+
     @Test func theCoresCorrectionIsApplied() {
         let (_, editor, session) = page([.make(.bullet, runs: [.plain("a")], depth: 1)])
         // A list item three levels deep after a top one is evened out.

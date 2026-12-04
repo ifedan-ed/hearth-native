@@ -109,6 +109,18 @@ pub(crate) fn snippet_of(plain: &str) -> String {
     words.chars().take(160).collect()
 }
 
+/// Whether an error is one that passes: Hearth could not be reached, or
+/// could not answer now (a server error, too many requests, a timeout).
+/// What was being sent is kept and tried again; anything else is a
+/// refusal that trying again at once will not change.
+pub(crate) fn passing(e: &Error) -> bool {
+    match e {
+        Error::Api(hearth_core_api::Error::Offline) => true,
+        Error::Api(hearth_core_api::Error::Api { status, .. }) => *status >= 500 || *status == 429 || *status == 408,
+        _ => false,
+    }
+}
+
 #[cfg(test)]
 mod tests;
 

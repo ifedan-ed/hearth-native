@@ -148,7 +148,7 @@ impl Notes {
             }
             let Some(row) = self.store.note_page(&id)? else { continue };
             let s = PageSession::open(self.store.clone(), self.sink.clone(), &row.page)?;
-            s.close();
+            s.close()?;
             s.clone().run(api.clone()).await?;
         }
         Ok(())

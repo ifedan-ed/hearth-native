@@ -40,7 +40,7 @@
 //!     every call but the stand-in's own is answered with bytes that are
 //!     no HTTP, so a client fails as it does with no network (the core's
 //!     Offline) while the test runner can still bring it back with
-//!     `{"up": true}` (the emulator reaches the stand-in through adb's
+//!     `{"up": true}`; the open event streams end at once (the emulator reaches the stand-in through adb's
 //!     reverse tunnel, which airplane mode leaves up);
 //!   - remote wipe: the account `wipe` (password `wipe`) sees demo's
 //!     files; after `POST /standin/wipe` its calls answer 401
@@ -174,6 +174,10 @@ fn handle(state: &Mutex<State>, mut req: Request) {
     }
 }
 
+/// What an event stream's channel is sent to end the stream (the network
+/// went down): never an event's text.
+pub(crate) const END_STREAM: &str = "\0end";
+
 /// Writes an event stream on the raw connection, each event the moment it
 /// comes (tiny_http's own responses buffer chunked bodies), with a ping
 /// every 20 seconds as Hearth's; ends when the client goes.
@@ -190,6 +194,9 @@ fn stream_events(req: Request, rx: std::sync::mpsc::Receiver<String>) {
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => "event: ping\ndata: {}\n\n".to_string(),
             Err(_) => return,
         };
+        if text == END_STREAM {
+            return;
+        }
         if w.write_all(text.as_bytes()).and_then(|_| w.flush()).is_err() {
             return;
         }
@@ -300,6 +307,12 @@ impl State {
         if *m == Method::Post && url.path() == "/standin/network" {
             let up: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
             self.down = !up["up"].as_bool().unwrap_or(true);
+            if self.down {
+                // No network ends the open event streams too, as a phone
+                // leaving its network does.
+                self.notes.end_streams();
+                self.talk.end_streams();
+            }
             return json_answer(204, &Value::Null);
         }
         if *m == Method::Post && url.path() == "/standin/wipe" {

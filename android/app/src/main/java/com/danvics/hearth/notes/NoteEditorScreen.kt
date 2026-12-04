@@ -99,7 +99,8 @@ private const val FOCUS_FRAMES = 10
  *
  * The page's work (`NoteEditor.run`: sync, sending each edit, others'
  * updates, saves) runs in the process's [NotesEvents.pageWork] from the
- * moment it opens; leaving closes the page and the run ends after
+ * moment it opens, started again while the page is open should it end
+ * ([runWhileOpen]); leaving closes the page and the run ends after
  * sending and saving what is left. [onBack] is null beside the list on a
  * tablet.
  */
@@ -118,14 +119,10 @@ fun NoteEditorScreen(notes: NotesModel, events: NotesEvents, id: String, fresh: 
         return
     }
     DisposableEffect(editor) {
-        val run = events.pageWork.launch {
-            try {
-                editor.run()
-            } catch (e: CoreException) {
-                // Kept on the device; sent by the next refresh.
-            }
-        }
+        val open = java.util.concurrent.atomic.AtomicBoolean(true)
+        val run = events.pageWork.launch { runWhileOpen(open = open::get) { editor.run() } }
         onDispose {
+            open.set(false)
             editor.closePage()
             // The list shows the note as it now is (or without it, dropped empty).
             run.invokeOnCompletion { notes.reloadSoon() }

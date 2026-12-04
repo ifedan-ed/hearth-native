@@ -506,6 +506,13 @@ impl Notes {
         self.streams.push((token.to_string(), tx));
     }
 
+    /// Ends every open event stream (the network went: main.rs).
+    pub(crate) fn end_streams(&mut self) {
+        for (_, tx) in self.streams.drain(..) {
+            let _ = tx.send(crate::END_STREAM.into());
+        }
+    }
+
     /// The list budget's world: `count` more pages in a section of their
     /// own (Archive, in Work), a minute apart.
     fn many(&mut self, count: i64) -> Answer {

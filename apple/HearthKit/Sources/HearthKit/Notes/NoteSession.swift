@@ -38,6 +38,9 @@ public final class NoteSession {
     /// cleared when its handling ends.
     @ObservationIgnored private var keyAsked: ContinuousClock.Instant?
 
+    /// The page was left (``close()``): its work is not started again.
+    @ObservationIgnored private var left = false
+
     init(editor: any NoteEditorProtocol, core: any HearthProtocol) {
         self.editor = editor
         self.core = core
@@ -48,9 +51,18 @@ public final class NoteSession {
     }
 
     /// The page's work while it is shown: run it in the view's task; it
-    /// answers after ``close()``.
-    public func run() async {
-        try? await editor.run()
+    /// answers after ``close()``. The core's run ends before that only on
+    /// a refusal (Hearth being out of reach never ends it); the page is
+    /// still open and typed in, so its work is started again after
+    /// `pause`, and once more after ``close()`` so what was typed
+    /// meanwhile is sent. Without this, an ended run left the editor
+    /// writing to memory alone.
+    public func run(pause: Duration = .seconds(2)) async {
+        while true {
+            try? await editor.run()
+            if left || Task.isCancelled { return }
+            try? await Task.sleep(for: pause)
+        }
     }
 
     /// The view drew the page's first lines: the open budget's end.
@@ -121,7 +133,8 @@ public final class NoteSession {
     /// an empty new note was dropped.
     @discardableResult
     public func close() -> Bool {
-        editor.close()
+        left = true
+        return editor.close()
     }
 
     /// A file the page points at, on the device (fetched when not kept):

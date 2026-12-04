@@ -273,6 +273,79 @@ async fn offline_edits_are_kept_and_sent() {
     finish(run_o).await;
 }
 
+/// The network goes while a page is open and live (its event stream
+/// ends, the catch-up after it fails): the run goes on, what is typed
+/// afterwards is kept on the device (a new process finds it) and sent
+/// when Hearth is back. The run once ended here without a word, and
+/// everything typed after it stayed in memory.
+#[tokio::test(flavor = "multi_thread")]
+async fn typing_goes_on_through_a_lost_network() {
+    let s = standin();
+    let dir = tempfile::tempdir().unwrap();
+    let (h, _) = device(&s.1, dir.path(), false).await;
+    let (e, run) = open(&h, "p-books");
+    until("sync", || plain(&e.lines()).len() == 3).await;
+    // Live: an edit goes through Hearth's relay and is saved.
+    e.edit(3, 0, vec![para("Before the blip")]).unwrap();
+    tokio::time::sleep(Duration::from_millis(2500)).await;
+    post(&s.1, "/standin/network", r#"{"up":false}"#).await;
+    // The stream has ended and the catch-up has failed by now.
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    assert!(!run.is_finished(), "the run goes on while the page is open");
+    e.edit(4, 0, vec![para("Typed after the blip")]).unwrap();
+    // Kept on the device without the page being closed: what a new
+    // process (the app killed here) opens.
+    let kept = || {
+        let file = std::fs::read_dir(dir.path())
+            .unwrap()
+            .flatten()
+            .map(|f| f.path())
+            .find(|f| f.extension().is_some_and(|x| x == "sqlite"))
+            .expect("the account's store");
+        let store = hearth_core_store::Store::open(&file).unwrap();
+        store.note_body("p-books").unwrap().expect("the page's body").dirty
+    };
+    until("the edit kept on the device", kept).await;
+    // Hearth is back: the same run sends it, nothing closed or reopened.
+    post(&s.1, "/standin/network", r#"{"up":true}"#).await;
+    let (other, _) = device(&s.1, tempfile::tempdir().unwrap().path(), false).await;
+    let start = Instant::now();
+    loop {
+        other.notes_refresh().await.unwrap();
+        let (eo, run_o) = open(&other, "p-books");
+        tokio::time::sleep(Duration::from_millis(700)).await;
+        let p = plain(&eo.lines());
+        eo.close();
+        finish(run_o).await;
+        if p.contains(&"Typed after the blip".to_string()) && p.contains(&"Before the blip".to_string()) {
+            break;
+        }
+        assert!(start.elapsed() < Duration::from_secs(30), "the edit made after the blip never reached Hearth: {p:?}");
+    }
+    e.close();
+    finish(run).await;
+}
+
+/// A page left with no run going (its run ended on a refusal): close
+/// keeps what was typed on the device.
+#[tokio::test(flavor = "multi_thread")]
+async fn closing_without_a_run_keeps_the_page() {
+    let s = standin();
+    let dir = tempfile::tempdir().unwrap();
+    let (h, _) = device(&s.1, dir.path(), false).await;
+    let (e, run) = open(&h, "p-books");
+    until("sync", || plain(&e.lines()).len() == 3).await;
+    e.close();
+    finish(run).await;
+    // Opened again and typed in with no run at all.
+    let e = h.clone().notes_open("p-books".into()).unwrap();
+    e.edit(3, 0, vec![para("Typed with no run")]).unwrap();
+    e.close();
+    drop(e);
+    let e = h.clone().notes_open("p-books".into()).unwrap();
+    assert!(plain(&e.lines()).contains(&"Typed with no run".to_string()), "close kept the page");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_new_note_reaches_hearth_and_an_empty_one_does_not() {
     let s = standin();

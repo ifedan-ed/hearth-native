@@ -330,7 +330,18 @@ final class FakeNoteEditor: NoteEditor, @unchecked Sendable {
         defer { remote = [] }
         return remote
     }
-    override func run() async throws {}
+    /// How many times the page's work was started, and how many of the
+    /// first runs end at once with a refusal (as the core's run ends when
+    /// Hearth refuses the page); the runs after them go on until close.
+    private(set) var runs = 0
+    var refusals = 0
+    override func run() async throws {
+        runs += 1
+        if runs <= refusals {
+            throw CoreError.Refused(status: 500, code: "internal", message: "Not now")
+        }
+        while !closed { try? await Task.sleep(for: .milliseconds(5)) }
+    }
     override func close() -> Bool {
         closed = true
         return false

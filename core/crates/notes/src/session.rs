@@ -14,7 +14,7 @@ use crate::blocks::{self, Block, Splice};
 use crate::doc::Node;
 use crate::merge::merge3;
 use crate::ycodec::YPage;
-use crate::{Error, NotesSink, b64, from_api_doc, millis, snippet_of, to_api_doc};
+use crate::{Error, NotesSink, b64, from_api_doc, millis, passing, snippet_of, to_api_doc};
 use hearth_core_api::{Client, Error as ApiError, types};
 use hearth_core_store::{NoteBody, NotePageRow, Store};
 use std::collections::BTreeSet;
@@ -34,6 +34,14 @@ const PRESENCE_EVERY: Duration = Duration::from_secs(30);
 /// How long the loop waits before trying Hearth again after it could
 /// not be reached (doubling up to a minute).
 const RETRY_FIRST: Duration = Duration::from_secs(2);
+
+/// What a run holds of Hearth's live side between its turns.
+struct Live {
+    /// Hearth's event stream, while one is open.
+    events: Option<hearth_core_api::EventStream>,
+    /// When presence was last told.
+    last_presence: Option<Instant>,
+}
 
 /// An open page.
 pub struct PageSession {
@@ -260,10 +268,19 @@ impl PageSession {
         self.edited.notify_one();
     }
 
-    /// Stops the run loop: it sends and saves what is left, then ends.
-    pub fn close(&self) {
+    /// Leaves the page. A run loop going sends and saves what is left,
+    /// then ends. With none going (it ended on a refusal, or was never
+    /// started) the page is kept on the device here, so nothing typed
+    /// since the loop ended is lost; the next refresh sends it.
+    pub fn close(&self) -> Result<(), Error> {
         self.closed.store(true, Ordering::SeqCst);
         self.edited.notify_one();
+        // A loop ending at this very moment keeps the page itself on each
+        // of its ways out; keeping it twice is harmless.
+        if !self.running.load(Ordering::SeqCst) {
+            self.persist()?;
+        }
+        Ok(())
     }
 
     /// The document as the Yjs state holds it (read from the state, not
@@ -321,9 +338,12 @@ impl PageSession {
 
     /// The work behind the open page, until [`PageSession::close`]: the
     /// first sync, sending edits, others' updates, presence and saves.
-    /// Answers when closed with everything sent and saved, or with
-    /// Offline when Hearth could not be reached for what was left (it is
-    /// kept on the device and sent by the next refresh).
+    /// Answers when closed with everything sent and saved; with Offline
+    /// (or Hearth's passing error) when closed and Hearth could not take
+    /// what was left (it is kept on the device and sent by the next
+    /// refresh); or, still open, with a refusal that trying again will not
+    /// change. While the page is open, Hearth being unreachable never ends
+    /// the run: it keeps the page on the device, waits and tries again.
     ///
     /// One run at a time: a second `run` while one is going answers at
     /// once (a screen's task restarted by the platform must not start a
@@ -340,65 +360,86 @@ impl PageSession {
         }
         let _done = Done(&self.running);
         let mut retry = RETRY_FIRST;
-        let mut events: Option<hearth_core_api::EventStream> = None;
-        let mut last_presence: Option<Instant> = None;
+        let mut live = Live { events: None, last_presence: None };
         loop {
             let closing = self.closed.load(Ordering::SeqCst);
-            match self.step(&api, closing).await {
-                Ok(()) => retry = RETRY_FIRST,
-                Err(Error::Api(ApiError::Offline)) => {
+            match self.round(&api, closing, &mut live).await {
+                Ok(true) => return Ok(()),
+                Ok(false) => retry = RETRY_FIRST,
+                // Hearth cannot be reached or cannot answer now, whichever
+                // call of the round found it out (the step, the catch-up
+                // after a stream opened, an event's own catch-up): what was
+                // typed is kept on the device and the loop goes on, so the
+                // edits made from here on are kept and sent too. Leaving
+                // the loop here once left an open editor writing to memory
+                // only.
+                Err(e) if passing(&e) => {
                     self.persist()?;
-                    events = None;
+                    live.events = None;
                     if closing {
-                        return Err(Error::Api(ApiError::Offline));
+                        return Err(e);
                     }
                     tokio::select! {
                         _ = tokio::time::sleep(retry) => {}
                         _ = self.edited.notified() => {}
                     }
                     retry = (retry * 2).min(Duration::from_secs(60));
-                    continue;
                 }
+                // Refused for good (the session ended, the page is gone or
+                // no longer the person's to edit, a bug): kept on the
+                // device, and the caller is told why the run ended.
                 Err(e) => {
                     self.persist()?;
                     return Err(e);
                 }
             }
-            if closing {
-                self.persist()?;
-                let id = self.id();
-                if !id.starts_with("local-") {
-                    let _ = api.notes_page_leave(&id).await;
-                }
-                return Ok(());
-            }
-            let id = self.id();
-            if id.starts_with("local-") {
-                // Nothing on Hearth to listen to yet: wait for an edit.
-                self.edited.notified().await;
-                continue;
-            }
-            if last_presence.is_none_or(|t| t.elapsed() >= PRESENCE_EVERY) {
-                // Joining is what makes Hearth send this device the page's
-                // updates; a stream opened after it carries them.
-                let _ = api.notes_page_join(&id).await;
-                last_presence = Some(Instant::now());
-            }
-            if events.is_none() {
-                events = api.open_events(&api.events_request()).await.ok();
-                // Updates sent while no stream was open.
-                self.catch_up(&api).await?;
-            }
-            let wait = self.next_wake();
-            tokio::select! {
-                _ = self.edited.notified() => {}
-                _ = tokio::time::sleep(wait) => {}
-                ev = next_event(&mut events) => match ev {
-                    Some(ev) => self.event(&api, &ev.kind, &ev.data).await?,
-                    None => events = None,
-                },
-            }
         }
+    }
+
+    /// One turn of [`PageSession::run`]: the step, then (not closing)
+    /// presence, the event stream and the wait for the next thing to do.
+    /// Answers true when the page was closed and everything is with
+    /// Hearth. Every call to Hearth of a turn fails through here, so the
+    /// run handles them all in one place.
+    async fn round(&self, api: &Client, closing: bool, live: &mut Live) -> Result<bool, Error> {
+        self.step(api, closing).await?;
+        if closing {
+            self.persist()?;
+            let id = self.id();
+            if !id.starts_with("local-") {
+                let _ = api.notes_page_leave(&id).await;
+            }
+            return Ok(true);
+        }
+        let id = self.id();
+        if id.starts_with("local-") {
+            // Nothing on Hearth to listen to yet: wait for an edit.
+            self.edited.notified().await;
+            return Ok(false);
+        }
+        if live.last_presence.is_none_or(|t| t.elapsed() >= PRESENCE_EVERY) {
+            // Joining is what makes Hearth send this device the page's
+            // updates; a stream opened after it carries them.
+            let _ = api.notes_page_join(&id).await;
+            live.last_presence = Some(Instant::now());
+        }
+        if live.events.is_none() {
+            // A stream that cannot be opened is tried again next turn; the
+            // catch-up below is what says whether Hearth is there.
+            live.events = api.open_events(&api.events_request()).await.ok();
+            // Updates sent while no stream was open.
+            self.catch_up(api).await?;
+        }
+        let wait = self.next_wake();
+        tokio::select! {
+            _ = self.edited.notified() => {}
+            _ = tokio::time::sleep(wait) => {}
+            ev = next_event(&mut live.events) => match ev {
+                Some(ev) => self.event(api, &ev.kind, &ev.data).await?,
+                None => live.events = None,
+            },
+        }
+        Ok(false)
     }
 
     /// How long until the next thing to do: the save after the last edit,

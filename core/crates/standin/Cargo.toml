@@ -33,6 +33,9 @@ hearth-core-talk.workspace = true
 hearth-core-ffi.workspace = true
 # Another client's edits on the stand-in's DAV tree (tests/dav.rs).
 hearth-core-dav.workspace = true
+# What a page's run kept on the device, read as a new process would
+# (tests/notes.rs).
+hearth-core-store.workspace = true
 tokio.workspace = true
 tempfile = "3"
 # The tests' own calls to the stand-in's controls (tests/notes.rs).
