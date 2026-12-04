@@ -9,7 +9,8 @@ use std::rc::{Rc, Weak};
 use adw::prelude::*;
 use gtk::gio;
 use hearth_core_desktop::hub::AccountStatus;
-use hearth_core_desktop::protocol::{MassChangeLine, ProblemLine, Request, StopAction, stop_action};
+use hearth_core_desktop::protocol::{MassChangeLine, ProblemLine, Request};
+use hearth_core_desktop::tray::{StopAction, stop_action};
 
 use super::rows::{Section, column, icon_button, page, row_icon};
 use crate::app::Shared;
@@ -48,8 +49,11 @@ impl Attention {
     /// Shows account `s`'s report; back to the panel when nothing is left.
     pub(crate) fn update(&self, s: &AccountStatus) {
         let Some(r) = &s.report else { return };
-        let stop: Vec<Stop> =
-            r.stopped.iter().map(|reason| Stop { reason: reason.clone(), action: stop_action(r.stop) }).collect();
+        let stop: Vec<Stop> = r
+            .stopped
+            .iter()
+            .map(|reason| Stop { reason: reason.clone(), action: stop_action(r).unwrap_or(StopAction::TryAgain) })
+            .collect();
         let problems: Vec<(ProblemLine, String)> =
             r.problems.iter().map(|p| (p.clone(), format!("{}/{}", s.account.folder, p.path))).collect();
         if r.mass_change.is_empty() && stop.is_empty() && problems.is_empty() {
@@ -114,7 +118,6 @@ fn stop_rows(st: &Stop, shared: &Weak<Shared>, id: &str) -> gtk::Widget {
         StopAction::ConfirmFolder => "Confirm Folder",
         StopAction::ConfirmServer => "Confirm Server",
         StopAction::SignInAgain => "Sign In Again",
-        StopAction::Update => "Settings",
         StopAction::TryAgain => "Try Again",
     };
     let row = adw::ActionRow::builder().title(&st.reason).activatable(false).build();
@@ -131,8 +134,6 @@ fn stop_rows(st: &Stop, shared: &Weak<Shared>, id: &str) -> gtk::Widget {
             StopAction::TryAgain => s.ask(id.clone(), Request::Resume),
             // Signing in again is signing out, then in: Settings' Account.
             StopAction::SignInAgain => s.show_settings(Some("account")),
-            // A newer app: Settings' General has the version.
-            StopAction::Update => s.show_settings(Some("general")),
         }
     });
     row.add_suffix(&button);

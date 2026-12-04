@@ -36,10 +36,16 @@ pub(crate) fn rows(lines: &[FolderLine]) -> Vec<FolderRow> {
     let mut out: Vec<FolderRow> = Vec::with_capacity(sorted.len());
     for line in sorted {
         let parent_out = lines.iter().any(|p| left_out(p) && line.path.starts_with(&format!("{}/", p.path)));
-        let (name, depth) = match line.path.rsplit_once('/') {
-            Some((_, name)) => (name, line.path.matches('/').count()),
-            None => (line.path.as_str(), 0),
+        // Indented under the folders above it that are listed, and named
+        // from the nearest one: a folder whose parent is not listed
+        // ("Shared/Team" without "Shared") stays at its listed ancestor's
+        // depth with its whole path, never under the row above it.
+        let listed: Vec<&str> = ancestors(&line.path).filter(|a| lines.iter().any(|l| l.path == *a)).collect();
+        let name = match listed.first() {
+            Some(nearest) => &line.path[nearest.len() + 1..],
+            None => line.path.as_str(),
         };
+        let depth = listed.len();
         out.push(FolderRow {
             path: line.path.clone(),
             name: name.to_string(),
@@ -51,6 +57,11 @@ pub(crate) fn rows(lines: &[FolderLine]) -> Vec<FolderRow> {
         });
     }
     out
+}
+
+/// The folders `path` is inside, nearest first: "a/b/c" gives "a/b", "a".
+fn ancestors(path: &str) -> impl Iterator<Item = &str> {
+    path.char_indices().rev().filter(|(_, c)| *c == '/').map(move |(i, _)| &path[..i])
 }
 
 #[cfg(test)]
@@ -85,5 +96,17 @@ mod tests {
         let r = rows(&[line("A", "archived")]);
         assert_eq!(r[0].unknown.as_deref(), Some("archived"));
         assert!(r[0].checked);
+    }
+
+    #[test]
+    fn a_folder_whose_parent_is_not_listed_is_not_drawn_under_the_row_above() {
+        let r = rows(&[
+            line("Projects", "synced"),
+            line("Shared/Team", "synced"),
+            line("A/B/C", "synced"),
+            line("A", "synced"),
+        ]);
+        let shown: Vec<_> = r.iter().map(|r| (r.name.as_str(), r.depth)).collect();
+        assert_eq!(shown, [("A", 0), ("B/C", 1), ("Projects", 0), ("Shared/Team", 0)]);
     }
 }

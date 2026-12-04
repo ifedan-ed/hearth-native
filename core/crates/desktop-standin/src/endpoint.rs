@@ -1,8 +1,12 @@
 //! The stand-in's control endpoint: the same place and the same lines as
 //! the real service's (hearth-core-desktop's `link`): `control.sock` in
-//! the home on Unix, the pipe `hearth-sync-<account>` on Windows, where
+//! the home on Unix, the pipe `link::pipe_name` gives on Windows, where
 //! the account is the home folder's name (the apps' `accounts/<id>`).
-//! One connection at a time, one request and one reply each.
+//! One connection at a time, one request and one reply each. On Windows
+//! the pipe keeps its default access (its creator reads and writes,
+//! others may only read, so no one else can ask), and `interprocess`
+//! keeps the next instance listening while one is answered, so an ask
+//! between two connections never finds the pipe missing.
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::Path;
@@ -62,13 +66,13 @@ type Listener = interprocess::local_socket::Listener;
 
 #[cfg(windows)]
 fn listen(home: &Path) -> std::io::Result<Listener> {
-    use interprocess::local_socket::{GenericNamespaced, ListenerOptions, ToNsName};
+    use interprocess::local_socket::{GenericFilePath, ListenerOptions, ToFsName};
     let account = home
         .file_name()
         .and_then(|n| n.to_str())
         .ok_or_else(|| std::io::Error::other("the home has no account name"))?;
-    let name = format!("hearth-sync-{account}").to_ns_name::<GenericNamespaced>()?;
-    ListenerOptions::new().name(name).create_sync()
+    let name = hearth_core_desktop::link::pipe_name(home, account);
+    ListenerOptions::new().name(name.to_fs_name::<GenericFilePath>()?).create_sync()
 }
 
 #[cfg(windows)]
@@ -77,22 +81,25 @@ fn accept(listener: &Listener) -> std::io::Result<interprocess::local_socket::St
     listener.accept()
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod tests {
     use super::*;
     use hearth_core_desktop::link::{Asked, Endpoint, ask};
 
+    /// The app's link and the stand-in's endpoint agree on the place: the
+    /// socket on Unix, the pipe on Windows.
     #[test]
     fn the_apps_link_talks_to_the_stand_in() {
         let dir = tempfile::tempdir().unwrap();
-        let home = dir.path().to_path_buf();
+        let home = dir.path().join("a1");
+        std::fs::create_dir(&home).unwrap();
+        let at = Endpoint::for_account(&home, "a1");
         let server = std::thread::spawn(move || {
             serve(&home, |r| match r {
                 Request::Stop => (Reply::Done { text: "Stopping".into() }, true),
                 _ => (Reply::Done { text: "ok".into() }, false),
             })
         });
-        let at = Endpoint::for_account(dir.path(), "a1");
         let reply = loop {
             match ask(&at, &Request::Pause).unwrap() {
                 Asked::NotRunning => std::thread::sleep(std::time::Duration::from_millis(10)),

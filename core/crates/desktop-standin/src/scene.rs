@@ -63,7 +63,8 @@ pub(crate) struct Connected {
 }
 
 /// The folders selective sync offers.
-const FOLDERS: [&str; 7] = ["Documents", "Documents/Taxes", "Music", "Photos", "Photos/Raw", "Projects", "Shared/Team"];
+const FOLDERS: [&str; 8] =
+    ["Documents", "Documents/Taxes", "Music", "Photos", "Photos/Raw", "Projects", "Shared", "Shared/Team"];
 
 /// The running stand-in's state.
 pub(crate) struct Service {
@@ -160,7 +161,7 @@ impl Service {
         StatusReport {
             state,
             stopped: (state == State::Stopped).then(|| "The synced folder was replaced".into()),
-            stop: (state == State::Stopped).then_some(StopKind::RootUnavailable),
+            stop_kind: (state == State::Stopped).then_some(StopKind::RootUnavailable),
             watching: true,
             server: self.who.server.clone(),
             root: self.who.folder.clone(),
@@ -203,9 +204,10 @@ impl Service {
         if self.scene != Scene::Conflicts {
             return vec![];
         }
+        // The engine's form (hearth-sync's names.rs, conflict_name).
         vec![
-            "Documents/Report (conflict laptop, 2026-12-04 09.12.41).docx".into(),
-            "Projects/roadmap (conflict desktop, 2026-12-03 17.40.05).md".into(),
+            "Documents/Report (conflict laptop, 2026-12-04 09.12.05).docx".into(),
+            "Projects/roadmap (conflict desktop, 2026-12-03 17.40.22).md".into(),
         ]
     }
 
@@ -318,17 +320,17 @@ mod tests {
     }
 
     #[test]
-    fn the_conflict_copies_are_named_as_the_engine_names_them() {
+    fn conflict_copies_are_named_as_the_engine_names_them() {
         let s = Service::new(Scene::Conflicts, who());
         for path in s.status().conflicts {
-            assert!(hearth_core_desktop::conflict::Copy::parse(&path).is_some(), "{path}");
+            assert!(hearth_core_desktop::conflict::parse(&path).is_some(), "{path}");
         }
     }
 
     #[test]
     fn a_stop_says_which_guard() {
         let s = Service::new(Scene::Stopped, who());
-        assert_eq!(s.status().stop, Some(StopKind::RootUnavailable));
+        assert_eq!(s.status().stop_kind, Some(StopKind::RootUnavailable));
     }
 
     #[test]

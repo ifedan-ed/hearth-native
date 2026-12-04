@@ -1,123 +1,128 @@
-//! Conflict copies as the apps show and settle them.
+//! Conflict copies, read back from their names for the Conflicts screen
+//! (docs/plans/desktop.md, section 3.4): the original beside each copy,
+//! the device that made it and when.
 //!
-//! The engine names a conflict copy (hearth-sync's model, name.rs, after
-//! sync.md 3.5.1) `<stem> (conflict <device>, <yyyy-MM-dd HH.mm.ss>)<.ext>`,
-//! with ` n` before the bracket for the n-th copy of the same moment. The
-//! service lists the copies' paths; this module reads one back into the
-//! original's name, the device and the time the apps show, and names the
-//! files for the two ways of settling it:
-//!
-//! - Keep this copy: the original goes to the OS's trash and the copy
-//!   takes the original's name ([`Copy::original`]).
-//! - Keep both: the copy loses its conflict marker and keeps the device's
-//!   name, `<stem> (<device>)<.ext>` ([`Copy::kept_name`]), so it is an
-//!   ordinary file beside the original.
-//!
-//! The reading is the engine's parse_conflict_name, kept equal by the
-//! tests below (the same names as the engine's own tests); it becomes a
-//! re-export when hearth-sync publishes its model for the apps.
+//! The engine names a copy `<stem> (conflict <device>, <yyyy-MM-dd
+//! HH.mm.ss>[ n])<.ext>` (hearth-sync's crates/core/src/names.rs,
+//! `conflict_name`; docs/sync.md 3.5.1), the time in the device's local
+//! time with dots, never colons. This module is that function read
+//! backwards, so every app shows the same original, device and time for
+//! the same copy and the rule lives once. A name the engine shortened to
+//! fit Hearth's name limit gives back the shortened stem: the original's
+//! full name is not in the copy's name to recover.
 
-/// A conflict copy's path taken apart.
+/// One conflict copy, read from its path.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "ffi", derive(uniffi::Record))]
-pub struct Copy {
-    /// The copy's path, from the synced folder (names joined by `/`).
+pub struct ConflictCopy {
+    /// The copy, from the synced folder, names joined by `/`.
     pub path: String,
-    /// The folder it is in, from the synced folder; empty at the top.
-    pub folder: String,
-    /// The original's name (the stem may have been shortened to fit).
+    /// The file both versions wanted to be: same folder, no marker.
     pub original: String,
-    /// The device that made the copy, as it is in the name.
+    /// The device label inside the name (the device whose version this is).
     pub device: String,
-    /// When the copy's content was last changed, `yyyy-MM-dd HH:mm`, the
-    /// device's local time.
-    pub when: String,
+    /// When that version last changed, in seconds since 1970 of the
+    /// device's local time (no zone: the engine wrote the wall clock), so
+    /// an app shows it as a local date and time without converting.
+    pub made: i64,
+    /// 1, or 2, 3... when the first name was taken.
+    pub number: u32,
 }
 
-impl Copy {
-    /// Reads a conflict copy's path; `None` when the name is not one.
-    pub fn parse(path: &str) -> Option<Copy> {
-        let (folder, name) = path.rsplit_once('/').unwrap_or(("", path));
-        let open = name.rfind(" (conflict ")?;
-        let close = open + name[open..].find(')')?;
-        let inner = &name[open + " (conflict ".len()..close];
-        let ext = &name[close + 1..];
-        if !ext.is_empty() && !ext.starts_with('.') {
-            return None;
-        }
-        let (device, when) = inner.rsplit_once(", ")?;
-        // The stamp is 19 characters; an optional " n" follows.
-        if when.len() < 19 || !when.is_char_boundary(19) {
-            return None;
-        }
-        let (stamp, number) = when.split_at(19);
-        if !is_stamp(stamp) || !is_number(number) {
-            return None;
-        }
-        Some(Copy {
-            path: path.to_string(),
-            folder: folder.to_string(),
-            original: format!("{}{ext}", &name[..open]),
-            device: device.to_string(),
-            // "2026-11-25 15.03.22" -> "2026-11-25 15:03": the seconds are
-            // there only to keep copies' names apart.
-            when: format!("{}:{}", &stamp[..13], &stamp[14..16]),
-        })
-    }
+/// The marker's start inside a copy's name, as the engine writes it.
+const MARKER: &str = " (conflict ";
 
-    /// The original's path, from the synced folder.
-    pub fn original_path(&self) -> String {
-        join(&self.folder, &self.original)
+/// Reads a conflict copy's path; `None` for a path whose name is not one
+/// the engine makes (the status's `conflicts` lists only copies, so this
+/// is a newer engine's form, shown as a plain name by the app).
+pub fn parse(path: &str) -> Option<ConflictCopy> {
+    let (folder, name) = match path.rfind('/') {
+        Some(i) => (&path[..=i], &path[i + 1..]),
+        None => ("", path),
+    };
+    // The last marker: a stem may itself hold " (conflict " when a copy
+    // of a copy was made.
+    let at = name.rfind(MARKER)?;
+    let stem = &name[..at];
+    let rest = &name[at + MARKER.len()..];
+    // The marker ends at the last ')' (a device label may hold one; an
+    // extension holds none, as the engine splits it at the last '.').
+    let close = rest.rfind(')')?;
+    let (inner, ext) = (&rest[..close], &rest[close + 1..]);
+    if !(ext.is_empty() || ext.starts_with('.')) {
+        return None;
     }
+    // "<device>, <time>[ n]": the time is the fixed 19 characters after
+    // the last ", " (a device label may hold a comma too).
+    let comma = inner.rfind(", ")?;
+    let device = &inner[..comma];
+    let tail = &inner[comma + 2..];
+    let (time, number) = match tail.split_once(' ').and_then(|(d, rest)| rest.split_once(' ').map(|(t, n)| (d, t, n))) {
+        Some((date, clock, n)) => (format!("{date} {clock}"), n.parse::<u32>().ok().filter(|n| *n > 1)?),
+        None => (tail.to_string(), 1),
+    };
+    let made = local_seconds(&time)?;
+    if device.is_empty() {
+        return None;
+    }
+    Some(ConflictCopy {
+        path: path.to_string(),
+        original: format!("{folder}{stem}{ext}"),
+        device: device.to_string(),
+        made,
+        number,
+    })
+}
 
-    /// The name the copy takes when both are kept: `<stem> (<device>)<.ext>`,
-    /// or with ` 2`, ` 3`... inside the bracket when `taken` says the name
-    /// is already used in the folder.
-    pub fn kept_name(&self, taken: impl Fn(&str) -> bool) -> String {
-        let (stem, ext) = split_extension(&self.original);
-        (1..)
-            .map(|n| match n {
-                1 => format!("{stem} ({}){ext}", self.device),
-                n => format!("{stem} ({} {n}){ext}", self.device),
-            })
-            .find(|name| !taken(name))
-            .unwrap_or_default()
+/// The name "Keep both" gives the copy so it is an ordinary file beside
+/// the original and leaves the conflict list: `<stem> (<device>)<.ext>`,
+/// `<stem> (<device> 2)<.ext>` when `number` is above 1 (the app asks
+/// again with the next number while the name is taken). A path, like the
+/// copy's.
+pub fn kept_name(copy: &ConflictCopy, number: u32) -> String {
+    let (stem, ext) = split_extension(&copy.original);
+    let n = if number > 1 { format!(" {number}") } else { String::new() };
+    format!("{stem} ({}{n}){ext}", copy.device)
+}
+
+/// `Budget.xlsx` into `Budget` and `.xlsx`, as the engine splits it: a
+/// leading or trailing dot belongs to the stem. Works on a path: a dot in
+/// a folder's name is not an extension.
+fn split_extension(path: &str) -> (&str, &str) {
+    let name_at = path.rfind('/').map_or(0, |i| i + 1);
+    match path[name_at..].rfind('.') {
+        Some(i) if i > 0 && name_at + i + 1 < path.len() => (&path[..name_at + i], &path[name_at + i..]),
+        _ => (path, ""),
     }
 }
 
-/// `folder/name`, or `name` at the top.
-fn join(folder: &str, name: &str) -> String {
-    if folder.is_empty() { name.to_string() } else { format!("{folder}/{name}") }
-}
-
-/// The engine's split: the extension from the last dot when that dot is
-/// neither the first nor the last character.
-fn split_extension(name: &str) -> (&str, &str) {
-    match name.rfind('.') {
-        Some(i) if i > 0 && i + 1 < name.len() => (&name[..i], &name[i..]),
-        _ => (name, ""),
+/// `yyyy-MM-dd HH.mm.ss` to seconds since 1970 (the engine's
+/// `format_local_time` backwards); `None` for anything else.
+fn local_seconds(text: &str) -> Option<i64> {
+    let b = text.as_bytes();
+    if b.len() != 19 || b[4] != b'-' || b[7] != b'-' || b[10] != b' ' || b[13] != b'.' || b[16] != b'.' {
+        return None;
     }
-}
-
-/// Whether `s` has the shape `yyyy-MM-dd HH.mm.ss`.
-fn is_stamp(s: &str) -> bool {
-    let b = s.as_bytes();
-    b.len() == 19
-        && b.iter().enumerate().all(|(i, c)| match i {
-            4 | 7 => *c == b'-',
-            10 => *c == b' ',
-            13 | 16 => *c == b'.',
-            _ => c.is_ascii_digit(),
-        })
-}
-
-/// Empty, or ` n` with n >= 2 and no leading zero.
-fn is_number(s: &str) -> bool {
-    if s.is_empty() {
-        return true;
+    let num = |from: usize, to: usize| text.get(from..to)?.parse::<i64>().ok();
+    let (y, m, d) = (num(0, 4)?, num(5, 7)?, num(8, 10)?);
+    let (hh, mm, ss) = (num(11, 13)?, num(14, 16)?, num(17, 19)?);
+    if !(1..=12).contains(&m) || !(1..=31).contains(&d) || hh > 23 || mm > 59 || ss > 59 {
+        return None;
     }
-    let Some(digits) = s.strip_prefix(' ') else { return false };
-    !digits.starts_with('0') && digits.parse::<u32>().is_ok_and(|n| n >= 2)
+    Some(days_from_civil(y, m, d) * 86_400 + hh * 3600 + mm * 60 + ss)
+}
+
+/// Days since 1970-01-01 of a proleptic Gregorian date (Howard Hinnant's
+/// "chrono-compatible low-level date algorithms", public domain; the
+/// inverse of the engine's `civil_from_days`).
+fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
+    let y = if m <= 2 { y - 1 } else { y };
+    let era = y.div_euclid(400);
+    let yoe = y.rem_euclid(400);
+    let mp = if m > 2 { m - 3 } else { m + 9 };
+    let doy = (153 * mp + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146_097 + doe - 719_468
 }
 
 #[cfg(test)]
@@ -125,40 +130,57 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_copy_is_read_back_into_its_original_device_and_time() {
-        let c = Copy::parse("Documents/Budget (conflict Daniels-Laptop, 2026-11-25 15.03.22).xlsx").unwrap();
-        assert_eq!(c.folder, "Documents");
-        assert_eq!(c.original, "Budget.xlsx");
-        assert_eq!(c.original_path(), "Documents/Budget.xlsx");
-        assert_eq!(c.device, "Daniels-Laptop");
-        assert_eq!(c.when, "2026-11-25 15:03");
+    fn a_copy_gives_its_original_device_and_time() {
+        let c = parse("Documents/Report (conflict laptop, 2026-12-04 09.12.05).docx").unwrap();
+        assert_eq!(c.original, "Documents/Report.docx");
+        assert_eq!(c.device, "laptop");
+        // 2026-12-04 09:12:05 as seconds of the wall clock.
+        assert_eq!(c.made, 1_796_375_525);
+        assert_eq!(c.number, 1);
     }
 
     #[test]
-    fn numbered_copies_names_without_an_extension_and_at_the_top_are_read() {
-        let c = Copy::parse("notes (conflict desk, 2026-01-02 03.04.05 2)").unwrap();
-        assert_eq!((c.folder.as_str(), c.original.as_str()), ("", "notes"));
-        assert_eq!(c.original_path(), "notes");
+    fn numbered_copies_names_without_extension_and_commas_in_devices() {
+        let c = parse("Notes (conflict Ada's PC, home, 2026-01-31 23.59.59 3)").unwrap();
+        assert_eq!((c.original.as_str(), c.device.as_str(), c.number), ("Notes", "Ada's PC, home", 3));
+        assert_eq!(c.made, days_from_civil(2026, 1, 31) * 86_400 + 86_399);
     }
 
     #[test]
-    fn names_that_are_not_copies_are_refused() {
+    fn a_copy_of_a_copy_reads_its_last_marker() {
+        let c = parse("a/b (conflict x, 2026-02-01 10.00.00) (conflict y, 2026-02-02 11.00.00).txt").unwrap();
+        assert_eq!(c.original, "a/b (conflict x, 2026-02-01 10.00.00).txt");
+        assert_eq!(c.device, "y");
+    }
+
+    #[test]
+    fn names_the_engine_does_not_make_are_not_copies() {
         for name in [
-            "Budget.xlsx",
-            "a (conflict x, 2026-11-25 15:03:22).txt",
-            "a (conflict x, 2026-11-25 15.03.22 1).txt",
-            "a (conflict x, 2026-11-25 15.03.22 02).txt",
-            "a (conflict x 2026-11-25 15.03.22).txt",
-            "a (conflict x, 2026-11-25 15.03.22)txt",
+            "Report.docx",
+            "Report (conflict laptop).docx",
+            "Report (conflict laptop, 2026-12-04 09:12:05).docx",
+            "Report (conflict laptop, 2026-13-04 09.12.05).docx",
+            "Report (conflict laptop, 2026-12-04 09.12.05 1).docx",
+            "Report (conflict , 2026-12-04 09.12.05).docx",
+            "Report (conflict laptop, 2026-12-04 09.12.05)x",
         ] {
-            assert_eq!(Copy::parse(name), None, "{name}");
+            assert_eq!(parse(name), None, "{name}");
         }
     }
 
     #[test]
-    fn keeping_both_names_the_copy_after_its_device() {
-        let c = Copy::parse("Projects/roadmap (conflict desktop, 2026-12-03 17.40.00).md").unwrap();
-        assert_eq!(c.kept_name(|_| false), "roadmap (desktop).md");
-        assert_eq!(c.kept_name(|n| n == "roadmap (desktop).md"), "roadmap (desktop 2).md");
+    fn keep_both_names_the_copy_after_its_device() {
+        let c = parse("Docs.v2/Report (conflict laptop, 2026-12-04 09.12.05).docx").unwrap();
+        assert_eq!(kept_name(&c, 1), "Docs.v2/Report (laptop).docx");
+        assert_eq!(kept_name(&c, 2), "Docs.v2/Report (laptop 2).docx");
+        let plain = parse("Docs.v2/.env (conflict pc, 2026-12-04 09.12.05)").unwrap();
+        assert_eq!(kept_name(&plain, 1), "Docs.v2/.env (pc)");
+    }
+
+    #[test]
+    fn the_date_arithmetic_matches_the_calendar() {
+        assert_eq!(days_from_civil(1970, 1, 1), 0);
+        assert_eq!(days_from_civil(2000, 3, 1), 11_017);
+        assert_eq!(days_from_civil(1969, 12, 31), -1);
     }
 }

@@ -52,12 +52,41 @@ impl Program {
     fn base(&self, home: &Path) -> Command {
         let mut c = Command::new(&self.path);
         c.arg("--home").arg(home);
+        no_console(&mut c);
         c
     }
 }
+
+/// On Windows the service is a console program and the app is not: each
+/// command would open a console window of its own unless told not to
+/// (CREATE_NO_WINDOW). Its output still reaches the app's pipes.
+#[cfg(windows)]
+fn no_console(c: &mut Command) {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    c.creation_flags(CREATE_NO_WINDOW);
+}
+
+#[cfg(not(windows))]
+fn no_console(_c: &mut Command) {}
 
 /// Whether a request changes something (the app refreshes the status
 /// after one).
 pub fn changes(request: &Request) -> bool {
     !matches!(request, Request::Status | Request::Folders)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_command_names_the_home_first() {
+        let p = Program { path: PathBuf::from("hearth-sync") };
+        let home = Path::new("h");
+        let args = |c: Command| c.get_args().map(|a| a.to_string_lossy().into_owned()).collect::<Vec<_>>();
+        assert_eq!(args(p.disconnect(home)), ["--home", "h", "disconnect"]);
+        let connect = args(p.connect(home, "https://hearth.example", Path::new("F"), "laptop")).join(" ");
+        assert_eq!(connect, "--home h connect https://hearth.example F --name laptop --token-store system --events");
+    }
 }

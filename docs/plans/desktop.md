@@ -56,7 +56,7 @@ Two programs per computer, as sync.md 6.2 has it:
 | UI | WinUI 3 (Windows App SDK), C#, Fluent 2, Mica | the existing Hearth app's Mac target (SwiftUI, HIG) | GTK 4 + libadwaita (Rust, gtk4-rs), GNOME HIG |
 | Tray | notification area icon (Shell_NotifyIcon through H.NotifyIcon.WinUI), a flyout window as OneDrive's | MenuBarExtra (window style) | StatusNotifierItem (ksni), its menu; the window is the app's main window |
 | Service | `hearth-sync.exe run`, started by the app at sign-in (the package's StartupTask) | LaunchAgent (SMAppService) | systemd user unit (XDG autostart where there is no systemd) |
-| Control | named pipe `\\.\pipe\hearth-sync-<account>` | Unix socket in the home | Unix socket in the home |
+| Control | named pipe `\\.\pipe\hearth-sync-<account>-<hash>` (section 5, ask 8) | Unix socket in the home | Unix socket in the home |
 | Token | Credential Manager | Keychain | Secret Service; a file only by the one explicit setting (sync.md 4.6) |
 | Folder, first version | a plain folder (`%USERPROFILE%\Hearth`) | a plain folder (`~/Hearth`) | a plain folder (`~/Hearth`) |
 | Files on demand, later | Cloud Files API: a registered sync root, placeholders, Explorer's cloud, tick and pin states | File Provider (replicated), the folder under ~/Library/CloudStorage | FUSE, last |
@@ -170,6 +170,16 @@ them and the app shows nothing for the parts that are missing.
    6.2; Linux first by Maintainer's order of 2026-11-24).
 6. The protocol types as a crate the app can depend on
    (`hearth-sync-control`), so they are not written twice.
+7. In the status report: `stop_kind`, the engine's `StopReason` by name
+   (`signed_out`, `client_refused`, `api_version`, `instance_changed`,
+   `root_unavailable`, `disk_full`), so the app offers the one action
+   each stop needs (Confirm server, Confirm folder, Sign in again, Try
+   again) without reading the sentence. Until then a stop is offered
+   Try again.
+8. On Windows the pipe is `\\.\pipe\hearth-sync-<account>-<hash>`, the
+   hash of the `--home` path (FNV-1a, 64 bits, hex): pipe names are one
+   namespace for the whole computer, and account ids are each person's
+   own (hearth-core-desktop's `link::pipe_name`).
 
 ## 6. Updates
 

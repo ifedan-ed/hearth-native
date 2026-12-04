@@ -1,0 +1,127 @@
+# Hearth Desktop for Windows (desktop/windows): the shared code built for
+# Windows and tested there (the stand-in's named pipe included), the C#
+# bindings generated, the app's view-model tests, the unpackaged app built
+# and run against the stand-in in every scene for its screenshots and
+# budgets (ci/windows/shots.ps1), an unsigned MSIX, and the library
+# cross-built for Arm64. Nothing generated here is committed.
+name: desktop-windows
+
+on:
+  push:
+    paths:
+      - "core/**"
+      - "desktop/windows/**"
+      - "design/icons.json"
+      - "ci/windows/**"
+      - ".github/workflows/desktop-windows.yml"
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: "0"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+  DOTNET_NOLOGO: "1"
+  # uniffi-bindgen-cs v0.12.0 (UniFFI 0.32), by commit: a tag can move.
+  BINDGEN_CS_REV: fc32e9bbf91ee66b0b92241f575cbce1bf5e3151
+
+jobs:
+  x64:
+    runs-on: windows-2025
+    timeout-minutes: 75
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/pdf-engine
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/bin/uniffi-bindgen-cs.exe
+            core/target
+          key: desktop-windows-${{ hashFiles('core/Cargo.lock', 'core/rust-toolchain.toml') }}-${{ env.BINDGEN_CS_REV }}
+          restore-keys: desktop-windows-
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: desktop/windows/global.json
+      - name: Toolchain
+        working-directory: core
+        run: |
+          rustup toolchain install
+          rustup target add x86_64-pc-windows-msvc aarch64-pc-windows-msvc
+          rustup show active-toolchain
+          if (-not (Get-Command uniffi-bindgen-cs -ErrorAction SilentlyContinue)) {
+            cargo install uniffi-bindgen-cs --git https://github.com/NordSecurity/uniffi-bindgen-cs --rev $env:BINDGEN_CS_REV --locked
+          }
+      - name: Shared code on Windows (tests, clippy)
+        working-directory: core
+        run: |
+          cargo clippy -p hearth-core-desktop -p hearth-core-desktop-ffi -p hearth-core-desktop-standin --all-targets --locked -- -D warnings
+          if ($LASTEXITCODE) { exit 1 }
+          cargo test -p hearth-core-desktop -p hearth-core-desktop-ffi -p hearth-core-desktop-standin --locked
+          if ($LASTEXITCODE) { exit 1 }
+      - name: Library, stand-in and bindings
+        working-directory: core
+        run: |
+          cargo build --release -p hearth-core-desktop-ffi -p hearth-core-desktop-standin --locked
+          if ($LASTEXITCODE) { exit 1 }
+          New-Item -ItemType Directory -Force ../.work/native, ../.work/cs | Out-Null
+          Copy-Item target/release/hearth_desktop.dll, target/release/hearth-sync-standin.exe ../.work/native/
+          uniffi-bindgen-cs --library target/release/hearth_desktop.dll --out-dir ../.work/cs
+          if ($LASTEXITCODE) { exit 1 }
+      - name: Arm64 library (cross-built)
+        working-directory: core
+        run: |
+          cargo build --release --target aarch64-pc-windows-msvc -p hearth-core-desktop-ffi --locked
+          if ($LASTEXITCODE) { exit 1 }
+          New-Item -ItemType Directory -Force ../.work/arm64 | Out-Null
+          Copy-Item target/aarch64-pc-windows-msvc/release/hearth_desktop.dll ../.work/arm64/
+      - name: View-model tests
+        working-directory: desktop/windows
+        env:
+          HearthBindingsDir: ${{ github.workspace }}/.work/cs
+          HearthNativeDir: ${{ github.workspace }}/.work/native
+          HEARTH_TEST_STANDIN: ${{ github.workspace }}/.work/native/hearth-sync-standin.exe
+          HEARTH_STANDIN_GRANT: allow 50
+          HEARTH_STANDIN_SCENE: up-to-date
+        run: |
+          dotnet test --project Tests/Hearth.Desktop.Tests.csproj -c Release -p:Platform=x64
+          if ($LASTEXITCODE) { exit 1 }
+      - name: App (unpackaged, test build)
+        working-directory: desktop/windows
+        env:
+          HearthBindingsDir: ${{ github.workspace }}/.work/cs
+          HearthNativeDir: ${{ github.workspace }}/.work/native
+        run: |
+          dotnet build App/Hearth.Desktop.csproj -c Release -p:Platform=x64 -r win-x64 -p:HearthTestSeams=true -o ${{ github.workspace }}/.work/app
+          if ($LASTEXITCODE) { exit 1 }
+      - name: Screenshots and budgets
+        run: pwsh ci/windows/shots.ps1 -App .work/app/Hearth.exe -Standin .work/native/hearth-sync-standin.exe -Out .work/shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-shots
+          path: .work/shots
+          retention-days: 14
+      - name: MSIX (unsigned)
+        working-directory: desktop/windows
+        env:
+          HearthBindingsDir: ${{ github.workspace }}/.work/cs
+          HearthNativeDir: ${{ github.workspace }}/.work/native
+        run: |
+          # The real service is hearth-sync's; until it builds for Windows
+          # the package carries the stand-in in its place.
+          dotnet build App/Hearth.Desktop.csproj -c Release -p:Platform=x64 -r win-x64 -p:HearthPackaged=true -p:HearthSyncExe=${{ github.workspace }}/.work/native/hearth-sync-standin.exe -p:AppxPackageDir=${{ github.workspace }}/.work/msix/
+          if ($LASTEXITCODE) { exit 1 }
+          Get-ChildItem -Recurse ${{ github.workspace }}/.work/msix -Filter *.msix | ForEach-Object { $_.FullName }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-msix
+          path: .work/msix/**/*.msix
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-arm64-library
+          path: .work/arm64
+          retention-days: 14

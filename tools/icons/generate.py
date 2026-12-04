@@ -22,14 +22,31 @@ The "talk" list goes the same way into Hearth Talk's own folders
 each app ships only the icons it draws. The "shared" list goes into
 Android's shared module alone (android/shared: sign-in).
 
-Every Fluent icon at 24 px is a single <path> in a 24x24 box; one that is
-not stops the script rather than being drawn wrong. Drawables named in
+Hearth Desktop for Windows (desktop/windows/App), from the "windows" and
+"windows_tray" lists, at Windows' own 20 px size:
+
+- Icons/FluentIcons.g.cs: each icon's path data as a constant, drawn by
+  the app's PathIcon in the text colour;
+- Assets/Tray/<state>[-<frame>]-<dark|light>.ico: the notification-area
+  icon of each tray state at 16 to 64 px (rsvg-convert draws them), white
+  for a dark taskbar and near black for a light one; the badges are
+  composed here (paused's pause, attention's badge in the accent, the
+  only colour, and syncing's arrows turned in four frames);
+- Assets/Hearth.ico and the package's logos (Square44x44Logo,
+  Square150x150Logo, StoreLogo) from the Apple app's 1024 px icon, so
+  every platform shows the same mark.
+
+Every Fluent icon is a single <path> in a square box of its size; one that
+is not stops the script rather than being drawn wrong. Drawables named in
 icons.json are owned by this script: edit the list, never the files.
 """
+import io
 import json
 import pathlib
 import re
 import shutil
+import struct
+import subprocess
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -43,10 +60,10 @@ TARGETS = {
 }
 
 
-def path_of(svg: str, name: str) -> str:
+def path_of(svg: str, name: str, size: int = 24) -> str:
     """The one path's data, after checking the icon is that simple."""
-    if 'viewBox="0 0 24 24"' not in svg:
-        sys.exit(f"{name}: not a 24x24 icon")
+    if f'viewBox="0 0 {size} {size}"' not in svg:
+        sys.exit(f"{name}: not a {size}x{size} icon")
     paths = re.findall(r'<path d="([^"]+)"', svg)
     if len(paths) != 1 or re.search(r"<(g|circle|rect|ellipse)\b|transform=|fill-rule", svg):
         sys.exit(f"{name}: not a single plain path")
@@ -103,6 +120,114 @@ def linux(name: str, fluent: str, data: str, version: str, frames: int) -> None:
         )
 
 
+# Hearth Desktop for Windows (desktop/windows/App).
+WINDOWS_APP = ROOT / "desktop/windows/App"
+# Sizes of each tray .ico: the small icon at 100% to 400% scaling.
+TRAY_SIZES = (16, 20, 24, 32, 40, 48, 64)
+# The taskbar's two themes: the glyph's colour and the accent (design.md:
+# Hearth's blue, its dark-theme tone on the dark taskbar).
+TRAY_THEMES = {"dark": ("#ffffff", "#2e99d3"), "light": ("#1a1a1a", "#006da9")}
+# Fluent's badge on a 20 px icon: a circle of radius 4.5 at (13.5, 13.5),
+# the shape beside it cut back to radius 5.75; 5.25 lies in the gap.
+BADGE = 'cx="13.5" cy="13.5" r="5.25"'
+# Paused's badge: the circle with two bars cut out of it.
+PAUSE_BADGE = "M9 13.5a4.5 4.5 0 1 0 9 0a4.5 4.5 0 1 0-9 0Z M11.75 11.5h1v4h-1Z M14.25 11.5h1v4h-1Z"
+# Syncing turns its badge's arrows: the arrows repeat every 180 degrees.
+SYNC_FRAMES = (0, 45, 90, 135)
+
+
+def tray_svgs(state: str, data: str, fg: str, accent: str) -> dict[str, str]:
+    """The SVG of each frame of a tray state ('' for a still icon)."""
+    defs = (
+        f'<defs><clipPath id="in"><circle {BADGE}/></clipPath>'
+        f'<mask id="out"><rect width="20" height="20" fill="#fff"/><circle {BADGE} fill="#000"/></mask></defs>'
+    )
+    cloud = f'<path fill="{fg}" mask="url(#out)" d="{data}"/>'
+    badge = f'<path fill="{{}}" clip-path="url(#in)" d="{data}"/>'
+    if state == "attention":
+        bodies = {"": cloud + badge.format(accent)}
+    elif state == "paused":
+        bodies = {"": cloud + f'<path fill="{fg}" fill-rule="evenodd" d="{PAUSE_BADGE}"/>'}
+    elif state == "syncing":
+        bodies = {
+            str(i): cloud + f'<g transform="rotate({angle} 13.5 13.5)">{badge.format(fg)}</g>'
+            for i, angle in enumerate(SYNC_FRAMES)
+        }
+    else:
+        bodies = {"": f'<path fill="{fg}" d="{data}"/>'}
+    head = '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 20 20">'
+    return {frame: head + defs + body + "</svg>" for frame, body in bodies.items()}
+
+
+def png_of_svg(svg: str, size: int) -> bytes:
+    """rsvg-convert's drawing of `svg` at `size` px square."""
+    return subprocess.run(
+        ["rsvg-convert", "-w", str(size), "-h", str(size)], input=svg.encode(), capture_output=True, check=True
+    ).stdout
+
+
+def ico(pngs: list[tuple[int, bytes]]) -> bytes:
+    """An .ico holding PNG images (Windows Vista on reads them)."""
+    head = struct.pack("<HHH", 0, 1, len(pngs))
+    offset = 6 + 16 * len(pngs)
+    entries, blobs = b"", b""
+    for size, png in pngs:
+        side = 0 if size >= 256 else size
+        entries += struct.pack("<BBBBHHII", side, side, 0, 0, 1, 32, len(png), offset + len(blobs))
+        blobs += png
+    return head + entries + blobs
+
+
+def windows(icons_dir: pathlib.Path, spec: dict) -> None:
+    """The Windows app's icon constants, tray icons, app icon and logos."""
+    version = spec["version"]
+    lines = [
+        "// <auto-generated>",
+        f"// Fluent System Icons (Microsoft, MIT; @fluentui/svg-icons {version}), 20 px.",
+        "// Generated by tools/icons/generate.py from design/icons.json (\"windows\"); never edit.",
+        "// </auto-generated>",
+        "namespace Hearth.Desktop.Icons;",
+        "",
+        "/// <summary>The app's icons as path data in a 20 x 20 box (PathIcon draws them).</summary>",
+        "internal static class FluentIcons",
+        "{",
+    ]
+    for name, fluent in spec["windows"].items():
+        data = path_of((icons_dir / f"{fluent}.svg").read_text(), fluent, 20)
+        lines.append(f"    /// <summary>{fluent}</summary>")
+        lines.append(f'    public const string {name} = "{data}";')
+    lines.append("}")
+    (WINDOWS_APP / "Icons").mkdir(parents=True, exist_ok=True)
+    (WINDOWS_APP / "Icons/FluentIcons.g.cs").write_text("\n".join(lines) + "\n")
+
+    tray = WINDOWS_APP / "Assets/Tray"
+    shutil.rmtree(tray, ignore_errors=True)
+    tray.mkdir(parents=True)
+    for state, fluent in spec["windows_tray"].items():
+        data = path_of((icons_dir / f"{fluent}.svg").read_text(), fluent, 20)
+        for theme, (fg, accent) in TRAY_THEMES.items():
+            for frame, svg in tray_svgs(state, data, fg, accent).items():
+                stem = f"{state}-{frame}" if frame else state
+                (tray / f"{stem}-{theme}.ico").write_bytes(ico([(n, png_of_svg(svg, n)) for n in TRAY_SIZES]))
+
+    # The app's mark, as every platform shows it.
+    from PIL import Image
+
+    source = Image.open(ROOT / "apple/Hearth/Assets.xcassets/AppIcon.appiconset/icon-1024.png").convert("RGBA")
+
+    def png(size: int) -> bytes:
+        out = io.BytesIO()
+        source.resize((size, size), Image.LANCZOS).save(out, "PNG", optimize=True)
+        return out.getvalue()
+
+    assets = WINDOWS_APP / "Assets"
+    (assets / "Hearth.ico").write_bytes(ico([(n, png(n)) for n in (16, 20, 24, 32, 40, 48, 64, 256)]))
+    for name, size in (("Square44x44Logo", 44), ("Square150x150Logo", 150), ("StoreLogo", 50)):
+        (assets / f"{name}.png").write_bytes(png(size))
+        (assets / f"{name}.scale-200.png").write_bytes(png(size * 2))
+    print(f"windows: {len(spec['windows'])} icons, {len(spec['windows_tray'])} tray states written")
+
+
 def main() -> None:
     if len(sys.argv) != 2:
         sys.exit(__doc__)
@@ -128,6 +253,7 @@ def main() -> None:
         data = path_of((icons_dir / f"{fluent}.svg").read_text(), fluent)
         linux(name, fluent, data, spec["version"], frames.get(name, 0))
     print(f"desktop_linux: {len(spec['desktop_linux'])} icons written")
+    windows(icons_dir, spec)
 
 if __name__ == "__main__":
     main()

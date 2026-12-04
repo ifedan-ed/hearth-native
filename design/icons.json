@@ -159,5 +159,47 @@
   },
   "desktop_linux_frames": {
     "hearth-syncing": 6
+  },
+  "_about_windows": "Hearth Desktop for Windows (desktop/windows): the app's icons at Windows' 20 px size, written as path data into desktop/windows/App/Icons/FluentIcons.g.cs (FluentIcons.<Name>), drawn by PathIcon in the text colour. windows_tray: the notification-area icon of each tray state, written as .ico files (16 to 48 px, a white set for a dark taskbar and a dark set for a light one) into desktop/windows/App/Assets/Tray; the generator composes the badges (paused, the accent on attention, the turning arrows of syncing) from these.",
+  "windows": {
+    "Add": "add_20_regular",
+    "ArrowClockwise": "arrow_clockwise_20_regular",
+    "ArrowDownload": "arrow_download_20_regular",
+    "ArrowMove": "arrow_move_20_regular",
+    "ArrowUpload": "arrow_upload_20_regular",
+    "Checkmark": "checkmark_circle_20_regular",
+    "ChevronRight": "chevron_right_20_regular",
+    "CloudCheckmark": "cloud_checkmark_20_regular",
+    "CloudDismiss": "cloud_dismiss_20_regular",
+    "CloudOff": "cloud_off_20_regular",
+    "CloudSync": "cloud_sync_20_regular",
+    "Delete": "delete_20_regular",
+    "Document": "document_20_regular",
+    "DocumentCopy": "document_copy_20_regular",
+    "Folder": "folder_20_regular",
+    "FolderArrowRight": "folder_arrow_right_20_regular",
+    "FolderOpen": "folder_open_20_regular",
+    "Globe": "globe_20_regular",
+    "Info": "info_20_regular",
+    "Laptop": "laptop_20_regular",
+    "Open": "open_20_regular",
+    "PauseCircle": "pause_circle_20_regular",
+    "Person": "person_20_regular",
+    "PlayCircle": "play_circle_20_regular",
+    "Power": "power_20_regular",
+    "QrCode": "qr_code_20_regular",
+    "Settings": "settings_20_regular",
+    "SignOut": "sign_out_20_regular",
+    "TopSpeed": "top_speed_20_regular",
+    "Warning": "warning_20_regular"
+  },
+  "windows_tray": {
+    "up_to_date": "cloud_20_filled",
+    "syncing": "cloud_sync_20_filled",
+    "paused": "cloud_error_20_filled",
+    "offline": "cloud_off_20_filled",
+    "attention": "cloud_error_20_filled",
+    "not_running": "cloud_dismiss_20_filled",
+    "signed_out": "cloud_20_regular"
   }
 }

@@ -14,7 +14,8 @@ changing PDFs with Hearth's own PDF engine.
     apple/      the Apple app (iPhone, iPad, Mac)
     android/    the Android apps: Hearth (app/), Hearth Talk (talk/) and
                 the library both use (shared/: the core, sign-in, theme)
-    desktop/    Hearth Desktop: linux/ (GTK 4, libadwaita)
+    desktop/    Hearth Desktop, the sync app per OS (linux/: GTK 4 and
+                libadwaita; windows/: WinUI 3)
     ci/         the scripts every build machine runs
     fastlane/   the release lanes (fastlane)
     flows/      UI flows shared by the phone apps (Maestro)
@@ -36,7 +37,7 @@ changing PDFs with Hearth's own PDF engine.
 | hearth-core-updates | Updates of a build installed from Hearth rather than a store: Hearth's manifest of the newest build, taken only when its Ed25519 signature verifies with the key built into the app, it names this platform and app, and its build is higher than the running one; the build's file kept only when its size and SHA-256 are the signed ones |
 | hearth-core-pdf | PDFs with Hearth's PDF engine (projects/hearth-pdfcraft at `core/crates/pdf/ENGINE_REV`, the commit Hearth's server and web run): page sizes, each page's text with its glyphs' boxes, selection, search over every page with hits handed out in page order as they are found, comments (highlight, underline, ink, note) and form fields read and added or filled as the server's edits make them, saved as an incremental update. The apps draw the pages with the platform's renderer |
 | hearth-core-desktop | The desktop apps' shared code below their drawing: the sync service's control protocol and its client (a Unix socket, a named pipe on Windows), the tray's state and label from a status, the accounts and settings files, the sign-in driver over the service's `connect --events` (cancelled from any thread), a sign-in page's QR code, the Server field's origin and the last server, conflict copies read back and named for Keep This Copy and Keep Both, a stop's one action, and the hub that puts them together for the Linux app. Not linked into the phone apps |
-| hearth-core-desktop-ffi | hearth-core-desktop's UniFFI interface for the Windows (C#, uniffi-bindgen-cs) and Mac (Swift) apps: `Desktop` (accounts, each account's status and tray view, the one icon for all, pause, resume, folder choices, approve, confirm, limits, settings, start the service, sign out), `SignIn` (the grant's events; the account kept and its service started when allowed) and `qrCode`. Every call blocks: the apps call it off their UI thread. Swift: HearthDesktop.swift and HearthDesktopTypes.swift, one module |
+| hearth-core-desktop-ffi | hearth-core-desktop's UniFFI interface for the Windows (C#, uniffi-bindgen-cs) and Mac (Swift) apps: `Desktop` (accounts, each account's status and tray view, the one icon for all, pause, resume, folder choices, approve, confirm, limits, settings, the last server, start the service, sign out), `SignIn` (the grant's events; the account kept and its service started when allowed; Cancel from any thread at once), `qrCode`, and the conflict, stop and Server field helpers. Both are hearth-core-desktop's hub, as the Linux app uses it. Every call blocks: the apps call it off their UI thread. Swift: HearthDesktop.swift and HearthDesktopTypes.swift, one module |
 | hearth-core-ffi | The UniFFI interface the apps call (Swift, Kotlin; C# through uniffi-bindgen-cs) |
 | hearth-core-desktop-standin | `hearth-sync-standin`: a stand-in sync service for the desktop apps' tests and screenshots, taking the real service's commands and answering its control protocol, in scenes (`HEARTH_STANDIN_SCENE`: up-to-date, syncing, paused, offline, stopped, mass-change, problems, conflicts; `HEARTH_STANDIN_GRANT`: allow, deny, expire or fail, and a wait) |
 | hearth-core-standin | A stand-in server with fixed data for the apps' UI tests and speed budgets (and signed test releases for the updater, with a test key of its own); Talk with real keys and sealed messages (a direct chat with Ben, a group), its live event stream, Ben answering and calling on request (`/standin/talk/ring`, `/standin/talk/typing`, `/standin/talk/big` for 10,000 messages) |
@@ -616,6 +617,61 @@ the AppStream metainfo, the app's icon (scalable and symbolic), and the
 systemd user unit `hearth-sync@.service` that runs an account's service.
 The app's symbolic icons are written by `tools/icons/generate.py` from
 design/icons.json (`desktop_linux`) and built into the program.
+
+## Hearth Desktop for Windows
+
+The sync app for Windows in `desktop/windows`: WinUI 3 (Windows App SDK
+2.7) in C#, .NET 10, beside Hearth's sync service, which it starts per
+account and asks over its named pipe through `core/crates/desktop-ffi`
+(`hearth_desktop.dll`).
+
+- A notification-area icon per state (up to date, syncing, paused,
+  offline, needs attention, not running, signed out), drawn for light
+  and dark taskbars. Left click opens the panel above it; right click
+  the menu: Open Hearth folder, Pause/Resume, Settings, Quit.
+- The panel: borderless with the acrylic backdrop, closed when it loses
+  focus. The state, transfers with progress, recent activity with Open
+  and Show in folder, Open folder and Open Hearth.
+- Sign in: the server, the folder, Continue; then the browser's page and
+  a QR code for a phone, with Open browser again and Cancel.
+- Needs attention (a large removal to allow, the stop's action, items not
+  synced) and Conflicts (Keep this copy, Keep both, Open both).
+- Settings in Windows 11's manner: Account, Folders (selective sync),
+  Network limits, General (start at sign-in, notifications).
+- Start at sign-in through the package's StartupTask in the MSIX, the
+  current user's Run key otherwise; one setting drives both.
+
+Projects: `Bindings` (the generated C#, never committed), `Logic` (the
+view models, no WinUI), `Tests` (xunit.v3), `App` (the windows, written
+in C# without XAML files). The bindings and the library come from the
+core:
+
+    cd core
+    cargo build --release -p hearth-core-desktop-ffi -p hearth-core-desktop-standin
+    uniffi-bindgen-cs --library target/release/hearth_desktop.dll --out-dir ../.work/cs
+
+uniffi-bindgen-cs is v0.12.0 at commit `fc32e9bb`. Then, in
+`desktop/windows`, with `HearthBindingsDir` (the C# files) and
+`HearthNativeDir` (the library) set:
+
+    dotnet test --project Tests/Hearth.Desktop.Tests.csproj -p:Platform=x64
+    dotnet build App/Hearth.Desktop.csproj -p:Platform=x64 -r win-x64 -p:HearthTestSeams=true
+    dotnet build App/Hearth.Desktop.csproj -p:Platform=x64 -r win-x64 -p:HearthPackaged=true -p:HearthSyncExe=<hearth-sync.exe>
+
+Build settings: `HearthTestSeams=true` makes a test build, which reads
+`HEARTH_SYNC_PROGRAM` and `HEARTH_TEST_CONFIG` from its environment; a
+release runs the `hearth-sync.exe` packaged beside it (`HearthSyncExe`)
+and keeps its state in `%LOCALAPPDATA%\Hearth`. `HearthPackaged=true`
+makes the unsigned MSIX. `HearthTypeCheck=true` compiles the C# on Linux
+without packaging.
+
+`ci/windows/shots.ps1` runs the test build against the stand-in in every
+scene and takes every screen in light, dark and the largest text size,
+and checks the budgets: the panel shows within 150 ms, the app idles
+under 60 MB with its windows closed (Task Manager's Memory column, the
+private working set). The `desktop-windows` workflow runs
+all of it on GitHub's Windows runners and keeps the screenshots, the
+MSIX and the Arm64 library as artifacts.
 
 ## Release builds
 

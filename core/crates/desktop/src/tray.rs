@@ -7,7 +7,7 @@
 //! synced); paused; offline; syncing; up to date. Attention comes before
 //! paused because a paused service with a stop still needs the person.
 
-use crate::protocol::{State, StatusReport};
+use crate::protocol::{State, StatusReport, StopKind};
 
 /// What the icon shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -102,6 +102,37 @@ fn of_report(r: &StatusReport) -> (TrayState, String) {
     }
 }
 
+/// What the person can do about a stop: the one action each kind needs
+/// (docs/plans/desktop.md, section 3.3).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "ffi", derive(uniffi::Enum))]
+pub enum StopAction {
+    /// The Hearth now answering is the person's (`confirm_instance`).
+    ConfirmServer,
+    /// The folder now at the synced folder's place is the one (`confirm_root`).
+    ConfirmFolder,
+    /// Sign the account out and in again (Hearth no longer takes the
+    /// device's token).
+    SignInAgain,
+    /// Resume: the cause is outside the app (space freed, Hearth or the
+    /// app updated), and a stop of a kind the service did not name.
+    TryAgain,
+}
+
+/// The action for a stopped service's report; `None` when it is not
+/// stopped.
+pub fn stop_action(r: &StatusReport) -> Option<StopAction> {
+    if r.state != State::Stopped {
+        return None;
+    }
+    Some(match r.stop_kind {
+        Some(StopKind::InstanceChanged) => StopAction::ConfirmServer,
+        Some(StopKind::RootUnavailable) => StopAction::ConfirmFolder,
+        Some(StopKind::SignedOut) => StopAction::SignInAgain,
+        Some(StopKind::ClientRefused | StopKind::ApiVersion | StopKind::DiskFull) | None => StopAction::TryAgain,
+    })
+}
+
 /// "1 file", "3 files".
 fn count(n: u64, one: &str, many: &str) -> String {
     if n == 1 { format!("1 {one}") } else { format!("{n} {many}") }
@@ -116,7 +147,7 @@ mod tests {
         StatusReport {
             state,
             stopped: None,
-            stop: None,
+            stop_kind: None,
             watching: true,
             server: "https://hearth.example".into(),
             root: "/home/a/Hearth".into(),
@@ -193,6 +224,26 @@ mod tests {
             examples: vec![],
         });
         assert_eq!(state_of(&r).state, TrayState::Attention);
+    }
+
+    #[test]
+    fn each_stop_has_its_one_action() {
+        let mut r = report(State::UpToDate);
+        assert_eq!(stop_action(&r), None);
+        r.state = State::Stopped;
+        assert_eq!(stop_action(&r), Some(StopAction::TryAgain));
+        let cases = [
+            (StopKind::InstanceChanged, StopAction::ConfirmServer),
+            (StopKind::RootUnavailable, StopAction::ConfirmFolder),
+            (StopKind::SignedOut, StopAction::SignInAgain),
+            (StopKind::DiskFull, StopAction::TryAgain),
+            (StopKind::ApiVersion, StopAction::TryAgain),
+            (StopKind::ClientRefused, StopAction::TryAgain),
+        ];
+        for (kind, action) in cases {
+            r.stop_kind = Some(kind);
+            assert_eq!(stop_action(&r), Some(action), "{kind:?}");
+        }
     }
 
     #[test]
