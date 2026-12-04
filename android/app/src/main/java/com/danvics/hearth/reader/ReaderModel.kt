@@ -135,7 +135,7 @@ class ReaderModel(app: Application, val core: HearthInterface, val fileId: Long)
             val f = fresh.await() ?: return@launch
             book = f
             marksReady.tryEmit(Unit)
-            if (!moved && f.place != kept.place) jumps.tryEmit(locatorOf(pub, f))
+            if (!moved && f.place != kept.place) locatorOf(pub, f)?.let { jumps.tryEmit(it) }
         }
     }
 
