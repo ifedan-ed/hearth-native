@@ -105,7 +105,7 @@ public final class PdfModel: Identifiable {
     @ObservationIgnored private var worker: PdfWorker?
     @ObservationIgnored private var local: String?
     @ObservationIgnored private var password: String?
-    @ObservationIgnored private var search: Task<Void, Never>?
+    @ObservationIgnored private var searchTask: Task<Void, Never>?
     @ObservationIgnored private var searchStop: SearchStop?
     @ObservationIgnored private var pendingSigned: (@Sendable (PdfDocument) throws -> Void)?
     /// The edits launched and not finished, in order.
@@ -236,7 +236,7 @@ public final class PdfModel: Identifiable {
     public func search(_ words: String) {
         query = words
         searchStop?.stop()
-        search?.cancel()
+        searchTask?.cancel()
         hits = []
         hit = nil
         guard let worker, !words.trimmingCharacters(in: .whitespaces).isEmpty else {
@@ -249,7 +249,7 @@ public final class PdfModel: Identifiable {
         let sink = HitSink(stop: stop) { [weak self] h in
             Task { @MainActor in if !stop.stopped { self?.hits.append(h) } }
         }
-        search = Task {
+        searchTask = Task {
             _ = try? await worker.run { $0.search(query: words, options: PdfSearchOptions(caseSensitive: false, wholeWords: false), sink: sink) }
             // The hits' last appends are queued behind this.
             await Task.yield()
@@ -360,7 +360,7 @@ public final class PdfModel: Identifiable {
     /// Stops the search and lets the document go (after `save()`).
     public func close() {
         searchStop?.stop()
-        search?.cancel()
+        searchTask?.cancel()
         worker = nil
     }
 
@@ -398,9 +398,9 @@ public final class PdfModel: Identifiable {
 
     private func refreshHistory() async {
         guard let worker else { return }
-        if let (u, r) = try? await worker.run({ d in (d.canUndo(), d.canRedo()) }) {
-            canUndo = u
-            canRedo = r
+        if let history = try? await worker.run({ d in (d.canUndo(), d.canRedo()) }) {
+            canUndo = history.0
+            canRedo = history.1
         }
     }
 

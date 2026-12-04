@@ -120,7 +120,7 @@ final class PdfReader {
                     a.color = PlatformColor.systemYellow.withAlphaComponent(0.45)
                 case .box:
                     a = PDFAnnotation(bounds: space.page(r).insetBy(dx: -2, dy: -2), forType: .square, withProperties: nil)
-                    a.color = PlatformColor.tintColor
+                    a.color = PlatformColor.systemBlue
                     let border = PDFBorder()
                     border.lineWidth = 2
                     a.border = border
@@ -142,13 +142,6 @@ typealias PlatformColor = NSColor
 typealias PlatformViewRepresentable = NSViewRepresentable
 #endif
 
-#if os(macOS)
-extension NSColor {
-    /// The accent, named as UIKit names it.
-    static var tintColor: NSColor { .controlAccentColor }
-}
-#endif
-
 /// The pages of the PDF at `url`, read again when `version` changes (the
 /// place in view kept), driven and heard through `reader`.
 struct PdfReaderView: PlatformViewRepresentable {
@@ -158,11 +151,12 @@ struct PdfReaderView: PlatformViewRepresentable {
     /// A press on a page, in view space (nil: presses are the reader's).
     var onTap: ((Int, PdfPoint) -> Void)?
 
+    @MainActor
     final class Coordinator: NSObject {
         var shownVersion = -1
         var onTap: ((Int, PdfPoint) -> Void)?
         weak var reader: PdfReader?
-        var observer: NSObjectProtocol?
+        nonisolated(unsafe) var observer: NSObjectProtocol?
 
         @objc func tapped(_ g: PlatformTap) {
             guard let view = g.view as? PDFView, let onTap else { return }
@@ -198,7 +192,11 @@ struct PdfReaderView: PlatformViewRepresentable {
             MainActor.assumeIsolated { reader?.pageChanged() }
         }
         reader.attached(v)
+        #if os(iOS)
         v.accessibilityIdentifier = "pdf.pages"
+        #else
+        v.setAccessibilityIdentifier("pdf.pages")
+        #endif
         return v
     }
 
