@@ -84,13 +84,20 @@ pub enum LinkError {
     Reply(#[from] serde_json::Error),
 }
 
-/// Asks the service at `endpoint` once.
+/// Asks the service at `endpoint` once, waiting at most [`REPLY_TIMEOUT`].
 pub fn ask(endpoint: &Endpoint, request: &Request) -> Result<Asked, LinkError> {
+    ask_within(endpoint, request, REPLY_TIMEOUT)
+}
+
+/// Asks the service at `endpoint` once, waiting at most `limit` for the
+/// whole exchange; past it the ask fails with `TimedOut` (a service hung
+/// mid-step is "not answering", never a frozen app).
+pub fn ask_within(endpoint: &Endpoint, request: &Request, limit: Duration) -> Result<Asked, LinkError> {
     let mut line = serde_json::to_string(request)?;
     line.push('\n');
     match endpoint {
-        Endpoint::Socket(path) => ask_socket(path, &line),
-        Endpoint::Pipe(name) => ask_pipe(name, &line),
+        Endpoint::Socket(path) => ask_socket(path, &line, limit),
+        Endpoint::Pipe(name) => ask_pipe(name, &line, limit),
     }
 }
 
@@ -110,7 +117,7 @@ fn exchange(stream: impl std::io::Read + Write, line: &str) -> Result<Reply, Lin
 }
 
 #[cfg(unix)]
-fn ask_socket(path: &Path, line: &str) -> Result<Asked, LinkError> {
+fn ask_socket(path: &Path, line: &str, limit: Duration) -> Result<Asked, LinkError> {
     use std::io::ErrorKind;
     use std::os::unix::net::UnixStream;
     let stream = match UnixStream::connect(path) {
@@ -121,13 +128,13 @@ fn ask_socket(path: &Path, line: &str) -> Result<Asked, LinkError> {
         }
         Err(e) => return Err(e.into()),
     };
-    stream.set_read_timeout(Some(REPLY_TIMEOUT))?;
-    stream.set_write_timeout(Some(Duration::from_secs(10)))?;
+    stream.set_read_timeout(Some(limit))?;
+    stream.set_write_timeout(Some(limit))?;
     exchange(stream, line).map(Asked::Reply)
 }
 
 #[cfg(not(unix))]
-fn ask_socket(_path: &Path, _line: &str) -> Result<Asked, LinkError> {
+fn ask_socket(_path: &Path, _line: &str, _limit: Duration) -> Result<Asked, LinkError> {
     Err(LinkError::Io(std::io::Error::new(
         std::io::ErrorKind::Unsupported,
         "a Unix socket endpoint on a system without them",
@@ -135,7 +142,7 @@ fn ask_socket(_path: &Path, _line: &str) -> Result<Asked, LinkError> {
 }
 
 #[cfg(windows)]
-fn ask_pipe(name: &str, line: &str) -> Result<Asked, LinkError> {
+fn ask_pipe(name: &str, line: &str, limit: Duration) -> Result<Asked, LinkError> {
     // ERROR_FILE_NOT_FOUND: nobody serves the pipe. ERROR_PIPE_BUSY: the
     // service is answering another ask; it serves one at a time, so wait
     // briefly and try again rather than call it not running.
@@ -144,7 +151,7 @@ fn ask_pipe(name: &str, line: &str) -> Result<Asked, LinkError> {
     let deadline = std::time::Instant::now() + Duration::from_secs(10);
     loop {
         match std::fs::OpenOptions::new().read(true).write(true).open(name) {
-            Ok(pipe) => return exchange(pipe, line).map(Asked::Reply),
+            Ok(pipe) => return exchange_bounded(pipe, line, limit).map(Asked::Reply),
             Err(e) if e.raw_os_error() == Some(NOT_FOUND) => return Ok(Asked::NotRunning),
             Err(e) if e.raw_os_error() == Some(BUSY) && std::time::Instant::now() < deadline => {
                 std::thread::sleep(Duration::from_millis(20));
@@ -154,8 +161,43 @@ fn ask_pipe(name: &str, line: &str) -> Result<Asked, LinkError> {
     }
 }
 
+/// The exchange over a pipe, bounded by `limit`. A synchronous pipe
+/// handle has no read timeout of its own (unlike a socket), so the
+/// exchange runs on a worker thread; past the limit its blocked read or
+/// write is cancelled (`CancelSynchronousIo`), which makes it return
+/// "aborted", and the worker is joined: no thread is left behind.
+#[cfg(windows)]
+fn exchange_bounded(pipe: std::fs::File, line: &str, limit: Duration) -> Result<Reply, LinkError> {
+    use std::os::windows::io::AsRawHandle;
+    use std::sync::mpsc;
+    use windows_sys::Win32::System::IO::CancelSynchronousIo;
+
+    let (tx, rx) = mpsc::channel();
+    let line = line.to_owned();
+    let worker = std::thread::Builder::new().name("hearth-desktop-ask".into()).spawn(move || {
+        let _ = tx.send(exchange(pipe, &line));
+    })?;
+    if let Ok(answer) = rx.recv_timeout(limit) {
+        let _ = worker.join();
+        return answer;
+    }
+    // The worker may be between two calls when cancelled (nothing to
+    // cancel then), so cancel until it reports, in short steps.
+    loop {
+        // SAFETY: the handle is the worker's own thread handle, valid
+        // until `worker` is joined below; CancelSynchronousIo only asks
+        // that thread's pending synchronous I/O to end.
+        unsafe { CancelSynchronousIo(worker.as_raw_handle()) };
+        if rx.recv_timeout(Duration::from_millis(50)).is_ok() {
+            break;
+        }
+    }
+    let _ = worker.join();
+    Err(LinkError::Io(std::io::Error::new(std::io::ErrorKind::TimedOut, "the sync service did not answer in time")))
+}
+
 #[cfg(not(windows))]
-fn ask_pipe(_name: &str, _line: &str) -> Result<Asked, LinkError> {
+fn ask_pipe(_name: &str, _line: &str, _limit: Duration) -> Result<Asked, LinkError> {
     Err(LinkError::Io(std::io::Error::new(
         std::io::ErrorKind::Unsupported,
         "a named pipe endpoint on a system without them",
@@ -196,6 +238,25 @@ mod pipe_tests {
         let at = Endpoint::for_account(&dir.path().join("a1"), "a1");
         assert!(matches!(at, Endpoint::Pipe(_)));
         assert_eq!(ask(&at, &Request::Status).unwrap(), Asked::NotRunning);
+    }
+
+    #[test]
+    fn a_pipe_that_never_answers_times_out_and_leaves_no_worker() {
+        use std::time::Instant;
+        let name = format!(r"\\.\pipe\hearth-sync-test-mute-{}", std::process::id());
+        let listener = listen(&name);
+        let server = std::thread::spawn(move || {
+            // Accept, read nothing, answer nothing, hold the pipe open.
+            let held = listener.accept().unwrap();
+            std::thread::sleep(Duration::from_secs(3));
+            drop(held);
+        });
+        let t = Instant::now();
+        let err = ask_within(&Endpoint::Pipe(name), &Request::Status, Duration::from_millis(300)).unwrap_err();
+        let LinkError::Io(e) = err else { panic!("{err:?}") };
+        assert_eq!(e.kind(), std::io::ErrorKind::TimedOut);
+        assert!(t.elapsed() < Duration::from_secs(2), "{:?}", t.elapsed());
+        server.join().unwrap();
     }
 
     #[test]
@@ -263,6 +324,22 @@ mod tests {
         let got = ask(&Endpoint::Socket(path), &Request::Pause).unwrap();
         assert_eq!(got, Asked::Reply(Reply::Done { text: "Paused".into() }));
         assert_eq!(server.join().unwrap(), "{\"ask\":\"pause\"}\n");
+    }
+
+    #[test]
+    fn a_socket_that_never_answers_times_out() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("control.sock");
+        let listener = UnixListener::bind(&path).unwrap();
+        let server = std::thread::spawn(move || {
+            let held = listener.accept().unwrap();
+            std::thread::sleep(Duration::from_secs(1));
+            drop(held);
+        });
+        let err = ask_within(&Endpoint::Socket(path), &Request::Status, Duration::from_millis(200)).unwrap_err();
+        let LinkError::Io(e) = err else { panic!("{err:?}") };
+        assert!(matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut), "{e:?}");
+        server.join().unwrap();
     }
 
     #[test]

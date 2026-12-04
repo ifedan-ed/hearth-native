@@ -23,6 +23,20 @@ fn the_services_lines_are_read() {
 }
 
 #[test]
+fn the_release_requests_and_reply_have_one_form() {
+    let line = |r: &Request| serde_json::to_string(r).unwrap();
+    assert_eq!(
+        line(&Request::ReleaseLatest { platform: "linux".into() }),
+        r#"{"ask":"release_latest","platform":"linux"}"#
+    );
+    let none: Reply = serde_json::from_str(r#"{"reply":"release","latest":null}"#).unwrap();
+    assert_eq!(none, Reply::Release { latest: None });
+    let some: Reply =
+        serde_json::from_str(r#"{"reply":"release","latest":{"manifest":"bQ==","signature":"cw=="}}"#).unwrap();
+    assert!(matches!(some, Reply::Release { latest: Some(_) }));
+}
+
+#[test]
 fn requests_are_written_as_the_service_reads_them() {
     let line = |r: &Request| serde_json::to_string(r).unwrap();
     assert_eq!(line(&Request::Status), r#"{"ask":"status"}"#);

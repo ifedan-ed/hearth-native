@@ -21,6 +21,7 @@ pub mod server;
 pub mod service;
 pub mod settings;
 pub mod tray;
+pub mod updates;
 
 pub use saved::SavedError;
 

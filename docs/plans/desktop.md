@@ -180,11 +180,26 @@ them and the app shows nothing for the parts that are missing.
    hash of the `--home` path (FNV-1a, 64 bits, hex): pipe names are one
    namespace for the whole computer, and account ids are each person's
    own (hearth-core-desktop's `link::pipe_name`).
+9. `release_latest {platform}` (answered `release {latest: {manifest,
+   signature} | null}`, Hearth's answer passed on unchanged) and
+   `release_fetch {path, dest}` (the file written to `dest`): the
+   updater's courier, with the device's sync token.
 
 ## 6. Updates
 
 The signed manifest of hearth-core-updates (docs/decisions.md, "In-app
-updates"), one per desktop platform, published by release/release.sh.
+updates"), one per desktop platform (`windows`, `macos`, `linux`, package
+`com.danvics.hearth.desktop`), published by release/release.sh.
+hearth-core-desktop's `updates` does the checks (the phones' own) over
+a fetcher the app hands in; whether a build updates itself is one
+setting per build (Store, repository, or downloaded from Hearth).
+
+Decided 2026-12-05: Hearth's desktop platforms' release addresses
+(`releases/{windows,macos,linux}/latest` and their files) also accept a
+sync device's token, read-only, and nothing else of the releases does;
+no new public address. The app asks its service, which holds the
+token (`release_latest`, `release_fetch`: ask 9 below), and checks the
+manifest and the file itself; the service is only a courier.
 The app asks Hearth, verifies the manifest against the release key built
 in, downloads and checks the file, then: Windows side-loaded MSIX,
 App Installer; Mac, the new .app replaces the old after its signature is

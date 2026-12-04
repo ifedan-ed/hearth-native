@@ -288,8 +288,10 @@ impl Updates {
     }
 }
 
-/// Removes what `dir` holds (it may not exist yet).
-fn clear(dir: &Path) -> std::io::Result<()> {
+/// Removes what `dir` holds (it may not exist yet): an updates folder
+/// keeps one build at most. Public for the desktop apps' updater, which
+/// fetches over its own transport (hearth-core-desktop's `updates`).
+pub fn clear(dir: &Path) -> std::io::Result<()> {
     let entries = match std::fs::read_dir(dir) {
         Ok(e) => e,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),

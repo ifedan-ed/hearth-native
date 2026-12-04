@@ -113,6 +113,9 @@ fn sign_in_then_sync_then_stop() {
     let Reply::Status(s) = wait_for_reply(&at, &Request::Status) else { panic!() };
     assert_eq!((s.state, s.device.as_str()), (State::Syncing, "laptop"));
     assert!(!s.transfers.is_empty());
+    // The updater's courier: the service answers Hearth's (here: no) build.
+    let releases = hearth_core_desktop::updates::ServiceReleases { endpoint: at.clone() };
+    assert_eq!(hearth_core_desktop::updates::Releases::latest(&releases, "linux"), Ok(None));
     wait_for_reply(&at, &Request::Stop);
     assert!(child.wait().unwrap().success());
 }
