@@ -36,6 +36,9 @@
 //!     tests resetting the tree beside an updater test do not take it
 //!     away), signed with a test key (`GET /standin/release-key`);
 //!     `--release-apk PATH` is the Android build's file;
+//!   - a lost answer: after `POST /standin/dav/lose` with
+//!     `{"method": "PUT"}` the next DAV request of that method is done
+//!     and its answer never arrives;
 //!   - no network: after `POST /standin/network` with `{"up": false}`
 //!     every call but the stand-in's own is answered with bytes that are
 //!     no HTTP, so a client fails as it does with no network (the core's
@@ -128,12 +131,7 @@ fn handle(state: &Mutex<State>, mut req: Request) {
     let mut state = state.lock().unwrap_or_else(|e| e.into_inner());
     if state.down && !url.path().starts_with("/standin/") {
         drop(state);
-        // No answer a client can read: hyper (the core's HTTP) fails on
-        // it at once and drops the connection, as with no network.
-        use std::io::Write;
-        let mut w = req.into_writer();
-        let _ = w.write_all(b"NO NETWORK\r\n\r\n");
-        let _ = w.flush();
+        no_answer(req);
         return;
     }
     // The event stream, written by hand outside the lock: Talk's events
@@ -164,6 +162,11 @@ fn handle(state: &Mutex<State>, mut req: Request) {
     let method = req.method().clone();
     let started = std::time::Instant::now();
     let answer = state.answer(&method, &url, &headers, body);
+    if std::mem::take(&mut state.lost) {
+        drop(state);
+        no_answer(req);
+        return;
+    }
     drop(state);
     let status = answer.status_code().0;
     let _ = req.respond(answer);
@@ -201,6 +204,15 @@ fn stream_events(req: Request, rx: std::sync::mpsc::Receiver<String>) {
             return;
         }
     }
+}
+
+/// No answer a client can read: hyper (the core's HTTP) fails on it at
+/// once and drops the connection, as with no network.
+fn no_answer(req: Request) {
+    use std::io::Write;
+    let mut w = req.into_writer();
+    let _ = w.write_all(b"NO NETWORK\r\n\r\n");
+    let _ = w.flush();
 }
 
 /// What a request is answered with.
@@ -245,6 +257,12 @@ struct State {
     wiped: bool,
     /// `POST /standin/network` `{"up": false}`: no call is answered.
     down: bool,
+    /// `POST /standin/dav/lose` `{"method": "REPORT"}`: the next DAV
+    /// request of that method is done but its answer never arrives (a
+    /// network that goes between a write and its answer).
+    lose: Option<String>,
+    /// The answer being made now is not sent (see `lose`).
+    lost: bool,
     /// The last mailed-code start's state.
     state: String,
     /// Web tickets not used yet.
@@ -278,7 +296,16 @@ struct Handoffs {
 impl State {
     fn answer(&mut self, m: &Method, url: &url::Url, headers: &[(String, String)], raw: Vec<u8>) -> Answer {
         let text = String::from_utf8_lossy(&raw).to_string();
+        if *m == Method::Post && url.path() == "/standin/dav/lose" {
+            let v: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
+            self.lose = v["method"].as_str().map(str::to_string);
+            return json_answer(204, &Value::Null);
+        }
         if let Some(res) = self.dav.route(m, url.path(), headers, &text) {
+            if self.lose.as_deref() == Some(m.as_str()) {
+                self.lose = None;
+                self.lost = true;
+            }
             return res;
         }
         // The releases' controls (`/standin/release...`), before the web
