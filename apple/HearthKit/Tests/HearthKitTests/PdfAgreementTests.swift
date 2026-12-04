@@ -49,16 +49,12 @@ struct PdfAgreementTests {
                 let lines = Dictionary(grouping: text.glyphs.filter { !$0.text.trimmingCharacters(in: .whitespaces).isEmpty }, by: \.line)
                 for line in lines.keys.sorted().prefix(6) {
                     let glyphs = lines[line]!
-                    let mid = PdfPoint(x: (glyphs[0].rect.x0 + glyphs[0].rect.x1) / 2, y: (glyphs[0].rect.y0 + glyphs[0].rect.y1) / 2)
-                    let at = space.page(mid)
-                    let kitIndex = page.characterIndex(at: at)
-                    #expect(kitIndex >= 0, "\(path) p\(i + 1) line \(line): PDFKit finds no character at \(mid)")
-                    // PDFKit counts in UTF-16 units of its string (a line's
-                    // "\r\n" is two), so it is read as an NSString.
-                    if kitIndex >= 0, let s = page.string as NSString?, kitIndex < s.length {
-                        let ch = s.substring(with: NSRange(location: kitIndex, length: 1))
-                        #expect(ch == glyphs[0].text, "\(path) p\(i + 1) line \(line): core \(glyphs[0].text), PDFKit \(ch)")
-                    }
+                    // PDFKit's text in the engine's box for the line's first
+                    // glyph (shrunk a little, so a neighbour's edge is left out).
+                    let g = glyphs[0].rect
+                    let box = space.page(PdfRect(x0: g.x0 + 1, y0: g.y0 + 2, x1: g.x1 - 1, y1: g.y1 - 2))
+                    let found = page.selection(for: box)?.string?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                    #expect(found == glyphs[0].text, "\(path) p\(i + 1) line \(line): core \(glyphs[0].text), PDFKit \(found)")
                 }
             }
         }
