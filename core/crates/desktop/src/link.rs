@@ -1,0 +1,199 @@
+//! Asking a running sync service: one request, one reply, per
+//! connection, each one line of JSON (hearth-sync's control.rs).
+//!
+//! The endpoint is the account's: a Unix socket in the service's home on
+//! Linux and macOS (`control.sock`, mode 0600 in a 0700 home), a named
+//! pipe on Windows whose name carries the account's id. On Windows a
+//! named pipe's client side is an ordinary file open, so this needs no
+//! dependency of its own on any OS.
+//!
+//! A service that is not running is an answer of its own
+//! ([`Asked::NotRunning`]), not an error: the app shows "not running"
+//! and starts the service, which is an ordinary state, not a failure.
+
+use std::io::{BufRead, BufReader, Write};
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use crate::protocol::{Reply, Request};
+
+/// How long the app waits for a reply. The service answers between two
+/// of the engine's steps, and one step can be a large chunk on a slow
+/// line; a status that waits that long is shown as "busy" by the caller,
+/// which asks on a thread of its own.
+pub const REPLY_TIMEOUT: Duration = Duration::from_secs(300);
+
+/// Where an account's service listens.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Endpoint {
+    /// A Unix socket (Linux, macOS).
+    Socket(PathBuf),
+    /// A named pipe, `\\.\pipe\<name>` (Windows).
+    Pipe(String),
+}
+
+impl Endpoint {
+    /// The endpoint of the service whose home is `home`, for account
+    /// `account_id`, on the OS this is built for.
+    pub fn for_account(home: &Path, account_id: &str) -> Endpoint {
+        if cfg!(windows) {
+            Endpoint::Pipe(format!(r"\\.\pipe\hearth-sync-{account_id}"))
+        } else {
+            Endpoint::Socket(home.join("control.sock"))
+        }
+    }
+}
+
+/// What asking gave.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Asked {
+    /// The service's reply.
+    Reply(Reply),
+    /// No service is listening at the endpoint.
+    NotRunning,
+}
+
+/// Why an ask failed (a service that is not running is not a failure).
+#[derive(Debug, thiserror::Error)]
+pub enum LinkError {
+    /// The connection broke or timed out.
+    #[error("the sync service did not answer: {0}")]
+    Io(#[from] std::io::Error),
+    /// The service answered something that is not a reply.
+    #[error("the sync service's answer cannot be read: {0}")]
+    Reply(#[from] serde_json::Error),
+}
+
+/// Asks the service at `endpoint` once.
+pub fn ask(endpoint: &Endpoint, request: &Request) -> Result<Asked, LinkError> {
+    let mut line = serde_json::to_string(request)?;
+    line.push('\n');
+    match endpoint {
+        Endpoint::Socket(path) => ask_socket(path, &line),
+        Endpoint::Pipe(name) => ask_pipe(name, &line),
+    }
+}
+
+/// Writes the request and reads the one line of reply.
+fn exchange(stream: impl std::io::Read + Write, line: &str) -> Result<Reply, LinkError> {
+    let mut reader = BufReader::new(stream);
+    reader.get_mut().write_all(line.as_bytes())?;
+    reader.get_mut().flush()?;
+    let mut reply = String::new();
+    if reader.read_line(&mut reply)? == 0 {
+        return Err(LinkError::Io(std::io::Error::new(
+            std::io::ErrorKind::UnexpectedEof,
+            "the connection closed without a reply",
+        )));
+    }
+    Ok(serde_json::from_str(&reply)?)
+}
+
+#[cfg(unix)]
+fn ask_socket(path: &Path, line: &str) -> Result<Asked, LinkError> {
+    use std::io::ErrorKind;
+    use std::os::unix::net::UnixStream;
+    let stream = match UnixStream::connect(path) {
+        Ok(s) => s,
+        // No socket file, or one left by a service that was killed.
+        Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::ConnectionRefused) => {
+            return Ok(Asked::NotRunning);
+        }
+        Err(e) => return Err(e.into()),
+    };
+    stream.set_read_timeout(Some(REPLY_TIMEOUT))?;
+    stream.set_write_timeout(Some(Duration::from_secs(10)))?;
+    exchange(stream, line).map(Asked::Reply)
+}
+
+#[cfg(not(unix))]
+fn ask_socket(_path: &Path, _line: &str) -> Result<Asked, LinkError> {
+    Err(LinkError::Io(std::io::Error::new(
+        std::io::ErrorKind::Unsupported,
+        "a Unix socket endpoint on a system without them",
+    )))
+}
+
+#[cfg(windows)]
+fn ask_pipe(name: &str, line: &str) -> Result<Asked, LinkError> {
+    // ERROR_FILE_NOT_FOUND: nobody serves the pipe. ERROR_PIPE_BUSY: the
+    // service is answering another ask; it serves one at a time, so wait
+    // briefly and try again rather than call it not running.
+    const NOT_FOUND: i32 = 2;
+    const BUSY: i32 = 231;
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    loop {
+        match std::fs::OpenOptions::new().read(true).write(true).open(name) {
+            Ok(pipe) => return exchange(pipe, line).map(Asked::Reply),
+            Err(e) if e.raw_os_error() == Some(NOT_FOUND) => return Ok(Asked::NotRunning),
+            Err(e) if e.raw_os_error() == Some(BUSY) && std::time::Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            Err(e) => return Err(e.into()),
+        }
+    }
+}
+
+#[cfg(not(windows))]
+fn ask_pipe(_name: &str, _line: &str) -> Result<Asked, LinkError> {
+    Err(LinkError::Io(std::io::Error::new(
+        std::io::ErrorKind::Unsupported,
+        "a named pipe endpoint on a system without them",
+    )))
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use crate::protocol::Reply;
+    use std::os::unix::net::UnixListener;
+
+    #[test]
+    fn a_missing_socket_is_a_service_not_running() {
+        let dir = tempfile::tempdir().unwrap();
+        let at = Endpoint::Socket(dir.path().join("control.sock"));
+        assert_eq!(ask(&at, &Request::Status).unwrap(), Asked::NotRunning);
+    }
+
+    #[test]
+    fn a_socket_left_by_a_killed_service_is_a_service_not_running() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("control.sock");
+        drop(UnixListener::bind(&path).unwrap());
+        assert_eq!(ask(&Endpoint::Socket(path), &Request::Pause).unwrap(), Asked::NotRunning);
+    }
+
+    #[test]
+    fn one_line_asked_one_line_answered() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("control.sock");
+        let listener = UnixListener::bind(&path).unwrap();
+        let server = std::thread::spawn(move || {
+            let (stream, _) = listener.accept().unwrap();
+            let mut reader = BufReader::new(stream);
+            let mut asked = String::new();
+            reader.read_line(&mut asked).unwrap();
+            reader.get_mut().write_all(b"{\"reply\":\"done\",\"text\":\"Paused\"}\n").unwrap();
+            asked
+        });
+        let got = ask(&Endpoint::Socket(path), &Request::Pause).unwrap();
+        assert_eq!(got, Asked::Reply(Reply::Done { text: "Paused".into() }));
+        assert_eq!(server.join().unwrap(), "{\"ask\":\"pause\"}\n");
+    }
+
+    #[test]
+    fn a_closed_connection_without_a_reply_is_an_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("control.sock");
+        let listener = UnixListener::bind(&path).unwrap();
+        let server = std::thread::spawn(move || drop(listener.accept().unwrap()));
+        assert!(ask(&Endpoint::Socket(path), &Request::Status).is_err());
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn the_endpoint_is_the_homes_socket_on_unix() {
+        let at = Endpoint::for_account(Path::new("/h/a1"), "a1");
+        assert_eq!(at, Endpoint::Socket(PathBuf::from("/h/a1/control.sock")));
+    }
+}

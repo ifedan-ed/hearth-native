@@ -1,0 +1,28 @@
+[package]
+name = "hearth-core-desktop-standin"
+description = "A stand-in for the sync service (hearth-sync) with scenes, for the desktop apps' tests and screenshots; never shipped"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "hearth-sync-standin"
+path = "src/main.rs"
+
+[dependencies]
+hearth-core-desktop.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+# The named pipe's server side on Windows (the client side is a plain
+# file open in hearth-core-desktop); Linux and macOS use std's socket.
+[target.'cfg(windows)'.dependencies]
+interprocess = "2"
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true

@@ -1,0 +1,177 @@
+//! The tray (menu bar) icon's state and its one-line label, from what the
+//! service said. One pure function, so every app shows the same state for
+//! the same report and the rule is tested once.
+//!
+//! Precedence, highest first: no account; the service not running or not
+//! answering; needs attention (a stop, a large change waiting, items not
+//! synced); paused; offline; syncing; up to date. Attention comes before
+//! paused because a paused service with a stop still needs the person.
+
+use crate::protocol::{State, StatusReport};
+
+/// What the icon shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TrayState {
+    /// No account is connected.
+    SignedOut,
+    /// The service is not running (or did not answer).
+    NotRunning,
+    /// Something waits for the person.
+    Attention,
+    /// The person paused syncing.
+    Paused,
+    /// Hearth cannot be reached.
+    Offline,
+    /// Starting or moving changes.
+    Syncing,
+    /// Nothing to do as far as anyone knows.
+    UpToDate,
+}
+
+/// The icon's state and its label (the tooltip and the panel's state line).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TrayView {
+    /// The state.
+    pub state: TrayState,
+    /// The label: a few words, never a sentence.
+    pub label: String,
+}
+
+/// What the app knows of one account's service.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Seen<'a> {
+    /// No account.
+    NoAccount,
+    /// The service is not running, or its answer failed.
+    NotRunning,
+    /// The service's last report.
+    Report(&'a StatusReport),
+}
+
+/// The tray's view of what was seen.
+pub fn view(seen: &Seen<'_>) -> TrayView {
+    let (state, label) = match seen {
+        Seen::NoAccount => (TrayState::SignedOut, "Signed out".to_string()),
+        Seen::NotRunning => (TrayState::NotRunning, "Not running".to_string()),
+        Seen::Report(r) => of_report(r),
+    };
+    TrayView { state, label }
+}
+
+fn of_report(r: &StatusReport) -> (TrayState, String) {
+    if r.state == State::Stopped || !r.mass_change.is_empty() {
+        return (TrayState::Attention, "Needs attention".into());
+    }
+    match r.state {
+        State::PausedByYou => return (TrayState::Paused, "Paused".into()),
+        State::Offline => return (TrayState::Offline, "Offline".into()),
+        _ => {}
+    }
+    if !r.problems.is_empty() {
+        return (TrayState::Attention, count(r.problems.len() as u64, "item not synced", "items not synced"));
+    }
+    match r.state {
+        State::Starting => (TrayState::Syncing, "Starting".into()),
+        State::Syncing => {
+            let n = r.in_flight.max(r.transfers.len() as u64);
+            if n == 0 {
+                (TrayState::Syncing, "Syncing".into())
+            } else {
+                (TrayState::Syncing, format!("Syncing {}", count(n, "file", "files")))
+            }
+        }
+        _ => (TrayState::UpToDate, "Up to date".into()),
+    }
+}
+
+/// "1 file", "3 files".
+fn count(n: u64, one: &str, many: &str) -> String {
+    if n == 1 { format!("1 {one}") } else { format!("{n} {many}") }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::protocol::{Direction, MassChangeLine, ProblemLine, TransferLine};
+
+    fn report(state: State) -> StatusReport {
+        StatusReport {
+            state,
+            stopped: None,
+            watching: true,
+            server: "https://hearth.example".into(),
+            root: "/home/a/Hearth".into(),
+            device: "laptop".into(),
+            user: "ada".into(),
+            files: 10,
+            folders: 2,
+            in_flight: 0,
+            mounts: vec![],
+            problems: vec![],
+            conflicts: vec![],
+            held: 0,
+            ignored: 0,
+            mass_change: vec![],
+            exclude_pending: vec![],
+            activity: vec![],
+            transfers: vec![],
+        }
+    }
+
+    fn state_of(r: &StatusReport) -> TrayView {
+        view(&Seen::Report(r))
+    }
+
+    #[test]
+    fn each_state_has_its_icon_and_label() {
+        let cases = [
+            (State::UpToDate, TrayState::UpToDate, "Up to date"),
+            (State::Starting, TrayState::Syncing, "Starting"),
+            (State::Syncing, TrayState::Syncing, "Syncing"),
+            (State::PausedByYou, TrayState::Paused, "Paused"),
+            (State::Offline, TrayState::Offline, "Offline"),
+            (State::Stopped, TrayState::Attention, "Needs attention"),
+        ];
+        for (state, icon, label) in cases {
+            let v = state_of(&report(state));
+            assert_eq!((v.state, v.label.as_str()), (icon, label), "{state:?}");
+        }
+        assert_eq!(view(&Seen::NoAccount).state, TrayState::SignedOut);
+        assert_eq!(view(&Seen::NotRunning).label, "Not running");
+    }
+
+    #[test]
+    fn syncing_counts_what_is_in_flight() {
+        let mut r = report(State::Syncing);
+        r.in_flight = 1;
+        assert_eq!(state_of(&r).label, "Syncing 1 file");
+        r.in_flight = 0;
+        r.transfers = vec![
+            TransferLine { path: "a".into(), direction: Direction::Up, done: 0, size: 1 },
+            TransferLine { path: "b".into(), direction: Direction::Down, done: 0, size: 1 },
+        ];
+        assert_eq!(state_of(&r).label, "Syncing 2 files");
+    }
+
+    #[test]
+    fn a_waiting_large_change_needs_attention_even_when_paused() {
+        let mut r = report(State::PausedByYou);
+        r.mass_change.push(MassChangeLine {
+            mount: "m".into(),
+            side: "Hearth".into(),
+            count: 500,
+            total: 600,
+            examples: vec![],
+        });
+        assert_eq!(state_of(&r).state, TrayState::Attention);
+    }
+
+    #[test]
+    fn items_not_synced_need_attention_unless_paused_or_offline() {
+        let mut r = report(State::UpToDate);
+        r.problems.push(ProblemLine { path: "a:b".into(), kind: "file".into(), reason: "name".into() });
+        assert_eq!(state_of(&r).label, "1 item not synced");
+        r.state = State::PausedByYou;
+        assert_eq!(state_of(&r).state, TrayState::Paused);
+    }
+}

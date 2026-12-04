@@ -1,0 +1,22 @@
+[package]
+name = "hearth-core-desktop"
+description = "The desktop apps' shared code: the sync service's control protocol and client, the tray state, accounts, settings, the sign-in driver and its QR code"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+# The QR code of a sign-in page, drawn by each app. No image features:
+# the apps draw the modules themselves.
+qrcode = { version = "0.14", default-features = false }
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true
