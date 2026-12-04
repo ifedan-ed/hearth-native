@@ -48,10 +48,11 @@ class PdfAgreementTest {
                         renderer.openPage(i).use { page ->
                             assertEquals("$path p${i + 1} width", sizes[i].width, page.width.toDouble(), 1.0)
                             assertEquals("$path p${i + 1} height", sizes[i].height, page.height.toDouble(), 1.0)
-                            val lines = doc.pageText(i.toUInt()).glyphs.filter { it.text.isNotBlank() }.groupBy { it.line }.values.map(::box)
+                            val grouped = doc.pageText(i.toUInt()).glyphs.filter { it.text.isNotBlank() }.groupBy { it.line }.values
+                            val lines = grouped.map(::box)
                             assertTrue("$path p${i + 1}: no text", lines.isNotEmpty())
                             inkAgrees(path, i, page, lines)
-                            if (hasRendererText()) rendererTextAgrees(path, i, page, lines)
+                            if (hasRendererText()) rendererTextAgrees(path, i, page, lines, grouped.map { g -> g.joinToString("") { it.text } })
                         }
                     }
                 }
@@ -107,12 +108,21 @@ class PdfAgreementTest {
         return if (n == 0L) null else doubleArrayOf((sx / n + 0.5) / SCALE, (sy / n + 0.5) / SCALE)
     }
 
-    /** Android 15's own text, where there: every engine line's middle
-     *  inside one of PdfRenderer's text boxes. */
+    /** Android 15's own text, where there: each of the first engine
+     *  lines' words in it, and where it gives places, the line's middle
+     *  inside one of its text boxes. (Some builds give the text with no
+     *  boxes; the words are checked either way.) */
     @android.annotation.SuppressLint("NewApi")
-    private fun rendererTextAgrees(path: String, i: Int, page: PdfRenderer.Page, lines: List<DoubleArray>) {
-        val boxes = page.textContents.flatMap { it.bounds }
-        assertTrue("$path p${i + 1}: PdfRenderer found no text", boxes.isNotEmpty())
+    private fun rendererTextAgrees(path: String, i: Int, page: PdfRenderer.Page, lines: List<DoubleArray>, texts: List<String>) {
+        val contents = page.textContents
+        val words = contents.joinToString("") { it.text.orEmpty() }.filterNot(Char::isWhitespace)
+        val boxes = contents.flatMap { it.bounds }
+        assertTrue("$path p${i + 1}: PdfRenderer found no text (${contents.size} parts, ${boxes.size} boxes)", words.isNotEmpty())
+        for (t in texts.take(LINES_CHECKED)) {
+            val want = t.filterNot(Char::isWhitespace)
+            assertTrue("$path p${i + 1}: \"$t\" not in PdfRenderer's text", words.contains(want))
+        }
+        if (boxes.isEmpty()) return
         for (b in lines.take(LINES_CHECKED)) {
             val mx = (b[0] + b[2]) / 2
             val my = (b[1] + b[3]) / 2

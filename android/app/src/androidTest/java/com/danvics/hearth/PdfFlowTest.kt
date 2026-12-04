@@ -15,6 +15,7 @@ import com.danvics.hearth.Flows.WAIT
 import com.danvics.hearth.Flows.files
 import com.danvics.hearth.Flows.openRow
 import com.danvics.hearth.Flows.password
+import com.danvics.hearth.Flows.row
 import com.danvics.hearth.Flows.until
 import com.danvics.hearth.app.Timings
 import com.danvics.hearth.pdf.FIRST_PAGE
@@ -139,7 +140,8 @@ class PdfFlowTest {
 
             // Back to Files: what the web reads from Hearth.
             compose.onNodeWithTag("pdf-back").performClick()
-            compose.until("places")
+            // Back in Documents (a folder: no places row there).
+            compose.row("Harbour form.pdf")
             var web = ""
             compose.waitUntil(WAIT * 2) {
                 web = Device.web("GET", "/standin/pdf?path=/Documents/Harbour%20form.pdf").second
