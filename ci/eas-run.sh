@@ -81,10 +81,21 @@ case "${1:-}" in
     ;;
   cancel)
     [ $# = 3 ] || { echo "usage: ci/eas-run.sh cancel build|workflow ID" >&2; exit 2; }
+    # Only one still waiting or running is cancelled; EAS answers a
+    # finished one with a bare "GraphQL request failed".
+    case "$2" in
+      build) status=$(in_project build:view "$3" --json | jq -r .status) ;;
+      workflow) status=$(in_project workflow:view "$3" --non-interactive --json | jq -r .status) ;;
+      *) echo "cancel takes build or workflow, not $2" >&2; exit 2 ;;
+    esac
+    [ -n "$status" ] || { echo "could not read $2 $3" >&2; exit 1; }
+    case "$status" in
+      NEW | IN_QUEUE | IN_PROGRESS | PENDING_CANCEL | WAITING | ACTION_REQUIRED) ;;
+      *) echo "$3 already $status; nothing to cancel"; exit 0 ;;
+    esac
     case "$2" in
       build) in_project build:cancel "$3" --non-interactive ;;
       workflow) in_project workflow:cancel "$3" --non-interactive ;;
-      *) echo "cancel takes build or workflow, not $2" >&2; exit 2 ;;
     esac
     exit
     ;;
