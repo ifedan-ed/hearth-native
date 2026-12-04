@@ -1,0 +1,51 @@
+# android-quick on an EAS Linux worker (EAS Workflows, a custom job;
+# ci/eas-run.sh puts this file at .eas/workflows/ of the upload and runs
+# it): the Android lane's build and JVM tests (ci/eas/android-job.sh).
+# Cargo's home (the crates' sources, cargo-ndk) and Gradle's home are
+# kept between runs, keyed as GitHub's android workflow keys its own.
+# Cargo's target is not: at 9 GB EAS's cache took four and a half minutes
+# to pack it and then refused it (run 01a23fe3-55d1). Billed per minute.
+name: android-quick
+on:
+  workflow_dispatch: {}
+jobs:
+  android_quick:
+    name: android-quick
+    runs_on: linux-large
+    image: ubuntu-26.04-jdk-17-ndk-r27b-sdk-58
+    env:
+      HN_EAS_JOB: android-quick
+    steps:
+      - uses: eas/checkout
+      # A miss or a cache error is only logged: setup installs, the lane builds.
+      - uses: eas/restore_cache
+        with:
+          key: android-cargo-${{ hashFiles('core/Cargo.lock', 'core/rust-toolchain.toml') }}
+          restore_keys: android-cargo-
+          path: .work/core-cache/cargo
+      - uses: eas/restore_cache
+        with:
+          key: android-gradle-${{ hashFiles('android/gradle/libs.versions.toml', 'android/**/*.gradle.kts') }}
+          restore_keys: android-gradle-
+          path: .work/gradle-home
+      - name: Tools
+        run: ci/eas/android-job.sh setup
+      - name: Job
+        run: ci/eas/android-job.sh run
+      - uses: eas/save_cache
+        with:
+          key: android-cargo-${{ hashFiles('core/Cargo.lock', 'core/rust-toolchain.toml') }}
+          path: .work/core-cache/cargo
+      - uses: eas/save_cache
+        with:
+          key: android-gradle-${{ hashFiles('android/gradle/libs.versions.toml', 'android/**/*.gradle.kts') }}
+          path: .work/gradle-home
+      - name: Results
+        if: ${{ always() }}
+        run: ci/eas/android-job.sh pack
+      - uses: eas/upload_artifact
+        if: ${{ always() }}
+        with:
+          type: other
+          name: results
+          path: .work/eas-out.tgz
