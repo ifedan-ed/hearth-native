@@ -376,16 +376,7 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
                 if (!TalkHandoff.open(app, services.origin, l.next)) getTalk = true
                 links.done(l)
             }
-            // The quick actions (the launcher's shortcuts: AppShortcuts).
-            is LinkRoute.NewNote -> {
-                // Notes' place, when the account has Notes.
-                if (notes != null) {
-                    pushed = null
-                    web = null
-                    place = notes.place
-                }
-                links.done(l)
-            }
+            // The other quick actions (the launcher's shortcuts: AppShortcuts).
             is LinkRoute.Search -> {
                 pushed = null
                 web = null
