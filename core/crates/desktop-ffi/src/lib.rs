@@ -350,3 +350,16 @@ pub fn kept_name(copy: ConflictCopy, number: u32) -> String {
 pub fn stop_action(report: StatusReport) -> Option<StopAction> {
     tray::stop_action(&report)
 }
+
+/// The origin for what was typed in the Server field; none when it is no
+/// web address.
+#[uniffi::export]
+pub fn server_origin(typed: String) -> Option<String> {
+    hearth_core_desktop::server::origin(&typed)
+}
+
+/// What the Server field shows for an origin.
+#[uniffi::export]
+pub fn server_shown(origin: String) -> String {
+    hearth_core_desktop::server::shown(&origin).to_string()
+}
