@@ -182,8 +182,9 @@ fn handle(shared: &Mutex<State>, mut req: Request) {
                 Some(Ok(script)) => {
                     let delay = state.copilot.delay_ms;
                     drop(state);
-                    let sent = stream_script(req, &script, delay);
-                    shared.lock().unwrap_or_else(|e| e.into_inner()).copilot.kept(&script, sent);
+                    stream_script(req, &script, delay, |sent| {
+                        shared.lock().unwrap_or_else(|e| e.into_inner()).copilot.kept(&script, sent)
+                    });
                     return;
                 }
                 Some(Err((status, v))) => {
@@ -232,25 +233,52 @@ fn stream_events(req: Request, rx: std::sync::mpsc::Receiver<String>) {
 
 /// Writes a Copilot turn's events on the raw connection, one each
 /// `delay` ms; a stop (`POST .../stop`) ends it with a stopped run, as
-/// Hearth does. Answers how many of the script's events went out.
-fn stream_script(req: Request, s: &copilot::Script, delay: u64) -> usize {
+/// Hearth does. `keep` is told how many of the script's events went out
+/// before the closing "done" is written: Hearth keeps the turn before it
+/// says done, so a client reading the chat on "done" finds it there.
+/// The body is chunked and ends with its last chunk, so a reader sees
+/// the response end (the raw writer alone leaves the socket open).
+fn stream_script(req: Request, s: &copilot::Script, delay: u64, keep: impl FnOnce(usize)) {
     use std::io::Write;
     let mut w = req.into_writer();
-    let head = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-store\r\nX-Hearth-API: 1\r\nConnection: close\r\n\r\n";
+    let head = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-store\r\nX-Hearth-API: 1\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n";
+    let chunk = |w: &mut Box<dyn Write + Send>, data: &[u8]| -> std::io::Result<()> {
+        write!(w, "{:x}\r\n", data.len())?;
+        w.write_all(data)?;
+        w.write_all(b"\r\n")?;
+        w.flush()
+    };
     if w.write_all(head.as_bytes()).and_then(|_| w.flush()).is_err() {
-        return 0;
+        keep(0);
+        return;
     }
+    let mut keep = Some(keep);
+    let last = s.events.len().saturating_sub(1);
     for (n, e) in s.events.iter().enumerate() {
         if s.stop.load(std::sync::atomic::Ordering::SeqCst) {
-            let _ = w.write_all(b"data: {\"type\":\"done\"}\n\n").and_then(|_| w.flush());
-            return n;
+            if let Some(k) = keep.take() {
+                k(n);
+            }
+            let _ = chunk(&mut w, b"data: {\"type\":\"done\"}\n\n");
+            break;
         }
-        if w.write_all(e.as_bytes()).and_then(|_| w.flush()).is_err() {
-            return n;
+        if n == last
+            && let Some(k) = keep.take()
+        {
+            k(s.events.len());
+        }
+        if chunk(&mut w, e.as_bytes()).is_err() {
+            if let Some(k) = keep.take() {
+                k(n);
+            }
+            return;
         }
         std::thread::sleep(std::time::Duration::from_millis(delay));
     }
-    s.events.len()
+    if let Some(k) = keep.take() {
+        k(s.events.len());
+    }
+    let _ = w.write_all(b"0\r\n\r\n").and_then(|_| w.flush());
 }
 
 /// What a request is answered with.
