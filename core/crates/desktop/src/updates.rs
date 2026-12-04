@@ -8,12 +8,13 @@
 //! ([`Distribution`]): a Store, Flatpak or deb install is updated by its
 //! store or repository and never by the app.
 //!
-//! How the manifest and the file are fetched is a [`Releases`] the app
-//! hands in. Hearth's release addresses open to a signed-in session
-//! today, and the desktop app holds none (only its service holds the
-//! sync device's token): reaching them from the desktop is the plan's
-//! ask to Hearth (section 6). The checking here does not depend on that
-//! answer.
+//! How the manifest and the file are fetched is a [`Releases`]. The app
+//! holds no Hearth session; its sync service holds the device's sync
+//! token, which Hearth lets read the desktop platforms' releases and
+//! nothing more of them (decided 2026-12-05). So the app asks its
+//! service ([`ServiceReleases`]: the `release_latest` and
+//! `release_fetch` requests) and checks everything itself: the service
+//! is a courier, trusted for nothing.
 
 use std::path::{Path, PathBuf};
 
@@ -74,6 +75,43 @@ pub trait Releases: Send + Sync {
     fn latest(&self, platform: &str) -> Result<Option<(String, String)>, String>;
     /// Writes the release file at `path` (the manifest's `file`) to `dest`.
     fn fetch(&self, path: &str, dest: &Path) -> Result<(), String>;
+}
+
+/// The releases, fetched by an account's sync service with its token.
+pub struct ServiceReleases {
+    /// The service asked (any connected account's will do: the releases
+    /// are the same for every account of one Hearth).
+    pub endpoint: crate::link::Endpoint,
+}
+
+impl ServiceReleases {
+    fn ask(&self, request: &crate::protocol::Request) -> Result<crate::protocol::Reply, String> {
+        use crate::link::{Asked, ask};
+        match ask(&self.endpoint, request).map_err(|e| e.to_string())? {
+            Asked::NotRunning => Err("the sync service is not running".into()),
+            Asked::Reply(crate::protocol::Reply::Refused { text }) => Err(text),
+            Asked::Reply(r) => Ok(r),
+        }
+    }
+}
+
+impl Releases for ServiceReleases {
+    fn latest(&self, platform: &str) -> Result<Option<(String, String)>, String> {
+        use crate::protocol::{Reply, Request};
+        match self.ask(&Request::ReleaseLatest { platform: platform.into() })? {
+            Reply::Release { latest } => Ok(latest.map(|m| (m.manifest, m.signature))),
+            other => Err(format!("the sync service answered something else: {other:?}")),
+        }
+    }
+
+    fn fetch(&self, path: &str, dest: &Path) -> Result<(), String> {
+        use crate::protocol::{Reply, Request};
+        let dest = dest.to_str().ok_or("the updates folder's path is not text")?.to_string();
+        match self.ask(&Request::ReleaseFetch { path: path.into(), dest })? {
+            Reply::Done { .. } => Ok(()),
+            other => Err(format!("the sync service answered something else: {other:?}")),
+        }
+    }
 }
 
 /// Updates for one running build.

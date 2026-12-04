@@ -4,7 +4,9 @@
 //! commands' arguments and the endpoint (the Unix socket, Windows' named
 //! pipe) agree with the stand-in, on every OS the apps run on.
 
-use std::path::Path;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 use hearth_core_desktop::connect::Connecting;
@@ -21,15 +23,33 @@ use hearth_core_desktop::service::Program;
 /// runs through cmd.exe with each argument quoted for it (the apps
 /// themselves name the stand-in's .exe and set the two settings in their
 /// own environment, which the service inherits).
+///
+/// Every wrapper is written once, before any test starts a child: a
+/// script still open for writing in one thread while another thread
+/// forks makes its exec fail with ETXTBSY (the child holds the writing
+/// descriptor until its own exec), which made these tests flaky.
 fn program(grant: &str, scene: &str) -> Program {
-    let dir = tempfile::tempdir().unwrap().keep();
-    let standin = env!("CARGO_BIN_EXE_hearth-sync-standin");
-    Program { path: wrapper(&dir, grant, scene, standin) }
+    static WRAPPERS: OnceLock<HashMap<(&str, &str), PathBuf>> = OnceLock::new();
+    let wrappers = WRAPPERS.get_or_init(|| {
+        let dir = tempfile::tempdir().unwrap().keep();
+        let standin = env!("CARGO_BIN_EXE_hearth-sync-standin");
+        SETTINGS
+            .iter()
+            .enumerate()
+            .map(|(n, &(g, sc))| ((g, sc), wrapper(&dir.join(n.to_string()), g, sc, standin)))
+            .collect()
+    });
+    let path = wrappers.get(&(grant, scene)).unwrap_or_else(|| panic!("add ({grant}, {scene}) to SETTINGS"));
+    Program { path: path.clone() }
 }
 
+/// The settings the tests below use, each one wrapper.
+const SETTINGS: [(&str, &str); 3] = [("allow 50", "syncing"), ("deny 10", "up-to-date"), ("allow 10", "up-to-date")];
+
 #[cfg(unix)]
-fn wrapper(dir: &Path, grant: &str, scene: &str, standin: &str) -> std::path::PathBuf {
+fn wrapper(dir: &Path, grant: &str, scene: &str, standin: &str) -> PathBuf {
     use std::os::unix::fs::PermissionsExt;
+    std::fs::create_dir_all(dir).unwrap();
     let script = dir.join("service");
     std::fs::write(
         &script,
@@ -41,7 +61,8 @@ fn wrapper(dir: &Path, grant: &str, scene: &str, standin: &str) -> std::path::Pa
 }
 
 #[cfg(windows)]
-fn wrapper(dir: &Path, grant: &str, scene: &str, standin: &str) -> std::path::PathBuf {
+fn wrapper(dir: &Path, grant: &str, scene: &str, standin: &str) -> PathBuf {
+    std::fs::create_dir_all(dir).unwrap();
     let script = dir.join("service.cmd");
     // `exit /b` hands the stand-in's exit code back as the wrapper's.
     std::fs::write(
@@ -86,6 +107,9 @@ fn sign_in_then_sync_then_stop() {
     let Reply::Status(s) = wait_for_reply(&at, &Request::Status) else { panic!() };
     assert_eq!((s.state, s.device.as_str()), (State::Syncing, "laptop"));
     assert!(!s.transfers.is_empty());
+    // The updater's courier: the service answers Hearth's (here: no) build.
+    let releases = hearth_core_desktop::updates::ServiceReleases { endpoint: at.clone() };
+    assert_eq!(hearth_core_desktop::updates::Releases::latest(&releases, "linux"), Ok(None));
     wait_for_reply(&at, &Request::Stop);
     assert!(child.wait().unwrap().success());
 }
