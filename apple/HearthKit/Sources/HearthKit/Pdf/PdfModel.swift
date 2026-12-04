@@ -113,13 +113,13 @@ public final class PdfModel: Identifiable {
 
     /// The pen's width and the shapes', in points (the web's pdf.js ink
     /// default is 1; a finger's line reads better a little wider).
-    public static let penWidth = 2.0
-    public static let shapeWidth = 2.0
+    public nonisolated static let penWidth = 2.0
+    public nonisolated static let shapeWidth = 2.0
     /// How far from a comment the eraser still takes it, in points.
-    public static let eraserReach = 6.0
+    public nonisolated static let eraserReach = 6.0
     /// A text box's width and its line height, in points (12 pt text).
-    public static let textBoxWidth = 180.0
-    public static let textLine = 16.0
+    public nonisolated static let textBoxWidth = 180.0
+    public nonisolated static let textLine = 16.0
 
     /// `cacheDir`: where the shown copy is written.
     public init(core: any HearthProtocol, entry: FileEntry, cacheDir: URL) {
