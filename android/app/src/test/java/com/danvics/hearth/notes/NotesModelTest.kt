@@ -72,7 +72,12 @@ class NotesModelTest {
             // Moved, then deleted.
             onMain { m.move(recipes, 4103) }
             until { core.notesRow(recipes.id, 0, 0)?.sectionId == 4103L }
-            onMain { m.delete(recipes) }
+            // A read made while the core is still deleting it (the move's,
+            // the core's word for the move) does not bring it back.
+            onMain {
+                m.delete(recipes)
+                m.reload()
+            }
             assertTrue(onMain { m.rows }.none { it.id == recipes.id })
             until { onMain { m.count } == 6 }
 

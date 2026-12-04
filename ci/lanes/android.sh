@@ -7,7 +7,8 @@
 #   build     the debug, benchmark and test APKs of both apps for the
 #             emulator (x86_64), and lint
 #   test      the JVM tests (the bindings over the host's core, against
-#             the stand-in Hearth)
+#             the stand-in Hearth); HN_UNIT_TESTS=<filter> HN_UNIT_REPEAT=N
+#             runs one class or test N times instead
 #   emulator  the UI tests of both apps on a phone and a tablet AVD, each in
 #             light, dark and at font scale 2.0, against the stand-in
 #             started here; the screenshots (Talk's: talk-<device>-<mode>-*);
@@ -83,6 +84,24 @@ build() {
 unit() {
   step JVM tests
   local rc=0
+  # HN_UNIT_TESTS: one class or test of the app (gradle's --tests filter)
+  # run HN_UNIT_REPEAT times (default 1), each run anew (--rerun): a
+  # flaky test's proof. The count of runs passed goes to unit-repeat.txt.
+  if [ -n "${HN_UNIT_TESTS:-}" ]; then
+    local n=${HN_UNIT_REPEAT:-1} passed=0 i
+    for i in $(seq 1 "$n"); do
+      if gradle_ x86_64 :app:testDebugUnitTest --rerun --tests "$HN_UNIT_TESTS"; then
+        passed=$((passed + 1))
+      else
+        rc=1
+        mkdir -p "$out/unit-failed/$i"
+        cp -r android/app/build/test-results/testDebugUnitTest/. "$out/unit-failed/$i/" 2>/dev/null || true
+      fi
+      echo "== $HN_UNIT_TESTS: run $i of $n, $passed passed"
+    done
+    echo "$HN_UNIT_TESTS: $passed of $n runs passed" | tee "$out/unit-repeat.txt"
+    return $rc
+  fi
   gradle_ x86_64 testDebugUnitTest || rc=$?
   rm -rf "$out/unit" && mkdir -p "$out/unit"
   cp -r android/app/build/test-results/testDebugUnitTest/. "$out/unit/" 2>/dev/null || true
