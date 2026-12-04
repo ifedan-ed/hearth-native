@@ -15,7 +15,9 @@
 #           engine's own lock file has, so the apps build the code the web
 #           runs (but those in core/crates/pdf/engine-lock-shared.txt, which
 #           the rest of the core pinned first); the core's
-#           [patch.crates-io] is the engine's for each package it names.
+#           [patch.crates-io] is the engine's for each package it names
+#           (but those in core/crates/pdf/engine-patches-own.txt, the
+#           core's own, outside the PDF graph).
 #           Runs cargo (in the core lane, or through ci/cargo.sh's image).
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -60,9 +62,15 @@ check() {
   # Every patch line of the core must be the engine's, with the engine's
   # paths seen from core/ (../.engine/pdfcraft/...).
   patches=$(sed -n '/^\[patch.crates-io\]/,/^\[/p' "$root/core/Cargo.toml" | grep -E '^[a-z0-9_-]+ = ')
+  local own
+  own=$(grep -v '^#' "$root/core/crates/pdf/engine-patches-own.txt" | grep -v '^$' || true)
   while IFS= read -r line; do
     name=${line%% =*}
-    want=$(sed -n '/^\[patch.crates-io\]/,/^\[/p' "$dest/Cargo.toml" | grep -E "^$name = " | sed 's#path = "#path = "../.engine/pdfcraft/#')
+    # The core's own patches (engine-patches-own.txt) are not the engine's.
+    grep -qxF "$name" <<< "$own" && continue
+    # A patch the engine lacks leaves want empty (grep finds nothing):
+    # that is a difference to name below, not a reason to stop here.
+    want=$(sed -n '/^\[patch.crates-io\]/,/^\[/p' "$dest/Cargo.toml" | grep -E "^$name = " | sed 's#path = "#path = "../.engine/pdfcraft/#' || true)
     if [ "$line" != "$want" ]; then
       echo "core/Cargo.toml patches $name otherwise than the engine:"
       echo "  core:   $line"
