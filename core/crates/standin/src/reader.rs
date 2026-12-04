@@ -39,6 +39,16 @@ fn chapters() -> Vec<(&'static str, Vec<String>, bool)> {
         "Nell went back at dusk with a notebook and a borrowed lantern. The lamp was still burning, steady and small.",
         "She wrote down the time, the weather and the colour of the flame. Then she sat on the wall and waited for something to change.",
         "Nothing did. The tide came in, the stars came out, and the lamp burned on as if it had always meant to.",
+        // More of the evening, so the chapter runs past a phone's screen
+        // and a place in its middle is somewhere the page has to scroll to.
+        "Late in the evening the fishing boats came in one by one. Each crew slowed as it passed the end of the wall and looked up at the light.",
+        "Old Tam from the net shed said his father had told him about a lamp like that. He could not remember whether the story ended well.",
+        "The harbour master wrote a letter to the council. The council wrote back to say that the lamp was not on any of their lists.",
+        "Children dared each other to run to the end of the wall and touch the post. None of them did, though several came close.",
+        "When the rain started Nell pulled her coat over the notebook and stayed where she was. The flame did not mind the rain either.",
+        "Her mother came at last with a second coat and a flask of tea. They sat together without saying much and watched the water.",
+        "Near midnight a gull landed on the post beside the lamp, looked at the flame for a moment and flew off again towards the town.",
+        "Nell decided she would come back every night until she knew who had lit it. She wrote that down too, and underlined it twice.",
     ];
     let lamp = [
         "On the third night Nell brought her grandfather. He walked slowly now, but he still knew every stone of the wall.",
