@@ -102,7 +102,9 @@ public final class PdfModel: Identifiable {
     @ObservationIgnored public var opened: ContinuousClock.Instant?
     /// When the device's copy was ready, the core's document open, and the
     /// screen told to show the pages (the first page's parts).
-    @ObservationIgnored private var copied, parsed, readied: ContinuousClock.Instant?
+    @ObservationIgnored private var copied: ContinuousClock.Instant?
+    @ObservationIgnored private var parsed: ContinuousClock.Instant?
+    @ObservationIgnored private var readied: ContinuousClock.Instant?
     @ObservationIgnored public var budgets: Budgets?
     @ObservationIgnored private let cacheDir: URL
     @ObservationIgnored private var worker: PdfWorker?
