@@ -619,11 +619,12 @@ final class HearthUITests: XCTestCase {
         shot("system", "01-search")
         app.terminate()
 
+        // A PDF opens on the PDF screen, as from its row.
         launch(reset: false, link: "hearth:///file/Documents/Contract.pdf")
-        wait("web.done")
+        wait("pdf.screen", timeout: 20)
         Thread.sleep(forTimeInterval: 2)
         shot("system", "02-file")
-        tap("web.done")
+        tap("pdf.close")
         app.terminate()
 
         launch(reset: false, link: "hearth:///file/Documents/Gone.pdf")
