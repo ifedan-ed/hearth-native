@@ -240,6 +240,20 @@ impl Session {
         Some(account)
     }
 
+    /// The person whose session this device holds for this Hearth: signed
+    /// in now, or as kept. What a sign-out cleans up after (Talk's keys
+    /// are named by person); None for a session kept for another origin,
+    /// which is not this core's to clean.
+    pub fn kept_user(&self) -> Option<i64> {
+        if let Some(a) = self.account() {
+            return Some(a.user_id);
+        }
+        match self.secrets.get(keys::ORIGIN) {
+            Some(kept) if kept != self.api.origin() => None,
+            _ => self.kept_account().map(|a| a.user_id),
+        }
+    }
+
     /// The kept session's token, only for the Hearth it was made by: a
     /// token kept for another origin is not read (and not removed: it is
     /// still that Hearth's session), so it is never sent to a server the

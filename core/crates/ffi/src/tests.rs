@@ -165,6 +165,65 @@ async fn a_wiped_device_keeps_nothing() {
     assert!(h2.restore_kept().unwrap().is_none());
 }
 
+/// Talk's keys (kept by an earlier run of the app) leave the secret store
+/// with the session, also when Talk was never opened in this process: at
+/// the person's sign-out, at a 401 found by a call, and at a 401 found by
+/// the start's check.
+#[tokio::test]
+async fn talks_keys_go_with_the_session_when_talk_was_never_opened() {
+    let s = MockServer::start().await;
+    Mock::given(path("/api/v1/auth/signin"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+        "signedIn": true, "apps": [], "unread": 0, "mailUnread": 0, "confirmed": false, "copilot": false,
+        "token": "t", "user": {"id": 7, "username": "ada"}})))
+        .mount(&s)
+        .await;
+    let gone = ResponseTemplate::new(401)
+        .set_body_json(serde_json::json!({"status": 401, "code": "unauthorized", "message": "x"}));
+    Mock::given(path("/api/v1/files/list")).respond_with(gone.clone()).mount(&s).await;
+    Mock::given(path("/api/v1/auth/me")).respond_with(gone).mount(&s).await;
+    let dir = tempfile::tempdir().unwrap();
+    let config = || CoreConfig {
+        origin: s.uri(),
+        data_dir: dir.path().display().to_string(),
+        platform: "android".into(),
+        build: 1,
+        version: "0.1.0".into(),
+        device_name: "Test".into(),
+    };
+    let secrets = Arc::new(Mem::default());
+    const KEYS: [&str; 3] = ["talk.unlock.7", "talk.tag.7", "talk.device.7"];
+    let keep = || KEYS.iter().for_each(|k| secrets.set(k.to_string(), "kept".into()));
+    let kept = || KEYS.iter().filter(|k| secrets.get(k.to_string()).is_some()).count();
+
+    // The person signs out.
+    let h = Hearth::new(config(), secrets.clone(), Arc::new(Seen::default())).unwrap();
+    h.sign_in("ada".into(), "pw".into()).await.unwrap();
+    keep();
+    h.sign_out().await;
+    assert_eq!(kept(), 0, "after the person's sign-out");
+
+    // Hearth ends the session, found by a call.
+    h.sign_in("ada".into(), "pw".into()).await.unwrap();
+    keep();
+    assert!(matches!(h.refresh_folder("/".into()).await, Err(CoreError::SignedOut)));
+    assert_eq!(kept(), 0, "after a call's 401");
+
+    // Hearth ended it while the app was closed, found by the start's check
+    // of a core that opened nothing yet.
+    h.sign_in("ada".into(), "pw".into()).await.unwrap();
+    keep();
+    drop(h);
+    let h2 = Hearth::new(config(), secrets.clone(), Arc::new(Seen::default())).unwrap();
+    assert!(matches!(h2.restore().await.unwrap(), Restored { account: None, .. }));
+    assert_eq!(kept(), 0, "after the start's 401");
+    // Another person's keys were never this session's to remove.
+    secrets.set("talk.unlock.8".into(), "other".into());
+    h2.sign_in("ada".into(), "pw".into()).await.unwrap();
+    h2.sign_out().await;
+    assert!(secrets.get("talk.unlock.8".into()).is_some());
+}
+
 /// Wiped while the app was closed: the start's check with Hearth answers
 /// `device_wiped`, and the core deletes the kept cache and tells the app.
 #[tokio::test]
