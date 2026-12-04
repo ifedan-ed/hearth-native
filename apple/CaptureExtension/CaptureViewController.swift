@@ -28,9 +28,9 @@ final class CaptureViewController: UIViewController {
         let root: AnyView
         if let core {
             // The items stay on the main actor; their words and providers
-            // (Sendable) go to the reading.
+            // go to the reading.
             let typed = items.compactMap { $0.attributedContentText?.string }
-            let draft = await Self.draft(typed: typed, providers: items.flatMap { $0.attachments ?? [] })
+            let draft = await Self.draft(typed: typed, providers: Providers(items.flatMap { $0.attachments ?? [] }))
             root = AnyView(CaptureView(draft, full: false, save: { [weak self] in self?.save($0, core: core) },
                                        cancel: { [weak self] in self?.cancel() }))
         } else {
@@ -68,10 +68,10 @@ final class CaptureViewController: UIViewController {
     /// What was shared: the words typed in the sheet, then what the
     /// providers carry: shared text, web addresses, pictures (copied: the
     /// provider's files go when its call returns).
-    nonisolated static func draft(typed: [String], providers: [NSItemProvider]) async -> NoteCapture {
+    nonisolated static func draft(typed: [String], providers: Providers) async -> NoteCapture {
         var pieces = typed
         var pictures: [URL] = []
-        for p in providers {
+        for p in providers.all {
             if p.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
                 if let f = await picture(of: p) { pictures.append(f) }
             } else if p.hasItemConformingToTypeIdentifier(UTType.url.identifier),
@@ -97,6 +97,14 @@ final class CaptureViewController: UIViewController {
             }
         }
     }
+}
+
+/// The shared items' providers, handed from the main actor to the
+/// reading. NSItemProvider is not marked Sendable, but Apple documents its
+/// loading calls as safe from any thread, and the list is only read.
+struct Providers: @unchecked Sendable {
+    let all: [NSItemProvider]
+    init(_ all: [NSItemProvider]) { self.all = all }
 }
 
 /// The extension needs nothing from the core's observer.
