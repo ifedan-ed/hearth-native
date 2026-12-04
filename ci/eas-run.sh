@@ -159,11 +159,22 @@ cp -a "$checkout/.engine/pdfcraft" "$stage/.engine/pdfcraft"
 # Hearth's own Readium (the Library's EPUB reader), for a commit that
 # pins it (ci/readium.sh in the commit): unpacked by the checkout's own
 # script from the forks' checkouts at apple/READIUM_REV and
-# android/READIUM_REV, copied whole (the forks are public as they are).
-# A missing checkout or commit stops here with one line.
+# android/READIUM_REV, copied less tools/export/readium-private-paths.txt
+# (what GitHub's jobs get from the readium-* tags). A missing checkout or
+# commit stops here with one line.
 if [ -f "$stage/ci/readium.sh" ]; then
   "$checkout/ci/readium.sh" unpack
   cp -a "$checkout/.engine/readium-swift" "$checkout/.engine/readium-kotlin" "$stage/.engine/"
+  for r in "$stage/.engine/readium-swift" "$stage/.engine/readium-kotlin"; do
+    (
+      cd "$r"
+      while IFS= read -r pattern; do
+        case "$pattern" in '' | '#'*) continue ;; esac
+        # Unquoted on purpose: the lines are shell patterns.
+        for p in $pattern; do rm -rf -- "$p"; done
+      done < "$here/tools/export/readium-private-paths.txt"
+    )
+  done
 fi
 
 # The worker's steps and settings, from this checkout.
