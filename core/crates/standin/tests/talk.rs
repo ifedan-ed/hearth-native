@@ -23,15 +23,22 @@ impl Drop for Standin {
 }
 
 fn standin() -> Standin {
-    let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
-    let listen = format!("127.0.0.1:{port}");
-    let child = Command::new(env!("CARGO_BIN_EXE_hearth-standin")).args(["--listen", &listen]).spawn().unwrap();
-    for _ in 0..200 {
-        if std::net::TcpStream::connect(&listen).is_ok() {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    }
+    // On a free port the stand-in takes itself, read from its first line:
+    // a port chosen here and handed over raced with the other tests'.
+    let mut child = Command::new(env!("CARGO_BIN_EXE_hearth-standin"))
+        .args(["--listen", "127.0.0.1:0"])
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut err = std::io::BufReader::new(child.stderr.take().unwrap());
+    let mut line = String::new();
+    std::io::BufRead::read_line(&mut err, &mut line).unwrap();
+    let listen = line.trim().rsplit(' ').next().unwrap().to_string();
+    assert!(line.contains("listening on"), "the stand-in did not start: {line}");
+    // Its later lines go on to the test's own output.
+    std::thread::spawn(move || {
+        let _ = std::io::copy(&mut err, &mut std::io::stderr());
+    });
     Standin(child, format!("http://{listen}"))
 }
 
