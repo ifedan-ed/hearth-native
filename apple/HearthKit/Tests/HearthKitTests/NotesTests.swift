@@ -258,6 +258,38 @@ struct NoteSessionTests {
         #expect(editor.pageTitle == "Shopping")
         #expect(session.title == "Shopping")
     }
+
+    /// The typing budget from a page opened as the app opens it: a key is
+    /// measured from the view's "should change" to its "did change", and
+    /// every forty make one line. A change with no key asked first (text
+    /// inserted from code, which UIKit's delegate never hears of) is not
+    /// measured: the gap that left the budget with no measurement.
+    @Test func keysAreMeasuredFromAskedToHandled() {
+        let core = FakeCore()
+        core.noteEditors["p1"] = FakeNoteEditor(id: "p1", title: "Groceries", lines: [.make(.paragraph)])
+        let seen = Box<[BudgetMeasurement]>([])
+        let model = NotesModel(core: core, budgets: budgets(seen))
+        Self.models.append(model)
+        let session = try! model.open("p1")
+        for _ in 0..<40 { session.keyHandled() }
+        #expect(seen.value.isEmpty)
+        for _ in 0..<39 {
+            session.keyBegan()
+            session.keyHandled()
+        }
+        #expect(seen.value.isEmpty)
+        session.keyBegan()
+        session.keyHandled()
+        // A second "did change" for the same key is not a second key.
+        session.keyHandled()
+        #expect(seen.value.count == 1)
+        guard case .noteTyping(let keys, let median, let p95)? = seen.value.first else {
+            Issue.record("no typing measurement: \(seen.value)")
+            return
+        }
+        #expect(keys == 40)
+        #expect(median <= p95)
+    }
 }
 
 struct NoteLinesTests {
