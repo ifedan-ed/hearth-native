@@ -28,6 +28,12 @@ target=${CARGO_TARGET_DIR:-$root/core/target}
 export CARGO_TARGET_DIR=$target
 step() { echo "== $* ($(date +%H:%M:%S))"; }
 
+# The core's own crates as changed now, as core.sh and android.sh do: the
+# build machine's cargo target is shared by every checkout that runs
+# there and a copy keeps its files' times, so a crate built later from
+# another branch would pass for up to date.
+find core/crates core/api -type f -exec touch {} +
+
 step core and stand-in
 (cd core && cargo build -p hearth-core-ffi -p hearth-core-standin --locked -j "$jobs")
 

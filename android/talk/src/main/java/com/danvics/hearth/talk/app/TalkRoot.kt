@@ -23,6 +23,9 @@ import com.danvics.hearth.talk.model.CoreTalk
 import com.danvics.hearth.talk.model.KeyState
 import com.danvics.hearth.talk.model.TalkEvent
 import com.danvics.hearth.talk.platform.CallPush
+import com.danvics.hearth.talk.platform.LockedBlank
+import com.danvics.hearth.talk.platform.rememberLocked
+import com.danvics.hearth.talk.platform.Media
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -57,20 +60,31 @@ import com.danvics.hearth.talk.ui.talkColours
  * the core's (CoreTalk).
  */
 @Composable
-fun TalkRoot(core: TalkCore, passkeys: PasskeyPrompt, answer: CallArgs?, onServerKept: () -> Unit) {
+fun TalkRoot(core: TalkCore, passkeys: PasskeyPrompt, onServerKept: () -> Unit) {
     val session: SessionModel = viewModel(key = "session-${core.origin}") { SessionModel(core.hearth, core.events) }
     val state by session.session.collectAsState()
     val signedIn = state as? SessionState.SignedIn
+    // Over the lock screen (a call rings or is live) only the call shows
+    // (LockScreen): the shell draws it; every other screen stays out.
+    val locked = rememberLocked()
     TalkTheme(primary = signedIn?.account?.primary.orEmpty()) {
+        if (locked && signedIn == null) {
+            LockedBlank()
+            return@TalkTheme
+        }
         when (val s = state) {
             SessionState.SignedOut -> {
                 val model: SignInModel = viewModel(key = "signin-${core.origin}") { SignInModel(core.hearth, session) }
-                // Hearth signed in on this device: one tap, Hearth confirms,
-                // and its one-time code signs Talk in (Handoff). Without
-                // Hearth, or when it fails, the plain sign-in stays.
+                // Hearth signed in on this device to this server: one tap,
+                // Hearth confirms, and its one-time code signs Talk in
+                // (Handoff). Without Hearth, on another server, or when it
+                // fails, the plain sign-in stays.
                 val context = LocalContext.current
+                // Signed out (by the person, or by Hearth): what Talk holds
+                // outside the core goes too (TalkWipe).
+                LaunchedEffect(Unit) { withContext(Dispatchers.IO) { TalkWipe.signedOut(context.applicationContext) } }
                 var hearthName by remember { mutableStateOf<String?>(null) }
-                LaunchedEffect(Unit) { hearthName = withContext(Dispatchers.IO) { Handoff.signedInName(context) } }
+                LaunchedEffect(core.origin) { hearthName = withContext(Dispatchers.IO) { Handoff.signedInName(context, core.origin) } }
                 val ask = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
                     r.data?.getStringExtra(Handoff.EXTRA_CODE)?.let(model::handoff)
                 }
@@ -80,11 +94,14 @@ fun TalkRoot(core: TalkCore, passkeys: PasskeyPrompt, answer: CallArgs?, onServe
                     onServerKept = onServerKept,
                     passkeysOffered = core.origin == BuildConfig.HEARTH_ORIGIN,
                     continueAs = hearthName,
-                    onContinue = { runCatching { ask.launch(Handoff.ask("talk")) } },
+                    onContinue = { runCatching { ask.launch(Handoff.ask("talk", core.origin)) } },
                 )
             }
             SessionState.UpdateRequired -> Unavailable()
             is SessionState.SignedIn -> {
+                // This session's end clears the app's caches (TalkWipe).
+                val app = LocalContext.current.applicationContext
+                LaunchedEffect(s.epoch) { withContext(Dispatchers.IO) { com.danvics.hearth.platform.AppData.sessionBegan(app) } }
                 // One Talk per sign-in (the session's epoch).
                 val talk = remember(s.epoch) {
                     try {
@@ -93,7 +110,7 @@ fun TalkRoot(core: TalkCore, passkeys: PasskeyPrompt, answer: CallArgs?, onServe
                         null
                     }
                 }
-                if (talk == null) Unavailable() else SignedIn(talk, s.account.displayName, core.origin, passkeys, answer, session::signOut)
+                if (talk == null) Unavailable() else SignedIn(talk, s.account.displayName, core.origin, passkeys, locked, session::signOut)
             }
         }
     }
@@ -105,7 +122,7 @@ fun TalkRoot(core: TalkCore, passkeys: PasskeyPrompt, answer: CallArgs?, onServe
  * device has no key and Hearth keeps no sealed copy, the passkey opens it.
  */
 @Composable
-private fun SignedIn(talk: CoreTalk, name: String, origin: String, passkeys: PasskeyPrompt, answer: CallArgs?, onSignOut: () -> Unit) {
+private fun SignedIn(talk: CoreTalk, name: String, origin: String, passkeys: PasskeyPrompt, locked: Boolean, onSignOut: () -> Unit) {
     val context = LocalContext.current
     var key by remember { mutableStateOf(talk.keyState()) }
     LaunchedEffect(talk) {
@@ -123,7 +140,7 @@ private fun SignedIn(talk: CoreTalk, name: String, origin: String, passkeys: Pas
         onStopOrDispose { talk.stop() }
     }
     if (key == KeyState.NeedsPasskey) {
-        Unlock(talk, passkeys) { key = it }
+        if (locked) LockedBlank() else Unlock(talk, passkeys) { key = it }
         return
     }
     val parts = remember(talk) {
@@ -132,7 +149,7 @@ private fun SignedIn(talk: CoreTalk, name: String, origin: String, passkeys: Pas
             newCall = { LiveKitEngine(context).let { it to it } },
         )
     }
-    TalkShell(parts, origin.removePrefix("https://"), answer, onSignOut)
+    TalkShell(parts, origin.removePrefix("https://"), locked, onSignOut)
 }
 
 /** The passkey opens Talk's key (its PRF output, through Credential Manager). */

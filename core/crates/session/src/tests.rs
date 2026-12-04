@@ -79,15 +79,6 @@ async fn restores_offline_and_signs_out_only_on_unauthorized() {
     let (sess, mem) = session(&s.uri());
     sess.sign_in("ada", "pw").await.unwrap();
 
-    // Hearth unreachable: still signed in, from what was kept.
-    let offline = Session::new(
-        Client::new("http://127.0.0.1:9", &AppId { platform: "ios".into(), build: 1 }).unwrap(),
-        mem.clone(),
-    );
-    let Restored::SignedIn { account, offline: true } = offline.restore().await.unwrap() else { panic!() };
-    assert_eq!(account.username, "ada");
-    assert!(mem.get(keys::SESSION).is_some());
-
     // Hearth says the session is gone: everything is forgotten.
     Mock::given(path("/api/v1/auth/me"))
         .respond_with(
@@ -97,7 +88,84 @@ async fn restores_offline_and_signs_out_only_on_unauthorized() {
         .mount(&s)
         .await;
     assert_eq!(sess.restore().await.unwrap(), Restored::SignedOut);
-    assert!(mem.get(keys::SESSION).is_none() && mem.get(keys::ACCOUNT).is_none());
+    for k in [keys::SESSION, keys::ORIGIN, keys::ACCOUNT] {
+        assert!(mem.get(k).is_none(), "{k} is forgotten");
+    }
+
+    // Hearth unreachable: still signed in, from what was kept. Played by
+    // an address where nothing answers, the kept session bound to it (a
+    // session is read only for its own Hearth).
+    sess.sign_in("ada", "pw").await.unwrap();
+    mem.set(keys::ORIGIN, "http://127.0.0.1:9");
+    let offline = Session::new(
+        Client::new("http://127.0.0.1:9", &AppId { platform: "ios".into(), build: 1 }).unwrap(),
+        mem.clone(),
+    );
+    let Restored::SignedIn { account, offline: true } = offline.restore().await.unwrap() else { panic!() };
+    assert_eq!(account.username, "ada");
+    assert!(mem.get(keys::SESSION).is_some());
+}
+
+/// A session kept for one Hearth is never read by a core made for another
+/// (a changed server address): the other server gets no call and no token,
+/// and the session stays kept for its own Hearth.
+#[tokio::test]
+async fn a_kept_session_is_only_for_the_hearth_that_made_it() {
+    let home = MockServer::start().await;
+    Mock::given(path("/api/v1/auth/signin"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(boot("app1", &[])))
+        .mount(&home)
+        .await;
+    Mock::given(path("/api/v1/auth/me"))
+        .and(header("Authorization", "Bearer app1"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(boot("", &[])))
+        .mount(&home)
+        .await;
+    let (sess, mem) = session(&home.uri());
+    sess.sign_in("ada", "pw").await.unwrap();
+    assert_eq!(mem.get(keys::ORIGIN), Some(home.uri()), "the session's Hearth is kept with it");
+
+    // Another server, the same secret store: signed out there, nothing sent.
+    let other = MockServer::start().await;
+    Mock::given(wiremock::matchers::any()).respond_with(ResponseTemplate::new(401)).mount(&other).await;
+    let elsewhere =
+        Session::new(Client::new(&other.uri(), &AppId { platform: "ios".into(), build: 1 }).unwrap(), mem.clone());
+    assert!(elsewhere.restore_kept().is_none());
+    assert_eq!(elsewhere.restore().await.unwrap(), Restored::SignedOut);
+    assert!(!elsewhere.api().has_token());
+    assert!(other.received_requests().await.unwrap().is_empty(), "the other server is never called");
+    assert_eq!(mem.get(keys::SESSION).as_deref(), Some("app1"), "the session stays its own Hearth's");
+
+    // Back on its own Hearth: signed in as before.
+    let back =
+        Session::new(Client::new(&home.uri(), &AppId { platform: "ios".into(), build: 1 }).unwrap(), mem.clone());
+    assert_eq!(back.restore_kept().map(|a| a.username).as_deref(), Some("ada"));
+    assert!(matches!(back.restore().await.unwrap(), Restored::SignedIn { offline: false, .. }));
+}
+
+/// A session kept before origins were (an app updated while signed in)
+/// is bound to the server the app is on, once; from then on only that
+/// server reads it.
+#[tokio::test]
+async fn a_session_from_before_origins_is_bound_once() {
+    let home = MockServer::start().await;
+    Mock::given(path("/api/v1/auth/signin"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(boot("app1", &[])))
+        .mount(&home)
+        .await;
+    let (sess, mem) = session(&home.uri());
+    sess.sign_in("ada", "pw").await.unwrap();
+    mem.delete(keys::ORIGIN);
+
+    let updated =
+        Session::new(Client::new(&home.uri(), &AppId { platform: "ios".into(), build: 2 }).unwrap(), mem.clone());
+    assert!(updated.restore_kept().is_some());
+    assert_eq!(mem.get(keys::ORIGIN), Some(home.uri()));
+    let elsewhere = Session::new(
+        Client::new("http://127.0.0.1:9", &AppId { platform: "ios".into(), build: 2 }).unwrap(),
+        mem.clone(),
+    );
+    assert!(elsewhere.restore_kept().is_none());
 }
 
 #[tokio::test]

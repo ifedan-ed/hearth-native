@@ -80,10 +80,13 @@ sealed interface LinkRoute {
  *   /app/signin/...           an emailed sign-in link
  *
  * Anything else (/signin, /connect, /api... stay in the browser), or a
- * link to another host, is not the app's: null.
+ * link to another host, is not the app's: null. So is a link whose path
+ * has a "." or ".." name or a backslash, however encoded: no page of
+ * Hearth's has one, and such a path would name another page to whatever
+ * resolved it later (the web ticket's "next").
  */
 class LinkRouter(origin: String) {
-    private val base = URI(origin)
+    private val base = WebOrigin(origin)
 
     /** The route of [link], or null when the app has none for it. */
     fun route(link: String): LinkRoute? {
@@ -94,39 +97,39 @@ class LinkRouter(origin: String) {
         }
         if (!sameOrigin(uri)) return null
         val segments = (uri.rawPath ?: "").split('/').filter { it.isNotEmpty() }
+        if (segments.any { odd(decode(it)) }) return null
         return when (segments.firstOrNull()) {
             "s" -> if (segments.size >= 2) LinkRoute.Share(link) else null
-            "files" -> if (segments.getOrNull(1) == LIBRARY) LinkRoute.Web(webNext(uri)) else LinkRoute.Files(filesPath(segments.drop(1)))
+            "files" -> if (segments.getOrNull(1) == LIBRARY) LinkRoute.Web(webNext(segments, uri)) else LinkRoute.Files(filesPath(segments.drop(1)))
             "reader" -> LinkRoute.Web("/files/$LIBRARY")
             // Mail is the phone's own app (2026-12-01): /mail is the browser's.
-            "talk" -> LinkRoute.Talk(webNext(uri))
-            "calendar" -> LinkRoute.Web(webNext(uri))
+            "talk" -> LinkRoute.Talk(webNext(segments, uri))
+            "calendar" -> LinkRoute.Web(webNext(segments, uri))
             "app" -> if (segments.getOrNull(1) == "signin") LinkRoute.SignIn(link) else null
             else -> null
         }
     }
 
-    /** The web app's path and query, as the link has them (still encoded). */
-    private fun webNext(u: URI): String = u.rawPath + (u.rawQuery?.let { "?$it" } ?: "")
+    /** The web app's path and query, still encoded: the path made again
+     *  from its names, so it starts with one slash and has no empty name
+     *  ("//host/..." would read as another site's address). */
+    private fun webNext(segments: List<String>, u: URI): String =
+        "/" + segments.joinToString("/") + (u.rawQuery?.let { "?$it" } ?: "")
+
+    /** A name no path of Hearth's has: one that climbs or stays ("..",
+     *  "."), or carries a backslash (a slash to some readers). */
+    private fun odd(name: String): Boolean = name == "." || name == ".." || '\\' in name
 
     /** The person's path for the segments after /files. */
     private fun filesPath(rest: List<String>): String {
         if (rest.firstOrNull() != ALL) return ROOT
-        // "." and ".." are no names in a person's tree (the web's paths never
-        // carry them): left out rather than followed.
-        val parts = rest.drop(1).map(::decode).filter { it != "." && it != ".." }
+        val parts = rest.drop(1).map(::decode)
         return if (parts.isEmpty()) ROOT else "/" + parts.joinToString("/")
     }
 
     /** Scheme, host and port as the app's Hearth has them (a missing
      *  port is the scheme's default). */
-    private fun sameOrigin(u: URI): Boolean {
-        val scheme = u.scheme ?: return false
-        val host = u.host ?: return false
-        return scheme.equals(base.scheme, ignoreCase = true) && host.equals(base.host, ignoreCase = true) && port(u) == port(base)
-    }
-
-    private fun port(u: URI): Int = if (u.port != -1) u.port else if (u.scheme.equals("https", ignoreCase = true)) 443 else 80
+    private fun sameOrigin(u: URI): Boolean = base.holds(u.scheme, u.host, u.port)
 
     /** One path segment's percent-encoding read back; "+" stays a plus
      *  (a path is not a form), and a broken escape stays as typed, as the

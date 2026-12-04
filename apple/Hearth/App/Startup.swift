@@ -27,6 +27,9 @@ enum Startup {
             log.notice("\(measurement.line, privacy: .public)")
         }
         if LaunchSettings.testFloor { return .floor(budgets) }
+        // The session ended while only the File Provider extension ran:
+        // what only the app can remove goes now (DeviceWipe).
+        DeviceWipe.afterExtension()
         LaunchSettings.keepServerOfEarlierInstall()
         do {
             let began = ContinuousClock.now
@@ -65,10 +68,17 @@ enum Startup {
                     FilesDomain.signedOut()
                     runner.stop()
                     search.clear()
+                    // The extension heard of a wipe before the app heard
+                    // of the session's end: the wipe is run here.
+                    if SessionEndMark.take() == .wiped { DeviceWipe.run() }
                 }
             }
-            // A wiped device: the app deletes its own data (DeviceWipe).
-            app.wipe = { DeviceWipe.run() }
+            // A wiped device: the app deletes its own data (DeviceWipe);
+            // the extension's mark of the same end is spent.
+            app.wipe = {
+                _ = SessionEndMark.take()
+                DeviceWipe.run()
+            }
             // Notes in Spotlight.
             app.notesIndexer = NoteSpotlight()
             if app.account != nil { FilesDomain.signedIn() }

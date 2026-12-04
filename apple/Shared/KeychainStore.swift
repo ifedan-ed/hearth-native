@@ -1,8 +1,9 @@
 // The core's secret store over the Keychain: the session's token and the
 // kept account, in the access group the extensions share (N1). Each app
 // keeps its items under a service of its own (Info.plist's
-// HearthSecretsService): Hearth Talk never reads Hearth's token; its own
-// session comes from the app handoff (AppHandoff) or its own sign-in.
+// HearthSecretsService) and in a group of its own: Hearth Talk never
+// reads Hearth's token; its own session comes from the app handoff
+// (AppHandoff, HandoffBox) or its own sign-in.
 
 import Foundation
 import HearthCore

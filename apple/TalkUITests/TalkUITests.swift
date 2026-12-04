@@ -168,6 +168,37 @@ final class TalkUITests: XCTestCase {
         shot("handoff", "04-talk-signed-out")
     }
 
+    /// A handoff answer nobody asked for (any app or web page can open
+    /// Talk's scheme) changes nothing: Talk stays signed in on its own
+    /// server, now and after the next start. The server is typed as in a
+    /// release (HEARTH_TEST_SERVER=ask), so a kept server is what the app
+    /// starts over.
+    func testCraftedHandoffLinkChangesNothing() throws {
+        try XCTSkipUnless(env["HN_TEXT"] == "default" && env["HN_THEME"] == "light", "once per device")
+        app = XCUIApplication()
+        app.launchEnvironment["HEARTH_TEST_SERVER"] = "ask"
+        app.launchEnvironment["HEARTH_TEST_RESET"] = "1"
+        app.launch()
+        wait("signin.server")
+        type("signin.server", env["HN_STANDIN_ORIGIN"]!)
+        tap("signin.server.continue")
+        wait("signin.login", timeout: 20)
+        type("signin.login", "demo")
+        type("signin.password", "demo")
+        tap("signin.submit")
+        wait("chat.Ben Okafor", timeout: 30)
+        XCUIDevice.shared.system.open(URL(string: "hearthtalk://handoff?code=x&server=http://127.0.0.1:9&nonce=n")!)
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 20), "Talk in front")
+        Thread.sleep(forTimeInterval: 3)
+        XCTAssertTrue(element("chat.Ben Okafor").exists, "still signed in to its own Hearth")
+        // The next start is over the same server, signed in.
+        app.terminate()
+        app = XCUIApplication()
+        app.launchEnvironment["HEARTH_TEST_SERVER"] = "ask"
+        app.launch()
+        wait("chat.Ben Okafor", timeout: 30)
+    }
+
     /// A call rings a closed app (VoIP push): the token registered at
     /// sign-in, Ben's ring pushed by the stand-in, its payload read by the
     /// core and reported to CallKit. The simulator gets no PushKit pushes,

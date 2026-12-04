@@ -2,35 +2,51 @@
 // holds for the account goes, then sign-in shows. The core has already
 // deleted the session, its store, the copies, offline files and
 // thumbnails (its account folders in the App Group); this deletes the
-// rest: the Keychain items of the app's service, the File Provider
-// domain (the system deletes its items with it), what Spotlight holds of
-// the account's files, the web places' cookies
-// and storage, the URL cache, the app's caches and temporary files, and
-// its settings. A plain 401 (`unauthorized`) is a sign-out: the core's
-// own deletion is enough there.
+// rest: the Keychain items of the app's service, the URL cache, the app's
+// caches and temporary files and its settings (AppDataWipe, shared with
+// Hearth Talk), the File Provider domain (the system deletes its items
+// with it), what Spotlight holds of the account's files, and the web
+// places' cookies and storage. A plain 401 (`unauthorized`) is a
+// sign-out: the core's own deletion, the domain, the web session and
+// Spotlight's notes go (AppModel, Startup).
+//
+// When the File Provider extension is the process that heard of the
+// session's end, it can do none of this: it leaves a mark
+// (SessionEndMark) and `afterExtension` does it at the app's next start.
 
 import Foundation
+import HearthKit
 import WebKit
-import os
 
 @MainActor
 enum DeviceWipe {
-    private static let log = Logger(subsystem: "com.danvics.hearth", category: "wipe")
-
     static func run() {
-        if let group = try? LaunchSettings.value("HearthKeychainGroup") {
-            KeychainStore(group: group).deleteAll()
-        }
+        AppDataWipe.run()
         FilesDomain.signedOut()
+        // What Spotlight holds of the account's files (the running app's
+        // index; nil before a server is kept).
         SystemSearch.shared?.clear()
-        WKWebsiteDataStore.default().removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast) {}
-        URLCache.shared.removeAllCachedResponses()
-        let fm = FileManager.default
-        for dir in [fm.urls(for: .cachesDirectory, in: .userDomainMask).first, fm.temporaryDirectory].compactMap({ $0 }) {
-            for item in (try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? [] {
-                do { try fm.removeItem(at: item) } catch { log.error("remove \(item.lastPathComponent, privacy: .public): \(error)") }
-            }
+        forgetWebData()
+    }
+
+    /// At start, before the core is made: the session ended while only the
+    /// extension ran. A wipe is run whole; a sign-out removes what the
+    /// app's own sign-out removes outside the core (the Files domain with
+    /// its materialised files, the web places' data, Spotlight's notes).
+    static func afterExtension() {
+        guard let end = SessionEndMark.take() else { return }
+        let kept = (try? LaunchSettings.value("HearthKeychainGroup")).map { KeychainStore(group: $0).get(key: "session") != nil } ?? false
+        guard SessionEnd.applies(sessionKept: kept) else { return }
+        switch end {
+        case .wiped: run()
+        case .signedOut:
+            FilesDomain.signedOut()
+            forgetWebData()
         }
-        if let id = Bundle.main.bundleIdentifier { UserDefaults.standard.removePersistentDomain(forName: id) }
+        NoteSpotlight().removeAll()
+    }
+
+    private static func forgetWebData() {
+        WKWebsiteDataStore.default().removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast) {}
     }
 }

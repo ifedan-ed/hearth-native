@@ -65,11 +65,17 @@ public struct LinkRouter: Sendable {
     }
 
     /// The route of `url`, or nil when it is not a link the app opens (an
-    /// other host, or a path the app has no screen for).
-    ///
+    /// other host, or a path the app has no screen for). Nil too for a
+    /// path with a "." or ".." name or a backslash, however encoded: no
+    /// page of Hearth's has one, and such a path would name another page
+    /// to whatever resolved it later (the web ticket's "next").
     public func route(_ url: URL) -> LinkRoute? {
-        guard let (path, query) = appPath(url) else { return nil }
-        let parts = path.split(separator: "/", omittingEmptySubsequences: true).map(String.init)
+        guard let (rawPath, query) = appPath(url) else { return nil }
+        let parts = rawPath.split(separator: "/", omittingEmptySubsequences: true).map(String.init)
+        guard !parts.contains(where: { Self.odd($0.removingPercentEncoding ?? $0) }) else { return nil }
+        // The path made again from its names: one slash first and no
+        // empty name ("//host/..." would read as another site's address).
+        let path = "/" + parts.joined(separator: "/")
         let web = LinkRoute.webScreen(path + (query.map { "?" + $0 } ?? ""))
         // The app's own actions: its scheme only.
         let own = url.scheme == Self.scheme
@@ -116,6 +122,27 @@ public struct LinkRouter: Sendable {
         return URL(string: scheme + "://" + (isDir ? "/files/all" : "/file") + escaped)
     }
 
+    /// A name no path of Hearth's has: one that climbs or stays ("..",
+    /// "."), or carries a backslash (a slash to some readers).
+    private static func odd(_ name: String) -> Bool {
+        name == "." || name == ".." || name.contains("\\")
+    }
+
+    /// Whether `url` is on Hearth itself: the origin's scheme, host and
+    /// port together (a port not written is the scheme's own). The
+    /// signed-in web views keep to this. The host alone is not Hearth:
+    /// an http page or another port on the same machine is another site.
+    public func holds(_ url: URL) -> Bool {
+        guard let scheme = url.scheme?.lowercased(), let host = url.host?.lowercased(),
+              let mine = origin.scheme?.lowercased(), let myHost = origin.host?.lowercased()
+        else { return false }
+        return scheme == mine && host == myHost && Self.port(url, scheme) == Self.port(origin, mine)
+    }
+
+    private static func port(_ url: URL, _ scheme: String) -> Int {
+        url.port ?? (scheme == "https" ? 443 : 80)
+    }
+
     /// Hearth Talk's own address for a Talk path ("hearthtalk:///talk/r/42"):
     /// the app opens there, at that chat when it reads the path.
     public static func talkAppURL(_ pathAndQuery: String) -> URL? {
@@ -137,8 +164,7 @@ public struct LinkRouter: Sendable {
     private func appPath(_ url: URL) -> (String, String?)? {
         guard let c = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
         if c.scheme == Self.scheme { return (c.percentEncodedPath, c.percentEncodedQuery) }
-        let o = URLComponents(url: origin, resolvingAgainstBaseURL: false)
-        guard c.scheme == o?.scheme, c.host?.lowercased() == o?.host?.lowercased(), c.port == o?.port else { return nil }
+        guard holds(url) else { return nil }
         return (c.percentEncodedPath, c.percentEncodedQuery)
     }
 }

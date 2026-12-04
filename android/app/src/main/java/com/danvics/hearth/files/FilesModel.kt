@@ -453,7 +453,7 @@ class FilesModel(
             try {
                 withContext(Dispatchers.Default) { core.refreshFolder(parent) }
             } catch (e: CoreException) {
-                Log.w(TAG, "open $path", e)
+                Log.w(TAG, "open", e)
             }
             // Still where the link put the person (nothing tapped since).
             if (current == parent && selected == null) land(path, parent)
@@ -512,7 +512,7 @@ class FilesModel(
             } catch (e: CoreException.SignedOut) {
                 // The core told the session; sign-in follows.
             } catch (e: CoreException) {
-                Log.w(TAG, "refresh $path", e)
+                Log.w(TAG, "refresh", e)
                 problems.tryEmit(e.words())
             } finally {
                 rows.refreshing = false

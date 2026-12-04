@@ -44,7 +44,8 @@ import kotlinx.coroutines.launch
  * own session (app_handoff) and returns it in the result; nothing else
  * leaves Hearth. Only apps holding the signature permission reach this
  * activity (the manifest), and only Hearth Talk is answered: another
- * caller, or Hearth not signed in, is refused at once.
+ * caller, Hearth not signed in, or Talk on another server than Hearth's
+ * is refused at once (no sheet, no code).
  */
 class HandoffActivity : ComponentActivity() {
     @OptIn(ExperimentalMaterial3Api::class)
@@ -52,7 +53,8 @@ class HandoffActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val services = (application as HearthApplication).current()
         val signedIn = services?.let { s -> s.hearth.account() ?: runCatching { s.hearth.restoreKept() }.getOrNull() }
-        if (callingPackage != TALK || services == null || signedIn == null) {
+        val sameServer = Handoff.sameServer(intent.getStringExtra(Handoff.EXTRA_SERVER), services?.origin)
+        if (callingPackage != TALK || services == null || signedIn == null || !sameServer) {
             finishWith(null)
             return
         }

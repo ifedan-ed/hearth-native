@@ -257,15 +257,19 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension, 
 }
 
 /// The core's observer in the extension: a folder that changed is told
-/// to the Files app; the rest is the app's.
+/// to the Files app. The session's end, heard here first, is left as a
+/// mark for the app (SessionEndMark): the extension's core has removed
+/// the session and the store, and only the app can remove the rest (the
+/// Files domain, Spotlight's entries, web data, a wipe's whole list).
+/// The rest is the app's.
 final class ExtensionObserver: CoreObserver, @unchecked Sendable {
     let domain: NSFileProviderDomain
     init(domain: NSFileProviderDomain) { self.domain = domain }
     func folderChanged(path: String) {
         NSFileProviderManager(for: domain)?.signalEnumerator(for: .workingSet) { _ in }
     }
-    func signedOut() {}
-    func wiped() {}
+    func signedOut() { SessionEndMark.leave(.signedOut) }
+    func wiped() { SessionEndMark.leave(.wiped) }
     func transfersChanged() {}
     func transferProgress(id: Int64, done: Int64, size: Int64, perSecond: Int64) {}
     func transferNotice(text: String) {

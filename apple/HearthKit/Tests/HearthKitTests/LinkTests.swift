@@ -73,6 +73,43 @@ struct LinkTests {
         #expect(route("https://hearth.test/api/v1/files/list") == nil)
     }
 
+    /// A path that climbs, stays or carries a backslash, however encoded,
+    /// is no link of the app's: nothing later resolves it to another page.
+    @Test func pathsThatClimbAreNotTheApps() {
+        for path in [
+            "/files/all/../x", "/calendar/../api/v1/admin", "/calendar/%2e%2e/admin", "/calendar/%2E%2E/admin",
+            "/calendar/./week", "/talk/..", "/files/library/..%5Cx", "/s/..", "/reader/a%5C..%5Cb",
+        ] {
+            #expect(route("https://hearth.test" + path) == nil, "\(path)")
+            #expect(route("hearth://" + path) == nil, "hearth: \(path)")
+        }
+        // A name with dots in it is a name.
+        #expect(route("https://hearth.test/files/all/a..b/...") == .folder("/a..b/..."))
+    }
+
+    /// The web screen's path starts with one slash: "//host" would be
+    /// another site's address to whatever read it.
+    @Test func aWebPathIsMadeAgainFromItsNames() {
+        #expect(route("https://hearth.test//calendar//evil.test/") == .webScreen("/calendar/evil.test"))
+        #expect(route("hearth:////calendar//evil.test") == .webScreen("/calendar/evil.test"))
+        #expect(route("https://hearth.test/talk//r/42?m=7") == .talk("/talk/r/42?m=7"))
+    }
+
+    /// Hearth is its origin, not its host: what the signed-in web views
+    /// keep (the same host over http or on another port is elsewhere).
+    @Test func hearthIsItsOrigin() throws {
+        func holds(_ s: String) throws -> Bool { router.holds(try #require(URL(string: s))) }
+        #expect(try holds("https://hearth.test/mail"))
+        #expect(try holds("https://HEARTH.test:443/x"))
+        #expect(try !holds("http://hearth.test/mail"))
+        #expect(try !holds("https://hearth.test:8443/mail"))
+        #expect(try !holds("https://elsewhere.test/"))
+        #expect(try !holds("file:///etc/hosts"))
+        let standin = LinkRouter(origin: try #require(URL(string: "http://127.0.0.1:18990")))
+        #expect(standin.holds(try #require(URL(string: "http://127.0.0.1:18990/calendar"))))
+        #expect(!standin.holds(try #require(URL(string: "http://127.0.0.1:18991/calendar"))))
+    }
+
     @Test func folderChain() {
         #expect(LinkRoute.chain("/") == [])
         #expect(LinkRoute.chain("/a/b") == ["/a", "/a/b"])

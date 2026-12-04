@@ -54,7 +54,7 @@ object Saves {
                     try {
                         copyToDownloads(context, File(local), name, mime)
                     } catch (e: Exception) {
-                        Log.w("hearth.saves", "save $name", e)
+                        Log.w("hearth.saves", "save", e)
                         continue
                     }
                     File(local).delete()

@@ -45,6 +45,9 @@ enum TalkStartup {
                 return (talk, talk.events)
             }
             app.onUnread = { count in Badge.set(count) }
+            // The session ended: what Talk holds outside the core goes
+            // (TalkWipe; a wiped device loses everything).
+            app.onSignedOut = { wiped in TalkWipe.sessionEnded(wiped: wiped) }
             let calls = CallCenter(app: app, useCallKit: !samples) { () -> any CallMedia & CallStage in
                 if samples { return SampleMedia(sample: Samples.url) }
                 return LiveKitMedia()

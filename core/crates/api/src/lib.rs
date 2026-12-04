@@ -130,6 +130,13 @@ impl Client {
         self.token.read().unwrap_or_else(|e| e.into_inner()).is_some()
     }
 
+    /// The server this client talks to, as an origin (`https://host`, with
+    /// the port when it is not the scheme's own): what a kept session is
+    /// bound to (hearth-core-session).
+    pub fn origin(&self) -> String {
+        self.base.origin().ascii_serialization()
+    }
+
     /// The server's API version from its last answer (0 before any).
     pub fn server_api(&self) -> u32 {
         self.server_api.load(Ordering::Relaxed)

@@ -7,15 +7,16 @@ import SwiftUI
 struct RootView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.openURL) private var openURL
-    /// Hearth Talk asked for a sign-in (AppHandoff): the confirm sheet.
-    @State private var handoffAsked = false
+    /// Hearth Talk asked for a sign-in (AppHandoff): its request's nonce,
+    /// while the confirm sheet shows.
+    @State private var handoffNonce: String?
 
     var body: some View {
         let colours = HearthColours(primary: app.account?.primary ?? "")
         Group {
             switch app.phase {
             case .signedOut: SignInView(model: app.signIn, origin: app.links.origin, title: "Hearth", offersPasskeys: true, handoff: nil)
-            case .signedIn(let account): SignedInView(account: account, host: app.links.origin.host())
+            case .signedIn(let account): SignedInView(account: account, hearth: app.links)
             }
         }
         .tint(Color(colours.accent))
@@ -44,16 +45,16 @@ struct RootView: View {
         // own Mail app and the web keep Mail) goes on to the browser.
         .onOpenURL { url in
             // Hearth Talk asks to be signed in (signed in here only).
-            if AppHandoff.isRequest(url) {
-                if app.account != nil { handoffAsked = true }
+            if url.scheme == AppHandoff.hearthScheme, url.path == "/handoff" {
+                if app.account != nil { handoffNonce = AppHandoff.requestNonce(in: url) }
                 return
             }
             if !app.open(HandedOver.readable(url)), url.scheme == "https" { openURL(url) }
         }
         .task { if let link = LaunchSettings.testLink { app.open(link) } }
-        .confirmationDialog("Sign in to Hearth Talk as \(app.account?.displayName ?? "")", isPresented: $handoffAsked,
-                            titleVisibility: .visible) {
-            Button("Allow") { Task { await handOff() } }
+        .confirmationDialog("Sign in to Hearth Talk as \(app.account?.displayName ?? "")", isPresented: handoffAsked,
+                            titleVisibility: .visible, presenting: handoffNonce) { nonce in
+            Button("Allow") { Task { await handOff(nonce: nonce) } }
                 .accessibilityIdentifier("handoff.allow")
             Button("Cancel", role: .cancel) {}
                 .accessibilityIdentifier("handoff.cancel")
@@ -95,11 +96,18 @@ struct RootView: View {
         .task { await app.run() }
     }
 
-    /// Allowed: a one-time code from Hearth, returned to Hearth Talk by its
-    /// URL scheme (on this device only).
-    private func handOff() async {
+    /// The confirm sheet shows while a request waits.
+    private var handoffAsked: Binding<Bool> {
+        Binding(get: { handoffNonce != nil }, set: { if !$0 { handoffNonce = nil } })
+    }
+
+    /// Allowed: a one-time code from Hearth, left with the request's nonce
+    /// where only Hearth Talk reads it (HandoffBox); then Talk is opened,
+    /// by a link that carries nothing.
+    private func handOff(nonce: String) async {
         do {
-            openURL(try await AppHandoff.allow(core: app.core, server: app.links.origin.absoluteString))
+            let answer = try await AppHandoff.allow(core: app.core, server: app.links.origin.absoluteString, nonce: nonce)
+            if HandoffBox.put(answer) { openURL(AppHandoff.returned) }
         } catch {
             app.failed(error)
         }
@@ -171,10 +179,10 @@ struct SignedInView: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
     #endif
 
-    /// `host`: Hearth's (the web places keep their pages to it).
-    init(account: Account, host: String?) {
+    /// `hearth`: Hearth's address (the web places keep their pages to it).
+    init(account: Account, hearth: LinkRouter) {
         self.account = account
-        _places = State(initialValue: WebPlaces(host: host))
+        _places = State(initialValue: WebPlaces(hearth: hearth))
     }
 
     var body: some View {

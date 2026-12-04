@@ -444,6 +444,10 @@ docs/design.md (Hearth Talk) has the look.
   the full-screen incoming call, headsets, the audio route); the other
   person full screen, one's own camera in the corner, microphone,
   speaker, camera and end.
+  Over the lock screen the app shows only for a call, ringing (the
+  caller, Answer, Decline) or live, and only the call: chats and
+  settings wait for the unlock. Only the ringing call's own Answer
+  joins a call; an intent from another app opens the app and no more.
   Calls ring a closed app from Hearth's call push (the FCM token given to
   Hearth at sign-in; the push read by the core); the app's Firebase set-up
   is still to come.
@@ -666,6 +670,10 @@ iOS 26 and macOS 26, Swift 6 with strict concurrency.
   `/calendar`, `/reader`, `/files/library`, and those apps in the
   navigation) open in a web view signed in with a one-time web ticket. The
   app's own scheme takes the same paths (`hearth:///files/all/Documents`).
+  A web view keeps pages of Hearth's own origin (scheme, host and port)
+  and sends any other to the browser; a link whose path has a `.` or `..`
+  name is not opened. The app's data folder is kept out of the device's
+  backups.
 
 Build on a Mac:
 
@@ -746,9 +754,11 @@ Group in test builds, so its extensions use it too.
 Chats and calls in an app of their own (com.danvics.hearth.talk), for
 iPhone and iPad, over the same core. One sign-in for both: with Hearth on
 the device, Talk offers "Continue with Hearth"; Hearth asks to allow it
-and returns a one-time code and its server by Talk's URL scheme, and
-Talk exchanges the code for a session of its own (in its own Keychain
-group; it never reads Hearth's). Talk's sign-out ends only Talk's
+and leaves a one-time code and its server in a Keychain group only the
+two apps hold (no link carries them), and Talk, which takes an answer
+only to a request it has just made while signed out, exchanges the code
+for a session of its own (in its own Keychain group; it never reads
+Hearth's). Talk's sign-out ends only Talk's
 session; Hearth's ends both. Without Hearth, Talk has the same Server
 and sign-in screens. The apps share no group: Talk's settings and data
 ("Talk") stay in its own container.

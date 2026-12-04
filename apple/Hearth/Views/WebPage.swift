@@ -36,7 +36,8 @@ final class WebPlace: NSObject, WKNavigationDelegate {
     /// The page has somewhere to go back to (a book opened from Library,
     /// a mail from its list): the bar shows back (WebScreenView).
     private(set) var canGoBack = false
-    @ObservationIgnored private let host: String?
+    /// Hearth, by its origin: the pages this view keeps (nil: any).
+    @ObservationIgnored private let hearth: LinkRouter?
     @ObservationIgnored private var backWatch: NSKeyValueObservation?
     /// How much of the view's foot the app covers, in points (CSS
     /// pixels): the tab bar and the home indicator. Hearth's page keeps
@@ -47,8 +48,8 @@ final class WebPlace: NSObject, WKNavigationDelegate {
     /// handling keeps its fields clear of it.
     @ObservationIgnored private var keyboardUp = false
 
-    init(host: String?) {
-        self.host = host
+    init(hearth: LinkRouter?) {
+        self.hearth = hearth
         let config = WKWebViewConfiguration()
         #if os(iOS)
         config.applicationNameForUserAgent = "Mobile/15E148 HearthApp/\(Self.version)"
@@ -157,10 +158,12 @@ final class WebPlace: NSObject, WKNavigationDelegate {
     }
 
     /// Pages of this Hearth stay in the view; a link elsewhere opens in
-    /// the browser.
+    /// the browser. Hearth is its origin (LinkRouter.holds): the same
+    /// host over http or on another port is elsewhere, and never loads
+    /// in the view that carries the session.
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
-        guard let host, action.targetFrame?.isMainFrame ?? true, let url = action.request.url,
-              let to = url.host(), to.caseInsensitiveCompare(host) != .orderedSame, url.scheme?.hasPrefix("http") == true
+        guard let hearth, action.targetFrame?.isMainFrame ?? true, let url = action.request.url,
+              url.scheme == "http" || url.scheme == "https", !hearth.holds(url)
         else { return .allow }
         #if os(iOS)
         await UIApplication.shared.open(url)
@@ -176,16 +179,17 @@ final class WebPlace: NSObject, WKNavigationDelegate {
 @Observable
 final class WebPlaces {
     @ObservationIgnored private var places: [String: WebPlace] = [:]
-    @ObservationIgnored let host: String?
+    /// Hearth, by its origin: what every place keeps its pages to.
+    @ObservationIgnored let hearth: LinkRouter?
 
-    init(host: String?) {
-        self.host = host
+    init(hearth: LinkRouter?) {
+        self.hearth = hearth
     }
 
     /// The place `key`, made on first use.
     func place(_ key: String) -> WebPlace {
         if let p = places[key] { return p }
-        let p = WebPlace(host: host)
+        let p = WebPlace(hearth: hearth)
         places[key] = p
         return p
     }
@@ -389,7 +393,7 @@ struct WebSheet: View {
         self.request = request
         self.title = title
         self.done = done
-        _place = State(initialValue: WebPlace(host: request.url?.host()))
+        _place = State(initialValue: WebPlace(hearth: request.url.map { LinkRouter(origin: $0) }))
     }
 
     var body: some View {

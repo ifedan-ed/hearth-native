@@ -33,6 +33,29 @@ what the person picks and needs no permission. The strip of recent
 photos, which read MediaStore under READ_MEDIA_IMAGES, is gone with it.
 ci/lanes/android.sh fails a Talk build that declares READ_MEDIA_IMAGES,
 READ_MEDIA_VISUAL_USER_SELECTED or READ_EXTERNAL_STORAGE.
+## A kept session belongs to one Hearth (2026-12-04)
+
+The secret stores name their items per app, not per server (one Keychain
+service, one sealed file), and the server can change (the Server field,
+Talk's handoff). So the core keeps the session's origin beside its token
+and reads the token only for that origin: over another server the app is
+signed out and nothing is sent, and the session stays kept for its own
+Hearth. Chosen over secret names per server: one rule in the core covers
+both platforms, every extension and any later way of changing server,
+and a store written before the rule needs no renaming (a session with no
+origin kept is bound to the server in use at the first start).
+
+Hearth Talk takes the app handoff's answer only as the reply to a
+request it has just opened itself while signed out (a nonce in memory,
+two minutes): its URL scheme can be opened by anything, so a link alone
+never changes the server or the account.
+
+The answer itself (the one-time code) never travels in a link, since a
+scheme can be claimed by any app: on Apple it passes through a Keychain
+access group the two apps alone hold. A universal link to Talk was the
+other choice; it works only for the built-in Hearth's host and needs an
+associated domain Talk's App ID does not have. This is the one thing
+the two apps share; each keeps its session in a group of its own.
 
 ## In-app updates (2026-12-01)
 

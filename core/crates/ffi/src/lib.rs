@@ -478,13 +478,15 @@ impl Hearth {
 
     /// The stored session, checked with Hearth when it answers.
     pub async fn restore(&self) -> Result<Restored, CoreError> {
+        // Whose session is kept, read before the check may forget it.
+        let user = self.session.kept_user();
         match self.session.restore().await? {
             session::Restored::SignedOut => {
-                self.remove_files();
+                self.remove_files(user);
                 Ok(Restored { account: None, offline: false })
             }
             session::Restored::Wiped => {
-                self.remove_files();
+                self.remove_files(user);
                 self.observer.wiped();
                 Ok(Restored { account: None, offline: false })
             }
@@ -581,8 +583,9 @@ impl Hearth {
 
     /// Signs out and removes this account's data from the device.
     pub async fn sign_out(&self) {
+        let user = self.session.kept_user();
         self.session.sign_out().await;
-        self.remove_files();
+        self.remove_files(user);
     }
 
     /// Starts connecting this device for sync; open `verify_url` in the
@@ -688,8 +691,11 @@ impl Hearth {
     /// work): forgotten, the account's data removed, the app told, as for
     /// the core's own calls (signed_out_check).
     pub(crate) fn session_gone(&self, wiped: bool) {
+        // None when the session's own guard already forgot it: the open
+        // account's files then say whose it was (remove_files).
+        let user = self.session.kept_user();
         self.session.forget();
-        self.remove_files();
+        self.remove_files(user);
         if wiped {
             self.observer.wiped();
         } else {
@@ -738,12 +744,21 @@ impl Hearth {
 
     /// Closes the account's files and removes every account's store from
     /// the device (one account at a time is signed in, and a store left
-    /// by an earlier one is nobody's).
-    fn remove_files(&self) {
-        if let Some(t) = self.talk.lock().unwrap_or_else(|e| e.into_inner()).take() {
-            t.sign_out();
+    /// by an earlier one is nobody's), and Talk's keys from the secret
+    /// store. `user`: whose session ended, when the caller could still
+    /// read it; else the account whose files are open.
+    fn remove_files(&self, user: Option<i64>) {
+        let open = self.files.lock().unwrap_or_else(|e| e.into_inner()).take().map(|(id, _)| id);
+        // Talk's keys go whether or not Talk was opened in this process
+        // (they were kept by an earlier one).
+        match self.talk.lock().unwrap_or_else(|e| e.into_inner()).take() {
+            Some(t) => t.sign_out(),
+            None => {
+                if let Some(id) = user.or(open) {
+                    hearth_core_talk::forget_secrets(&Secrets(self.secrets.clone()), id);
+                }
+            }
         }
-        drop(self.files.lock().unwrap_or_else(|e| e.into_inner()).take());
         drop(self.notes.lock().unwrap_or_else(|e| e.into_inner()).take());
         if let Some(t) = self.tasks.lock().unwrap_or_else(|e| e.into_inner()).take() {
             // Its run loop ends; the account's rows go with the store below.

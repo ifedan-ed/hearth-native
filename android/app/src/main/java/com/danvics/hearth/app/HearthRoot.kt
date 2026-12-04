@@ -78,7 +78,6 @@ import com.danvics.hearth.links.TalkHandoff
 import com.danvics.hearth.links.ShareScreen
 import com.danvics.hearth.links.WebScreen
 import com.danvics.hearth.links.WebViews
-import com.danvics.hearth.links.forgetWebSession
 import com.danvics.hearth.links.KeptOffice
 import com.danvics.hearth.links.openPlace
 import com.danvics.hearth.platform.PasskeyPrompt
@@ -111,7 +110,6 @@ import com.danvics.hearth.ui.NavItem
 import com.danvics.hearth.ui.BottomBar
 import com.danvics.hearth.ui.NewButton
 import com.danvics.hearth.ui.Sidebar
-import java.net.URI
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -145,16 +143,19 @@ fun HearthRoot(services: CoreServices, passkeys: PasskeyPrompt, links: LinkModel
                     model.openLink(l.url)
                     links.done(l)
                 }
-                // The web screens' session goes with the app's, and Hearth's
+                // The web screens' session and stored data and the app's
+                // caches go with the app's session (AppData), and Hearth's
                 // root leaves the system's Files app.
                 val app = LocalContext.current.applicationContext
                 LaunchedEffect(Unit) {
-                    forgetWebSession()
                     SystemFiles.announce(app)
-                    // Signed out (by the person, or by Hearth): Hearth's
-                    // contacts and calendars leave the device too.
-                    // Off the main thread: a removal may wait for a sync to let go.
                     withContext(Dispatchers.IO) {
+                        com.danvics.hearth.platform.AppData.webSession()
+                        com.danvics.hearth.platform.AppData.sessionEnded(app)
+                        // Signed out (by the person, or by Hearth): Hearth's
+                        // contacts and calendars leave the device too. Off
+                        // the main thread: a removal may wait for a sync
+                        // to let go.
                         SystemAccount.find(app)?.let { SystemAccount.remove(app, it) }
                         // The launcher's shortcuts to the account's recent files too.
                         RecentShortcuts.clear(app)
@@ -177,6 +178,9 @@ fun HearthRoot(services: CoreServices, passkeys: PasskeyPrompt, links: LinkModel
             is SessionState.SignedIn -> {
                 // Already signed in: a mailed sign-in link has nothing to do.
                 LaunchedEffect(link) { (link as? LinkRoute.SignIn)?.let(links::done) }
+                // This session's end clears the app's caches (AppData).
+                val app = LocalContext.current.applicationContext
+                LaunchedEffect(s.epoch) { withContext(Dispatchers.IO) { com.danvics.hearth.platform.AppData.sessionBegan(app) } }
                 Shell(s, services, session, links)
             }
         }
@@ -272,7 +276,7 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
     }
     // Home's one-time offer of Hearth's contacts and calendars on the device.
     var contactsCard by remember(s.epoch) { mutableStateOf(accounts.offerDue()) }
-    val views = remember(s.epoch) { WebViews(context, URI(services.origin).host) }
+    val views = remember(s.epoch) { WebViews(context, services.origin) }
     DisposableEffect(views) { onDispose { views.forget() } }
     // The page kept for opening office documents (and PDFs and books):
     // readied for what Files shows, dropped when Android wants memory.
