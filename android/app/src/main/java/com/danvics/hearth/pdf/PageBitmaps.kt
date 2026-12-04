@@ -74,6 +74,10 @@ class PageBitmaps(private val limit: Long = BASE) : AutoCloseable {
             // Paper is white whatever the theme: PdfRenderer leaves it clear.
             bitmap.eraseColor(Color.WHITE)
             p.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+            // Sent to the GPU now, on this thread's time, not in the frame
+            // that first shows it (a tablet page is about 34 MB; its upload
+            // there cost a turn 22.8 ms on the test machine).
+            bitmap.prepareToDraw()
             bitmap
         }
     }
