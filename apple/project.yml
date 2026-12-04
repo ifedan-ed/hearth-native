@@ -29,11 +29,13 @@ settings:
 packages:
   HearthKit:
     path: HearthKit
-  # The Library's EPUB reader: Readium's Swift toolkit, an exact release
-  # (3.11.1, the latest stable). UIKit only: iPhone and iPad.
+  # The Library's EPUB reader: Hearth's own Readium Swift toolkit
+  # (projects/hearth-readium-swift, branch hearth: upstream 3.11.1 plus
+  # Hearth's patches), at the commit apple/READIUM_REV pins, unpacked
+  # into .engine/readium-swift by ci/readium.sh (on GitHub, the public
+  # copy's readium-swift/<commit> tag). UIKit only: iPhone and iPad.
   Readium:
-    url: https://github.com/readium/swift-toolkit
-    exactVersion: 3.11.1
+    path: ../.engine/readium-swift
   # Hearth Talk's calls: LiveKit's Swift SDK, an exact release.
   LiveKit:
     url: https://github.com/livekit/client-sdk-swift

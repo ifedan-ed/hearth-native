@@ -66,39 +66,38 @@ gradle_() {
 
 # Hearth's own Readium Kotlin (projects/hearth-readium-kotlin, branch
 # hearth: upstream 3.3.0 plus Hearth's patches; never updated from
-# upstream by itself). Pinned by commit; the tag is only how it is
-# fetched, and a tag moved to another commit stops the build. Its shared,
-# streamer and navigator modules are published to the local Maven
-# repository at the version android/gradle/libs.versions.toml names
-# (readium), the only place the app's build takes Readium from
-# (android/settings.gradle.kts). Built once per machine and version.
-readium_fork_url=https://git.example/projects/hearth-readium-kotlin.git
-readium_fork_tag=hearth-3.3.0-1
-readium_fork_commit=4922431fdf0ea9fe925ee41ec9a98f6fc66bf739
+# upstream by itself), at the commit android/READIUM_REV pins. Its files
+# are at .engine/readium-kotlin: ci/readium.sh unpack on this server and
+# the test machine (testrun copies .engine with the worktree), ci/eas-run.sh's
+# upload on EAS, the public copy's readium-kotlin/<commit> tag on GitHub
+# (.github/actions/readium). Its shared, streamer and navigator modules
+# are published to the local Maven repository at the version
+# android/gradle/libs.versions.toml names (readium), the only place the
+# app's build takes Readium from (android/settings.gradle.kts), and
+# published again whenever the pinned commit changes. Readium's own
+# build (its Gradle wrapper, buildSrc and plugins) stays apart from the
+# app's: as an included build its plugins and Gradle version would meet
+# the app's.
 readium_fork() {
-  local version m2 src
+  local version rev src m2 got
   version=$(sed -n 's/^readium = "\(.*\)"$/\1/p' android/gradle/libs.versions.toml)
+  rev=$(tr -d '[:space:]' < android/READIUM_REV)
+  src=.engine/readium-kotlin
   m2=${HOME}/.m2/repository/org/readium/kotlin-toolkit/readium-navigator/$version
-  [ -f "$m2/readium-navigator-$version.aar" ] && return 0
-  step "readium $version"
-  src=.work/readium-kotlin-$readium_fork_commit
-  if [ ! -d "$src/.git" ]; then
-    rm -rf "$src" && mkdir -p "$src"
-    git -C "$src" init -q
-    git -C "$src" fetch -q --depth 1 "$readium_fork_url" "refs/tags/$readium_fork_tag:refs/tags/$readium_fork_tag"
-    git -C "$src" checkout -q "$readium_fork_tag^{commit}"
-  fi
-  local got; got=$(git -C "$src" rev-parse HEAD)
-  if [ "$got" != "$readium_fork_commit" ]; then
-    echo "readium: $readium_fork_tag is $got, pinned $readium_fork_commit" >&2
+  [ "$(cat "$m2/.hearth-rev" 2>/dev/null)" = "$rev" ] && return 0
+  got=$(cat "$src/.engine-rev" 2>/dev/null || true)
+  if [ "$got" != "$rev" ]; then
+    echo "readium: .engine/readium-kotlin is ${got:-missing}, android/READIUM_REV pins $rev (ci/readium.sh unpack kotlin)" >&2
     return 1
   fi
+  step "readium $version"
   # Only the three modules the app uses, at Hearth's version (the
   # command line's pom.version wins over the fork's gradle.properties).
   (cd "$src" && ./gradlew --no-daemon --console=plain -Ppom.version="$version" \
     :readium:readium-shared:publishToMavenLocal \
     :readium:readium-streamer:publishToMavenLocal \
     :readium:readium-navigator:publishToMavenLocal)
+  echo "$rev" > "$m2/.hearth-rev"
 }
 
 build() {

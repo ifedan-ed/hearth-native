@@ -36,8 +36,8 @@ uiautomator = "2.3.0"
 # The Library's reader: Readium's toolkit renders EPUBs (its navigator,
 # streamer and shared models). 3.3.0 is the last built on Kotlin 2.3 and
 # the SDK 36 AndroidX line (3.4 asks for Kotlin 2.4, core-ktx 1.19).
-# Hearth's own Readium (upstream 3.3.0 plus Hearth's patches), built by
-# ci/lanes/android.sh (readium_fork) from the commit it pins.
+# Hearth's own Readium (upstream 3.3.0 plus Hearth's patches, at the commit
+# android/READIUM_REV pins), built by ci/lanes/android.sh (readium_fork).
 readium = "3.3.0-hearth.1"
 # Read aloud's media session and notification (the release Readium 3.3
 # itself builds on).
