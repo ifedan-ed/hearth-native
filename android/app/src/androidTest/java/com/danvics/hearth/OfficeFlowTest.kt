@@ -13,6 +13,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.danvics.hearth.Flows.backIfShown
 import com.danvics.hearth.Flows.files
+import com.danvics.hearth.Flows.openRow
 import com.danvics.hearth.Flows.password
 import com.danvics.hearth.Flows.row
 import com.danvics.hearth.Flows.until
