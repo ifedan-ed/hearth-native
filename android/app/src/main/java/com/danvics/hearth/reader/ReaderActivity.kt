@@ -301,6 +301,7 @@ class ReaderActivity : FragmentActivity() {
                     model.locatorOfChapter(e.chapter, e.fragment)?.let { loc ->
                         Timings.start(LibraryModel.JUMP_SPAN)
                         jumpingTo = loc
+                        model.chose(e.chapter, loc)
                         navigator?.go(loc, animated = false)
                         Timings.step(LibraryModel.JUMP_SPAN, "go-returned")
                         window.decorView.post { Timings.step(LibraryModel.JUMP_SPAN, "next-frame") }

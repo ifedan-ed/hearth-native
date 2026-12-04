@@ -1,6 +1,7 @@
 package com.danvics.hearth.reader
 
 import android.app.Application
+import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -89,7 +90,8 @@ class ReaderModel(app: Application, val core: HearthInterface, val fileId: Long)
     /** The person has turned a page since the book opened. */
     private var moved = false
     private var saving: Job? = null
-    private var pending: Pair<Locator, suspend () -> String?>? = null
+    /** The place to save: Readium's locator, its chapter, the first words. */
+    private var pending: Triple<Locator, Long, suspend () -> String?>? = null
     private val readied = HashSet<Long>()
 
     init {
@@ -186,7 +188,12 @@ class ReaderModel(app: Application, val core: HearthInterface, val fileId: Long)
     }
 
     /** The reading order's page of [loc] in the publication shown. */
-    fun pageOf(loc: Locator): Int? = publication?.readingOrder?.indexOfFirst { it.url() == loc.href }?.takeIf { it >= 0 }
+    fun pageOf(loc: Locator): Int? {
+        // Without the fragment, and as Readium compares (a locator's href
+        // may be written differently from its link's).
+        val href = loc.href.removeFragment()
+        return publication?.readingOrder?.indexOfFirst { it.url().removeFragment().isEquivalent(href) }?.takeIf { it >= 0 }
+    }
 
     /** [chapter]'s page as a locator (Contents). */
     fun locatorOfChapter(chapter: Long, fragment: String): Locator? {
@@ -205,14 +212,38 @@ class ReaderModel(app: Application, val core: HearthInterface, val fileId: Long)
     fun located(loc: Locator, initial: Boolean, firstWords: suspend () -> String?) {
         if (!initial) moved = true
         val b = book ?: return
-        val ch = pageOf(loc)?.let { BookPlaces.chapterAt(b, it) } ?: return
-        if (ch != chapter) {
-            chapter = ch
-            ready(ch)
-            BookPlaces.nextChapter(b, ch)?.let(::ready)
+        val page = pageOf(loc)
+        val ch = page?.let { BookPlaces.chapterAt(b, it) }
+        if (ch == null) {
+            Log.w(TAG, "place without a chapter: ${loc.href} (page $page)")
+            return
         }
+        show(b, ch)
         if (initial) return
-        pending = loc to firstWords
+        save(loc, ch, firstWords)
+    }
+
+    /**
+     * [chapter] chosen in Contents and gone to at [loc]: shown and saved
+     * at once, whatever Readium tells later (it tells the same chapter).
+     */
+    fun chose(chapter: Long, loc: Locator) {
+        val b = book ?: return
+        moved = true
+        show(b, chapter)
+        save(loc, chapter) { null }
+    }
+
+    private fun show(b: ReaderBook, ch: Long) {
+        if (ch == chapter) return
+        Log.i(TAG, "chapter $ch")
+        chapter = ch
+        ready(ch)
+        BookPlaces.nextChapter(b, ch)?.let(::ready)
+    }
+
+    private fun save(loc: Locator, ch: Long, firstWords: suspend () -> String?) {
+        pending = Triple(loc, ch, firstWords)
         saving?.cancel()
         saving = viewModelScope.launch {
             delay(SAVE_AFTER_MS)
@@ -228,10 +259,8 @@ class ReaderModel(app: Application, val core: HearthInterface, val fileId: Long)
     }
 
     private suspend fun saveNow() {
-        val (loc, words) = pending ?: return
+        val (loc, ch, words) = pending ?: return
         pending = null
-        val b = book ?: return
-        val ch = pageOf(loc)?.let { BookPlaces.chapterAt(b, it) } ?: return
         val first = try {
             words()?.trim()?.takeIf { it.isNotEmpty() }
         } catch (e: Exception) {
@@ -292,6 +321,8 @@ class ReaderModel(app: Application, val core: HearthInterface, val fileId: Long)
     }
 
     companion object {
+        private const val TAG = "hearth.reader"
+
         /** The turning stopped this long: the place is saved. */
         const val SAVE_AFTER_MS = 800L
 
