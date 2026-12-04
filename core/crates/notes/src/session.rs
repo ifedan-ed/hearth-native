@@ -53,7 +53,6 @@ struct Inner {
     /// The page's id (changes once when a page made on the device gets
     /// Hearth's).
     id: String,
-    section: i64,
     title: String,
     /// The title changed and Hearth has not been told.
     title_dirty: bool,
@@ -120,7 +119,6 @@ impl PageSession {
             sink,
             inner: Mutex::new(Inner {
                 id: row.id.clone(),
-                section: row.section,
                 title: row.title.clone(),
                 title_dirty: false,
                 can_edit,
@@ -452,13 +450,21 @@ impl PageSession {
             || g.blocks.iter().any(|b| !b.kind.has_text())
     }
 
-    /// Makes a page made on the device on Hearth, with what it holds now.
+    /// Makes a page made on the device on Hearth, with what it holds now,
+    /// in the section its row is in now (it may have been moved since it
+    /// was opened). A section made on the device that Hearth has not made
+    /// yet holds it back, as if Hearth could not be reached: the queued
+    /// changes make the section first.
     async fn create(&self, api: &Client) -> Result<(), Error> {
-        let (local, section, title, typed, doc) = {
+        let (local, title, typed, doc) = {
             let g = self.lock();
             let title = if g.title.trim().is_empty() { first_line(&g.doc) } else { g.title.clone() };
-            (g.id.clone(), g.section, title, g.title.clone(), g.doc.clone())
+            (g.id.clone(), title, g.title.clone(), g.doc.clone())
         };
+        let section = self.store.note_page(&local)?.ok_or(Error::NotFound)?.page.section;
+        if section < 0 {
+            return Err(Error::Api(ApiError::Offline));
+        }
         let p = api
             .notes_page_create(section, &types::NewNotePage { title: title.clone(), doc: Some(to_api_doc(&doc)) })
             .await?;

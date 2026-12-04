@@ -167,6 +167,52 @@ final class HearthUITests: XCTestCase {
         shot("demo", "09-signed-out")
     }
 
+    /// Notes' folders changed as the web changes them (iPhone's folders):
+    /// a notebook made from the bar, a section renamed from its context
+    /// menu, moved to the top by its swipe, and the new notebook deleted
+    /// after the confirmation.
+    private func folderChanges() {
+        #if os(iOS)
+        tap("notes.folders.new")
+        let alert = app.alerts.firstMatch
+        XCTAssertTrue(alert.waitForExistence(timeout: 10), "the name alert did not appear")
+        alert.textFields.firstMatch.typeText("Garden")
+        shot("notes", "02a-new-notebook")
+        alert.buttons["Create"].tap()
+        find("notes.folder.All in Garden")
+        shot("notes", "02b-notebook-made")
+        // Renamed from the context menu (the name is in the field).
+        element("notes.folder.Travel").press(forDuration: 1.2)
+        tap("folder.rename")
+        XCTAssertTrue(alert.waitForExistence(timeout: 10), "the rename alert did not appear")
+        let field = alert.textFields.firstMatch
+        XCTAssertEqual(field.value as? String, "Travel")
+        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 6) + "Trips")
+        alert.buttons["Save"].tap()
+        find("notes.folder.Trips")
+        // Moved by the swipe, to the top of Personal.
+        element("notes.folder.Trips").swipeLeft()
+        app.buttons["Move"].firstMatch.tap()
+        wait("folder.places")
+        shot("notes", "02c-move")
+        tap("folder.place.top")
+        XCTAssertTrue(poll {
+            element("notes.folder.Trips").exists && element("notes.folder.Notes").exists
+                && element("notes.folder.Trips").frame.minY < element("notes.folder.Notes").frame.minY
+        }, "Trips did not move above Notes")
+        // Deleted, after the question.
+        element("notes.folder.All in Garden").press(forDuration: 1.2)
+        tap("folder.delete")
+        let byId = app.buttons["folder.delete.confirm"]
+        let confirm = byId.waitForExistence(timeout: 5) ? byId : app.buttons["Delete"].firstMatch
+        XCTAssertTrue(confirm.waitForExistence(timeout: 10), "no confirmation")
+        shot("notes", "02d-delete")
+        confirm.tap()
+        XCTAssertTrue(poll { !element("notes.folder.All in Garden").exists }, "the notebook is still there")
+        shot("notes", "02e-folders-after")
+        #endif
+    }
+
     /// Notes, native: the list grouped by date, the folders, search, a note
     /// open, typing in a checklist (Return continues it), a change made on
     /// the web arriving live, the format sheet, a table, Done, a new note
@@ -189,6 +235,7 @@ final class HearthUITests: XCTestCase {
             tap("notes.folders.open")
             wait("notes.folders")
             shot("notes", "02-folders")
+            folderChanges()
             tap("notes.folder.All Notes")
             find("note.row.Groceries")
         }

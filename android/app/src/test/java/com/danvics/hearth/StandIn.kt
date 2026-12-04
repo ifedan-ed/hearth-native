@@ -31,12 +31,19 @@ class StandIn : AutoCloseable {
 
     /** What its releases offer next (core/crates/standin/src/releases.rs's
      *  cases: good, bad-signature, tampered, bad-hash, ...). */
-    fun offer(case: String, build: Long) {
-        val c = java.net.URL("$origin/standin/release").openConnection() as java.net.HttpURLConnection
+    fun offer(case: String, build: Long) = post("/standin/release", """{"case":"$case","build":$build}""")
+
+    /** Hearth reachable or not ([up] false: every call but the stand-in's
+     *  own fails as an unreachable server would). */
+    fun network(up: Boolean) = post("/standin/network", """{"up":$up}""")
+
+    /** A POST to one of the stand-in's own controls (answered 204). */
+    private fun post(path: String, body: String) {
+        val c = java.net.URL("$origin$path").openConnection() as java.net.HttpURLConnection
         c.requestMethod = "POST"
         c.doOutput = true
-        c.outputStream.use { it.write("""{"case":"$case","build":$build}""".toByteArray()) }
-        check(c.responseCode == 204) { "offer: ${c.responseCode}" }
+        c.outputStream.use { it.write(body.toByteArray()) }
+        check(c.responseCode == 204) { "$path: ${c.responseCode}" }
         c.disconnect()
     }
 

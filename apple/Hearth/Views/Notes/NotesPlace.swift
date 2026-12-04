@@ -42,6 +42,9 @@ struct NotesPhone: View {
             }
         }
         .modifier(NotesNotice(notes: notes))
+        .modifier(FolderDialogs(notes: notes))
+        // A placeholder made on Hearth, or the folder shown deleted.
+        .onChange(of: notes.books) { scope = notes.current(scope) }
         .onChange(of: requests.pending, initial: true) {
             switch requests.take() {
             case .new: make(quick: false)
@@ -75,7 +78,7 @@ struct NotesSplit: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            NotesList(notes: notes, scope: scope, selection: $open, account: account) { id, isNew in
+            NotesList(notes: notes, scope: notes.current(scope), selection: $open, account: account) { id, isNew in
                 fresh = isNew
                 open = id
             }
@@ -114,8 +117,9 @@ struct NotesSplit: View {
     }
 }
 
-/// The sidebar's Notes on iPad and the Mac: Notes (every note), then each
-/// notebook and its sections, with their counts.
+/// The sidebar's Notes on iPad and the Mac: Notes (every note; New
+/// Notebook in its context menu), then each notebook and its sections,
+/// with their counts and their changes in context menus.
 struct NotesSidebarItems<Tag: Hashable>: View {
     let notes: NotesModel
     let name: String
@@ -126,18 +130,25 @@ struct NotesSidebarItems<Tag: Hashable>: View {
         Label { Text(name) } icon: { Image(selected == nil ? "ic_app_notes" : "ic_app_notes_on") }
             .badge(notes.count(of: .all))
             .tag(tag(.all))
+            .contextMenu {
+                Button { notes.editing = .newNotebook } label: {
+                    Label { Text("New Notebook") } icon: { Image("ic_folder_plus") }
+                }
+            }
             .accessibilityIdentifier("nav.notes")
         ForEach(notes.books, id: \.id) { book in
             Label { Text(book.name) } icon: { Image("ic_app_notes") }
                 .badge(notes.count(of: .notebook(book.id)))
                 .padding(.leading, 12)
                 .tag(tag(.notebook(book.id)))
+                .contextMenu { FolderMenu(notes: notes, folder: NoteFolder(kind: .notebook, id: book.id, name: book.name)) }
                 .accessibilityIdentifier("nav.notes.\(book.name)")
             ForEach(book.sections, id: \.id) { s in
                 Label { Text(s.name) } icon: { Image("ic_app_files") }
                     .badge(notes.count(of: .section(s.id)))
                     .padding(.leading, 28)
                     .tag(tag(.section(s.id)))
+                    .contextMenu { FolderMenu(notes: notes, folder: NoteFolder(kind: .section, id: s.id, name: s.name)) }
                     .accessibilityIdentifier("nav.notes.\(book.name).\(s.name)")
             }
         }

@@ -1,5 +1,6 @@
 //! The stand-in's Notes: notebooks, sections and pages as Hearth's API
-//! answers them, with live co-editing as Hearth relays it (a page's Yjs
+//! answers them (notebooks and sections made, renamed, moved and deleted
+//! with Hearth's answers: a first section, 409 for a name taken), with live co-editing as Hearth relays it (a page's Yjs
 //! state, numbered updates, presence and the event stream), the files a
 //! page points at, and a control that edits a page as another person on
 //! the web would (`POST /standin/notes/web-edit`), so the apps' tests see
@@ -307,33 +308,87 @@ impl Notes {
                 json_answer(200, &json!({"notebooks": books}))
             }
             (Method::Post, ["notebooks"]) => {
-                self.next += 1;
-                let b = Book {
-                    id: self.next,
-                    name: body["name"].as_str().unwrap_or("Notebook").into(),
-                    color: String::new(),
-                    sections: vec![],
-                };
+                let Some(name) = folder_name(&body) else { return Some(err(400, "bad_name", "Give it a name without / or \\")) };
+                if self.books.iter().any(|b| b.name == name) {
+                    return Some(exists());
+                }
+                // As Hearth: a notebook starts with one section.
+                self.next += 2;
+                let first = Section { id: self.next, name: "General".into(), color: String::new() };
+                let b = Book { id: self.next - 1, name, color: String::new(), sections: vec![first] };
                 let v = self.book_json(&b);
                 self.books.push(b);
-                json_answer(200, &v)
+                json_answer(201, &v)
+            }
+            (Method::Patch, ["notebooks", id]) => {
+                let id: i64 = id.parse().unwrap_or(0);
+                let Some(at) = self.books.iter().position(|b| b.id == id) else {
+                    return Some(err(404, "not_found", "No such notebook"));
+                };
+                if let Some(name) = folder_name(&body) {
+                    if self.books.iter().any(|b| b.id != id && b.name == name) {
+                        return Some(exists());
+                    }
+                    self.books[at].name = name;
+                }
+                if let Some(after) = body["after"].as_i64()
+                    && let Err(a) = place_after(&mut self.books, |b| b.id, at, after)
+                {
+                    return Some(a);
+                }
+                empty()
+            }
+            (Method::Delete, ["notebooks", id]) => {
+                let id: i64 = id.parse().unwrap_or(0);
+                let Some(at) = self.books.iter().position(|b| b.id == id) else {
+                    return Some(err(404, "not_found", "No such notebook"));
+                };
+                let gone: Vec<i64> = self.books.remove(at).sections.iter().map(|s| s.id).collect();
+                self.pages.retain(|_, p| !gone.contains(&p.section));
+                empty()
             }
             (Method::Post, ["notebooks", id, "sections"]) => {
-                self.next += 1;
                 let id: i64 = id.parse().unwrap_or(0);
-                let s = Section {
-                    id: self.next,
-                    name: body["name"].as_str().unwrap_or("Section").into(),
-                    color: String::new(),
+                let Some(name) = folder_name(&body) else { return Some(err(400, "bad_name", "Give it a name without / or \\")) };
+                let Some(b) = self.books.iter_mut().find(|b| b.id == id) else {
+                    return Some(err(404, "not_found", "No such notebook"));
                 };
-                let v = json!({"id": s.id, "name": s.name, "color": s.color});
-                match self.books.iter_mut().find(|b| b.id == id) {
-                    Some(b) => {
-                        b.sections.push(s);
-                        json_answer(200, &v)
-                    }
-                    None => err(404, "not_found", "No such notebook"),
+                if b.sections.iter().any(|s| s.name == name) {
+                    return Some(exists());
                 }
+                self.next += 1;
+                let s = Section { id: self.next, name, color: String::new() };
+                let v = json!({"id": s.id, "name": s.name, "color": s.color});
+                b.sections.push(s);
+                json_answer(201, &v)
+            }
+            (Method::Patch, ["sections", id]) => {
+                let id: i64 = id.parse().unwrap_or(0);
+                let Some(b) = self.books.iter_mut().find(|b| b.sections.iter().any(|s| s.id == id)) else {
+                    return Some(err(404, "not_found", "No such section"));
+                };
+                let at = b.sections.iter().position(|s| s.id == id).expect("found");
+                if let Some(name) = folder_name(&body) {
+                    if b.sections.iter().any(|s| s.id != id && s.name == name) {
+                        return Some(exists());
+                    }
+                    b.sections[at].name = name;
+                }
+                if let Some(after) = body["after"].as_i64()
+                    && let Err(a) = place_after(&mut b.sections, |s| s.id, at, after)
+                {
+                    return Some(a);
+                }
+                empty()
+            }
+            (Method::Delete, ["sections", id]) => {
+                let id: i64 = id.parse().unwrap_or(0);
+                let Some(b) = self.books.iter_mut().find(|b| b.sections.iter().any(|s| s.id == id)) else {
+                    return Some(err(404, "not_found", "No such section"));
+                };
+                b.sections.retain(|s| s.id != id);
+                self.pages.retain(|_, p| p.section != id);
+                empty()
             }
             (Method::Get, ["sections", id, "pages"]) => {
                 let id: i64 = id.parse().unwrap_or(0);
@@ -439,7 +494,7 @@ impl Notes {
             }
             (Method::Delete, []) => {
                 self.pages.remove(&id);
-                json_answer(204, &Value::Null)
+                empty()
             }
             (Method::Post, ["files"]) => {
                 let name = q.get("name").cloned().unwrap_or_else(|| "file".into());
@@ -458,7 +513,7 @@ impl Notes {
                     return err(409, "not_ready", "Open the page again");
                 }
                 p.ystate = Some(unb64(body["state"].as_str().unwrap_or("")));
-                json_answer(204, &Value::Null)
+                empty()
             }
             (Method::Post, ["updates"]) => {
                 let p = self.pages.get_mut(&id).expect("checked");
@@ -494,7 +549,7 @@ impl Notes {
                 if let Some(v) = self.viewers.get_mut(&id) {
                     v.remove(token);
                 }
-                json_answer(204, &Value::Null)
+                empty()
             }
             _ => err(404, "not_found", "Not here"),
         }
@@ -570,6 +625,41 @@ impl Notes {
         self.tell(&id, "", "notes.update", json!({"page": id, "seq": seq, "data": b64(&update)}));
         json_answer(200, &json!({"seq": seq}))
     }
+}
+
+/// A notebook's or section's name from a request, as Hearth takes it
+/// (trimmed; none when empty or absent).
+fn folder_name(body: &Value) -> Option<String> {
+    body["name"].as_str().map(str::trim).filter(|n| !n.is_empty() && !n.contains('/')).map(String::from)
+}
+
+/// Hearth's answer to a name already taken.
+fn exists() -> Answer {
+    err(409, "exists", "Something with this name is already there")
+}
+
+/// Hearth's answer with no body.
+fn empty() -> Answer {
+    json_answer(204, &Value::Null)
+}
+
+/// Moves `items[at]` to just after the item with id `after` (0: first),
+/// as Hearth's `after` does; 404 when `after` is not a sibling.
+fn place_after<T>(items: &mut Vec<T>, id_of: impl Fn(&T) -> i64, at: usize, after: i64) -> Result<(), Answer> {
+    let item = items.remove(at);
+    let to = if after == 0 {
+        0
+    } else {
+        match items.iter().position(|t| id_of(t) == after) {
+            Some(i) => i + 1,
+            None => {
+                items.insert(at, item);
+                return Err(err(404, "not_found", "No such notebook or section"));
+            }
+        }
+    };
+    items.insert(to, item);
+    Ok(())
 }
 
 fn err(status: u16, code: &str, message: &str) -> Answer {

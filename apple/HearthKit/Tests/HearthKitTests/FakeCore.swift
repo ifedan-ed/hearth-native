@@ -265,6 +265,31 @@ final class FakeCore: HearthProtocol, @unchecked Sendable {
     func notesDelete(id: String) async throws { calls.append("notes delete \(id)") }
     func notesMove(id: String, section: Int64) async throws { calls.append("notes move \(id) \(section)") }
     func notesPin(id: String, on: Bool) throws { calls.append("notes pin \(id) \(on)") }
+    /// The folder changes' answer (a refusal for a test of one).
+    var folderAnswer: Result<Void, CoreError> = .success(())
+    var newFolderId: Int64 = 50
+    func notesCreateNotebook(name: String) async throws -> Int64 {
+        try folderAnswer.get()
+        calls.append("notebook new \(name)")
+        return newFolderId
+    }
+    func notesCreateSection(notebook: Int64, name: String) async throws -> Int64 {
+        try folderAnswer.get()
+        calls.append("section new \(notebook) \(name)")
+        return newFolderId
+    }
+    func notesRenameFolder(kind: NoteFolderKind, id: Int64, name: String) async throws {
+        try folderAnswer.get()
+        calls.append("\(kind) rename \(id) \(name)")
+    }
+    func notesMoveFolder(kind: NoteFolderKind, id: Int64, after: Int64) async throws {
+        try folderAnswer.get()
+        calls.append("\(kind) move \(id) after \(after)")
+    }
+    func notesDeleteFolder(kind: NoteFolderKind, id: Int64) async throws {
+        try folderAnswer.get()
+        calls.append("\(kind) delete \(id)")
+    }
     func notesAddFile(page: String, local: String, name: String) async throws -> String { "../_resources/\(name)" }
     func notesFile(path: String) async throws -> String { "/tmp\(path)" }
     func notesNewInk(page: String, column: Double) async throws -> String { "../_resources/ink.ink.svg" }

@@ -12,7 +12,8 @@
 //!     page whose co-editing state Hearth started anew meanwhile;
 //!   - session: one open page (its edits, Hearth's relay, saving);
 //!   - sync: the notebooks and pages, lists, search, pages made, moved,
-//!     deleted and pinned, files of a page;
+//!     deleted and pinned, files of a page; notebooks and sections made,
+//!     renamed, moved and deleted (sync/folders.rs);
 //!   - ink, freehand: drawings in Hearth's ink files;
 //!   - list: the lists' date groups (Today, Previous 7 Days, ...).
 
@@ -28,7 +29,7 @@ pub mod sync;
 pub mod ycodec;
 
 pub use session::PageSession;
-pub use sync::Notes;
+pub use sync::{FIRST_SECTION, Folder, Notes, clean_name};
 
 use hearth_core_api::{Error as ApiError, types};
 
@@ -41,6 +42,9 @@ pub trait NotesSink: Send + Sync {
     fn page_changed(&self, id: &str);
     /// A page made on the device got Hearth's id.
     fn page_renamed(&self, from: &str, to: &str);
+    /// A notebook or section made on the device got Hearth's id (a list
+    /// showing the placeholder follows it).
+    fn folder_made(&self, from: i64, to: i64);
 }
 
 /// What can go wrong.
@@ -61,6 +65,14 @@ pub enum Error {
     /// The page is not on Hearth yet (a file cannot be added to it).
     #[error("not on Hearth yet")]
     NotOnHearth,
+    /// A notebook's or section's name Hearth would refuse (Hearth's
+    /// words).
+    #[error("Give it a name without / or \\")]
+    BadName,
+    /// A notebook or section of that name is already there (Hearth's
+    /// words).
+    #[error("Something with this name is already there")]
+    Exists,
     /// Anything else (a broken state).
     #[error("{0}")]
     Internal(String),

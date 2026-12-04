@@ -2,11 +2,14 @@ package com.danvics.hearth.notes
 
 import com.danvics.hearth.MainRule
 import com.danvics.hearth.StandIn
+import com.danvics.hearth.core.NoteFolderKind
 import com.danvics.hearth.core.NoteGroup
 import com.danvics.hearth.core.NoteScopeArg
 import com.danvics.hearth.platform.NotesEvents
 import com.danvics.hearth.testCore
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
@@ -81,6 +84,72 @@ class NotesModelTest {
             until { onMain { m.open } != null }
             assertNotNull(onMain { m.fresh })
             assertEquals(onMain { m.open }, onMain { m.fresh })
+        }
+    }
+
+    @Test
+    fun notebooksAndSectionsMadeRenamedMovedAndDeleted() = runBlocking {
+        StandIn().use { s ->
+            val events = NotesEvents()
+            val core = testCore(s.origin, tmp.root)
+            core.notesObserve(events)
+            core.signIn("demo", "demo")
+            val m = onMain { NotesModel(core, events) }
+            until { onMain { m.books }.size == 2 }
+            fun tree() = m.books.map { b -> b.name + ": " + b.sections.joinToString { it.name } }
+
+            // What each folder allows, and where it can go.
+            val travel = NoteFolder(NoteFolderKind.SECTION, 4102, "Travel")
+            assertEquals(FolderActions(rename = true, move = true, delete = true), onMain { m.actions(travel) })
+            assertEquals(
+                listOf(FolderPlace(0, "", false), FolderPlace(4101, "Notes", true)),
+                onMain { m.places(travel) },
+            )
+            assertEquals(FolderActions(rename = true, delete = true), onMain { m.actions(NoteFolder(NoteFolderKind.SECTION, 4103, "Meetings")) })
+
+            // Made, renamed, moved: on the device at once, then on Hearth.
+            onMain { m.createNotebook("Garden") }
+            until { onMain { tree() }.contains("Garden: General") }
+            onMain { m.rename(travel, "Trips") }
+            until { onMain { tree() }.contains("Personal: Notes, Trips") }
+            onMain { m.move(NoteFolder(NoteFolderKind.SECTION, 4102, "Trips"), 0) }
+            until { onMain { tree() }.contains("Personal: Trips, Notes") }
+
+            // A name taken: Hearth's words.
+            val said = async(Dispatchers.Main) { withTimeout(15_000) { m.problem.first() } }
+            onMain { m.createNotebook("Work") }
+            assertEquals("Something with this name is already there", said.await())
+
+            // The folder shown deleted: the list shows every note.
+            onMain { m.show(NoteScopeArg.Section(4103)) }
+            onMain { m.delete(NoteFolder(NoteFolderKind.NOTEBOOK, 4002, "Work")) }
+            until { onMain { m.scope } == NoteScopeArg.All }
+            assertEquals(listOf("Personal: Trips, Notes", "Garden: General"), onMain { tree() })
+            core.notesRefresh()
+            assertEquals(listOf("Personal: Trips, Notes", "Garden: General"), onMain { m.reload(); tree() })
+        }
+    }
+
+    @Test
+    fun aFolderMadeOfflineFollowsHearthsId() = runBlocking {
+        StandIn().use { s ->
+            val events = NotesEvents()
+            val core = testCore(s.origin, tmp.root)
+            core.notesObserve(events)
+            core.signIn("demo", "demo")
+            val m = onMain { NotesModel(core, events) }
+            until { onMain { m.books }.size == 2 }
+            s.network(false)
+            onMain { m.createSection(4002, "Plans") }
+            until { onMain { m.books }.any { b -> b.sections.any { it.name == "Plans" } } }
+            val placeholder = onMain { m.books }.flatMap { it.sections }.first { it.name == "Plans" }.id
+            assertTrue(placeholder < 0)
+            onMain { m.show(NoteScopeArg.Section(placeholder)) }
+            assertEquals("Plans", onMain { m.scopeName })
+            s.network(true)
+            core.notesRefresh()
+            until { (onMain { m.scope } as? NoteScopeArg.Section)?.id?.let { it > 0 } == true }
+            assertEquals("Plans", onMain { m.scopeName })
         }
     }
 }

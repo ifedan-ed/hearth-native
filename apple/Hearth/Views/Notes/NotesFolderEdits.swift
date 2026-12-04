@@ -1,0 +1,219 @@
+// Notebooks and sections made, renamed, moved and deleted: the folders'
+// menu (context menus on the folders and the sidebar), their swipes, and
+// the questions each change asks (a name in an alert, a place in a sheet,
+// a confirmation before deleting), shown once per place from the model's
+// `editing` (NotesPhone on iPhone; the shell's split view on iPad and the
+// Mac). The model (HearthKit's NotesFolders) says what each folder allows.
+
+import HearthCore
+import HearthKit
+import SwiftUI
+
+/// A folder's actions as menu items (a context menu's content).
+struct FolderMenu: View {
+    let notes: NotesModel
+    let folder: NoteFolder
+
+    var body: some View {
+        let can = allowed
+        if can.newSection {
+            Button { notes.editing = .newSection(book: folder.id) } label: {
+                Label { Text("New Section") } icon: { Image("ic_add") }
+            }
+        }
+        if can.rename {
+            Button { notes.editing = .rename(folder) } label: {
+                Label { Text("Rename") } icon: { Image("ic_edit") }
+            }
+            .accessibilityIdentifier("folder.rename")
+        }
+        if can.move {
+            Button { notes.editing = .move(folder) } label: {
+                Label { Text("Move") } icon: { Image("ic_folder_move") }
+            }
+            .accessibilityIdentifier("folder.move")
+        }
+        if can.delete {
+            Divider()
+            Button(role: .destructive) { notes.editing = .delete(folder, leave: can.leave) } label: {
+                Label { Text(can.leave ? "Leave" : "Delete") } icon: { Image("ic_delete") }
+            }
+            .accessibilityIdentifier("folder.delete")
+        }
+    }
+
+    private var allowed: FolderActions {
+        folder.kind == .notebook ? notes.actions(notebook: folder.id) : notes.actions(section: folder.id)
+    }
+}
+
+extension View {
+    /// A folder row's context menu and swipes (delete and move at the
+    /// trailing edge, as Apple Notes' folders swipe; rename at the
+    /// leading).
+    func folderActions(_ notes: NotesModel, _ folder: NoteFolder) -> some View {
+        let can = folder.kind == .notebook ? notes.actions(notebook: folder.id) : notes.actions(section: folder.id)
+        return contextMenu { FolderMenu(notes: notes, folder: folder) }
+            .swipeActions(edge: .trailing) {
+                if can.delete {
+                    Button(role: .destructive) { notes.editing = .delete(folder, leave: can.leave) } label: {
+                        Label { Text(can.leave ? "Leave" : "Delete") } icon: { Image("ic_delete") }
+                    }
+                }
+                if can.move {
+                    Button { notes.editing = .move(folder) } label: {
+                        Label { Text("Move") } icon: { Image("ic_folder_move") }
+                    }
+                }
+            }
+            .swipeActions(edge: .leading) {
+                if can.rename {
+                    Button { notes.editing = .rename(folder) } label: {
+                        Label { Text("Rename") } icon: { Image("ic_edit") }
+                    }
+                }
+            }
+    }
+}
+
+/// The questions of the folder change being asked (the model's
+/// `editing`), on the view it is attached to.
+struct FolderDialogs: ViewModifier {
+    let notes: NotesModel
+    @State private var name = ""
+    @Environment(\.colours) private var colours
+
+    func body(content: Content) -> some View {
+        let editing = notes.editing
+        content
+            .alert(editing?.title ?? "", isPresented: naming) {
+                TextField("Name", text: $name)
+                    .accessibilityIdentifier("folder.name")
+                Button("Cancel", role: .cancel) {}
+                Button(isNew ? "Create" : "Save") { submit(editing) }
+                    .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
+                    .accessibilityIdentifier("folder.name.save")
+            }
+            .confirmationDialog(editing?.title ?? "", isPresented: deleting, titleVisibility: .visible) {
+                if case .delete(let folder, let leave) = editing {
+                    Button(leave ? "Leave" : "Delete", role: .destructive) { Task { await notes.delete(folder) } }
+                        .accessibilityIdentifier("folder.delete.confirm")
+                }
+            }
+            .sheet(item: moving) { folder in
+                MoveFolderSheet(notes: notes, folder: folder)
+                    .environment(\.colours, colours)
+            }
+            .onChange(of: editing) {
+                if case .rename(let f) = editing { name = f.name } else { name = "" }
+            }
+    }
+
+    private var isNew: Bool {
+        switch notes.editing {
+        case .newNotebook, .newSection: true
+        default: false
+        }
+    }
+
+    /// Makes or renames with the name typed.
+    private func submit(_ edit: FolderEdit?) {
+        let typed = name
+        Task {
+            switch edit {
+            case .newNotebook:
+                _ = await notes.createNotebook(typed)
+            case .newSection(let book):
+                _ = await notes.createSection(in: book, typed)
+            case .rename(let folder):
+                await notes.rename(folder, to: typed)
+            default:
+                break
+            }
+        }
+    }
+
+    private var naming: Binding<Bool> {
+        Binding(get: {
+            switch notes.editing {
+            case .newNotebook, .newSection, .rename: true
+            default: false
+            }
+        }, set: { if !$0 { notes.editing = nil } })
+    }
+
+    private var deleting: Binding<Bool> {
+        Binding(get: { if case .delete = notes.editing { true } else { false } },
+                set: { if !$0 { notes.editing = nil } })
+    }
+
+    private var moving: Binding<NoteFolder?> {
+        Binding(get: { if case .move(let f) = notes.editing { f } else { nil } },
+                set: { if $0 == nil { notes.editing = nil } })
+    }
+}
+
+/// The folder questions where Notes may be absent (the iPad and Mac
+/// shell, whose sidebar holds the folders).
+struct OptionalFolderDialogs: ViewModifier {
+    let notes: NotesModel?
+
+    func body(content: Content) -> some View {
+        if let notes {
+            content.modifier(FolderDialogs(notes: notes))
+        } else {
+            content
+        }
+    }
+}
+
+/// Where a notebook or section goes: first, or after one of its
+/// siblings; its own place checked.
+struct MoveFolderSheet: View {
+    let notes: NotesModel
+    let folder: NoteFolder
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.colours) private var colours
+
+    var body: some View {
+        NavigationStack {
+            List {
+                let places = notes.places(for: folder)
+                if let first = places.first {
+                    Section { place(first, "Top") }
+                }
+                Section {
+                    ForEach(places.dropFirst()) { p in place(p, p.name) }
+                } header: {
+                    Text("After")
+                }
+            }
+            .navigationTitle(FolderEdit.move(folder).title)
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(role: .cancel) { dismiss() } label: { Text("Cancel") }
+                }
+            }
+            .accessibilityIdentifier("folder.places")
+        }
+    }
+
+    private func place(_ p: FolderPlace, _ label: String) -> some View {
+        Button {
+            if !p.current { Task { await notes.move(folder, after: p.after) } }
+            dismiss()
+        } label: {
+            HStack {
+                Text(label).foregroundStyle(Color(colours.text))
+                Spacer()
+                if p.current { HearthIcon(name: "ic_check", size: 18).foregroundStyle(Color(colours.accent)) }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("folder.place.\(p.after == 0 ? "top" : label)")
+    }
+}

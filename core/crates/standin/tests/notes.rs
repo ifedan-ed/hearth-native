@@ -1,7 +1,9 @@
 //! Notes through the core as the apps use it, end to end against the
 //! stand-in binary: the lists and their groups, opening and editing a
 //! page, another person's edit arriving live, two devices typing in the
-//! same line at once, edits made offline, a new note, drawings; and the
+//! same line at once, edits made offline, a new note, drawings,
+//! notebooks and sections made, renamed, moved and deleted (online and
+//! offline, with a note made in a section Hearth has not made yet); and the
 //! core's budgets (a list from the device, opening a page, a keystroke).
 
 use hearth_core::*;
@@ -73,6 +75,9 @@ impl NotesObserver for Told {
     }
     fn note_renamed(&self, from: String, to: String) {
         self.0.lock().unwrap().push(format!("renamed {from} {to}"));
+    }
+    fn note_folder_made(&self, from: i64, to: i64) {
+        self.0.lock().unwrap().push(format!("folder {from} {to}"));
     }
 }
 
@@ -311,6 +316,114 @@ async fn a_new_note_reaches_hearth_and_an_empty_one_does_not() {
     h.notes_new(None, true).await.unwrap();
     let books = h.notes_books().unwrap();
     assert!(books[0].sections.iter().any(|s| s.name == "Quick Notes"));
+}
+
+/// The notebooks as "Name: Section, Section", in order.
+fn tree(h: &Hearth) -> Vec<String> {
+    h.notes_books()
+        .unwrap()
+        .iter()
+        .map(|b| format!("{}: {}", b.name, b.sections.iter().map(|s| s.name.as_str()).collect::<Vec<_>>().join(", ")))
+        .collect()
+}
+
+/// A notebook's id and its sections' ids, by name.
+fn book(h: &Hearth, name: &str) -> (i64, Vec<i64>) {
+    let books = h.notes_books().unwrap();
+    let b = books.iter().find(|b| b.name == name).unwrap_or_else(|| panic!("no notebook {name}"));
+    (b.id, b.sections.iter().map(|s| s.id).collect())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn folders_made_renamed_moved_and_deleted_online() {
+    let s = standin();
+    let dir = tempfile::tempdir().unwrap();
+    let (h, _) = device(&s.1, dir.path(), false).await;
+    // Made on Hearth at once, with Hearth's first section; names cleaned
+    // as Hearth cleans them.
+    let garden = h.notes_create_notebook("  Garden ".into()).await.unwrap();
+    assert!(garden > 0);
+    assert_eq!(tree(&h).last().unwrap(), "Garden: General");
+    // Refused names: Hearth's words, nothing changed.
+    let taken = h.notes_create_notebook("Garden".into()).await.unwrap_err();
+    assert!(matches!(taken, CoreError::Refused { status: 409, .. }), "{taken:?}");
+    assert!(matches!(h.notes_create_notebook("..".into()).await, Err(CoreError::Refused { status: 400, .. })));
+    let seeds = h.notes_create_section(garden, "Seeds".into()).await.unwrap();
+    assert!(seeds > 0);
+    h.notes_rename_folder(NoteFolderKind::Section, seeds, "Seedlings".into()).await.unwrap();
+    h.notes_move_folder(NoteFolderKind::Section, seeds, 0).await.unwrap();
+    h.notes_move_folder(NoteFolderKind::Notebook, garden, 0).await.unwrap();
+    h.notes_rename_folder(NoteFolderKind::Notebook, 4002, "Office".into()).await.unwrap();
+    let want = ["Garden: Seedlings, General", "Personal: Notes, Travel", "Office: Meetings"];
+    assert_eq!(tree(&h), want);
+    // Hearth holds the same.
+    h.notes_refresh().await.unwrap();
+    assert_eq!(tree(&h), want);
+    // A section and a notebook deleted, their pages with them.
+    h.notes_delete_folder(NoteFolderKind::Section, 4102).await.unwrap();
+    h.notes_delete_folder(NoteFolderKind::Notebook, 4002).await.unwrap();
+    assert_eq!(h.notes_count(NoteScopeArg::Section { id: 4103 }).unwrap(), 0);
+    h.notes_refresh().await.unwrap();
+    assert_eq!(tree(&h), ["Garden: Seedlings, General", "Personal: Notes"]);
+    // A rename Hearth refuses (a name taken there meanwhile by another
+    // device) comes back as its error, and the tree is Hearth's again.
+    let (other, _) = device(&s.1, tempfile::tempdir().unwrap().path(), false).await;
+    other.notes_create_notebook("Recipes".into()).await.unwrap();
+    let e = h.notes_rename_folder(NoteFolderKind::Notebook, garden, "Recipes".into()).await.unwrap_err();
+    assert!(matches!(e, CoreError::Refused { status: 409, .. }), "{e:?}");
+    assert_eq!(tree(&h), ["Garden: Seedlings, General", "Personal: Notes", "Recipes: General"]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn folders_made_offline_reach_hearth_in_order() {
+    let s = standin();
+    let dir = tempfile::tempdir().unwrap();
+    let (h, told) = device(&s.1, dir.path(), false).await;
+    post(&s.1, "/standin/network", r#"{"up":false}"#).await;
+    // Offline: placeholders, shown at once.
+    let trips = h.notes_create_notebook("Trips".into()).await.unwrap();
+    assert!(trips < 0);
+    let japan = h.notes_create_section(trips, "Japan".into()).await.unwrap();
+    assert!(japan < 0 && japan != trips);
+    h.notes_rename_folder(NoteFolderKind::Notebook, trips, "Travel plans".into()).await.unwrap();
+    h.notes_move_folder(NoteFolderKind::Section, japan, 0).await.unwrap();
+    h.notes_delete_folder(NoteFolderKind::Section, 4103).await.unwrap();
+    assert_eq!(tree(&h), ["Personal: Notes, Travel", "Work: ", "Travel plans: Japan, General"]);
+    // A note in the new section: kept until Hearth has the section.
+    let page = h.notes_new(Some(japan), false).await.unwrap();
+    let (e, run) = open(&h, &page);
+    e.set_title("Kyoto".into());
+    e.edit(0, 1, vec![para("Temples")]).unwrap();
+    e.close();
+    finish(run).await;
+    assert_eq!(h.notes_count(NoteScopeArg::Section { id: japan }).unwrap(), 1);
+    // A notebook Hearth will refuse: the same name made elsewhere first.
+    let ideas = h.notes_create_notebook("Ideas".into()).await.unwrap();
+    let ideas_first = book(&h, "Ideas").1[0];
+    let stray = h.notes_new(Some(ideas_first), false).await.unwrap();
+    let (e, run) = open(&h, &stray);
+    e.set_title("Stray thought".into());
+    e.close();
+    finish(run).await;
+
+    post(&s.1, "/standin/network", r#"{"up":true}"#).await;
+    let (other, _) = device(&s.1, tempfile::tempdir().unwrap().path(), false).await;
+    other.notes_create_notebook("Ideas".into()).await.unwrap();
+    h.notes_refresh().await.unwrap();
+    // Hearth's ids, the app told of each.
+    let (real, sections) = book(&h, "Travel plans");
+    assert!(real > 0 && sections.iter().all(|s| *s > 0));
+    let told = told.0.lock().unwrap().clone();
+    assert!(told.contains(&format!("folder {trips} {real}")), "{told:?}");
+    assert!(told.contains(&format!("folder {japan} {}", sections[0])), "{told:?}");
+    assert!(!told.iter().any(|t| t.starts_with(&format!("folder {ideas} "))));
+    // Hearth holds it all, in the order made.
+    assert_eq!(tree(&h), ["Personal: Notes, Travel", "Work: ", "Travel plans: Japan, General", "Ideas: General"]);
+    let rows = h.notes_list(NoteScopeArg::Section { id: sections[0] }, 10, 0, now(), 0).unwrap();
+    assert_eq!(rows.iter().map(|r| r.title.as_str()).collect::<Vec<_>>(), ["Kyoto"]);
+    // The refused notebook's note is not lost: in the first section.
+    let rows = h.notes_list(NoteScopeArg::Section { id: 4101 }, 50, 0, now(), 0).unwrap();
+    assert!(rows.iter().any(|r| r.title == "Stray thought"), "{:?}", rows.iter().map(|r| &r.title).collect::<Vec<_>>());
 }
 
 #[tokio::test(flavor = "multi_thread")]

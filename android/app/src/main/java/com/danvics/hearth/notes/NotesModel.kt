@@ -27,8 +27,10 @@ import kotlinx.coroutines.withContext
  * its rows from the device at once (the core's store, synchronous: the
  * first frame has them) and Hearth's answer behind them, the notebooks
  * for the folders screen and the move sheet, a search, and what the
- * person does to notes (new, pin, move, delete). The open note is
- * [open]; the editor's own state is [PageModel]'s.
+ * person does to notes (new, pin, move, delete) and to notebooks and
+ * sections (made, renamed, moved, deleted: [editing] is the question
+ * being asked, NotesFolders.kt the rules). The open note is [open]; the
+ * editor's own state is [PageModel]'s.
  *
  * [clock] gives now and the time zone's offset, so the groups and times
  * are what the person's clock says (and a test's fixed one).
@@ -88,6 +90,15 @@ class NotesModel(
     var offline by mutableStateOf(false)
         private set
 
+    /** The folder change being asked about (a name, a place, a
+     *  confirmation), or null. */
+    var editing by mutableStateOf<FolderEdit?>(null)
+
+    /** Notebooks and sections made offline that Hearth has made since:
+     *  placeholder to Hearth's id (a scope still on the placeholder
+     *  follows it). */
+    private val made = mutableMapOf<Long, Long>()
+
     private val problems = MutableSharedFlow<String>(extraBufferCapacity = 4)
 
     /** Refusals and failures, for the snackbar. */
@@ -104,6 +115,12 @@ class NotesModel(
             events.renamed.collect { (from, to) ->
                 if (open == from) open = to
                 if (fresh == from) fresh = to
+                reload()
+            }
+        }
+        viewModelScope.launch {
+            events.folderMade.collect { (from, to) ->
+                made[from] = to
                 reload()
             }
         }
@@ -138,6 +155,11 @@ class NotesModel(
         count = ended(0) { core.notesCount(scope).toInt() }
         allCount = if (scope == NoteScopeArg.All) count else ended(0) { core.notesCount(NoteScopeArg.All).toInt() }
         books = ended(emptyList()) { core.notesBooks() }
+        // The folder shown may have been made on Hearth or deleted.
+        Folders.current(books, scope, made).takeIf { it != scope }?.let { now ->
+            scope = now
+            return reload()
+        }
         sectionCounts = books.flatMap { it.sections }.associate { s -> s.id to ended(0) { core.notesCount(NoteScopeArg.Section(s.id)).toInt() } }
         query?.let(::searchHere)
     }
@@ -251,6 +273,30 @@ class NotesModel(
 
     /** Moves [row] into [section]. */
     fun move(row: NoteRow, section: Long) = act { core.notesMove(row.id, section) }
+
+    // --- Notebooks and sections ----------------------------------------
+
+    /** What [folder] allows. */
+    fun actions(folder: NoteFolder): FolderActions = Folders.actions(books, folder)
+
+    /** Where [folder] can be moved to. */
+    fun places(folder: NoteFolder): List<FolderPlace> = Folders.places(books, folder)
+
+    /** Makes a notebook (Hearth adds its first section). */
+    fun createNotebook(name: String) = act { core.notesCreateNotebook(name) }
+
+    /** Makes a section at the end of notebook [book]. */
+    fun createSection(book: Long, name: String) = act { core.notesCreateSection(book, name) }
+
+    /** Renames [folder]. */
+    fun rename(folder: NoteFolder, name: String) = act { core.notesRenameFolder(folder.kind, folder.id, name) }
+
+    /** Moves [folder] just after [after] (0: first). */
+    fun move(folder: NoteFolder, after: Long) = act { core.notesMoveFolder(folder.kind, folder.id, after) }
+
+    /** Deletes [folder] with its notes (to Hearth's trash), or leaves a
+     *  shared notebook. */
+    fun delete(folder: NoteFolder) = act { core.notesDeleteFolder(folder.kind, folder.id) }
 
     private fun act(block: suspend () -> Unit) {
         viewModelScope.launch {

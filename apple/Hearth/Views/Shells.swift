@@ -199,6 +199,7 @@ struct SplitShell: View {
                 }
             }
             .modifier(ItemPresentations(files: files, presenter: presenter))
+            .modifier(OptionalFolderDialogs(notes: app.notes))
             .environment(presenter)
             // A link to a folder: from the top of Files (its stack opens it).
             .onChange(of: app.route, initial: true) {
