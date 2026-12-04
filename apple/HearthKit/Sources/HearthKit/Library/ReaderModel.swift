@@ -257,10 +257,19 @@ public final class ReaderModel {
         if first { return }
         movedByReader = true
         saving?.cancel()
-        saving = Task { [saveDelay, sleep] in
-            do { try await sleep(saveDelay) } catch { return }
-            await self.save()
-        }
+        saving = Task { await self.saveAfterPause() }
+    }
+
+    /// Waits the pause, then saves; a pause cut short (a newer move, a
+    /// flush) saves nothing here. A method of its own, not written out in
+    /// the task's closure: the closure form (the pause called through a
+    /// captured copy, then the save) aborted the Mac tests in
+    /// swift_task_dealloc ("freed pointer was not the last allocation",
+    /// Swift 6.3), with the real core and with the fake one. The same
+    /// steps inside an async method pass (ContactsSetup.watchInstall).
+    private func saveAfterPause() async {
+        do { try await sleep(saveDelay) } catch { return }
+        await save()
     }
 
     /// The first drawing of an open or a jump, checked against where it
@@ -281,10 +290,7 @@ public final class ReaderModel {
     }
 
     /// The pause before a save: none for a zero delay, otherwise the
-    /// nanosecond sleep. Not `Task.sleep(for:)`: that generic clock sleep,
-    /// run to its end inside the saving task, aborted the Mac tests
-    /// ("freed pointer was not the last allocation", the task allocator's
-    /// order check) once the place went on to the real core.
+    /// nanosecond sleep (no clock to choose, nothing generic).
     public nonisolated static func pause(_ delay: Duration) async throws {
         guard delay > .zero else { return }
         let (seconds, attoseconds) = delay.components
