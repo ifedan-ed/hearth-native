@@ -99,6 +99,7 @@ class StandardRoomTest {
 
     /** A node whose test tag starts with [prefix] (a message's writer line). */
     private fun hasTestTagPrefix(prefix: String) = androidx.compose.ui.test.SemanticsMatcher("tag starts with $prefix") {
-        it.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.TestTag)?.startsWith(prefix) == true
+        val tag = androidx.compose.ui.semantics.SemanticsProperties.TestTag
+        tag in it.config && it.config[tag].startsWith(prefix)
     }
 }
