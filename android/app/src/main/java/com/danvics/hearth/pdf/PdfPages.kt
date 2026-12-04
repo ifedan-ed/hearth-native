@@ -204,7 +204,8 @@ private fun BoxScope.PagePicture(file: File?, version: Int, page: Int, width: In
         // Keep the old picture until the new one is there: no white flash
         // after an edit.
         if (b != null) picture = b
-        Timings.end(FIRST_PAGE)
+        // Only a page actually drawn counts as the first page shown.
+        if (b != null) Timings.end(FIRST_PAGE)
         if (coming && b != null) PageTurns.record((SystemClock.elapsedRealtimeNanos() - asked) / 1e6, cached != null, turn)
         coming = false
     }

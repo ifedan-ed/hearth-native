@@ -58,6 +58,8 @@ class PdfFlowTest {
             compose.until("pdf-page-0")
             compose.waitUntil(WAIT) { Timings.last(FIRST_PAGE) != null }
             Device.record("pdf-first-page-debug", Timings.last(FIRST_PAGE)!!)
+            // The picture is set; the shot waits for the frame showing it.
+            compose.waitForIdle()
             Device.shot("pdf-reader")
 
             // The contents and the pages.
