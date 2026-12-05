@@ -75,14 +75,22 @@ fresh_standin() {
   for _ in $(seq 1 50); do curl -fsS "$origin/api/v1/sync/hello" >/dev/null 2>&1 && break; sleep 0.1; done
 }
 fresh_standin
-trap 'kill $standin 2>/dev/null' EXIT
+# The web reader's own stand-in (web_reader below), on a port of its own.
+web_port=18991
+web_origin="http://127.0.0.1:$web_port"
+web_standin=
+trap 'kill $standin $web_standin 2>/dev/null' EXIT
 
 # The web reader on the same simulator (iPhone and iPad): "never slower
 # than the web" judged on one machine. Hearth's web app as its built-in
 # Hearth (HEARTH_HOST) serves it, fetched here (ci/apple/web-app.py: the
-# built files only), served by a fresh stand-in (--web, with its request
-# trace in logs/standin.log), so the book, its place and chapter, the
-# server and the machine are the native open's. Safari opens the
+# built files only), served by a second stand-in of the same build (--web,
+# on $web_port, with its request trace in logs/standin-web.log), so the
+# book, its place and chapter, the server and the machine are the native
+# open's. The app's own stand-in is never restarted for it: a restart
+# forgets the session testBudgetsPrepare signed the app in with, and
+# every budget after this step then met a signed-out Hearth (the
+# transfers had no measurement from cd03a75a, which restarted it). Safari opens the
 # Library's page with its timing script (core/crates/standin/src/web.rs):
 # a second after Continue reading is up it clicks the book and reports
 # when the words shown start at the place. Six opens, each a fresh page
@@ -100,6 +108,11 @@ trap 'kill $standin 2>/dev/null' EXIT
 # its first report: the time, at its place or not, what the timed
 # stretch saw), "budget web-error" (an open with no report: whether the
 # stand-in served its page, the stages its page reached, its errors).
+# stop_web_standin: ends the web reader's stand-in (the app's goes on).
+stop_web_standin() {
+  [ -n "$web_standin" ] && { kill "$web_standin" 2>/dev/null; wait "$web_standin" 2>/dev/null; }
+  web_standin=
+}
 web_reader() {
   step "budgets ($device): the web reader in Safari"
   web_log=$out/logs/budget-webreader-$device.log
@@ -115,22 +128,25 @@ web_reader() {
   fi
   sed 's/^/  /' "$out/logs/web-app-$device.log"
   sed 's/^/budget web-app /' "$out/logs/web-app-$device.log" >>"$web_log"
-  HEARTH_STANDIN_TRACE=1 fresh_standin --web "$web_dir"
+  HEARTH_STANDIN_TRACE=1 "$root/.work/apple-core/hearth-standin" --listen "127.0.0.1:$web_port" --web "$web_dir" \
+    >>"$out/logs/standin-web.log" 2>&1 &
+  web_standin=$!
+  for _ in $(seq 1 50); do curl -fsS "$web_origin/api/v1/sync/hello" >/dev/null 2>&1 && break; sleep 0.1; done
   # records N: what the stand-in and open N's page recorded, oldest
   # first ("served" by the stand-in; the page's "stage", "error" and
   # "open" reports). opened N: how many "open" reports it made (one per
   # page; a tab Safari restores and loads again reports with its own old
   # N, and only an open's first report is used).
-  records() { curl -fsS "$origin/standin/web-timing" | jq -c --arg n "$1" '[.timings[] | select(.run == $n)]'; }
+  records() { curl -fsS "$web_origin/standin/web-timing" | jq -c --arg n "$1" '[.timings[] | select(.run == $n)]'; }
   opened() { records "$1" | jq '[.[] | select(.kind == "open")] | length'; }
-  if [ "$(curl -fsS "$origin/standin/web-timing" | jq '.timings | length' 2>/dev/null)" != 0 ]; then
-    echo "budget web-error the stand-in did not start with the web app (logs/standin.log)" >>"$web_log"
-    fresh_standin
+  if [ "$(curl -fsS "$web_origin/standin/web-timing" | jq '.timings | length' 2>/dev/null)" != 0 ]; then
+    echo "budget web-error the stand-in did not start with the web app (logs/standin-web.log)" >>"$web_log"
+    stop_web_standin
     return
   fi
   xcrun simctl terminate "$udid" com.apple.mobilesafari 2>/dev/null
   for i in 0 1 2 3 4 5; do
-    xcrun simctl openurl "$udid" "$origin/files/library?time=open&run=$i"
+    xcrun simctl openurl "$udid" "$web_origin/files/library?time=open&run=$i"
     # The page reports within about 12 s (20 s for its card, at most);
     # twenty-five allowed.
     for _ in $(seq 1 125); do [ "$(opened "$i")" -gt 0 ] && break; sleep 0.2; done
@@ -146,15 +162,14 @@ web_reader() {
   done
   # One line for each open that reported, its first report: open 0 apart
   # (not counted), 1 to 5 as the summary reads them.
-  curl -fsS "$origin/standin/web-timing" | jq -r '.timings as $t | range(0; 6) | tostring as $n |
+  curl -fsS "$web_origin/standin/web-timing" | jq -r '.timings as $t | range(0; 6) | tostring as $n |
     [$t[] | select(.run == $n and .kind == "open")][0] | select(. != null) |
     (if $n == "0" then "budget web-first-open " else "budget web-book-open " end) +
     (if .ms then "ms=\(.ms) painted-ms=\(.painted) " else "" end) +
     "at-place=\(if .atPlace then 1 else 0 end) words=\(.words // "") top=\(.top // "") column-ms=\(.columnAt // "")" +
     " words-ms=\(.wordsAt // "") frames=\(.frames // "") error=\(.error // "")" +
     (if .labels then " buttons=\(.labels | join("|"))" else "" end)' >>"$web_log"
-  # The later budgets on a plain stand-in, as before.
-  fresh_standin
+  stop_web_standin
 }
 
 # HN_UI_MODES=webreader (ci/eas-run.sh, ci/eas/job.sh): the web reader's
@@ -449,7 +464,7 @@ if [ -n "$sim" ]; then
     SIMCTL_CHILD_HEARTH_TEST_TRANSFER_BUDGET=1 \
     xcrun simctl launch --terminate-running-process "$udid" com.danvics.hearth >/dev/null
   for _ in $(seq 1 90); do
-    budget_log "$since" 2>/dev/null | grep -q "budget transfer up" && break
+    budget_log "$since" 2>/dev/null | grep -Eq "budget transfer( up|-stopped)" && break
     sleep 2
   done
   xcrun simctl terminate "$udid" com.danvics.hearth
@@ -458,7 +473,7 @@ else
     "$bin" >/dev/null 2>&1 &
   pid=$!
   for _ in $(seq 1 90); do
-    budget_log "$since" 2>/dev/null | grep -q "budget transfer up" && break
+    budget_log "$since" 2>/dev/null | grep -Eq "budget transfer( up|-stopped)" && break
     sleep 2
   done
   kill "$pid"
@@ -628,10 +643,15 @@ for name, vals in (("of which from the app's first code", main), ("making the co
 # On a simulator the download is judged against the host's own speed in
 # this run (a share of it, $sim_download_share below); the upload and
 # every real device keep the fixed floors.
+# A run with no measurement says why: the step the app's run stopped at
+# (budget transfer-stopped), or that the app logged nothing of it.
+stopped = [m.group(1) for line in open(f"{logs}/budget-transfer-{device}.log", errors="replace")
+           if (m := re.search(r"budget transfer-stopped at=(\S+)", line))]
+why = f"the app stopped at {stopped[-1]}" if stopped else "the app logged no transfer"
 for kind, floor in (("down", 40.0), ("up", 25.0)):
     v = values("transfer", rf"budget transfer {kind} bytes=\d+ ms=[\d.]+ mbs=([\d.]+)")
     if not v:
-        print(f"{device}: 64 MiB {kind}load through the background session: no measurement"); ok = False; continue
+        print(f"{device}: 64 MiB {kind}load through the background session: no measurement ({why}): OVER"); ok = False; continue
     if kind == "down" and host is not None:
         need = host * share
         ok &= v[-1] >= need

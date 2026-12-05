@@ -25,6 +25,10 @@ public enum BudgetMeasurement: Equatable, Sendable {
     /// A transfer through the background session, end to end (budget, plan
     /// 5.4 as N1 adds it: 40 MB/s down, 25 MB/s up against the stand-in).
     case transfer(upload: Bool, bytes: Int64, Duration)
+    /// The transfer budget's run stopped before it could time both
+    /// transfers: `at` names the step (a fixed word, no names or paths),
+    /// so a run with no measurement says why instead of nothing.
+    case transferStopped(at: String)
 
     /// Notes' list read from the device and grouped (budget: 100 ms).
     case notesList(rows: Int, Duration)
@@ -85,6 +89,7 @@ public enum BudgetMeasurement: Equatable, Sendable {
         case .floor(let d): "budget floor ms=\(Self.ms(d))"
         case .transfer(let up, let bytes, let d):
             "budget transfer \(up ? "up" : "down") bytes=\(bytes) ms=\(Self.ms(d)) mbs=\(String(format: "%.1f", Self.megabytesPerSecond(bytes, d)))"
+        case .transferStopped(let at): "budget transfer-stopped at=\(at)"
         }
     }
 
@@ -197,6 +202,11 @@ public final class Budgets {
     /// A transfer measured (the budgets' test seam).
     public func transferred(upload: Bool, bytes: Int64, in d: Duration) {
         report(.transfer(upload: upload, bytes: bytes, d))
+    }
+
+    /// The transfer budget's run stopped at `step` (no measurement follows).
+    public func transferStopped(at step: String) {
+        report(.transferStopped(at: step))
     }
 
     /// A step of a cold start (the views' first appearances), once each.
