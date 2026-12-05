@@ -237,6 +237,16 @@ fi
 : > "$stage/ci/eas/ui-narrow.env"
 [ -n "${HN_UI_MODES:-}" ] && printf 'HN_UI_MODES=%q\n' "$HN_UI_MODES" >> "$stage/ci/eas/ui-narrow.env"
 [ -n "${HN_UI_TESTS:-}" ] && printf 'HN_UI_TESTS=%q\n' "$HN_UI_TESTS" >> "$stage/ci/eas/ui-narrow.env"
+# HN_BUDGETS_ONLY (library) and HN_LIBRARY_OPENS (a count): the budgets
+# run narrowed to the Library's part and the book opened that many times
+# at its place (ci/apple/ui-tests.sh reads and checks both); only with
+# HN_UI_MODES=budgets.
+if { [ -n "${HN_BUDGETS_ONLY:-}" ] || [ -n "${HN_LIBRARY_OPENS:-}" ]; } && [ "${HN_UI_MODES:-}" != budgets ]; then
+  echo "HN_BUDGETS_ONLY and HN_LIBRARY_OPENS are for HN_UI_MODES=budgets only" >&2
+  exit 2
+fi
+[ -n "${HN_BUDGETS_ONLY:-}" ] && printf 'HN_BUDGETS_ONLY=%q\n' "$HN_BUDGETS_ONLY" >> "$stage/ci/eas/ui-narrow.env"
+[ -n "${HN_LIBRARY_OPENS:-}" ] && printf 'HN_LIBRARY_OPENS=%q\n' "$HN_LIBRARY_OPENS" >> "$stage/ci/eas/ui-narrow.env"
 cp "$here/ci/eas/ipa.yml" "$stage/.eas/build/ipa.yml"
 # eas-cli reads an Xcode project at ios/ before it uploads anything (the
 # scheme, the target, its bundle identifier); the apps' own project is
@@ -268,6 +278,6 @@ out=$(EAS_NO_VCS=1 EAS_PROJECT_ROOT="$stage" eas build --platform ios --profile 
   --message "$job $branch ${commit:0:12}")
 id=$(echo "$out" | jq -r '.[0].id')
 [ -n "$id" ] && [ "$id" != null ] || { echo "EAS did not start a build:" >&2; echo "$out" >&2; exit 1; }
-echo "build $id: $job of $branch at ${commit:0:12}${HN_SWIFT_TEST_ARGS:+ HN_SWIFT_TEST_ARGS=$HN_SWIFT_TEST_ARGS}${HN_UI_MODES:+ HN_UI_MODES=$HN_UI_MODES}${HN_UI_TESTS:+ HN_UI_TESTS=$HN_UI_TESTS}"
+echo "build $id: $job of $branch at ${commit:0:12}${HN_SWIFT_TEST_ARGS:+ HN_SWIFT_TEST_ARGS=$HN_SWIFT_TEST_ARGS}${HN_UI_MODES:+ HN_UI_MODES=$HN_UI_MODES}${HN_UI_TESTS:+ HN_UI_TESTS=$HN_UI_TESTS}${HN_BUDGETS_ONLY:+ HN_BUDGETS_ONLY=$HN_BUDGETS_ONLY}${HN_LIBRARY_OPENS:+ HN_LIBRARY_OPENS=$HN_LIBRARY_OPENS}"
 echo "https://expo.dev/accounts/$EAS_OWNER/projects/$EAS_SLUG/builds/$id"
 echo "results: ci/eas-fetch.sh $id"
