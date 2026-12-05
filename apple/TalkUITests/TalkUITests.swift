@@ -104,6 +104,26 @@ final class TalkUITests: XCTestCase {
         shot("attach", "01-attach")
     }
 
+    /// A reply begun from the long press's menu and cancelled, three
+    /// times, the keyboard raised in between where it does not rise by
+    /// itself: the quote comes and goes and the app keeps answering. At
+    /// the largest text size the chat froze here, its main thread busy for
+    /// good placing the messages again and again (Expo d15e1d79, 8e6fc7d3;
+    /// testChat in e65cd1fc and 99f0ae8e).
+    func testReplyAndCancel() throws {
+        openAda()
+        for round in 1...3 {
+            element("message.a4").press(forDuration: 1.2)
+            app.buttons["Reply"].firstMatch.tap()
+            wait("composer.reply.cancel")
+            if !keyboardShown() { press("composer.field") }
+            shot("reply", "0\(round)-quote")
+            press("composer.reply.cancel")
+            XCTAssertTrue(element("composer.reply.cancel").waitForNonExistence(timeout: 10), "the quote goes (round \(round))")
+            lowerKeyboard()
+        }
+    }
+
     /// A video call from the chat's top: the other side, the self view,
     /// mute on; then ended.
     func testCall() throws {
