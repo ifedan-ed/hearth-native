@@ -199,7 +199,18 @@ private struct ChatView: View {
                 .frame(maxWidth: .infinity)
             }
             .accessibilityIdentifier("copilot.turns")
-            // The newest words stay in view as they arrive.
+            // The chat opens at its newest turn, and keeps its end in view
+            // as that turn grows: the scroll view itself holds the bottom
+            // whenever the content's size changes. scrollTo alone was not
+            // enough, since it runs before the new layout settles. When a
+            // turn finished, its actions row (Copy, Answer again, Summary)
+            // was laid out after the scroll. At the largest text sizes
+            // that row is about 100 pt tall and was left under the field,
+            // where no tap could reach it.
+            .defaultScrollAnchor(.bottom, for: .initialOffset)
+            .defaultScrollAnchor(.bottom, for: .sizeChanges)
+            // A new question or a new word: to the end, even after the
+            // person has scrolled up to read.
             .onChange(of: model.turns.last) { reader.scrollTo("end", anchor: .bottom) }
         }
         .safeAreaInset(edge: .bottom) { Composer(model: model, attach: attach) }
@@ -297,6 +308,10 @@ private struct TurnView: View {
             MdBlocksView(blocks: blocks, actions: MdActions(cite: { n in
                 if let s = cited.first(where: { Int($0.n) == n }), !s.link.isEmpty { link(s.link) }
             }, link: link))
+            // A container, so the answer's links and tables keep their
+            // own identities under "copilot.answer" (on its own the
+            // identifier was stamped on every block of the answer).
+            .accessibilityElement(children: .contain)
             .accessibilityIdentifier("copilot.answer")
             if !cited.isEmpty { Sources(cited: cited, link: link) }
         case .card(let card):
