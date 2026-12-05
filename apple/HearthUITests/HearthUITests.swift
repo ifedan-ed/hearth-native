@@ -484,6 +484,15 @@ final class HearthUITests: XCTestCase {
         wait("copilot.summary.open", timeout: 90)
         XCTAssertFalse(element("copilot.working").exists, "the line stayed after the answer")
         wait("copilot.answer")
+        // The finished turn's end stays in view: its actions sit above
+        // the field, not under it. At the largest text size the chat
+        // once stopped about 100 pt short, the Summary lay under the
+        // field, and a tap on it reached the field instead (XCUITest
+        // counts an element under the field as hittable, so only its
+        // frame shows this).
+        let summary = element("copilot.summary.open")
+        XCTAssertTrue(poll(seconds: 5) { summary.frame.maxY <= field.frame.minY },
+                      "Summary lies under the field: \(summary.frame) against \(field.frame)")
         shot("copilot", "05-answer")
         find("copilot.card.page")
         // The preview draws the page itself (its button), not a blank box.
