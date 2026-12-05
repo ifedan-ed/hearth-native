@@ -520,6 +520,16 @@ if device != "mac":
              if (m := re.search(r"budget reader-words open (.*)", line))]
     for i, w in enumerate(words, 1):
         print(f"{device}:   open {i}: {w}")
+    # Each jump's words the same way. A jump with no words to compare
+    # (wanted empty) checked its page alone: not counted as checked.
+    jumps = [m.group(1) for line in open(f"{logs}/budget-library-{device}.log", errors="replace")
+             if (m := re.search(r"budget reader-words jump (.*)", line))]
+    for i, w in enumerate(jumps, 1):
+        print(f"{device}:   jump {i}: {w}")
+    compared = sum(1 for w in jumps if 'wanted=""' not in w)
+    ok &= len(jumps) > 0 and compared == len(jumps)
+    print(f"{device}: jump: its chapter's first words compared in {compared} of {len(jumps)}: "
+          f"{'within' if jumps and compared == len(jumps) else 'OVER'}")
 # Where a book's open and a chapter jump spend their time: each step's
 # median time from the start (the book read, the publication, the
 # navigator made, Readium's move returned, Readium's first place told;
