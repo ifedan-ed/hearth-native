@@ -2,6 +2,20 @@
 
 Work agreed but not started, newest first.
 
+- GitHub's phone emulator job loses adb at a mode switch (2026-12-05):
+  run 47506822655 (build 16 candidate 5d0dbbe5) attempts 1 and 2 passed
+  the light pass (OK, 40 tests), switched to dark, and 6 to 8 s later
+  `adb shell am instrument` ended with exit 255 before BackgroundWorkTest
+  started; the emulator was still there to be killed, and its log shows
+  "Failed to find ColorBuffer" errors through the run. Attempt 3 passed
+  every mode, as did 7b70a5f2's run; the phone job at 50e69a78 dropped
+  the same way at the large pass's start. The x86 and Dell emulators
+  (KVM, the same lane) never have. The lane now waits for the device
+  after each mode switch and records an adb loss as a failed run with
+  its logcat instead of stopping (ci/lanes/android.sh device_ready).
+  Still to do: find why the software-drawn emulator drops (try
+  -gpu swangle_indirect, or more RAM for the AVD) from that logcat.
+
 - Hearth Talk, after its first test build (2026-12-03):
   - Apple: testChat timed out once (light, largest text) evaluating the
     UI query over the sticker's full-screen viewer (Expo build 7a4123ba):

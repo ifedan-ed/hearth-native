@@ -336,6 +336,22 @@ mode() {
     large) adb shell cmd uimode night no; adb shell settings put system font_scale 2.0 ;;
   esac
   sleep 2
+  device_ready
+}
+
+# device_ready: waits (two minutes at most) until adb sees the device and
+# it reports booted. A mode switch restarts every activity; on GitHub's
+# software-drawn phone emulator adb was lost a few seconds after one
+# (run 47506822655, attempts 1 and 2, at the dark pass's start), and the
+# next am instrument then ended the whole lane with no test run.
+device_ready() {
+  timeout 120 adb wait-for-device || { echo "the device did not come back to adb in 120 s" >&2; return 0; }
+  local i
+  for i in $(seq 1 120); do
+    [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && return 0
+    sleep 1
+  done
+  echo "the device was not booted 120 s after it came back to adb" >&2
 }
 
 # instrument PREFIX ARGS...: one am instrument run (its log
@@ -364,7 +380,13 @@ instrument_once() {
   local prefix=$1; shift
   local log=$out/instrument-$prefix.txt
   adb logcat -c 2>/dev/null || true
-  adb shell am instrument -w -e hearthOrigin "$origin" -e shots "$prefix" "$@" "${use_runner:-$runner}" | tr -d '\r' | tee "$log"
+  # adb ending in an error means the device was lost, not a test result:
+  # the run is recorded as failed with the logcat read once the device is
+  # back, and the lane goes on to its other runs instead of stopping.
+  if ! adb shell am instrument -w -e hearthOrigin "$origin" -e shots "$prefix" "$@" "${use_runner:-$runner}" | tr -d '\r' | tee "$log"; then
+    echo "UI tests $prefix: adb lost the device" | tee -a "$log" >&2
+    device_ready
+  fi
   grep -q '^OK (' "$log" || { failed+=("$prefix"); echo "UI tests failed: $prefix" >&2; adb logcat -d > "$out/logcat-$prefix.txt" 2>/dev/null || true; }
 }
 
