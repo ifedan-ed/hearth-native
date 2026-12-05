@@ -76,7 +76,14 @@ impl WebApp {
     /// other request. `signed_in` is demo's boot (main.rs `boot`), `place`
     /// the book's place's first words and `title` its title (the timing
     /// script looks for both).
-    pub(crate) fn route(&self, m: &Method, url: &url::Url, signed_in: Value, place: &str, title: &str) -> Option<Answer> {
+    pub(crate) fn route(
+        &self,
+        m: &Method,
+        url: &url::Url,
+        signed_in: Value,
+        place: &str,
+        title: &str,
+    ) -> Option<Answer> {
         if *m != Method::Get {
             return None;
         }

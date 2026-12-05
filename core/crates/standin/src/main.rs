@@ -496,7 +496,8 @@ impl State {
             return res;
         }
         if let Some(app) = &self.webapp
-            && let Some(res) = app.route(m, url, boot("s-demo", Some("demo"), &[]), &self.library.place_words(), reader::TITLE)
+            && let Some(res) =
+                app.route(m, url, boot("s-demo", Some("demo"), &[]), &self.library.place_words(), reader::TITLE)
         {
             return res;
         }
