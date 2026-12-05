@@ -817,7 +817,12 @@ final class HearthUITests: XCTestCase {
         XCTAssertTrue(element("scan.page.4").waitForNonExistence(timeout: 5))
         find("scan.name")
         shot("scan", "03-save")
+        // The field selects its suggested name when touched, so the new
+        // name replaces all of it wherever the touch put the caret (at
+        // the largest text the name fills the field, and the scan was
+        // once saved as "Receipt" plus the old name's tail).
         replace("scan.name", "Receipt")
+        XCTAssertEqual(element("scan.name").value as? String, "Receipt", "the scan's name after typing it")
         tap("scan.save")
         find("file.Receipt.pdf")
         shot("scan", "04-saved")
