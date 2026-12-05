@@ -225,6 +225,12 @@ struct ScanSaveView: View {
     @AppStorage("scan.lastFolder") private var lastFolder = ""
     @State private var pages = ScanPages()
     @State private var name = ScanNames.defaultName()
+    @FocusState private var nameFocused: Bool
+    /// The whole suggested name is selected once the field has focus, so
+    /// typing replaces it, as Office's name fields do. At the largest
+    /// text sizes the name fills the field, a touch puts the caret inside
+    /// it, and what was typed joined the half that stayed.
+    @State private var nameSelection: TextSelection?
     @State private var pdf = true
     @State private var folder = "/"
     @State private var problem: String?
@@ -241,7 +247,11 @@ struct ScanSaveView: View {
                     ScanGrid(pages: pages, chosen: $chosen, addMore: addMore)
                 }
                 Section {
-                    TextField("Name", text: $name)
+                    TextField("Name", text: $name, selection: $nameSelection)
+                        .focused($nameFocused)
+                        .onChange(of: nameFocused) { _, focused in
+                            if focused { nameSelection = TextSelection(range: name.startIndex..<name.endIndex) }
+                        }
                         .accessibilityIdentifier("scan.name")
                     Picker("Save as", selection: $pdf) {
                         Text("PDF").tag(true)
