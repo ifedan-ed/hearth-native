@@ -4,10 +4,12 @@ import com.danvics.hearth.MainRule
 import com.danvics.hearth.StandIn
 import com.danvics.hearth.core.BookKind
 import com.danvics.hearth.core.BookPlace
+import com.danvics.hearth.core.HearthInterface
 import com.danvics.hearth.core.LibraryBook
 import com.danvics.hearth.core.LibraryShelf
 import com.danvics.hearth.reader.BookPlaces
 import com.danvics.hearth.testCore
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
@@ -85,6 +87,48 @@ class LibraryModelTest {
             onMain { m.forget(pdf) }
             assertTrue(onMain { m.items }.none { it.fileId == pdf.fileId })
             until { core.readerItems().none { it.fileId == pdf.fileId } }
+        }
+    }
+
+    /** A change on its way is not undone by another change landing first:
+     *  a file taken out of the Library stays off the shelf while Hearth is
+     *  still taking it out, though a later change (kept offline) lands
+     *  and the device's copy, read then, still lists the file. Before the
+     *  fix the landed change read the device and the file came back (seen
+     *  on a slow CI machine as shelfContinueShelvesAndActions failing). */
+    @Test
+    fun aFileTakenOutStaysOutWhileAnotherChangeLands() = runBlocking {
+        StandIn().use { s ->
+            val real = testCore(s.origin, tmp.root)
+            real.signIn("demo", "demo")
+            real.readerRefresh()
+            // Taking a file out waits here until the test lets it go on.
+            val letGo = CompletableDeferred<Unit>()
+            val core = object : HearthInterface by real {
+                override suspend fun readerForget(fileId: Long) {
+                    letGo.await()
+                    real.readerForget(fileId)
+                }
+            }
+            val m = onMain { LibraryModel(core) }
+            until { onMain { m.listed && !m.refreshing } && onMain { m.items }.size == 2 }
+            val pdf = onMain { m.items }.first { it.kind == BookKind.PDF }
+            val book = onMain { m.items }.first { it.kind == BookKind.EPUB }
+
+            onMain { m.forget(pdf) }
+            onMain { m.keepOffline(book, true) }
+            until { real.readerKeptOffline(book.fileId) }
+            // The kept-offline change lands on the main thread within a few
+            // ms; for a second after it, the file stays off the shelf.
+            repeat(20) {
+                assertTrue(onMain { m.items }.none { it.fileId == pdf.fileId })
+                delay(50)
+            }
+
+            letGo.complete(Unit)
+            until { real.readerItems().none { it.fileId == pdf.fileId } }
+            until { onMain { m.kept }.contains(book.fileId) }
+            assertTrue(onMain { m.items }.none { it.fileId == pdf.fileId })
         }
     }
 
