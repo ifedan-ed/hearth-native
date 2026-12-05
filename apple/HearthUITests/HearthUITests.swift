@@ -660,6 +660,7 @@ final class HearthUITests: XCTestCase {
             Thread.sleep(forTimeInterval: 1.5)
             shot("places", place)
             if place == "sharedWithMe" {
+                checkAddUnderText()
                 tap("place.add.Trip plans")
                 Thread.sleep(forTimeInterval: 1.5)
                 shot("places", "sharedWithMe-added")
@@ -1895,6 +1896,21 @@ final class HearthUITests: XCTestCase {
         if !e.waitForExistence(timeout: 10) { shot("failed", id) }
         XCTAssertTrue(e.exists, "\(id) did not appear")
         e.tap()
+    }
+
+    /// Shared with you at the largest text: Add to My files lies under its
+    /// row's name, and its label is on one line (the button is less than
+    /// twice the height of the one-line name, which is in the same font).
+    /// Beside the text it broke its label a letter or two per line.
+    private func checkAddUnderText(file: StaticString = #filePath, line: UInt = #line) {
+        #if os(iOS)
+        guard env["HN_TEXT"] == "xxxl" else { return }
+        let add = element("place.add.Trip plans")
+        let name = app.staticTexts["Trip plans"].firstMatch
+        XCTAssertTrue(add.waitForExistence(timeout: 10) && name.exists, "Trip plans' row did not appear", file: file, line: line)
+        XCTAssertGreaterThanOrEqual(add.frame.minY, name.frame.maxY, "Add to My files is not under the name", file: file, line: line)
+        XCTAssertLessThan(add.frame.height, 2 * name.frame.height, "Add to My files' label is not on one line", file: file, line: line)
+        #endif
     }
 
     /// Waits for an element a lazy list may not have made yet: scrolls
