@@ -179,9 +179,8 @@ final class HearthUITests: XCTestCase {
         find("notes.folder.All in Garden")
         shot("notes", "02b-notebook-made")
         // Renamed from the context menu (the name is in the field).
-        let travel = element("notes.folder.Travel")
-        for _ in 0..<3 where !(travel.exists && travel.isHittable) { app.swipeDown() }
-        travel.press(forDuration: 1.2)
+        revealBelowBar("notes.folder.Travel")
+        element("notes.folder.Travel").press(forDuration: 1.2)
         tap("folder.rename")
         XCTAssertTrue(alert.waitForExistence(timeout: 10), "the rename alert did not appear")
         let field = alert.textFields.firstMatch
@@ -190,6 +189,7 @@ final class HearthUITests: XCTestCase {
         alertAction(alert, "folder.name.save").tap()
         find("notes.folder.Trips")
         // Moved by the swipe, to the top of Personal.
+        revealBelowBar("notes.folder.Trips")
         element("notes.folder.Trips").swipeLeft()
         alertAction(app, "folder.swipe.move").tap()
         wait("folder.places")
@@ -235,6 +235,9 @@ final class HearthUITests: XCTestCase {
             wait("notes.folders")
             shot("notes", "02-folders")
             folderChanges()
+            // The deletion left the list scrolled to its end (the largest
+            // text sizes): All Notes is back at its top.
+            revealBelowBar("notes.folder.All Notes")
             tap("notes.folder.All Notes")
             find("note.row.Groceries")
         }
@@ -1942,6 +1945,23 @@ final class HearthUITests: XCTestCase {
             app.swipeUp()
             #endif
         }
+    }
+
+    /// Scrolls toward the list's top until the element is made and lies
+    /// whole below the navigation bar. At the largest text sizes a row
+    /// scrolled under the bar still counts as hittable, but a touch there
+    /// reaches the bar (EAS c82f3bff: Travel's long press opened no menu;
+    /// ebe9fb97: All Notes had scrolled out of the list).
+    private func revealBelowBar(_ id: String) {
+        #if os(iOS)
+        let e = element(id)
+        let bar = app.navigationBars.firstMatch
+        for _ in 0..<8 {
+            let top = bar.exists ? bar.frame.maxY : app.frame.minY
+            if e.exists, e.isHittable, e.frame.minY >= top { return }
+            app.swipeDown()
+        }
+        #endif
     }
 
     /// Hands a link to the app through the system, as another app would
