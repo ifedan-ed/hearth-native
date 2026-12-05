@@ -2,6 +2,35 @@
 
 Choices with lasting effect, and why. Newest first.
 
+## The Library's open judged against the web reader on the same device (2026-12-05)
+
+The rule is "never slower than the web", and a speed only compares on
+one machine. The iPhone and iPad budgets judged the native "book opened
+at its place" against 453 ms, the web's median on live Hearth timed in
+a browser on another machine. The simulator's native open is now judged
+against Hearth's web reader timed in Safari on the same simulator, in
+the same run, and 453 ms is no longer used for it.
+
+- The web app is Hearth's real one as the built-in Hearth serves it:
+  its page and built files are fetched (ci/apple/web-app.py), nothing
+  built, and the stand-in serves them (`--web`), signed in as demo by a
+  cookie, with its own reader API behind them. The book, its place and
+  chapter, the server and the machine are the native open's.
+- Chosen over pointing Safari at live Hearth (another server, the
+  network's time in every open) and over building the web app on the
+  worker (Node and the app's dependencies for each run, and a build that
+  may differ from the one people use).
+- Both are timed from the tap on the book a second after the shelf is
+  up to the words at the place: the native's when its page answers with
+  its words, the web's in the frame its words are laid out at the place
+  (the next frame's time, on screen, is logged too). Each opens in a
+  freshly started app (Safari, Hearth), the first not counted.
+- No figure, no judging: if the web app cannot be fetched or fewer than
+  five of Safari's opens reach the place, the open is not judged and the
+  budgets fail, saying so. The shelf (412 ms) and the chapter jump
+  (81 ms) still use the live figures until they are timed the same way;
+  so does Android's lane (453 ms).
+
 ## The speed lane's switch (2026-12-04)
 
 The live speed lane times one stream against ranged downloads through a
