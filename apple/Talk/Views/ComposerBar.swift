@@ -28,7 +28,11 @@ struct ComposerBar: View {
             if let reply = chat.replyingTo { replyBar(reply) }
             HStack(alignment: .bottom, spacing: 10) {
                 Button(action: attach) {
-                    HearthIcon(name: "ic_add", size: 22).frame(width: side, height: side)
+                    // The whole circle takes the tap: without a content
+                    // shape, a tap on the icon's own centre did nothing
+                    // on iPad (Expo a30d38b0), so the bar's icon buttons
+                    // all name their shape.
+                    HearthIcon(name: "ic_add", size: 22).frame(width: side, height: side).contentShape(Circle())
                 }
                 .buttonStyle(.plain)
                 .glass(Circle())
@@ -69,7 +73,7 @@ struct ComposerBar: View {
                     .accessibilityIdentifier("composer.field")
                 if chat.draft.isEmpty {
                     Button(action: camera) {
-                        HearthIcon(name: "ic_camera", size: 23).foregroundStyle(.secondary).frame(height: side)
+                        HearthIcon(name: "ic_camera", size: 23).foregroundStyle(.secondary).frame(height: side).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Camera")
@@ -102,6 +106,7 @@ struct ComposerBar: View {
                 .foregroundStyle(recorder.recording ? Color.white : Color.primary)
                 .frame(width: side, height: side)
                 .background(recorder.recording ? AnyShapeStyle(Color(colours.accent)) : AnyShapeStyle(Color.clear), in: Circle())
+                .contentShape(Circle())
                 .glass(Circle())
                 .scaleEffect(recorder.recording ? 1.25 : 1)
                 .animation(.spring(duration: 0.2), value: recorder.recording)
@@ -143,7 +148,7 @@ struct ComposerBar: View {
                 Text(message.summary).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
             }
             Spacer()
-            Button { chat.cancelReply() } label: { HearthIcon(name: "ic_close", size: 18).frame(width: 32, height: 32) }
+            Button { chat.cancelReply() } label: { HearthIcon(name: "ic_close", size: 18).frame(width: 32, height: 32).contentShape(Rectangle()) }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Cancel reply")
                 .accessibilityIdentifier("composer.reply.cancel")
