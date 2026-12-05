@@ -809,6 +809,7 @@ final class HearthUITests: XCTestCase {
         find("scan.name")
         shot("scan", "03-save")
         replace("scan.name", "Receipt")
+        XCTAssertEqual(element("scan.name").value as? String, "Receipt", "the scan's name after typing it")
         tap("scan.save")
         find("file.Receipt.pdf")
         shot("scan", "04-saved")
@@ -1992,14 +1993,19 @@ final class HearthUITests: XCTestCase {
         #endif
     }
 
-    /// Replaces a field's text.
+    /// Replaces a field's text. iOS: the field is touched at its trailing
+    /// edge, so the caret is after the last character and the deletes
+    /// reach all of the old text (a touch in the middle put the caret
+    /// inside a name that filled the field at the largest text size, and
+    /// the scan was saved under half the old name plus the new one).
     private func replace(_ id: String, _ text: String) {
         let e = element(id)
-        e.tap()
         #if os(macOS)
+        e.tap()
         e.typeKey("a", modifierFlags: .command)
         e.typeText(text)
         #else
+        e.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.5)).tap()
         let old = (e.value as? String) ?? ""
         e.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: old.count) + text)
         #endif
