@@ -338,7 +338,6 @@ mode() {
   sleep 2
 }
 
-# instrument PREFIX ARGS...: the UI tests, screenshots named PREFIX-*.
 # instrument PREFIX ARGS...: one am instrument run (its log
 # instrument-PREFIX.txt, its shots PREFIX-*), a failure recorded with the
 # device's logcat. HN_UI_REPEAT=N runs each call N times anew instead, as
