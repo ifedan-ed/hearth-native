@@ -2,7 +2,7 @@
 # image: native
 # kvm: yes
 #
-# ci/lanes/android.sh [build|test|emulator|attached|release|play|live|store|all] - the Android apps
+# ci/lanes/android.sh [build|test|emulator|attached|release|play|play-start|live|store|readium|all] - the Android apps
 # (Hearth, android/app; Hearth Talk, android/talk; both over android/shared):
 #   build     the debug, benchmark and test APKs of both apps for the
 #             emulator (x86_64), and lint
@@ -27,6 +27,11 @@
 #             unsigned, and the proof that neither holds
 #             REQUEST_INSTALL_PACKAGES nor Talk photo access
 #             (play/*-permissions.txt)
+#   play-start  a Google Play AAB (HN_PLAY_AAB, a path in the checkout,
+#             required) installed on a phone AVD as Play would install it
+#             (bundletool's universal APK, signed with a key made for the
+#             run) and started: the app in front, no crash, no update
+#             prompt, and Hearth on its Server screen (play-start/)
 #   attached  the emulator step on a device already running (HN_DEVICE
 #             phone or tablet names it; GitHub's emulator runner)
 #   live      the debug build against a real Hearth with a temporary
@@ -247,6 +252,68 @@ play() {
   # shellcheck disable=SC2046
   expect_permissions "$out/play/talk-release.aab" "$out/play/talk-permissions.txt" "$install_permission=no" $(no_photos)
   ls -l "$out/play"
+}
+
+# Google's bundletool, pinned by version and checksum, fetched once into
+# the lane's cache: it turns a Play AAB into the APK a phone gets.
+bundletool_version=1.18.1
+bundletool_sha256=675786493983787ffa11550bdb7c0715679a44e1643f3ff980a529e9c822595c
+
+bundletool_jar() {
+  local jar=${XDG_CACHE_HOME:-$HOME/.cache}/hearth/bundletool-$bundletool_version.jar
+  if ! echo "$bundletool_sha256  $jar" | sha256sum -c --status 2>/dev/null; then
+    mkdir -p "$(dirname "$jar")"
+    curl -fsSL -o "$jar.part" "https://github.com/google/bundletool/releases/download/$bundletool_version/bundletool-all-$bundletool_version.jar"
+    echo "$bundletool_sha256  $jar.part" | sha256sum -c --status || { echo "bundletool $bundletool_version: checksum differs" >&2; rm -f "$jar.part"; return 1; }
+    mv "$jar.part" "$jar"
+  fi
+  echo "$jar"
+}
+
+# play_start: the Play build started as a person gets it from Play. The
+# AAB (HN_PLAY_AAB) becomes bundletool's universal APK, signed with a key
+# made for this run (Play re-signs anyway; only the code and manifest
+# matter here), installed fresh on a phone AVD and launched. It passes
+# when the app is in front 10 s later, logcat has no crash of it, nothing
+# on screen offers an update (Play's build has no updater: decisions.md,
+# "In-app updates"), and Hearth shows its Server screen. The release AAB
+# is arm64-v8a; the x86_64 image runs it through Android's ARM translation.
+play_start() {
+  step play-start
+  local aab=${HN_PLAY_AAB:?set HN_PLAY_AAB to the Play AAB (a path in the checkout)}
+  [ -f "$aab" ] || { echo "play-start: no $aab" >&2; return 1; }
+  local dir=$out/play-start jar
+  rm -rf "$dir" && mkdir -p "$dir"
+  jar=$(bundletool_jar)
+  keytool -genkeypair -keystore "$dir/run.jks" -storepass play-start -keypass play-start -alias run \
+    -keyalg RSA -keysize 2048 -validity 1 -dname CN=play-start >/dev/null 2>&1
+  local package
+  package=$(java -jar "$jar" dump manifest --bundle "$aab" --xpath /manifest/@package)
+  java -jar "$jar" build-apks --bundle "$aab" --output "$dir/play.apks" --mode universal \
+    --ks "$dir/run.jks" --ks-pass pass:play-start --ks-key-alias run --key-pass pass:play-start
+  unzip -q -o "$dir/play.apks" universal.apk -d "$dir"
+  boot playstart pixel_7
+  adb install -r "$dir/universal.apk" >/dev/null
+  adb logcat -c
+  adb shell monkey -p "$package" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
+  sleep 10
+  adb exec-out screencap -p > "$dir/started.png"
+  adb shell uiautomator dump /data/local/tmp/ui.xml >/dev/null 2>&1 || true
+  adb shell cat /data/local/tmp/ui.xml > "$dir/ui.xml"
+  adb logcat -d > "$dir/logcat.txt"
+  local bad=()
+  adb shell dumpsys activity activities | grep -E "topResumedActivity|mResumedActivity" | grep -q "$package/" || bad+=("not in front")
+  grep -A3 "FATAL EXCEPTION" "$dir/logcat.txt" | grep -q "Process: $package" && bad+=("crashed")
+  grep -qE 'text="(Update available|Update Hearth|Update)"' "$dir/ui.xml" && bad+=("offers an update")
+  if [ "$package" = "$pkg" ]; then
+    grep -q 'text="Server"' "$dir/ui.xml" && grep -q 'text="Continue"' "$dir/ui.xml" || bad+=("no Server screen")
+  fi
+  halt
+  if [ ${#bad[@]} -gt 0 ]; then
+    echo "play-start $package: ${bad[*]}" | tee "$dir/result.txt" >&2
+    return 1
+  fi
+  echo "play-start $package: started, in front, no crash, no update offered" | tee "$dir/result.txt"
 }
 
 # --- The emulator ----------------------------------------------------------
@@ -1837,6 +1904,7 @@ case "${1:-all}" in
   # Hearth's Readium in the local Maven repository alone, for a build that
   # does not go through this lane (the release workflow's fastlane).
   readium) readium_fork ;;
+  play-start) play_start ;;
   all) build; unit; emulator_; release ;;
-  *) echo "usage: ci/lanes/android.sh [build|test|emulator|attached|release|play|live|store|readium|all]" >&2; exit 2 ;;
+  *) echo "usage: ci/lanes/android.sh [build|test|emulator|attached|release|play|play-start|live|store|readium|all]" >&2; exit 2 ;;
 esac
