@@ -70,6 +70,9 @@ struct ReaderScreen: View {
             Task { await model.flush() }
             aloud?.stop()
             nowPlaying?.end()
+            // The shelf is back: the web views this open took are made
+            // again for the next one.
+            ReaderPrep.prepareWebViews()
         }
         .sheet(isPresented: $contentsShown) {
             ReaderContents(model: model) { entry in

@@ -195,6 +195,10 @@ final class EPUBHandle {
 
 /// The page in SwiftUI.
 struct EPUBPage: UIViewControllerRepresentable {
+    /// Positions Readium loads ahead of the page shown: one chapter, the
+    /// next one read (`ReaderPrep.prepareWebViews` makes a web view for it).
+    static let preloadNext = 1
+
     let handle: EPUBHandle
     let start: ReaderLocation
     let preferences: EPUBPreferences
@@ -211,7 +215,7 @@ struct EPUBPage: UIViewControllerRepresentable {
             let nav = try EPUBNavigatorViewController(
                 publication: handle.publication, initialLocation: handle.locator(start),
                 config: EPUBNavigatorViewController.Configuration(
-                    preferences: preferences, preloadPreviousPositionCount: 0, preloadNextPositionCount: 1))
+                    preferences: preferences, preloadPreviousPositionCount: 0, preloadNextPositionCount: Self.preloadNext))
             nav.delegate = context.coordinator
             handle.navigator = nav
             model.step("navigator")
