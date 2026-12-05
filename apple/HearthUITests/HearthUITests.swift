@@ -832,6 +832,15 @@ final class HearthUITests: XCTestCase {
         let photos = XCUIApplication(bundleIdentifier: "com.apple.mobileslideshow")
         photos.launch()
         dismissWelcome(photos)
+        // Photos' "What's New" sheet comes up only once its library has
+        // loaded, later than the welcome check looks (59a649ca: it stayed
+        // over the grid and the tap went under it): waited for and closed.
+        let whatsNew = photos.buttons["Continue"].firstMatch
+        if whatsNew.waitForExistence(timeout: 10) {
+            shot("share", "00-photos-whats-new")
+            whatsNew.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            XCTAssertTrue(whatsNew.waitForNonExistence(timeout: 10), "Photos' What's New did not close")
+        }
         // A picture opened: the newest one that can be touched. Photos'
         // grid reports pictures under its floating bars as not hittable
         // (a tap there would land on the bar), so the last hittable one is
