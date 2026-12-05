@@ -19,6 +19,11 @@
 //! goes, not only the session); a wrong password or code is an ordinary
 //! [`Error::Api`]. Network trouble is [`Error::Offline`], never a sign-out:
 //! the apps stay signed in until the person signs out.
+//!
+//! Files' bytes (uploads, an upload's chunks, downloads and their ranges)
+//! go on a client of their own, over [`BULK_TRANSPORT`]: HTTP/1.1, one
+//! connection per request in flight. Calls, the event stream and
+//! everything else stay on the main client (HTTP/2 where Hearth offers it).
 
 use std::path::Path;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
@@ -82,11 +87,46 @@ pub struct AppId {
     pub build: u32,
 }
 
+/// How files' bytes travel to and from Hearth (the bulk client's protocol).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BulkTransport {
+    /// HTTP/1.1 only: each request in flight on a TCP connection of its
+    /// own, so the receiver's buffers (the kernel's, grown as the line
+    /// asks) are the only window.
+    Http1,
+    /// HTTP/2 with these receive windows (bytes) for what the core
+    /// downloads; an upload's window is the server's to give, never these.
+    /// For measurements only: the apps use [`BULK_TRANSPORT`].
+    Http2 {
+        /// The window of one stream (one download or range).
+        stream_window: u32,
+        /// The window of the connection, shared by its streams.
+        connection_window: u32,
+    },
+}
+
+/// The bulk transport the apps use: HTTP/1.1, chosen by measurement
+/// (Hearth behind Caddy 2.11, 1 Gbit line, 150 ms round trip;
+/// docs/decisions.md, "Files' bytes over HTTP/1.1"):
+///   - uploads over HTTP/2 are held by the server's receive window (Go's
+///     HTTP/2 server: 1 MiB per connection, shared by its streams), so a
+///     chunked upload moved 6.8 MB/s however many chunks went at once;
+///     over HTTP/1.1 each chunk has its own connection and window, and six
+///     at once moved 47 to 50 MB/s;
+///   - downloads over HTTP/2 share one connection (and its congestion
+///     window): four ranges at once moved 27 MB/s, the same as one stream,
+///     where four over HTTP/1.1 moved 49 MB/s; and HTTP/2's default 2 MiB
+///     window of this client held one stream to 2 MiB a round trip.
+pub const BULK_TRANSPORT: BulkTransport = BulkTransport::Http1;
+
 /// A client of one Hearth. Cheap to clone; clones share the connection
-/// pool and the token.
+/// pools and the token.
 #[derive(Clone)]
 pub struct Client {
+    /// Calls and the event stream.
     http: reqwest::Client,
+    /// Files' bytes: uploads, chunks, downloads, ranges ([`BULK_TRANSPORT`]).
+    bulk: reqwest::Client,
     base: url::Url,
     app: String,
     token: Arc<RwLock<Option<String>>>,
@@ -96,17 +136,60 @@ pub struct Client {
 impl Client {
     /// A client for the Hearth at `origin` (`https://hearth.example`).
     pub fn new(origin: &str, app: &AppId) -> Result<Self, Error> {
+        Self::build(origin, app, BULK_TRANSPORT, None)
+    }
+
+    /// A client whose files' bytes go over `bulk` and that also trusts the
+    /// certificate authority `root_pem` (a test server's, a measuring rig's
+    /// own): for tests and measurements only, never the apps.
+    #[cfg(any(test, feature = "measure"))]
+    pub fn for_measurement(
+        origin: &str,
+        app: &AppId,
+        bulk: BulkTransport,
+        root_pem: Option<&[u8]>,
+    ) -> Result<Self, Error> {
+        let root = root_pem
+            .map(reqwest::Certificate::from_pem)
+            .transpose()
+            .map_err(|e| Error::Decode(format!("root certificate: {e}")))?;
+        Self::build(origin, app, bulk, root)
+    }
+
+    /// The two clients: calls, and files' bytes over `bulk`.
+    fn build(
+        origin: &str,
+        app: &AppId,
+        bulk: BulkTransport,
+        root: Option<reqwest::Certificate>,
+    ) -> Result<Self, Error> {
         let mut base = url::Url::parse(origin).map_err(|e| Error::Decode(format!("origin: {e}")))?;
         base.set_path("/api/v1/");
-        let http = reqwest::Client::builder()
-            .connect_timeout(Duration::from_secs(10))
-            // A long wait (sync's /sync/wait) sets its own timeout per call.
-            .timeout(Duration::from_secs(60))
-            .user_agent(format!("hearth-native/{} ({})", env!("CARGO_PKG_VERSION"), app.platform))
-            .build()
-            .map_err(|e| Error::Decode(format!("http client: {e}")))?;
+        // What both clients share: the connect timeout, the user agent and
+        // (tests, measurements) an extra root.
+        let common = || {
+            let b = reqwest::Client::builder()
+                .connect_timeout(Duration::from_secs(10))
+                // A long wait (sync's /sync/wait) or a file's bytes set their
+                // own timeout per call.
+                .timeout(Duration::from_secs(60))
+                .user_agent(format!("hearth-native/{} ({})", env!("CARGO_PKG_VERSION"), app.platform));
+            match &root {
+                Some(r) => b.add_root_certificate(r.clone()),
+                None => b,
+            }
+        };
+        let made = |b: reqwest::ClientBuilder| b.build().map_err(|e| Error::Decode(format!("http client: {e}")));
+        let http = made(common())?;
+        let bulk = made(match bulk {
+            BulkTransport::Http1 => common().http1_only(),
+            BulkTransport::Http2 { stream_window, connection_window } => common()
+                .http2_initial_stream_window_size(stream_window)
+                .http2_initial_connection_window_size(connection_window),
+        })?;
         Ok(Client {
             http,
+            bulk,
             base,
             app: format!("{}/{}", app.platform, app.build),
             token: Arc::new(RwLock::new(None)),
@@ -280,7 +363,7 @@ impl Client {
         let counted = Counted { inner: f.take(len), sent: sent.clone() };
         let body = reqwest::Body::wrap_stream(tokio_util::io::ReaderStream::with_capacity(counted, 1 << 20));
         let res = self
-            .raw_builder(req)?
+            .bulk_builder(req)?
             .header(reqwest::header::CONTENT_LENGTH, len)
             .body(body)
             // A chunk on a slow line: no total timeout, only the connect one.
@@ -311,7 +394,7 @@ impl Client {
         progress: &(dyn Fn(u64) + Send + Sync),
     ) -> Result<RawAnswer, Error> {
         let mut res =
-            self.raw_builder(req)?.timeout(Duration::from_secs(3600)).send().await.map_err(|_| Error::Offline)?;
+            self.bulk_builder(req)?.timeout(Duration::from_secs(3600)).send().await.map_err(|_| Error::Offline)?;
         self.note_api(res.headers());
         let status = res.status().as_u16();
         let headers = answer_headers(res.headers());
@@ -387,7 +470,7 @@ impl Client {
         use tokio::io::{AsyncSeekExt, AsyncWriteExt};
         let range = format!("bytes={offset}-{}", offset + len - 1);
         let mut res = self
-            .raw_builder(req)?
+            .bulk_builder(req)?
             .header("Range", range)
             .timeout(Duration::from_secs(3600))
             .send()
@@ -424,9 +507,19 @@ impl Client {
         Ok((answer, true))
     }
 
+    /// A raw request on the main client (the event stream).
     fn raw_builder(&self, req: &RawRequest) -> Result<reqwest::RequestBuilder, Error> {
+        Self::raw_on(&self.http, req)
+    }
+
+    /// A raw request carrying a file's bytes, on the bulk client.
+    fn bulk_builder(&self, req: &RawRequest) -> Result<reqwest::RequestBuilder, Error> {
+        Self::raw_on(&self.bulk, req)
+    }
+
+    fn raw_on(http: &reqwest::Client, req: &RawRequest) -> Result<reqwest::RequestBuilder, Error> {
         let method = reqwest::Method::from_bytes(req.method.as_bytes()).map_err(|e| Error::Decode(e.to_string()))?;
-        let mut b = self.http.request(method, &req.url);
+        let mut b = http.request(method, &req.url);
         for (k, v) in &req.headers {
             b = b.header(k, v);
         }
@@ -578,6 +671,8 @@ fn segments(s: &str) -> String {
     s.split('/').map(segment).collect::<Vec<_>>().join("/")
 }
 
+#[cfg(test)]
+mod bulk_tests;
 #[cfg(test)]
 mod tests;
 
