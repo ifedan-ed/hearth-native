@@ -17,9 +17,19 @@ Work agreed but not started, newest first.
   -gpu swangle_indirect, or more RAM for the AVD) from that logcat.
 
 - Hearth Talk, after its first test build (2026-12-03):
-  - Apple: testChat timed out once (light, largest text) evaluating the
-    UI query over the sticker's full-screen viewer (Expo build 7a4123ba):
-    find why the viewer's tree is slow there; the iPad Talk job to green.
+  - Apple: at the largest text size, with the keyboard up, the app
+    stopped answering for minutes once the sticker's full-screen viewer
+    opened (Expo 7a4123ba, 2f42ebe9, 311c4513: no idle for 60 s, then
+    every UI query timed out) and once on iPad after Cancel reply
+    (e65cd1fc, dark:xxxl). testChat now lowers the keyboard first
+    (2026-12-05, fix-talk-chat-sticker), so it no longer goes there:
+    find whether a person can hit the hang (a test that opens the
+    sticker with the keyboard up, with a sample of the app's main
+    thread taken from the host when the log stalls).
+  - Apple, iPad: some runs wait 60 s for "App animations complete" at
+    every step from sign-in on and hit the four-minute allowance
+    (e84a7050, e65cd1fc's testListAndPlaces, 2a64374d light:default);
+    the screen shows nothing moving. Find what keeps animating.
   - Ringing a closed Android app: Firebase for com.danvics.hearth.talk
     (Maintainer), then the FCM message into CallPush.received.
   - The App Group group.com.danvics.hearth on Talk's App ID (Maintainer), then

@@ -82,15 +82,16 @@ final class TalkUITests: XCTestCase {
         wait("composer.reply.cancel")
         shot("chat", "05-reply")
         press("composer.reply.cancel")
-        // The reply left the keyboard up over the sticker: the iPad's
-        // keyboard has a key that lowers it (a swipe would scroll the
-        // sticker away at the largest text size).
-        let hide = app.keyboards.buttons["Hide keyboard"]
-        if hide.exists {
-            hide.tap()
-            Thread.sleep(forTimeInterval: 0.6)
-        }
-        tap("sticker.a6")
+        XCTAssertTrue(element("composer.reply.cancel").waitForNonExistence(timeout: 5), "Cancel reply closes the quote")
+        // The reply leaves the keyboard up over the sticker: lowered as a
+        // person does, then the sticker tapped where it shows clear of
+        // the floating top and the composer. XCUIElement.tap() scrolled it
+        // under the top bar with the keyboard up and missed (Expo
+        // 749373f5, bd753325, 22242b4a).
+        lowerKeyboard()
+        let sticker = element("sticker.a6")
+        XCTAssertTrue(sticker.waitForExistence(timeout: 10), "sticker.a6 did not appear")
+        inView(sticker).tap()
         wait("media.viewer")
         Thread.sleep(forTimeInterval: 0.5)
         shot("chat", "06-sticker")
@@ -357,6 +358,103 @@ final class TalkUITests: XCTestCase {
     /// control into view (the sign-in's button at the largest text size).
     private func finger(_ e: XCUIElement) {
         e.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+    }
+
+    /// Lowers the software keyboard when it is on the screen, as a finger
+    /// does on each device: the iPad's own Hide keyboard key; on iPhone,
+    /// which has none, the chat dragged down into the keyboard (the chat
+    /// dismisses it interactively). Then waits until it is off the screen.
+    /// An iPad keyboard can stay in the tree below the screen's edge with
+    /// nothing shown, and tapping its key there fails (Expo e65cd1fc), so
+    /// "shown" is its frame on the screen, not its existence.
+    private func lowerKeyboard() {
+        guard keyboardShown() else { return }
+        let hide = app.keyboards.buttons["Hide keyboard"]
+        if hide.exists && app.frame.contains(hide.frame) {
+            finger(hide)
+        } else {
+            let band = clearBand()
+            let x = element("composer.field").frame.midX
+            let from = point(x, band.maxY - 24)
+            from.press(forDuration: 0.05, thenDragTo: point(x, app.frame.maxY - 4), withVelocity: .slow, thenHoldForDuration: 0.3)
+        }
+        let lowered = eventually(timeout: 5) { !keyboardShown() }
+        if !lowered { shot("failed", "keyboard") }
+        XCTAssertTrue(lowered, "the keyboard is lowered")
+    }
+
+    /// The software keyboard covers part of the screen.
+    private func keyboardShown() -> Bool {
+        let keyboard = app.keyboards.firstMatch
+        return keyboard.exists && keyboard.frame.intersects(app.frame)
+    }
+
+    /// The chat's clear band: below the floating top (the bar, the photo
+    /// and name, the call buttons) and above the composer and keyboard.
+    /// Messages pass under both, where a tap reaches the bar or the
+    /// composer, not the message.
+    private func clearBand() -> CGRect {
+        let bar = app.navigationBars.containing(.any, identifier: "chat.video").firstMatch
+        let top = [bar.frame.maxY, element("chat.title").frame.maxY, element("chat.video").frame.maxY].max()!
+        var bottom = element("composer.attach").frame.minY
+        if keyboardShown() { bottom = min(bottom, app.keyboards.firstMatch.frame.minY) }
+        let margin: CGFloat = 8
+        return CGRect(x: app.frame.minX, y: top + margin, width: app.frame.width, height: max(0, bottom - top - 2 * margin))
+    }
+
+    /// Scrolls the chat with slow drags held at their end (no fling), as a
+    /// finger does, until `e` lies whole in the clear band (or, taller
+    /// than the band, fills its middle), and returns the point of `e` to
+    /// tap: the centre of its part in the band, once its place has settled.
+    private func inView(_ e: XCUIElement, file: StaticString = #filePath, line: UInt = #line) -> XCUICoordinate {
+        for _ in 0..<6 {
+            let frame = settledFrame(e)
+            let band = clearBand()
+            let shown = frame.intersection(band)
+            if !shown.isNull && shown.height >= min(frame.height, band.height) - 1 {
+                return point(shown.midX, shown.midY)
+            }
+            // Move e's centre to the band's middle: the drag starts where
+            // the chat is clear and ends that far up or down.
+            let distance = band.midY - frame.midY
+            let x = element("composer.field").frame.midX
+            let startY = distance > 0 ? band.minY + 12 : band.maxY - 12
+            let endY = min(max(startY + distance, band.minY), band.maxY)
+            point(x, startY).press(forDuration: 0.05, thenDragTo: point(x, endY), withVelocity: .slow, thenHoldForDuration: 0.3)
+        }
+        shot("failed", "in-view")
+        XCTFail("\(e) did not come into the chat's clear band", file: file, line: line)
+        return point(e.frame.midX, e.frame.midY)
+    }
+
+    /// `e`'s frame once it reads the same three times in a row (a scroll
+    /// or the keyboard's slide has ended); each read is a fresh snapshot
+    /// of the app, so the reads are spaced by the app's own answers.
+    private func settledFrame(_ e: XCUIElement) -> CGRect {
+        var last = e.frame
+        var same = 0
+        _ = eventually(timeout: 5) {
+            let now = e.frame
+            same = now == last ? same + 1 : 0
+            last = now
+            return same >= 2
+        }
+        return last
+    }
+
+    /// Checks `condition` until it holds or `timeout` passes. Each check
+    /// reads the app's tree (a snapshot), which paces the loop.
+    private func eventually(timeout: TimeInterval, _ condition: () -> Bool) -> Bool {
+        let end = Date().addingTimeInterval(timeout)
+        repeat {
+            if condition() { return true }
+        } while Date() < end
+        return false
+    }
+
+    /// A point on the screen, in points from the app's top left.
+    private func point(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate {
+        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: x, dy: y))
     }
 
     /// Writes the screen to HN_SHOTS and attaches it to the results.
