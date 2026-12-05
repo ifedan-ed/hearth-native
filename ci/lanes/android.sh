@@ -15,7 +15,9 @@
 #             and on the phone the speed budgets (plan 5.4):
 #             the cold start to the Files list from the cache, measured
 #             with am start on the benchmark build, and the transfer
-#             budgets (a 64 MiB download and upload through the core)
+#             budgets (a 64 MiB download and upload through the core);
+#             HN_UI_REPEAT=N runs each UI test run N times anew (with
+#             HN_ONLY or HN_CLASS, to judge a flake; ui-repeat.txt)
 #   release   the release APK for phones (arm64-v8a, R8), unsigned:
 #             ci/android-sign.sh signs it where the key is; the direct
 #             build (Get the apps), so Hearth's must hold
@@ -337,7 +339,29 @@ mode() {
 }
 
 # instrument PREFIX ARGS...: the UI tests, screenshots named PREFIX-*.
+# instrument PREFIX ARGS...: one am instrument run (its log
+# instrument-PREFIX.txt, its shots PREFIX-*), a failure recorded with the
+# device's logcat. HN_UI_REPEAT=N runs each call N times anew instead, as
+# PREFIX-r1 .. PREFIX-rN, and appends "PREFIX: passed P of N" to
+# ui-repeat.txt: how a suspected flake in one class is judged (with
+# HN_ONLY or HN_CLASS to keep the run to that class).
 instrument() {
+  local prefix=$1; shift
+  local n=${HN_UI_REPEAT:-}
+  if [ -z "$n" ]; then
+    instrument_once "$prefix" "$@"
+    return 0
+  fi
+  local i passed=0 before
+  for i in $(seq 1 "$n"); do
+    before=${#failed[@]}
+    instrument_once "$prefix-r$i" "$@"
+    [ "${#failed[@]}" = "$before" ] && passed=$((passed + 1))
+  done
+  echo "$prefix: passed $passed of $n" | tee -a "$out/ui-repeat.txt"
+}
+
+instrument_once() {
   local prefix=$1; shift
   local log=$out/instrument-$prefix.txt
   adb logcat -c 2>/dev/null || true
