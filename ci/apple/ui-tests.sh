@@ -80,6 +80,11 @@ web_port=18991
 web_origin="http://127.0.0.1:$web_port"
 web_standin=
 trap 'kill $standin $web_standin 2>/dev/null' EXIT
+# stop_web_standin: ends the web reader's stand-in (the app's goes on).
+stop_web_standin() {
+  [ -n "$web_standin" ] && { kill "$web_standin" 2>/dev/null; wait "$web_standin" 2>/dev/null; }
+  web_standin=
+}
 
 # The web reader on the same simulator (iPhone and iPad): "never slower
 # than the web" judged on one machine. Hearth's web app as its built-in
@@ -90,8 +95,8 @@ trap 'kill $standin $web_standin 2>/dev/null' EXIT
 # open's. The app's own stand-in is never restarted for it: a restart
 # forgets the session testBudgetsPrepare signed the app in with, and
 # every budget after this step then met a signed-out Hearth (the
-# transfers had no measurement from cd03a75a, which restarted it). Safari opens the
-# Library's page with its timing script (core/crates/standin/src/web.rs):
+# transfers had no measurement from cd03a75a, which restarted it).
+# Safari opens the Library's page with its timing script (core/crates/standin/src/web.rs):
 # a second after Continue reading is up it clicks the book and reports
 # when the words shown start at the place. Six opens, each a fresh page
 # (its own ?run=N) in Safari started afresh, as the app is; the first not
@@ -108,11 +113,6 @@ trap 'kill $standin $web_standin 2>/dev/null' EXIT
 # its first report: the time, at its place or not, what the timed
 # stretch saw), "budget web-error" (an open with no report: whether the
 # stand-in served its page, the stages its page reached, its errors).
-# stop_web_standin: ends the web reader's stand-in (the app's goes on).
-stop_web_standin() {
-  [ -n "$web_standin" ] && { kill "$web_standin" 2>/dev/null; wait "$web_standin" 2>/dev/null; }
-  web_standin=
-}
 web_reader() {
   step "budgets ($device): the web reader in Safari"
   web_log=$out/logs/budget-webreader-$device.log
