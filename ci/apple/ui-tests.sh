@@ -328,6 +328,24 @@ budget_log() {
     log show --start "$1" --predicate "$predicate" --style compact
   fi
 }
+# HN_BUDGETS_ONLY=library (a narrowed run, ci/eas-run.sh): the Library's
+# budgets alone, so a change to the reader is measured in minutes; the
+# other parts' logs are left empty and the summary says "no measurement"
+# for them (such a run is never a release's record). Unset: every part.
+budgets_only=${HN_BUDGETS_ONLY:-}
+case "$budgets_only" in ""|library) ;; *) echo "HN_BUDGETS_ONLY=$budgets_only: only library is known" >&2; exit 2 ;; esac
+# measured PART: whether this run measures PART.
+measured() { [ -z "$budgets_only" ] || [ "$budgets_only" = "$1" ]; }
+# HN_LIBRARY_OPENS: how many times the book opens at its kept place (5
+# when unset); more for a proof that an intermittent fault is gone.
+library_opens=${HN_LIBRARY_OPENS:-5}
+[[ "$library_opens" =~ ^[1-9][0-9]*$ ]] || { echo "HN_LIBRARY_OPENS=$library_opens is not a count" >&2; exit 2; }
+# The parts: starts (cold, big, floor and small), notes, pdf, library,
+# webreader, transfer (and the host's download it is judged against).
+measured starts || for l in cold big floor small; do : >"$out/logs/budget-$l-$device.log"; done
+for l in notes pdf webreader transfer; do measured "$l" || : >"$out/logs/budget-$l-$device.log"; done
+measured transfer || : >"$out/logs/budget-host-$device.log"
+if measured starts; then
 start /Big
 since=$(date "+%Y-%m-%d %H:%M:%S")
 for _ in 1 2 3 4 5; do start; done
@@ -347,6 +365,7 @@ start /Documents
 since=$(date "+%Y-%m-%d %H:%M:%S")
 for _ in 1 2 3 4 5; do start /Documents; done
 budget_log "$since" >"$out/logs/budget-small-$device.log" 2>&1
+fi
 # Virtual: a simulator, or a Mac whose kernel says it runs under a
 # hypervisor (GitHub's macOS runners).
 virtual=0
@@ -354,11 +373,13 @@ if [ -n "$sim" ] || [ "$(sysctl -n kern.hv_vmm_present 2>/dev/null)" = 1 ]; then
 
 # Notes (plan 5.4 for native Notes): the list read from the device (2,000
 # notes, testBudgetsPrepare), a note opened, and 80 keys typed into it.
+if measured notes; then
 since=$(date "+%Y-%m-%d %H:%M:%S")
 for _ in 1 2 3 4 5; do start "" list; done
 for _ in 1 2 3 4 5; do start "" p-groceries; done
 start "" p-groceries 80
 budget_log "$since" >"$out/logs/budget-notes-$device.log" 2>&1
+fi
 
 # The PDF screen: the long PDF opened a second after the start settles
 # (once to fetch its copy, not counted, then five times from the device's
@@ -380,11 +401,13 @@ start_pdf() {
     wait "$pid" 2>/dev/null
   fi
 }
+if measured pdf; then
 start_pdf "/Documents/Long read.pdf"
 since=$(date "+%Y-%m-%d %H:%M:%S")
 for _ in 1 2 3 4; do start_pdf "/Documents/Long read.pdf"; done
 start_pdf "/Documents/Long read.pdf" 20
 budget_log "$since" >"$out/logs/budget-pdf-$device.log" 2>&1
+fi
 # The Library (plan section 3, "never slower" than the web Library): the
 # shelf from the device, the stand-in's book (id 60, kept on the device by
 # testBudgetsPrepare) opened from the shelf at its place, and a jump to its last chapter
@@ -393,15 +416,16 @@ budget_log "$since" >"$out/logs/budget-pdf-$device.log" 2>&1
 since=$(date "+%Y-%m-%d %H:%M:%S")
 for _ in 1 2 3 4 5; do start "" "" "" shelf; done
 if [ -n "$sim" ]; then
-  # Each open's picture, numbered as the log's opens are (1-5 at the kept
-  # place, 6-10 with the jump; the log's reader-words lines say what was
-  # looked for and what was shown).
-  for i in 1 2 3 4 5; do shot="$out/shots/budget-library-$device-open-$i.png" start "" "" "" 60; done
-  for i in 6 7 8 9 10; do shot="$out/shots/budget-library-$device-open-$i.png" start "" "" "" 60:jump; done
+  # Each open's picture, numbered as the log's opens are (1 to
+  # HN_LIBRARY_OPENS at the kept place, the five after with the jump;
+  # the log's reader-words lines say what was looked for and what was
+  # shown).
+  for i in $(seq 1 "$library_opens"); do shot="$out/shots/budget-library-$device-open-$i.png" start "" "" "" 60; done
+  for i in $(seq $((library_opens + 1)) $((library_opens + 5))); do shot="$out/shots/budget-library-$device-open-$i.png" start "" "" "" 60:jump; done
 fi
 budget_log "$since" >"$out/logs/budget-library-$device.log" 2>&1
 
-if [ -n "$sim" ]; then web_reader; fi
+if [ -n "$sim" ] && measured webreader; then web_reader; fi
 
 # The transfer budgets (N1): one plain start that downloads the stand-in's
 # 64 MiB /Documents/Film.mp4 and uploads it again, through the background
@@ -410,6 +434,7 @@ if [ -n "$sim" ]; then web_reader; fi
 # file, three times (the median kept): the machine's own speed, measured
 # in the same run, which the simulator's download is judged against.
 host_mbs=
+if measured transfer; then
 if [ -n "$sim" ]; then
   for _ in 1 2 3; do
     curl -fsS -o "$root/.work/host-film.bin" -H "Authorization: Bearer s-demo" -H "X-Hearth-Client: app" \
@@ -440,6 +465,7 @@ else
   wait "$pid" 2>/dev/null
 fi
 budget_log "$since" >"$out/logs/budget-transfer-$device.log" 2>&1
+fi
 
 # The simulators' download floor: this share of the host Mac's own curl
 # download of the same file in the same run (AGENTS.md, "Building and
