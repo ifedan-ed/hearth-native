@@ -117,6 +117,13 @@ full_iphone() {
   # those modes and tests only, and no budgets.
   if [ -s ci/eas/ui-narrow.env ]; then
     set -a; . ci/eas/ui-narrow.env; set +a
+    # HN_UI_MODES=budgets: the speed budgets alone (the fourth job beside
+    # the four modes' jobs, so no job runs past EAS's two hours).
+    if [ "${HN_UI_MODES:-}" = budgets ]; then
+      echo "narrowed: budgets only"
+      ci/apple/ui-tests.sh iphone budgets || rc=1
+      return $rc
+    fi
     echo "narrowed: modes '${HN_UI_MODES:-all}', tests '${HN_UI_TESTS:-all}'"
     ci/apple/ui-tests.sh iphone ui || rc=1
     return $rc
