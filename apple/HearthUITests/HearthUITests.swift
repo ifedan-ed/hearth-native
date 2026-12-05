@@ -856,10 +856,14 @@ final class HearthUITests: XCTestCase {
         }
         XCTAssertTrue(systemButton(photos, ["Share"], timeout: 15), "no Share in Photos")
 
-        // Hearth Notes in the share sheet's row of apps, or under More.
+        // The extension in the share sheet's row of apps, or under More.
+        // iOS names a share extension by its app (since iOS 13: "Hearth",
+        // with the app's icon), not by the extension's own display name;
+        // the app itself is no target for a photo (its document types are
+        // office files), and the sheet that opens below proves it is ours.
         let target = shareTarget(in: photos)
         if !target.exists { shot("share", "failed-no-target") }
-        XCTAssertTrue(target.exists, "the share sheet offers no Hearth Notes")
+        XCTAssertTrue(target.exists, "the share sheet offers no Hearth")
         shot("share", "01-sheet")
         target.tap()
 
@@ -900,11 +904,12 @@ final class HearthUITests: XCTestCase {
     }
 
     #if os(iOS)
-    /// The share sheet's Hearth Notes: in its row of apps (swiped along),
+    /// The share sheet's Hearth (the extension, named by its app): in its
+    /// row of apps (swiped along),
     /// else in More's list.
     private func shareTarget(in host: XCUIApplication) -> XCUIElement {
         let sheet = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-        let named = NSPredicate(format: "label == 'Hearth Notes'")
+        let named = NSPredicate(format: "label == 'Hearth'")
         let target = { () -> XCUIElement in
             let mine = host.descendants(matching: .any).matching(named).firstMatch
             return mine.exists ? mine : sheet.descendants(matching: .any).matching(named).firstMatch
