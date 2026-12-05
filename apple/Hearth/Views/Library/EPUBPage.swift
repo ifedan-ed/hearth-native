@@ -240,7 +240,11 @@ struct EPUBPage: UIViewControllerRepresentable {
         func navigator(_ navigator: Navigator, locationDidChange locator: Locator) {
             guard let index = handle.readingIndex(locator) else { return }
             let progression = locator.locations.progression ?? 0
-            model.drawn()
+            // Readium told a place: a step of the open's or the jump's
+            // budget, which ends once the page answers with its words
+            // (``ReaderModel/moved``): at a chapter's start Readium tells
+            // the place asked for before the chapter is loaded.
+            model.step("located")
             Task {
                 // Readium's finder gives no words before: none here either.
                 let words = await handle.firstWords()
