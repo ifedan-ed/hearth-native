@@ -26,7 +26,11 @@ Work agreed but not started, newest first.
   - Apple, iPad: some runs wait 60 s for "App animations complete" at
     every step from sign-in on and hit the four-minute allowance
     (e84a7050, e65cd1fc's testListAndPlaces, 2a64374d light:default);
-    the screen shows nothing moving. Find what keeps animating.
+    the screen shows nothing moving. Find what keeps animating. The
+    stall sampler caught it in 46df3b01 (testCall, the first test of
+    both light modes, after sign-in's submit): HearthTalk at 0% CPU, its
+    main thread waiting in the run loop, the chat list drawn: the app
+    is idle, XCTest's wait for "animations complete" is what hangs.
   - Ringing a closed Android app: Firebase for com.danvics.hearth.talk
     (Maintainer), then the FCM message into CallPush.received.
   - The App Group group.com.danvics.hearth on Talk's App ID (Maintainer), then
