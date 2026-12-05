@@ -376,6 +376,13 @@ private struct ScanGrid: View {
                             .overlay { Image("ic_add").foregroundStyle(.tint) }
                         Text("Add pages").font(.caption).foregroundStyle(.tint)
                     }
+                    // The whole tile takes the touch. A plain button is
+                    // touched only where its label draws, and a dashed
+                    // outline draws no inside: only the plus, the words and
+                    // the dashes answered. At the largest text the words
+                    // push the tile's middle off the plus into the empty
+                    // inside, so a tap there did nothing.
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("scan.add")
