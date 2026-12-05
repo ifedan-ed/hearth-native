@@ -990,8 +990,10 @@ final class HearthUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 2)
         shot("office", "08-typst-opened")
         tap("web.done")
-        wait("file.Letter.typ")
-        wait("file.Plan.docx")
+        // Both made in My files: among nine rows there, below the fold at
+        // the largest text, where the list has not made their rows yet.
+        find("file.Letter.typ")
+        find("file.Plan.docx")
     }
 
     /// An upload (the test seam's file, as a picked one), the same name
