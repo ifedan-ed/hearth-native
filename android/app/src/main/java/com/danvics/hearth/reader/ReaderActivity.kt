@@ -260,6 +260,14 @@ class ReaderActivity : FragmentActivity() {
         navigator?.firstVisibleElementLocator()?.text?.highlight?.trim()
     }
 
+    /** Where the book opened (the page's file) and how many times
+     *  Hearth's answer moved it after: the flows' check that a reopen
+     *  draws at once at the place this device last sent. */
+    fun openedAt(): Pair<String?, Int> = model.initial?.let { it.href.toString() } to model.movesToHearth
+
+    /** Hearth's answer to the open was taken: [openedAt]'s count is final. */
+    fun answered(): Boolean = model.answered
+
     /** Read aloud from the first words on screen. */
     private fun startAloud() {
         val nav = navigator ?: return

@@ -222,6 +222,31 @@ class LibraryFlowTest {
                 code == 200 && org.json.JSONObject(body).getJSONObject("progress").getJSONObject("position").optInt("chapter", -1) == 3
             }
 
+            // Closed and opened again once Hearth has the place: the book
+            // opens at once in chapter Two (the place this device sent),
+            // not at the open's older "She stood" first and then moved
+            // there by Hearth's answer (the kept copy forgot a place once
+            // it was sent: a second move in every reopen).
+            val before = reader()
+            Device.readShell("input keyevent 4")
+            waitFor("closed") { reader() == null }
+            compose.until("library")
+            // A place saved as the reader closed reaches Hearth first, so
+            // the reopen reads the kept copy, not a place still waiting
+            // on the device (which opened right before the fix too).
+            Thread.sleep(1500)
+            compose.onNodeWithTag("book:Harbour Lights").performClick()
+            waitFor("reopened") { reader().let { it != null && it !== before } }
+            waitFor("reopened-drawn") { firstWords() != null }
+            val opened = reader()!!.openedAt().first
+            assertTrue("reopened at $opened", opened?.endsWith("ch3.xhtml") == true)
+            waitFor("reopened-two") { firstWords()?.let { it.startsWith("Two") || it.startsWith("On the third night") } == true }
+            // Hearth's answer (the same place) has arrived and moved nothing.
+            waitFor("reopened-answered") { reader()?.answered() == true }
+            val moves = reader()!!.openedAt().second
+            assertTrue("moved $moves time(s) after the reopen", moves == 0)
+            Device.shot("reader-reopened")
+
             // Aa.
             bar()
             compose.onNodeWithTag("reader-look").performClick()

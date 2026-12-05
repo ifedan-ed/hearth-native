@@ -192,18 +192,29 @@ fi
 # LIBRARY the Library's shelf ("shelf"), a book (its id) or a book and a
 # jump to its last chapter (ID:jump). A book opens from the shelf a second
 # after the shelf is up, as a tap would (the shelf readies it meanwhile).
+# On a simulator, $shot (set for the call) names a picture of the screen
+# five seconds in, with the book drawn at the place it opened at (the app
+# jumps four seconds after its page is up), and for a jump a second one
+# at the end ("-jumped"): what each open's at-place was judged on.
 start() {
   local open= floor= wait=4
   if [ "${1:-}" = floor ]; then floor=1; else open=${1:-}; fi
   [ -n "${3:-}" ] && wait=$((4 + ${3} / 20))
-  case "${4:-}" in shelf|"") ;; *:jump) wait=10 ;; *) wait=6 ;; esac
+  case "${4:-}" in shelf|"") ;; *:jump) wait=12 ;; *) wait=6 ;; esac
   if [ -n "$sim" ]; then
     env SIMCTL_CHILD_HEARTH_TEST_ORIGIN="$origin" ${open:+SIMCTL_CHILD_HEARTH_TEST_OPEN="$open"} \
       ${floor:+SIMCTL_CHILD_HEARTH_TEST_FLOOR=1} \
       ${2:+SIMCTL_CHILD_HEARTH_TEST_NOTE="$2"} ${3:+SIMCTL_CHILD_HEARTH_TEST_TYPE="$3"} \
       ${4:+SIMCTL_CHILD_HEARTH_TEST_LIBRARY="$4"} \
       xcrun simctl launch --terminate-running-process "$udid" com.danvics.hearth >/dev/null
-    sleep "$wait"
+    if [ -n "${shot:-}" ]; then
+      sleep 5
+      xcrun simctl io "$udid" screenshot "$shot" >/dev/null 2>&1 || echo "  no picture: $shot"
+      sleep $((wait - 5))
+      case "${4:-}" in *:jump) xcrun simctl io "$udid" screenshot "${shot%.png}-jumped.png" >/dev/null 2>&1 ;; esac
+    else
+      sleep "$wait"
+    fi
     xcrun simctl terminate "$udid" com.danvics.hearth
   else
     env HEARTH_TEST_ORIGIN="$origin" HEARTH_TEST_STORAGE=1 ${open:+HEARTH_TEST_OPEN="$open"} \
@@ -288,8 +299,11 @@ budget_log "$since" >"$out/logs/budget-pdf-$device.log" 2>&1
 since=$(date "+%Y-%m-%d %H:%M:%S")
 for _ in 1 2 3 4 5; do start "" "" "" shelf; done
 if [ -n "$sim" ]; then
-  for _ in 1 2 3 4 5; do start "" "" "" 60; done
-  for _ in 1 2 3 4 5; do start "" "" "" 60:jump; done
+  # Each open's picture, numbered as the log's opens are (1-5 at the kept
+  # place, 6-10 with the jump; the log's reader-words lines say what was
+  # looked for and what was shown).
+  for i in 1 2 3 4 5; do shot="$out/shots/budget-library-$device-open-$i.png" start "" "" "" 60; done
+  for i in 6 7 8 9 10; do shot="$out/shots/budget-library-$device-open-$i.png" start "" "" "" 60:jump; done
 fi
 budget_log "$since" >"$out/logs/budget-library-$device.log" 2>&1
 
@@ -416,14 +430,23 @@ if device != "mac":
         good = sum(1 for v in landed if v == 1)
         ok &= runs > 0 and good == runs == len(landed)
         print(f"{device}: {kind}: at its place in {good} of {runs}: {'within' if runs and good == runs == len(landed) else 'OVER'}")
+    # Each open's words (test builds log them): the start of the place's
+    # against the first shown, numbered as the pictures are.
+    words = [m.group(1) for line in open(f"{logs}/budget-library-{device}.log", errors="replace")
+             if (m := re.search(r"budget reader-words open (.*)", line))]
+    for i, w in enumerate(words, 1):
+        print(f"{device}:   open {i}: {w}")
 # Where a book's open and a chapter jump spend their time: each step's
 # median time from the start (the book read, the publication, the
-# navigator made, Readium's move returned).
+# navigator made, Readium's move returned, Readium's first place told;
+# the open ends when the page answers with its words).
 for kind in ("open", "jump"):
-    for step in ("book", "publication", "navigator", "go"):
+    for step in ("book", "publication", "navigator", "go", "located"):
         vals = values("library", rf"budget reader-step {kind}-{step} ms=([\d.]+)")
         if vals:
-            print(f"{device}:   {kind}: {step} by median {statistics.median(vals):.1f} ms")
+            # Not every open has every step (a go only when Hearth's place
+            # moved the page): how many had it, beside the median.
+            print(f"{device}:   {kind}: {step} by median {statistics.median(vals):.1f} ms ({len(vals)} of them)")
 # Where a cold start's time goes: the app's own part (from its first code
 # to the rows), and in it the core's making and the resume from the cache.
 root = values("cold", r"budget start-step root ms=([\d.]+)")

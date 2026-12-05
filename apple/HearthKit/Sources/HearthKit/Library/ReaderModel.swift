@@ -45,6 +45,44 @@ public struct AloudStart: Equatable, Sendable {
     }
 }
 
+/// Where an open or a jump first drew, against where it was to go: the
+/// start of the place's words, the first words shown, and whether they
+/// agree. Test builds log the words (ReaderScreen); the budgets only
+/// whether it landed.
+public struct ReaderLanding: Equatable, Sendable {
+    /// "open" or "jump".
+    public let what: String
+    /// The start of the place's words (empty: no words to find).
+    public let wanted: String
+    /// The first words shown.
+    public let shown: String
+    public let atPlace: Bool
+
+    /// How much of the place's words an open compares.
+    static let compared = 24
+
+    /// Whether `shown` (the first element on screen, often a whole
+    /// paragraph) starts at the place whose words are `quote`: the
+    /// shown words hold the start of the place's, up to as many
+    /// characters as either has. A place's quote runs past its element
+    /// (a line's worth, from Hearth's text of the chapter), so a short
+    /// first element, a heading such as "Two: The Lamp", holds only its
+    /// own part of it ("Two: The Lamp\nOn the third…"). White space is
+    /// compared loosely: the page and Hearth's text break lines apart.
+    static func starts(_ shown: String, at quote: String) -> Bool {
+        let want = loose(quote)
+        guard !want.isEmpty else { return true }
+        let seen = loose(shown)
+        guard !seen.isEmpty else { return false }
+        return seen.contains(want.prefix(min(compared, seen.count)))
+    }
+
+    /// Runs of white space as one space, none at the ends.
+    public static func loose(_ s: String) -> String {
+        s.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    }
+}
+
 /// A highlight with the words the drawn page finds it by.
 public struct ReaderMarkQuote: Equatable, Sendable {
     public let mark: BookMark
@@ -107,6 +145,8 @@ public final class ReaderModel {
     @ObservationIgnored private var jumpTarget: Int?
     /// The jump was drawn: its place is checked with the page's words.
     @ObservationIgnored private var jumpPending = false
+    /// Told each open's and jump's landing (test builds log the words).
+    @ObservationIgnored public var landed: ((ReaderLanding) -> Void)?
 
     /// `saveDelay`: the pause after the last move before the place is
     /// saved (800 ms: a page turned through quickly saves once).
@@ -209,10 +249,13 @@ public final class ReaderModel {
                               fragment: entry.fragment.isEmpty ? nil : entry.fragment)
     }
 
-    /// The page came to a place (drawn first, turned, jumped to): ends the
-    /// open's or a jump's budget at once, before the page's words are
-    /// read (``moved``).
-    public func drawn() {
+    /// The page came to a place (drawn first, turned, jumped to) and
+    /// answered with its first words: ends the open's or a jump's budget.
+    /// Ended here, with the words read (``moved``), not when Readium
+    /// first tells a location: at a chapter's start it tells the place
+    /// it was asked for before the chapter is loaded, and the words came
+    /// half a second later (iPhone budgets: 120 ms opens, not at place).
+    func drawn() {
         let now = ContinuousClock.now
         if let t = openedAt {
             openedAt = nil
@@ -277,16 +320,24 @@ public final class ReaderModel {
     /// holds them) on its page, a jump on its chapter's page. Logged with
     /// the budgets, so a quick open that lands elsewhere does not pass.
     private func checkLanding(first: Bool, readingIndex: Int, words: String?) {
+        let shown = words ?? ""
         if first, let opening {
-            let want = opening.quote.map { String($0.highlight.prefix(24)) } ?? ""
-            let ok = readingIndex == opening.readingIndex && (want.isEmpty || (words ?? "").contains(want))
-            budgets.readerLanded("open", atPlace: ok)
+            let want = opening.quote?.highlight ?? ""
+            let ok = readingIndex == opening.readingIndex && ReaderLanding.starts(shown, at: want)
+            land(ReaderLanding(what: "open", wanted: String(ReaderLanding.loose(want).prefix(ReaderLanding.compared)),
+                               shown: shown, atPlace: ok))
         }
         if jumpPending, let target = jumpTarget {
             jumpPending = false
             jumpTarget = nil
-            budgets.readerLanded("jump", atPlace: readingIndex == target)
+            land(ReaderLanding(what: "jump", wanted: "", shown: shown, atPlace: readingIndex == target))
         }
+    }
+
+    /// A landing to the budgets, and to the test builds' log.
+    private func land(_ l: ReaderLanding) {
+        budgets.readerLanded(l.what, atPlace: l.atPlace)
+        landed?(l)
     }
 
     /// The pause before a save: none for a zero delay, otherwise the

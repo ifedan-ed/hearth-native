@@ -306,6 +306,36 @@ struct ReaderModelTests {
         #expect(seen.value.contains(.readerLanded("open", atPlace: false)))
     }
 
+    /// A place at a chapter's heading: the page's first element is the
+    /// heading alone, while the place's quote runs on into the next
+    /// paragraph (Hearth's text joins them with a line break). It landed
+    /// (before, the first 24 characters of the quote were looked for in
+    /// the heading's 13, and the open counted as not at its place).
+    @Test func anOpenAtAHeadingIsLanded() async {
+        let seen = Box<[BudgetMeasurement]>([])
+        let core = FakeCore()
+        core.keptBook = harbour(place: .epub(chapter: 3, readingIndex: 2, at: 0, offset: 0))
+        core.placeQuote = TextQuote(before: "", highlight: "Two: The Lamp\nOn the third night Nell brought", after: " her")
+        let r = reader(core, seen)
+        let landings = Box<[ReaderLanding]>([])
+        r.landed = { landings.value.append($0) }
+        await r.open()
+        r.moved(readingIndex: 2, progression: 0, words: "Two: The Lamp", before: nil)
+        #expect(seen.value.contains(.readerLanded("open", atPlace: true)))
+        #expect(landings.value == [ReaderLanding(what: "open", wanted: "Two: The Lamp On the thi",
+                                                 shown: "Two: The Lamp", atPlace: true)])
+    }
+
+    /// The words are compared from the place's start, loosely as to white
+    /// space, and a page with no words shown is not at a place with some.
+    @Test func landingComparesThePlacesStartWithTheWordsShown() {
+        #expect(ReaderLanding.starts("She stood and watched it for a long time.", at: "She stood and  watched it\nfor a long"))
+        #expect(ReaderLanding.starts("Two: The Lamp", at: "Two: The Lamp\nOn the third"))
+        #expect(!ReaderLanding.starts("The town woke before the sun did.", at: "She stood and watched it"))
+        #expect(!ReaderLanding.starts("", at: "She stood"))
+        #expect(ReaderLanding.starts("Anything", at: ""))
+    }
+
     @Test func readAloudStartsAtTheFirstWordsOnScreen() async {
         let core = FakeCore()
         core.keptBook = harbour(place: .start)
