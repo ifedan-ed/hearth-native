@@ -229,7 +229,9 @@ printf '%s\n' "${HN_SWIFT_TEST_ARGS:-}" > "$stage/ci/eas/swift-test-args.txt"
 # testLibrary"): full-iphone narrowed to those modes and tests, without
 # the budgets (ci/eas/job.sh), so a fix can be tried in minutes and the
 # four modes can run as four jobs side by side; HN_UI_MODES=budgets runs
-# the speed budgets alone. Only full-iphone reads them.
+# the speed budgets alone, HN_UI_MODES=webreader the budgets' web reader
+# step alone (Safari timing Hearth's web reader; no app built, about a
+# quarter of a budgets run). Only full-iphone reads them.
 if { [ -n "${HN_UI_MODES:-}" ] || [ -n "${HN_UI_TESTS:-}" ]; } && [ "$job" != full-iphone ]; then
   echo "HN_UI_MODES and HN_UI_TESTS are for full-iphone only; $job does not read them" >&2
   exit 2

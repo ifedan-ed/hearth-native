@@ -1,9 +1,10 @@
 #!/bin/bash
-# ci/apple/ui-tests.sh DEVICE [ui|budgets] - the Apple full lane on one
-# device, on a Mac (.github/workflows/apple.yml, job full): DEVICE is
-# iphone, ipad or mac; "ui" runs the UI tests and screenshots, "budgets"
-# the speed budgets (separate steps, so a run shows which one failed);
-# both when no part is given.
+# ci/apple/ui-tests.sh DEVICE [ui|budgets|webreader] - the Apple full lane
+# on one device, on a Mac (.github/workflows/apple.yml, job full): DEVICE
+# is iphone, ipad or mac; "ui" runs the UI tests and screenshots,
+# "budgets" the speed budgets (separate steps, so a run shows which one
+# failed); both when no part is given. "webreader" (a simulator) is the
+# budgets' web reader step alone, for work on it.
 #
 #   - starts the stand-in Hearth (from the core's build, .work/apple-core);
 #   - builds the app and its UI tests once (build-for-testing);
@@ -30,7 +31,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/../.."
 root=$PWD
-device=${1:?usage: ci/apple/ui-tests.sh iphone|ipad|mac [ui|budgets]}
+device=${1:?usage: ci/apple/ui-tests.sh iphone|ipad|mac [ui|budgets|webreader]}
 part=${2:-all}
 out=${HN_OUT:-$root/.work/apple-ui}
 mkdir -p "$out/shots" "$out/results" "$out/logs"
@@ -75,6 +76,98 @@ fresh_standin() {
 }
 fresh_standin
 trap 'kill $standin 2>/dev/null' EXIT
+
+# The web reader on the same simulator (iPhone and iPad): "never slower
+# than the web" judged on one machine. Hearth's web app as its built-in
+# Hearth (HEARTH_HOST) serves it, fetched here (ci/apple/web-app.py: the
+# built files only), served by a fresh stand-in (--web, with its request
+# trace in logs/standin.log), so the book, its place and chapter, the
+# server and the machine are the native open's. Safari opens the
+# Library's page with its timing script (core/crates/standin/src/web.rs):
+# a second after Continue reading is up it clicks the book and reports
+# when the words shown start at the place. Six opens, each a fresh page
+# (its own ?run=N) in Safari started afresh, as the app is; the first not
+# counted (Safari's first start and the files into its cache, as the
+# native's first start is not counted). Every open is tried, a failed one
+# too: each is independent, and the log then says of each where it
+# stopped. Each open's picture is shots/budget-webreader-DEVICE-open-N.png
+# (0 the uncounted one). When the app cannot be fetched or an open has no
+# time, the log says why and the open has no web figure to be judged
+# against: the budgets fail, plainly, never against an older figure.
+#
+# The log's lines: "budget web-app" (the build timed), "budget
+# web-first-open" (open 0), "budget web-book-open" (opens 1 to 5, each
+# its first report: the time, at its place or not, what the timed
+# stretch saw), "budget web-error" (an open with no report: whether the
+# stand-in served its page, the stages its page reached, its errors).
+web_reader() {
+  step "budgets ($device): the web reader in Safari"
+  web_log=$out/logs/budget-webreader-$device.log
+  : >"$web_log"
+  local host web_dir i
+  host=$(sed -n 's/^HEARTH_HOST = //p' "$root/apple/Config/Hearth.xcconfig")
+  web_dir=$root/.work/web-app
+  rm -rf "$web_dir"
+  if ! python3 "$root/ci/apple/web-app.py" "https://$host" "$web_dir" >"$out/logs/web-app-$device.log" 2>&1; then
+    sed 's/^/  /' "$out/logs/web-app-$device.log"
+    echo "budget web-error Hearth's web app could not be fetched from https://$host (logs/web-app-$device.log)" >>"$web_log"
+    return
+  fi
+  sed 's/^/  /' "$out/logs/web-app-$device.log"
+  sed 's/^/budget web-app /' "$out/logs/web-app-$device.log" >>"$web_log"
+  HEARTH_STANDIN_TRACE=1 fresh_standin --web "$web_dir"
+  # records N: what the stand-in and open N's page recorded, oldest
+  # first ("served" by the stand-in; the page's "stage", "error" and
+  # "open" reports). opened N: how many "open" reports it made (one per
+  # page; a tab Safari restores and loads again reports with its own old
+  # N, and only an open's first report is used).
+  records() { curl -fsS "$origin/standin/web-timing" | jq -c --arg n "$1" '[.timings[] | select(.run == $n)]'; }
+  opened() { records "$1" | jq '[.[] | select(.kind == "open")] | length'; }
+  if [ "$(curl -fsS "$origin/standin/web-timing" | jq '.timings | length' 2>/dev/null)" != 0 ]; then
+    echo "budget web-error the stand-in did not start with the web app (logs/standin.log)" >>"$web_log"
+    fresh_standin
+    return
+  fi
+  xcrun simctl terminate "$udid" com.apple.mobilesafari 2>/dev/null
+  for i in 0 1 2 3 4 5; do
+    xcrun simctl openurl "$udid" "$origin/files/library?time=open&run=$i"
+    # The page reports within about 12 s (20 s for its card, at most);
+    # twenty-five allowed.
+    for _ in $(seq 1 125); do [ "$(opened "$i")" -gt 0 ] && break; sleep 0.2; done
+    xcrun simctl io "$udid" screenshot "$out/shots/budget-webreader-$device-open-$i.png" >/dev/null 2>&1
+    xcrun simctl terminate "$udid" com.apple.mobilesafari
+    # An open with no report: why, from what was recorded of it.
+    [ "$(opened "$i")" -gt 0 ] || records "$i" | jq -r --arg n "$i" '
+      "budget web-error open \($n): no report in 25 s; " +
+      (if any(.[]; .kind == "served") then "its page was served" else "the stand-in never served its page" end) +
+      "; stages: " + ([.[] | select(.kind == "stage") | .stage + (if .visible then "(\(.visible))" else "" end)] | join(", ") | if . == "" then "none" else . end) +
+      ([.[] | select(.kind == "stage" and .stage == "page") | "; browser \(.agent), \(.size)"] | first // "") +
+      "; errors: " + ([.[] | select(.kind == "error") | "\(.message) at \(.where)"] | join(" | ") | if . == "" then "none" else . end)' >>"$web_log"
+  done
+  # One line for each open that reported, its first report: open 0 apart
+  # (not counted), 1 to 5 as the summary reads them.
+  curl -fsS "$origin/standin/web-timing" | jq -r '.timings as $t | range(0; 6) | tostring as $n |
+    [$t[] | select(.run == $n and .kind == "open")][0] | select(. != null) |
+    (if $n == "0" then "budget web-first-open " else "budget web-book-open " end) +
+    (if .ms then "ms=\(.ms) painted-ms=\(.painted) " else "" end) +
+    "at-place=\(if .atPlace then 1 else 0 end) words=\(.words // "") top=\(.top // "") column-ms=\(.columnAt // "")" +
+    " words-ms=\(.wordsAt // "") frames=\(.frames // "") error=\(.error // "")" +
+    (if .labels then " buttons=\(.labels | join("|"))" else "" end)' >>"$web_log"
+  # The later budgets on a plain stand-in, as before.
+  fresh_standin
+}
+
+# HN_UI_MODES=webreader (ci/eas-run.sh, ci/eas/job.sh): the web reader's
+# step alone, for work on it: no app is built and nothing else is timed.
+# Its log is printed; it fails unless the five counted opens were timed
+# at their place. The budgets part runs the same step with the rest.
+if [ "$part" = webreader ]; then
+  [ -n "$sim" ] || { echo "the web reader's step is for the simulators" >&2; exit 2; }
+  web_reader
+  sed 's/^/  /' "$out/logs/budget-webreader-$device.log"
+  [ "$(grep -c '^budget web-book-open ms=.* at-place=1 ' "$out/logs/budget-webreader-$device.log")" = 5 ]
+  exit
+fi
 
 # The optimised build (Release) with the test settings of Config/CI.xcconfig:
 # the UI tests and the budgets' plain starts use one and the same app (the
@@ -308,62 +401,7 @@ if [ -n "$sim" ]; then
 fi
 budget_log "$since" >"$out/logs/budget-library-$device.log" 2>&1
 
-# The web reader on the same simulator (iPhone and iPad): "never slower
-# than the web" judged on one machine. Hearth's web app as its built-in
-# Hearth (HEARTH_HOST) serves it, fetched here (ci/apple/web-app.py: the
-# built files only), served by a fresh stand-in (--web), so the book,
-# its place and chapter, the server and the machine are the native
-# open's. Safari opens the Library's page with its timing script
-# (core/crates/standin/src/web.rs): a second after Continue reading is
-# up it clicks the book and reports when the words shown start at the
-# place. Six opens, Safari started afresh for each as the app is; the
-# first not counted (Safari's first start and the files into its cache,
-# as the native's first start is not counted). Each open's picture is
-# shots/budget-webreader-DEVICE-open-N.png (0 the uncounted one). When
-# the app cannot be fetched or Safari reports nothing, the log says so and
-# the open has no web figure to be judged against: the budgets fail,
-# plainly, never against an older figure.
-if [ -n "$sim" ]; then
-  step "budgets ($device): the web reader in Safari"
-  web_log=$out/logs/budget-webreader-$device.log
-  : >"$web_log"
-  host=$(sed -n 's/^HEARTH_HOST = //p' "$root/apple/Config/Hearth.xcconfig")
-  web_dir=$root/.work/web-app
-  rm -rf "$web_dir"
-  if python3 "$root/ci/apple/web-app.py" "https://$host" "$web_dir" >"$out/logs/web-app-$device.log" 2>&1; then
-    sed 's/^/  /' "$out/logs/web-app-$device.log"
-    sed 's/^/budget web-app /' "$out/logs/web-app-$device.log" >>"$web_log"
-    fresh_standin --web "$web_dir"
-    # reported N: how many reports open N's page made (each page posts
-    # once, with its ?run=N; a tab Safari restores and loads again posts
-    # with its own old N, and only an open's first report is used).
-    reported() { curl -fsS "$origin/standin/web-timing" | jq --arg n "$1" '[.timings[] | select(.run == $n)] | length'; }
-    if [ "$(reported 0 2>/dev/null)" != 0 ]; then
-      echo "budget web-error the stand-in did not start with the web app (logs/standin.log)" >>"$web_log"
-    else
-      xcrun simctl terminate "$udid" com.apple.mobilesafari 2>/dev/null
-      for i in 0 1 2 3 4 5; do
-        xcrun simctl openurl "$udid" "$origin/files/library?time=open&run=$i"
-        # The page reports within about 12 s (20 s for its card, at
-        # most); twenty-five allowed.
-        for _ in $(seq 1 125); do [ "$(reported "$i")" -gt 0 ] && break; sleep 0.2; done
-        xcrun simctl io "$udid" screenshot "$out/shots/budget-webreader-$device-open-$i.png" >/dev/null 2>&1
-        xcrun simctl terminate "$udid" com.apple.mobilesafari
-        [ "$(reported "$i")" -gt 0 ] || { echo "budget web-error open $i: Safari's page reported nothing in 25 s" >>"$web_log"; break; }
-      done
-      # One line for each counted open (1 to 5), its first report.
-      curl -fsS "$origin/standin/web-timing" | jq -r '.timings as $t | range(1; 6) | tostring as $n |
-        [$t[] | select(.run == $n)][0] | select(. != null) |
-        "budget web-book-open " + (if .ms then "ms=\(.ms) painted-ms=\(.painted) " else "" end) +
-        "at-place=\(if .atPlace then 1 else 0 end) words=\(.words // "") error=\(.error // "")"' >>"$web_log"
-    fi
-    # The later budgets on a plain stand-in, as before.
-    fresh_standin
-  else
-    sed 's/^/  /' "$out/logs/web-app-$device.log"
-    echo "budget web-error Hearth's web app could not be fetched from https://$host (logs/web-app-$device.log)" >>"$web_log"
-  fi
-fi
+if [ -n "$sim" ]; then web_reader; fi
 
 # The transfer budgets (N1): one plain start that downloads the stand-in's
 # 64 MiB /Documents/Film.mp4 and uploads it again, through the background
@@ -473,8 +511,10 @@ web_open = None
 if device != "mac":
     web_lines = [line.rstrip("\n") for line in open(f"{logs}/budget-webreader-{device}.log", errors="replace")]
     for line in web_lines:
-        if line.startswith("budget web-app ") or line.startswith("budget web-error "):
+        if line.startswith(("budget web-app ", "budget web-error ")):
             print(f"{device}: the web reader: {line.split(' ', 2)[2]}")
+        elif line.startswith("budget web-first-open "):
+            print(f"{device}: the web reader: open 0 (not counted): {line[len('budget web-first-open '):]}")
     web_vals = values("webreader", r"budget web-book-open ms=([\d.]+)")
     web_painted = values("webreader", r"budget web-book-open ms=[\d.]+ painted-ms=([\d.]+)")
     web_landed = values("webreader", r"budget web-book-open .*at-place=(\d)")

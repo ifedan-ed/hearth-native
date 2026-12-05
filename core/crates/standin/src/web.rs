@@ -11,11 +11,14 @@
 //!   - `/files/library` and `/reader/<id>`: the app's page with demo's
 //!     boot data in place of the signed-out one, and a session cookie
 //!     (the web sends no bearer token; [`token_of`] reads the cookie);
-//!   - `/files/library?time=open`: the same page with a timing script
-//!     ([`TIMING`]): a second after "Continue reading" is drawn it clicks
-//!     the book, as a person does, and reports how long until the words
-//!     shown start at the book's place (`POST /standin/web-timing`; the
-//!     job reads them with `GET /standin/web-timing`).
+//!   - `/files/library?time=open&run=N`: the same page with a timing
+//!     script ([`TIMING`]): a second after "Continue reading" is drawn it
+//!     clicks the book, as a person does, and reports how long until the
+//!     words shown start at the book's place (`POST /standin/web-timing`;
+//!     the job reads them with `GET /standin/web-timing`). On the way it
+//!     reports each stage it reaches, and a watcher ([`WATCH`]) reports
+//!     any error in the page, so an open that never ends says where it
+//!     stopped; the stand-in itself records that it served open N's page.
 //!
 //! Every other address keeps the stand-in's plain page, which the apps'
 //! UI tests read (the Mac's Library opens books in a web view at
@@ -75,7 +78,9 @@ impl WebApp {
     /// The web app's own answers: its files and its pages. None for any
     /// other request. `signed_in` is demo's boot (main.rs `boot`), `place`
     /// the book's place's first words and `title` its title (the timing
-    /// script looks for both).
+    /// script looks for both). A timed page served is recorded in
+    /// `reports` (`{"run", "kind": "served"}`), beside what the page
+    /// itself reports: an open with nothing more never ran its scripts.
     pub(crate) fn route(
         &self,
         m: &Method,
@@ -83,6 +88,7 @@ impl WebApp {
         signed_in: Value,
         place: &str,
         title: &str,
+        reports: &mut Vec<Value>,
     ) -> Option<Answer> {
         if *m != Method::Get {
             return None;
@@ -97,6 +103,10 @@ impl WebApp {
             return None;
         }
         let timed = url.query_pairs().any(|(k, v)| k == "time" && v == "open");
+        if timed {
+            let run = url.query_pairs().find(|(k, _)| k == "run").map(|(_, v)| v.into_owned());
+            reports.push(json!({"run": run, "kind": "served"}));
+        }
         Some(self.page(signed_in, timed.then_some((place, title))))
     }
 
@@ -122,8 +132,11 @@ impl WebApp {
         )
     }
 
-    /// The app's page signed in as demo, with the timing script when asked
-    /// (the book's place's words and title).
+    /// The app's page signed in as demo, with the watcher and the timing
+    /// script when asked (the book's place's words and title). The
+    /// watcher is a script of its own, ahead of the timing one: an error
+    /// that stops the timing script before it runs (a syntax error, which
+    /// cost a whole simulator run) still reaches the job through it.
     fn page(&self, signed_in: Value, timing: Option<(&str, &str)>) -> Answer {
         let mut boot = signed_in;
         // The web is signed in by its cookie, never by a token in the page;
@@ -143,7 +156,7 @@ impl WebApp {
             let script = TIMING
                 .replace("__PLACE__", &json!(place).to_string().replace('<', "\\u003c"))
                 .replace("__TITLE__", &json!(title).to_string().replace('<', "\\u003c"));
-            html = html.replacen("</body>", &format!("<script>{script}</script></body>"), 1);
+            html = html.replacen("</body>", &format!("<script>{WATCH}</script><script>{script}</script></body>"), 1);
         }
         let len = html.len();
         Response::new(
@@ -176,9 +189,10 @@ pub(crate) fn token_of(headers: &[(String, String)]) -> String {
         .unwrap_or_default()
 }
 
-/// The timings' controls: `POST /standin/web-timing` (the page's report,
-/// kept as sent) and `GET /standin/web-timing` (all of them, oldest
-/// first). None for any other request.
+/// The timings' controls: `POST /standin/web-timing` (the page's reports,
+/// kept as sent: its stages, its errors and its open's time) and `GET
+/// /standin/web-timing` (all of them with the stand-in's own "served"
+/// records, oldest first). None for any other request.
 pub(crate) fn timings(m: &Method, path: &str, body: &str, kept: &mut Vec<Value>) -> Option<Answer> {
     if path != "/standin/web-timing" {
         return None;
@@ -220,38 +234,65 @@ fn content_type(name: &str) -> &'static str {
     }
 }
 
+/// The watcher, a script of its own ahead of [`TIMING`] on the timed page:
+/// it reports (`POST /standin/web-timing`, with the page's ?run=N) that
+/// the page ran, in which browser, at what size and whether it is shown
+/// (a hidden page's frames and timers are held back), each change of
+/// that, and the page's errors (the first twenty: an app that keeps
+/// failing must not flood the stand-in). Kept apart from the timing
+/// script so that one's own errors, a syntax error included, are seen.
+const WATCH: &str = r#"(() => {
+  const run = new URLSearchParams(location.search).get('run')
+  const post = (o) => fetch('/standin/web-timing', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ run, at: Math.round(performance.now()), ...o }), keepalive: true }).catch(() => {})
+  let errors = 0
+  const error = (message, where) => { if (errors++ < 20) post({ kind: 'error', message, where }) }
+  addEventListener('error', (e) => error(String(e.message), (e.filename || '') + ':' + (e.lineno || 0) + ':' + (e.colno || 0)))
+  addEventListener('unhandledrejection', (e) => error('unhandled rejection: ' + String(e.reason && (e.reason.stack || e.reason)), ''))
+  post({ kind: 'stage', stage: 'page', agent: navigator.userAgent, size: innerWidth + 'x' + innerHeight, visible: document.visibilityState })
+  addEventListener('visibilitychange', () => post({ kind: 'stage', stage: 'visibility', visible: document.visibilityState }))
+})()"#;
+
 /// The timing script of `/files/library?time=open&run=N`, run in the page
-/// as it loads; each report carries N. It waits for the Library's "Continue reading" card of the book
-/// (__TITLE__), then a second more, as the native budget taps a second
-/// after its shelf is up (the web readies its reader meanwhile, warm.ts,
-/// as the app readies the book). It clicks the card and, each frame,
-/// looks at the first block of the book's text on screen: the open ends
-/// in the frame where that block starts with the place's words
-/// (__PLACE__) and its first character's box is at the column's top
-/// (within 2 px), the web's own way of showing a place (Epub.tsx
-/// showOffset scrolls the place's character's box to the top). The stand-in's place is a paragraph's start, so its words are
-/// that block's first.
+/// as it loads; each report carries N. It waits for the Library's
+/// "Continue reading" card of the book (__TITLE__), then a second more,
+/// as the native budget taps a second after its shelf is up (the web
+/// readies its reader meanwhile, warm.ts, as the app readies the book).
+/// It clicks the card and, each frame, looks at the first block of the
+/// book's text on screen: the open ends in the frame where that block
+/// starts with the place's words (__PLACE__) and its first character's
+/// box is at the column's top (within 2 px), the web's own way of showing
+/// a place (Epub.tsx showOffset scrolls the place's character's box to
+/// the top). The stand-in's place is a paragraph's start, so its words
+/// are that block's first.
 ///
 /// `ms` is that frame's start (the words laid out at the place), within
 /// a frame (about 16 ms) of when they were; `painted` the next frame's,
 /// when they are on the screen. Not at its place within 10 s: reported
 /// with the words shown and no time, never as a time.
+///
+/// Stages before the click are posted as they are reached ("script",
+/// "card"); nothing is posted between the click and the place, so the
+/// timed stretch carries no work of the timing's own: what happened in
+/// it (when the reader's column appeared, when it first showed words,
+/// how many frames ran) comes with the open's report, a failed one too.
 const TIMING: &str = r#"(() => {
   const place = __PLACE__, title = __TITLE__
   // The job's number for this open (?run=N), so a tab the browser
   // restores and loads again is never counted as another open.
   const run = new URLSearchParams(location.search).get('run')
-  const post = (o) => fetch('/standin/web-timing', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ run, ...o }), keepalive: true })
+  const post = (o) => fetch('/standin/web-timing', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ run, at: Math.round(performance.now()), ...o }), keepalive: true }).catch(() => {})
+  const stage = (name, o) => post({ kind: 'stage', stage: name, ...o })
   const frame = () => new Promise((r) => requestAnimationFrame(r))
+  // The reader's column and the first block of the book's text on it.
   const shown = () => {
     const sc = document.querySelector('.reader-scroll'), page = document.querySelector('.reader-page.epub')
-    if (!sc || !page) return null
+    if (!sc || !page) return { column: !!sc, page: !!page }
     const top = sc.getBoundingClientRect().top
     for (const el of page.querySelectorAll('h1,h2,h3,h4,h5,h6,p,li,blockquote,pre')) {
       const r = el.getBoundingClientRect()
-      if (r.height > 0 && r.bottom > top + 1) return { text: el.textContent.replace(/\s+/g, ' ').trim(), top: first(el) - top }
+      if (r.height > 0 && r.bottom > top + 1) return { column: true, page: true, text: el.textContent.replace(/\s+/g, ' ').trim(), top: first(el) - top }
     }
-    return null
+    return { column: true, page: true }
   }
   // first is the top of a block's first character's box: where the web
   // puts a place (its line's text at the column's top; the block's own
@@ -268,32 +309,42 @@ const TIMING: &str = r#"(() => {
     }
     return el.getBoundingClientRect().top
   }
-  const run = async () => {
+  const time = async () => {
     const t0 = performance.now()
+    stage('script', { visible: document.visibilityState })
     const label = 'Continue ' + title
-    const find = () => [...document.querySelectorAll('button[aria-label]')].find((b) => b.getAttribute('aria-label') === label)
+    const buttons = () => [...document.querySelectorAll('button[aria-label]')]
+    const find = () => buttons().find((b) => b.getAttribute('aria-label') === label)
     let card
     while (!(card = find())) {
-      if (performance.now() - t0 > 20000) return post({ kind: 'open', error: 'no Continue reading card for ' + title + ' in 20 s' })
+      if (performance.now() - t0 > 20000) {
+        return post({ kind: 'open', error: 'no Continue reading card for ' + title + ' in 20 s', path: location.pathname, labels: buttons().slice(0, 12).map((b) => b.getAttribute('aria-label')) })
+      }
       await frame()
     }
     const shelf = performance.now() - t0
+    stage('card', { shelf, visible: document.visibilityState })
     await new Promise((r) => setTimeout(r, 1000))
     const start = performance.now()
     card.click()
-    let s = null
+    // What the timed stretch saw, for the report (no posts inside it).
+    let s = null, frames = 0, column = null, words = null
     for (;;) {
       await frame()
+      frames++
       s = shown()
-      if (s && s.text.startsWith(place) && Math.abs(s.top) < 2) break
-      if (performance.now() - start > 10000) {
-        return post({ kind: 'open', atPlace: false, place, words: s ? s.text.slice(0, 48) : '', top: s ? s.top : null, error: 'not at its place in 10 s' })
+      const now = performance.now() - start
+      if (s.column && column === null) column = now
+      if (s.text && words === null) words = now
+      if (s.text && s.text.startsWith(place) && Math.abs(s.top) < 2) break
+      if (now > 10000) {
+        return post({ kind: 'open', atPlace: false, place, words: s.text ? s.text.slice(0, 48) : '', top: s.top ?? null, error: 'not at its place in 10 s', path: location.pathname, column: s.column, page: s.page, columnAt: column, wordsAt: words, frames, visible: document.visibilityState })
       }
     }
     const ms = performance.now() - start
     await frame()
-    post({ kind: 'open', ms, painted: performance.now() - start, shelf, atPlace: true, place, words: s.text.slice(0, 48), top: s.top })
+    post({ kind: 'open', ms, painted: performance.now() - start, shelf, atPlace: true, place, words: s.text.slice(0, 48), top: s.top, columnAt: column, wordsAt: words, frames })
   }
-  if (document.readyState === 'loading') addEventListener('DOMContentLoaded', run)
-  else run()
+  if (document.readyState === 'loading') addEventListener('DOMContentLoaded', time)
+  else time()
 })()"#;

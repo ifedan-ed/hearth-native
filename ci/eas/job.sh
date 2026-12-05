@@ -124,6 +124,13 @@ full_iphone() {
       ci/apple/ui-tests.sh iphone budgets || rc=1
       return $rc
     fi
+    # HN_UI_MODES=webreader: the budgets' web reader step alone (Safari
+    # timing Hearth's web reader on the simulator), for work on it.
+    if [ "${HN_UI_MODES:-}" = webreader ]; then
+      echo "narrowed: the web reader's step only"
+      ci/apple/ui-tests.sh iphone webreader || rc=1
+      return $rc
+    fi
     echo "narrowed: modes '${HN_UI_MODES:-all}', tests '${HN_UI_TESTS:-all}'"
     ci/apple/ui-tests.sh iphone ui || rc=1
     return $rc

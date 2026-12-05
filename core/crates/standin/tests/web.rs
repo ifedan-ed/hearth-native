@@ -86,9 +86,15 @@ fn the_web_app_is_served_signed_in_and_times_the_open() {
     assert!(call(&s.1, "GET", "/reader/60", "", "").2.contains(r#""signedIn":true"#));
     assert!(!call(&s.1, "GET", "/notes", "", "").2.contains("signedIn"));
 
-    // The timed page carries the book's place's words and its title.
-    let (_, _, timed) = call(&s.1, "GET", "/files/library?time=open", "", "");
+    // The timed page carries the book's place's words and its title, and
+    // the watcher ahead of the timing script; the stand-in records that
+    // it served open 4's page.
+    let (_, _, timed) = call(&s.1, "GET", "/files/library?time=open&run=4", "", "");
     assert!(timed.contains(r#""She stood and watched it"#) && timed.contains(r#""Harbour Lights""#), "{timed}");
+    let scripts = inline_scripts(&timed);
+    assert_eq!(scripts.len(), 2, "the watcher and the timing script: {timed}");
+    assert!(scripts[0].contains("addEventListener('error'"), "the watcher first: {}", scripts[0]);
+    assert!(scripts[1].contains("card.click()"), "then the timing: {}", scripts[1]);
 
     // Built files, cached; nothing outside assets/.
     let (status, head, js) = call(&s.1, "GET", "/assets/index-AbCd1234.js", "", "");
@@ -108,13 +114,64 @@ fn the_web_app_is_served_signed_in_and_times_the_open() {
     assert!(settings.contains(r#""fontSize":18"#) && settings.contains(r#""flow":"scroll""#), "{settings}");
     assert_eq!(call(&s.1, "GET", "/api/v1/reader/library", "", "").0, 401);
 
-    // The page's reports, kept as sent, listed oldest first.
-    let report = r#"{"kind":"open","ms":120.5,"atPlace":true}"#;
-    assert_eq!(call(&s.1, "POST", "/standin/web-timing", "Content-Type: application/json\r\n", report).0, 204);
+    // The page's reports (a stage, an error, the open), kept as sent and
+    // listed oldest first after the stand-in's own record of the page.
+    for report in [
+        r#"{"run":"4","kind":"stage","stage":"card"}"#,
+        r#"{"run":"4","kind":"error","message":"SyntaxError","where":"page:1:2"}"#,
+        r#"{"run":"4","kind":"open","ms":120.5,"atPlace":true}"#,
+    ] {
+        assert_eq!(call(&s.1, "POST", "/standin/web-timing", "Content-Type: application/json\r\n", report).0, 204);
+    }
     assert_eq!(call(&s.1, "POST", "/standin/web-timing", "", "not json").0, 400);
     let (_, _, kept) = call(&s.1, "GET", "/standin/web-timing", "", "");
     let kept: serde_json::Value = serde_json::from_str(&kept).unwrap();
-    assert_eq!(kept, serde_json::json!({"timings": [{"kind": "open", "ms": 120.5, "atPlace": true}]}));
+    assert_eq!(
+        kept,
+        serde_json::json!({"timings": [
+            {"run": "4", "kind": "served"},
+            {"run": "4", "kind": "stage", "stage": "card"},
+            {"run": "4", "kind": "error", "message": "SyntaxError", "where": "page:1:2"},
+            {"run": "4", "kind": "open", "ms": 120.5, "atPlace": true},
+        ]})
+    );
+}
+
+/// The page scripts written into the page (no `src`), in order.
+fn inline_scripts(page: &str) -> Vec<&str> {
+    page.split("<script>").skip(1).map(|s| s.split("</script>").next().unwrap()).collect()
+}
+
+/// The names a script declares at its top level: its lines indented by
+/// two spaces (the body of its one arrow function) that start `const` or
+/// `let`, each `name =` of the line (`const a = 1, b = 2`).
+fn top_level_names(script: &str) -> Vec<String> {
+    script
+        .lines()
+        .filter_map(|l| l.strip_prefix("  ").filter(|l| !l.starts_with(' ')))
+        .filter_map(|l| l.strip_prefix("const ").or_else(|| l.strip_prefix("let ")))
+        .flat_map(|decl| decl.split(", ").filter_map(|part| part.split_once(" = ").map(|(n, _)| n.trim().to_string())))
+        .collect()
+}
+
+/// The timed page's scripts must parse in a browser: a name declared
+/// twice at the same level is a syntax error before any line runs, and
+/// that page never reported (the build 16 run whose web opens were all
+/// "reported nothing"). The browsers are not here, so this checks that
+/// one fault, which a test of the served text cannot otherwise see.
+#[test]
+fn the_timed_page_scripts_declare_each_name_once() {
+    let dir = app_folder();
+    let s = standin(&["--web", dir.path().to_str().unwrap()]).unwrap();
+    let (_, _, timed) = call(&s.1, "GET", "/files/library?time=open&run=1", "", "");
+    for script in inline_scripts(&timed) {
+        let names = top_level_names(script);
+        assert!(names.contains(&"run".to_string()), "the run's number is read: {names:?}");
+        let mut seen = std::collections::HashSet::new();
+        for n in &names {
+            assert!(seen.insert(n), "{n} declared twice in:\n{script}");
+        }
+    }
 }
 
 #[test]
