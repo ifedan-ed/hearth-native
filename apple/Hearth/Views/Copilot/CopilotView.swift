@@ -264,6 +264,11 @@ private struct TurnView: View {
             }
             if !turn.live { actions(steps) }
         }
+        // A container, so the live line, the answer and the actions keep
+        // their own identifiers (without it "copilot.turn" covered the
+        // live line's "copilot.working", and VoiceOver and the UI tests
+        // could not tell it apart).
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("copilot.turn")
     }
 
