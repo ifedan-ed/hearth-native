@@ -47,9 +47,16 @@ final class TalkUITests: XCTestCase {
         reveal(element("settings.signout"), in: app)
         shot("list", "04-settings")
         app.buttons["Search"].firstMatch.tap()
+        // The iPad's search tab holds the field behind its bar's Search
+        // button (the iPhone's shows the field at once).
+        if device == "ipad" {
+            let barSearch = app.navigationBars["Search"].buttons["Search"]
+            XCTAssertTrue(barSearch.waitForExistence(timeout: 10), "the bar's Search button")
+            finger(barSearch)
+        }
         let field = app.searchFields.firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 10), "the search field")
-        field.tap()
+        finger(field)
         field.typeText("pitch")
         Thread.sleep(forTimeInterval: 0.8)
         shot("list", "05-search")
@@ -60,9 +67,9 @@ final class TalkUITests: XCTestCase {
     func testChat() throws {
         openAda()
         shot("chat", "01-chat")
-        type("composer.field", "On my way")
+        compose("On my way")
         shot("chat", "02-typing")
-        tap("composer.send")
+        press("composer.send")
         Thread.sleep(forTimeInterval: 1.2)
         shot("chat", "03-sent")
         // The keyboard down, so the long press's menu has room.
@@ -74,14 +81,22 @@ final class TalkUITests: XCTestCase {
         app.buttons["Reply"].firstMatch.tap()
         wait("composer.reply.cancel")
         shot("chat", "05-reply")
-        tap("composer.reply.cancel")
+        press("composer.reply.cancel")
+        // The reply left the keyboard up over the sticker: the iPad's
+        // keyboard has a key that lowers it (a swipe would scroll the
+        // sticker away at the largest text size).
+        let hide = app.keyboards.buttons["Hide keyboard"]
+        if hide.exists {
+            hide.tap()
+            Thread.sleep(forTimeInterval: 0.6)
+        }
         tap("sticker.a6")
         wait("media.viewer")
         Thread.sleep(forTimeInterval: 0.5)
         shot("chat", "06-sticker")
         element("media.viewer").tap()
         XCTAssertTrue(element("media.viewer").waitForNonExistence(timeout: 5), "a tap closes the sticker")
-        tap("composer.attach")
+        press("composer.attach")
         wait("attach.camera")
         tap("attach.recent.food")
         Thread.sleep(forTimeInterval: 0.8)
@@ -113,8 +128,8 @@ final class TalkUITests: XCTestCase {
         shot("standin", "01-chats")
         tap("chat.Ben Okafor")
         wait("composer.field")
-        type("composer.field", "Hello Ben")
-        tap("composer.send")
+        compose("Hello Ben")
+        press("composer.send")
         let answer = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Got it: Hello Ben")).firstMatch
         XCTAssertTrue(answer.waitForExistence(timeout: 30), "Ben answers")
         shot("standin", "02-answered")
@@ -154,7 +169,9 @@ final class TalkUITests: XCTestCase {
 
         // Hearth signs out: Talk's session ends with it.
         hearth.activate()
-        hearth.descendants(matching: .any).matching(identifier: "settings.open").firstMatch.tap()
+        // Hearth's avatar button: an element tap on it missed on iPad
+        // in three of four modes (Expo 63c9ae58, d6f86636).
+        finger(hearth.descendants(matching: .any).matching(identifier: "settings.open").firstMatch)
         let signOut = hearth.descendants(matching: .any).matching(identifier: "settings.signout").firstMatch
         reveal(signOut, in: hearth)
         signOut.tap()
@@ -314,6 +331,32 @@ final class TalkUITests: XCTestCase {
         if !e.waitForExistence(timeout: 10) { shot("failed", id) }
         e.tap()
         e.typeText(text)
+    }
+
+    /// The chat's composer bar, `id` one of its controls: waited for, then
+    /// tapped where a finger lands (finger).
+    private func press(_ id: String) {
+        let e = element(id)
+        if !e.waitForExistence(timeout: 10) { shot("failed", id) }
+        XCTAssertTrue(e.exists, "\(id) did not appear")
+        finger(e)
+    }
+
+    /// Types `text` into the composer's field, tapped as a finger does.
+    private func compose(_ text: String) {
+        press("composer.field")
+        element("composer.field").typeText(text)
+    }
+
+    /// A tap where a finger would land: the centre of `e`'s frame on the
+    /// screen. On iPad, in the chat beside the list, XCUIElement.tap() on
+    /// the composer misses: the field stays without keyboard focus while
+    /// a tap at its centre focuses it at once (Expo 2f131ca6, cf3f025b),
+    /// and Attach stays shut even once a centre tap opens it (a30d38b0).
+    /// The rest of the tests keep XCUIElement.tap(), which also scrolls a
+    /// control into view (the sign-in's button at the largest text size).
+    private func finger(_ e: XCUIElement) {
+        e.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
     }
 
     /// Writes the screen to HN_SHOTS and attaches it to the results.

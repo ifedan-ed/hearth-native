@@ -17,6 +17,7 @@
 #                         macOS, and Hearth Talk for iOS where the
 #                         checkout has a Talk target
 #            talk-iphone  the workflow's "talk (iphone)" job
+#            talk-ipad    the workflow's "talk (ipad)" job
 #            full-iphone  the workflow's "full (iphone)" job: UI tests
 #                         and screenshots, then the speed budgets
 #   pack   .work/eas-out.tgz for the artifact step: the screenshots,
@@ -104,10 +105,17 @@ quick() {
   grep -E 'warning:' .work/build-mac.log | grep -v '/HearthCore.swift' | sort -u | head -40 || true
 }
 
-talk_iphone() {
+# The workflow's "talk (iphone)" or "talk (ipad)" job, narrowed when
+# ci/eas-run.sh asked for some modes or tests (HN_UI_MODES, HN_UI_TESTS,
+# read by ci/apple/talk-tests.sh).
+talk() {
   set -e
   project
-  ci/apple/talk-tests.sh iphone
+  if [ -s ci/eas/ui-narrow.env ]; then
+    set -a; . ci/eas/ui-narrow.env; set +a
+    echo "narrowed: modes '${HN_UI_MODES:-all}', tests '${HN_UI_TESTS:-all}'"
+  fi
+  ci/apple/talk-tests.sh "$1"
 }
 
 full_iphone() {
@@ -147,7 +155,8 @@ run() {
   local started=$SECONDS rc
   case "$job" in
     quick) (quick) ;;
-    talk-iphone) (talk_iphone) ;;
+    talk-iphone) (talk iphone) ;;
+    talk-ipad) (talk ipad) ;;
     full-iphone) (full_iphone) ;;
     *) echo "unknown job $job" >&2; (exit 2) ;;
   esac

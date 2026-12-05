@@ -13,6 +13,7 @@
 # names a commit). JOB is one of ci/eas/eas.json's profiles:
 #   quick        the apple workflow's quick job (builds, HearthKit tests)
 #   talk-iphone  its "talk (iphone)" job (ci/apple/talk-tests.sh iphone)
+#   talk-ipad    its "talk (ipad)" job (ci/apple/talk-tests.sh ipad)
 #   full-iphone  its "full (iphone)" job (ci/apple/ui-tests.sh iphone)
 #   talk-adhoc   not a test: Hearth Talk's signed ad hoc IPA, the release
 #                workflow's ios job (ci/eas/ipa.sh), signed with the EAS
@@ -61,7 +62,7 @@
 # an Android job per minute of its worker.
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
-jobs="quick|talk-iphone|full-iphone|talk-adhoc|android-quick|android-ui"
+jobs="quick|talk-iphone|talk-ipad|full-iphone|talk-adhoc|android-quick|android-ui"
 
 # eas-cli in a project folder of its own (it refuses to run outside one).
 in_project() {
@@ -107,7 +108,7 @@ esac
 checkout="$(cd "$1" && pwd)"
 job=$2
 case "$job" in
-  quick | talk-iphone | full-iphone | talk-adhoc) platform=ios ;;
+  quick | talk-iphone | talk-ipad | full-iphone | talk-adhoc) platform=ios ;;
   android-quick | android-ui) platform=android ;;
   *) echo "unknown job $job ($jobs)" >&2; exit 2 ;;
 esac
@@ -231,11 +232,18 @@ printf '%s\n' "${HN_SWIFT_TEST_ARGS:-}" > "$stage/ci/eas/swift-test-args.txt"
 # four modes can run as four jobs side by side; HN_UI_MODES=budgets runs
 # the speed budgets alone, HN_UI_MODES=webreader the budgets' web reader
 # step alone (Safari timing Hearth's web reader; no app built, about a
-# quarter of a budgets run). Only full-iphone reads them.
-if { [ -n "${HN_UI_MODES:-}" ] || [ -n "${HN_UI_TESTS:-}" ]; } && [ "$job" != full-iphone ]; then
-  echo "HN_UI_MODES and HN_UI_TESTS are for full-iphone only; $job does not read them" >&2
-  exit 2
-fi
+# quarter of a budgets run). talk-iphone and talk-ipad read the modes
+# and the tests' names too (Talk's names; budgets and webreader are
+# Hearth's alone).
+case "$job" in
+  full-iphone | talk-iphone | talk-ipad) ;;
+  *)
+    if [ -n "${HN_UI_MODES:-}" ] || [ -n "${HN_UI_TESTS:-}" ]; then
+      echo "HN_UI_MODES and HN_UI_TESTS are for full-iphone, talk-iphone and talk-ipad only; $job does not read them" >&2
+      exit 2
+    fi
+    ;;
+esac
 : > "$stage/ci/eas/ui-narrow.env"
 [ -n "${HN_UI_MODES:-}" ] && printf 'HN_UI_MODES=%q\n' "$HN_UI_MODES" >> "$stage/ci/eas/ui-narrow.env"
 [ -n "${HN_UI_TESTS:-}" ] && printf 'HN_UI_TESTS=%q\n' "$HN_UI_TESTS" >> "$stage/ci/eas/ui-narrow.env"
