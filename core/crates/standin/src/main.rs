@@ -92,6 +92,16 @@
 //!     `{"chunk_ms": N}` slows each chunk's answer, `GET
 //!     /standin/received` counts the chunks this process was sent.
 //!
+//!   - Hearth's real web app (web.rs), with `--web DIR` only: the
+//!     built files live Hearth serves (ci/apple/web-app.py fetches them)
+//!     at /assets/, its Library (/files/library) and reader
+//!     (/reader/<id>) signed in as demo by a cookie, and
+//!     `/files/library?time=open`, which times the web reader's open of
+//!     the book at its place and posts it to `/standin/web-timing`
+//!     (`GET` lists them): the iPhone and iPad budgets' same-device
+//!     figure for the native open. Without `--web` those addresses are
+//!     plain pages as any other.
+//!
 //! It is a test tool: a thread per request over one locked state, tokens
 //! kept in memory, no TLS. HEARTH_STANDIN_TRACE=1 prints each answer's
 //! method, path, status and time, and each event stream opened.
@@ -114,6 +124,7 @@ mod shares;
 mod signing;
 mod talk;
 mod tasks;
+mod web;
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
@@ -124,6 +135,15 @@ fn main() {
             std::process::exit(2);
         }
     };
+    // Hearth's web app (web.rs), when the budgets' web step asks for it:
+    // a folder that is not the app stops the stand-in before it listens,
+    // so a job never times half an app.
+    let webapp = args.iter().position(|a| a == "--web").and_then(|i| args.get(i + 1)).map(|d| {
+        web::WebApp::load(std::path::Path::new(d)).unwrap_or_else(|e| {
+            eprintln!("hearth-standin: --web: {e}");
+            std::process::exit(1);
+        })
+    });
     let server = Server::http(&listen).unwrap_or_else(|e| {
         eprintln!("hearth-standin: {listen}: {e}");
         std::process::exit(1);
@@ -153,6 +173,7 @@ fn main() {
         reports: Vec::new(),
         signins: sessions.len() as u32,
         sessions,
+        webapp,
         ..State::default()
     }));
     for req in server.incoming_requests() {
@@ -186,11 +207,7 @@ fn handle(shared: &Mutex<State>, mut req: Request) {
     // (demo's sessions) and Notes' (the pages this session has joined) go
     // down one stream, as Hearth's one stream carries both.
     if *req.method() == Method::Get && url.path() == "/api/v1/events" {
-        let bearer = headers
-            .iter()
-            .find(|(k, _)| k == "authorization")
-            .map(|(_, v)| v.trim_start_matches("Bearer ").to_string())
-            .unwrap_or_default();
+        let bearer = web::token_of(&headers);
         let parent = state.parent_of(&bearer).unwrap_or_default();
         if let Some(user) = state.sessions.get(&parent).cloned() {
             let (tx, rx) = std::sync::mpsc::channel();
@@ -213,11 +230,7 @@ fn handle(shared: &Mutex<State>, mut req: Request) {
     // A Copilot turn, streamed by hand outside the lock like the events,
     // then kept in its chat.
     if *req.method() == Method::Post && url.path().starts_with("/api/v1/copilot/") {
-        let bearer = headers
-            .iter()
-            .find(|(k, _)| k == "authorization")
-            .map(|(_, v)| v.trim_start_matches("Bearer ").to_string())
-            .unwrap_or_default();
+        let bearer = web::token_of(&headers);
         let parent = state.parent_of(&bearer).unwrap_or_default();
         if state.sessions.contains_key(&parent) {
             let ask: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
@@ -425,6 +438,10 @@ struct State {
     copilot: copilot::Copilot,
     /// Demo's tasks.
     tasks: tasks::Tasks,
+    /// Hearth's web app, with `--web` (web.rs).
+    webapp: Option<web::WebApp>,
+    /// The web reader's timings its page posted (web.rs).
+    web_timings: Vec<Value>,
 }
 
 /// The app handoff as Hearth has it (internal/auth handoff.go): one-time
@@ -473,6 +490,17 @@ impl State {
         if *m == Method::Get && url.path() == "/standin/received" {
             return json_answer(200, &json!({"chunks": keep::chunks_received()}));
         }
+        // The web reader's timings, and Hearth's web app when it is served
+        // (web.rs), before the plain page for any address.
+        if let Some(res) = web::timings(m, url.path(), &text, &mut self.web_timings) {
+            return res;
+        }
+        if let Some(app) = &self.webapp
+            && let Some(res) =
+                app.route(m, url, boot("s-demo", Some("demo"), &[]), &self.library.place_words(), reader::TITLE)
+        {
+            return res;
+        }
         if let Some(res) = self.web(m, url.path(), &text) {
             return res.boxed();
         }
@@ -516,11 +544,8 @@ impl State {
             self.wiped = true;
             return json_answer(204, &Value::Null);
         }
-        let token = headers
-            .iter()
-            .find(|(k, _)| k == "authorization")
-            .map(|(_, v)| v.trim_start_matches("Bearer ").to_string())
-            .unwrap_or_default();
+        // The bearer token (the apps), or the web app's cookie (web.rs).
+        let token = web::token_of(headers);
         // A handed-off session (Hearth Talk's) acts as its parent's, ends on
         // its own sign-out, and with its parent.
         if let Some(parent) = self.handoffs.children.get(&token).cloned() {

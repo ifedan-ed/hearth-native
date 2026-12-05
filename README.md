@@ -125,6 +125,12 @@ Tasks. `POST /standin/reset` puts the tree and the DAV data back as they
 started. `POST /standin/dav/lose` with `{"method": "PUT"}` does the next
 DAV request of that method and loses its answer.
 
+`--web DIR` also serves Hearth's real web app from DIR (what
+`ci/apple/web-app.py https://<hearth> DIR` fetches: the page and its
+built files): `/files/library` and `/reader/<id>` signed in as demo, and
+`/files/library?time=open`, which opens the book from Continue reading
+and posts how long until it shows at its place to `/standin/web-timing`.
+
 `cargo test -p hearth-core-standin` runs the core end to end against it;
 with `--release` its transfer budgets fail under their floor.
 
@@ -707,7 +713,9 @@ and on the Mac, in light and dark and, on the simulators, the largest
 text size (with Hearth opened in Apple's own Files app, the extension's
 log and crash reports kept), with the speed budgets (cold start to the Files list from the
 cache, first rows of a folder of 10,000 entries, a 64 MiB download and
-upload through the background session: 40 and 25 MB/s; HearthKit's tests
+upload through the background session: 40 and 25 MB/s; on the iPhone and
+iPad a book opened at its place, against Hearth's web reader timed in
+Safari on the same simulator in the same run; HearthKit's tests
 hold the Files app's 1,000 items in 50 ms and the extension's memory). Its screenshots, from a
 Linux machine:
 

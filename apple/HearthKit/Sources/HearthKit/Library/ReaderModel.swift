@@ -145,6 +145,14 @@ public final class ReaderModel {
     @ObservationIgnored private var jumpTarget: Int?
     /// The jump was drawn: its place is checked with the page's words.
     @ObservationIgnored private var jumpPending = false
+    /// The first words of the chapter a jump goes to, read from its text
+    /// while the page moves (never waited for by the jump itself); none
+    /// for an entry that goes to a place inside its chapter, whose words
+    /// are not known here.
+    @ObservationIgnored private var jumpWords: Task<String, Never>?
+    /// The last jump's landing being checked (it waits for the chapter's
+    /// words); the tests await it.
+    @ObservationIgnored private(set) var landing: Task<Void, Never>?
     /// Told each open's and jump's landing (test builds log the words).
     @ObservationIgnored public var landed: ((ReaderLanding) -> Void)?
 
@@ -244,9 +252,18 @@ public final class ReaderModel {
               let index = b.chapters[Int(entry.chapter)].readingIndex else { return nil }
         jumpedAt = ContinuousClock.now
         jumpTarget = Int(index)
+        let chapter = entry.chapter
+        jumpWords = entry.fragment.isEmpty ? Task { await self.firstWords(of: chapter) } : nil
         movedByReader = true
         return ReaderLocation(readingIndex: Int(index), progression: 0, quote: nil,
                               fragment: entry.fragment.isEmpty ? nil : entry.fragment)
+    }
+
+    /// A chapter's first words, from its text (on the device, or read
+    /// from Hearth); empty when it cannot be read. A method of its own,
+    /// as ``saveAfterPause`` is.
+    private func firstWords(of chapter: Int64) async -> String {
+        (try? await core.readerPlaceQuote(fileId: fileId, chapter: chapter, offset: 0))?.highlight ?? ""
     }
 
     /// The page came to a place (drawn first, turned, jumped to) and
@@ -317,8 +334,9 @@ public final class ReaderModel {
 
     /// The first drawing of an open or a jump, checked against where it
     /// was to go: an open at the place's words (the first element shown
-    /// holds them) on its page, a jump on its chapter's page. Logged with
-    /// the budgets, so a quick open that lands elsewhere does not pass.
+    /// holds them) on its page, a jump on its chapter's page at the
+    /// chapter's first words. Logged with the budgets, so a quick open
+    /// that lands elsewhere does not pass.
     private func checkLanding(first: Bool, readingIndex: Int, words: String?) {
         let shown = words ?? ""
         if first, let opening {
@@ -330,8 +348,20 @@ public final class ReaderModel {
         if jumpPending, let target = jumpTarget {
             jumpPending = false
             jumpTarget = nil
-            land(ReaderLanding(what: "jump", wanted: "", shown: shown, atPlace: readingIndex == target))
+            let words = jumpWords
+            jumpWords = nil
+            let onPage = readingIndex == target
+            landing = Task { await self.landJump(onPage: onPage, shown: shown, words: words) }
         }
+    }
+
+    /// A jump's landing, once its chapter's first words are read: on its
+    /// page, and (the words known) the first words shown are theirs. Once
+    /// the jump compared its page alone and logged no words to check.
+    private func landJump(onPage: Bool, shown: String, words: Task<String, Never>?) async {
+        let want = await words?.value ?? ""
+        land(ReaderLanding(what: "jump", wanted: String(ReaderLanding.loose(want).prefix(ReaderLanding.compared)),
+                           shown: shown, atPlace: onPage && ReaderLanding.starts(shown, at: want)))
     }
 
     /// A landing to the budgets, and to the test builds' log.

@@ -289,10 +289,39 @@ struct ReaderModelTests {
         _ = r.location(of: r.contents[2])
         // The jump drew the wrong page: it does not count as landed.
         r.moved(readingIndex: 1, progression: 0.9, words: "Nothing did.", before: "")
+        await r.landing?.value
         let landed = seen.value.compactMap { m -> String? in
             if case .readerLanded(let what, let ok) = m { "\(what) \(ok)" } else { nil }
         }
         #expect(landed == ["open true", "jump false"])
+    }
+
+    /// A jump to a chapter's start is checked by its words too: on the
+    /// chapter's page but showing other words (the page still at the
+    /// chapter's end, say) it has not landed; showing the chapter's first
+    /// words it has, and the landing carries the words compared (before,
+    /// a jump compared its page alone and its wanted words were empty).
+    @Test func aJumpIsCheckedByItsChaptersFirstWords() async {
+        let seen = Box<[BudgetMeasurement]>([])
+        let core = FakeCore()
+        core.keptBook = harbour(place: .start)
+        core.placeQuote = TextQuote(before: "", highlight: "One: The Quay\nThe town woke before", after: " the sun")
+        let r = reader(core, seen)
+        let landings = Box<[ReaderLanding]>([])
+        r.landed = { landings.value.append($0) }
+        await r.open()
+        r.moved(readingIndex: 0, progression: 0, words: nil, before: nil)
+        landings.value = []
+        _ = r.location(of: r.contents[0])
+        r.moved(readingIndex: 1, progression: 0, words: "Nothing did.", before: "")
+        await r.landing?.value
+        _ = r.location(of: r.contents[0])
+        r.moved(readingIndex: 1, progression: 0, words: "One: The Quay", before: "")
+        await r.landing?.value
+        #expect(landings.value == [
+            ReaderLanding(what: "jump", wanted: "One: The Quay The town w", shown: "Nothing did.", atPlace: false),
+            ReaderLanding(what: "jump", wanted: "One: The Quay The town w", shown: "One: The Quay", atPlace: true),
+        ])
     }
 
     @Test func anOpenAwayFromThePlaceIsNotLanded() async {
