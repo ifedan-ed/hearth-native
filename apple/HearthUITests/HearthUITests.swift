@@ -490,7 +490,7 @@ final class HearthUITests: XCTestCase {
         // field, and a tap on it reached the field instead (XCUITest
         // counts an element under the field as hittable, so only its
         // frame shows this).
-        let summary = element("copilot.summary.open"), field = element("copilot.field")
+        let summary = element("copilot.summary.open")
         XCTAssertTrue(poll(seconds: 5) { summary.frame.maxY <= field.frame.minY },
                       "Summary lies under the field: \(summary.frame) against \(field.frame)")
         shot("copilot", "05-answer")
