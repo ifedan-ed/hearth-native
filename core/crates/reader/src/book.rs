@@ -208,11 +208,14 @@ impl Reader {
     /// Sends the places Hearth has not got. Offline, they wait.
     pub async fn send_places(&self, api: &Client) -> Result<(), Error> {
         for p in self.store.reader_places_pending()? {
-            let position = serde_json::from_str(&p.position).unwrap_or(serde_json::Value::Null);
+            let position = position_of(&p);
             let title = (!p.title.is_empty()).then(|| p.title.clone());
             let body = types::SaveProgress { percent: p.percent.clamp(0.0, 100.0), position, title };
             match api.reader_progress(p.file_id, &body).await {
-                Ok(_) => self.store.reader_place_sent(p.file_id, p.at)?,
+                Ok(_) => {
+                    self.store.reader_place_sent(p.file_id, p.at)?;
+                    self.keep_sent_place(&p)?;
+                }
                 // A file gone from Hearth: its place has nowhere to go.
                 Err(ApiError::Api { status: 404, .. }) => self.store.reader_place_sent(p.file_id, p.at)?,
                 Err(e) => return Err(e.into()),
@@ -221,10 +224,33 @@ impl Reader {
         Ok(())
     }
 
+    /// A place Hearth got, written into the kept answer as Hearth now has
+    /// it. The kept answer is what the reader opens at once (offline, or
+    /// before Hearth answers); without this it kept the place of the last
+    /// open, older than the one just sent, so the next open drew there
+    /// and then moved to Hearth's (its own) newer place: a second
+    /// navigation in every open after a place was saved, and an open
+    /// offline at the older place. A later answer from Hearth (a place
+    /// from another device) replaces it as before.
+    fn keep_sent_place(&self, p: &ReaderPlace) -> Result<(), Error> {
+        let Some((etag, json)) = self.store.reader_book(p.file_id)? else { return Ok(()) };
+        let Ok(mut opened) = serde_json::from_str::<types::Opened>(&json) else { return Ok(()) };
+        opened.progress.position = position_of(p);
+        opened.progress.percent = p.percent;
+        let json = serde_json::to_string(&opened).map_err(|e| ApiError::Decode(e.to_string()))?;
+        self.store.reader_put_book(p.file_id, &etag, &json)?;
+        Ok(())
+    }
+
     /// The device's place for a file while Hearth has not got it.
     fn pending_place(&self, file_id: i64) -> Result<Option<ReaderPlace>, Error> {
         Ok(self.store.reader_places_pending()?.into_iter().find(|p| p.file_id == file_id))
     }
+}
+
+/// A saved place's position as Hearth's JSON (null when unreadable).
+fn position_of(p: &ReaderPlace) -> serde_json::Value {
+    serde_json::from_str(&p.position).unwrap_or(serde_json::Value::Null)
 }
 
 /// Offline is no failure for a step that can wait.
