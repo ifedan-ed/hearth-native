@@ -468,7 +468,10 @@ final class HearthUITests: XCTestCase {
         field.tap()
         field.typeText("Make a page from my welcome file")
         tap("copilot.send")
+        // The live line keeps its own identifier inside its turn (the
+        // turn's once covered it, and this wait failed on every iPhone).
         wait("copilot.working")
+        XCTAssertFalse(element("copilot.working").label.isEmpty, "the live line has no words")
         shot("copilot", "03-working")
         tap("copilot.working")
         wait("copilot.summary")
