@@ -17,15 +17,12 @@ Work agreed but not started, newest first.
   -gpu swangle_indirect, or more RAM for the AVD) from that logcat.
 
 - Hearth Talk, after its first test build (2026-12-03):
-  - Apple: at the largest text size, with the keyboard up, the app
-    stopped answering for minutes once the sticker's full-screen viewer
-    opened (Expo 7a4123ba, 2f42ebe9, 311c4513: no idle for 60 s, then
-    every UI query timed out) and once on iPad after Cancel reply
-    (e65cd1fc, dark:xxxl). testChat now lowers the keyboard first
-    (2026-12-05, fix-talk-chat-sticker), so it no longer goes there:
-    find whether a person can hit the hang (a test that opens the
-    sticker with the keyboard up, with a sample of the app's main
-    thread taken from the host when the log stalls).
+  - Apple: the chat column is a plain VStack since the xxxl freeze
+    (2026-12-05, fix-talk-xxxl-freeze): every row read is laid out, a
+    page of 50 at first and one more per scroll to the top. Measure a
+    chat scrolled back many pages on a phone; if it is slow, a lazy
+    column needs rows whose height SwiftUI can know before it places
+    them (the lazy stack's re-estimates were the loop).
   - Apple, iPad: some runs wait 60 s for "App animations complete" at
     every step from sign-in on and hit the four-minute allowance
     (e84a7050, e65cd1fc's testListAndPlaces, 2a64374d light:default);

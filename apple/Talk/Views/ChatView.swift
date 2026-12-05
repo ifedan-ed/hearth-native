@@ -70,11 +70,24 @@ struct ChatView: View {
 
     // MARK: The column
 
+    /// The messages in a plain VStack, not a LazyVStack: at the largest
+    /// text sizes a lazy stack under the bottom anchor never settled when
+    /// the composer changed height (a reply's quote shown or cancelled):
+    /// SwiftUI placed its rows, re-estimated their heights, moved the
+    /// anchor and placed them again, for ever, with the main thread at
+    /// 100% (sampled in Expo d15e1d79; any lazy stack froze in 8e6fc7d3,
+    /// whatever its anchor roles, the plain stack never did). The column
+    /// holds what the model has read, a page of 50 at first and one more
+    /// page each time its top is scrolled into view.
     private var column: some View {
         ScrollView {
-            LazyVStack(spacing: 0) {
+            VStack(spacing: 0) {
                 if chat.hasOlder {
-                    Color.clear.frame(height: 1).onAppear { Task { await chat.loadOlder() } }
+                    // Every row of a plain stack "appears" at once, so the
+                    // next page waits until this mark is on the screen.
+                    Color.clear.frame(height: 1).onScrollVisibilityChange { shown in
+                        if shown { Task { await chat.loadOlder() } }
+                    }
                 }
                 ForEach(chat.items) { item in
                     row(item)
