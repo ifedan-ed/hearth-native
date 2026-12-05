@@ -1,5 +1,6 @@
 package com.danvics.hearth
 
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
@@ -154,9 +155,17 @@ class TasksFlowTest {
             Device.readShell("input keyevent 4")
             waitFor("sheet-closed") { gone("task-sheet") }
             compose.task("Buy stamps")
-            val phone = compose.onNodeWithTag("group:Phone").fetchSemanticsNode().boundsInRoot
-            val stamps = compose.onNodeWithTag("task:Buy stamps").fetchSemanticsNode().boundsInRoot
-            assertTrue("Buy stamps under Phone", stamps.top > phone.top)
+            // The list regroups as the section is picked (the core's store
+            // is written and the view read again at once), but the sheet
+            // closing gives quick add its focus back and the keyboard comes
+            // up: the list shrinks and, being at its end, is kept at its
+            // foot, so it moves for a few frames. Both places are read from
+            // one frame; two reads could straddle that move.
+            val at = topsInOneFrame("group:Phone", "task:Buy stamps")
+            if (at.getValue("task:Buy stamps") <= at.getValue("group:Phone")) {
+                Device.shot("failed-section-moved")
+                throw AssertionError("Buy stamps under Phone: $at")
+            }
             Device.shot("tasks-sections")
             // Every change reached Hearth (the run loop sends as they are made).
             waitFor("sent") { core.tasksWaiting() == 0u }
@@ -217,6 +226,16 @@ class TasksFlowTest {
         }
         waitFor(if (shown) "keyboard-up" else "keyboard-down") { up() == shown }
         compose.waitForIdle()
+    }
+
+    /** The tops of the nodes tagged [tags], all read from the same
+     *  frame's semantics (one fetch), so a list moving under the test
+     *  cannot put one read before the move and the other after it. */
+    private fun topsInOneFrame(vararg tags: String): Map<String, Float> {
+        val wanted = tags.map { hasTestTag(it) }.reduce { a, b -> a or b }
+        val tops = compose.onAllNodes(wanted).fetchSemanticsNodes().associate { it.config[SemanticsProperties.TestTag] to it.boundsInRoot.top }
+        assertEquals("one node each for ${tags.toList()}", tags.toSet(), tops.keys)
+        return tops
     }
 
     /** Waits for [ok]; on a timeout the screen is kept as failed-[name]. */

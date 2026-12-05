@@ -182,6 +182,11 @@ class ScanTest {
             compose.onNodeWithTag("scan-rotate").performClick()
             compose.onNodeWithTag("scan-crop").performClick()
             compose.until("scan-crop-screen")
+            // The frame and its corners are drawn over the page once its
+            // turned picture is decoded, off the main thread (the screen
+            // opens at once, empty for that moment), so the corner is
+            // waited for, not taken as soon as the screen is there.
+            compose.until("scan-crop:br")
             compose.onNodeWithTag("scan-crop:br").performTouchInput { swipe(center, center - Offset(120f, 160f), 400) }
             compose.waitForIdle()
             Device.shot("scan-crop")
