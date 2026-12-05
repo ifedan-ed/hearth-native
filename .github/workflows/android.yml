@@ -82,6 +82,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/pdf-engine
+      # The release builds hold the Library's reader (the lane stops
+      # when .engine/readium-kotlin is missing).
+      - uses: ./.github/actions/readium
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
