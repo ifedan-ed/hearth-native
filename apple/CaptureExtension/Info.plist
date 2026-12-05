@@ -8,6 +8,13 @@
 	<string>$(HEARTH_KEYCHAIN_GROUP)</string>
 	<key>HearthAppGroup</key>
 	<string>$(HEARTH_APP_GROUP)</string>
+	<!-- The app's own data folder and Keychain service, as the File
+	     Provider has them: without them the extension cannot open the
+	     app's store or read its session, and shows Sign in to Hearth. -->
+	<key>HearthDataFolder</key>
+	<string>Hearth</string>
+	<key>HearthSecretsService</key>
+	<string>com.danvics.hearth.core</string>
 	<key>NSExtension</key>
 	<dict>
 		<key>NSExtensionPointIdentifier</key>
