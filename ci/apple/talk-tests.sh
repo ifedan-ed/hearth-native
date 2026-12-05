@@ -11,6 +11,14 @@
 #   - runs them light and dark, at the default and the largest text size,
 #     a fresh stand-in for each, and keeps the screen at the end of each.
 #
+# A narrower run, for diagnosis (ci/eas-run.sh passes them to the EAS
+# talk-iphone and talk-ipad jobs): HN_UI_MODES the modes ("light:default
+# light:xxxl"), HN_UI_TESTS the tests' names ("testChat testStandinChat").
+# Unset: every mode and every test, as always (the empty list is spelled
+# ${ui_only[@]+...} for macOS's bash 3.2 under set -u). Hearth is
+# installed beside Talk only when testHandoff, the one test that opens
+# it, is in the run (its build is ten minutes of a narrowed run).
+#
 # Needs apple/Hearth.xcodeproj (xcodegen generate) and the core in
 # apple/HearthKit (ci/apple/use-core.sh). Writes to $HN_OUT (default
 # .work/talk-ui): shots/*.png, results/*.xcresult, logs/*.log.
@@ -57,16 +65,20 @@ step "build for testing ($device)"
   exit 1
 }
 
-step "Hearth beside Talk ($device)"
-xcodebuild -project apple/Hearth.xcodeproj -scheme Hearth -configuration Release -destination "platform=iOS Simulator,id=$udid" \
-  -xcconfig apple/Config/CI.xcconfig -derivedDataPath "$dd" build >"$out/logs/build-hearth-$device.log" 2>&1 || {
-  grep -E -A5 'error:|BUILD FAILED' "$out/logs/build-hearth-$device.log" | head -40
-  exit 1
-}
-xcrun simctl install "$udid" "$dd/Build/Products/Release-iphonesimulator/Hearth.app"
+ui_only=()
+for t in ${HN_UI_TESTS:-}; do ui_only+=("-only-testing:TalkUITests/TalkUITests/$t"); done
+if [ -z "${HN_UI_TESTS:-}" ] || [[ " $HN_UI_TESTS " == *" testHandoff "* ]]; then
+  step "Hearth beside Talk ($device)"
+  xcodebuild -project apple/Hearth.xcodeproj -scheme Hearth -configuration Release -destination "platform=iOS Simulator,id=$udid" \
+    -xcconfig apple/Config/CI.xcconfig -derivedDataPath "$dd" build >"$out/logs/build-hearth-$device.log" 2>&1 || {
+    grep -E -A5 'error:|BUILD FAILED' "$out/logs/build-hearth-$device.log" | head -40
+    exit 1
+  }
+  xcrun simctl install "$udid" "$dd/Build/Products/Release-iphonesimulator/Hearth.app"
+fi
 
 rc=0
-for c in light:default dark:default light:xxxl dark:xxxl; do
+for c in ${HN_UI_MODES:-light:default dark:default light:xxxl dark:xxxl}; do
   theme=${c%%:*} text=${c##*:}
   name=$device-$theme-$text
   xcrun simctl ui "$udid" appearance "$theme"
@@ -75,7 +87,7 @@ for c in light:default dark:default light:xxxl dark:xxxl; do
   env TEST_RUNNER_HN_STANDIN_ORIGIN="$origin" TEST_RUNNER_HN_SHOTS="$out/shots" TEST_RUNNER_HN_DEVICE="$device" \
     TEST_RUNNER_HN_THEME="$theme" TEST_RUNNER_HN_TEXT="$text" \
     "${xcb[@]}" test-without-building -test-timeouts-enabled YES -default-test-execution-time-allowance 240 \
-    -maximum-test-execution-time-allowance 300 -resultBundlePath "$out/results/$name.xcresult" >"$out/logs/$name.log" 2>&1
+    -maximum-test-execution-time-allowance 300 -resultBundlePath "$out/results/$name.xcresult" ${ui_only[@]+"${ui_only[@]}"} >"$out/logs/$name.log" 2>&1
   r=$?
   grep -E "Test Case .*(passed|failed|skipped)|error:" "$out/logs/$name.log" | sed 's/^/  /'
   [ $r = 0 ] || { echo "  FAILED ($name)"; rc=1; }
