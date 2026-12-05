@@ -1812,6 +1812,9 @@ case "${1:-all}" in
   store) store ;;
   release) release ;;
   play) play ;;
+  # Hearth's Readium in the local Maven repository alone, for a build that
+  # does not go through this lane (the release workflow's fastlane).
+  readium) readium_fork ;;
   all) build; unit; emulator_; release ;;
-  *) echo "usage: ci/lanes/android.sh [build|test|emulator|attached|release|play|live|store|all]" >&2; exit 2 ;;
+  *) echo "usage: ci/lanes/android.sh [build|test|emulator|attached|release|play|live|store|readium|all]" >&2; exit 2 ;;
 esac

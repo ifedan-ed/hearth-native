@@ -81,6 +81,12 @@ jobs:
           rustup toolchain install
           command -v cargo-ndk || cargo install cargo-ndk --version 3.5.4 --locked
       - uses: ifedan-ed/app-release/actions/setup-fastlane@c0d6c1b0c9fb50b68ddaea68d2c4d3ed257bb06f
+      # Hearth's own Readium (the Library's reader) into the local Maven
+      # repository, the only place the app's build reads it from
+      # (android/settings.gradle.kts); the lanes do this before every
+      # build, fastlane does not.
+      - name: Readium
+        run: ci/retry-net.sh ci/lanes/android.sh readium
       - name: Release APK
         env:
           HEARTH_RELEASE_HOST: ${{ secrets.HEARTH_RELEASE_HOST }}
