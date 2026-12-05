@@ -77,6 +77,16 @@ class ReaderModel(app: Application, val core: HearthInterface, val fileId: Long)
 
     private val jumps = MutableSharedFlow<Locator>(extraBufferCapacity = 1)
 
+    /** How many times Hearth's answer moved the page after it was first
+     *  drawn (the flows check that a reopen opens at the place this
+     *  device sent, with no second move; read from the test's thread). */
+    @Volatile var movesToHearth = 0
+        private set
+
+    /** Hearth's answer to the open was taken (or there was none). */
+    @Volatile var answered = false
+        private set
+
     /** A place to go to that came after the book was shown (Hearth's
      *  answer had a later place, read elsewhere, and nothing was turned
      *  here yet). */
@@ -139,12 +149,18 @@ class ReaderModel(app: Application, val core: HearthInterface, val fileId: Long)
         ready = true
         // Hearth's answer when the book opened from the device: its
         // highlights, and its place when read on further elsewhere.
-        if (kept != null) {
-            val f = fresh.await() ?: return@launch
+        val f = if (kept != null) fresh.await() else null
+        if (kept != null && f != null) {
             book = f
             marksReady.tryEmit(Unit)
-            if (!moved && f.place != kept.place) locatorOf(pub, f)?.let { jumps.tryEmit(it) }
+            if (!moved && f.place != kept.place) {
+                locatorOf(pub, f)?.let {
+                    movesToHearth++
+                    jumps.tryEmit(it)
+                }
+            }
         }
+        answered = true
     }
 
     /** The open taken apart in the timings log. */
