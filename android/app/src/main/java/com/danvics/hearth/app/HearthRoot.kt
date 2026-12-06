@@ -249,6 +249,8 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
         com.danvics.hearth.files.TransfersModel(services.hearth, services.events) { com.danvics.hearth.transfers.Work.transfers(app) }
     }
     val connect: ConnectModel = viewModel(key = "connect-${services.origin}-${s.epoch}") { ConnectModel(services.hearth) }
+    val reporter: com.danvics.hearth.settings.ProblemReporter =
+        viewModel(key = "report-${services.origin}-${s.epoch}") { com.danvics.hearth.settings.ProblemReporter(services.hearth) }
     val accounts: SystemAccountModel = viewModel(key = "accounts-${services.origin}-${s.epoch}") {
         SystemAccountModel(app as android.app.Application, services.hearth, s.account, services.origin)
     }
@@ -677,6 +679,7 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
                 onSignOut = { scope.launch { accounts.leave(); session.signOut() } },
                 onFilesApp = openFilesApp, onBack = onBack,
                 update = { updates?.let { UpdateRow(it) } },
+                report = { com.danvics.hearth.settings.ReportRow(reporter, (app as HearthApplication).deviceName()) },
                 offline = { com.danvics.hearth.settings.OfflineSection(services.hearth) { com.danvics.hearth.transfers.Work.transfers(app) } },
                 copilot = if (copilot != null) ({ ShowStepsRow(copilot) }) else null,
                 reader = if (library != null) ({ com.danvics.hearth.aloud.ReaderSettings(services.hearth) }) else null,

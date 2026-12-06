@@ -49,10 +49,6 @@ Work agreed but not started, newest first.
     "Continue as <name>" on iPhone; associated domains for passkeys.
   - Stickers, GIFs and Copilot in a chat (the core first).
 
-- Android: Report a problem (the app keeps no problem records yet: record
-  the core's and the providers' failures as Apple's Diagnostics does,
-  then the same one-tap send through the core's send_report).
-
 - Quarantined Apple UI tests (skipped unless HN_QUARANTINED=1, so the
   lane's result means something): testContactsSystem1Install (Safari's
   and Settings' screens time out on GitHub's simulators),

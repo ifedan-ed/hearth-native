@@ -199,9 +199,14 @@ Files:
   Replace, Discard), retry and cancel; changes made offline that Hearth
   refused, to drop.
 - In the background (WorkManager): uploads and downloads go on with the
-  app closed (a data-sync foreground service for long ones), and a
+  app left or closed (a data-sync foreground service with the transfers'
+  notification, asked for while the app is still in front), and a
   catch-up with Hearth (changes made offline, kept folders) whenever a
   network is there and every few hours.
+- Report a problem (Settings): what the app's background work, its
+  place in the Files app and a crash met (when, where, the error's kind
+  and code; never a file's name or content), sent with one tap to the
+  Hearth one is signed in to; with no network, the share sheet.
 - The launcher's shortcuts (a long press on Hearth's icon, and the
   launcher's search): Scan and Search beside New note and Quick note, and
   the four most recent files, each opening in the app. Signing out

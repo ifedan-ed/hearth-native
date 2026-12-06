@@ -13,6 +13,7 @@ import androidx.work.WorkerParameters
 import com.danvics.hearth.R
 import com.danvics.hearth.app.HearthApplication
 import com.danvics.hearth.core.CoreException
+import com.danvics.hearth.platform.Diagnostics
 
 /**
  * Sends the core's transfers in rounds of [BUDGET_MS] until none is due.
@@ -42,6 +43,7 @@ class TransferWorker(context: Context, params: WorkerParameters) : CoroutineWork
                 return Result.success()
             } catch (e: CoreException) {
                 Log.w(TAG, "transfers", e)
+                Diagnostics.record(applicationContext, "transfers", "run", e)
                 return Result.retry()
             }
             Saves.deliver(applicationContext, services.hearth)
@@ -69,6 +71,7 @@ class TransferWorker(context: Context, params: WorkerParameters) : CoroutineWork
         } catch (e: IllegalStateException) {
             // ForegroundServiceStartNotAllowedException (API 31) is one.
             Log.i(TAG, "transfers: no foreground service from the background, going on as a job")
+            Diagnostics.record(applicationContext, "transfers", "foreground", e)
         }
     }
 
@@ -113,6 +116,7 @@ class CatchUpWorker(context: Context, params: WorkerParameters) : CoroutineWorke
             Result.success()
         } catch (e: CoreException) {
             Log.w("hearth.catch-up", "catch up", e)
+            Diagnostics.record(applicationContext, "catch-up", "run", e)
             Result.retry()
         }
     }

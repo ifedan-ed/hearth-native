@@ -154,6 +154,11 @@ class FilesFlowTest {
             Device.shot("settings")
             connect(scenario)
 
+            // Report a problem: one tap, and the row says Sent.
+            compose.onNodeWithTag("report-problem").performScrollTo().performClick()
+            compose.waitUntilExactlyOneExists(androidx.compose.ui.test.hasText("Sent"), WAIT)
+            Device.shot("settings-report-sent")
+
             compose.onNodeWithTag("sign-out").performScrollTo().performClick()
             compose.waitUntilExactlyOneExists(hasTestTag("sign-out-confirm"), WAIT)
             Device.shot("sign-out")

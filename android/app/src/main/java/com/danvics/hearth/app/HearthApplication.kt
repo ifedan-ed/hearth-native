@@ -25,6 +25,8 @@ class HearthApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         Timings.mark("start-app")
+        // A crash leaves its line for Report a problem.
+        com.danvics.hearth.platform.Diagnostics.recordCrashes(this)
         warmUp()
     }
 
