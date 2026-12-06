@@ -95,4 +95,11 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+
+    /** The app in front: transfers an ended run left go on (the worker
+     *  ends at once when there are none or nobody is signed in). */
+    override fun onStart() {
+        super.onStart()
+        com.danvics.hearth.transfers.Work.resume(this)
+    }
 }
