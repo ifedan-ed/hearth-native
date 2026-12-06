@@ -128,10 +128,16 @@ fun TopSearchBar(onClick: () -> Unit, modifier: Modifier = Modifier, end: @Compo
     }
 }
 
+/** The sidebar's width with its labels, and as a rail of icons. */
+val SidebarWidth = 264.dp
+val RailWidth = 80.dp
+
 /**
  * The tablets' sidebar: Hearth's name, [main] (the places of the phones'
  * pill), [footer] (Settings) at the foot. The open place has the accent's
- * soft fill and a filled icon.
+ * soft fill and a filled icon. As a [rail] (a narrow tablet: Material's
+ * navigation rail) it is the icons alone, each with its name under it,
+ * and leaves the width to the place.
  */
 @Composable
 fun Sidebar(
@@ -139,15 +145,63 @@ fun Sidebar(
     main: List<NavItem>,
     footer: List<NavItem>,
     selected: String,
+    rail: Boolean,
     onSelect: (NavItem) -> Unit,
 ) {
-    Column(Modifier.width(264.dp).fillMaxHeight().statusBarsPadding().padding(horizontal = 12.dp).testTag("sidebar")) {
+    if (rail) {
+        Column(Modifier.width(RailWidth).fillMaxHeight().statusBarsPadding().padding(top = 12.dp).testTag("sidebar"), horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+                main.forEach { RailItem(it, it.key == selected, onSelect) }
+            }
+            footer.forEach { RailItem(it, it.key == selected, onSelect) }
+            Spacer(Modifier.height(12.dp))
+        }
+        return
+    }
+    Column(Modifier.width(SidebarWidth).fillMaxHeight().statusBarsPadding().padding(horizontal = 12.dp).testTag("sidebar")) {
         Text(title, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(start = 12.dp, top = 16.dp, bottom = 12.dp))
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
             main.forEach { SideItem(it, it.key == selected, onSelect) }
         }
         footer.forEach { SideItem(it, it.key == selected, onSelect) }
         Spacer(Modifier.height(12.dp))
+    }
+}
+
+/** A place on the rail: its icon in the accent's soft fill when open,
+ *  its name under it (one line, cut when the text size leaves no room). */
+@Composable
+private fun RailItem(item: NavItem, on: Boolean, onSelect: (NavItem) -> Unit) {
+    Column(
+        Modifier
+            .width(RailWidth)
+            .heightIn(min = 64.dp)
+            .clickable { onSelect(item) }
+            .semantics(mergeDescendants = true) { this.selected = on }
+            .padding(vertical = 6.dp, horizontal = 4.dp)
+            .testTag(item.tag),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(
+            Modifier.size(width = 56.dp, height = 32.dp).clip(RoundedCornerShape(16.dp))
+                .background(if (on) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.background),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                painterResource(if (on) item.iconOn else item.icon), null, Modifier.size(22.dp),
+                tint = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        // The name grows with the system's text size only as far as the
+        // rail's width holds the longest of them ("Settings") whole: at
+        // twice the size "Library" and "Settings" were cut to "Libra…".
+        val density = androidx.compose.ui.platform.LocalDensity.current
+        val size = with(density) { (12.dp * density.fontScale.coerceAtMost(1.3f)).toSp() }
+        Text(
+            item.label, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelMedium.copy(fontSize = size),
+            color = if (on) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 4.dp),
+        )
     }
 }
 

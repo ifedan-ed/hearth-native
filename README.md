@@ -159,7 +159,7 @@ Hearth in the Files app, offline files: storage used, only on Wi-Fi,
 remove all downloads; connecting the device for sync, signing out). On
 phones a floating bar with Home, Files, Notes, Talk and Library, the
 round New button (New note among its choices) and the search field; on
-tablets a sidebar with the same places, Files' places in a column and the file's details beside the list. Hearth appears in the system's
+tablets a sidebar with the same places, Files' places in a column and the file's details beside the list (a narrow tablet, such as a 7-inch one upright: a rail of icons, and each place laid out as on a phone until two panes fit). Hearth appears in the system's
 Files app and pickers as soon as one signs in. docs/design.md has the
 look. The session is kept in a file sealed
 with an AES-GCM key held by the Android Keystore.
@@ -213,9 +213,14 @@ Files:
   Replace, Discard), retry and cancel; changes made offline that Hearth
   refused, to drop.
 - In the background (WorkManager): uploads and downloads go on with the
-  app closed (a data-sync foreground service for long ones), and a
+  app left or closed (a data-sync foreground service with the transfers'
+  notification, asked for while the app is still in front), and a
   catch-up with Hearth (changes made offline, kept folders) whenever a
   network is there and every few hours.
+- Report a problem (Settings): what the app's background work, its
+  place in the Files app and a crash met (when, where, the error's kind
+  and code; never a file's name or content), sent with one tap to the
+  Hearth one is signed in to; with no network, the share sheet.
 - The launcher's shortcuts (a long press on Hearth's icon, and the
   launcher's search): Scan and Search beside New note and Quick note, and
   the four most recent files, each opening in the app. Signing out

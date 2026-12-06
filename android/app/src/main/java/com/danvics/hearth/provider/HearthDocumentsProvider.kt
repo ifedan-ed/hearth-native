@@ -1,5 +1,6 @@
 package com.danvics.hearth.provider
 
+import com.danvics.hearth.platform.Diagnostics
 import android.content.Context
 import android.content.res.AssetFileDescriptor
 import android.database.Cursor
@@ -131,6 +132,7 @@ class HearthDocumentsProvider : DocumentsProvider() {
                 services()?.hearth?.refreshFolder(dir)
             } catch (e: CoreException) {
                 Log.i(TAG, "refresh $dir: ${e.javaClass.simpleName}")
+                Diagnostics.record(context!!, "files app", "refresh", e)
             } finally {
                 refreshing.remove(dir)
                 DocumentsNotify.folder(context!!, dir)
@@ -222,6 +224,7 @@ class HearthDocumentsProvider : DocumentsProvider() {
                     core.fileEntry(path)?.path ?: throw FileNotFoundException("not created")
                 }
             } catch (e: CoreException) {
+                Diagnostics.record(context!!, "files app", "create", e)
                 throw FileNotFoundException(e.message)
             }
         }
