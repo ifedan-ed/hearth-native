@@ -159,7 +159,7 @@ Hearth in the Files app, offline files: storage used, only on Wi-Fi,
 remove all downloads; connecting the device for sync, signing out). On
 phones a floating bar with Home, Files, Notes, Talk and Library, the
 round New button (New note among its choices) and the search field; on
-tablets a sidebar with the same places, Files' places in a column and the file's details beside the list. Hearth appears in the system's
+tablets a sidebar with the same places, Files' places in a column and the file's details beside the list (a narrow tablet, such as a 7-inch one upright: a rail of icons, and each place laid out as on a phone until two panes fit). Hearth appears in the system's
 Files app and pickers as soon as one signs in. docs/design.md has the
 look. The session is kept in a file sealed
 with an AES-GCM key held by the Android Keystore.
