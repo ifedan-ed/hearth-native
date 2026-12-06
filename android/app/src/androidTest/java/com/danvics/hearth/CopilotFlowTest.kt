@@ -1,6 +1,11 @@
 package com.danvics.hearth
 
 import android.content.ClipboardManager
+import android.os.SystemClock
+import android.view.InputDevice
+import android.view.MotionEvent
+import android.view.ViewConfiguration
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -8,7 +13,6 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.test.hasTestTag
@@ -171,8 +175,8 @@ class CopilotFlowTest {
             val heading = hasText("Harbour Lights")
             compose.onNodeWithTag("copilot-turns").performScrollToNode(heading)
             Device.shot("copilot-select-answer")
-            val first = layoutOf(heading).getBoundingBox(1).center
-            val word = copy { compose.onNode(heading).performTouchInput { longClick(first) } }
+            val first = onScreen(heading, layoutOf(heading).getBoundingBox(1).center)
+            val word = copy { finger(first, first) }
             check(word == "Harbour") { "the long press copied \"$word\"" }
 
             // A press and a drag: from the paragraph's first word to the
@@ -182,15 +186,10 @@ class CopilotFlowTest {
             val layout = layoutOf(para)
             check(layout.lineCount >= 2) { "the paragraph is on one line" }
             val words = layout.layoutInput.text.text
-            val from = layout.getBoundingBox(1).center
-            val to = layout.getBoundingBox(layout.getLineStart(1) + 1).center
+            val from = onScreen(para, layout.getBoundingBox(1).center)
+            val to = onScreen(para, layout.getBoundingBox(layout.getLineStart(1) + 1).center)
             val dragged = copy {
-                compose.onNode(para).performTouchInput {
-                    down(from)
-                    advanceEventTime(viewConfiguration.longPressTimeoutMillis + 300)
-                    for (i in 1..10) moveTo(from + (to - from) * (i / 10f))
-                    up()
-                }
+                finger(from, to)
                 Device.shot("copilot-select-drag")
             }
             check(dragged.length > layout.getLineStart(1) && words.startsWith(dragged)) {
@@ -238,6 +237,31 @@ class CopilotFlowTest {
         }
         compose.onNodeWithTag("copilot-send").performClick()
         compose.waitUntil(60_000) { !shown("copilot-stop") && shown("copilot-send") }
+    }
+
+    /** [at], a place in the text [matcher] finds, on the screen. */
+    private fun onScreen(matcher: SemanticsMatcher, at: Offset): Offset =
+        compose.onNode(matcher).fetchSemanticsNode().positionOnScreen + at
+
+    /**
+     * A finger as a person's, through the system's input: pressed at
+     * [from] for longer than a long press, moved to [to] in small steps,
+     * lifted. (The Compose rule's own touch input selected the words but
+     * the system's text menu came up only now and then after it.)
+     */
+    private fun finger(from: Offset, to: Offset) {
+        val input = instrumentation.uiAutomation
+        val down = SystemClock.uptimeMillis()
+        fun event(action: Int, p: Offset) = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, p.x, p.y, 0)
+            .apply { source = InputDevice.SOURCE_TOUCHSCREEN }
+        input.injectInputEvent(event(MotionEvent.ACTION_DOWN, from), true)
+        Thread.sleep(ViewConfiguration.getLongPressTimeout() + 400L)
+        for (i in 1..15) {
+            input.injectInputEvent(event(MotionEvent.ACTION_MOVE, from + (to - from) * (i / 15f)), true)
+            Thread.sleep(30)
+        }
+        input.injectInputEvent(event(MotionEvent.ACTION_UP, to), true)
+        compose.waitForIdle()
     }
 
     /** The text's layout as drawn, for the places of its characters. */
