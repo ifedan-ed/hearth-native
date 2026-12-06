@@ -391,6 +391,26 @@ async fn standard_room_end_to_end() {
     })
     .await;
 
+    // A call started in the Standard room: its notice goes unsealed, as
+    // everything there (a sealed one is refused: Hearth answers 422, and
+    // builds before Standard rooms ended every call there so), and
+    // LiveKit's token and a 32-byte key come back.
+    let call = talk.start_call(room, false).await.unwrap();
+    assert_eq!(call.key.len(), 32);
+    assert!(call.url.starts_with("wss://") && !call.token.is_empty());
+    talk.left_call(call.call_id);
+
+    // A room of one (an imported chat): made, sent to and called in.
+    let alone = talk.create_group("Archive notes".into(), vec![], true).await.unwrap();
+    let only = talk.send_text(alone, "A note to myself".into(), None).unwrap();
+    until("the send in a room of one", || {
+        talk.messages(alone, None, 50).unwrap().iter().any(|m| m.key == only.key && m.seq > 0)
+    })
+    .await;
+    let call = talk.start_call(alone, false).await.unwrap();
+    assert_eq!(call.key.len(), 32);
+    talk.left_call(call.call_id);
+
     // The Encrypted group beside it still seals (the stand-in refuses an
     // unsealed message there).
     let s2 = talk.send_text(sealed, "Sealed as before".into(), None).unwrap();
