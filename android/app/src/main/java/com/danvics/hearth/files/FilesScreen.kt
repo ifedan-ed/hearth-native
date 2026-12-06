@@ -94,10 +94,30 @@ private sealed interface Over {
 }
 
 /**
+ * How Files is laid out in the room it has (the shell measures it).
+ * A phone has none of the three. A screen 600 dp wide beside the
+ * shell's rail has only [ownNew]: its list keeps the whole width, as
+ * three columns there left it a few letters (Play's 7-inch screenshots,
+ * 2026-12-03).
+ */
+data class FilesLayout(
+    /** Files' own New button (the shell has none: tablets). */
+    val ownNew: Boolean,
+    /** The places as a column beside the list; else chips above it. */
+    val placesColumn: Boolean,
+    /** A file's details beside the list; else a page over it. */
+    val detailsPane: Boolean,
+) {
+    companion object {
+        val Phone = FilesLayout(ownNew = false, placesColumn = false, detailsPane = false)
+    }
+}
+
+/**
  * Files: the places, the list of the one shown (a folder, a list, Offline,
- * a search), a file's details (beside the list when [wide], over it on a
- * phone), item sheets and their dialogs, the sharing screen and the
- * transfers. On tablets ([wide]) its own New button offers [newActions];
+ * a search), a file's details (beside the list or over it), item sheets
+ * and their dialogs, the sharing screen and the transfers, arranged as
+ * [layout] says. On tablets its own New button offers [newActions];
  * phones have the shell's round New button instead. Files opened are
  * handed to Android by [CollectOpenings], which the shell runs.
  */
@@ -105,7 +125,7 @@ private sealed interface Over {
 fun FilesScreen(
     model: FilesModel,
     transfers: TransfersModel,
-    wide: Boolean,
+    layout: FilesLayout,
     snackbar: SnackbarHostState,
     newActions: NewActions,
     accountButton: @Composable () -> Unit,
@@ -126,7 +146,7 @@ fun FilesScreen(
         TransfersScreen(transfers, onClose = { showTransfers = false })
         return
     }
-    FilesBody(model, transfers, wide, snackbar, newActions, accountButton, onSharing = { sharing = it }, onTransfers = { showTransfers = true }, over = over, setOver = { over = it })
+    FilesBody(model, transfers, layout, snackbar, newActions, accountButton, onSharing = { sharing = it }, onTransfers = { showTransfers = true }, over = over, setOver = { over = it })
 }
 
 /**
@@ -186,7 +206,7 @@ fun CollectOpenings(
 private fun FilesBody(
     model: FilesModel,
     transfers: TransfersModel,
-    wide: Boolean,
+    layout: FilesLayout,
     snackbar: SnackbarHostState,
     newActions: NewActions,
     accountButton: @Composable () -> Unit,
@@ -216,6 +236,9 @@ private fun FilesBody(
         }
     }
 
+    // Below, "wide" is the details pane: whether a chosen file shows
+    // beside the list (and stays chosen in it) or as a page over it.
+    val wide = layout.detailsPane
     BackHandler(enabled = model.query != null || model.canGoBack(wide)) {
         if (model.query != null) model.search(null) else model.back(wide)
     }
@@ -224,12 +247,12 @@ private fun FilesBody(
         EntryPage(model, selected, act, onBack = { model.back(wide = false) })
     } else {
         Row(Modifier.fillMaxSize()) {
-            if (wide) {
+            if (layout.placesColumn) {
                 PlacesColumn(model)
                 VerticalDivider()
             }
             Box(Modifier.weight(1f)) {
-                ListPane(model, transfers, wide, accountButton, snackbar, act, newActions, onTransfers)
+                ListPane(model, transfers, layout, accountButton, snackbar, act, newActions, onTransfers)
             }
             if (wide) {
                 VerticalDivider()
@@ -253,13 +276,15 @@ private fun FilesBody(
 private fun ListPane(
     model: FilesModel,
     transfers: TransfersModel,
-    wide: Boolean,
+    layout: FilesLayout,
     accountButton: @Composable () -> Unit,
     snackbar: SnackbarHostState,
     act: (FileEntry, Action) -> Unit,
     newActions: NewActions,
     onTransfers: () -> Unit,
 ) {
+    // The details pane, as in FilesBody.
+    val wide = layout.detailsPane
     val path = model.current
     val place = model.place
     val searching = model.query != null
@@ -299,14 +324,14 @@ private fun ListPane(
                         accountButton()
                     },
                 )
-                if (!searching && !wide && atTop) PlaceChips(model)
+                if (!searching && !layout.placesColumn && atTop) PlaceChips(model)
                 if (!searching && place.shared) SharedTabs(model)
                 if (!searching) SortBar(model)
                 if (model.fetching != null) LinearProgressIndicator(Modifier.fillMaxWidth().testTag("fetching"))
             }
         },
         // Phones: the shell's round New button; tablets: Files' own.
-        floatingActionButton = { if (wide && !searching && place == Place.MyFiles && canCreate(model)) NewButton(newActions) },
+        floatingActionButton = { if (layout.ownNew && !searching && place == Place.MyFiles && canCreate(model)) NewButton(newActions) },
         snackbarHost = { SnackbarHost(snackbar) },
         containerColor = MaterialTheme.colorScheme.background,
     ) { padding ->

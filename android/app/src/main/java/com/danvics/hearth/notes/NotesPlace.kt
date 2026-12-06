@@ -33,13 +33,17 @@ private val THREE_PANES = 1100.dp
  * list, the folders over it, the note over both (the shell's foot hides
  * under a note). Tablets: the list and the note side by side, with the
  * folders as a third pane when there is room (Apple Notes on an iPad).
- * [bottom] is the room the phones' floating bar takes under the list.
+ * A tablet too narrow for two panes ([wide] false, [ownNew] true) is
+ * laid out as a phone, with the list's own New button since the shell
+ * has none there. [bottom] is the room the phones' floating bar takes
+ * under the list.
  */
 @Composable
 fun NotesPlace(
     model: NotesModel,
     events: NotesEvents,
     wide: Boolean,
+    ownNew: Boolean,
     bottom: Dp,
     account: (@Composable () -> Unit)?,
     onProblem: (String) -> Unit,
@@ -56,7 +60,7 @@ fun NotesPlace(
                 FoldersList(model, onPick = { s -> model.show(s); folders = false }, onBack = { folders = false }, account = account)
             }
             else -> {
-                NotesList(model, null, onFolders = { folders = true }, bottom = bottom, account = account, onProblem = onProblem)
+                NotesList(model, null, onFolders = { folders = true }, bottom = bottom, account = account, onProblem = onProblem, onNew = if (ownNew) ({ model.newNote() }) else null)
             }
         }
         return

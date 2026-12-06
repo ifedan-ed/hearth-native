@@ -82,10 +82,3 @@ Work agreed but not started, newest first.
   (CallKit on Apple, ConnectionService on Android) over the LiveKit calls
   the web is getting, and an unread count on Talk's tab (the core needs
   the rooms' unread from GET /talk/rooms first).
-
-- Android at 600 dp wide (a 7-inch tablet upright): Hearth's sidebar,
-  places column and file list side by side leave the list a few
-  characters wide (names cut to letters); Hearth Talk's chat pane beside
-  the list is too narrow for its header and composer. Seen in the Play
-  store screenshots (ci/lanes/android.sh store at 1200x1920, 2026-12-03).
-

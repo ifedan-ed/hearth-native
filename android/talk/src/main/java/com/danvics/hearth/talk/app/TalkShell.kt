@@ -70,8 +70,12 @@ import java.time.ZoneId
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 
-/** Width from which the list and the open chat stand side by side. */
-private val WIDE = 600.dp
+/** Width from which the list and the open chat stand side by side: the
+ *  list's 380 dp and 400 dp for a chat's header and composer. Narrower
+ *  (a 7-inch tablet upright, 600 dp), the chat opens over the list as on
+ *  a phone: beside it, it was too narrow for both (Play's screenshots,
+ *  2026-12-03). */
+private val WIDE = 780.dp
 
 /** The three places of the navigation bar. */
 enum class Place { Chats, Calls, Settings }

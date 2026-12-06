@@ -1357,6 +1357,22 @@ emulator_() {
     emulator_end
     return
   fi
+  # HN_ONLY=narrow: a 7-inch tablet upright (600 dp wide): the rail and
+  # every place beside it (NarrowTabletTest), in light, dark and large,
+  # with its pictures.
+  if [ "${HN_ONLY:-}" = narrow ]; then
+    boot tablet7 pixel_tablet 1200x1920@320
+    adb install -r -t "$apks/debug/app-debug.apk" >/dev/null
+    adb install -r -t "$apks/androidTest/debug/app-debug-androidTest.apk" >/dev/null
+    for m in light dark large; do
+      mode $m
+      instrument "tablet7-$m" -e class com.danvics.hearth.NarrowTabletTest
+    done
+    pull_shots
+    halt
+    emulator_end
+    return
+  fi
   # HN_ONLY=notes: Notes' flow alone (NotesFlowTest), on the phone and the
   # tablet in light, dark and large, with its screenshots and budgets.
   if [ "${HN_ONLY:-}" = notes ]; then
