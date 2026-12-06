@@ -18,6 +18,8 @@ rand.workspace = true
 time = { version = "0.3", default-features = false, features = ["std"] }
 
 [dev-dependencies]
+# Client::for_measurement, for the rig measurement (src/measure.rs).
+hearth-core-api = { workspace = true, features = ["measure"] }
 wiremock.workspace = true
 tempfile = "3"
 
