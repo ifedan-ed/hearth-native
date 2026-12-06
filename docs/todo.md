@@ -32,7 +32,19 @@ Work agreed but not started, newest first.
     main thread waiting in the run loop, the chat list drawn: the app
     is idle, XCTest's wait for "animations complete" is what hangs.
   - Ringing a closed Android app: Firebase for com.danvics.hearth.talk
-    (Maintainer), then the FCM message into CallPush.received.
+    (Maintainer, later: 2026-12-06), then the FCM message into
+    CallPush.received. What he provides: in the Firebase console, an
+    Android app with the package com.danvics.hearth.talk (and one with
+    com.danvics.hearth, for Hearth's own pushes), and the
+    google-services.json downloaded after both are added, put in
+    the secrets folder. The project the existing Firebase project already exists with its
+    service account's key on this server
+    (the secrets folder; it holds the other
+    apps, none of Hearth's): added there, that key serves Hearth's
+    PUSH_FCM_SERVICE_ACCOUNT_FILE and nothing more is needed; in a new
+    project, also a service account key with the Firebase Cloud
+    Messaging API role (Project settings, Service accounts, Generate new
+    private key).
   - The App Group group.com.danvics.hearth on Talk's App ID (Maintainer), then
     "Continue as <name>" on iPhone; associated domains for passkeys.
   - Stickers, GIFs and Copilot in a chat (the core first).
