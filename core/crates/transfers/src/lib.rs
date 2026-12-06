@@ -67,6 +67,8 @@ pub use meter::Moving;
 use names::keep_both_name;
 
 #[cfg(test)]
+mod measure;
+#[cfg(test)]
 mod tests;
 
 /// The size of an upload's chunk, as the web app's (10 MiB): files up to

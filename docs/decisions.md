@@ -2,6 +2,43 @@
 
 Choices with lasting effect, and why. Newest first.
 
+## Files' bytes over HTTP/1.1 (2026-12-05)
+
+The core sends and fetches files' bytes (a small upload's PUT, a chunked
+upload's chunks, downloads and their ranges) on an HTTP client of its
+own, HTTP/1.1 only (`hearth_core_api::BULK_TRANSPORT`); calls and the
+event stream stay on the main client, HTTP/2 where Hearth offers it.
+Measured against Hearth behind Caddy 2.11 on a shaped 1 Gbit line
+(the web repository's transfer-speed rig):
+
+- Uploads over HTTP/2 are held by the server's receive window: Go's
+  HTTP/2 server gives 1 MiB per connection, shared by every stream on
+  it, and Caddy has no setting for it. A chunked upload moved 51 MB/s
+  at 20 ms and 6.8 MB/s at 150 ms, however many chunks went at once.
+  The client cannot raise a server's receive window. Over HTTP/1.1 each
+  chunk has its own connection: one moved 17 MB/s at 150 ms, six at
+  once 47 to 50 MB/s, and at 20 ms the line's 98 to 109 MB/s.
+- Downloads over HTTP/2 share one TCP connection: four ranges at once
+  moved 27.1 MB/s at 150 ms, no more than one stream (25.2); four over
+  HTTP/1.1 moved 48.8 MB/s. Larger HTTP/2 windows (16 MiB a stream,
+  32 MiB the connection) would lift the core's old 2 MiB-a-round-trip
+  cap on one stream (about 13 MB/s at 150 ms) but not the one shared
+  connection, so HTTP/1.1 is used for downloads too.
+
+The core's own measurement (HN_TRANSFER_MEASURE=1: a local server with
+HTTP/2 windows at hyper's defaults, behind a proxy that delays every byte,
+so only the protocols' windows bind; 2026-12-05 on the x86 machine) shows
+the same caps at 150 ms: four chunks up 6.2 to 6.3 MB/s over HTTP/2
+whatever the client's windows, 134 MB/s over HTTP/1.1; one stream down
+12.8 MB/s with the old 2 MiB window, 79 with 16 MiB, 231 over HTTP/1.1.
+
+At most twelve requests carry bytes at once (three transfers, four
+chunks or ranges each), so at most twelve connections. A server that
+offers only HTTP/2 is not supported for files' bytes; there is no
+fallback to it. The background URLSession steps on Apple are the
+system's and unchanged. `HN_TRANSFER_MEASURE=1` and the transfers
+crate's `measure_against_a_real_hearth` (README) measure it again.
+
 ## The Library's open judged against the web reader on the same device (2026-12-05)
 
 The rule is "never slower than the web", and a speed only compares on
