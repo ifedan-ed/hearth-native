@@ -362,8 +362,19 @@ final class HearthUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 1)
         shot("pdf", "01-reader")
 
-        // The contents, then the pages.
+        // Read: the PDF joins the Library (the web's Read), and the
+        // menu's Read is then off.
         tap("pdf.more")
+        wait("pdf.menu.read")
+        shot("pdf", "01-menu-read")
+        tap("pdf.menu.read")
+        tap("pdf.more")
+        let read = element("pdf.menu.read")
+        XCTAssertTrue(read.waitForExistence(timeout: 10), "pdf.menu.read did not appear")
+        let off = expectation(for: NSPredicate(format: "isEnabled == false"), evaluatedWith: read)
+        wait(for: [off], timeout: 10)
+
+        // The contents, then the pages.
         tap("pdf.menu.outline")
         wait("pdf.outline.1")
         shot("pdf", "02-outline")
