@@ -1,10 +1,6 @@
 package com.danvics.hearth
 
 import android.content.ClipboardManager
-import android.os.SystemClock
-import android.view.InputDevice
-import android.view.MotionEvent
-import android.view.ViewConfiguration
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -244,26 +240,19 @@ class CopilotFlowTest {
         compose.onNode(matcher).fetchSemanticsNode().positionOnScreen + at
 
     /**
-     * A finger as a person's, through the system's input: pressed at
-     * [from] for longer than a long press, moved to [to] in small steps,
-     * lifted. (The Compose rule's own touch input selected the words but
-     * the system's text menu came up only now and then after it.)
+     * A finger through the device's own input command, as a person's:
+     * held still at [from] past a long press, then (when [to] is
+     * elsewhere) dragged there; lifted. (The Compose rule's touch input
+     * selected the words but the system's text menu came up only now and
+     * then after it; events made in the test's process selected nothing.)
      */
     private fun finger(from: Offset, to: Offset) {
-        val input = instrumentation.uiAutomation
-        val down = SystemClock.uptimeMillis()
-        val pointer = arrayOf(MotionEvent.PointerProperties().apply { id = 0; toolType = MotionEvent.TOOL_TYPE_FINGER })
-        fun event(action: Int, p: Offset): MotionEvent {
-            val coords = arrayOf(MotionEvent.PointerCoords().apply { x = p.x; y = p.y; pressure = 1f; size = 1f })
-            return MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, 1, pointer, coords, 0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0)
+        val (x1, y1, x2, y2) = listOf(from.x, from.y, to.x, to.y).map { it.toInt() }
+        if (from == to) {
+            Device.readShell("input touchscreen swipe $x1 $y1 $x1 $y1 1200")
+        } else {
+            Device.readShell("input touchscreen draganddrop $x1 $y1 $x2 $y2 1500")
         }
-        input.injectInputEvent(event(MotionEvent.ACTION_DOWN, from), true)
-        Thread.sleep(ViewConfiguration.getLongPressTimeout() + 400L)
-        for (i in 1..15) {
-            input.injectInputEvent(event(MotionEvent.ACTION_MOVE, from + (to - from) * (i / 15f)), true)
-            Thread.sleep(30)
-        }
-        input.injectInputEvent(event(MotionEvent.ACTION_UP, to), true)
         compose.waitForIdle()
     }
 
