@@ -116,7 +116,7 @@ struct SignInView: View {
         Section {
             // Passkeys work for the Hearths whose domains the app's
             // associated domains name (where they were registered) alone.
-            if offersPasskeys && LaunchSettings.passkeyServers.contains(current) {
+            if offersPasskeys, let current, LaunchSettings.passkeyServers.contains(current) {
                 Button("Sign in with a passkey", systemImage: "person.badge.key") {
                     Task { await model.passkey(using: passkeys) }
                 }
