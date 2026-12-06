@@ -14,6 +14,9 @@ pub const PAGE: u32 = 50;
 impl Talk {
     /// Reads the chat list from Hearth.
     pub async fn sync_rooms(&self) -> Result<()> {
+        // Asked and taken under one lock (Talk.listing): the list taken
+        // last is the one asked for last.
+        let _one = self.listing.lock().await;
         let list = self.api.talk_rooms(Some(self.keys_to()?)).await?;
         self.take_list(list).await
     }

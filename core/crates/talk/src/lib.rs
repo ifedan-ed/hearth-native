@@ -137,6 +137,12 @@ pub struct Talk {
     pub(crate) live: Mutex<events::Live>,
     /// One flush of the outbox at a time, so sends go in the order written.
     pub(crate) flushing: tokio::sync::Mutex<()>,
+    /// One read of the room list at a time, asked and taken together. The
+    /// list replaces the store's rooms, so an older answer taken after a
+    /// newer one removed a room made in between (a group made while an
+    /// event's read of the list was still on its way: gone from the list
+    /// until the next read).
+    pub(crate) listing: tokio::sync::Mutex<()>,
 }
 
 impl Talk {
@@ -170,6 +176,7 @@ impl Talk {
             opened: Mutex::new(HashMap::new()),
             live: Mutex::new(events::Live::default()),
             flushing: tokio::sync::Mutex::new(()),
+            listing: tokio::sync::Mutex::new(()),
         });
         // What this device kept opens without Hearth: the list draws at once.
         talk.open_kept()?;
