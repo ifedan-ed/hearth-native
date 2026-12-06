@@ -252,8 +252,11 @@ class CopilotFlowTest {
     private fun finger(from: Offset, to: Offset) {
         val input = instrumentation.uiAutomation
         val down = SystemClock.uptimeMillis()
-        fun event(action: Int, p: Offset) = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, p.x, p.y, 0)
-            .apply { source = InputDevice.SOURCE_TOUCHSCREEN }
+        val pointer = arrayOf(MotionEvent.PointerProperties().apply { id = 0; toolType = MotionEvent.TOOL_TYPE_FINGER })
+        fun event(action: Int, p: Offset): MotionEvent {
+            val coords = arrayOf(MotionEvent.PointerCoords().apply { x = p.x; y = p.y; pressure = 1f; size = 1f })
+            return MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, 1, pointer, coords, 0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0)
+        }
         input.injectInputEvent(event(MotionEvent.ACTION_DOWN, from), true)
         Thread.sleep(ViewConfiguration.getLongPressTimeout() + 400L)
         for (i in 1..15) {

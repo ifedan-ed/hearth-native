@@ -337,8 +337,11 @@ private fun Composer(model: CopilotModel, pickFile: (onPick: (Long) -> Unit) -> 
         model.returned?.let { if (text.isEmpty()) text = it; model.returned = null }
     }
     var models by remember { mutableStateOf(false) }
-    // Sent: the keyboard goes, so the answer has the screen to stream on.
+    // Sent: the keyboard goes and the field lets go of the focus (as on
+    // iOS), so the answer has the screen to stream on and a long press in
+    // it can take the focus its selection's menu needs.
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    val focus = androidx.compose.ui.platform.LocalFocusManager.current
     Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Surface(Modifier.widthIn(max = 760.dp).fillMaxWidth(), shape = RoundedCornerShape(24.dp), color = hearthColours.fill) {
             Column(Modifier.padding(6.dp)) {
@@ -392,7 +395,7 @@ private fun Composer(model: CopilotModel, pickFile: (onPick: (Long) -> Unit) -> 
                         }
                     } else {
                         FilledIconButton(
-                            onClick = { model.send(text); text = ""; keyboard?.hide() },
+                            onClick = { model.send(text); text = ""; keyboard?.hide(); focus.clearFocus() },
                             enabled = text.isNotBlank(),
                             modifier = Modifier.testTag("copilot-send"),
                         ) { Icon(painterResource(R.drawable.ic_send), stringResource(R.string.copilot_send)) }
