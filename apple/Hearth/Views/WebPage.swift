@@ -68,12 +68,18 @@ final class WebPlace: NSObject, WKNavigationDelegate {
         view.isOpaque = false
         view.backgroundColor = .clear
         view.scrollView.backgroundColor = .clear
-        let refresh = UIRefreshControl()
         refresh.addAction(UIAction { [weak self] action in
             self?.view.reload()
             (action.sender as? UIRefreshControl)?.endRefreshing()
         }, for: .valueChanged)
         view.scrollView.refreshControl = refresh
+        // An office document's page is the editor alone, filling the
+        // view and scrolling its own canvas: the view's outer scrolling
+        // is switched off while one is shown (officeShown).
+        urlWatch = view.observe(\.url, options: [.initial, .new]) { [weak self] view, _ in
+            let path = view.url?.path ?? ""
+            Task { @MainActor in self?.officeShown(WebPlace.isOffice(path)) }
+        }
         FormBar.hide(in: view)
         NotificationCenter.default.addObserver(self, selector: #selector(keyboard(_:)), name: UIResponder.keyboardWillShowNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(keyboard(_:)), name: UIResponder.keyboardWillHideNotification, object: nil)
@@ -82,6 +88,30 @@ final class WebPlace: NSObject, WKNavigationDelegate {
             MainActor.assumeIsolated { self?.canGoBack = view.canGoBack }
         }
     }
+
+    #if os(iOS)
+    /// The view's own pull to refresh, kept to put back after an editor.
+    @ObservationIgnored private let refresh = UIRefreshControl()
+    @ObservationIgnored private var urlWatch: NSKeyValueObservation?
+
+    /// An office document is (or is no longer) what the page shows. The
+    /// editor draws and scrolls the document itself inside a frame that
+    /// fills the page, so the view's outer scrolling has nothing to move:
+    /// left on, a drag in the document also pulled the whole page (its
+    /// bounce and pull to refresh), the page pinned its frame back to
+    /// what was seen, and the document shook while it scrolled (Maintainer,
+    /// 2026-12-06). Off for the editor; as it was for every other page.
+    private func officeShown(_ shown: Bool) {
+        let scroll = view.scrollView
+        scroll.isScrollEnabled = !shown
+        scroll.bounces = !shown
+        scroll.refreshControl = shown ? nil : refresh
+        if shown { scroll.setContentOffset(.zero, animated: false) }
+    }
+    #endif
+
+    /// Whether `path` is an office document's page (Hearth's /office/<id>).
+    nonisolated static func isOffice(_ path: String) -> Bool { path.hasPrefix("/office/") }
 
     /// The page's title is no longer the one to show (the kept page,
     /// about to move to another file); the next title the page sets is.
