@@ -180,27 +180,48 @@ private struct ChatView: View {
     let link: (String) -> Void
     let attach: () -> Void
 
+    /// Where the chat is scrolled: at its end from the first draw.
+    @State private var position = ScrollPosition(edge: .bottom)
+    /// Whether the chat follows its end as it grows: from a new question
+    /// or word until the person moves the chat themselves.
+    @State private var follows = true
+
     var body: some View {
-        ScrollViewReader { reader in
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 20) {
-                    if model.more {
-                        Button("More") { Task { await model.older() } }.frame(maxWidth: .infinity)
-                    }
-                    ForEach(model.turns, id: \.key) { t in
-                        TurnView(model: model, turn: t, isLast: t.key == model.turns.last?.key, link: link)
-                            .id(t.key)
-                    }
-                    Color.clear.frame(height: 1).id("end")
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 20) {
+                if model.more {
+                    Button("More") { Task { await model.older() } }.frame(maxWidth: .infinity)
                 }
-                .frame(maxWidth: 760)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 8)
-                .frame(maxWidth: .infinity)
+                ForEach(model.turns, id: \.key) { t in
+                    TurnView(model: model, turn: t, isLast: t.key == model.turns.last?.key, link: link)
+                }
             }
-            .accessibilityIdentifier("copilot.turns")
-            // The newest words stay in view as they arrive.
-            .onChange(of: model.turns.last) { reader.scrollTo("end", anchor: .bottom) }
+            .frame(maxWidth: 760)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity)
+            // The end is kept in view from here, after each layout, not
+            // when the turn changes: a scroll asked for at the change ran
+            // before the new layout, so what the change added was left out
+            // of view. When a turn finished, its actions row (Copy, Answer
+            // again, Summary), about 100 pt tall at the largest text
+            // sizes, lay under the field, where no tap could reach it.
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { _ in
+                if follows { position.scrollTo(edge: .bottom) }
+            }
+        }
+        .accessibilityIdentifier("copilot.turns")
+        .scrollPosition($position)
+        // The person moving the chat (to read above, to reach More) ends
+        // the following, so older turns loading leave the chat where it is.
+        .onScrollPhaseChange { _, phase in
+            if phase == .tracking || phase == .interacting { follows = false }
+        }
+        // A new question or a new word: to the end, even after the person
+        // has scrolled up to read.
+        .onChange(of: model.turns.last) {
+            follows = true
+            position.scrollTo(edge: .bottom)
         }
         .safeAreaInset(edge: .bottom) { Composer(model: model, attach: attach) }
         .navigationTitle(model.title.isEmpty ? "Copilot" : model.title)
@@ -297,6 +318,10 @@ private struct TurnView: View {
             MdBlocksView(blocks: blocks, actions: MdActions(cite: { n in
                 if let s = cited.first(where: { Int($0.n) == n }), !s.link.isEmpty { link(s.link) }
             }, link: link))
+            // A container, so the answer's links and tables keep their
+            // own identities under "copilot.answer" (on its own the
+            // identifier was stamped on every block of the answer).
+            .accessibilityElement(children: .contain)
             .accessibilityIdentifier("copilot.answer")
             if !cited.isEmpty { Sources(cited: cited, link: link) }
         case .card(let card):

@@ -8,6 +8,7 @@
 #if os(iOS)
 import HearthCore
 import HearthKit
+import os
 @preconcurrency import ReadiumNavigator
 import SwiftUI
 import UIKit
@@ -47,7 +48,12 @@ struct ReaderScreen: View {
                 }
                 .overlay(alignment: .bottom) { notice }
         }
-        .task { await load() }
+        .task {
+            #if HEARTH_TEST_SEAMS
+            logLandings()
+            #endif
+            await load()
+        }
         .task(id: handle != nil) { await jumpForBudget() }
         .onChange(of: model.marks) { handle?.drawMarks(model.marks) }
         .onChange(of: model.moveTo) {
@@ -64,6 +70,9 @@ struct ReaderScreen: View {
             Task { await model.flush() }
             aloud?.stop()
             nowPlaying?.end()
+            // The shelf is back: the web views this open took are made
+            // again for the next one.
+            ReaderPrep.prepareWebViews()
         }
         .sheet(isPresented: $contentsShown) {
             ReaderContents(model: model) { entry in
@@ -192,12 +201,29 @@ struct ReaderScreen: View {
         await model.refresh()
     }
 
+    #if HEARTH_TEST_SEAMS
+    /// Test builds: each open's and jump's landing logged with the words
+    /// (the start of the place's against the first shown), beside the
+    /// budgets' at-place, so a miss in ci/apple/ui-tests.sh's run says
+    /// where the page was. Never in a release build: these are a book's
+    /// words.
+    private func logLandings() {
+        let log = Logger(subsystem: "com.danvics.hearth", category: "budget")
+        model.landed = { l in
+            let shown = String(ReaderLanding.loose(l.shown).prefix(80))
+            let line = "budget reader-words \(l.what) at-place=\(l.atPlace ? 1 : 0) wanted=\"\(l.wanted)\" shown=\"\(shown)\""
+            log.notice("\(line, privacy: .public)")
+        }
+    }
+    #endif
+
     /// Test builds (HEARTH_TEST_LIBRARY=ID:jump, the chapter jump's
     /// budget): once the page is up, the last chapter of the contents
-    /// gone to, as a tap in Contents would.
+    /// gone to, as a tap in Contents would. Four seconds after the page
+    /// is up: ci/apple/ui-tests.sh takes its picture of the open first.
     private func jumpForBudget() async {
         guard handle != nil, LaunchSettings.testLibrary?.hasSuffix(":jump") == true else { return }
-        try? await Task.sleep(for: .seconds(2))
+        try? await Task.sleep(for: .seconds(4))
         guard let entry = model.contents.last(where: { model.readingIndex(of: $0.chapter) != nil }),
               let to = model.location(of: entry) else { return }
         await handle?.go(to)

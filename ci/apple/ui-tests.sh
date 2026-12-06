@@ -1,9 +1,10 @@
 #!/bin/bash
-# ci/apple/ui-tests.sh DEVICE [ui|budgets] - the Apple full lane on one
-# device, on a Mac (.github/workflows/apple.yml, job full): DEVICE is
-# iphone, ipad or mac; "ui" runs the UI tests and screenshots, "budgets"
-# the speed budgets (separate steps, so a run shows which one failed);
-# both when no part is given.
+# ci/apple/ui-tests.sh DEVICE [ui|budgets|webreader] - the Apple full lane
+# on one device, on a Mac (.github/workflows/apple.yml, job full): DEVICE
+# is iphone, ipad or mac; "ui" runs the UI tests and screenshots,
+# "budgets" the speed budgets (separate steps, so a run shows which one
+# failed); both when no part is given. "webreader" (a simulator) is the
+# budgets' web reader step alone, for work on it.
 #
 #   - starts the stand-in Hearth (from the core's build, .work/apple-core);
 #   - builds the app and its UI tests once (build-for-testing);
@@ -30,7 +31,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/../.."
 root=$PWD
-device=${1:?usage: ci/apple/ui-tests.sh iphone|ipad|mac [ui|budgets]}
+device=${1:?usage: ci/apple/ui-tests.sh iphone|ipad|mac [ui|budgets|webreader]}
 part=${2:-all}
 out=${HN_OUT:-$root/.work/apple-ui}
 mkdir -p "$out/shots" "$out/results" "$out/logs"
@@ -65,15 +66,123 @@ port=18990
 origin="http://127.0.0.1:$port"
 standin=
 # A fresh stand-in (its counters at nought: the mailed code's first state
-# is st-1, which testEmailLink uses).
+# is st-1, which testEmailLink uses). Arguments go to the stand-in (the
+# budgets' web step gives --web DIR).
 fresh_standin() {
   [ -n "$standin" ] && { kill "$standin" 2>/dev/null; wait "$standin" 2>/dev/null; }
-  "$root/.work/apple-core/hearth-standin" --listen "127.0.0.1:$port" >>"$out/logs/standin.log" 2>&1 &
+  "$root/.work/apple-core/hearth-standin" --listen "127.0.0.1:$port" "$@" >>"$out/logs/standin.log" 2>&1 &
   standin=$!
   for _ in $(seq 1 50); do curl -fsS "$origin/api/v1/sync/hello" >/dev/null 2>&1 && break; sleep 0.1; done
 }
 fresh_standin
-trap 'kill $standin 2>/dev/null' EXIT
+# The web reader's own stand-in (web_reader below), on a port of its own.
+web_port=18991
+web_origin="http://127.0.0.1:$web_port"
+web_standin=
+trap 'kill $standin $web_standin 2>/dev/null' EXIT
+# stop_web_standin: ends the web reader's stand-in (the app's goes on).
+stop_web_standin() {
+  [ -n "$web_standin" ] && { kill "$web_standin" 2>/dev/null; wait "$web_standin" 2>/dev/null; }
+  web_standin=
+}
+
+# The web reader on the same simulator (iPhone and iPad): "never slower
+# than the web" judged on one machine. Hearth's web app as its built-in
+# Hearth (HEARTH_HOST) serves it, fetched here (ci/apple/web-app.py: the
+# built files only), served by a second stand-in of the same build (--web,
+# on $web_port, with its request trace in logs/standin-web.log), so the
+# book, its place and chapter, the server and the machine are the native
+# open's. The app's own stand-in is never restarted for it: a restart
+# forgets the session testBudgetsPrepare signed the app in with, and
+# every budget after this step then met a signed-out Hearth (the
+# transfers had no measurement from cd03a75a, which restarted it).
+# Safari opens the Library's page with its timing script (core/crates/standin/src/web.rs):
+# a second after Continue reading is up it clicks the book and reports
+# when the words shown start at the place. Six opens, each a fresh page
+# (its own ?run=N) in Safari started afresh, as the app is; the first not
+# counted (Safari's first start and the files into its cache, as the
+# native's first start is not counted). Every open is tried, a failed one
+# too: each is independent, and the log then says of each where it
+# stopped. Each open's picture is shots/budget-webreader-DEVICE-open-N.png
+# (0 the uncounted one). When the app cannot be fetched or an open has no
+# time, the log says why and the open has no web figure to be judged
+# against: the budgets fail, plainly, never against an older figure.
+#
+# The log's lines: "budget web-app" (the build timed), "budget
+# web-first-open" (open 0), "budget web-book-open" (opens 1 to 5, each
+# its first report: the time, at its place or not, what the timed
+# stretch saw), "budget web-error" (an open with no report: whether the
+# stand-in served its page, the stages its page reached, its errors).
+web_reader() {
+  step "budgets ($device): the web reader in Safari"
+  web_log=$out/logs/budget-webreader-$device.log
+  : >"$web_log"
+  local host web_dir i
+  host=$(sed -n 's/^HEARTH_HOST = //p' "$root/apple/Config/Hearth.xcconfig")
+  web_dir=$root/.work/web-app
+  rm -rf "$web_dir"
+  if ! python3 "$root/ci/apple/web-app.py" "https://$host" "$web_dir" >"$out/logs/web-app-$device.log" 2>&1; then
+    sed 's/^/  /' "$out/logs/web-app-$device.log"
+    echo "budget web-error Hearth's web app could not be fetched from https://$host (logs/web-app-$device.log)" >>"$web_log"
+    return
+  fi
+  sed 's/^/  /' "$out/logs/web-app-$device.log"
+  sed 's/^/budget web-app /' "$out/logs/web-app-$device.log" >>"$web_log"
+  HEARTH_STANDIN_TRACE=1 "$root/.work/apple-core/hearth-standin" --listen "127.0.0.1:$web_port" --web "$web_dir" \
+    >>"$out/logs/standin-web.log" 2>&1 &
+  web_standin=$!
+  for _ in $(seq 1 50); do curl -fsS "$web_origin/api/v1/sync/hello" >/dev/null 2>&1 && break; sleep 0.1; done
+  # records N: what the stand-in and open N's page recorded, oldest
+  # first ("served" by the stand-in; the page's "stage", "error" and
+  # "open" reports). opened N: how many "open" reports it made (one per
+  # page; a tab Safari restores and loads again reports with its own old
+  # N, and only an open's first report is used).
+  records() { curl -fsS "$web_origin/standin/web-timing" | jq -c --arg n "$1" '[.timings[] | select(.run == $n)]'; }
+  opened() { records "$1" | jq '[.[] | select(.kind == "open")] | length'; }
+  if [ "$(curl -fsS "$web_origin/standin/web-timing" | jq '.timings | length' 2>/dev/null)" != 0 ]; then
+    echo "budget web-error the stand-in did not start with the web app (logs/standin-web.log)" >>"$web_log"
+    stop_web_standin
+    return
+  fi
+  xcrun simctl terminate "$udid" com.apple.mobilesafari 2>/dev/null
+  for i in 0 1 2 3 4 5; do
+    xcrun simctl openurl "$udid" "$web_origin/files/library?time=open&run=$i"
+    # The page reports within about 12 s (20 s for its card, at most);
+    # twenty-five allowed.
+    for _ in $(seq 1 125); do [ "$(opened "$i")" -gt 0 ] && break; sleep 0.2; done
+    xcrun simctl io "$udid" screenshot "$out/shots/budget-webreader-$device-open-$i.png" >/dev/null 2>&1
+    xcrun simctl terminate "$udid" com.apple.mobilesafari
+    # An open with no report: why, from what was recorded of it.
+    [ "$(opened "$i")" -gt 0 ] || records "$i" | jq -r --arg n "$i" '
+      "budget web-error open \($n): no report in 25 s; " +
+      (if any(.[]; .kind == "served") then "its page was served" else "the stand-in never served its page" end) +
+      "; stages: " + ([.[] | select(.kind == "stage") | .stage + (if .visible then "(\(.visible))" else "" end)] | join(", ") | if . == "" then "none" else . end) +
+      ([.[] | select(.kind == "stage" and .stage == "page") | "; browser \(.agent), \(.size)"] | first // "") +
+      "; errors: " + ([.[] | select(.kind == "error") | "\(.message) at \(.where)"] | join(" | ") | if . == "" then "none" else . end)' >>"$web_log"
+  done
+  # One line for each open that reported, its first report: open 0 apart
+  # (not counted), 1 to 5 as the summary reads them.
+  curl -fsS "$web_origin/standin/web-timing" | jq -r '.timings as $t | range(0; 6) | tostring as $n |
+    [$t[] | select(.run == $n and .kind == "open")][0] | select(. != null) |
+    (if $n == "0" then "budget web-first-open " else "budget web-book-open " end) +
+    (if .ms then "ms=\(.ms) painted-ms=\(.painted) " else "" end) +
+    "at-place=\(if .atPlace then 1 else 0 end) words=\(.words // "") top=\(.top // "") column-ms=\(.columnAt // "")" +
+    " words-ms=\(.wordsAt // "") frames=\(.frames // "") error=\(.error // "")" +
+    (if .labels then " buttons=\(.labels | join("|"))" else "" end)' >>"$web_log"
+  stop_web_standin
+}
+
+# HN_UI_MODES=webreader (ci/eas-run.sh, ci/eas/job.sh): the web reader's
+# step alone, for work on it: no app is built and nothing else is timed.
+# Its log is printed; it fails unless the five counted opens were timed
+# at their place. The budgets part runs the same step with the rest.
+if [ "$part" = webreader ]; then
+  [ -n "$sim" ] || { echo "the web reader's step is for the simulators" >&2; exit 2; }
+  web_reader
+  sed 's/^/  /' "$out/logs/budget-webreader-$device.log"
+  [ "$(grep -c '^budget web-book-open ms=.* at-place=1 ' "$out/logs/budget-webreader-$device.log")" = 5 ]
+  exit
+fi
 
 # The optimised build (Release) with the test settings of Config/CI.xcconfig:
 # the UI tests and the budgets' plain starts use one and the same app (the
@@ -192,18 +301,29 @@ fi
 # LIBRARY the Library's shelf ("shelf"), a book (its id) or a book and a
 # jump to its last chapter (ID:jump). A book opens from the shelf a second
 # after the shelf is up, as a tap would (the shelf readies it meanwhile).
+# On a simulator, $shot (set for the call) names a picture of the screen
+# five seconds in, with the book drawn at the place it opened at (the app
+# jumps four seconds after its page is up), and for a jump a second one
+# at the end ("-jumped"): what each open's at-place was judged on.
 start() {
   local open= floor= wait=4
   if [ "${1:-}" = floor ]; then floor=1; else open=${1:-}; fi
   [ -n "${3:-}" ] && wait=$((4 + ${3} / 20))
-  case "${4:-}" in shelf|"") ;; *:jump) wait=10 ;; *) wait=6 ;; esac
+  case "${4:-}" in shelf|"") ;; *:jump) wait=12 ;; *) wait=6 ;; esac
   if [ -n "$sim" ]; then
     env SIMCTL_CHILD_HEARTH_TEST_ORIGIN="$origin" ${open:+SIMCTL_CHILD_HEARTH_TEST_OPEN="$open"} \
       ${floor:+SIMCTL_CHILD_HEARTH_TEST_FLOOR=1} \
       ${2:+SIMCTL_CHILD_HEARTH_TEST_NOTE="$2"} ${3:+SIMCTL_CHILD_HEARTH_TEST_TYPE="$3"} \
       ${4:+SIMCTL_CHILD_HEARTH_TEST_LIBRARY="$4"} \
       xcrun simctl launch --terminate-running-process "$udid" com.danvics.hearth >/dev/null
-    sleep "$wait"
+    if [ -n "${shot:-}" ]; then
+      sleep 5
+      xcrun simctl io "$udid" screenshot "$shot" >/dev/null 2>&1 || echo "  no picture: $shot"
+      sleep $((wait - 5))
+      case "${4:-}" in *:jump) xcrun simctl io "$udid" screenshot "${shot%.png}-jumped.png" >/dev/null 2>&1 ;; esac
+    else
+      sleep "$wait"
+    fi
     xcrun simctl terminate "$udid" com.danvics.hearth
   else
     env HEARTH_TEST_ORIGIN="$origin" HEARTH_TEST_STORAGE=1 ${open:+HEARTH_TEST_OPEN="$open"} \
@@ -223,6 +343,24 @@ budget_log() {
     log show --start "$1" --predicate "$predicate" --style compact
   fi
 }
+# HN_BUDGETS_ONLY=library (a narrowed run, ci/eas-run.sh): the Library's
+# budgets alone, so a change to the reader is measured in minutes; the
+# other parts' logs are left empty and the summary says "no measurement"
+# for them (such a run is never a release's record). Unset: every part.
+budgets_only=${HN_BUDGETS_ONLY:-}
+case "$budgets_only" in ""|library) ;; *) echo "HN_BUDGETS_ONLY=$budgets_only: only library is known" >&2; exit 2 ;; esac
+# measured PART: whether this run measures PART.
+measured() { [ -z "$budgets_only" ] || [ "$budgets_only" = "$1" ]; }
+# HN_LIBRARY_OPENS: how many times the book opens at its kept place (5
+# when unset); more for a proof that an intermittent fault is gone.
+library_opens=${HN_LIBRARY_OPENS:-5}
+[[ "$library_opens" =~ ^[1-9][0-9]*$ ]] || { echo "HN_LIBRARY_OPENS=$library_opens is not a count" >&2; exit 2; }
+# The parts: starts (cold, big, floor and small), notes, pdf, library,
+# webreader, transfer (and the host's download it is judged against).
+measured starts || for l in cold big floor small; do : >"$out/logs/budget-$l-$device.log"; done
+for l in notes pdf webreader transfer; do measured "$l" || : >"$out/logs/budget-$l-$device.log"; done
+measured transfer || : >"$out/logs/budget-host-$device.log"
+if measured starts; then
 start /Big
 since=$(date "+%Y-%m-%d %H:%M:%S")
 for _ in 1 2 3 4 5; do start; done
@@ -242,6 +380,7 @@ start /Documents
 since=$(date "+%Y-%m-%d %H:%M:%S")
 for _ in 1 2 3 4 5; do start /Documents; done
 budget_log "$since" >"$out/logs/budget-small-$device.log" 2>&1
+fi
 # Virtual: a simulator, or a Mac whose kernel says it runs under a
 # hypervisor (GitHub's macOS runners).
 virtual=0
@@ -249,11 +388,13 @@ if [ -n "$sim" ] || [ "$(sysctl -n kern.hv_vmm_present 2>/dev/null)" = 1 ]; then
 
 # Notes (plan 5.4 for native Notes): the list read from the device (2,000
 # notes, testBudgetsPrepare), a note opened, and 80 keys typed into it.
+if measured notes; then
 since=$(date "+%Y-%m-%d %H:%M:%S")
 for _ in 1 2 3 4 5; do start "" list; done
 for _ in 1 2 3 4 5; do start "" p-groceries; done
 start "" p-groceries 80
 budget_log "$since" >"$out/logs/budget-notes-$device.log" 2>&1
+fi
 
 # The PDF screen: the long PDF opened a second after the start settles
 # (once to fetch its copy, not counted, then five times from the device's
@@ -275,11 +416,13 @@ start_pdf() {
     wait "$pid" 2>/dev/null
   fi
 }
+if measured pdf; then
 start_pdf "/Documents/Long read.pdf"
 since=$(date "+%Y-%m-%d %H:%M:%S")
 for _ in 1 2 3 4; do start_pdf "/Documents/Long read.pdf"; done
 start_pdf "/Documents/Long read.pdf" 20
 budget_log "$since" >"$out/logs/budget-pdf-$device.log" 2>&1
+fi
 # The Library (plan section 3, "never slower" than the web Library): the
 # shelf from the device, the stand-in's book (id 60, kept on the device by
 # testBudgetsPrepare) opened from the shelf at its place, and a jump to its last chapter
@@ -288,10 +431,16 @@ budget_log "$since" >"$out/logs/budget-pdf-$device.log" 2>&1
 since=$(date "+%Y-%m-%d %H:%M:%S")
 for _ in 1 2 3 4 5; do start "" "" "" shelf; done
 if [ -n "$sim" ]; then
-  for _ in 1 2 3 4 5; do start "" "" "" 60; done
-  for _ in 1 2 3 4 5; do start "" "" "" 60:jump; done
+  # Each open's picture, numbered as the log's opens are (1 to
+  # HN_LIBRARY_OPENS at the kept place, the five after with the jump;
+  # the log's reader-words lines say what was looked for and what was
+  # shown).
+  for i in $(seq 1 "$library_opens"); do shot="$out/shots/budget-library-$device-open-$i.png" start "" "" "" 60; done
+  for i in $(seq $((library_opens + 1)) $((library_opens + 5))); do shot="$out/shots/budget-library-$device-open-$i.png" start "" "" "" 60:jump; done
 fi
 budget_log "$since" >"$out/logs/budget-library-$device.log" 2>&1
+
+if [ -n "$sim" ] && measured webreader; then web_reader; fi
 
 # The transfer budgets (N1): one plain start that downloads the stand-in's
 # 64 MiB /Documents/Film.mp4 and uploads it again, through the background
@@ -300,6 +449,7 @@ budget_log "$since" >"$out/logs/budget-library-$device.log" 2>&1
 # file, three times (the median kept): the machine's own speed, measured
 # in the same run, which the simulator's download is judged against.
 host_mbs=
+if measured transfer; then
 if [ -n "$sim" ]; then
   for _ in 1 2 3; do
     curl -fsS -o "$root/.work/host-film.bin" -H "Authorization: Bearer s-demo" -H "X-Hearth-Client: app" \
@@ -314,7 +464,7 @@ if [ -n "$sim" ]; then
     SIMCTL_CHILD_HEARTH_TEST_TRANSFER_BUDGET=1 \
     xcrun simctl launch --terminate-running-process "$udid" com.danvics.hearth >/dev/null
   for _ in $(seq 1 90); do
-    budget_log "$since" 2>/dev/null | grep -q "budget transfer up" && break
+    budget_log "$since" 2>/dev/null | grep -Eq "budget transfer( up|-stopped)" && break
     sleep 2
   done
   xcrun simctl terminate "$udid" com.danvics.hearth
@@ -323,13 +473,14 @@ else
     "$bin" >/dev/null 2>&1 &
   pid=$!
   for _ in $(seq 1 90); do
-    budget_log "$since" 2>/dev/null | grep -q "budget transfer up" && break
+    budget_log "$since" 2>/dev/null | grep -Eq "budget transfer( up|-stopped)" && break
     sleep 2
   done
   kill "$pid"
   wait "$pid" 2>/dev/null
 fi
 budget_log "$since" >"$out/logs/budget-transfer-$device.log" 2>&1
+fi
 
 # The simulators' download floor: this share of the host Mac's own curl
 # download of the same file in the same run (AGENTS.md, "Building and
@@ -391,21 +542,49 @@ for name, vals, budget in (("Notes' list from the device", notes_list, 100.0),
     ok &= med <= budget
     print(f"{device}: {name}: median {med:.1f} ms of {len(vals)} "
           f"({', '.join(f'{v:.1f}' for v in vals)}); budget {budget:.0f} ms: {'within' if med <= budget else 'OVER'}")
-# The Library on the raw time, against the web Library's medians on live
-# Hearth at a phone's size (390x844, five runs each, 2026-12-04):
-# never slower than the web.
-web_shelf_ms, web_open_ms, web_jump_ms = 412.0, 453.0, 81.0
-library = [("the Library's shelf from the device", values("library", r"budget library-shelf books=\d+ ms=([\d.]+)"), web_shelf_ms)]
+# The Library on the raw time: never slower than the web. A book's open
+# against the web reader's on this same simulator in this run (the web
+# step above: the same book, place and chapter from the same stand-in);
+# the shelf and the chapter jump still against the web's medians on live
+# Hearth at a phone's size (390x844, five runs each, 2026-12-04).
+web_shelf_ms, web_jump_ms = 412.0, 81.0
+web_open = None
 if device != "mac":
-    library += [("a book opened at its place", values("library", r"budget book-open ms=([\d.]+)"), web_open_ms),
-                ("a chapter jump from Contents", values("library", r"budget chapter-jump ms=([\d.]+)"), web_jump_ms)]
-for name, vals, budget in library:
+    web_lines = [line.rstrip("\n") for line in open(f"{logs}/budget-webreader-{device}.log", errors="replace")]
+    for line in web_lines:
+        if line.startswith(("budget web-app ", "budget web-error ")):
+            print(f"{device}: the web reader: {line.split(' ', 2)[2]}")
+        elif line.startswith("budget web-first-open "):
+            print(f"{device}: the web reader: open 0 (not counted): {line[len('budget web-first-open '):]}")
+    web_vals = values("webreader", r"budget web-book-open ms=([\d.]+)")
+    web_painted = values("webreader", r"budget web-book-open ms=[\d.]+ painted-ms=([\d.]+)")
+    web_landed = values("webreader", r"budget web-book-open .*at-place=(\d)")
+    for i, line in enumerate((l for l in web_lines if l.startswith("budget web-book-open ")), 1):
+        print(f"{device}:   web open {i}: {line[len('budget web-book-open '):]}")
+    # The web's figure only from five opens, each at its place: anything
+    # less is no figure, and the open is not judged against an old one.
+    if len(web_vals) == 5 and len(web_landed) == 5 and all(v == 1 for v in web_landed):
+        web_open = statistics.median(web_vals)
+        print(f"{device}: the web reader on this simulator: a book opened at its place: median {web_open:.1f} ms of 5 "
+              f"({', '.join(f'{v:.1f}' for v in web_vals)}); on screen (the next frame) median {statistics.median(web_painted):.1f} ms")
+    else:
+        print(f"{device}: the web reader on this simulator: no figure ({len(web_vals)} timed opens, "
+              f"{sum(1 for v in web_landed if v == 1)} at their place, of the 5 needed)")
+library = [("the Library's shelf from the device", values("library", r"budget library-shelf books=\d+ ms=([\d.]+)"), web_shelf_ms, "the web's")]
+if device != "mac":
+    library += [("a book opened at its place", values("library", r"budget book-open ms=([\d.]+)"), web_open, "the web reader's here"),
+                ("a chapter jump from Contents", values("library", r"budget chapter-jump ms=([\d.]+)"), web_jump_ms, "the web's")]
+for name, vals, budget, whose in library:
     if not vals:
         print(f"{device}: {name}: no measurement"); ok = False; continue
     med = statistics.median(vals)
+    if budget is None:
+        print(f"{device}: {name}: median {med:.1f} ms of {len(vals)} "
+              f"({', '.join(f'{v:.1f}' for v in vals)}); no web figure to judge it by: OVER")
+        ok = False; continue
     ok &= med <= budget
     print(f"{device}: {name}: median {med:.1f} ms of {len(vals)} "
-          f"({', '.join(f'{v:.1f}' for v in vals)}); the web's {budget:.0f} ms: {'within' if med <= budget else 'OVER'}")
+          f"({', '.join(f'{v:.1f}' for v in vals)}); {whose} {budget:.0f} ms: {'within' if med <= budget else 'OVER'}")
 # A quick open or jump counts only where it landed: each one's first
 # drawing at the place asked for (the open's words on screen, the jump's
 # chapter shown), every one of them.
@@ -416,14 +595,33 @@ if device != "mac":
         good = sum(1 for v in landed if v == 1)
         ok &= runs > 0 and good == runs == len(landed)
         print(f"{device}: {kind}: at its place in {good} of {runs}: {'within' if runs and good == runs == len(landed) else 'OVER'}")
+    # Each open's words (test builds log them): the start of the place's
+    # against the first shown, numbered as the pictures are.
+    words = [m.group(1) for line in open(f"{logs}/budget-library-{device}.log", errors="replace")
+             if (m := re.search(r"budget reader-words open (.*)", line))]
+    for i, w in enumerate(words, 1):
+        print(f"{device}:   open {i}: {w}")
+    # Each jump's words the same way. A jump with no words to compare
+    # (wanted empty) checked its page alone: not counted as checked.
+    jumps = [m.group(1) for line in open(f"{logs}/budget-library-{device}.log", errors="replace")
+             if (m := re.search(r"budget reader-words jump (.*)", line))]
+    for i, w in enumerate(jumps, 1):
+        print(f"{device}:   jump {i}: {w}")
+    compared = sum(1 for w in jumps if 'wanted=""' not in w)
+    ok &= len(jumps) > 0 and compared == len(jumps)
+    print(f"{device}: jump: its chapter's first words compared in {compared} of {len(jumps)}: "
+          f"{'within' if jumps and compared == len(jumps) else 'OVER'}")
 # Where a book's open and a chapter jump spend their time: each step's
 # median time from the start (the book read, the publication, the
-# navigator made, Readium's move returned).
+# navigator made, Readium's move returned, Readium's first place told;
+# the open ends when the page answers with its words).
 for kind in ("open", "jump"):
-    for step in ("book", "publication", "navigator", "go"):
+    for step in ("book", "publication", "navigator", "go", "located"):
         vals = values("library", rf"budget reader-step {kind}-{step} ms=([\d.]+)")
         if vals:
-            print(f"{device}:   {kind}: {step} by median {statistics.median(vals):.1f} ms")
+            # Not every open has every step (a go only when Hearth's place
+            # moved the page): how many had it, beside the median.
+            print(f"{device}:   {kind}: {step} by median {statistics.median(vals):.1f} ms ({len(vals)} of them)")
 # Where a cold start's time goes: the app's own part (from its first code
 # to the rows), and in it the core's making and the resume from the cache.
 root = values("cold", r"budget start-step root ms=([\d.]+)")
@@ -445,10 +643,15 @@ for name, vals in (("of which from the app's first code", main), ("making the co
 # On a simulator the download is judged against the host's own speed in
 # this run (a share of it, $sim_download_share below); the upload and
 # every real device keep the fixed floors.
+# A run with no measurement says why: the step the app's run stopped at
+# (budget transfer-stopped), or that the app logged nothing of it.
+stopped = [m.group(1) for line in open(f"{logs}/budget-transfer-{device}.log", errors="replace")
+           if (m := re.search(r"budget transfer-stopped at=(\S+)", line))]
+why = f"the app stopped at {stopped[-1]}" if stopped else "the app logged no transfer"
 for kind, floor in (("down", 40.0), ("up", 25.0)):
     v = values("transfer", rf"budget transfer {kind} bytes=\d+ ms=[\d.]+ mbs=([\d.]+)")
     if not v:
-        print(f"{device}: 64 MiB {kind}load through the background session: no measurement"); ok = False; continue
+        print(f"{device}: 64 MiB {kind}load through the background session: no measurement ({why}): OVER"); ok = False; continue
     if kind == "down" and host is not None:
         need = host * share
         ok &= v[-1] >= need

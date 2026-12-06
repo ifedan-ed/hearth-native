@@ -13,6 +13,7 @@
 # names a commit). JOB is one of ci/eas/eas.json's profiles:
 #   quick        the apple workflow's quick job (builds, HearthKit tests)
 #   talk-iphone  its "talk (iphone)" job (ci/apple/talk-tests.sh iphone)
+#   talk-ipad    its "talk (ipad)" job (ci/apple/talk-tests.sh ipad)
 #   full-iphone  its "full (iphone)" job (ci/apple/ui-tests.sh iphone)
 #   talk-adhoc   not a test: Hearth Talk's signed ad hoc IPA, the release
 #                workflow's ios job (ci/eas/ipa.sh), signed with the EAS
@@ -61,7 +62,7 @@
 # an Android job per minute of its worker.
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
-jobs="quick|talk-iphone|full-iphone|talk-adhoc|android-quick|android-ui"
+jobs="quick|talk-iphone|talk-ipad|full-iphone|talk-adhoc|android-quick|android-ui"
 
 # eas-cli in a project folder of its own (it refuses to run outside one).
 in_project() {
@@ -107,7 +108,7 @@ esac
 checkout="$(cd "$1" && pwd)"
 job=$2
 case "$job" in
-  quick | talk-iphone | full-iphone | talk-adhoc) platform=ios ;;
+  quick | talk-iphone | talk-ipad | full-iphone | talk-adhoc) platform=ios ;;
   android-quick | android-ui) platform=android ;;
   *) echo "unknown job $job ($jobs)" >&2; exit 2 ;;
 esac
@@ -229,14 +230,33 @@ printf '%s\n' "${HN_SWIFT_TEST_ARGS:-}" > "$stage/ci/eas/swift-test-args.txt"
 # testLibrary"): full-iphone narrowed to those modes and tests, without
 # the budgets (ci/eas/job.sh), so a fix can be tried in minutes and the
 # four modes can run as four jobs side by side; HN_UI_MODES=budgets runs
-# the speed budgets alone. Only full-iphone reads them.
-if { [ -n "${HN_UI_MODES:-}" ] || [ -n "${HN_UI_TESTS:-}" ]; } && [ "$job" != full-iphone ]; then
-  echo "HN_UI_MODES and HN_UI_TESTS are for full-iphone only; $job does not read them" >&2
-  exit 2
-fi
+# the speed budgets alone, HN_UI_MODES=webreader the budgets' web reader
+# step alone (Safari timing Hearth's web reader; no app built, about a
+# quarter of a budgets run). talk-iphone and talk-ipad read the modes
+# and the tests' names too (Talk's names; budgets and webreader are
+# Hearth's alone).
+case "$job" in
+  full-iphone | talk-iphone | talk-ipad) ;;
+  *)
+    if [ -n "${HN_UI_MODES:-}" ] || [ -n "${HN_UI_TESTS:-}" ]; then
+      echo "HN_UI_MODES and HN_UI_TESTS are for full-iphone, talk-iphone and talk-ipad only; $job does not read them" >&2
+      exit 2
+    fi
+    ;;
+esac
 : > "$stage/ci/eas/ui-narrow.env"
 [ -n "${HN_UI_MODES:-}" ] && printf 'HN_UI_MODES=%q\n' "$HN_UI_MODES" >> "$stage/ci/eas/ui-narrow.env"
 [ -n "${HN_UI_TESTS:-}" ] && printf 'HN_UI_TESTS=%q\n' "$HN_UI_TESTS" >> "$stage/ci/eas/ui-narrow.env"
+# HN_BUDGETS_ONLY (library) and HN_LIBRARY_OPENS (a count): the budgets
+# run narrowed to the Library's part and the book opened that many times
+# at its place (ci/apple/ui-tests.sh reads and checks both); only with
+# HN_UI_MODES=budgets.
+if { [ -n "${HN_BUDGETS_ONLY:-}" ] || [ -n "${HN_LIBRARY_OPENS:-}" ]; } && [ "${HN_UI_MODES:-}" != budgets ]; then
+  echo "HN_BUDGETS_ONLY and HN_LIBRARY_OPENS are for HN_UI_MODES=budgets only" >&2
+  exit 2
+fi
+[ -n "${HN_BUDGETS_ONLY:-}" ] && printf 'HN_BUDGETS_ONLY=%q\n' "$HN_BUDGETS_ONLY" >> "$stage/ci/eas/ui-narrow.env"
+[ -n "${HN_LIBRARY_OPENS:-}" ] && printf 'HN_LIBRARY_OPENS=%q\n' "$HN_LIBRARY_OPENS" >> "$stage/ci/eas/ui-narrow.env"
 cp "$here/ci/eas/ipa.yml" "$stage/.eas/build/ipa.yml"
 # eas-cli reads an Xcode project at ios/ before it uploads anything (the
 # scheme, the target, its bundle identifier); the apps' own project is
@@ -268,6 +288,6 @@ out=$(EAS_NO_VCS=1 EAS_PROJECT_ROOT="$stage" eas build --platform ios --profile 
   --message "$job $branch ${commit:0:12}")
 id=$(echo "$out" | jq -r '.[0].id')
 [ -n "$id" ] && [ "$id" != null ] || { echo "EAS did not start a build:" >&2; echo "$out" >&2; exit 1; }
-echo "build $id: $job of $branch at ${commit:0:12}${HN_SWIFT_TEST_ARGS:+ HN_SWIFT_TEST_ARGS=$HN_SWIFT_TEST_ARGS}${HN_UI_MODES:+ HN_UI_MODES=$HN_UI_MODES}${HN_UI_TESTS:+ HN_UI_TESTS=$HN_UI_TESTS}"
+echo "build $id: $job of $branch at ${commit:0:12}${HN_SWIFT_TEST_ARGS:+ HN_SWIFT_TEST_ARGS=$HN_SWIFT_TEST_ARGS}${HN_UI_MODES:+ HN_UI_MODES=$HN_UI_MODES}${HN_UI_TESTS:+ HN_UI_TESTS=$HN_UI_TESTS}${HN_BUDGETS_ONLY:+ HN_BUDGETS_ONLY=$HN_BUDGETS_ONLY}${HN_LIBRARY_OPENS:+ HN_LIBRARY_OPENS=$HN_LIBRARY_OPENS}"
 echo "https://expo.dev/accounts/$EAS_OWNER/projects/$EAS_SLUG/builds/$id"
 echo "results: ci/eas-fetch.sh $id"

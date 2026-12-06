@@ -245,3 +245,81 @@ async fn read_aloud_starts_on_screen_and_goes_on_through_chapters() {
     assert_eq!(run.next(&r, &api(&s)).await.unwrap(), None, "the book ended");
     assert_eq!(run.previous().unwrap().chapter, 0);
 }
+
+/// Hearth's reader for book 7 with a memory: a place sent (PUT progress)
+/// is the place its next open answers, as the real server keeps it.
+#[derive(Clone)]
+struct Remembers(Arc<std::sync::Mutex<serde_json::Value>>);
+
+impl wiremock::Respond for Remembers {
+    fn respond(&self, q: &Request) -> ResponseTemplate {
+        let mut position = self.0.lock().unwrap();
+        if q.method.as_str() == "PUT" {
+            let body: serde_json::Value = serde_json::from_slice(&q.body).unwrap();
+            *position = body["position"].clone();
+            return ResponseTemplate::new(200).set_body_json(
+                json!({"position": *position, "percent": body["percent"], "openedAt": "2026-11-01T10:00:00Z"}),
+            );
+        }
+        ResponseTemplate::new(200).set_body_json(json!({
+            "file": node(7, "/Books/Sea.epub"), "kind": "epub", "title": "Sea", "author": "Ann", "language": "en",
+            "chapters": [{"title": "One", "weight": 100, "linear": true}, {"title": "Notes", "weight": 50, "linear": false},
+                         {"title": "Two", "weight": 300, "linear": true}],
+            "toc": [{"title": "One", "chapter": 0}, {"title": "Two", "chapter": 2}],
+            "progress": {"position": *position, "percent": 40.0, "openedAt": "2026-11-01T10:00:00Z"},
+            "marks": [], "bookmarks": []
+        }))
+    }
+}
+
+/// A Hearth that remembers places, with book 7's chapters.
+async fn hearth_remembering(start: serde_json::Value) -> (MockServer, Remembers) {
+    let s = MockServer::start().await;
+    let hearth = Remembers(Arc::new(std::sync::Mutex::new(start)));
+    Mock::given(method("POST")).and(path("/api/v1/reader/7/open")).respond_with(hearth.clone()).mount(&s).await;
+    Mock::given(method("PUT")).and(path("/api/v1/reader/7/progress")).respond_with(hearth.clone()).mount(&s).await;
+    for (n, html) in [(0, CH0), (1, "<p>Left out.</p>"), (2, CH2)] {
+        Mock::given(method("GET"))
+            .and(path(format!("/api/v1/reader/7/chapters/{n}")))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({"index": n, "html": html})))
+            .mount(&s)
+            .await;
+    }
+    (s, hearth)
+}
+
+/// The place this device saved and sent is where the book opens next,
+/// offline and online: the kept answer carries it. Before, the kept
+/// answer kept the place of the last open (older), so a reopen drew
+/// there first and then moved to Hearth's copy of this device's own
+/// place (iPhone's budgets: a second navigation in the open, and the
+/// open counted as not at its place).
+#[tokio::test]
+async fn a_place_sent_is_where_the_book_opens_next_offline_and_online() {
+    let (s, hearth) = hearth_remembering(json!({"chapter": 2, "at": 0.5})).await;
+    let r = Reader::new(Arc::new(Store::in_memory().unwrap()));
+    let book = r.open(&api(&s), 7).await.unwrap();
+    r.chapter(&api(&s), &book, 2).await.unwrap();
+    r.save_epub_place(&book, 2, 0.9, Some("It ends with this.")).unwrap();
+    r.send_places(&api(&s)).await.unwrap();
+    let offset = "The last chapter opens here, after a page left out of the reading.".len() as i64;
+    let saved = Some(Place::Epub(EpubPlace { chapter: 2, at: 0.9, offset: Some(offset) }));
+    assert_eq!(Place::from_json(&hearth.0.lock().unwrap()), saved, "Hearth got the place");
+
+    // Offline: the kept answer, at the place sent (not the open's older one).
+    assert_eq!(r.book_kept(7).unwrap().unwrap().place, saved, "the first drawing's place");
+    assert_eq!(r.open(&offline(), 7).await.unwrap().place, saved, "an open offline");
+
+    // Online: Hearth answers with the same place, so the page drawn from
+    // the kept answer has nowhere to move (the reader moves on a change).
+    let kept = r.book_kept(7).unwrap().unwrap();
+    let fresh = r.open(&api(&s), 7).await.unwrap();
+    assert_eq!(fresh.place, saved);
+    assert_eq!(kept.place, fresh.place, "no jump after the first drawing");
+
+    // Another device moved on: Hearth's newer place wins and is kept.
+    *hearth.0.lock().unwrap() = json!({"chapter": 0, "at": 0.25});
+    let elsewhere = Some(Place::Epub(EpubPlace { chapter: 0, at: 0.25, offset: None }));
+    assert_eq!(r.open(&api(&s), 7).await.unwrap().place, elsewhere);
+    assert_eq!(r.book_kept(7).unwrap().unwrap().place, elsewhere);
+}

@@ -15,6 +15,7 @@ struct PlaceView: View {
     var ownToolbar = true
     @Environment(AppModel.self) private var app
     @Environment(\.colours) private var colours
+    @Environment(\.dynamicTypeSize) private var typeSize
     private static let formats = Formats()
 
     var body: some View {
@@ -58,29 +59,7 @@ struct PlaceView: View {
     @ViewBuilder
     private func rowView(_ row: PlaceRow) -> some View {
         if row.notPlaced {
-            // Shared with one, not in one's files yet: Add to My files.
-            // Nothing to open or act on yet: its name, who shares it, and
-            // Add to My files.
-            HStack(spacing: 12) {
-                Image(systemName: FileRow.symbol(row.entry))
-                    .font(.title3)
-                    .foregroundStyle(Color(colours.muted))
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(row.entry.name).foregroundStyle(Color(colours.text))
-                    if let d = row.detail {
-                        Text(d).font(.footnote).foregroundStyle(Color(colours.muted))
-                    }
-                }
-                Spacer(minLength: 8)
-                Button("Add to My files") { Task { await files.addToMyFiles(row) } }
-                    .buttonStyle(.bordered)
-                    .padding(.trailing)
-                    .accessibilityIdentifier("place.add.\(row.entry.name)")
-            }
-            .padding(.leading)
-            .padding(.vertical, 8)
-            .listRowInsets(EdgeInsets())
-            .listRowBackground(Color.clear)
+            notPlacedRow(row)
         } else {
             FileRow(entry: row.entry, formats: Self.formats, files: files, presenter: presenter, app: app, detail: row.detail,
                     chevron: Self.ownChevron, swipes: false, star: model.place != .favourites)
@@ -94,6 +73,47 @@ struct PlaceView: View {
                 #endif
                 .modifier(ListSwipes(entry: row.entry, files: files, presenter: presenter))
         }
+    }
+
+    /// A row shared with one and not in one's files yet: nothing to open
+    /// or act on, so its icon, name, who shares it, and Add to My files.
+    /// At the ordinary sizes the button sits at the trailing edge. At the
+    /// accessibility sizes the row has no width for both: the button,
+    /// squeezed beside the text, broke its label a letter or two per line
+    /// and the name into a thin column. There the icon, the text and the
+    /// button go one under another (icon above the name, as Files' rows
+    /// do at those sizes), so the text wraps at the row's width and the
+    /// button keeps its natural width with its label on one line.
+    private func notPlacedRow(_ row: PlaceRow) -> some View {
+        let stacked = typeSize.isAccessibilitySize
+        let layout = stacked
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+            : AnyLayout(HStackLayout(spacing: 12))
+        return layout {
+            Image(systemName: FileRow.symbol(row.entry))
+                .font(.title3)
+                .foregroundStyle(Color(colours.muted))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(row.entry.name).foregroundStyle(Color(colours.text))
+                if let d = row.detail {
+                    Text(d).font(.footnote).foregroundStyle(Color(colours.muted))
+                }
+            }
+            if !stacked { Spacer(minLength: 8) }
+            Button { Task { await files.addToMyFiles(row) } } label: {
+                // One line always: a label that does not fit the row's
+                // width is drawn smaller rather than broken inside a word.
+                Text("Add to My files")
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+            }
+            .buttonStyle(.bordered)
+            .accessibilityIdentifier("place.add.\(row.entry.name)")
+        }
+        .padding(.horizontal)
+        .padding(.vertical, 8)
+        .listRowInsets(EdgeInsets())
+        .listRowBackground(Color.clear)
     }
 
     /// A List on iOS draws a folder's chevron itself; the Mac's does not.

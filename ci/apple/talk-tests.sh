@@ -9,7 +9,16 @@
 #     with the test settings of Config/CI.xcconfig, and Hearth beside it
 #     (testHandoff signs Talk in through Hearth's app);
 #   - runs them light and dark, at the default and the largest text size,
-#     a fresh stand-in for each, and keeps the screen at the end of each.
+#     a fresh stand-in for each, and keeps the screen at the end of each;
+#   - samples the app when it stalls (watch_stalls: logs/stall-*).
+#
+# A narrower run, for diagnosis (ci/eas-run.sh passes them to the EAS
+# talk-iphone and talk-ipad jobs): HN_UI_MODES the modes ("light:default
+# light:xxxl"), HN_UI_TESTS the tests' names ("testChat testStandinChat").
+# Unset: every mode and every test, as always (the empty list is spelled
+# ${ui_only[@]+...} for macOS's bash 3.2 under set -u). Hearth is
+# installed beside Talk only when testHandoff, the one test that opens
+# it, is in the run (its build is ten minutes of a narrowed run).
 #
 # Needs apple/Hearth.xcodeproj (xcodegen generate) and the core in
 # apple/HearthKit (ci/apple/use-core.sh). Writes to $HN_OUT (default
@@ -57,16 +66,48 @@ step "build for testing ($device)"
   exit 1
 }
 
-step "Hearth beside Talk ($device)"
-xcodebuild -project apple/Hearth.xcodeproj -scheme Hearth -configuration Release -destination "platform=iOS Simulator,id=$udid" \
-  -xcconfig apple/Config/CI.xcconfig -derivedDataPath "$dd" build >"$out/logs/build-hearth-$device.log" 2>&1 || {
-  grep -E -A5 'error:|BUILD FAILED' "$out/logs/build-hearth-$device.log" | head -40
-  exit 1
+ui_only=()
+for t in ${HN_UI_TESTS:-}; do ui_only+=("-only-testing:TalkUITests/TalkUITests/$t"); done
+if [ -z "${HN_UI_TESTS:-}" ] || [[ " $HN_UI_TESTS " == *" testHandoff "* ]]; then
+  step "Hearth beside Talk ($device)"
+  xcodebuild -project apple/Hearth.xcodeproj -scheme Hearth -configuration Release -destination "platform=iOS Simulator,id=$udid" \
+    -xcconfig apple/Config/CI.xcconfig -derivedDataPath "$dd" build >"$out/logs/build-hearth-$device.log" 2>&1 || {
+    grep -E -A5 'error:|BUILD FAILED' "$out/logs/build-hearth-$device.log" | head -40
+    exit 1
+  }
+  xcrun simctl install "$udid" "$dd/Build/Products/Release-iphonesimulator/Hearth.app"
+fi
+
+# A stalled app leaves a record of where it stopped. While a mode's tests
+# run, a log that has not grown for 20 s (XCTest prints at least once a
+# second while it waits; its own wait for the app to go idle is 60 s) has
+# Talk's process (HearthTalk; the simulator's apps are this Mac's
+# processes) sampled from the host for 3 s, at most three times a mode:
+# logs/stall-MODE-N.txt (its CPU and state) and stall-MODE-N-sample.txt
+# (every thread's stacks; the main thread's name the loop or the wait),
+# with the screen at that moment in shots/talk-stall-MODE-N.png. The
+# xxxl freeze of 2026-12-05 was found so (docs/progress.md).
+watch_stalls() {
+  local log=$1 name=$2 last=-1 quiet=0 n=0 size pid
+  while [ $n -lt 3 ]; do
+    sleep 5
+    size=$(stat -f %z "$log" 2>/dev/null || echo 0)
+    if [ "$size" = "$last" ]; then quiet=$((quiet + 5)); else quiet=0; last=$size; fi
+    [ $quiet -ge 20 ] || continue
+    quiet=0
+    pid=$(pgrep -f '/HearthTalk\.app/HearthTalk( |$)' | head -1)
+    [ -n "$pid" ] || continue
+    n=$((n + 1))
+    {
+      ps -o pid,stat,%cpu,command -p "$pid"
+      sample "$pid" 3 -file "$out/logs/stall-$name-$n-sample.txt"
+    } >"$out/logs/stall-$name-$n.txt" 2>&1
+    xcrun simctl io "$udid" screenshot "$out/shots/talk-stall-$name-$n.png" >/dev/null 2>&1
+  done
 }
-xcrun simctl install "$udid" "$dd/Build/Products/Release-iphonesimulator/Hearth.app"
 
 rc=0
-for c in light:default dark:default light:xxxl dark:xxxl; do
+for c in ${HN_UI_MODES:-light:default dark:default light:xxxl dark:xxxl}; do
   theme=${c%%:*} text=${c##*:}
   name=$device-$theme-$text
   xcrun simctl ui "$udid" appearance "$theme"
@@ -75,8 +116,14 @@ for c in light:default dark:default light:xxxl dark:xxxl; do
   env TEST_RUNNER_HN_STANDIN_ORIGIN="$origin" TEST_RUNNER_HN_SHOTS="$out/shots" TEST_RUNNER_HN_DEVICE="$device" \
     TEST_RUNNER_HN_THEME="$theme" TEST_RUNNER_HN_TEXT="$text" \
     "${xcb[@]}" test-without-building -test-timeouts-enabled YES -default-test-execution-time-allowance 240 \
-    -maximum-test-execution-time-allowance 300 -resultBundlePath "$out/results/$name.xcresult" >"$out/logs/$name.log" 2>&1
+    -maximum-test-execution-time-allowance 300 -resultBundlePath "$out/results/$name.xcresult" ${ui_only[@]+"${ui_only[@]}"} >"$out/logs/$name.log" 2>&1 &
+  tests=$!
+  watch_stalls "$out/logs/$name.log" "$name" &
+  watcher=$!
+  wait $tests
   r=$?
+  kill $watcher 2>/dev/null; wait $watcher 2>/dev/null
+  ls "$out/logs" | grep "^stall-$name-.*-sample" | sed 's/^/  the app stalled: /'
   grep -E "Test Case .*(passed|failed|skipped)|error:" "$out/logs/$name.log" | sed 's/^/  /'
   [ $r = 0 ] || { echo "  FAILED ($name)"; rc=1; }
   xcrun simctl io "$udid" screenshot "$out/shots/talk-end-$name.png" >/dev/null 2>&1

@@ -23,7 +23,7 @@ pub(crate) const EPUB_ID: i64 = 60;
 pub(crate) const PDF_ID: i64 = 61;
 
 /// The book: its title, author, and chapters (a title and paragraphs).
-const TITLE: &str = "Harbour Lights";
+pub(crate) const TITLE: &str = "Harbour Lights";
 const AUTHOR: &str = "M. Ellery";
 
 /// The chapters as (title, paragraphs, linear).
@@ -308,8 +308,36 @@ impl Library {
         l
     }
 
+    /// The book's place's first words (24 characters of its chapter's
+    /// text from the place's offset), what an open at its place shows
+    /// first: the web reader's timing looks for them (web.rs). Empty when
+    /// the book has no place.
+    pub(crate) fn place_words(&self) -> String {
+        let Some(it) = self.items.iter().find(|it| it.path == EPUB_PATH) else { return String::new() };
+        let (Some(chapter), Some(offset)) = (it.position["chapter"].as_u64(), it.position["offset"].as_u64()) else {
+            return String::new();
+        };
+        if chapter as usize >= chapters().len() {
+            return String::new();
+        }
+        // Offsets are UTF-16 units, as the web's.
+        let units: Vec<u16> = chapter_text(chapter as usize).encode_utf16().skip(offset as usize).take(24).collect();
+        String::from_utf16_lossy(&units)
+    }
+
     /// The Library's routes; None when the request is not one of them.
     pub(crate) fn route(&mut self, m: &Method, path: &str, tree: &Tree, body: &Value) -> Option<Answer> {
+        // One's reading settings as the web reader reads them (GET
+        // /me/reader): Hearth's defaults for someone who never changed
+        // them (internal/reader settings), read aloud not set up.
+        if *m == Method::Get && path == "/api/v1/me/reader" {
+            return Some(json_answer(
+                200,
+                &json!({"model": "instance", "voice": "", "speed": 1.0, "theme": "auto", "fontSize": 18,
+                        "width": "normal", "face": "original", "lineHeight": 1.65, "margins": "normal",
+                        "flow": "scroll", "translateTo": "es", "speech": false, "defaultModel": "", "defaultVoice": ""}),
+            ));
+        }
         let p = path.strip_prefix("/api/v1/reader/")?;
         let parts: Vec<&str> = p.split('/').collect();
         let answer = match (m, parts.as_slice()) {

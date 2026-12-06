@@ -68,6 +68,14 @@ class LibraryModel(val core: HearthInterface) : ViewModel() {
     var shelf by mutableStateOf<Long?>(null)
         private set
 
+    /** The person's changes still on their way to the core. Until they
+     *  land, the device's copy lags the screen, so reading it back would
+     *  undo what the screen already shows (a file just taken out of the
+     *  Library returns to the shelf when another change's read lands
+     *  first). Reads are held while any is pending; the last change to
+     *  land reads the device once for all of them. Main thread only. */
+    private var pending = 0
+
     private val problems = MutableSharedFlow<String>(extraBufferCapacity = 4)
 
     /** Refusals and failures, for the snackbar. */
@@ -108,7 +116,7 @@ class LibraryModel(val core: HearthInterface) : ViewModel() {
                 say(e)
             }
             refreshing = false
-            reload()
+            reloadIfSettled()
         }
     }
 
@@ -150,20 +158,21 @@ class LibraryModel(val core: HearthInterface) : ViewModel() {
 
     /** A file was opened in the reader: it is on the shelf now. */
     fun opened() {
-        reload()
+        reloadIfSettled()
         refresh()
     }
 
     // --- Shelves ------------------------------------------------------
 
     fun addShelf(name: String, then: (LibraryShelf) -> Unit = {}) {
+        pending++
         viewModelScope.launch {
             try {
                 then(withContext(Dispatchers.IO) { core.readerShelfAdd(name) })
             } catch (e: CoreException) {
                 say(e)
             }
-            reload()
+            landed()
         }
     }
 
@@ -175,7 +184,10 @@ class LibraryModel(val core: HearthInterface) : ViewModel() {
         act { core.readerShelfDelete(s.id) }
     }
 
+    /** Runs [block] (one change) on the core's side; counted in [pending]
+     *  from the call, so a read landing meanwhile cannot undo it. */
     private fun act(block: suspend () -> Unit) {
+        pending++
         viewModelScope.launch {
             try {
                 withContext(Dispatchers.IO) { block() }
@@ -185,8 +197,19 @@ class LibraryModel(val core: HearthInterface) : ViewModel() {
             } catch (e: CoreException) {
                 say(e)
             }
-            reload()
+            landed()
         }
+    }
+
+    /** One change has landed; the last one reads the device. */
+    private fun landed() {
+        pending--
+        reloadIfSettled()
+    }
+
+    /** Reads the device unless a change is still on its way ([pending]). */
+    private fun reloadIfSettled() {
+        if (pending == 0) reload()
     }
 
     private fun say(e: CoreException) {

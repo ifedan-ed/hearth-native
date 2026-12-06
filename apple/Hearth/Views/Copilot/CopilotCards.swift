@@ -38,6 +38,11 @@ struct ResultCardView: View {
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color(colours.fill), in: RoundedRectangle(cornerRadius: 20))
+        // A container: on the plain stack the card's identifier replaced
+        // its children's own, so Open and Show in Files were both
+        // "copilot.card.page" and "copilot.page.open" and
+        // "copilot.showInFiles" could not be found.
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("copilot.card.\(card.kind)")
     }
 
@@ -200,6 +205,8 @@ struct ProposalCardView: View {
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color(colours.fill), in: RoundedRectangle(cornerRadius: 20))
+        // A container, so Confirm and Decline stay themselves inside it.
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("copilot.proposal")
     }
 }

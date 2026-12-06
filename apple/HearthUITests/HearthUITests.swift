@@ -484,6 +484,15 @@ final class HearthUITests: XCTestCase {
         wait("copilot.summary.open", timeout: 90)
         XCTAssertFalse(element("copilot.working").exists, "the line stayed after the answer")
         wait("copilot.answer")
+        // The finished turn's end stays in view: its actions sit above
+        // the field, not under it. At the largest text size the chat
+        // once stopped about 100 pt short, the Summary lay under the
+        // field, and a tap on it reached the field instead (XCUITest
+        // counts an element under the field as hittable, so only its
+        // frame shows this).
+        let summary = element("copilot.summary.open")
+        XCTAssertTrue(poll(seconds: 5) { summary.frame.maxY <= field.frame.minY },
+                      "Summary lies under the field: \(summary.frame) against \(field.frame)")
         shot("copilot", "05-answer")
         find("copilot.card.page")
         // The preview draws the page itself (its button), not a blank box.
@@ -651,6 +660,7 @@ final class HearthUITests: XCTestCase {
             Thread.sleep(forTimeInterval: 1.5)
             shot("places", place)
             if place == "sharedWithMe" {
+                checkAddUnderText()
                 tap("place.add.Trip plans")
                 Thread.sleep(forTimeInterval: 1.5)
                 shot("places", "sharedWithMe-added")
@@ -808,7 +818,12 @@ final class HearthUITests: XCTestCase {
         XCTAssertTrue(element("scan.page.4").waitForNonExistence(timeout: 5))
         find("scan.name")
         shot("scan", "03-save")
+        // The field selects its suggested name when touched, so the new
+        // name replaces all of it wherever the touch put the caret (at
+        // the largest text the name fills the field, and the scan was
+        // once saved as "Receipt" plus the old name's tail).
         replace("scan.name", "Receipt")
+        XCTAssertEqual(element("scan.name").value as? String, "Receipt", "the scan's name after typing it")
         tap("scan.save")
         find("file.Receipt.pdf")
         shot("scan", "04-saved")
@@ -1881,6 +1896,21 @@ final class HearthUITests: XCTestCase {
         if !e.waitForExistence(timeout: 10) { shot("failed", id) }
         XCTAssertTrue(e.exists, "\(id) did not appear")
         e.tap()
+    }
+
+    /// Shared with you at the largest text: Add to My files lies under its
+    /// row's name, and its label is on one line (the button is less than
+    /// twice the height of the one-line name, which is in the same font).
+    /// Beside the text it broke its label a letter or two per line.
+    private func checkAddUnderText(file: StaticString = #filePath, line: UInt = #line) {
+        #if os(iOS)
+        guard env["HN_TEXT"] == "xxxl" else { return }
+        let add = element("place.add.Trip plans")
+        let name = app.staticTexts["Trip plans"].firstMatch
+        XCTAssertTrue(add.waitForExistence(timeout: 10) && name.exists, "Trip plans' row did not appear", file: file, line: line)
+        XCTAssertGreaterThanOrEqual(add.frame.minY, name.frame.maxY, "Add to My files is not under the name", file: file, line: line)
+        XCTAssertLessThan(add.frame.height, 2 * name.frame.height, "Add to My files' label is not on one line", file: file, line: line)
+        #endif
     }
 
     /// Waits for an element a lazy list may not have made yet: scrolls

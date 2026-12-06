@@ -289,10 +289,39 @@ struct ReaderModelTests {
         _ = r.location(of: r.contents[2])
         // The jump drew the wrong page: it does not count as landed.
         r.moved(readingIndex: 1, progression: 0.9, words: "Nothing did.", before: "")
+        await r.landing?.value
         let landed = seen.value.compactMap { m -> String? in
             if case .readerLanded(let what, let ok) = m { "\(what) \(ok)" } else { nil }
         }
         #expect(landed == ["open true", "jump false"])
+    }
+
+    /// A jump to a chapter's start is checked by its words too: on the
+    /// chapter's page but showing other words (the page still at the
+    /// chapter's end, say) it has not landed; showing the chapter's first
+    /// words it has, and the landing carries the words compared (before,
+    /// a jump compared its page alone and its wanted words were empty).
+    @Test func aJumpIsCheckedByItsChaptersFirstWords() async {
+        let seen = Box<[BudgetMeasurement]>([])
+        let core = FakeCore()
+        core.keptBook = harbour(place: .start)
+        core.placeQuote = TextQuote(before: "", highlight: "One: The Quay\nThe town woke before", after: " the sun")
+        let r = reader(core, seen)
+        let landings = Box<[ReaderLanding]>([])
+        r.landed = { landings.value.append($0) }
+        await r.open()
+        r.moved(readingIndex: 0, progression: 0, words: nil, before: nil)
+        landings.value = []
+        _ = r.location(of: r.contents[0])
+        r.moved(readingIndex: 1, progression: 0, words: "Nothing did.", before: "")
+        await r.landing?.value
+        _ = r.location(of: r.contents[0])
+        r.moved(readingIndex: 1, progression: 0, words: "One: The Quay", before: "")
+        await r.landing?.value
+        #expect(landings.value == [
+            ReaderLanding(what: "jump", wanted: "One: The Quay The town w", shown: "Nothing did.", atPlace: false),
+            ReaderLanding(what: "jump", wanted: "One: The Quay The town w", shown: "One: The Quay", atPlace: true),
+        ])
     }
 
     @Test func anOpenAwayFromThePlaceIsNotLanded() async {
@@ -304,6 +333,36 @@ struct ReaderModelTests {
         await r.open()
         r.moved(readingIndex: 1, progression: 0, words: "The town woke before the sun did.", before: "")
         #expect(seen.value.contains(.readerLanded("open", atPlace: false)))
+    }
+
+    /// A place at a chapter's heading: the page's first element is the
+    /// heading alone, while the place's quote runs on into the next
+    /// paragraph (Hearth's text joins them with a line break). It landed
+    /// (before, the first 24 characters of the quote were looked for in
+    /// the heading's 13, and the open counted as not at its place).
+    @Test func anOpenAtAHeadingIsLanded() async {
+        let seen = Box<[BudgetMeasurement]>([])
+        let core = FakeCore()
+        core.keptBook = harbour(place: .epub(chapter: 3, readingIndex: 2, at: 0, offset: 0))
+        core.placeQuote = TextQuote(before: "", highlight: "Two: The Lamp\nOn the third night Nell brought", after: " her")
+        let r = reader(core, seen)
+        let landings = Box<[ReaderLanding]>([])
+        r.landed = { landings.value.append($0) }
+        await r.open()
+        r.moved(readingIndex: 2, progression: 0, words: "Two: The Lamp", before: nil)
+        #expect(seen.value.contains(.readerLanded("open", atPlace: true)))
+        #expect(landings.value == [ReaderLanding(what: "open", wanted: "Two: The Lamp On the thi",
+                                                 shown: "Two: The Lamp", atPlace: true)])
+    }
+
+    /// The words are compared from the place's start, loosely as to white
+    /// space, and a page with no words shown is not at a place with some.
+    @Test func landingComparesThePlacesStartWithTheWordsShown() {
+        #expect(ReaderLanding.starts("She stood and watched it for a long time.", at: "She stood and  watched it\nfor a long"))
+        #expect(ReaderLanding.starts("Two: The Lamp", at: "Two: The Lamp\nOn the third"))
+        #expect(!ReaderLanding.starts("The town woke before the sun did.", at: "She stood and watched it"))
+        #expect(!ReaderLanding.starts("", at: "She stood"))
+        #expect(ReaderLanding.starts("Anything", at: ""))
     }
 
     @Test func readAloudStartsAtTheFirstWordsOnScreen() async {

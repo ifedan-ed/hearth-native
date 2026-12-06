@@ -1,16 +1,17 @@
 // A book readied before it is asked for, so opening it costs only the
 // page: the EPUB parsed once by Readium and kept for the book's next open
-// (re-parsed only when the bytes on the device change), and WebKit's
-// processes started before the first page needs them. The shelf readies
-// the book one is most likely to open next (the first of Continue
-// reading); the reader starts the parse while it reads the place's words,
-// so the two do not wait for each other.
+// (re-parsed only when the bytes on the device change), and the web views
+// its first pages load in made, their processes running, before the open
+// asks for them. The shelf readies the book one is most likely to open
+// next (the first of Continue reading); the reader starts the parse while
+// it reads the place's words, so the two do not wait for each other.
 
 #if os(iOS)
 import HearthCore
 import HearthKit
+@preconcurrency import ReadiumNavigator
 @preconcurrency import ReadiumShared
-import WebKit
+import UIKit
 
 @MainActor
 enum ReaderPrep {
@@ -26,16 +27,18 @@ enum ReaderPrep {
     /// The parse under way (the shelf's or an open's), awaited rather than
     /// started twice.
     private static var parsing: (fileId: Int64, task: Task<Void, Never>)?
-    /// An empty web view whose load started WebKit's processes (web
-    /// content, networking, GPU); held so they stay up for the reader.
-    private static var warm: WKWebView?
-
-    /// Starts WebKit's processes, once.
-    static func warmWebKit() {
-        guard warm == nil else { return }
-        let view = WKWebView(frame: .zero)
-        view.loadHTMLString("", baseURL: nil)
-        warm = view
+    /// Makes Readium's web views for the next open's pages (the page
+    /// shown and the chapter Readium loads ahead, `EPUBPage.preloadNext`),
+    /// each loading a small page so its web content process is running when
+    /// the book's page loads in it: starting that process was most of an
+    /// open (about 420 ms of 670 on the iPhone simulator, budgets run
+    /// 19a0b52b). Views not yet used count, so calling it again makes only
+    /// what an open took. They wait in the key window, the one on screen;
+    /// with none (the app not in front) there is no open to ready.
+    static func prepareWebViews() {
+        let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows)
+        guard let window = windows.first(where: \.isKeyWindow) else { return }
+        EPUBNavigatorViewController.prepareWebViews(count: 1 + EPUBPage.preloadNext, in: window)
     }
 
     /// The shelf is up: the first of Continue reading, when it was read on
@@ -43,7 +46,7 @@ enum ReaderPrep {
     /// book that may not be opened), parsed ahead.
     static func prepare(_ book: LibraryBook?, core: any HearthProtocol) {
         guard let book, book.kind == .epub else { return }
-        warmWebKit()
+        prepareWebViews()
         guard (try? core.readerBookKept(fileId: book.fileId)) != nil else { return }
         start(fileId: book.fileId, path: book.path, core: core)
     }

@@ -2,7 +2,7 @@
 # image: native
 # kvm: yes
 #
-# ci/lanes/android.sh [build|test|emulator|attached|release|play|live|store|all] - the Android apps
+# ci/lanes/android.sh [build|test|emulator|attached|release|play|play-start|live|store|readium|all] - the Android apps
 # (Hearth, android/app; Hearth Talk, android/talk; both over android/shared):
 #   build     the debug, benchmark and test APKs of both apps for the
 #             emulator (x86_64), and lint
@@ -15,7 +15,9 @@
 #             and on the phone the speed budgets (plan 5.4):
 #             the cold start to the Files list from the cache, measured
 #             with am start on the benchmark build, and the transfer
-#             budgets (a 64 MiB download and upload through the core)
+#             budgets (a 64 MiB download and upload through the core);
+#             HN_UI_REPEAT=N runs each UI test run N times anew (with
+#             HN_ONLY or HN_CLASS, to judge a flake; ui-repeat.txt)
 #   release   the release APK for phones (arm64-v8a, R8), unsigned:
 #             ci/android-sign.sh signs it where the key is; the direct
 #             build (Get the apps), so Hearth's must hold
@@ -25,6 +27,11 @@
 #             unsigned, and the proof that neither holds
 #             REQUEST_INSTALL_PACKAGES nor Talk photo access
 #             (play/*-permissions.txt)
+#   play-start  a Google Play AAB (HN_PLAY_AAB, a path in the checkout,
+#             required) installed on a phone AVD as Play would install it
+#             (bundletool's universal APK, signed with a key made for the
+#             run) and started: the app in front, no crash, no update
+#             prompt, and Hearth on its Server screen (play-start/)
 #   attached  the emulator step on a device already running (HN_DEVICE
 #             phone or tablet names it; GitHub's emulator runner)
 #   live      the debug build against a real Hearth with a temporary
@@ -247,6 +254,68 @@ play() {
   ls -l "$out/play"
 }
 
+# Google's bundletool, pinned by version and checksum, fetched once into
+# the lane's cache: it turns a Play AAB into the APK a phone gets.
+bundletool_version=1.18.1
+bundletool_sha256=675786493983787ffa11550bdb7c0715679a44e1643f3ff980a529e9c822595c
+
+bundletool_jar() {
+  local jar=${XDG_CACHE_HOME:-$HOME/.cache}/hearth/bundletool-$bundletool_version.jar
+  if ! echo "$bundletool_sha256  $jar" | sha256sum -c --status 2>/dev/null; then
+    mkdir -p "$(dirname "$jar")"
+    curl -fsSL -o "$jar.part" "https://github.com/google/bundletool/releases/download/$bundletool_version/bundletool-all-$bundletool_version.jar"
+    echo "$bundletool_sha256  $jar.part" | sha256sum -c --status || { echo "bundletool $bundletool_version: checksum differs" >&2; rm -f "$jar.part"; return 1; }
+    mv "$jar.part" "$jar"
+  fi
+  echo "$jar"
+}
+
+# play_start: the Play build started as a person gets it from Play. The
+# AAB (HN_PLAY_AAB) becomes bundletool's universal APK, signed with a key
+# made for this run (Play re-signs anyway; only the code and manifest
+# matter here), installed fresh on a phone AVD and launched. It passes
+# when the app is in front 10 s later, logcat has no crash of it, nothing
+# on screen offers an update (Play's build has no updater: decisions.md,
+# "In-app updates"), and Hearth shows its Server screen. The release AAB
+# is arm64-v8a; the x86_64 image runs it through Android's ARM translation.
+play_start() {
+  step play-start
+  local aab=${HN_PLAY_AAB:?set HN_PLAY_AAB to the Play AAB (a path in the checkout)}
+  [ -f "$aab" ] || { echo "play-start: no $aab" >&2; return 1; }
+  local dir=$out/play-start jar
+  rm -rf "$dir" && mkdir -p "$dir"
+  jar=$(bundletool_jar)
+  keytool -genkeypair -keystore "$dir/run.jks" -storepass play-start -keypass play-start -alias run \
+    -keyalg RSA -keysize 2048 -validity 1 -dname CN=play-start >/dev/null 2>&1
+  local package
+  package=$(java -jar "$jar" dump manifest --bundle "$aab" --xpath /manifest/@package)
+  java -jar "$jar" build-apks --bundle "$aab" --output "$dir/play.apks" --mode universal \
+    --ks "$dir/run.jks" --ks-pass pass:play-start --ks-key-alias run --key-pass pass:play-start
+  unzip -q -o "$dir/play.apks" universal.apk -d "$dir"
+  boot playstart pixel_7
+  adb install -r "$dir/universal.apk" >/dev/null
+  adb logcat -c
+  adb shell monkey -p "$package" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
+  sleep 10
+  adb exec-out screencap -p > "$dir/started.png"
+  adb shell uiautomator dump /data/local/tmp/ui.xml >/dev/null 2>&1 || true
+  adb shell cat /data/local/tmp/ui.xml > "$dir/ui.xml"
+  adb logcat -d > "$dir/logcat.txt"
+  local bad=()
+  adb shell dumpsys activity activities | grep -E "topResumedActivity|mResumedActivity" | grep -q "$package/" || bad+=("not in front")
+  grep -A3 "FATAL EXCEPTION" "$dir/logcat.txt" | grep -q "Process: $package" && bad+=("crashed")
+  grep -qE 'text="(Update available|Update Hearth|Update)"' "$dir/ui.xml" && bad+=("offers an update")
+  if [ "$package" = "$pkg" ]; then
+    grep -q 'text="Server"' "$dir/ui.xml" && grep -q 'text="Continue"' "$dir/ui.xml" || bad+=("no Server screen")
+  fi
+  halt
+  if [ ${#bad[@]} -gt 0 ]; then
+    echo "play-start $package: ${bad[*]}" | tee "$dir/result.txt" >&2
+    return 1
+  fi
+  echo "play-start $package: started, in front, no crash, no update offered" | tee "$dir/result.txt"
+}
+
 # --- The emulator ----------------------------------------------------------
 
 image="system-images;android-35;google_apis;x86_64"
@@ -334,14 +403,57 @@ mode() {
     large) adb shell cmd uimode night no; adb shell settings put system font_scale 2.0 ;;
   esac
   sleep 2
+  device_ready
 }
 
-# instrument PREFIX ARGS...: the UI tests, screenshots named PREFIX-*.
+# device_ready: waits (two minutes at most) until adb sees the device and
+# it reports booted. A mode switch restarts every activity; on GitHub's
+# software-drawn phone emulator adb was lost a few seconds after one
+# (run 47506822655, attempts 1 and 2, at the dark pass's start), and the
+# next am instrument then ended the whole lane with no test run.
+device_ready() {
+  timeout 120 adb wait-for-device || { echo "the device did not come back to adb in 120 s" >&2; return 0; }
+  local i
+  for i in $(seq 1 120); do
+    [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && return 0
+    sleep 1
+  done
+  echo "the device was not booted 120 s after it came back to adb" >&2
+}
+
+# instrument PREFIX ARGS...: one am instrument run (its log
+# instrument-PREFIX.txt, its shots PREFIX-*), a failure recorded with the
+# device's logcat. HN_UI_REPEAT=N runs each call N times anew instead, as
+# PREFIX-r1 .. PREFIX-rN, and appends "PREFIX: passed P of N" to
+# ui-repeat.txt: how a suspected flake in one class is judged (with
+# HN_ONLY or HN_CLASS to keep the run to that class).
 instrument() {
+  local prefix=$1; shift
+  local n=${HN_UI_REPEAT:-}
+  if [ -z "$n" ]; then
+    instrument_once "$prefix" "$@"
+    return 0
+  fi
+  local i passed=0 before
+  for i in $(seq 1 "$n"); do
+    before=${#failed[@]}
+    instrument_once "$prefix-r$i" "$@"
+    [ "${#failed[@]}" = "$before" ] && passed=$((passed + 1))
+  done
+  echo "$prefix: passed $passed of $n" | tee -a "$out/ui-repeat.txt"
+}
+
+instrument_once() {
   local prefix=$1; shift
   local log=$out/instrument-$prefix.txt
   adb logcat -c 2>/dev/null || true
-  adb shell am instrument -w -e hearthOrigin "$origin" -e shots "$prefix" "$@" "${use_runner:-$runner}" | tr -d '\r' | tee "$log"
+  # adb ending in an error means the device was lost, not a test result:
+  # the run is recorded as failed with the logcat read once the device is
+  # back, and the lane goes on to its other runs instead of stopping.
+  if ! adb shell am instrument -w -e hearthOrigin "$origin" -e shots "$prefix" "$@" "${use_runner:-$runner}" | tr -d '\r' | tee "$log"; then
+    echo "UI tests $prefix: adb lost the device" | tee -a "$log" >&2
+    device_ready
+  fi
   grep -q '^OK (' "$log" || { failed+=("$prefix"); echo "UI tests failed: $prefix" >&2; adb logcat -d > "$out/logcat-$prefix.txt" 2>/dev/null || true; }
 }
 
@@ -1789,6 +1901,10 @@ case "${1:-all}" in
   store) store ;;
   release) release ;;
   play) play ;;
+  # Hearth's Readium in the local Maven repository alone, for a build that
+  # does not go through this lane (the release workflow's fastlane).
+  readium) readium_fork ;;
+  play-start) play_start ;;
   all) build; unit; emulator_; release ;;
-  *) echo "usage: ci/lanes/android.sh [build|test|emulator|attached|release|play|live|store|all]" >&2; exit 2 ;;
+  *) echo "usage: ci/lanes/android.sh [build|test|emulator|attached|release|play|play-start|live|store|readium|all]" >&2; exit 2 ;;
 esac
