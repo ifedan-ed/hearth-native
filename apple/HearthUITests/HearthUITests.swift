@@ -2188,6 +2188,18 @@ final class HearthUITests: XCTestCase {
         #endif
     }
 
+    #if os(iOS)
+    /// An item of the menu that is open, to swipe on: an item's menu
+    /// (its Open) or the New menu (its first entries). The New menu was
+    /// not known here, so on an iPad at the largest text size, where New
+    /// folder is below the menu's fold, the swipe went to the screen
+    /// beside the menu and closed it (testChanges and testUploadConflict,
+    /// run 47558709186: "new.folder did not appear" with no menu shown).
+    private func openMenuItem() -> XCUIElement? {
+        ["action.open", "new.note", "new.capture", "new.photos"].lazy.map { self.element($0) }.first { $0.exists }
+    }
+    #endif
+
     /// A menu item or dialog button: by identifier, else by its words (the
     /// Mac's menus and alerts do not always carry identifiers).
     private func choose(_ id: String, _ label: String) {
@@ -2203,8 +2215,7 @@ final class HearthUITests: XCTestCase {
             // Those label queries over a long menu's hierarchy timed out
             // ("Failed to get matching snapshots", testChanges at xxxl, run
             // 46997554293) before the scrolling below was reached.
-            let inMenu = element("action.open")
-            if inMenu.exists {
+            if let inMenu = openMenuItem() {
                 for _ in 0..<3 {
                     inMenu.swipeUp()
                     if byID.waitForExistence(timeout: 2) { byID.tap(); return }
@@ -2224,9 +2235,9 @@ final class HearthUITests: XCTestCase {
         // A long menu at the largest text sizes scrolls; its lower items
         // exist only once they are scrolled into view.
         // Swiped on the menu itself: a swipe beside an iPad's menu closes it.
-        let inMenu = element("action.open")
+        let inMenu = openMenuItem()
         for _ in 0..<3 {
-            let target: XCUIElement = inMenu.exists ? inMenu : app
+            let target: XCUIElement = inMenu ?? app
             target.swipeUp()
             let e = id.isEmpty ? app.buttons[label].firstMatch : element(id)
             if e.waitForExistence(timeout: 2) { e.tap(); return }
