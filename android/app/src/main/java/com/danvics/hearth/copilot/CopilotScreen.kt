@@ -30,6 +30,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.DropdownMenu
@@ -223,7 +224,10 @@ private fun TurnView(model: CopilotModel, t: CopilotTurn, isLast: Boolean, onLin
         // The question, on the trailing side.
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
             Surface(shape = RoundedCornerShape(20.dp), color = hearthColours.fill, modifier = Modifier.widthIn(max = 560.dp)) {
-                Text(t.question, Modifier.padding(horizontal = 16.dp, vertical = 10.dp), style = MaterialTheme.typography.bodyLarge)
+                // Selectable in place, as the answer is.
+                SelectionContainer {
+                    Text(t.question, Modifier.padding(horizontal = 16.dp, vertical = 10.dp), style = MaterialTheme.typography.bodyLarge)
+                }
             }
             if (t.attachments.isNotEmpty()) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 6.dp)) {

@@ -509,6 +509,156 @@ final class HearthUITests: XCTestCase {
         _ = standinCall("POST", "/standin/copilot", #"{"delay_ms":25}"#)
     }
 
+    /// A finished answer selected in place as in any iOS text, on the
+    /// stand-in's long answer (core/crates/copilot/tests/fixtures/
+    /// long-answer.md): a long press selects a word, a press and a drag
+    /// select from it across lines, Select All the answer's text, and
+    /// Copy puts exactly that on the pasteboard (read by pasting it into
+    /// the question field, as a person would). A link in the answer opens
+    /// its folder. Then a longer chat is scrolled up and down, its
+    /// scrolling's hitches measured.
+    func testCopilotSelect() throws {
+        try requireStandin()
+        #if os(macOS)
+        throw XCTSkip("the Mac selects with SwiftUI's own text")
+        #else
+        continueAfterFailure = true
+        launch(reset: true)
+        signIn("demo", "demo")
+        wait("home")
+        _ = standinCall("POST", "/standin/copilot", #"{"delay_ms":5}"#)
+        tap("copilot.open")
+        ask("Write a long note")
+        let text = element("copilot.answer.text")
+        wait("copilot.answer.text", timeout: 60)
+        showTop(text)
+        shot("select", "01-answer")
+
+        // A long press on the answer's first word: that word.
+        let first = text.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 12, dy: 10))
+        first.press(forDuration: 1.2)
+        shot("select", "02-word")
+        XCTAssertEqual(copied(), "Harbour")
+
+        // A press and a drag: from that word to one a few lines down.
+        showTop(text)
+        let bottom = min(text.frame.maxY, element("copilot.field").frame.minY - 60)
+        let down = max(40, min(220, bottom - text.frame.minY - 20))
+        let start = text.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 12, dy: 10))
+        start.press(forDuration: 1.2, thenDragTo: start.withOffset(CGVector(dx: text.frame.width * 0.5, dy: down)))
+        shot("select", "03-drag")
+        let dragged = copied()
+        XCTAssertTrue(dragged.hasPrefix("Harbour Lights\nHarbour"), "the drag copied \(dragged.debugDescription)")
+        XCTAssertTrue(Self.longAnswerText.hasPrefix(dragged), "the drag copied more or other than the text: \(dragged.debugDescription)")
+
+        // Select All: the answer's text, its list markers and all.
+        showTop(text)
+        first.press(forDuration: 1.2)
+        menu("Select All")
+        shot("select", "04-all")
+        XCTAssertEqual(copied(), Self.longAnswerText)
+
+        // A link opens its folder in Files, over which the Copilot closes.
+        let link = app.links["Documents folder"].firstMatch
+        XCTAssertTrue(link.waitForExistence(timeout: 10), "the answer's link is not a link")
+        let limit = element("copilot.field").frame.minY - 20
+        for _ in 0..<8 where link.frame.maxY > limit { drag(by: -150) }
+        link.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        wait("file.Contract.pdf")
+        shot("select", "05-link-opened")
+
+        // A longer chat: two more answers, scrolled through and back.
+        tap("copilot.open")
+        ask("Write a long note again")
+        ask("One more long note")
+        shot("select", "06-long-chat")
+        let turns = element("copilot.turns")
+        let options = XCTMeasureOptions()
+        options.iterationCount = 5
+        measure(metrics: [XCTOSSignpostMetric.scrollingAndDecelerationMetric], options: options) {
+            turns.swipeDown(velocity: .fast)
+            turns.swipeUp(velocity: .fast)
+        }
+        shot("select", "07-scrolled")
+        _ = standinCall("POST", "/standin/copilot", #"{"delay_ms":25}"#)
+        #endif
+    }
+
+    /// The first text of the long answer as the app holds it, what Select
+    /// All and Copy give (HearthKit's MdLayoutTests hold the layout to
+    /// the same characters).
+    private static let longAnswerText = """
+    Harbour Lights
+    Harbour Lights is a story about a lighthouse keeper who writes down every ship that passes. Over many winters the notes become a record of the whole coast.
+    1.\tOpen Files and choose Documents.
+    2.\tPick a file and press Share to send it.
+    3.\tThe rest is in the Documents folder.
+    •\tNotes are kept in Notes
+    ◦\teach in a folder of its own
+    •\tOld notes are deleted kept
+    The keeper wrote by lamplight, one line for each ship, and never missed a night.
+    """
+
+    #if os(iOS)
+    /// Asks the Copilot `question` and waits until the answer is done
+    /// (Stop gives way to Send).
+    private func ask(_ question: String) {
+        wait("copilot.field")
+        let field = element("copilot.field")
+        field.tap()
+        field.typeText(question)
+        tap("copilot.send")
+        XCTAssertTrue(poll(seconds: 90) { !element("copilot.stop").exists && element("copilot.send").exists },
+                      "the answer to \(question) did not finish")
+    }
+
+    /// One of the system's edit menu's items.
+    private func menu(_ title: String) {
+        let item = app.menuItems[title].firstMatch
+        if !item.waitForExistence(timeout: 5) { shot("failed", "menu-\(title)") }
+        XCTAssertTrue(item.exists, "the edit menu has no \(title)")
+        item.tap()
+    }
+
+    /// Copies the selection with the edit menu's Copy and reads what the
+    /// pasteboard then holds: pasted into the question field (the app's
+    /// own paste, so the system asks nothing), read, and cleared again.
+    private func copied() -> String {
+        menu("Copy")
+        let field = element("copilot.field")
+        field.tap()
+        field.press(forDuration: 1.2)
+        menu("Paste")
+        let value = field.value as? String ?? ""
+        field.press(forDuration: 1.2)
+        menu("Select All")
+        field.typeText(XCUIKeyboardKey.delete.rawValue)
+        return value
+    }
+
+    /// Scrolls the chat until the top of `e` is in view under the bar,
+    /// with room below it for a drag.
+    private func showTop(_ e: XCUIElement) {
+        for _ in 0..<12 {
+            let y = e.frame.minY
+            if y < 140 {
+                drag(by: min(200, 180 - y))
+            } else if y > 320 {
+                drag(by: -min(200, y - 260))
+            } else {
+                return
+            }
+        }
+    }
+
+    /// A slow finger's drag down (positive) or up, from above the field.
+    private func drag(by dy: CGFloat) {
+        let mid = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
+        mid.press(forDuration: 0.05, thenDragTo: mid.withOffset(CGVector(dx: 0, dy: dy)), withVelocity: 300, thenHoldForDuration: 0.3)
+        Thread.sleep(forTimeInterval: 0.4)
+    }
+    #endif
+
     func testTwoFactor() throws {
         try requireStandin()
         launch(reset: true)

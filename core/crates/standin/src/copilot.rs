@@ -23,6 +23,11 @@ const FIXTURES: [&str; 3] = [
 ];
 /// The page a fixture chat and a scripted answer made.
 pub(crate) const PAGE: &str = include_str!("../../copilot/tests/fixtures/page.html");
+/// The long answer: a heading, paragraphs, numbered and nested lists
+/// with bold, italic, code, struck words and a link to a folder, a quote,
+/// a code block, a rule and a citation ("[1]", numbered as the chat's
+/// next source). HearthKit's tests read the same file.
+const LONG_ANSWER: &str = include_str!("../../copilot/tests/fixtures/long-answer.md");
 const PAGE_KEY: &str = "pgFixturePageKey000001";
 
 /// The Copilot's state.
@@ -269,9 +274,15 @@ impl Copilot {
                 json!({"state": "done", "note": "made", "view": {"id": 1, "key": PAGE_KEY, "title": "Click Counter", "size": PAGE.len(), "file": 8, "path": "/Copilot/Click Counter.html"}}),
             );
         }
-        let answer = format!(
-            "Here is what **Welcome.txt** says [{n}]:\n\n- Your files live in **Files**\n- Notes are kept in *Notes*\n\n| Place | Items |\n| --- | --- |\n| Files | 12 |\n| Notes | 4 |\n\nAsk again any time."
-        );
+        // A question asking for a long answer gets every kind of block
+        // (the apps' selection and link tests); any other the short one.
+        let answer = if text.to_lowercase().contains("long") {
+            LONG_ANSWER.replace("[1]", &format!("[{n}]"))
+        } else {
+            format!(
+                "Here is what **Welcome.txt** says [{n}]:\n\n- Your files live in **Files**\n- Notes are kept in *Notes*\n\n| Place | Items |\n| --- | --- |\n| Files | 12 |\n| Notes | 4 |\n\nAsk again any time."
+            )
+        };
         for w in words(&answer) {
             events.push(json!({"type": "text", "text": w}));
         }
@@ -416,5 +427,15 @@ mod tests {
         let items = c.chats[&s.chat]["items"].as_array().unwrap();
         assert_eq!(items.iter().filter(|i| i["kind"] == "answer" && i["text"].is_string()).count(), 1);
         assert_eq!(c.chats[&s.chat]["turns"][0]["runs"].as_array().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn a_long_question_gets_the_long_answer_cited_as_the_next_source() {
+        let mut c = Copilot::seeded();
+        let s = c.script("/api/v1/copilot/send", &json!({"chat": 0, "text": "Write a long note"})).unwrap().unwrap();
+        let answer = s.items.iter().find_map(|i| i["text"].as_str()).unwrap();
+        assert!(answer.starts_with("## Harbour Lights"));
+        assert!(answer.contains("[Documents folder](/files/all/Documents)"));
+        assert!(answer.trim_end().ends_with("Ask again any time [1]."));
     }
 }

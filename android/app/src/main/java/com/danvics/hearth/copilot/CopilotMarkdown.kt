@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -58,12 +59,18 @@ private fun mdColours() = MdColours(
  * headings, list items with their markers and depth, quotes with a bar,
  * code in a soft box that scrolls sideways, rules and tables. Citations
  * are small chips in the text that open their source.
+ *
+ * The whole answer is one selection: a long press selects a word, a drag
+ * (or the handles) extends it across its blocks, and the system's menu
+ * copies it; links and chips still open with a tap.
  */
 @Composable
 fun MdBlocks(blocks: List<MdBlock>, actions: MdActions, modifier: Modifier = Modifier) {
     val colours = mdColours()
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        blocks.forEach { b -> MdBlockView(b, actions, colours) }
+    SelectionContainer(modifier) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            blocks.forEach { b -> MdBlockView(b, actions, colours) }
+        }
     }
 }
 
