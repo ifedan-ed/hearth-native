@@ -3,16 +3,32 @@
 //! transfer means for the cache.
 //!
 //! A copy lives at `<account>/copies/<id>/<name>`, under the file's own
-//! name so the platform's viewers know its type. Kept copies (pinned, or
+//! name so the platform's viewers know its type. The name comes from
+//! whatever answered at the address typed in, so it is never joined into
+//! a path as sent: [`local_name`] makes it one plain file name first, and
+//! a name like `../../account.sqlite` stays inside the copy's folder.
+//! Kept copies (pinned, or
 //! inside a pinned folder) stay; copies made by opening are removed
 //! oldest first once they pass [`OPENED_ROOM`].
+//!
+//! An edit made on the device ([`Files::save_edit`]) waits for Hearth in
+//! a file of its own, `<account>/edits/<n>/<name>`, which only its upload
+//! reads and nothing else writes, replaces or removes: whatever happens
+//! to the file's copy meanwhile (Hearth's newer version fetched over it,
+//! the file renamed or deleted on Hearth, room made, every download
+//! removed), the edit is still there to send, or to settle as a conflict.
 
 use super::{Error, Files, entry, normal};
 use hearth_core_api::{Client, Error as ApiError};
-use hearth_core_store::{Copy, Entry, TransferKind, now_ms};
-use hearth_core_transfers::{Finished, Progress};
-use std::path::PathBuf;
+use hearth_core_store::{Copy, Entry, Transfer, TransferKind, TransferState, now_ms};
+use hearth_core_transfers::{Finished, Progress, Resolution};
+use std::path::{Path, PathBuf};
 use std::time::Duration;
+
+/// The version an edit of an older version is sent on
+/// ([`Files::save_older_edit`]): no file on Hearth has it, so the write
+/// is always refused as changed.
+const OLDER_VERSION: &str = "an-older-version";
 
 /// Room for copies made by opening files (not kept ones): 1 GiB.
 pub const OPENED_ROOM: i64 = 1 << 30;
@@ -29,10 +45,24 @@ pub struct Opened {
     pub stale: bool,
 }
 
+/// A file's name as one plain file name on the device: `/`, `\` and
+/// control characters (NUL among them) become `_`, and so does a name
+/// that is empty, `.` or `..`. Joined to a folder, the result is always
+/// a file directly inside that folder, whatever Hearth (or something
+/// posing as it) called the file. The extension is kept, so viewers
+/// still know the type.
+pub(crate) fn local_name(name: &str) -> String {
+    let plain: String = name.chars().map(|c| if matches!(c, '/' | '\\') || c.is_control() { '_' } else { c }).collect();
+    match plain.as_str() {
+        "" | "." | ".." => "_".into(),
+        _ => plain,
+    }
+}
+
 impl Files {
     /// Where a file's copy goes on the device.
     fn copy_path(&self, e: &Entry) -> PathBuf {
-        self.dir.join("copies").join(e.id.to_string()).join(&e.name)
+        self.dir.join("copies").join(e.id.to_string()).join(local_name(&e.name))
     }
 
     /// The copy of a file, if one is on the device.
@@ -49,7 +79,7 @@ impl Files {
     /// stays as an opened one). Offline, an older copy is opened as it is.
     pub async fn open(&self, api: &Client, path: &str, progress: &Progress) -> Result<Opened, Error> {
         let path = normal(path);
-        let e = self.store.entry(&path)?.ok_or(Error::NotCached)?;
+        let e = self.known_entry(&path)?.ok_or(Error::NotCached)?;
         if let Some(c) = self.store.copy(&path)? {
             let local = self.copy_file(&c);
             if c.etag == e.etag && local.exists() {
@@ -86,7 +116,7 @@ impl Files {
     /// files are fetched by [`Files::catch_up`].
     pub fn keep(&self, path: &str, on: bool) -> Result<(), Error> {
         let path = normal(path);
-        let e = self.store.entry(&path)?.ok_or(Error::NotCached)?;
+        let e = self.known_entry(&path)?.ok_or(Error::NotCached)?;
         if on {
             self.store.pin(&path, e.is_dir)?;
             self.store.set_kept_below(&path, true)?;
@@ -180,11 +210,8 @@ impl Files {
                 let Some(item) = &f.item else { return Ok(None) };
                 let e = entry(item);
                 self.store.put_entry(&e)?;
-                // An edit of a copy: the copy is Hearth's file now.
-                if let Some(c) = self.store.copy(&e.path)?
-                    && self.copy_file(&c) == std::path::Path::new(&t.local)
-                {
-                    self.store.put_copy(&Copy { etag: e.etag.clone(), size: e.size, id: e.id, ..c })?;
+                if self.is_edit(t) {
+                    self.edit_sent(t, &e)?;
                 }
                 Ok(Some(e.parent))
             }
@@ -192,7 +219,7 @@ impl Files {
             TransferKind::Download => {
                 let local = PathBuf::from(&t.local);
                 let rel = local.strip_prefix(&self.dir).map(|p| p.display().to_string()).unwrap_or(t.local.clone());
-                let id = self.store.entry(&t.remote)?.map(|e| e.id).unwrap_or(0);
+                let id = self.known_entry(&t.remote)?.map(|e| e.id).unwrap_or(0);
                 // Another copy of the file under an older name or id goes.
                 if let Some(old) = self.store.copy(&t.remote)?
                     && old.local != rel
@@ -216,18 +243,52 @@ impl Files {
     }
 
     /// Saves an edit of a file made on the device (the system's file
-    /// browser wrote it): the new bytes become the copy and go to Hearth
+    /// browser wrote it, or the PDF editor): the new bytes go to Hearth
     /// replacing only the version the edit started from.
-    pub fn save_edit(&self, path: &str, new_bytes: &std::path::Path) -> Result<i64, Error> {
+    ///
+    /// The bytes are first put in a file of the edit's own (see the
+    /// module), which is what the upload sends: a second save, or
+    /// anything done to the copy, never changes what an upload already
+    /// queued reads. The copy takes the new bytes too, under the etag it
+    /// had, so the file opens as edited while the upload waits.
+    pub fn save_edit(&self, path: &str, new_bytes: &Path) -> Result<i64, Error> {
+        self.save_edit_on(path, new_bytes, true)
+    }
+
+    /// Saves an edit that was made from an older version than the one
+    /// this device now holds (the system's file browser says which
+    /// version its edit started from): it must not replace the newer
+    /// version nobody looking at the edit has seen. The edit is kept in
+    /// its own file and sent on a version no file on Hearth has, so
+    /// Hearth refuses it and it waits as a conflict for the person to
+    /// settle (keep both, replace, discard). The copy stays Hearth's.
+    pub fn save_older_edit(&self, path: &str, new_bytes: &Path) -> Result<i64, Error> {
+        self.save_edit_on(path, new_bytes, false)
+    }
+
+    /// [`Files::save_edit`] (`current`), or [`Files::save_older_edit`].
+    fn save_edit_on(&self, path: &str, new_bytes: &Path, current: bool) -> Result<i64, Error> {
+        let local = |x: std::io::Error| hearth_core_transfers::Error::Local(x.to_string());
         let path = normal(path);
         let e = self.store.entry(&path)?.ok_or(Error::NotCached)?;
+        let held = self.new_edit_file(&e)?;
+        std::fs::copy(new_bytes, &held).map_err(local)?;
+        if !current {
+            return match self.transfers.upload(&held, false, &path, OLDER_VERSION, false) {
+                Ok(id) => Ok(id),
+                Err(x) => {
+                    remove_edit_file(&held);
+                    Err(x.into())
+                }
+            };
+        }
         let base = self.store.copy(&path)?.map(|c| c.etag).unwrap_or(e.etag.clone());
         let dest = self.copy_path(&e);
         if let Some(p) = dest.parent() {
-            std::fs::create_dir_all(p).map_err(|x| hearth_core_transfers::Error::Local(x.to_string()))?;
+            std::fs::create_dir_all(p).map_err(local)?;
         }
         if new_bytes != dest {
-            std::fs::copy(new_bytes, &dest).map_err(|x| hearth_core_transfers::Error::Local(x.to_string()))?;
+            std::fs::copy(&held, &dest).map_err(local)?;
         }
         let size = std::fs::metadata(&dest).map(|m| m.len() as i64).unwrap_or(0);
         let rel = dest.strip_prefix(&self.dir).map(|p| p.display().to_string()).unwrap_or_default();
@@ -242,7 +303,140 @@ impl Files {
             kept,
             used_at_ms: now_ms(),
         })?;
-        Ok(self.transfers.upload(&dest, false, &path, &base, false)?)
+        // Not handed over (`owned`): this crate takes the file away itself,
+        // when the edit is sent ([`Files::edit_sent`]) or dropped.
+        match self.transfers.upload(&held, false, &path, &base, false) {
+            Ok(id) => Ok(id),
+            Err(x) => {
+                remove_edit_file(&held);
+                Err(x.into())
+            }
+        }
+    }
+
+    /// The folder the edits wait in.
+    fn edits_dir(&self) -> PathBuf {
+        self.dir.join("edits")
+    }
+
+    /// Whether a transfer is the upload of an edit ([`Files::save_edit`]).
+    fn is_edit(&self, t: &Transfer) -> bool {
+        t.kind == TransferKind::Upload && Path::new(&t.local).starts_with(self.edits_dir())
+    }
+
+    /// A new place for an edit of `e`: a folder of its own (made here, so
+    /// two processes saving at once never share one), the file under its
+    /// own name.
+    fn new_edit_file(&self, e: &Entry) -> Result<PathBuf, Error> {
+        let local = |x: std::io::Error| hearth_core_transfers::Error::Local(x.to_string());
+        let edits = self.edits_dir();
+        std::fs::create_dir_all(&edits).map_err(local)?;
+        let now = now_ms();
+        let mut n = 0u32;
+        loop {
+            let dir = edits.join(format!("{now}-{n}"));
+            match std::fs::create_dir(&dir) {
+                Ok(()) => return Ok(dir.join(local_name(&e.name))),
+                Err(x) if x.kind() == std::io::ErrorKind::AlreadyExists => n += 1,
+                Err(x) => return Err(local(x).into()),
+            }
+        }
+    }
+
+    /// Hearth took the edit `t` and holds it as `e`.
+    ///
+    /// The edits of one file made from the same version are a chain, in
+    /// the order they were saved, each holding the ones before it: those
+    /// saved before this one and still waiting are dropped (Hearth has
+    /// newer bytes), those saved after it now replace this one's version
+    /// (and one that met this one's upload as a change on Hearth goes
+    /// again). With none after it, the edit's file becomes the copy, so
+    /// the copy holds exactly what Hearth holds under that etag,
+    /// whatever was done to it while the edit waited.
+    fn edit_sent(&self, t: &Transfer, e: &Entry) -> Result<(), Error> {
+        let mut later = false;
+        for mut o in self.store.pending_uploads(&t.remote)? {
+            if !self.is_edit(&o) {
+                continue;
+            }
+            later |= o.id > t.id;
+            if t.base_etag.is_empty() || o.base_etag != t.base_etag {
+                continue;
+            }
+            if o.id < t.id {
+                self.transfers.cancel(o.id)?;
+                remove_edit_file(Path::new(&o.local));
+            } else {
+                o.base_etag = e.etag.clone();
+                if o.state == TransferState::Conflict && o.error == "changed" {
+                    o.state = TransferState::Queued;
+                    o.error.clear();
+                    o.not_before_ms = 0;
+                }
+                self.store.save_transfer(&o)?;
+            }
+        }
+        let held = Path::new(&t.local);
+        if let Some(c) = self.store.copy(&e.path)?
+            && !later
+        {
+            let dest = self.copy_path(e);
+            let io = |x: std::io::Error| hearth_core_transfers::Error::Local(format!("{}: {x}", dest.display()));
+            if let Some(p) = dest.parent() {
+                std::fs::create_dir_all(p).map_err(io)?;
+            }
+            std::fs::rename(held, &dest).map_err(io)?;
+            let old = self.copy_file(&c);
+            if old != dest {
+                let _ = std::fs::remove_file(old);
+            }
+            let rel = dest.strip_prefix(&self.dir).map(|p| p.display().to_string()).unwrap_or_default();
+            self.store.put_copy(&Copy { etag: e.etag.clone(), size: e.size, id: e.id, local: rel, ..c })?;
+        }
+        remove_edit_file(held);
+        Ok(())
+    }
+
+    /// Stops a transfer for good. An edit's own file goes with it, and
+    /// the copy that may still show the edit (Hearth never got it).
+    pub fn cancel(&self, id: i64) -> Result<(), Error> {
+        let before = self.store.transfer(id)?;
+        self.transfers.cancel(id)?;
+        match before {
+            Some(t) if t.state != TransferState::Done => self.edit_dropped(&t),
+            _ => Ok(()),
+        }
+    }
+
+    /// Settles a conflict; a discarded edit is dropped as [`Files::cancel`]
+    /// drops it.
+    pub fn resolve(&self, id: i64, how: Resolution) -> Result<(), Error> {
+        let before = self.store.transfer(id)?;
+        self.transfers.resolve(id, how)?;
+        match before {
+            Some(t) if how == Resolution::Discard && t.state == TransferState::Conflict => self.edit_dropped(&t),
+            _ => Ok(()),
+        }
+    }
+
+    /// The edit `t` was given up: its file goes. The copy still under the
+    /// etag the edit started from may hold the edit's bytes, which Hearth
+    /// never got: it goes too (fetched again when wanted), unless another
+    /// edit of the file still waits.
+    fn edit_dropped(&self, t: &Transfer) -> Result<(), Error> {
+        if !self.is_edit(t) {
+            return Ok(());
+        }
+        remove_edit_file(Path::new(&t.local));
+        let waiting = self.store.pending_uploads(&t.remote)?.iter().any(|o| self.is_edit(o));
+        if !waiting
+            && let Some(c) = self.store.copy(&t.remote)?
+            && c.etag == t.base_etag
+        {
+            let _ = std::fs::remove_file(self.copy_file(&c));
+            self.store.remove_copy(&c.path)?;
+        }
+        Ok(())
     }
 
     /// Queues a download keeping `e` offline when its copy is missing or
@@ -292,5 +486,14 @@ impl Files {
             self.store.remove_copy(&c.path)?;
         }
         Ok(())
+    }
+}
+
+/// Removes an edit's file and the folder made for it (nothing if it has
+/// gone already: sent and made the copy, or removed before).
+fn remove_edit_file(held: &Path) {
+    let _ = std::fs::remove_file(held);
+    if let Some(dir) = held.parent() {
+        let _ = std::fs::remove_dir(dir);
     }
 }

@@ -1,4 +1,5 @@
-//! The Notes part of the interface: notebooks, the lists and search, an
+//! The Notes part of the interface: notebooks (made, renamed, moved and
+//! deleted too), the lists and search, an
 //! open page ([`NoteEditor`]), pages made, moved, deleted and pinned,
 //! files and drawings of a page, converted to records UniFFI carries.
 //! The logic is hearth-core-notes'.
@@ -22,6 +23,9 @@ pub trait NotesObserver: Send + Sync {
     fn note_changed(&self, id: String);
     /// A page made on the device got Hearth's id.
     fn note_renamed(&self, from: String, to: String);
+    /// A notebook or section made on the device got Hearth's id: a list
+    /// showing it follows.
+    fn note_folder_made(&self, from: i64, to: i64);
 }
 
 /// The adapter from the app's observer to the crate's sink.
@@ -46,6 +50,9 @@ impl notes::NotesSink for Sink {
     fn page_renamed(&self, from: &str, to: &str) {
         self.with(|o| o.note_renamed(from.to_string(), to.to_string()));
     }
+    fn folder_made(&self, from: i64, to: i64) {
+        self.with(|o| o.note_folder_made(from, to));
+    }
 }
 
 impl From<notes::Error> for CoreError {
@@ -60,6 +67,12 @@ impl From<notes::Error> for CoreError {
                 CoreError::Refused { status: 403, code: "read_only".into(), message: "Read only".into() }
             }
             notes::Error::NotOnHearth => CoreError::Offline,
+            e @ notes::Error::BadName => {
+                CoreError::Refused { status: 400, code: "bad_name".into(), message: e.to_string() }
+            }
+            e @ notes::Error::Exists => {
+                CoreError::Refused { status: 409, code: "exists".into(), message: e.to_string() }
+            }
             notes::Error::Internal(m) => CoreError::Internal { message: m },
         }
     }
@@ -91,6 +104,24 @@ pub struct NoteBookInfo {
     pub can_edit: bool,
     /// Its sections in order.
     pub sections: Vec<NoteSectionInfo>,
+}
+
+/// A notebook or a section, for the changes that take either.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum NoteFolderKind {
+    /// A notebook.
+    Notebook,
+    /// A section of a notebook.
+    Section,
+}
+
+impl From<NoteFolderKind> for notes::Folder {
+    fn from(k: NoteFolderKind) -> Self {
+        match k {
+            NoteFolderKind::Notebook => notes::Folder::Notebook,
+            NoteFolderKind::Section => notes::Folder::Section,
+        }
+    }
 }
 
 /// Which pages a list shows.
@@ -184,6 +215,9 @@ pub struct NoteRow {
 }
 
 fn row_of(l: NoteListed, now: i64, offset: i32) -> NoteRow {
+    // A capture waiting for the inbox is listed under it already.
+    let section =
+        if l.page.section == notes::INBOX_PENDING { notes::QUICK_SECTION.to_string() } else { l.section_name };
     let group = match list::group_of(l.page.updated, l.pinned, now, offset) {
         Group::Pinned => NoteGroup::Pinned,
         Group::Today => NoteGroup::Today,
@@ -204,7 +238,7 @@ fn row_of(l: NoteListed, now: i64, offset: i32) -> NoteRow {
         updated_ms: l.page.updated,
         created_ms: l.page.created,
         section_id: l.page.section,
-        section: l.section_name,
+        section,
         notebook_id: l.book,
         notebook: l.book_name,
         pinned: l.pinned,
@@ -632,7 +666,11 @@ impl NoteEditor {
     }
 
     /// The work behind the page while it is open: run it when the page
-    /// opens; it answers after `close`. Offline: kept and sent later.
+    /// opens, and again (after a pause) whenever it answers while the page
+    /// is still open. It answers after `close` (Hearth out of reach then:
+    /// kept and sent later, no error), and before it only with a refusal
+    /// that trying at once will not change; Hearth being out of reach
+    /// never ends it. A run while one is going answers at once.
     pub async fn run(&self) -> Result<(), CoreError> {
         let api = self.hearth.session.api().clone();
         let r = self.session.clone().run(api).await;
@@ -642,34 +680,39 @@ impl NoteEditor {
         }
     }
 
-    /// Ends the run (what is left is sent and saved first). A page made
-    /// on the device with nothing in it is dropped: answers true then.
+    /// Ends the run (what is left is sent and saved first; with no run
+    /// going it is kept on the device here). A page made on the device
+    /// with nothing in it is dropped: answers true then.
     pub fn close(&self) -> bool {
-        self.session.close();
+        // The store failing here is the one case with nothing left to do:
+        // the run's own keeps fail the same way and are told through `run`.
+        let _ = self.session.close();
         self.hearth.notes().ok().and_then(|n| n.drop_if_empty(&self.session).ok()).unwrap_or(false)
     }
 
     /// A file the page points at (`src`), as its path in Files.
     pub fn file_path(&self, src: String) -> String {
-        resolve(&self.session.path(), &src)
+        notes::resolve_src(&self.session.path(), &src)
     }
 }
 
-/// A page's file joined with a relative src (`../_resources/x.png`), as
-/// the web's resolvePath.
-fn resolve(page_path: &str, src: &str) -> String {
-    let mut parts: Vec<&str> = page_path.split('/').filter(|p| !p.is_empty()).collect();
-    parts.pop();
-    for s in src.split('/') {
-        match s {
-            "" | "." => {}
-            ".." => {
-                parts.pop();
-            }
-            p => parts.push(p),
-        }
-    }
-    format!("/{}", parts.join("/"))
+/// What was captured in one go (Quick capture, the share sheet).
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct NoteCaptureInput {
+    /// Typed or shared words; a line that is only an address is a link.
+    pub text: String,
+    /// Shared addresses.
+    pub links: Vec<String>,
+    /// Pictures on the device (the core moves them into its folder).
+    pub pictures: Vec<String>,
+    /// A recording on the device (moved likewise), or empty.
+    pub voice: String,
+    /// The system's transcription of the recording, or empty.
+    pub transcript: String,
+    /// The time of the capture, Unix milliseconds.
+    pub now_ms: i64,
+    /// The person's offset from UTC, minutes east.
+    pub utc_offset_min: i32,
 }
 
 #[uniffi::export(async_runtime = "tokio")]
@@ -752,29 +795,54 @@ impl Hearth {
 
     /// A new note: in `section` when given, else the last section used,
     /// else the first one (a notebook and section are made on Hearth when
-    /// the person has none); a Quick Note goes into Quick Notes. Answers
-    /// the page's id, on the device at once; open it with `notes_open`.
+    /// the person has none); a Quick Note goes into the inbox (Quick
+    /// Notes), at once and offline too: an inbox Hearth has not made yet
+    /// is made when the page goes up. Answers the page's id, on the device
+    /// at once; open it with `notes_open`.
     pub async fn notes_new(&self, section: Option<i64>, quick: bool) -> Result<String, CoreError> {
         let n = self.notes()?;
         let target = match (section, quick) {
             (Some(s), _) => s,
+            (None, true) => n.inbox_now()?,
             (None, false) => match n.default_section(None)? {
                 Some(s) => s,
-                None => self.signed_out_check(n.ensure_section(self.session.api(), false).await)?,
+                None => self.signed_out_check(n.ensure_section(self.session.api()).await)?,
             },
-            (None, true) => {
-                let r = n.ensure_section(self.session.api(), true).await;
-                match r {
-                    Ok(s) => s,
-                    // Offline: the usual section, filed later by hand.
-                    Err(notes::Error::Api(hearth_core_api::Error::Offline)) => {
-                        n.default_section(None)?.ok_or(CoreError::Offline)?
-                    }
-                    Err(e) => return self.signed_out_check(Err::<String, _>(e)),
-                }
-            }
         };
         Ok(n.new_page(target)?.id)
+    }
+
+    /// A capture (Quick capture, the share sheet) as a page in the inbox,
+    /// on the device at once and offline too; its pictures, recording and
+    /// links' titles and pictures are added once Hearth has the page
+    /// (`notes_send_pending`, and every refresh). Answers the page's id.
+    pub fn notes_capture(&self, capture: NoteCaptureInput) -> Result<String, CoreError> {
+        let c = notes::Capture {
+            text: capture.text,
+            links: capture.links,
+            pictures: capture.pictures.into_iter().map(Into::into).collect(),
+            voice: (!capture.voice.is_empty()).then(|| capture.voice.into()),
+            transcript: capture.transcript,
+            now_ms: capture.now_ms,
+            utc_offset_min: capture.utc_offset_min,
+        };
+        Ok(self.notes()?.capture(&c)?)
+    }
+
+    /// The inbox's section (Quick Notes), as the device knows it: 0 while
+    /// Hearth has not made it yet (its pages are listed with section 0).
+    /// A list row is in the inbox when its section is this one or 0.
+    pub fn notes_inbox(&self) -> Result<i64, CoreError> {
+        Ok(self.notes()?.inbox_now()?)
+    }
+
+    /// Sends what waits for Hearth (pages made or changed on the device,
+    /// captures' parts), without reading the lists again. Offline: kept
+    /// for the next time.
+    pub async fn notes_send_pending(&self) -> Result<(), CoreError> {
+        let n = self.notes()?;
+        let r = n.send_pending(self.session.api()).await;
+        self.signed_out_check(r)
     }
 
     /// Opens a page from the device; run its `run` for the rest.
@@ -794,6 +862,46 @@ impl Hearth {
     pub async fn notes_move(&self, id: String, section: i64) -> Result<(), CoreError> {
         let n = self.notes()?;
         let r = n.move_to(self.session.api(), &id, section).await;
+        self.signed_out_check(r)
+    }
+
+    /// Makes a notebook (Hearth adds its first section). Answers its id:
+    /// Hearth's, or a negative placeholder while Hearth cannot be reached
+    /// (`NotesObserver.note_folder_made` tells when it changes).
+    pub async fn notes_create_notebook(&self, name: String) -> Result<i64, CoreError> {
+        let n = self.notes()?;
+        let r = n.create_notebook(self.session.api(), &name).await;
+        self.signed_out_check(r)
+    }
+
+    /// Makes a section at the end of a notebook. Answers its id (as
+    /// `notes_create_notebook`).
+    pub async fn notes_create_section(&self, notebook: i64, name: String) -> Result<i64, CoreError> {
+        let n = self.notes()?;
+        let r = n.create_section(self.session.api(), notebook, &name).await;
+        self.signed_out_check(r)
+    }
+
+    /// Renames a notebook or section.
+    pub async fn notes_rename_folder(&self, kind: NoteFolderKind, id: i64, name: String) -> Result<(), CoreError> {
+        let n = self.notes()?;
+        let r = n.rename_folder(self.session.api(), kind.into(), id, &name).await;
+        self.signed_out_check(r)
+    }
+
+    /// Moves a notebook among one's notebooks, or a section within its
+    /// notebook: just after `after` (a sibling's id), first with 0.
+    pub async fn notes_move_folder(&self, kind: NoteFolderKind, id: i64, after: i64) -> Result<(), CoreError> {
+        let n = self.notes()?;
+        let r = n.move_folder(self.session.api(), kind.into(), id, after).await;
+        self.signed_out_check(r)
+    }
+
+    /// Deletes a notebook or section with its pages (to Hearth's trash);
+    /// leaves a notebook shared with the person.
+    pub async fn notes_delete_folder(&self, kind: NoteFolderKind, id: i64) -> Result<(), CoreError> {
+        let n = self.notes()?;
+        let r = n.delete_folder(self.session.api(), kind.into(), id).await;
         self.signed_out_check(r)
     }
 
@@ -853,7 +961,7 @@ impl Hearth {
 
 #[cfg(test)]
 mod tests {
-    use super::resolve;
+    use hearth_core_notes::resolve_src as resolve;
 
     #[test]
     fn srcs_resolve_as_the_webs() {

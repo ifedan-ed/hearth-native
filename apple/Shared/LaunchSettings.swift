@@ -19,7 +19,9 @@ import AppKit
 ///   HEARTH_TEST_ORIGIN   the stand-in Hearth's address
 ///   HEARTH_TEST_RESET=1  start signed out with an empty data folder
 ///                        (once per process)
-///   HEARTH_TEST_DATA_OF=ORIGIN that address's data folder (offline test)
+///   HEARTH_TEST_DATA_OF=ORIGIN that address's data folder, and the kept
+///                        session bound to the address started with
+///                        (offline test)
 ///   HEARTH_TEST_SERVER=ask the Server screen first (the runner's address
 ///                        is not used; with a reset, no server is kept)
 ///   HEARTH_TEST_STORAGE=1 keep the session in a file in the app's
@@ -36,8 +38,16 @@ import AppKit
 ///   HEARTH_TEST_NOTE=ID  open Notes and that note at start (the budget of
 ///                        opening a note, measured with no UI test
 ///                        attached); "list": Notes' list alone (its budget)
+///   HEARTH_TEST_LIBRARY=shelf|ID|ID:jump  the Library at start: its
+///                        shelf, the book ID opened from it a second
+///                        later, or opened and then its last chapter gone
+///                        to (the Library's budgets)
 ///   HEARTH_TEST_TYPE=N   then type N letters into it, one at a time (the
 ///                        typing budget)
+///   HEARTH_TEST_PDF=PATH open that PDF on the PDF screen at start (the
+///                        budget of its first page from the device's copy)
+///   HEARTH_TEST_PDF_TURNS=N then turn N pages, one at a time (the page
+///                        turn budget)
 ///   HEARTH_TEST_FLOOR=1  start as the floor: an empty window, no core
 ///                        (the cold start's machine cost, measured in the
 ///                        same run: ci/apple/ui-tests.sh)
@@ -89,6 +99,9 @@ struct LaunchSettings {
     }
 
     private func makeCore(observer: CoreObserver, platform: String, deviceName: String) throws -> Hearth {
+        // The store, the cached files and the unsent work never go into
+        // the device's backups (DataFolder).
+        try DataFolder.keptOffBackups(dataDir)
         let config = CoreConfig(origin: origin, dataDir: dataDir.path, platform: platform, build: Device.build,
                                 version: Device.version, deviceName: deviceName)
         return try Hearth(config: config, secrets: secrets, observer: observer)
@@ -131,7 +144,7 @@ struct LaunchSettings {
             // typed (the next start, still counted as this one's reset).
             if resets {
                 resetDone = false
-                for key in ["session", "account", "sync-token", "sync-device"] {
+                for key in ["session", "origin", "account", "sync-token", "sync-device"] {
                     KeychainStore(group: try value("HearthKeychainGroup")).delete(key: key)
                 }
             }
@@ -143,8 +156,15 @@ struct LaunchSettings {
         let dataOrigin = env["HEARTH_TEST_DATA_OF"] ?? origin
         let storage = try env["HEARTH_TEST_STORAGE"] == "1" ? Storage.testFile : Storage.device(dataOrigin)
         if resets {
-            for key in ["session", "account", "sync-token", "sync-device"] { storage.secrets.delete(key: key) }
+            for key in ["session", "origin", "account", "sync-token", "sync-device"] { storage.secrets.delete(key: key) }
             try? FileManager.default.removeItem(at: storage.dataDir)
+        }
+        // The offline test's start (an address where nothing answers, over
+        // the stand-in's data): the kept session is bound to its server
+        // (the core reads it for no other), so the test binds it to the
+        // address it starts with.
+        if env["HEARTH_TEST_DATA_OF"] != nil, storage.secrets.get(key: "session") != nil {
+            storage.secrets.set(key: "origin", value: origin)
         }
         #else
         guard let origin = chosenServer else { throw Failure.noServer }
@@ -157,6 +177,15 @@ struct LaunchSettings {
     /// passkeys and universal links work in the app, and its data folder
     /// is the one the apps used before the Server field. Never a default.
     static var builtInServer: String? { try? value("HearthOrigin") }
+
+    /// The Hearths whose passkeys this app can use: those its associated
+    /// domains name (the built-in one and the public one).
+    static var passkeyServers: [String] {
+        var servers = [String]()
+        if let builtIn = builtInServer { servers.append(builtIn) }
+        if let host: String = try? value("HearthPublicHost"), !host.isEmpty { servers.append("https://" + host) }
+        return servers
+    }
 
     /// The server typed in the Server field, the last one used (kept in
     /// the App Group for the extensions); nil until one is typed.
@@ -253,6 +282,23 @@ struct LaunchSettings {
         #endif
     }
 
+    /// An office document "another app" hands over once signed in
+    /// (HEARTH_TEST_HANDOVER, its name), test builds only: a small file
+    /// made in the app's own Inbox, as the system's "Open in" leaves one
+    /// (a UI test cannot drive another app's share sheet).
+    static var testHandedOver: URL? {
+        #if HEARTH_TEST_SEAMS
+        guard let name = ProcessInfo.processInfo.environment["HEARTH_TEST_HANDOVER"] else { return nil }
+        let inbox = FileManager.default.temporaryDirectory.appendingPathComponent("Inbox", isDirectory: true)
+        try? FileManager.default.createDirectory(at: inbox, withIntermediateDirectories: true)
+        let file = inbox.appendingPathComponent(name)
+        try? Data("A document from another app.\n".utf8).write(to: file)
+        return file
+        #else
+        return nil
+        #endif
+    }
+
     /// Whether a fresh start was asked for (HEARTH_TEST_RESET), test builds
     /// only: the app's own settings are emptied too.
     static var testReset: Bool {
@@ -291,12 +337,44 @@ struct LaunchSettings {
         #endif
     }
 
+    /// The Library at start (HEARTH_TEST_LIBRARY), test builds only.
+    static var testLibrary: String? {
+        #if HEARTH_TEST_SEAMS
+        ProcessInfo.processInfo.environment["HEARTH_TEST_LIBRARY"]
+        #else
+        nil
+        #endif
+    }
+
+    /// The book to open from the shelf (HEARTH_TEST_LIBRARY=ID or ID:jump).
+    static var testBook: Int64? {
+        testLibrary.flatMap { Int64($0.split(separator: ":").first ?? "") }
+    }
+
     /// The note to open at start (HEARTH_TEST_NOTE), test builds only.
     static var testOpenNote: String? {
         #if HEARTH_TEST_SEAMS
         ProcessInfo.processInfo.environment["HEARTH_TEST_NOTE"]
         #else
         nil
+        #endif
+    }
+
+    /// The PDF to open at start (HEARTH_TEST_PDF), test builds only.
+    static var testOpenPdf: String? {
+        #if HEARTH_TEST_SEAMS
+        ProcessInfo.processInfo.environment["HEARTH_TEST_PDF"]
+        #else
+        nil
+        #endif
+    }
+
+    /// How many pages to turn in it (HEARTH_TEST_PDF_TURNS), test builds only.
+    static var testPdfTurns: Int {
+        #if HEARTH_TEST_SEAMS
+        Int(ProcessInfo.processInfo.environment["HEARTH_TEST_PDF_TURNS"] ?? "") ?? 0
+        #else
+        0
         #endif
     }
 

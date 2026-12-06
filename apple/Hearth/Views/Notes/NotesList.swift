@@ -5,7 +5,9 @@
 // search; New in the bar's trailing side before the account, where Files
 // has its New (Maintainer: no floating round button). Swipes pin and delete;
 // the context menu pins, moves, shares and deletes. The folders: every
-// note, then each notebook with its sections, with their counts.
+// note, then each notebook with its sections, with their counts; New
+// Notebook in their bar, each folder's changes in its context menu and
+// swipes (NotesFolderEdits.swift).
 
 import HearthCore
 import HearthKit
@@ -116,11 +118,20 @@ struct NotesList: View {
         .buttonStyle(.plain)
         .tag(row.id)
         .listRowBackground(Color(NotesLook.card(colours)))
+        // Towards the end: pins; in Quick Notes it files the capture into
+        // a notebook instead (one swipe out of the inbox).
         .swipeActions(edge: .leading) {
-            Button { notes.pin(row.id, !row.pinned) } label: {
-                Label { Text(row.pinned ? "Unpin" : "Pin") } icon: { Image(row.pinned ? "ic_note_unpin" : "ic_note_pin") }
+            if notes.inInbox(row) {
+                Button { moving = row.id } label: {
+                    Label { Text("Move") } icon: { Image("ic_note_move") }
+                }
+                .tint(Color(colours.folder))
+            } else {
+                Button { notes.pin(row.id, !row.pinned) } label: {
+                    Label { Text(row.pinned ? "Unpin" : "Pin") } icon: { Image(row.pinned ? "ic_note_unpin" : "ic_note_pin") }
+                }
+                .tint(Color(colours.accent))
             }
-            .tint(Color(colours.accent))
         }
         .swipeActions(edge: .trailing) {
             Button(role: .destructive) { deleteAsked = row.id } label: {
@@ -159,6 +170,7 @@ struct NotesList: View {
                     .accessibilityIdentifier("notes.folders.open")
             }
         }
+        CopilotToolbarButton()
         ToolbarItem(placement: .primaryAction) { compose }
         #if os(iOS)
         if let account {
@@ -249,7 +261,11 @@ struct NotesFolders: View {
             ForEach(notes.books, id: \.id) { book in
                 Section {
                     folder(.notebook(book.id), "All in \(book.name)", icon: "ic_app_notes")
-                    ForEach(book.sections, id: \.id) { s in folder(.section(s.id), s.name, icon: "ic_app_files") }
+                        .folderActions(notes, NoteFolder(kind: .notebook, id: book.id, name: book.name))
+                    ForEach(book.sections, id: \.id) { s in
+                        folder(.section(s.id), s.name, icon: "ic_app_files")
+                            .folderActions(notes, NoteFolder(kind: .section, id: s.id, name: s.name))
+                    }
                 } header: {
                     Text(book.name)
                         .font(.title3.bold())
@@ -266,6 +282,13 @@ struct NotesFolders: View {
         #if os(iOS)
         .navigationBarTitleDisplayMode(.large)
         #endif
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button { notes.editing = .newNotebook } label: { Image("ic_folder_plus") }
+                    .accessibilityLabel("New Notebook")
+                    .accessibilityIdentifier("notes.folders.new")
+            }
+        }
         .task { await notes.refresh() }
         .accessibilityIdentifier("notes.folders")
     }

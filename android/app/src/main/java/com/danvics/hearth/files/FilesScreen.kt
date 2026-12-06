@@ -94,10 +94,30 @@ private sealed interface Over {
 }
 
 /**
+ * How Files is laid out in the room it has (the shell measures it).
+ * A phone has none of the three. A screen 600 dp wide beside the
+ * shell's rail has only [ownNew]: its list keeps the whole width, as
+ * three columns there left it a few letters (Play's 7-inch screenshots,
+ * 2026-12-03).
+ */
+data class FilesLayout(
+    /** Files' own New button (the shell has none: tablets). */
+    val ownNew: Boolean,
+    /** The places as a column beside the list; else chips above it. */
+    val placesColumn: Boolean,
+    /** A file's details beside the list; else a page over it. */
+    val detailsPane: Boolean,
+) {
+    companion object {
+        val Phone = FilesLayout(ownNew = false, placesColumn = false, detailsPane = false)
+    }
+}
+
+/**
  * Files: the places, the list of the one shown (a folder, a list, Offline,
- * a search), a file's details (beside the list when [wide], over it on a
- * phone), item sheets and their dialogs, the sharing screen and the
- * transfers. On tablets ([wide]) its own New button offers [newActions];
+ * a search), a file's details (beside the list or over it), item sheets
+ * and their dialogs, the sharing screen and the transfers, arranged as
+ * [layout] says. On tablets its own New button offers [newActions];
  * phones have the shell's round New button instead. Files opened are
  * handed to Android by [CollectOpenings], which the shell runs.
  */
@@ -105,7 +125,7 @@ private sealed interface Over {
 fun FilesScreen(
     model: FilesModel,
     transfers: TransfersModel,
-    wide: Boolean,
+    layout: FilesLayout,
     snackbar: SnackbarHostState,
     newActions: NewActions,
     accountButton: @Composable () -> Unit,
@@ -126,16 +146,24 @@ fun FilesScreen(
         TransfersScreen(transfers, onClose = { showTransfers = false })
         return
     }
-    FilesBody(model, transfers, wide, snackbar, newActions, accountButton, onSharing = { sharing = it }, onTransfers = { showTransfers = true }, over = over, setOver = { over = it })
+    FilesBody(model, transfers, layout, snackbar, newActions, accountButton, onSharing = { sharing = it }, onTransfers = { showTransfers = true }, over = over, setOver = { over = it })
 }
 
 /**
  * Hands files opened in [model] to Android (a viewer, the share sheet),
- * or to [onWeb] for those Hearth's web screens open (PDFs, books). Runs
- * for the whole signed-in shell, so a file opened from Home opens too.
+ * to [onWeb] for those Hearth's web screens open (office and Typst
+ * documents), to [pdf] for PDFs (the PDF screen) and to [onBook] for
+ * books (the native reader). Runs for the whole signed-in shell, so a
+ * file opened from Home opens too.
  */
 @Composable
-fun CollectOpenings(model: FilesModel, snackbar: SnackbarHostState, onWeb: suspend (next: String, title: String) -> Unit) {
+fun CollectOpenings(
+    model: FilesModel,
+    snackbar: SnackbarHostState,
+    pdf: com.danvics.hearth.library.PdfOpening,
+    onBook: (FileEntry) -> Unit,
+    onWeb: suspend (next: String, title: String) -> Unit,
+) {
     val context = LocalContext.current
     val noApp = stringResource(R.string.no_app)
     LaunchedEffect(model) {
@@ -144,6 +172,14 @@ fun CollectOpenings(model: FilesModel, snackbar: SnackbarHostState, onWeb: suspe
                 is Opening.Web -> {
                     Timings.end(Timings.OPEN_FILE)
                     onWeb(o.next, o.title)
+                }
+                is Opening.Pdf -> {
+                    Timings.end(Timings.OPEN_FILE)
+                    pdf.open(o.entry.id, o.entry.path, o.entry.name)
+                }
+                is Opening.Book -> {
+                    Timings.end(Timings.OPEN_FILE)
+                    onBook(o.entry)
                 }
                 is Opening.View, is Opening.Send -> {
                     Timings.end(Timings.OPEN_FILE)
@@ -170,7 +206,7 @@ fun CollectOpenings(model: FilesModel, snackbar: SnackbarHostState, onWeb: suspe
 private fun FilesBody(
     model: FilesModel,
     transfers: TransfersModel,
-    wide: Boolean,
+    layout: FilesLayout,
     snackbar: SnackbarHostState,
     newActions: NewActions,
     accountButton: @Composable () -> Unit,
@@ -200,6 +236,9 @@ private fun FilesBody(
         }
     }
 
+    // Below, "wide" is the details pane: whether a chosen file shows
+    // beside the list (and stays chosen in it) or as a page over it.
+    val wide = layout.detailsPane
     BackHandler(enabled = model.query != null || model.canGoBack(wide)) {
         if (model.query != null) model.search(null) else model.back(wide)
     }
@@ -208,12 +247,12 @@ private fun FilesBody(
         EntryPage(model, selected, act, onBack = { model.back(wide = false) })
     } else {
         Row(Modifier.fillMaxSize()) {
-            if (wide) {
+            if (layout.placesColumn) {
                 PlacesColumn(model)
                 VerticalDivider()
             }
             Box(Modifier.weight(1f)) {
-                ListPane(model, transfers, wide, accountButton, snackbar, act, newActions, onTransfers)
+                ListPane(model, transfers, layout, accountButton, snackbar, act, newActions, onTransfers)
             }
             if (wide) {
                 VerticalDivider()
@@ -237,13 +276,15 @@ private fun FilesBody(
 private fun ListPane(
     model: FilesModel,
     transfers: TransfersModel,
-    wide: Boolean,
+    layout: FilesLayout,
     accountButton: @Composable () -> Unit,
     snackbar: SnackbarHostState,
     act: (FileEntry, Action) -> Unit,
     newActions: NewActions,
     onTransfers: () -> Unit,
 ) {
+    // The details pane, as in FilesBody.
+    val wide = layout.detailsPane
     val path = model.current
     val place = model.place
     val searching = model.query != null
@@ -259,6 +300,8 @@ private fun ListPane(
                     navigationIcon = {
                         if (place == Place.MyFiles && model.stack.size > 1) {
                             IconButton(onClick = { model.back(wide) }) { Icon(painterResource(R.drawable.ic_arrow_back), stringResource(SharedR.string.back)) }
+                        } else {
+                            com.danvics.hearth.ui.LocalLeadButton.current?.invoke()
                         }
                     },
                     actions = {
@@ -281,14 +324,14 @@ private fun ListPane(
                         accountButton()
                     },
                 )
-                if (!searching && !wide && atTop) PlaceChips(model)
+                if (!searching && !layout.placesColumn && atTop) PlaceChips(model)
                 if (!searching && place.shared) SharedTabs(model)
                 if (!searching) SortBar(model)
                 if (model.fetching != null) LinearProgressIndicator(Modifier.fillMaxWidth().testTag("fetching"))
             }
         },
         // Phones: the shell's round New button; tablets: Files' own.
-        floatingActionButton = { if (wide && !searching && place == Place.MyFiles && canCreate(model)) NewButton(newActions) },
+        floatingActionButton = { if (layout.ownNew && !searching && place == Place.MyFiles && canCreate(model)) NewButton(newActions) },
         snackbarHost = { SnackbarHost(snackbar) },
         containerColor = MaterialTheme.colorScheme.background,
     ) { padding ->
@@ -461,8 +504,9 @@ private fun SearchBar(model: FilesModel) {
     )
 }
 
-/** Tablets' New button and its menu: [actions] (a folder, a photo,
- *  photos, files) into the folder shown. */
+/** Tablets' New button and its menu: [actions] (New note and Quick
+ *  capture, Office's documents, a Typst document, a folder, a photo,
+ *  photos, files) into the folder shown, as the phones' New sheet. */
 @Composable
 private fun NewButton(actions: NewActions) {
     var open by remember { mutableStateOf(false) }
@@ -478,6 +522,11 @@ private fun NewButton(actions: NewActions) {
         )
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             actions.note?.let { note -> NewItem(R.string.new_note, R.drawable.ic_app_notes, "new-note") { open = false; note() } }
+            actions.capture?.let { capture -> NewItem(R.string.quick_capture, R.drawable.ic_note_quick, "new-capture") { open = false; capture() } }
+            actions.office?.let { office ->
+                for (c in OfficeChoice.ALL) NewItem(c.title, c.icon, c.tag) { open = false; office(c.kind) }
+            }
+            actions.typst?.let { typst -> NewItem(R.string.new_typst, R.drawable.ic_code, "new-typst") { open = false; typst() } }
             NewItem(R.string.new_folder, R.drawable.ic_folder_plus, "new-folder") { open = false; actions.folder() }
             NewItem(R.string.scan, R.drawable.ic_scan, "new-scan") { open = false; actions.scan() }
             NewItem(R.string.take_photo, R.drawable.ic_camera, "new-photo") { open = false; actions.photo() }

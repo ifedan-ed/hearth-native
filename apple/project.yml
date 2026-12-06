@@ -29,6 +29,13 @@ settings:
 packages:
   HearthKit:
     path: HearthKit
+  # The Library's EPUB reader: Hearth's own Readium Swift toolkit
+  # (projects/hearth-readium-swift, branch hearth: upstream 3.11.1 plus
+  # Hearth's patches), at the commit apple/READIUM_REV pins, unpacked
+  # into .engine/readium-swift by ci/readium.sh (on GitHub, the public
+  # copy's readium-swift/<commit> tag). UIKit only: iPhone and iPad.
+  Readium:
+    path: ../.engine/readium-swift
   # Hearth Talk's calls: LiveKit's Swift SDK, an exact release.
   LiveKit:
     url: https://github.com/livekit/client-sdk-swift
@@ -45,10 +52,19 @@ targets:
       - package: HearthKit
         products: [HearthKit, HearthCore, HearthDesign]
       # iPhone and iPad only: the Files app's provider (the Mac ships
-      # without Finder integration in N1, plan D2). No share extension:
-      # documents reach Hearth through the File Provider only (Maintainer,
-      # 2026-12-02; docs/plans/native-everything.md, 7b).
+      # without Finder integration in N1, plan D2), and the share sheet's
+      # capture into Notes (a note page, never a file import: documents
+      # reach Hearth through the File Provider only; plan sections 4, 7b).
       - target: HearthFiles
+        destinationFilters: [iOS]
+      # iPhone and iPad only, as the target itself is: without the filter
+      # the Mac build embeds it and asks for its provisioning profile.
+      - target: HearthCapture
+        destinationFilters: [iOS]
+      # The EPUB reader (Views/Library): iPhone and iPad only (Readium's
+      # toolkit is UIKit's); the Mac opens books in Hearth's web reader.
+      - package: Readium
+        products: [ReadiumShared, ReadiumStreamer, ReadiumNavigator]
         destinationFilters: [iOS]
     settings:
       base:
@@ -77,6 +93,14 @@ targets:
         ENABLE_HARDENED_RUNTIME: YES
         CODE_SIGN_ENTITLEMENTS[sdk=iphone*]: Hearth/Hearth-iOS.entitlements
         CODE_SIGN_ENTITLEMENTS[sdk=macosx*]: Hearth/Hearth-macOS.entitlements
+        # Office documents opened from other apps arrive as copies on
+        # iPhone and iPad (OfficeDocuments hands them over): NO there.
+        # macOS refuses NO, and with the key left out the Mac build still
+        # failed on NO (quick 7bc5b2bc): YES there, where the document
+        # types only let Finder hand a file to Hearth, which copies it in.
+        INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace[sdk=iphoneos*]: NO
+        INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace[sdk=iphonesimulator*]: NO
+        INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace[sdk=macosx*]: YES
   HearthFiles:
     type: app-extension
     supportedDestinations: [iOS]
@@ -95,6 +119,30 @@ targets:
         CODE_SIGN_ENTITLEMENTS: FileProvider/FileProvider.entitlements
         TARGETED_DEVICE_FAMILY: "1,2"
         SKIP_INSTALL: YES
+  # The share sheet's capture into Notes: Quick capture's sheet over the
+  # shared words, link and pictures, the page made in the App Group's store.
+  HearthCapture:
+    type: app-extension
+    supportedDestinations: [iOS]
+    sources:
+      - CaptureExtension
+      - Shared
+      - Hearth/Views/Notes/CaptureView.swift
+      - Hearth/Views/CameraPicker.swift
+      - Hearth/Assets.xcassets
+    dependencies:
+      - package: HearthKit
+        products: [HearthKit, HearthCore, HearthDesign]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.danvics.hearth.share
+        PRODUCT_NAME: HearthCapture
+        INFOPLIST_FILE: CaptureExtension/Info.plist
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: Hearth Notes
+        CODE_SIGN_ENTITLEMENTS: CaptureExtension/CaptureExtension.entitlements
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SKIP_INSTALL: YES
   # Hearth Talk (docs/plans/native-everything.md, section 1): chats and
   # calls in an app of its own over the same core, signed in with Hearth's
   # session (the same Keychain group and App Group). iPhone and iPad; the
@@ -105,7 +153,9 @@ targets:
     sources:
       - Talk
       - SharedUI
+      - Shared/AppDataWipe.swift
       - Shared/GroupStore.swift
+      - Shared/HandoffBox.swift
       - Shared/KeychainStore.swift
       - Shared/LaunchSettings.swift
       - Shared/Device.swift

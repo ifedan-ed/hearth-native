@@ -198,7 +198,7 @@ private fun openSystem(context: android.content.Context, intent: Intent) {
     try {
         context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     } catch (e: android.content.ActivityNotFoundException) {
-        android.util.Log.i("hearth.accounts", "no app for $intent")
+        android.util.Log.i("hearth.accounts", "no app for ${intent.action}")
     }
 }
 
@@ -217,6 +217,9 @@ fun ContactsCalendarRow(model: SystemAccountModel, onOpen: () -> Unit) {
                 Chevron()
             }
         },
+        // "Contacts and Calendar" beside "Not added" ran out of room at
+        // large text and was cut; it wraps to a second line instead.
+        wrap = true,
         onClick = onOpen,
     )
 }

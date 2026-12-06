@@ -12,6 +12,9 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Read aloud goes on with the screen off: a media playback
+         foreground service (aloud/AloudService.kt). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <!-- Hearth's contacts and calendars in the system's own stores, through
          the app's system account and its sync adapters (no DAVx5). -->
     <uses-permission android:name="android.permission.READ_CONTACTS" />
@@ -28,6 +31,9 @@
          its signed manifest, offered through the system's installer, which
          always asks the person (updates/SystemInstaller.kt). -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Quick capture's voice notes (notes/VoiceRecorder.kt), asked for
+         at the first recording. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
 
     <application
         android:name=".app.HearthApplication"
@@ -54,7 +60,10 @@
             </intent-filter>
             <!-- App Links: Hearth's own links open here (Hearth's
                  /.well-known/assetlinks.json names this app and its key).
-                 The host is build.gradle.kts's hearthOrigin; the paths are
+                 The hosts are build.gradle.kts's hearthOrigin and
+                 hearthPublicHost (Android 12 and later check each host by
+                 itself; before, one host without its file leaves both
+                 unverified, and the links open in the browser); the paths are
                  the ones LinkRouter reads. Sign-in, connect and the API
                  stay in the browser. -->
             <intent-filter android:autoVerify="true">
@@ -63,6 +72,7 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="https" />
                 <data android:host="${hearthHost}" />
+                <data android:host="${hearthPublicHost}" />
                 <data android:path="/files" />
                 <data android:pathPrefix="/files/" />
                 <data android:pathPrefix="/s/" />
@@ -74,14 +84,100 @@
                 <data android:pathPrefix="/reader/" />
                 <data android:pathPrefix="/app/signin/" />
             </intent-filter>
-            <!-- New note and Quick Note (notes/NoteShortcuts.kt). -->
+            <!-- Open in Hearth: an office document from another app (Mail,
+                 Files) opened or shared to Hearth goes into a folder of
+                 Hearth's and opens in Office (Maintainer, 2026-12-04;
+                 docs/decisions.md). Only the kinds Office edits
+                 (files/Office.kt, OfficeDocs.MIMES): no other file is
+                 taken. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/vnd.openxmlformats-officedocument.wordprocessingml.document" />
+                <data android:mimeType="application/vnd.ms-word.document.macroenabled.12" />
+                <data android:mimeType="application/vnd.openxmlformats-officedocument.wordprocessingml.template" />
+                <data android:mimeType="application/msword" />
+                <data android:mimeType="application/vnd.oasis.opendocument.text" />
+                <data android:mimeType="application/vnd.oasis.opendocument.text-template" />
+                <data android:mimeType="application/rtf" />
+                <data android:mimeType="text/rtf" />
+                <data android:mimeType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" />
+                <data android:mimeType="application/vnd.ms-excel.sheet.macroenabled.12" />
+                <data android:mimeType="application/vnd.openxmlformats-officedocument.spreadsheetml.template" />
+                <data android:mimeType="application/vnd.ms-excel" />
+                <data android:mimeType="application/vnd.oasis.opendocument.spreadsheet" />
+                <data android:mimeType="application/vnd.oasis.opendocument.spreadsheet-template" />
+                <data android:mimeType="text/csv" />
+                <data android:mimeType="text/comma-separated-values" />
+                <data android:mimeType="application/vnd.openxmlformats-officedocument.presentationml.presentation" />
+                <data android:mimeType="application/vnd.ms-powerpoint.presentation.macroenabled.12" />
+                <data android:mimeType="application/vnd.openxmlformats-officedocument.presentationml.template" />
+                <data android:mimeType="application/vnd.openxmlformats-officedocument.presentationml.slideshow" />
+                <data android:mimeType="application/vnd.ms-powerpoint" />
+                <data android:mimeType="application/vnd.oasis.opendocument.presentation" />
+                <data android:mimeType="application/vnd.oasis.opendocument.presentation-template" />
+            </intent-filter>
+            <!-- The quick actions (shortcuts/AppShortcuts.kt): the
+                 launcher's shortcuts in res/xml/shortcuts.xml, Notes' pinned
+                 shortcuts and the recent files' own. -->
             <intent-filter>
                 <action android:name="com.danvics.hearth.NEW_NOTE" />
                 <action android:name="com.danvics.hearth.QUICK_NOTE" />
+                <action android:name="com.danvics.hearth.SCAN" />
+                <action android:name="com.danvics.hearth.SEARCH" />
+                <action android:name="com.danvics.hearth.OPEN_FILE" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <!-- New task (shortcuts/AppShortcuts.kt). -->
+            <intent-filter>
+                <action android:name="com.danvics.hearth.NEW_TASK" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity>
+
+        <!-- Capture into Notes from the share sheet: words, links and
+             pictures become a page in Quick Notes (never a file import:
+             notes/CaptureActivity.kt). Its sheet over the app that
+             shared, gone from recents once saved. -->
+        <activity
+            android:name=".notes.CaptureActivity"
+            android:exported="true"
+            android:label="@string/notes"
+            android:theme="@style/Theme.Hearth.Handoff"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+            </intent-filter>
+        </activity>
+        <!-- The Library's reader (reader/ReaderActivity.kt): Readium's
+             navigator is a fragment, so a FragmentActivity of its own. -->
+        <activity
+            android:name=".reader.ReaderActivity"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:theme="@style/Theme.Hearth.Reader" />
+
+        <!-- Read aloud's media session and notification. -->
+        <service
+            android:name=".aloud.AloudService"
+            android:exported="true"
+            android:foregroundServiceType="mediaPlayback">
+            <intent-filter>
+                <action android:name="androidx.media3.session.MediaSessionService" />
+            </intent-filter>
+        </service>
 
         <!-- Hearth in the file picker and the Files app. -->
         <provider
@@ -173,6 +269,26 @@
             android:name="com.google.mlkit.common.internal.MlKitInitProvider"
             android:authorities="${applicationId}.mlkitinitprovider"
             tools:node="remove" />
+
+        <!-- Firebase is set up by the app from the build's own values
+             (platform/Push.kt), not by Firebase's start-up provider from
+             resources Google's Gradle plugin would write. -->
+        <provider
+            android:name="com.google.firebase.provider.FirebaseInitProvider"
+            android:authorities="${applicationId}.firebaseinitprovider"
+            tools:node="remove" />
+
+        <!-- Push: a new token, and a notification that arrives while the
+             app is in front (push/PushService.kt). In the background
+             Android shows Hearth's notification itself, on this channel
+             with this icon. -->
+        <service android:name=".push.PushService" android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
+        <meta-data android:name="com.google.firebase.messaging.default_notification_channel_id" android:value="notifications" />
+        <meta-data android:name="com.google.firebase.messaging.default_notification_icon" android:resource="@drawable/ic_notifications" />
     </application>
 
     <!-- Custom Tabs: the browser that opens the device grant's page; and
@@ -183,6 +299,10 @@
         <package android:name="com.danvics.hearth.talk" />
         <intent>
             <action android:name="android.support.customtabs.action.CustomTabsService" />
+        </intent>
+        <!-- The system's text to speech engines (read aloud). -->
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
         </intent>
     </queries>
 </manifest>

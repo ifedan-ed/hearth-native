@@ -5,6 +5,7 @@
 	<key>keychain-access-groups</key>
 	<array>
 		<string>$(HEARTH_KEYCHAIN_GROUP)</string>
+		<string>$(HANDOFF_KEYCHAIN_GROUP)</string>
 	</array>
 	<key>com.apple.security.application-groups</key>
 	<array>
@@ -14,6 +15,8 @@
 	<array>
 		<string>webcredentials:$(HEARTH_HOST)</string>
 		<string>applinks:$(HEARTH_HOST)</string>
+		<string>webcredentials:$(HEARTH_PUBLIC_HOST)</string>
+		<string>applinks:$(HEARTH_PUBLIC_HOST)</string>
 	</array>
 </dict>
 </plist>

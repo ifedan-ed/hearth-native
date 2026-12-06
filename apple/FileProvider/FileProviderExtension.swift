@@ -121,10 +121,16 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension, 
                     return
                 }
                 guard let url else { throw NSFileProviderError(.noSuchItem) }
-                let ids = try queueUploads(core: core, files: [Self.named(url, name)], into: dir)
-                _ = try await core.runTransfers(budgetMs: 600_000, only: ids)
-                _ = try await core.refreshFolder(path: dir)
                 let path = dir == "/" ? "/\(name)" : "\(dir)/\(name)"
+                // The system asks again when it did not get an answer: the
+                // upload queued the first time is gone on with, not doubled.
+                if let waiting = ProviderRetry.waitingUpload(to: path, in: try core.transfers()) {
+                    try await Self.send(waiting, core: core)
+                } else {
+                    let ids = try queueUploads(core: core, files: [Self.named(url, name)], into: dir)
+                    for id in ids { try await Self.send(id, core: core) }
+                }
+                _ = try await core.refreshFolder(path: dir)
                 guard let e = try core.fileEntry(path: path) else { throw NSFileProviderError(.serverUnreachable) }
                 completionHandler(Item(e, parent: catalog.parentIdentifier(e)), [], false, nil)
             } catch {
@@ -146,6 +152,9 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension, 
         // A folder added to or taken from the Files app's Favorites: a rank
         // (any, Unranked too) is a favourite, none is not.
         let favourite = (item.favoriteRank ?? nil) != nil
+        // The edit's base, read here: the version object is not Sendable,
+        // its content version (Data) is.
+        let baseContent = version.contentVersion
         nonisolated(unsafe) let completionHandler = completionHandler
         Task {
             var e = start
@@ -164,14 +173,15 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension, 
                     e = catalog.item(id) ?? e
                 }
                 if changedFields.contains(.contents), let newContents {
-                    // Replaces only the version the edit started from.
-                    let transfer = try core.saveEdit(path: e.path, local: newContents.path)
-                    _ = try await core.runTransfers(budgetMs: 600_000, only: [transfer])
-                    if let t = try core.transfers().first(where: { $0.id == transfer }), t.state == .conflict {
-                        // The app shows the conflict to settle; the Files
-                        // app keeps Hearth's version meanwhile.
-                        throw NSFileProviderError(.cannotSynchronize)
-                    }
+                    // Replaces only the version the edit started from: the
+                    // one the Files app names (baseVersion). If this device
+                    // has learnt of a newer one since, the edit must not go
+                    // over it unseen: it waits as a conflict.
+                    let current = Item(e, parent: catalog.parentIdentifier(e)).itemVersion.contentVersion
+                    let transfer = baseContent == current
+                        ? try core.saveEdit(path: e.path, local: newContents.path)
+                        : try core.saveOlderEdit(path: e.path, local: newContents.path)
+                    try await Self.send(transfer, core: core)
                     e = catalog.item(id) ?? e
                 }
                 completionHandler(Item(e, parent: catalog.parentIdentifier(e)), [], false, nil)
@@ -203,6 +213,29 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension, 
 
     // MARK: Helpers
 
+    /// Sends one upload now and throws unless Hearth took it: the Files
+    /// app is told an item is saved only when it is (ProviderFailure
+    /// .afterUpload). The core keeps the bytes meanwhile (a conflict or a
+    /// refusal is settled in the app; a waiting one is sent later).
+    private static func send(_ transfer: Int64, core: Hearth) async throws {
+        _ = try await core.runTransfers(budgetMs: 600_000, only: [transfer])
+        let state = try core.transfers().first(where: { $0.id == transfer })?.state
+        if let failure = ProviderFailure.afterUpload(state) { throw providerError(failure) }
+    }
+
+    /// The Files app's own error for a failure's case.
+    static func providerError(_ failure: ProviderFailure) -> NSFileProviderError {
+        let code: NSFileProviderError.Code = switch failure {
+        case .serverUnreachable: .serverUnreachable
+        case .notAuthenticated: .notAuthenticated
+        case .noSuchItem: .noSuchItem
+        case .filenameCollision: .filenameCollision
+        case .insufficientQuota: .insufficientQuota
+        case .cannotSynchronize: .cannotSynchronize
+        }
+        return NSFileProviderError(code)
+    }
+
     static func id(_ identifier: NSFileProviderItemIdentifier) -> String {
         identifier == .rootContainer ? ProviderCatalog.root : identifier.rawValue
     }
@@ -222,28 +255,27 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension, 
     static func error(_ e: Error, _ operation: String = "call") -> Error {
         Diagnostics.record("files", operation, e)
         if (e as NSError).domain == NSFileProviderErrorDomain { return e }
-        let code: NSFileProviderError.Code = switch ProviderFailure.of(e) {
-        case .serverUnreachable: .serverUnreachable
-        case .notAuthenticated: .notAuthenticated
-        case .noSuchItem: .noSuchItem
-        case .filenameCollision: .filenameCollision
-        case .insufficientQuota: .insufficientQuota
-        case .cannotSynchronize: .cannotSynchronize
-        }
-        return NSFileProviderError(code)
+        return providerError(ProviderFailure.of(e))
     }
 }
 
 /// The core's observer in the extension: a folder that changed is told
-/// to the Files app; the rest is the app's.
+/// to the Files app. The session's end, heard here first, is left as a
+/// mark for the app (SessionEndMark): the extension's core has removed
+/// the session and the store, and only the app can remove the rest (the
+/// Files domain, Spotlight's entries, web data, a wipe's whole list).
+/// The rest is the app's.
 final class ExtensionObserver: CoreObserver, @unchecked Sendable {
     let domain: NSFileProviderDomain
     init(domain: NSFileProviderDomain) { self.domain = domain }
     func folderChanged(path: String) {
         NSFileProviderManager(for: domain)?.signalEnumerator(for: .workingSet) { _ in }
     }
-    func signedOut() {}
-    func wiped() {}
+    func signedOut() { SessionEndMark.leave(.signedOut) }
+    func wiped() { SessionEndMark.leave(.wiped) }
     func transfersChanged() {}
-    func transferProgress(id: Int64, done: Int64, size: Int64) {}
+    func transferProgress(id: Int64, done: Int64, size: Int64, perSecond: Int64) {}
+    func transferNotice(text: String) {
+        Diagnostics.record("files", "transfers", detail: text, note: true)
+    }
 }

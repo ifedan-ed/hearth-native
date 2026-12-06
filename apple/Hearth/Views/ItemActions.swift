@@ -38,6 +38,17 @@ final class Presenter {
     /// New's "New note": set by the shell when the account has Notes (it
     /// shows Notes with a new page); nil hides the choice.
     @ObservationIgnored var newNote: (@MainActor () -> Void)?
+    /// New's "Quick capture": Notes' model, set by the shell with New
+    /// note (nil hides the choice); `capturing` shows its sheet.
+    @ObservationIgnored var notes: NotesModel?
+    var capturing = false
+    /// New's documents: the format new ones are made in, set by the shell
+    /// when the account has Office (nil hides the choices).
+    @ObservationIgnored var officeFormat: String?
+    /// A new document's sheet, while it is up.
+    var newDocument: NewDocumentModel?
+    /// A new Typst document's sheet, while it is up.
+    var newTypst: NewTypstModel?
 }
 
 /// A copy handed to the system's file mover.
@@ -111,7 +122,10 @@ struct ItemMenu: View {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         do {
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-            let copy = dir.appendingPathComponent(entry.name)
+            // Under the copy's own name: the core has made Hearth's name
+            // one plain file name (a name from Hearth is never joined into
+            // a path as sent).
+            let copy = dir.appendingPathComponent(local.lastPathComponent)
             try FileManager.default.copyItem(at: local, to: copy)
             presenter.exporting = ExportedFile(url: copy)
         } catch {
@@ -120,15 +134,18 @@ struct ItemMenu: View {
     }
 }
 
-/// Opens a file: Quick Look, or Hearth's reader for books.
+/// Opens a file: Quick Look, the PDF screen, the app's reader for books
+/// (BookOpener), or Hearth's web screens (office and Typst documents).
 @MainActor
 func openEntry(_ entry: FileEntry, files: FilesModel, presenter: Presenter, app: AppModel) async {
     switch await files.open(entry) {
     case .preview(let url, _): presenter.previewing = url
+    case .pdf(let entry): app.openPdf(entry)
     case .web(let path, let title):
         // In the page kept for opens when there is one; otherwise a page of its own.
         if let kept = KeptOffice.current, await kept.open(path, title: title) { return }
         await app.openWeb(path, title: title)
+    case .book(let fileId, let title): await BookOpener.openBook(fileId: fileId, title: title, app: app)
     case nil: break
     }
 }
@@ -141,6 +158,12 @@ struct ItemPresentations: ViewModifier {
     func body(content: Content) -> some View {
         content
             .modifier(NewPresentations(files: files, presenter: presenter))
+            .sheet(item: $presenter.newDocument) { model in
+                NewDocumentSheet(model: model) { presenter.newDocument = nil }
+            }
+            .sheet(item: $presenter.newTypst) { model in
+                NewTypstSheet(model: model) { presenter.newTypst = nil }
+            }
             .quickLookPreview($presenter.previewing)
             // One alert for the three questions: several alerts on one view
             // left the Mac's delete question unshown.

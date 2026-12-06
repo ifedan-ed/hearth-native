@@ -9,7 +9,7 @@
 //! that the engine itself draws afresh every time (so two runs of the
 //! server differ there too).
 
-use hearth_core_pdf::{Clock, CommentStyle, FieldInput, Markup, Pdf, corpus};
+use hearth_core_pdf::{Clock, CommentStyle, DrawnShape, FieldInput, Markup, Pdf, corpus};
 use pdfcraft_automation::Automation;
 use serde_json::{Value, json};
 
@@ -211,6 +211,83 @@ fn two_edits_then_one_save_and_a_second_save() {
         )],
     );
     same(&server_second, &second);
+}
+
+#[test]
+fn shapes_as_the_server_draws_them() {
+    // The annotate bar's shapes: comment_add types rectangle, oval, line
+    // and arrow, with a colour and a width, on a plain and a turned page.
+    for rotate in [0, 90] {
+        let bytes = corpus::text_with(1, rotate);
+        let mut pdf = core(&bytes);
+        let look = CommentStyle { color: Some([0x1e, 0x6f, 0xd9]), width: Some(2.0), ..Default::default() };
+        pdf.add_shape(0, DrawnShape::Rectangle([100.0, 120.5, 220.0, 180.0]), look, "", "ada").unwrap();
+        pdf.add_shape(0, DrawnShape::Oval([300.0, 300.0, 360.25, 340.0]), look, "", "ada").unwrap();
+        pdf.add_shape(0, DrawnShape::Line { from: [50.0, 500.0], to: [150.0, 520.0] }, look, "", "ada").unwrap();
+        pdf.add_shape(0, DrawnShape::Arrow { from: [60.0, 560.0], to: [180.0, 540.0] }, look, "", "ada").unwrap();
+        let core_bytes = pdf.save().unwrap().bytes;
+        let style = |v: Value| {
+            let mut v = v;
+            v["doc"] = json!(1);
+            v["page"] = json!(1);
+            v["color"] = json!("#1e6fd9");
+            v["width"] = json!(2.0);
+            v["author"] = json!("ada");
+            v
+        };
+        let server_bytes = server(
+            &bytes,
+            &[
+                ("comment_add", style(json!({ "type": "rectangle", "rect": [100.0, 120.5, 220.0, 180.0] }))),
+                ("comment_add", style(json!({ "type": "oval", "rect": [300.0, 300.0, 360.25, 340.0] }))),
+                ("comment_add", style(json!({ "type": "line", "from": [50.0, 500.0], "to": [150.0, 520.0] }))),
+                ("comment_add", style(json!({ "type": "arrow", "from": [60.0, 560.0], "to": [180.0, 540.0] }))),
+            ],
+        );
+        same(&server_bytes, &core_bytes);
+    }
+}
+
+#[test]
+fn text_box_as_the_server_places_it() {
+    let bytes = corpus::text(1);
+    let mut pdf = core(&bytes);
+    let look = CommentStyle { color: Some([0xe3, 0x22, 0x22]), ..Default::default() };
+    pdf.add_text_box(0, [400.0, 100.0, 560.0, 140.0], "Low tide at six", Some(14.0), look, "ada").unwrap();
+    pdf.add_text_box(0, [72.0, 200.0, 300.0, 230.0], "Pier closed", None, CommentStyle::default(), "ada").unwrap();
+    let core_bytes = pdf.save().unwrap().bytes;
+    let server_bytes = server(
+        &bytes,
+        &[
+            (
+                "comment_add",
+                json!({ "doc": 1, "page": 1, "type": "textbox", "rect": [400.0, 100.0, 560.0, 140.0], "contents": "Low tide at six", "font_size": 14.0, "color": "#e32222", "author": "ada" }),
+            ),
+            (
+                "comment_add",
+                json!({ "doc": 1, "page": 1, "type": "textbox", "rect": [72.0, 200.0, 300.0, 230.0], "contents": "Pier closed", "author": "ada" }),
+            ),
+        ],
+    );
+    same(&server_bytes, &core_bytes);
+}
+
+#[test]
+fn eraser_deletes_as_the_server_deletes() {
+    // A file with two comments saved; the eraser takes the first away in
+    // a second visit, as comment_delete by page and index.
+    let bytes = corpus::text(1);
+    let mut first = core(&bytes);
+    first.add_ink(0, &[vec![[10.0, 10.0], [20.0, 20.0]]], CommentStyle::default(), "", "ada").unwrap();
+    first.add_note(0, [72.0, 72.0], "Keep", None, "ada").unwrap();
+    let with_two = first.save().unwrap().bytes.to_vec();
+    let mut pdf = core(&with_two);
+    let ink = pdf.comments().into_iter().find(|c| c.kind == "Ink").unwrap();
+    pdf.delete_comment(0, ink.index).unwrap();
+    let core_bytes = pdf.save().unwrap().bytes;
+    let server_bytes =
+        server(&with_two, &[("comment_delete", json!({ "doc": 1, "page": 1, "index": ink.index + 1 }))]);
+    same(&server_bytes, &core_bytes);
 }
 
 /// Keeps a search's hits.

@@ -2,19 +2,38 @@
 
 Work agreed but not started, newest first.
 
+- GitHub's phone emulator job loses adb at a mode switch (2026-12-05):
+  run 47506822655 (build 16 candidate 5d0dbbe5) attempts 1 and 2 passed
+  the light pass (OK, 40 tests), switched to dark, and 6 to 8 s later
+  `adb shell am instrument` ended with exit 255 before BackgroundWorkTest
+  started; the emulator was still there to be killed, and its log shows
+  "Failed to find ColorBuffer" errors through the run. Attempt 3 passed
+  every mode, as did 7b70a5f2's run; the phone job at 50e69a78 dropped
+  the same way at the large pass's start. The x86 and Dell emulators
+  (KVM, the same lane) never have. The lane now waits for the device
+  after each mode switch and records an adb loss as a failed run with
+  its logcat instead of stopping (ci/lanes/android.sh device_ready).
+  Still to do: find why the software-drawn emulator drops (try
+  -gpu swangle_indirect, or more RAM for the AVD) from that logcat.
+
 - Hearth Talk, after its first test build (2026-12-03):
-  - Apple: testChat timed out once (light, largest text) evaluating the
-    UI query over the sticker's full-screen viewer (Expo build 7a4123ba):
-    find why the viewer's tree is slow there; the iPad Talk job to green.
-  - Ringing a closed Android app: Firebase for com.danvics.hearth.talk
-    (Maintainer), then the FCM message into CallPush.received.
+  - Apple: the chat column is a plain VStack since the xxxl freeze
+    (2026-12-05, fix-talk-xxxl-freeze): every row read is laid out, a
+    page of 50 at first and one more per scroll to the top. Measure a
+    chat scrolled back many pages on a phone; if it is slow, a lazy
+    column needs rows whose height SwiftUI can know before it places
+    them (the lazy stack's re-estimates were the loop).
+  - Apple, iPad: some runs wait 60 s for "App animations complete" at
+    every step from sign-in on and hit the four-minute allowance
+    (e84a7050, e65cd1fc's testListAndPlaces, 2a64374d light:default);
+    the screen shows nothing moving. Find what keeps animating. The
+    stall sampler caught it in 46df3b01 (testCall, the first test of
+    both light modes, after sign-in's submit): HearthTalk at 0% CPU, its
+    main thread waiting in the run loop, the chat list drawn: the app
+    is idle, XCTest's wait for "animations complete" is what hangs.
   - The App Group group.com.danvics.hearth on Talk's App ID (Maintainer), then
     "Continue as <name>" on iPhone; associated domains for passkeys.
   - Stickers, GIFs and Copilot in a chat (the core first).
-
-- Android: Report a problem (the app keeps no problem records yet: record
-  the core's and the providers' failures as Apple's Diagnostics does,
-  then the same one-tap send through the core's send_report).
 
 - Quarantined Apple UI tests (skipped unless HN_QUARANTINED=1, so the
   lane's result means something): testContactsSystem1Install (Safari's
@@ -49,10 +68,3 @@ Work agreed but not started, newest first.
   (CallKit on Apple, ConnectionService on Android) over the LiveKit calls
   the web is getting, and an unread count on Talk's tab (the core needs
   the rooms' unread from GET /talk/rooms first).
-
-- Android at 600 dp wide (a 7-inch tablet upright): Hearth's sidebar,
-  places column and file list side by side leave the list a few
-  characters wide (names cut to letters); Hearth Talk's chat pane beside
-  the list is too narrow for its header and composer. Seen in the Play
-  store screenshots (ci/lanes/android.sh store at 1200x1920, 2026-12-03).
-

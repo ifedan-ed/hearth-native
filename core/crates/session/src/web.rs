@@ -67,6 +67,24 @@ impl Session {
         Ok(self.guard(r)?.id)
     }
 
+    /// Registers this app's push token for notifications (kind `alert`):
+    /// APNs' device token (hex) with its environment on an iPhone, the
+    /// app's FCM token (no environment) on Android. Hearth pushes straight
+    /// to APNs and FCM and binds the token to this session, so a sign-out
+    /// stops the pushes. Hearth Talk's calls have a token of their own
+    /// (hearth-core-talk's register_push, kind `voip`).
+    pub async fn register_push(&self, platform: &str, token: &str, environment: Option<&str>) -> Result<(), Error> {
+        let body = types::PushDeviceBody {
+            environment: environment.map(str::to_string),
+            kind: Some("alert".into()),
+            platform: platform.into(),
+            token: token.into(),
+        };
+        let r = self.api.push_register(&body).await;
+        self.guard(r)?;
+        Ok(())
+    }
+
     /// What the server serves (asked at start, to show "Update Hearth"
     /// before any call fails).
     pub async fn native_info(&self) -> Result<NativeInfo, Error> {

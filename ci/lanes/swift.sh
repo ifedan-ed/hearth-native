@@ -13,6 +13,7 @@
 # Run with `testrun native <checkout> swift`, on GitHub by
 # .github/workflows/apple.yml (job linux), or anywhere the swift image runs.
 # Writes to $HN_OUT (default .work/out): swift-test.txt.
+# HN_SWIFT_TESTS=<filter> HN_SWIFT_REPEAT=N runs only those tests, N times.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 root=$PWD
@@ -26,6 +27,12 @@ export RUSTUP_TOOLCHAIN=1.100.0
 target=${CARGO_TARGET_DIR:-$root/core/target}
 export CARGO_TARGET_DIR=$target
 step() { echo "== $* ($(date +%H:%M:%S))"; }
+
+# The core's own crates as changed now, as core.sh and android.sh do: the
+# build machine's cargo target is shared by every checkout that runs
+# there and a copy keeps its files' times, so a crate built later from
+# another branch would pass for up to date.
+find core/crates core/api -type f -exec touch {} +
 
 step core and stand-in
 (cd core && cargo build -p hearth-core-ffi -p hearth-core-standin --locked -j "$jobs")
@@ -69,4 +76,26 @@ export HN_STANDIN_ORIGIN="http://127.0.0.1:$port"
 export HN_CORE_DEBUG=1
 export LD_LIBRARY_PATH="$target/debug${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 swift --version
+# HN_SWIFT_TESTS: only the tests its --filter names, HN_SWIFT_REPEAT times
+# (default 1): a flaky test's proof; the count passed goes to
+# swift-repeat.txt.
+if [ -n "${HN_SWIFT_TESTS:-}" ]; then
+  n=${HN_SWIFT_REPEAT:-1} passed=0 rc=0
+  for i in $(seq 1 "$n"); do
+    # A hang ends the run, not the slot: the first run builds too (20
+    # minutes), each after it 5. Lines unbuffered, so a run cut off names
+    # the test it was in.
+    limit=300; [ "$i" = 1 ] && limit=1200
+    if timeout -k 20 "$limit" stdbuf -oL -eL swift test -Xlinker -L"$target/debug" --filter "$HN_SWIFT_TESTS" \
+      >"$out/swift-test-$i.txt" 2>&1; then
+      passed=$((passed + 1))
+    else
+      rc=1
+      tail -30 "$out/swift-test-$i.txt"
+    fi
+    echo "== $HN_SWIFT_TESTS: run $i of $n, $passed passed"
+  done
+  echo "$HN_SWIFT_TESTS: $passed of $n runs passed" | tee "$out/swift-repeat.txt"
+  exit $rc
+fi
 swift test -Xlinker -L"$target/debug" 2>&1 | tee "$out/swift-test.txt"

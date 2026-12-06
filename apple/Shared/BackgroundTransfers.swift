@@ -62,6 +62,9 @@ final class BackgroundTransfers: NSObject, StepSender, URLSessionDataDelegate, U
         // by the task itself, so an answer in another run of the app finds
         // both.
         task.taskDescription = Self.describe(step: step.step, saveTo: step.saveTo)
+        // A step tried again (Hearth restarting, the network gone) starts
+        // when its wait is over, by the system, with the app closed too.
+        if let at = step.beginAt { task.earliestBeginDate = at }
         task.resume()
     }
 
@@ -71,6 +74,13 @@ final class BackgroundTransfers: NSObject, StepSender, URLSessionDataDelegate, U
     }
 
     // MARK: URLSession
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didSendBodyData bytesSent: Int64,
+                    totalBytesSent: Int64, totalBytesExpectedToSend: Int64) {
+        guard let d = Self.parse(task.taskDescription) else { return }
+        let pump = lock.withLock { self.pump }
+        pump?.sent(step: d.step, bytes: totalBytesSent)
+    }
 
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
         lock.withLock { bodies[dataTask.taskIdentifier, default: Data()].append(data) }

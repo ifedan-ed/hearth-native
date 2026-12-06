@@ -40,7 +40,8 @@ APPS = {
   "hearth" => {
     gradle: File.join(ROOT, "android/app/build.gradle.kts"), prefix: "hearth", module: "app", package: "com.danvics.hearth",
     scheme: "Hearth",
-    targets: { "Hearth" => "com.danvics.hearth", "HearthFiles" => "com.danvics.hearth.files" }
+    targets: { "Hearth" => "com.danvics.hearth", "HearthFiles" => "com.danvics.hearth.files",
+               "HearthCapture" => "com.danvics.hearth.share" }
   },
   "talk" => {
     gradle: File.join(ROOT, "android/talk/build.gradle.kts"), prefix: "talk", module: "talk", package: "com.danvics.hearth.talk",
@@ -87,6 +88,18 @@ def write_host(path, settings)
   File.write(path, text)
 end
 
+# The push setting (hearth.push): Firebase's google-services.json, kept
+# out of git (it lists the owner's other apps) and handed to the release
+# as the environment's HEARTH_FIREBASE_JSON_B64, written here to a file
+# outside the checkout for Gradle to read.
+def push_file
+  require "base64"
+  require "tmpdir"
+  path = File.join(Dir.tmpdir, "hearth-google-services.json")
+  File.binwrite(path, Base64.strict_decode64(required_env("HEARTH_FIREBASE_JSON_B64")))
+  path
+end
+
 # The lines that hold Hearth's address, per platform.
 ANDROID_HOST = [/^(val hearthOrigin = "https:\/\/)#{Regexp.escape(PLACEHOLDER)}(")$/].freeze
 APPLE_HOST = [
@@ -112,6 +125,18 @@ def write_version(dir, version, build)
   File.write(File.join(dir, "version.txt"), "Version=#{version}\nBuild=#{build}\nMirrorCommit=#{commit}\n")
 end
 
+# The in-app updater's permission, which Play's build must not declare.
+INSTALL_PERMISSION = "android.permission.REQUEST_INSTALL_PACKAGES"
+
+# Fails the lane when an AAB's base manifest declares INSTALL_PERMISSION.
+# The manifest is protobuf in an AAB, but a permission's name is stored
+# as plain text in it, so finding the name is finding the declaration.
+def refuse_install_permission(aab)
+  manifest = sh("unzip", "-p", aab, "base/manifest/AndroidManifest.xml", log: false)
+  UI.user_error!("#{File.basename(aab)} declares #{INSTALL_PERMISSION}") if manifest.b.include?(INSTALL_PERMISSION)
+  UI.success("#{File.basename(aab)}: no #{INSTALL_PERMISSION}")
+end
+
 # The tracks a Play upload may name.
 PLAY_TRACKS = %w[internal alpha beta production].freeze
 
@@ -127,7 +152,10 @@ platform :android do
       project_dir: File.join(ROOT, "android"),
       module: app.fetch(:module),
       task: "assemble",
-      properties: { "hearth.abis" => "arm64-v8a" },
+      # The APK on Get the apps: the in-app updater and its permission
+      # (docs/decisions.md, "In-app updates"); speedLane off: no test
+      # switch in what ships.
+      properties: { "hearth.abis" => "arm64-v8a", "hearth.distribution" => "direct", "hearth.speedLane" => "off", "hearth.push" => push_file },
       flags: "--no-daemon --console=plain",
       # The app has no wrapper jar in git (AGENTS.md): the runner's Gradle
       # (setup-gradle, the pinned 8.14.3).
@@ -140,7 +168,7 @@ platform :android do
     write_version(dir, version, build)
   end
 
-  # The same build as an AAB (an app's, by app:hearth or app:talk),
+  # The app's Google Play build as an AAB (app:hearth or app:talk),
   # uploaded to a Google Play track (track:, which release.sh always names:
   # production unless --play-track says otherwise) as a draft: Maintainer sends
   # it for review in the Play Console. The signed AAB is kept in
@@ -159,7 +187,10 @@ platform :android do
       project_dir: File.join(ROOT, "android"),
       module: app.fetch(:module),
       task: "bundle",
-      properties: { "hearth.abis" => "arm64-v8a" },
+      # Play's build: no in-app updater, no REQUEST_INSTALL_PACKAGES
+      # (Play updates the app; docs/decisions.md, "In-app updates");
+      # speedLane off: no test switch in what ships.
+      properties: { "hearth.abis" => "arm64-v8a", "hearth.distribution" => "play", "hearth.speedLane" => "off", "hearth.push" => push_file },
       flags: "--no-daemon --console=plain",
       # The app has no wrapper jar in git (AGENTS.md): the runner's Gradle
       # (setup-gradle, the pinned 8.14.3).
@@ -168,6 +199,7 @@ platform :android do
     dir = out_dir("android")
     kept = File.join(dir, "#{app.fetch(:prefix)}-#{version}-#{build}.aab")
     FileUtils.cp(aab, kept)
+    refuse_install_permission(kept)
     report = File.join(dir, "play-upload.txt")
     begin
       play_upload(package_name: app.fetch(:package), aab: kept, track: track, release_status: "draft")

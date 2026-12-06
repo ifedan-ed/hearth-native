@@ -1,23 +1,8 @@
-//! Conflict copies' names, in the sync engine's form (docs/sync.md 3.5.1
-//! in Hearth): `<stem> (conflict <device>, <yyyy-MM-dd HH.mm.ss>)<.ext>`,
-//! the stem shortened (never the extension or the marker) until the name
-//! fits Hearth's 250 bytes. The time is UTC: the core has no time zone
-//! of its own, and a name made on two devices must not depend on theirs.
+//! A kept-both copy's name, as Hearth's web app names one (uniqueName in
+//! web/src/screens/files/paths.ts): `name (2).ext`, `name (3).ext` and so
+//! on, the first that no entry of the folder has, compared without case.
 
-/// Hearth's longest name, in bytes.
-const MAX_NAME: usize = 250;
-
-/// The conflict copy's name of `original`, made on `device` at
-/// `at_ms` (Unix milliseconds).
-pub fn conflict_name(original: &str, device: &str, at_ms: i64) -> String {
-    let (stem, ext) = split_extension(original);
-    let marker = format!(" (conflict {}, {})", label(device), stamp(at_ms));
-    let mut stem = stem.to_string();
-    while stem.len() + marker.len() + ext.len() > MAX_NAME && !stem.is_empty() {
-        stem.pop();
-    }
-    format!("{stem}{marker}{ext}")
-}
+use std::collections::HashSet;
 
 /// `a.tar.gz` -> (`a.tar`, `.gz`); `.profile` and `noext` have none.
 fn split_extension(name: &str) -> (&str, &str) {
@@ -27,34 +12,16 @@ fn split_extension(name: &str) -> (&str, &str) {
     }
 }
 
-/// The device's name as it may stand in a file name: no separators,
-/// brackets or commas (they would break the marker), at most 40 bytes.
-fn label(device: &str) -> String {
-    let mut out: String = device
-        .chars()
-        .filter(|c| !c.is_control() && !matches!(c, '/' | '\\' | '(' | ')' | ',' | ':'))
-        .collect::<String>()
-        .trim()
-        .to_string();
-    while out.len() > 40 {
-        out.pop();
-    }
-    if out.is_empty() { "device".into() } else { out }
-}
-
-/// `yyyy-MM-dd HH.mm.ss`, UTC.
-fn stamp(at_ms: i64) -> String {
-    let t =
-        time::OffsetDateTime::from_unix_timestamp(at_ms.div_euclid(1000)).unwrap_or(time::OffsetDateTime::UNIX_EPOCH);
-    format!(
-        "{:04}-{:02}-{:02} {:02}.{:02}.{:02}",
-        t.year(),
-        u8::from(t.month()),
-        t.day(),
-        t.hour(),
-        t.minute(),
-        t.second()
-    )
+/// The copy's name of `name`, kept beside it in a folder whose entries
+/// are `taken`. `name` itself is taken (that is the conflict), so the
+/// first answer is `name (2).ext`.
+pub(crate) fn keep_both_name<'a>(name: &str, taken: impl IntoIterator<Item = &'a str>) -> String {
+    let taken: HashSet<String> = taken.into_iter().map(str::to_lowercase).collect();
+    let (stem, ext) = split_extension(name);
+    (2..)
+        .map(|i| format!("{stem} ({i}){ext}"))
+        .find(|c| !taken.contains(&c.to_lowercase()))
+        .expect("an unbounded range has a free name")
 }
 
 #[cfg(test)]
@@ -62,15 +29,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn names_keep_the_extension_and_fit() {
-        // 2026-11-28 10:30:05 UTC
-        let at = 1_795_861_805_000;
-        assert_eq!(
-            conflict_name("Budget.xlsx", "Ada's iPhone", at),
-            "Budget (conflict Ada's iPhone, 2026-11-28 10.30.05).xlsx"
-        );
-        assert_eq!(conflict_name("notes", "a/b(c)", at), "notes (conflict abc, 2026-11-28 10.30.05)");
-        let long = conflict_name(&format!("{}.txt", "a".repeat(300)), "D", at);
-        assert!(long.len() <= MAX_NAME && long.ends_with(").txt"));
+    fn copies_are_numbered_as_the_web_numbers_them() {
+        assert_eq!(keep_both_name("Budget.xlsx", []), "Budget (2).xlsx");
+        assert_eq!(keep_both_name("notes", ["notes", "NOTES (2)"]), "notes (3)");
+        assert_eq!(keep_both_name("a.tar.gz", ["a.tar (2).gz"]), "a.tar (3).gz");
+        assert_eq!(keep_both_name(".profile", []), ".profile (2)");
     }
 }

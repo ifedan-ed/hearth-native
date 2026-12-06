@@ -11,6 +11,8 @@ public enum AppDestination: Equatable, Sendable {
     case files
     /// Notes, native in this app (NotesModel).
     case notes
+    /// The Library, native in this app (LibraryModel; the reader).
+    case library
     /// Not native yet: Hearth's web screen at `path` (AppModel.openWeb).
     case web(path: String)
 }
@@ -73,8 +75,8 @@ public enum Launcher {
 /// place; Talk an app of its own): Home and Files are native and always
 /// there; Notes and the reader's Library (everyone with Files has it;
 /// Hearth lists no app of its own for it) follow when the account has
-/// them: Notes native, the Library a web place until its native screen
-/// (docs/plans/native-everything.md).
+/// them, both native (the Library since build 16,
+/// docs/plans/native-everything.md section 3).
 /// Office documents, PDFs and books open from Files; contacts, calendars
 /// and tasks sync into the system's apps; the rest stays on the web.
 public enum Navigation {
@@ -83,7 +85,7 @@ public enum Navigation {
     /// not that app's.
     static let order: [(id: String, needs: String, destination: AppDestination, name: String?)] = [
         ("notes", "notes", .notes, nil),
-        ("reader", "files", .web(path: "/files/library"), "Library"),
+        ("reader", "files", .library, "Library"),
     ]
 
     /// The Library's place id.
@@ -101,6 +103,12 @@ public enum Navigation {
     /// Those of them that are Hearth's web pages (kept warm).
     public static func webPlaces(_ account: Account) -> [LauncherItem] {
         places(account).filter { if case .web = $0.destination { true } else { false } }
+    }
+
+    /// Whether the account has the Copilot on (the main places' bars lead
+    /// with its button; plan section 0).
+    public static func hasCopilot(_ account: Account) -> Bool {
+        account.apps.contains { $0.id == "copilot" }
     }
 
     /// Whether the account has Notes (New's "New note").

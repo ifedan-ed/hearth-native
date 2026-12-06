@@ -14,14 +14,17 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import com.danvics.hearth.links.LinkModel
 import com.danvics.hearth.links.LinkRouter
+import com.danvics.hearth.links.LinkRoute
 import com.danvics.hearth.platform.CredentialManagerPasskeys
+import com.danvics.hearth.shortcuts.AppShortcuts
 
 /**
  * The one activity (singleTask: a link opened while the app runs arrives
  * in onNewIntent, not in a second copy). Edge to edge (the system bars
  * over the app's own surfaces); everything else is Compose, in
- * [HearthRoot]. An opened Hearth link is read by [LinkRouter] and left
- * with [LinkModel] for the screens to follow.
+ * [HearthRoot]. An opened Hearth link is read by [LinkRouter], a quick
+ * action from the launcher by [AppShortcuts], and left with [LinkModel]
+ * for the screens to follow.
  */
 class MainActivity : ComponentActivity() {
     private val links: LinkModel by viewModels()
@@ -68,11 +71,21 @@ class MainActivity : ComponentActivity() {
         take(intent)
     }
 
-    /** A New note shortcut's intent, or the link [intent] opens, if it is
-     *  one of this Hearth's; a link of
-     *  Hearth's with no place in the app (/mail) goes on to the browser. */
+    /** A quick action's route (the launcher's shortcuts, New task among
+     *  them), an office document another app hands over, or the link
+     *  [intent] opens, if it is one of this Hearth's; a link of Hearth's
+     *  with no place in the app (/mail) goes on to the browser. */
     private fun take(intent: Intent) {
-        com.danvics.hearth.notes.NoteShortcuts.routeOf(intent)?.let { links.offer(it); return }
+        AppShortcuts.routeOf(intent)?.let { links.offer(it); return }
+        // A tapped notification: the push's link, a path on this Hearth
+        // (Android starts the app with the push's data when it showed the
+        // notification itself; push/Notifications when the app did).
+        intent.getStringExtra(com.danvics.hearth.push.Notifications.LINK)?.takeIf { it.startsWith("/") }?.let { path ->
+            intent.removeExtra(com.danvics.hearth.push.Notifications.LINK)
+            router.routeOfPath(path)?.let { links.offer(it) }
+            return
+        }
+        com.danvics.hearth.files.OfficeDocs.handedOver(this, intent)?.let { links.offer(LinkRoute.HandedOver(it.toString())); return }
         if (intent.action != Intent.ACTION_VIEW) return
         val data = intent.data ?: return
         val route = router.route(data.toString())
@@ -89,5 +102,12 @@ class MainActivity : ComponentActivity() {
                 // No browser on the device: the link stays unopened.
             }
         }
+    }
+
+    /** The app in front: transfers an ended run left go on (the worker
+     *  ends at once when there are none or nobody is signed in). */
+    override fun onStart() {
+        super.onStart()
+        com.danvics.hearth.transfers.Work.resume(this)
     }
 }

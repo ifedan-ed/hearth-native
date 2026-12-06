@@ -1,5 +1,6 @@
 package com.danvics.hearth.notes
 
+import com.danvics.hearth.platform.rememberCameraShot
 import com.danvics.hearth.shared.R as SharedR
 import android.content.Context
 import android.net.Uri
@@ -75,6 +76,7 @@ import com.danvics.hearth.app.words
 import com.danvics.hearth.core.CoreException
 import com.danvics.hearth.core.NoteEditorInterface
 import com.danvics.hearth.core.NoteLineKind
+import com.danvics.hearth.files.Scans
 import com.danvics.hearth.files.rememberScanner
 import com.danvics.hearth.platform.NotesEvents
 import com.danvics.hearth.ui.hearthColours
@@ -99,7 +101,8 @@ private const val FOCUS_FRAMES = 10
  *
  * The page's work (`NoteEditor.run`: sync, sending each edit, others'
  * updates, saves) runs in the process's [NotesEvents.pageWork] from the
- * moment it opens; leaving closes the page and the run ends after
+ * moment it opens, started again while the page is open should it end
+ * ([runWhileOpen]); leaving closes the page and the run ends after
  * sending and saving what is left. [onBack] is null beside the list on a
  * tablet.
  */
@@ -118,14 +121,10 @@ fun NoteEditorScreen(notes: NotesModel, events: NotesEvents, id: String, fresh: 
         return
     }
     DisposableEffect(editor) {
-        val run = events.pageWork.launch {
-            try {
-                editor.run()
-            } catch (e: CoreException) {
-                // Kept on the device; sent by the next refresh.
-            }
-        }
+        val open = java.util.concurrent.atomic.AtomicBoolean(true)
+        val run = events.pageWork.launch { runWhileOpen(open = open::get) { editor.run() } }
         onDispose {
+            open.set(false)
             editor.closePage()
             // The list shows the note as it now is (or without it, dropped empty).
             run.invokeOnCompletion { notes.reloadSoon() }
@@ -225,13 +224,23 @@ private fun Editor(
     }
     val photos = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { attachUris(it) }
     val documents = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { attachUris(it) }
-    var shot by remember { mutableStateOf<File?>(null) }
+    var shot by rememberCameraShot()
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
         val f = shot ?: return@rememberLauncherForActivityResult
         shot = null
         if (ok && f.length() > 0) attachUris(listOf(Uri.fromFile(f))) else f.delete()
     }
-    val scanner = rememberScanner(onScanned = { attachUris(listOf(it.pdf)) }, onFailed = { if (it.isNotEmpty()) onProblem(it) })
+    // A scan in a note: its pages as one PDF (the core's), attached.
+    val scanner = rememberScanner(
+        onScanned = { scan ->
+            scope.launch {
+                runCatching { Scans.pdf(context, scan) }
+                    .onSuccess { attachUris(listOf(Uri.fromFile(it))) }
+                    .onFailure { onProblem(it.message.orEmpty()) }
+            }
+        },
+        onFailed = { if (it.isNotEmpty()) onProblem(it) },
+    )
 
     fun newDrawing() {
         val after = target()?.key
@@ -329,7 +338,7 @@ private fun Editor(
                 focusManager.clearFocus()
                 focused = null
             }
-            InkScreen(notes.core, files, src, events.pageWork) { drawing = null }
+            InkScreen(notes.core, files, src, events.pageWork, onProblem) { drawing = null }
         }
     }
 

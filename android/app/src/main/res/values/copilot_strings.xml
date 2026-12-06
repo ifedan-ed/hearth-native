@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Copilot's words (copilot/), in a file of their own. -->
+<resources>
+    <string name="copilot">Copilot</string>
+    <string name="copilot_new_chat">New chat</string>
+    <string name="copilot_chats">Chats</string>
+    <string name="copilot_ask">Ask Copilot</string>
+    <string name="copilot_send">Send</string>
+    <string name="copilot_stop">Stop</string>
+    <string name="copilot_summary">Summary</string>
+    <string name="copilot_copy">Copy</string>
+    <string name="copilot_copied">Copied</string>
+    <string name="copilot_again">Answer again</string>
+    <string name="copilot_go_on">Continue</string>
+    <string name="copilot_attach">Attach</string>
+    <string name="copilot_model">Model</string>
+    <string name="copilot_show_in_files">Show in Files</string>
+    <string name="copilot_download">Download</string>
+    <string name="copilot_confirm">Confirm</string>
+    <string name="copilot_decline">Decline</string>
+    <string name="copilot_thinking">Thinking…</string>
+    <string name="copilot_more">More</string>
+    <string name="copilot_no_chats">No chats</string>
+    <string name="copilot_show_steps">Show steps</string>
+    <string name="copilot_steps_summary">Summary</string>
+    <string name="copilot_steps_listed">Listed</string>
+    <string name="copilot_steps_hidden">Hidden</string>
+    <string name="copilot_building">Building</string>
+    <string name="copilot_failed">Could not be made</string>
+    <string name="copilot_ready">Ready</string>
+</resources>

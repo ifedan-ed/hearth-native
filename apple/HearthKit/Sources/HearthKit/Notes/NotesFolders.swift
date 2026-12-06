@@ -1,0 +1,174 @@
+// Notebooks and sections made, renamed, moved and deleted from the
+// folders, as Hearth's web offers them in its Notes sidebar: what each
+// folder allows, the change being asked about (FolderEdit, shown by the
+// place's root view as an alert, a sheet or a confirmation), and the
+// core's calls. The core makes each change on the device at once and
+// sends it to Hearth (queued offline); its Notes events redraw the lists.
+
+import Foundation
+import HearthCore
+
+/// A notebook or a section, as the folders' actions name it (Hearth's
+/// ids are its files', never the same for a notebook and a section).
+public struct NoteFolder: Hashable, Sendable, Identifiable {
+    public let kind: NoteFolderKind
+    public let id: Int64
+    public let name: String
+
+    public init(kind: NoteFolderKind, id: Int64, name: String) {
+        self.kind = kind
+        self.id = id
+        self.name = name
+    }
+}
+
+/// A folder change waiting for the person's answer.
+public enum FolderEdit: Hashable, Sendable, Identifiable {
+    /// A name for a new notebook.
+    case newNotebook
+    /// A name for a new section of a notebook.
+    case newSection(book: Int64)
+    /// A new name.
+    case rename(NoteFolder)
+    /// A new place among its siblings.
+    case move(NoteFolder)
+    /// Deleting (or leaving a shared notebook): confirmed first.
+    case delete(NoteFolder, leave: Bool)
+
+    public var id: Self { self }
+
+    /// The alert's or sheet's title.
+    public var title: String {
+        switch self {
+        case .newNotebook: "New Notebook"
+        case .newSection: "New Section"
+        case .rename(let f): f.kind == .notebook ? "Rename Notebook" : "Rename Section"
+        case .move(let f): "Move \(f.name)"
+        case .delete(let f, let leave): leave ? "Leave \(f.name)" : "Delete \(f.name)"
+        }
+    }
+}
+
+/// What a folder allows (the web's menu: hidden where Hearth refuses).
+public struct FolderActions: Equatable, Sendable {
+    /// A section may be made in it (a notebook one may change).
+    public var newSection = false
+    public var rename = false
+    /// It has siblings to move among.
+    public var move = false
+    public var delete = false
+    /// Delete leaves it (a notebook shared with the person).
+    public var leave = false
+
+    /// Nothing allowed (a section of a notebook one may only read).
+    public var isEmpty: Bool { !(newSection || rename || move || delete) }
+}
+
+/// One place a folder can be moved to: first, or after a sibling.
+public struct FolderPlace: Identifiable, Equatable, Sendable {
+    /// The sibling it goes after; 0 for first.
+    public let after: Int64
+    /// The sibling's name; empty for first.
+    public let name: String
+    /// It is there now.
+    public let current: Bool
+    public var id: Int64 { after }
+}
+
+extension NotesModel {
+    /// A scope as it stands now: a placeholder Hearth has made since
+    /// becomes Hearth's id, and a folder no longer here (deleted, on this
+    /// device or elsewhere) becomes All Notes.
+    public func current(_ scope: NotesScope) -> NotesScope {
+        switch scope {
+        case .all:
+            return .all
+        case .notebook(let id):
+            let id = made[id] ?? id
+            return books.contains { $0.id == id } ? .notebook(id) : .all
+        case .section(let id):
+            let id = made[id] ?? id
+            return books.contains { $0.sections.contains { $0.id == id } } ? .section(id) : .all
+        }
+    }
+
+    /// What a notebook allows.
+    public func actions(notebook id: Int64) -> FolderActions {
+        guard let b = books.first(where: { $0.id == id }) else { return FolderActions() }
+        if b.shared {
+            return FolderActions(newSection: b.canEdit, delete: true, leave: true)
+        }
+        let own = books.filter { !$0.shared }
+        return FolderActions(newSection: b.canEdit, rename: b.canEdit, move: b.canEdit && own.count > 1,
+                             delete: b.canEdit)
+    }
+
+    /// What a section allows: everything in a notebook one may change.
+    public func actions(section id: Int64) -> FolderActions {
+        guard let b = books.first(where: { $0.sections.contains { $0.id == id } }), b.canEdit else {
+            return FolderActions()
+        }
+        return FolderActions(rename: true, move: b.sections.count > 1, delete: true)
+    }
+
+    /// Where a folder can go: first, then after each of its siblings (own
+    /// notebooks, or the sections of its notebook), its own place marked.
+    public func places(for folder: NoteFolder) -> [FolderPlace] {
+        let siblings: [(Int64, String)]
+        switch folder.kind {
+        case .notebook:
+            siblings = books.filter { !$0.shared }.map { ($0.id, $0.name) }
+        case .section:
+            siblings = (books.first { $0.sections.contains { $0.id == folder.id } }?.sections ?? []).map { ($0.id, $0.name) }
+        }
+        guard let at = siblings.firstIndex(where: { $0.0 == folder.id }) else { return [] }
+        let before = at == 0 ? Int64(0) : siblings[at - 1].0
+        let others = siblings.filter { $0.0 != folder.id }
+        return [FolderPlace(after: 0, name: "", current: before == 0)]
+            + others.map { FolderPlace(after: $0.0, name: $0.1, current: $0.0 == before) }
+    }
+
+    /// Makes a notebook; answers its scope to show, or nil (the notice
+    /// says why).
+    public func createNotebook(_ name: String) async -> NotesScope? {
+        await folderChange { NotesScope.notebook(try await core.notesCreateNotebook(name: name)) }
+    }
+
+    /// Makes a section at the end of a notebook; answers its scope.
+    public func createSection(in book: Int64, _ name: String) async -> NotesScope? {
+        await folderChange { NotesScope.section(try await core.notesCreateSection(notebook: book, name: name)) }
+    }
+
+    /// Renames a notebook or section.
+    public func rename(_ folder: NoteFolder, to name: String) async {
+        _ = await folderChange { try await core.notesRenameFolder(kind: folder.kind, id: folder.id, name: name) }
+    }
+
+    /// Moves a notebook or section just after `after` (0: first).
+    public func move(_ folder: NoteFolder, after: Int64) async {
+        _ = await folderChange { try await core.notesMoveFolder(kind: folder.kind, id: folder.id, after: after) }
+    }
+
+    /// Deletes a notebook or section with its notes (to Hearth's trash),
+    /// or leaves a shared notebook.
+    public func delete(_ folder: NoteFolder) async {
+        _ = await folderChange { try await core.notesDeleteFolder(kind: folder.kind, id: folder.id) }
+    }
+
+    /// Runs a folder change: the folders and the list are read again
+    /// whatever happened (a refusal puts Hearth's tree back), and a
+    /// refusal is said once. The change's result crosses from the core's
+    /// call back to the main actor, so it is Sendable (a scope, or none).
+    private func folderChange<T: Sendable>(_ change: () async throws -> T) async -> T? {
+        defer {
+            reloadBooks()
+            show(scope)
+        }
+        do {
+            return try await change()
+        } catch {
+            failed(CoreErrors.message(error))
+            return nil
+        }
+    }
+}

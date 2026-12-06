@@ -1,38 +1,52 @@
-// A scan's pages made into a PDF, and its names.
+// A scan's arrange grid and its names (the PDF is the core's, tested
+// there: core/crates/pdf/src/scan.rs).
 
 import Foundation
 import Testing
 @testable import HearthKit
 
-/// A JPEG's head with a start-of-frame of `w` by `h` (the PDF needs only
-/// the size; the picture's bytes are carried as they are).
-func jpeg(_ w: Int, _ h: Int) -> Data {
-    var b: [UInt8] = [0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10] + Array(repeating: 0, count: 14)
-    b += [0xFF, 0xC0, 0x00, 0x11, 0x08, UInt8(h >> 8), UInt8(h & 0xFF), UInt8(w >> 8), UInt8(w & 0xFF), 0x03]
-    b += Array(repeating: 0, count: 9) + [0xFF, 0xD9]
-    return Data(b)
-}
-
+@MainActor
 struct ScanTests {
-    @Test func pagesBecomeOnePDFAPageEach() throws {
-        let pdf = try ScanPDF.make(pages: [jpeg(1240, 1754), jpeg(1754, 1240)])
-        let text = String(decoding: pdf, as: UTF8.self)
-        #expect(text.hasPrefix("%PDF-1.4"))
-        #expect(text.contains("/Count 2"))
-        #expect(text.components(separatedBy: "/Subtype /Image").count == 3)
-        // A4 wide; the height follows each picture.
-        #expect(text.contains("/MediaBox [0 0 595 842]"))
-        #expect(text.contains("/MediaBox [0 0 595 421]"))
-        #expect(text.hasSuffix("%%EOF\n"))
-        // The xref points at each object.
-        let start = try #require(text.range(of: "startxref\n"))
-        let xref = Int(text[start.upperBound...].prefix { $0.isNumber })!
-        #expect(String(decoding: pdf[xref..<(xref + 4)], as: UTF8.self) == "xref")
+    private func names(_ p: ScanPages) -> [String] { p.pages.map(\.file.lastPathComponent) }
+    private func files(_ n: String...) -> [URL] { n.map { URL(fileURLWithPath: "/scan/\($0)") } }
+
+    @Test func pagesMoveTurnAndGo() {
+        let p = ScanPages(files("a.jpg", "b.jpg", "c.jpg"))
+        p.move(from: 2, to: 0)
+        #expect(names(p) == ["c.jpg", "a.jpg", "b.jpg"])
+        p.move(from: 0, to: 9)
+        #expect(names(p) == ["c.jpg", "a.jpg", "b.jpg"])
+        p.move(p.pages[2].id, onto: p.pages[0].id)
+        #expect(names(p) == ["b.jpg", "c.jpg", "a.jpg"])
+
+        let a = p.pages[2].id
+        p.turn(a)
+        #expect(p.pages[2].turns == 1 && p.pages[2].changed)
+        for _ in 0..<3 { p.turn(a) }
+        #expect(p.pages[2].turns == 0 && !p.pages[2].changed)
+
+        p.delete(p.pages[0].id)
+        p.add(files("d.jpg"))
+        #expect(names(p) == ["c.jpg", "a.jpg", "d.jpg"])
+        #expect(Set(p.pages.map(\.id)).count == 3)
     }
 
-    @Test func notAPictureIsRefused() {
-        #expect(throws: ScanPDF.Failure.notJPEG(index: 1)) { try ScanPDF.make(pages: [jpeg(10, 10), Data("x".utf8)]) }
-        #expect(throws: ScanPDF.Failure.noPages) { try ScanPDF.make(pages: []) }
+    @Test func aCropTurnsWithItsPage() {
+        let p = ScanPages(files("a.jpg"))
+        let id = p.pages[0].id
+        p.crop(id, to: ScanCrop(left: 0, top: 0, right: 0.5, bottom: 1))
+        p.turn(id)
+        #expect(p.pages[0].crop == ScanCrop(left: 0, top: 0, right: 1, bottom: 0.5))
+        for _ in 0..<3 { p.turn(id) }
+        #expect(p.pages[0].crop == ScanCrop(left: 0, top: 0, right: 0.5, bottom: 1))
+    }
+
+    @Test func aCropStaysInsideThePage() {
+        let c = ScanCrop(left: -0.2, top: 0.95, right: 1.4, bottom: 0.9).clamped
+        #expect(c.left == 0 && c.right == 1)
+        #expect(abs(c.top - 0.9) < 1e-9 && abs(c.bottom - 1) < 1e-9)
+        #expect(ScanCrop().whole)
+        #expect(!ScanCrop(left: 0.1).whole)
     }
 
     @Test func namesCarryTheDateAndOneExtension() {

@@ -4,6 +4,11 @@
 // /app/signin/*; never /api, /dav, /admin, /signin, /connect) or the app's own
 // "hearth:" scheme with the same path (hearth:///files/all/Docs), which
 // the simulators and tests use (universal links need the AASA verified).
+// The app's scheme alone also names what the system's search and quick
+// actions open (Spotlight's results, the App Shortcuts): a file
+// (hearth:///file/Docs/a.pdf), Files' search (hearth:///search?q=words)
+// and the scan (hearth:///scan). These are no pages of Hearth's, so an
+// https link never reaches them.
 
 import Foundation
 
@@ -17,8 +22,12 @@ public enum LinkRoute: Equatable, Sendable {
     /// The emailed sign-in link (/app/signin/code#a=..&c=..&s=..), whole:
     /// the core reads it (sign_in_link).
     case signInLink(URL)
-    /// A screen of Hearth's that is not native yet (/files/library,
-    /// /calendar, /reader and below): its path and query, opened as a web
+    /// The Library's shelf (/files/library, /reader).
+    case library
+    /// A book in the reader (/reader/<file id>), by its file id.
+    case book(Int64)
+    /// A screen of Hearth's that is not native yet (/calendar and below,
+    /// the Library's highlights): its path and query, opened as a web
     /// screen (the web ticket's seam).
     case webScreen(String)
     /// A Talk link (/talk and below): Talk is an app of its own, Hearth
@@ -26,6 +35,13 @@ public enum LinkRoute: Equatable, Sendable {
     /// query, handed to Hearth Talk (its "hearthtalk:" scheme), or "Get
     /// Hearth Talk" when it is not installed.
     case talk(String)
+    /// A file of Files, by its path: opened as a tap on its row opens it
+    /// (a result of the system's search, Open Recent File).
+    case file(String)
+    /// Files' search with a phrase (Search Hearth).
+    case search(String)
+    /// The document scan, into the top folder (Scan Document).
+    case scan
 
     /// The folders a folder route opens, top first: "/a/b" is ["/a", "/a/b"]
     /// (the navigation stack above the top of Files).
@@ -53,15 +69,31 @@ public struct LinkRouter: Sendable {
     }
 
     /// The route of `url`, or nil when it is not a link the app opens (an
-    /// other host, or a path the app has no screen for).
-    ///
+    /// other host, or a path the app has no screen for). Nil too for a
+    /// path with a "." or ".." name or a backslash, however encoded: no
+    /// page of Hearth's has one, and such a path would name another page
+    /// to whatever resolved it later (the web ticket's "next").
     public func route(_ url: URL) -> LinkRoute? {
-        guard let (path, query) = appPath(url) else { return nil }
-        let parts = path.split(separator: "/", omittingEmptySubsequences: true).map(String.init)
+        guard let (rawPath, query) = appPath(url) else { return nil }
+        let parts = rawPath.split(separator: "/", omittingEmptySubsequences: true).map(String.init)
+        guard !parts.contains(where: { Self.odd($0.removingPercentEncoding ?? $0) }) else { return nil }
+        // The path made again from its names: one slash first and no
+        // empty name ("//host/..." would read as another site's address).
+        let path = "/" + parts.joined(separator: "/")
         let web = LinkRoute.webScreen(path + (query.map { "?" + $0 } ?? ""))
+        // The app's own actions: its scheme only.
+        let own = url.scheme == Self.scheme
         switch parts.first {
+        case "file" where own && parts.count > 1:
+            return .file("/" + parts.dropFirst().map { $0.removingPercentEncoding ?? $0 }.joined(separator: "/"))
+        case "search" where own && parts.count == 1:
+            let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
+            return .search(items?.first { $0.name == "q" }?.value ?? "")
+        case "scan" where own && parts.count == 1:
+            return .scan
         case "files" where parts.count > 1 && parts[1] == "library":
-            return web
+            // The shelf is native; the highlights hub below it is not yet.
+            return parts.count == 2 ? .library : web
         case "files":
             // /files and /files/all/<path> are the folder tree (the web's
             // routeOf); Files' other views (recent, favourites, shared,
@@ -78,11 +110,47 @@ public struct LinkRouter: Sendable {
         // browser's (nil: the app hands it on).
         case "talk":
             return .talk(path + (query.map { "?" + $0 } ?? ""))
-        case "calendar", "reader":
+        case "reader":
+            // /reader/<id> (the web's reader route, a file id); /reader
+            // alone, or anything else under it, the shelf.
+            if parts.count >= 2, let id = Int64(parts[1]) { return .book(id) }
+            return .library
+        case "calendar":
             return web
         default:
             return nil
         }
+    }
+
+    /// The app's own link to a file or folder of Files at `path`: what a
+    /// result of the system's search carries, read back by ``route(_:)``
+    /// (a file opens; a folder is shown in Files).
+    public static func link(to path: String, isDir: Bool) -> URL? {
+        // Each name escaped as a path's part ("?", "#" and "%" among them);
+        // the slashes between them stay.
+        guard let escaped = path.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) else { return nil }
+        return URL(string: scheme + "://" + (isDir ? "/files/all" : "/file") + escaped)
+    }
+
+    /// A name no path of Hearth's has: one that climbs or stays ("..",
+    /// "."), or carries a backslash (a slash to some readers).
+    private static func odd(_ name: String) -> Bool {
+        name == "." || name == ".." || name.contains("\\")
+    }
+
+    /// Whether `url` is on Hearth itself: the origin's scheme, host and
+    /// port together (a port not written is the scheme's own). The
+    /// signed-in web views keep to this. The host alone is not Hearth:
+    /// an http page or another port on the same machine is another site.
+    public func holds(_ url: URL) -> Bool {
+        guard let scheme = url.scheme?.lowercased(), let host = url.host?.lowercased(),
+              let mine = origin.scheme?.lowercased(), let myHost = origin.host?.lowercased()
+        else { return false }
+        return scheme == mine && host == myHost && Self.port(url, scheme) == Self.port(origin, mine)
+    }
+
+    private static func port(_ url: URL, _ scheme: String) -> Int {
+        url.port ?? (scheme == "https" ? 443 : 80)
     }
 
     /// Hearth Talk's own address for a Talk path ("hearthtalk:///talk/r/42"):
@@ -106,8 +174,7 @@ public struct LinkRouter: Sendable {
     private func appPath(_ url: URL) -> (String, String?)? {
         guard let c = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
         if c.scheme == Self.scheme { return (c.percentEncodedPath, c.percentEncodedQuery) }
-        let o = URLComponents(url: origin, resolvingAgainstBaseURL: false)
-        guard c.scheme == o?.scheme, c.host?.lowercased() == o?.host?.lowercased(), c.port == o?.port else { return nil }
+        guard holds(url) else { return nil }
         return (c.percentEncodedPath, c.percentEncodedQuery)
     }
 }

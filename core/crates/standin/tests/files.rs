@@ -60,7 +60,8 @@ impl CoreObserver for Seen {
     fn signed_out(&self) {}
     fn wiped(&self) {}
     fn transfers_changed(&self) {}
-    fn transfer_progress(&self, _: i64, _: i64, _: i64) {}
+    fn transfer_progress(&self, _: i64, _: i64, _: i64, _: i64) {}
+    fn transfer_notice(&self, _: String) {}
 }
 
 async fn signed_in(origin: &str, dir: &std::path::Path) -> (Arc<Hearth>, Arc<Seen>) {
@@ -135,7 +136,7 @@ async fn files_end_to_end() {
     h.resolve_conflict(id, Resolution::KeepBoth).unwrap();
     h.run_transfers(10_000, None).await.unwrap();
     h.refresh_folder("/Inbox".into()).await.unwrap();
-    assert!(names(&h, "/Inbox").iter().any(|n| n.starts_with("note (conflict Test phone, ")));
+    assert!(names(&h, "/Inbox").iter().any(|n| n == "note (2).txt"), "kept beside it as the web names a copy");
 
     // Open (a copy, then the same copy without a fetch), and an edit of
     // an old version is a conflict.
@@ -196,8 +197,17 @@ async fn files_end_to_end() {
 
     // Thumbnails.
     h.refresh_folder("/Photos".into()).await.unwrap();
+    // Nothing kept before a list fetched one; reading what is kept never
+    // asks Hearth.
+    let asked = vec!["/Photos/IMG_1000.jpg".to_string(), "/Welcome.txt".to_string(), "/Nowhere.jpg".to_string()];
+    assert_eq!(h.thumbnails_kept(asked.clone()).unwrap(), vec![None, None, None]);
     let t = h.thumbnail("/Photos/IMG_1000.jpg".into(), 96).await.unwrap().expect("a thumbnail");
     assert!(std::fs::read(&t).unwrap().starts_with(b"\x89PNG"));
+    // Kept now, and the largest size kept is the one answered.
+    assert_eq!(h.thumbnails_kept(asked.clone()).unwrap(), vec![Some(t.clone()), None, None]);
+    let large = h.thumbnail("/Photos/IMG_1000.jpg".into(), 240).await.unwrap().expect("a larger thumbnail");
+    assert_ne!(large, t);
+    assert_eq!(h.thumbnails_kept(asked).unwrap(), vec![Some(large), None, None]);
     assert!(
         h.thumbnail("/Welcome.txt".into(), 96).await.is_err() || h.file_entry("/Welcome.txt".into()).unwrap().is_none()
     );

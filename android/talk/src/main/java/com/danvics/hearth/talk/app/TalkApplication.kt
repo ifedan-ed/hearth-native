@@ -1,7 +1,10 @@
 package com.danvics.hearth.talk.app
 
 import android.app.Application
+import android.app.NotificationManager
+import android.content.Context
 import com.danvics.hearth.app.Cores
+import com.danvics.hearth.platform.AppData
 import com.danvics.hearth.core.HearthInterface
 import com.danvics.hearth.platform.CoreEvents
 import com.danvics.hearth.platform.KeystoreSealer
@@ -16,6 +19,17 @@ import java.io.File
 class TalkApplication : Application() {
     private var services: TalkCore? = null
 
+    /** Push, before anything else of Firebase runs: a call's push starts
+     *  the process at TalkPushService with no screen. Set up from the
+     *  build's values (hearth.push); a build without them has none. */
+    override fun onCreate() {
+        super.onCreate()
+        com.danvics.hearth.platform.Push.start(
+            this,
+            com.danvics.hearth.platform.Push.Settings(BuildConfig.PUSH_APP_ID, BuildConfig.PUSH_API_KEY, BuildConfig.PUSH_PROJECT_ID, BuildConfig.PUSH_SENDER_ID),
+        )
+    }
+
     /** The secret store: the session's token and the kept account. */
     private val secrets by lazy { SealedSecretStore(File(noBackupFilesDir, "secrets.bin"), KeystoreSealer()) }
 
@@ -25,7 +39,34 @@ class TalkApplication : Application() {
         services?.let { if (it.origin == origin) return it }
         val events = CoreEvents()
         val hearth = Cores.make(this, origin, BuildConfig.HEARTH_ORIGIN, BuildConfig.VERSION_CODE, BuildConfig.VERSION_NAME, secrets, events)
+        // A wiped device (Hearth's remote wipe): Talk deletes what it holds
+        // itself, on the core's thread, before sign-in shows (TalkWipe).
+        events.onWiped = { TalkWipe.wiped(this, secrets) }
         return TalkCore(hearth, events, origin).also { services = it }
+    }
+}
+
+/**
+ * What Hearth Talk holds for the account outside the core's folder, and
+ * its removal when the session ends (the core has already deleted the
+ * session, the store with the chats, Talk's keys and its opened media):
+ *
+ * - every sign-out, by the person or by Hearth ([signedOut]): the calls'
+ *   and messages' notifications, the call on the screen, and the caches
+ *   (photos taken, voice notes and files staged for sending);
+ * - a remote wipe ([wiped]): those, then the settings (the server, the
+ *   push token) and the sealed secrets with their Keystore key.
+ */
+internal object TalkWipe {
+    fun signedOut(context: Context) {
+        context.getSystemService(NotificationManager::class.java)?.cancelAll()
+        OnCall.args.value = null
+        AppData.sessionEnded(context)
+    }
+
+    fun wiped(context: Context, secrets: SealedSecretStore) {
+        signedOut(context)
+        AppData.wiped(context, secrets)
     }
 }
 

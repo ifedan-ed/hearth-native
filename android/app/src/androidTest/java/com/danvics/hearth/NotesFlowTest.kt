@@ -35,7 +35,8 @@ import org.junit.runner.RunWith
 
 /**
  * Notes, native, signed in as demo against the stand-in's notes: the
- * list and its groups, the folders, a note's sheet, a checklist ticked, a
+ * list and its groups, the folders (a notebook made, a section renamed
+ * and moved, the notebook deleted), a note's sheet, a checklist ticked, a
  * change made on the web arriving live, typing with Return in a list, a
  * new note with the format panel, a table and a drawing, search, a swipe
  * that pins. Every screen is kept (phone and tablet, light, dark, large
@@ -84,6 +85,7 @@ class NotesFlowTest {
             }
             compose.until("folder:Meetings")
             Device.shot("notes-folders")
+            folderChanges()
             compose.onNodeWithTag("folder:Meetings").performClick()
             compose.note("Team standup")
             Device.shot("notes-section")
@@ -218,7 +220,7 @@ class NotesFlowTest {
         // A Quick Note from outside (the intent the launcher's shortcuts and
         // the system's search send), as a cold start: Notes with a new note.
         val ctx = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
-        val quick = android.content.Intent(com.danvics.hearth.notes.NoteShortcuts.QUICK_NOTE)
+        val quick = android.content.Intent(com.danvics.hearth.shortcuts.AppShortcuts.QUICK_NOTE)
             .setClass(ctx, com.danvics.hearth.app.MainActivity::class.java)
             .putExtra(com.danvics.hearth.app.LaunchOrigin.EXTRA, Device.origin)
         androidx.test.core.app.ActivityScenario.launch<com.danvics.hearth.app.MainActivity>(quick).use {
@@ -226,6 +228,64 @@ class NotesFlowTest {
             compose.until("note-title")
             Device.shot("quick-note")
         }
+    }
+
+    /** The folders' row [tag], scrolled to and waited for. */
+    private fun folder(tag: String) {
+        compose.waitUntil(WAIT) {
+            if (compose.onAllNodes(hasTestTag(tag)).fetchSemanticsNodes().isNotEmpty()) return@waitUntil true
+            runCatching { compose.onNodeWithTag("folders-rows").performScrollToNode(hasTestTag(tag)) }
+            false
+        }
+    }
+
+    /** The top of the folders' row [tag] on the screen. */
+    private fun top(tag: String) = compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot.top
+
+    /** Notebooks and sections changed from the folders, as the web
+     *  changes them: a notebook made from the bar, a section renamed and
+     *  moved to the top from its long press, the new notebook deleted
+     *  after the question. */
+    private fun folderChanges() {
+        compose.onNodeWithTag("folders-new").performClick()
+        compose.until("name-field")
+        compose.onNodeWithTag("name-field").performTextInput("Garden")
+        Device.shot("notes-folder-new")
+        compose.onNodeWithTag("name-ok").performClick()
+        folder("book:Garden")
+        Device.shot("notes-folder-made")
+
+        folder("folder:Travel")
+        compose.onNodeWithTag("folder:Travel").performTouchInput { longClick() }
+        compose.until("folder-sheet")
+        Device.shot("notes-folder-sheet")
+        compose.onNodeWithTag("folder-rename").performClick()
+        compose.until("name-field")
+        compose.onNodeWithTag("name-field").performTextClearance()
+        compose.onNodeWithTag("name-field").performTextInput("Trips")
+        compose.onNodeWithTag("name-ok").performClick()
+        folder("folder:Trips")
+
+        compose.onNodeWithTag("folder:Trips").performTouchInput { longClick() }
+        compose.until("folder-move")
+        compose.onNodeWithTag("folder-move").performClick()
+        compose.until("folder-places")
+        Device.shot("notes-folder-move")
+        compose.onNodeWithTag("place:top").performClick()
+        compose.waitUntil(WAIT) {
+            compose.onAllNodes(hasTestTag("folder-places")).fetchSemanticsNodes().isEmpty() && top("folder:Trips") < top("folder:Notes")
+        }
+
+        folder("book:Garden")
+        compose.onNodeWithTag("book:Garden").performTouchInput { longClick() }
+        compose.until("folder-delete")
+        compose.onNodeWithTag("folder-delete").performClick()
+        compose.until("folder-delete-ok")
+        Device.shot("notes-folder-delete")
+        compose.onNodeWithTag("folder-delete-ok").performClick()
+        compose.waitUntil(WAIT) { compose.onAllNodes(hasTestTag("book:Garden")).fetchSemanticsNodes().isEmpty() }
+        Device.shot("notes-folders-after")
+        folder("folder:Meetings")
     }
 
     /** Waits for [ok]; on a timeout the screen is kept as failed-[name]

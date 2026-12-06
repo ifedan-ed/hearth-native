@@ -25,7 +25,7 @@ struct AppModelTests {
         #expect(total == .milliseconds(120) && main < .seconds(1))
     }
 
-    @Test func signsOutOnlyWhenTheCoreSaysSo() async {
+    @Test(.timeLimit(.minutes(1))) func signsOutOnlyWhenTheCoreSaysSo() async {
         let core = FakeCore()
         core.kept = account()
         core.restored = Restored(account: account(), offline: true)
@@ -36,9 +36,36 @@ struct AppModelTests {
         try? await Task.sleep(for: .milliseconds(50))
         #expect(app.account != nil)
         events.signedOut()
-        try? await Task.sleep(for: .milliseconds(50))
+        // Waited for on the model's state, not a clock: the event goes
+        // through the run loop's task, which a busy machine may start late
+        // (a 5 s wait ran out once at load 55).
+        await observed { app.phase == .signedOut && app.files == nil }
         #expect(app.phase == .signedOut && app.files == nil)
         run.cancel()
+    }
+
+    /// The core's signed_out arriving while the check with Hearth at
+    /// start is still out: the sign-out stands when the check answers
+    /// with the session it was asked about (a busy machine left the app
+    /// signed in, once in twenty runs).
+    @Test(.timeLimit(.minutes(1))) func aSignOutDuringTheStartCheckStands() async {
+        let core = FakeCore()
+        core.kept = account()
+        core.restored = Restored(account: account(), offline: false)
+        let (entered, enter) = AsyncStream<Void>.makeStream()
+        let (gate, open) = AsyncStream<Void>.makeStream()
+        core.restoreHeld = {
+            enter.yield()
+            for await _ in gate { break }
+        }
+        let session = SessionModel(core: core)
+        let restoring = Task { await session.restore() }
+        for await _ in entered { break }
+        #expect(session.handle(.signedOut))
+        #expect(session.phase == .signedOut)
+        open.yield()
+        await restoring.value
+        #expect(session.phase == .signedOut)
     }
 
     @Test func aFolderChangeReloadsThatFolderKeepingItsRows() async {
@@ -228,11 +255,11 @@ struct LauncherAndSyncTests {
         // comes with Files (Hearth lists no app for it).
         let places = Navigation.places(a)
         #expect(places.map(\.id) == ["notes", "reader"])
-        #expect(places.last?.destination == .web(path: "/files/library"))
+        #expect(places.last?.destination == .library)
         #expect(places.last?.name == "Library")
-        // Notes is native; the others are web pages, kept warm.
+        // Notes and the Library are native: no web page to keep warm.
         #expect(places.first?.destination == .notes)
-        #expect(Navigation.webPlaces(a).map(\.id) == ["reader"])
+        #expect(Navigation.webPlaces(a).isEmpty)
         #expect(Navigation.places(account(apps: ["files", "notes"])).map(\.id) == ["notes", "reader"])
         #expect(Navigation.places(account(apps: ["calendar", "mail"])).isEmpty)
         #expect(Navigation.hasNotes(a))

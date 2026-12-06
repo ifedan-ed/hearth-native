@@ -19,7 +19,7 @@ import org.junit.runner.RunWith
 /**
  * Hearth Talk's screens over the sample chats (the mockups' data), with a
  * screenshot of each: the list, a row swiped, the chat with Ada, a sent
- * message, a message's actions, the attach sheet with a photo chosen, a
+ * message, a message's actions, the attach sheet, a
  * photo full screen, the video call, Calls and Settings.
  */
 @OptIn(ExperimentalTestApi::class)
@@ -67,27 +67,25 @@ class TalkFlowTest {
             compose.waitUntilAtLeastOneExists(hasTestTag("reaction:local-1:👍"), 5_000)
 
             // A photo full screen; a tap closes it.
-            // The column can still move after the scroll: the keyboard from
-            // sending is still up, and its last resize settles the list to
-            // its foot, taking the photo out of the tree before the tap (the
-            // Dell's and GitHub's dark look, 2026-12-03). The scroll is
-            // repeated, once idle, until the photo is there to tap.
-            for (attempt in 1..3) {
-                compose.onNodeWithTag("messages").performScrollToNode(hasTestTag("picture:ada-103"))
-                compose.waitForIdle()
-                if (compose.onAllNodes(hasTestTag("picture:ada-103")).fetchSemanticsNodes().isNotEmpty()) break
-            }
+            // The keyboard from sending may still be going down: its last
+            // resize moves the message list (the test machine's and GitHub's dark
+            // look, 2026-12-03; EAS's light look, 2026-12-04). The list is
+            // waited on until it is still, then scrolled to the photo,
+            // which is waited on until still, and tapped once.
+            compose.untilStill("messages")
+            compose.onNodeWithTag("messages").performScrollToNode(hasTestTag("picture:ada-103"))
+            compose.untilStill("picture:ada-103")
             compose.onNodeWithTag("picture:ada-103").performClick()
             compose.until("viewer")
             Shots.shot("chat-photo")
             compose.onNodeWithTag("viewer").performClick()
             compose.waitUntilDoesNotExist(hasTestTag("viewer"), 5_000)
 
-            // The attach sheet, the second photo chosen (as the mockups).
+            // The attach sheet: Camera, Photo library, Files (photos come
+            // through the system's photo picker).
             compose.onNodeWithTag("attach").performClick()
             compose.until("attach-sheet")
-            compose.until("recent:scene_food.png")
-            compose.onNodeWithTag("recent:scene_food.png").performClick()
+            for (choice in listOf("attach-camera", "attach-library", "attach-files")) compose.onNodeWithTag(choice).assertExists()
             Shots.shot("attach")
             androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
             compose.waitUntilDoesNotExist(hasTestTag("attach-sheet"), 5_000)

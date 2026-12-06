@@ -13,6 +13,11 @@
 //! (the Keychain, the Android Keystore), reached through [`Secrets`], so
 //! the core never writes a credential to a plain file.
 //!
+//! A kept session belongs to the Hearth that made it: its origin is kept
+//! beside the token, and a core made for another origin never reads the
+//! token (the secret store's names are per app, not per server, so a
+//! change of server must not carry the token along).
+//!
 //! Sync has its own credential: a device token from the device grant
 //! (Hearth's docs/sync-api.md, section 3), approved by the person in the
 //! system browser. The sync engine uses it; browsing uses the app session.
@@ -20,11 +25,13 @@
 mod accounts;
 mod email;
 mod grant;
+mod signing;
 mod web;
 
 pub use accounts::{DavAccount, DavAccountState, DavProfile, ProfileMailbox};
 pub use email::{LinkOutcome, SignInLink, parse_link};
 pub use grant::{DeviceGrant, GrantState};
+pub use signing::{MarkRole, MarkSource, SignBox, SignWith, SignatureMark, Signed, SigningCertificates};
 pub use web::{NativeInfo, ProblemReport, WebTicket};
 
 use hearth_core_api::{Client, Error, types};
@@ -46,6 +53,8 @@ pub trait Secrets: Send + Sync {
 pub mod keys {
     /// The app session's token.
     pub const SESSION: &str = "session";
+    /// The origin of the Hearth the session is for (`https://host`).
+    pub const ORIGIN: &str = "origin";
     /// The signed-in account, as JSON, so the app opens offline.
     pub const ACCOUNT: &str = "account";
     /// The sync device's token (`hsd_...`).
@@ -69,6 +78,28 @@ pub struct Account {
     pub instance_name: String,
     /// The instance's primary colour, `#rrggbb` (theming): an accent only.
     pub primary: String,
+    /// What Office offers this person (Hearth's Boot.office). Default for
+    /// an account kept by a build from before it: Office off until Hearth
+    /// is read again. Boxed: the account rides in the sign-in steps and
+    /// what a start found, which stay small.
+    #[serde(default)]
+    pub office: Box<Office>,
+}
+
+/// Office for one person, as Hearth's boot says it (internal/office,
+/// Capabilities): whether it is on, which extensions open in it and which
+/// of those it edits, and the format of new documents.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Office {
+    /// Office is available to the person.
+    pub enabled: bool,
+    /// Extensions that open in Office (lower case, no dot).
+    pub extensions: Vec<String>,
+    /// Those the editor edits; the rest open read only.
+    pub edit: Vec<String>,
+    /// New documents' format: `ooxml` (docx, xlsx, pptx) or `odf` (odt,
+    /// ods, odp).
+    pub format: String,
 }
 
 /// One app of the launcher.
@@ -97,6 +128,17 @@ impl Account {
                 .collect(),
             instance_name: if theming.name.is_empty() { "Hearth".into() } else { theming.name },
             primary: theming.primary,
+            office: Box::new(
+                b.office
+                    .as_ref()
+                    .map(|o| Office {
+                        enabled: o.enabled,
+                        extensions: o.extensions.clone(),
+                        edit: o.edit.clone(),
+                        format: o.format.clone(),
+                    })
+                    .unwrap_or_default(),
+            ),
         })
     }
 }
@@ -182,7 +224,7 @@ impl Session {
     /// Offline, the account kept from last time is used, so the app opens
     /// signed in with its cache.
     pub async fn restore(&self) -> Result<Restored, Error> {
-        let Some(token) = self.secrets.get(keys::SESSION) else { return Ok(Restored::SignedOut) };
+        let Some(token) = self.kept_token() else { return Ok(Restored::SignedOut) };
         self.api.set_token(Some(token));
         let kept = self.kept_account();
         match self.api.me().await {
@@ -226,11 +268,44 @@ impl Session {
     /// trip). [`Session::restore`] then checks them with Hearth. None when
     /// nothing complete is kept: the app shows sign-in.
     pub fn restore_kept(&self) -> Option<Account> {
-        let token = self.secrets.get(keys::SESSION)?;
+        let token = self.kept_token()?;
         let account = self.kept_account()?;
         self.api.set_token(Some(token));
         *self.account.write().unwrap_or_else(|e| e.into_inner()) = Some(account.clone());
         Some(account)
+    }
+
+    /// The person whose session this device holds for this Hearth: signed
+    /// in now, or as kept. What a sign-out cleans up after (Talk's keys
+    /// are named by person); None for a session kept for another origin,
+    /// which is not this core's to clean.
+    pub fn kept_user(&self) -> Option<i64> {
+        if let Some(a) = self.account() {
+            return Some(a.user_id);
+        }
+        match self.secrets.get(keys::ORIGIN) {
+            Some(kept) if kept != self.api.origin() => None,
+            _ => self.kept_account().map(|a| a.user_id),
+        }
+    }
+
+    /// The kept session's token, only for the Hearth it was made by: a
+    /// token kept for another origin is not read (and not removed: it is
+    /// still that Hearth's session), so it is never sent to a server the
+    /// person did not sign in to. A token kept before origins were (an
+    /// install updated while signed in) is bound to this client's origin
+    /// now, once.
+    fn kept_token(&self) -> Option<String> {
+        let token = self.secrets.get(keys::SESSION)?;
+        let here = self.api.origin();
+        match self.secrets.get(keys::ORIGIN) {
+            Some(kept) if kept == here => Some(token),
+            Some(_) => None,
+            None => {
+                self.secrets.set(keys::ORIGIN, &here);
+                Some(token)
+            }
+        }
     }
 
     /// The account kept by the last sign-in or restore.
@@ -363,6 +438,7 @@ impl Session {
         }
         self.cancel();
         let account = Account::from_boot(&boot).ok_or_else(|| Error::Decode("no user in the answer".into()))?;
+        self.secrets.set(keys::ORIGIN, &self.api.origin());
         self.secrets.set(keys::SESSION, &token);
         self.api.set_token(Some(token));
         self.keep(&account);
@@ -381,7 +457,7 @@ impl Session {
     pub fn forget(&self) {
         self.cancel();
         self.api.set_token(None);
-        for k in [keys::SESSION, keys::ACCOUNT, keys::SYNC_TOKEN, keys::SYNC_DEVICE] {
+        for k in [keys::SESSION, keys::ORIGIN, keys::ACCOUNT, keys::SYNC_TOKEN, keys::SYNC_DEVICE] {
             self.secrets.delete(k);
         }
         *self.account.write().unwrap_or_else(|e| e.into_inner()) = None;

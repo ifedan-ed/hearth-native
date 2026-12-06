@@ -78,40 +78,12 @@ final class HearthUITests: XCTestCase {
         shot("demo", "05-big-scrolled")
         #endif
 
-        // The Library: Hearth's page in the app's frame (the stand-in's
-        // plain page, which shows its path). Notes is native (testNotes);
-        // Talk is Hearth Talk, an app of its own, with no tab here. The
-        // covered foot and back are checked on the Library's page next.
+        // The Library: native (testLibrary has its flows). Talk is Hearth
+        // Talk, an app of its own, with no tab here.
         XCTAssertFalse(app.tabBars.buttons["Talk"].exists || element("nav.talk").exists, "Talk is not Hearth's")
-        for (name, id) in [("Library", "reader")] {
-            if split {
-                sidebar("nav.\(id)")
-            } else {
-                app.tabBars.buttons[name].tap()
-            }
-            wait("web.page")
-            Thread.sleep(forTimeInterval: 2)
-            shot("demo", "06-\(id)")
-        }
-        #if os(iOS)
-        // The page is told the bar over its foot (the tab bar and the home
-        // indicator; the stand-in's page shows it), and the bar's back
-        // walks the page's own history.
-        let inset = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Inset '")).firstMatch
-        XCTAssertTrue(inset.waitForExistence(timeout: 10))
-        let shown = inset.label.dropFirst("Inset ".count).replacingOccurrences(of: "px", with: "")
-        XCTAssertGreaterThan(Int(shown) ?? 0, 0, "covered foot: \(inset.label)")
-        XCTAssertFalse(element("web.back").exists)
-        app.links["Further"].tap()
-        // A tap while the place's page is still loading (its progress line
-        // under the bar) can be lost: once more if nothing followed it
-        // (EAS build 86a6902c, light at the default size).
-        if !element("web.back").waitForExistence(timeout: 8) { app.links["Further"].tap() }
-        wait("web.back")
-        shot("demo", "06-library-further")
-        tap("web.back")
-        XCTAssertTrue(element("web.back").waitForNonExistence(timeout: 10))
-        #endif
+        toLibrary()
+        find("library.row.Harbour Lights")
+        shot("demo", "06-reader")
         // New's New note: Notes with a new note open.
         toFiles()
         #if os(iOS)
@@ -159,12 +131,85 @@ final class HearthUITests: XCTestCase {
         // the grant is decided by polling and the sheet goes once it is.
         wait("sync.connected", timeout: 30)
         shot("demo", "08-connected")
+        #if os(iOS)
+        // The system's "wants to use ... to sign in" question stays until
+        // the sheet has been up three seconds (SystemBrowser.dismiss), so
+        // it can outlast "Connected". The next gesture waits for it to go:
+        // one made while it is closing has XCTest's own alert handling
+        // find it, then lose it, and fail (seen at the largest text).
+        _ = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch.waitForNonExistence(timeout: 10)
+        #endif
 
         reveal("settings.signout")
         press("settings.signout")
         confirmSignOut()
         wait("signin.login")
         shot("demo", "09-signed-out")
+    }
+
+    /// An action by its identifier, in an alert, a dialog or a row's
+    /// swipe. iOS 26 gives an alert action's identifier to the action and
+    /// to the button inside it, and XCUITest's `containing` matches both
+    /// (EAS 183043b2): the matches must all be one control, one inside the
+    /// other (two buttons side by side would be the app's bug, and fail
+    /// here), and the first, the outer, is tapped.
+    private func alertAction(_ within: XCUIElement, _ id: String,
+                             file: StaticString = #filePath, line: UInt = #line) -> XCUIElement {
+        let matches = within.buttons.matching(identifier: id)
+        let first = matches.element(boundBy: 0)
+        XCTAssertTrue(first.waitForExistence(timeout: 10), "no \(id)", file: file, line: line)
+        let frames = matches.allElementsBoundByIndex.map(\.frame)
+        XCTAssertTrue(frames.allSatisfy { frames[0].contains($0) || $0.contains(frames[0]) },
+                      "\(id) is \(frames.count) controls in different places: \(frames)", file: file, line: line)
+        return first
+    }
+
+    /// Notes' folders changed as the web changes them (iPhone's folders):
+    /// a notebook made from the bar, a section renamed from its context
+    /// menu, moved to the top by its swipe, and the new notebook deleted
+    /// after the confirmation.
+    private func folderChanges() {
+        #if os(iOS)
+        tap("notes.folders.new")
+        let alert = app.alerts.firstMatch
+        XCTAssertTrue(alert.waitForExistence(timeout: 10), "the name alert did not appear")
+        alert.textFields.firstMatch.typeText("Garden")
+        shot("notes", "02a-new-notebook")
+        alertAction(alert, "folder.name.save").tap()
+        find("notes.folder.All in Garden")
+        shot("notes", "02b-notebook-made")
+        // Renamed from the context menu (the name is in the field).
+        revealBelowBar("notes.folder.Travel")
+        element("notes.folder.Travel").press(forDuration: 1.2)
+        tap("folder.rename")
+        XCTAssertTrue(alert.waitForExistence(timeout: 10), "the rename alert did not appear")
+        let field = alert.textFields.firstMatch
+        XCTAssertEqual(field.value as? String, "Travel")
+        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 6) + "Trips")
+        alertAction(alert, "folder.name.save").tap()
+        find("notes.folder.Trips")
+        // Moved by the swipe, to the top of Personal.
+        revealBelowBar("notes.folder.Trips")
+        element("notes.folder.Trips").swipeLeft()
+        alertAction(app, "folder.swipe.move").tap()
+        wait("folder.places")
+        shot("notes", "02c-move")
+        tap("folder.place.top")
+        XCTAssertTrue(poll {
+            element("notes.folder.Trips").exists && element("notes.folder.Notes").exists
+                && element("notes.folder.Trips").frame.minY < element("notes.folder.Notes").frame.minY
+        }, "Trips did not move above Notes")
+        // Deleted, after the question.
+        reveal("notes.folder.All in Garden")
+        element("notes.folder.All in Garden").press(forDuration: 1.2)
+        tap("folder.delete")
+        XCTAssertTrue(app.buttons["folder.delete.confirm"].firstMatch.waitForExistence(timeout: 10), "no confirmation")
+        let confirm = alertAction(app, "folder.delete.confirm")
+        shot("notes", "02d-delete")
+        confirm.tap()
+        XCTAssertTrue(poll { !element("notes.folder.All in Garden").exists }, "the notebook is still there")
+        shot("notes", "02e-folders-after")
+        #endif
     }
 
     /// Notes, native: the list grouped by date, the folders, search, a note
@@ -189,6 +234,10 @@ final class HearthUITests: XCTestCase {
             tap("notes.folders.open")
             wait("notes.folders")
             shot("notes", "02-folders")
+            folderChanges()
+            // The deletion left the list scrolled to its end (the largest
+            // text sizes): All Notes is back at its top.
+            revealBelowBar("notes.folder.All Notes")
             tap("notes.folder.All Notes")
             find("note.row.Groceries")
         }
@@ -295,7 +344,171 @@ final class HearthUITests: XCTestCase {
         #endif
     }
 
+    /// A PDF from Files on the PDF screen: its pages, the contents, the
+    /// pages sheet and a search; a pen stroke and a rectangle, undo and
+    /// redo; the form filled field by field; a signature drawn, placed
+    /// and signed; then closed, and the stand-in reads, as the web would,
+    /// the comments, the values and the signing the app made.
+    func testPdf() throws {
+        try requireStandin()
+        continueAfterFailure = true
+        launch(reset: true)
+        signIn("demo", "demo")
+        files()
+        tap("file.Documents")
+        find("file.Harbour form.pdf")
+        tap("file.Harbour form.pdf")
+        wait("pdf.pages", timeout: 20)
+        Thread.sleep(forTimeInterval: 1)
+        shot("pdf", "01-reader")
+
+        // The contents, then the pages.
+        tap("pdf.more")
+        tap("pdf.menu.outline")
+        wait("pdf.outline.1")
+        shot("pdf", "02-outline")
+        tap("pdf.outline.1")
+        tap("pdf.more")
+        tap("pdf.menu.pages")
+        wait("pdf.thumb.1")
+        Thread.sleep(forTimeInterval: 1)
+        shot("pdf", "03-pages")
+        tap("pdf.thumb.0")
+
+        // Search: the hits listed as found.
+        tap("pdf.search")
+        type("pdf.search.field", "harbour office")
+        wait("pdf.hit.1")
+        shot("pdf", "04-search")
+        tap("pdf.hit.1")
+        tap("pdf.search.close")
+
+        // Annotate: a stroke, a rectangle, undo, redo.
+        tap("pdf.annotate")
+        wait("pdf.annotate.bar")
+        let tools = element("pdf.tools")
+        tools.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.15))
+            .press(forDuration: 0.05, thenDragTo: tools.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.18)))
+        tap("pdf.tool.rectangle")
+        tools.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.28))
+            .press(forDuration: 0.05, thenDragTo: tools.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.36)))
+        Thread.sleep(forTimeInterval: 1)
+        shot("pdf", "05-annotate")
+        tap("pdf.undo")
+        tap("pdf.redo")
+        tap("pdf.annotate.done")
+
+        // Fill: the text field, the tick box, a radio button, a choice.
+        tap("pdf.more")
+        tap("pdf.menu.fill")
+        wait("pdf.form.bar")
+        type("pdf.field.text", "Ada")
+        shot("pdf", "06-fill")
+        tap("pdf.field.next")
+        wait("pdf.field.check")
+        // The switch at the row's end (a tap on its middle lands on the label).
+        element("pdf.field.check").coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
+        tap("pdf.field.next")
+        wait("pdf.field.radio.large")
+        tap("pdf.field.radio.large")
+        tap("pdf.field.next")
+        wait("pdf.field.choice")
+        tap("pdf.field.choice")
+        let blue = app.buttons["Blue"].firstMatch
+        if blue.waitForExistence(timeout: 5) { blue.tap() }
+        shot("pdf", "06b-choice")
+        tap("pdf.field.done")
+
+        // Sign: drawn, placed by a press, signed.
+        tap("pdf.more")
+        tap("pdf.menu.sign")
+        wait("pdf.sign.pad")
+        let pad = element("pdf.sign.pad")
+        pad.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.6))
+            .press(forDuration: 0.05, thenDragTo: pad.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.4)))
+        shot("pdf", "07-signature")
+        tap("pdf.sign.use")
+        wait("pdf.sign.bar")
+        element("pdf.pages").coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.7)).tap()
+        shot("pdf", "08-sign-place")
+        tap("pdf.sign.go")
+        XCTAssertTrue(poll(seconds: 30) { !element("pdf.sign.bar").exists }, "not signed")
+
+        // Closed: what the web reads from Hearth.
+        tap("pdf.close")
+        var web = ""
+        XCTAssertTrue(poll(seconds: 30) {
+            web = String(decoding: standinCall("GET", "/standin/pdf?path=/Documents/Harbour%20form.pdf"), as: UTF8.self)
+            return web.contains("\"markId\"") && web.contains("\"name\":[\"Ada\"]")
+        }, "the web does not read the app's changes: \(web)")
+        XCTAssertTrue(web.contains("\"kind\":\"Ink\""), web)
+        XCTAssertTrue(web.contains("\"kind\":\"Square\""), web)
+        XCTAssertTrue(web.contains("\"size\":[\"large\"]"), web)
+        XCTAssertTrue(web.contains("\"colour\":[\"Blue\"]"), web)
+    }
+
     /// A password, then a wrong and a right authenticator code.
+    /// The Copilot: its button leading Home's bar, a question asked, the
+    /// one live line with its step, the Summary while it works and when
+    /// done (no failed step), the answer with its source chip and its
+    /// page's card, the chats, Settings' Show steps.
+    func testCopilot() throws {
+        try requireStandin()
+        continueAfterFailure = true
+        launch(reset: true)
+        signIn("demo", "demo")
+        wait("home")
+        wait("copilot.open")
+        shot("copilot", "01-home-button")
+        // Slow enough that the live line is still there when the
+        // simulator gets to look at it: about 40 s for the whole answer
+        // (typing and tapping alone can take over 10 s here).
+        _ = standinCall("POST", "/standin/copilot", #"{"delay_ms":600}"#)
+        tap("copilot.open")
+        wait("copilot.field")
+        shot("copilot", "02-new-chat")
+        let field = element("copilot.field")
+        field.tap()
+        field.typeText("Make a page from my welcome file")
+        tap("copilot.send")
+        // The live line keeps its own identifier inside its turn (the
+        // turn's once covered it, and this wait failed on every iPhone).
+        wait("copilot.working")
+        XCTAssertFalse(element("copilot.working").label.isEmpty, "the live line has no words")
+        shot("copilot", "03-working")
+        tap("copilot.working")
+        wait("copilot.summary")
+        shot("copilot", "04-summary-live")
+        tap("copilot.summary.close")
+        // Done: the answer replaces the line; Summary among its actions.
+        wait("copilot.summary.open", timeout: 90)
+        XCTAssertFalse(element("copilot.working").exists, "the line stayed after the answer")
+        wait("copilot.answer")
+        // The finished turn's end stays in view: its actions sit above
+        // the field, not under it. At the largest text size the chat
+        // once stopped about 100 pt short, the Summary lay under the
+        // field, and a tap on it reached the field instead (XCUITest
+        // counts an element under the field as hittable, so only its
+        // frame shows this).
+        let summary = element("copilot.summary.open")
+        XCTAssertTrue(poll(seconds: 5) { summary.frame.maxY <= field.frame.minY },
+                      "Summary lies under the field: \(summary.frame) against \(field.frame)")
+        shot("copilot", "05-answer")
+        find("copilot.card.page")
+        // The preview draws the page itself (its button), not a blank box.
+        XCTAssertTrue(app.webViews.buttons["Click me"].firstMatch.waitForExistence(timeout: 10), "the page's preview is blank")
+        shot("copilot", "06-page-card")
+        tap("copilot.summary.open")
+        wait("copilot.summary")
+        shot("copilot", "07-summary")
+        tap("copilot.summary.close")
+        // The chats.
+        if element("copilot.list").waitForExistence(timeout: 3) { tap("copilot.list") }
+        wait("copilot.chats")
+        shot("copilot", "08-chats")
+        _ = standinCall("POST", "/standin/copilot", #"{"delay_ms":25}"#)
+    }
+
     func testTwoFactor() throws {
         try requireStandin()
         launch(reset: true)
@@ -383,11 +596,60 @@ final class HearthUITests: XCTestCase {
         shot("links", "04-get-talk")
         tap("talk.notnow")
         files()
+
+        // The Library's link: its native shelf; a book's: the reader on
+        // iPhone and iPad (the Mac's web reader, as BookOpener says).
+        app.terminate()
+        launch(reset: false, link: "hearth:///files/library")
+        wait("library.list")
+        shot("links", "05-library")
+        app.terminate()
+        launch(reset: false, link: "hearth:///reader/60")
+        #if os(iOS)
+        wait("reader.close", timeout: 20)
+        shot("links", "06-book")
+        tap("reader.close")
+        #else
+        wait("web.done")
+        tap("web.done")
+        #endif
+    }
+
+    /// What the system's search and quick actions open in the app, each
+    /// handed over at start as the app's own link (a tap on one of
+    /// Spotlight's results hands the app that link; Search Hearth and Open
+    /// Recent File follow the same routes): a phrase in Files' search, a
+    /// file opened from outside its list (its folder never listed on this
+    /// device), and a file that is gone.
+    func testSystemActions() throws {
+        try requireStandin()
+        launch(reset: true)
+        signIn("demo", "demo")
+        files()
+        app.terminate()
+
+        launch(reset: false, link: "hearth:///search?q=contr")
+        wait("search.results")
+        wait("file.Contract.pdf")
+        shot("system", "01-search")
+        app.terminate()
+
+        // A PDF opens on the PDF screen, as from its row.
+        launch(reset: false, link: "hearth:///file/Documents/Contract.pdf")
+        wait("pdf.screen", timeout: 20)
+        Thread.sleep(forTimeInterval: 2)
+        shot("system", "02-file")
+        tap("pdf.close")
+        app.terminate()
+
+        launch(reset: false, link: "hearth:///file/Documents/Gone.pdf")
+        wait("files.notice")
+        shot("system", "03-gone")
     }
 
     /// Files' places and search: Recent, Favourites, Shared with you (and
-    /// Add to My files), Shared by you, Links, Offline; a file opened in
-    /// Quick Look; the item menu; the search's results.
+    /// Add to My files), Shared by you, Links, Offline; a PDF opened from
+    /// the item menu (the PDF screen); the search's results.
     func testPlacesAndSearch() throws {
         try requireStandin()
         launch(reset: true)
@@ -398,6 +660,7 @@ final class HearthUITests: XCTestCase {
             Thread.sleep(forTimeInterval: 1.5)
             shot("places", place)
             if place == "sharedWithMe" {
+                checkAddUnderText()
                 tap("place.add.Trip plans")
                 Thread.sleep(forTimeInterval: 1.5)
                 shot("places", "sharedWithMe-added")
@@ -411,7 +674,7 @@ final class HearthUITests: XCTestCase {
         shot("files", "01-menu")
         choose("action.open", "Open")
         Thread.sleep(forTimeInterval: 3)
-        shot("files", "02-quicklook", query: false)
+        shot("files", "02-opened", query: false)
         closePreview()
         wait("file.Contract.pdf")
 
@@ -467,6 +730,307 @@ final class HearthUITests: XCTestCase {
         shot("changes", "07-deleted")
     }
 
+    /// Quick capture and Scan (iPhone and iPad), the pickers and the
+    /// document camera stood in (HEARTH_TEST_UPLOAD, HEARTH_TEST_SCAN):
+    /// words and a picture captured into Quick Notes, offline; a link
+    /// whose page names the note; a capture filed into a notebook by its
+    /// swipe; two pages scanned, two more added, one turned, cropped and
+    /// one deleted, saved as one PDF into Documents.
+    func testCaptureAndScan() throws {
+        try requireStandin()
+        #if os(macOS)
+        throw XCTSkip("Quick capture's camera and Scan are iPhone and iPad's")
+        #else
+        continueAfterFailure = true
+        app = XCUIApplication()
+        app.launchEnvironment["HEARTH_TEST_SCAN"] = "1"
+        launchPrepared(reset: true, upload: true)
+        signIn("demo", "demo")
+        files()
+
+        // Words and a picture, offline: in Quick Notes at once.
+        _ = standinCall("POST", "/standin/network", #"{"up":false}"#)
+        tap("new.menu")
+        choose("new.capture", "Quick capture")
+        wait("capture.sheet")
+        // The tools stay above the keyboard at every text size.
+        #if os(iOS)
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "the sheet opens typing")
+        XCTAssertTrue(element("capture.photos").isHittable, "Photos is under the keyboard")
+        XCTAssertTrue(element("capture.record").isHittable, "Record is under the keyboard")
+        #endif
+        shot("capture", "01-sheet")
+        type("capture.text", "Measure the hall cupboard\nWidth and depth")
+        tap("capture.testpicture")
+        wait("capture.picture")
+        shot("capture", "02-filled")
+        tap("capture.save")
+        _ = standinCall("POST", "/standin/network", #"{"up":true}"#)
+
+        // A link: its page's title becomes the note's.
+        tap("new.menu")
+        choose("new.capture", "Quick capture")
+        type("capture.text", "\(env["HN_STANDIN_ORIGIN"] ?? "")/standin/link")
+        tap("capture.save")
+        toNotes()
+        find("note.row.Measure the hall cupboard")
+        find("note.row.Autumn walk in the hills")
+        shot("capture", "03-listed")
+
+        // Filed into Meetings with the row's swipe (in Quick Notes, a swipe
+        // towards the end).
+        onScreen("note.row.Measure the hall cupboard").swipeRight()
+        let move = app.buttons["Move"].firstMatch
+        if move.waitForExistence(timeout: 3) { move.tap() }
+        tap("move.Meetings")
+        Thread.sleep(forTimeInterval: 2)
+        shot("capture", "04-filed")
+
+        // Scan: two pages, two more, the first turned and cropped, the
+        // last deleted, saved as a PDF. Notes is showing, so Files is
+        // opened by its own tab (files() waits for Home or Files only).
+        toFiles()
+        find("file.Documents")
+        tap("file.Documents")
+        tap("new.menu")
+        choose("new.scan", "Scan")
+        wait("scan.screen", timeout: 20)
+        find("scan.page.2")
+        shot("scan", "01-arrange")
+        element("scan.page.2").press(forDuration: 1.0, thenDragTo: element("scan.page.1"))
+        tap("scan.page.1")
+        choose("scan.rotate", "Rotate")
+        tap("scan.page.1")
+        choose("scan.crop", "Crop")
+        wait("scan.crop.screen")
+        let corner = element("scan.crop.br")
+        // From the handle's middle to a point up and in from it (offsets
+        // in the handle's own size).
+        corner.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            .press(forDuration: 0.1, thenDragTo: corner.coordinate(withNormalizedOffset: CGVector(dx: -3, dy: -4)))
+        shot("scan", "02-crop")
+        tap("scan.crop.done")
+        find("scan.add")
+        tap("scan.add")
+        find("scan.page.4")
+        tap("scan.page.4")
+        choose("scan.delete", "Delete")
+        XCTAssertTrue(element("scan.page.4").waitForNonExistence(timeout: 5))
+        find("scan.name")
+        shot("scan", "03-save")
+        // The field selects its suggested name when touched, so the new
+        // name replaces all of it wherever the touch put the caret (at
+        // the largest text the name fills the field, and the scan was
+        // once saved as "Receipt" plus the old name's tail).
+        replace("scan.name", "Receipt")
+        XCTAssertEqual(element("scan.name").value as? String, "Receipt", "the scan's name after typing it")
+        tap("scan.save")
+        find("file.Receipt.pdf")
+        shot("scan", "04-saved")
+        let pdf = String(decoding: standinCall("GET", "/api/v1/files/content?path=/Documents/Receipt.pdf"), as: UTF8.self)
+        XCTAssertEqual(pdf.components(separatedBy: "/Type /Page ").count - 1, 3, "the PDF's pages")
+        #endif
+    }
+
+    /// Sharing into Hearth from another app, end to end (iPhone and iPad):
+    /// a photo shared from Photos into the Hearth Notes extension with
+    /// a typed title, saved while Hearth cannot be reached; the app then
+    /// shows the page in Quick Notes from the App Group's store (the
+    /// extension's own), sends it, and the server holds the page with its
+    /// picture. ui-tests.sh puts a picture in the simulator's Photos.
+    func testShareFromPhotos() throws {
+        try requireStandin()
+        #if os(macOS)
+        throw XCTSkip("the share extension is iPhone and iPad's")
+        #else
+        launch(reset: true)
+        signIn("demo", "demo")
+        files()
+        app.terminate()
+
+        // Saved offline: only the shared store holds it.
+        _ = standinCall("POST", "/standin/network", #"{"up":false}"#)
+        let photos = XCUIApplication(bundleIdentifier: "com.apple.mobileslideshow")
+        photos.launch()
+        dismissWelcome(photos)
+        // Photos' "What's New" sheet comes up only once its library has
+        // loaded, later than the welcome check looks (59a649ca: it stayed
+        // over the grid and the tap went under it): waited for and closed.
+        let whatsNew = photos.buttons["Continue"].firstMatch
+        if whatsNew.waitForExistence(timeout: 10) {
+            shot("share", "00-photos-whats-new")
+            whatsNew.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            XCTAssertTrue(whatsNew.waitForNonExistence(timeout: 10), "Photos' What's New did not close")
+        }
+        // A picture opened: the newest one that can be touched. Photos'
+        // grid reports pictures under its floating bars as not hittable
+        // (a tap there would land on the bar), so the last hittable one is
+        // taken; failing that, the newest by its middle point.
+        let pictures = photos.images.matching(NSPredicate(format: "label BEGINSWITH 'Photo'"))
+        if !pictures.firstMatch.waitForExistence(timeout: 20) { shot("share", "failed-no-photo") }
+        XCTAssertTrue(pictures.firstMatch.exists, "Photos shows no picture")
+        let all = pictures.allElementsBoundByIndex
+        if let touchable = all.last(where: { $0.isHittable }) {
+            touchable.tap()
+        } else if let newest = all.last {
+            newest.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        }
+        XCTAssertTrue(systemButton(photos, ["Share"], timeout: 15), "no Share in Photos")
+
+        // The extension in the share sheet's row of apps, or under More.
+        // iOS names a share extension by its app (since iOS 13: "Hearth",
+        // with the app's icon), not by the extension's own display name;
+        // the app itself is no target for a photo (its document types are
+        // office files), and the sheet that opens below proves it is ours.
+        let target = shareTarget(in: photos)
+        if !target.exists { shot("share", "failed-no-target") }
+        XCTAssertTrue(target.exists, "the share sheet offers no Hearth")
+        shot("share", "01-sheet")
+        target.tap()
+
+        // The extension's sheet, with the picture.
+        let text = inShare("capture.text", photos)
+        if !text.waitForExistence(timeout: 30) { shot("share", "failed-no-capture") }
+        XCTAssertTrue(text.exists, "the extension's sheet did not open")
+        XCTAssertTrue(inShare("capture.picture", photos).waitForExistence(timeout: 10), "the shared picture is not in the sheet")
+        text.tap()
+        text.typeText("Shared from Photos")
+        shot("share", "02-capture")
+        inShare("capture.save", photos).tap()
+        XCTAssertTrue(text.waitForNonExistence(timeout: 20), "the extension's sheet did not close")
+        XCTAssertTrue(notePage("Shared from Photos").isEmpty, "the page reached the server while it was offline")
+
+        // In the app, from the App Group's store; then sent.
+        launch(reset: false)
+        files()
+        toNotes()
+        find("note.row.Shared from Photos")
+        shot("share", "03-in-hearth")
+        _ = standinCall("POST", "/standin/network", #"{"up":true}"#)
+        // Notes' refresh sends what waits.
+        app.terminate()
+        launch(reset: false)
+        files()
+        toNotes()
+        var page: [String: Any] = [:]
+        let deadline = Date().addingTimeInterval(60)
+        while Date() < deadline {
+            page = notePage("Shared from Photos")
+            if String(describing: page["doc"] ?? "").contains("image") { break }
+            Thread.sleep(forTimeInterval: 2)
+        }
+        XCTAssertEqual((page["section"] as? [String: Any])?["name"] as? String, "Quick Notes", "the page on the server")
+        XCTAssertTrue(String(describing: page["doc"] ?? "").contains("image"), "the page's picture on the server")
+        #endif
+    }
+
+    #if os(iOS)
+    /// The share sheet's Hearth (the extension, named by its app): in its
+    /// row of apps (swiped along),
+    /// else in More's list.
+    private func shareTarget(in host: XCUIApplication) -> XCUIElement {
+        let sheet = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let named = NSPredicate(format: "label == 'Hearth'")
+        let target = { () -> XCUIElement in
+            let mine = host.descendants(matching: .any).matching(named).firstMatch
+            return mine.exists ? mine : sheet.descendants(matching: .any).matching(named).firstMatch
+        }
+        _ = host.descendants(matching: .any).matching(named).firstMatch.waitForExistence(timeout: 10)
+        // The row of apps, found by an app the simulator always offers.
+        let row = host.descendants(matching: .any)
+            .matching(NSPredicate(format: "label IN {'Messages', 'Mail', 'Notes', 'Reminders', 'Freeform'}")).firstMatch
+        for _ in 0..<4 where !(target().exists && target().isHittable) && row.exists { row.swipeLeft() }
+        if target().exists && target().isHittable { return target() }
+        systemButton(host, ["More"], timeout: 5)
+        _ = target().waitForExistence(timeout: 10)
+        return target()
+    }
+
+    /// An element of the share extension's sheet: shown inside the app
+    /// that shared, or as the extension's own.
+    private func inShare(_ id: String, _ host: XCUIApplication) -> XCUIElement {
+        let hosted = host.descendants(matching: .any).matching(identifier: id).firstMatch
+        if hosted.waitForExistence(timeout: 3) { return hosted }
+        return XCUIApplication(bundleIdentifier: "com.danvics.hearth.share").descendants(matching: .any)
+            .matching(identifier: id).firstMatch
+    }
+    #endif
+
+    /// The server's page titled `title` (the stand-in's search, then the
+    /// page), or empty when it has none.
+    private func notePage(_ title: String) -> [String: Any] {
+        let q = title.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? title
+        let hits = (try? JSONSerialization.jsonObject(with: standinCall("GET", "/api/v1/notes/search?q=\(q)"))) as? [String: Any]
+        guard let id = (hits?["pages"] as? [[String: Any]])?.first(where: { $0["title"] as? String == title })?["id"] as? String
+        else { return [:] }
+        return (try? JSONSerialization.jsonObject(with: standinCall("GET", "/api/v1/notes/pages/\(id)"))) as? [String: Any] ?? [:]
+    }
+
+    /// Office around its editor: a new document named on New's sheet and
+    /// opened in Office; a new Typst letter from Hearth's template, opened
+    /// in its editor; a document "another app" hands over (the test seam's
+    /// Inbox file), put in a folder picked on its sheet and opened.
+    func testOffice() throws {
+        executionTimeAllowance = 300
+        try requireStandin()
+        app = XCUIApplication()
+        app.launchEnvironment["HEARTH_TEST_HANDOVER"] = "Minutes.docx"
+        launchPrepared(reset: true)
+        signIn("demo", "demo")
+
+        // Handed over: offered My files; Documents picked, then Open.
+        wait("office.import.name", timeout: 30)
+        shot("office", "01-open-in")
+        tap("office.import.folder")
+        #if os(macOS)
+        choose("", "Documents")
+        #else
+        // The picker's menu item: the one on top (a folder row of that name
+        // may lie under the sheet).
+        let item = app.buttons.matching(NSPredicate(format: "label == 'Documents'"))
+        XCTAssertTrue(item.firstMatch.waitForExistence(timeout: 5), "the folder menu did not open")
+        let shown = item.allElementsBoundByIndex.last(where: \.isHittable)
+        XCTAssertNotNil(shown, "Documents is not in the folder menu")
+        shown?.tap()
+        #endif
+        shot("office", "02-open-in-folder")
+        tap("office.import.open")
+        wait("web.done", timeout: 30)
+        Thread.sleep(forTimeInterval: 2)
+        shot("office", "03-open-in-opened")
+        tap("web.done")
+
+        files()
+        tap("new.menu")
+        shot("office", "04-new-menu")
+        choose("new.office.document", "New document")
+        wait("office.new.name")
+        type("office.new.name", "Plan")
+        XCTAssertEqual(element("office.new.file").label, "Plan.docx")
+        shot("office", "05-new-document")
+        tap("office.new.create")
+        wait("web.done", timeout: 30)
+        Thread.sleep(forTimeInterval: 2)
+        shot("office", "06-new-opened")
+        tap("web.done")
+
+        tap("new.menu")
+        choose("new.typst", "New Typst document")
+        wait("typst.new.template")
+        app.segmentedControls["typst.new.template"].buttons["Letter"].tap()
+        XCTAssertEqual(element("typst.new.file").label, "Letter.typ")
+        shot("office", "07-new-typst")
+        tap("typst.new.create")
+        wait("web.done", timeout: 30)
+        Thread.sleep(forTimeInterval: 2)
+        shot("office", "08-typst-opened")
+        tap("web.done")
+        // Both made in My files: among nine rows there, below the fold at
+        // the largest text, where the list has not made their rows yet.
+        find("file.Letter.typ")
+        find("file.Plan.docx")
+    }
+
     /// An upload (the test seam's file, as a picked one), the same name
     /// again: a conflict in Transfers, kept both.
     func testUploadConflict() throws {
@@ -488,8 +1052,8 @@ final class HearthUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 3)
         shot("upload", "03-kept-both")
         tap("transfers.done")
-        let copy = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'file.Test upload (conflict'")).firstMatch
-        XCTAssertTrue(copy.waitForExistence(timeout: 15), "no conflict copy")
+        let copy = app.descendants(matching: .any)["file.Test upload (2).txt"]
+        XCTAssertTrue(copy.waitForExistence(timeout: 15), "no copy named as the web names it")
         shot("upload", "04-conflict-copy")
     }
 
@@ -709,7 +1273,134 @@ final class HearthUITests: XCTestCase {
         tap("note.row.Groceries")
         wait("note.text")
         Thread.sleep(forTimeInterval: 2)
+        // The Library on the device for its budgets: the shelf read, and
+        // the book opened once (kept with its chapters' text and bytes).
+        #if os(iOS)
+        if element("note.done").exists { tap("note.done") }
+        if !split { app.navigationBars.buttons.element(boundBy: 0).tap() }
+        #endif
+        toLibrary()
+        find("library.row.Harbour Lights")
+        #if os(iOS)
+        tap("library.row.Harbour Lights")
+        XCTAssertTrue(poll(seconds: 20) { value("reader.place").hasPrefix("She stood") })
+        tap("reader.close")
+        wait("library.list")
+        #endif
+        Thread.sleep(forTimeInterval: 2)
         app.terminate()
+    }
+
+    /// The Library: the shelf from the stand-in (Continue reading, the
+    /// kinds' picker, a shelf's chip, a file's menu, the shelves), then
+    /// (iPhone and iPad) the book opened at its place, "She stood and
+    /// watched it", read aloud from that sentence on, the sentence read
+    /// advancing; Contents and Aa; closed back to the shelf.
+    func testLibrary() throws {
+        try requireStandin()
+        continueAfterFailure = true
+        launch(reset: true)
+        signIn("demo", "demo")
+        wait("home")
+        toLibrary()
+        find("library.row.Harbour Lights")
+        find("library.row.Field Guide")
+        wait("library.continue.Harbour Lights")
+        Thread.sleep(forTimeInterval: 1)
+        shot("library", "01-shelf")
+
+        // PDFs only, then a shelf's chip (from the shelf's top: at the
+        // largest text, finding the rows scrolled the picker away).
+        libraryTop()
+        segment("PDFs")
+        XCTAssertTrue(element("library.row.Harbour Lights").waitForNonExistence(timeout: 5))
+        XCTAssertTrue(element("library.row.Field Guide").exists)
+        segment("All")
+        tap("library.shelf.Stories")
+        XCTAssertTrue(element("library.row.Field Guide").waitForNonExistence(timeout: 5))
+        find("library.row.Harbour Lights")
+        shot("library", "02-shelf-chip")
+        tap("library.shelf.all")
+
+        // A file's menu, and the shelves sheet.
+        #if os(macOS)
+        element("library.row.Harbour Lights").rightClick()
+        #else
+        find("library.row.Harbour Lights")
+        onScreen("library.row.Harbour Lights").press(forDuration: 1.0)
+        #endif
+        wait("library.offline")
+        shot("library", "03-menu")
+        closeMenu()
+        tap("library.shelves")
+        wait("shelves.sheet")
+        shot("library", "04-shelves")
+        #if os(iOS)
+        app.swipeDown(velocity: .fast)
+        #else
+        app.typeKey(.escape, modifierFlags: [])
+        #endif
+
+        #if os(iOS)
+        // The book, at its place: the paragraph on screen, and the first
+        // words the page reports.
+        tap("library.continue.Harbour Lights")
+        wait("reader.place", timeout: 20)
+        let quay = app.webViews.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'She stood and watched it'")).firstMatch
+        XCTAssertTrue(quay.waitForExistence(timeout: 20), "the place's paragraph")
+        XCTAssertTrue(poll(seconds: 20) { value("reader.place").hasPrefix("She stood and watched it") },
+                      "opened at \(value("reader.place"))")
+        XCTAssertTrue(app.frame.contains(CGPoint(x: quay.frame.midX, y: quay.frame.minY + 4)), "the place is on screen")
+        // At the page's top, where Readium puts a place it moved to (not
+        // merely somewhere on screen): the move waited for the page's
+        // layout, not a fixed delay.
+        XCTAssertLessThan(quay.frame.minY, app.frame.height / 3, "the place is at the page's top")
+        shot("library", "05-reader")
+
+        // Read aloud: from that sentence, then on to the next.
+        tap("reader.aloud")
+        XCTAssertTrue(poll(seconds: 20) { value("aloud.piece").hasPrefix("She stood and watched it") },
+                      "read aloud began at \(value("aloud.piece"))")
+        wait("aloud.bar")
+        shot("library", "06-aloud")
+        let first = value("aloud.piece")
+        XCTAssertTrue(poll(seconds: 40) { !value("aloud.piece").isEmpty && value("aloud.piece") != first },
+                      "read aloud did not move on from \(first)")
+        tap("aloud.next")
+        shot("library", "07-aloud-next")
+        tap("aloud.stop")
+        XCTAssertTrue(element("aloud.bar").waitForNonExistence(timeout: 5))
+
+        // Contents: to chapter two.
+        tap("reader.contents")
+        wait("contents.2")
+        shot("library", "08-contents")
+        tap("contents.2")
+        XCTAssertTrue(poll(seconds: 15) { value("reader.place").hasPrefix("Two: The Lamp") || value("reader.place").hasPrefix("On the third night") },
+                      "jumped to \(value("reader.place"))")
+        let two = app.webViews.staticTexts.matching(
+            NSPredicate(format: "label BEGINSWITH 'Two: The Lamp' OR label BEGINSWITH 'On the third night'")).firstMatch
+        XCTAssertTrue(two.waitForExistence(timeout: 10), "chapter two's opening")
+        XCTAssertTrue(app.frame.contains(CGPoint(x: two.frame.midX, y: two.frame.minY + 4)), "chapter two is on screen")
+        shot("library", "09-chapter-two")
+        tap("reader.display")
+        wait("display.larger")
+        shot("library", "10-display")
+        app.swipeDown(velocity: .fast)
+        let left = value("reader.place")
+        tap("reader.close")
+        wait("library.list")
+        shot("library", "11-shelf-after")
+
+        // Opened again: at the words it was left at (the place saved on
+        // closing is the first words shown, not the paragraph before).
+        tap("library.continue.Harbour Lights")
+        wait("reader.place", timeout: 20)
+        XCTAssertTrue(poll(seconds: 20) { !left.isEmpty && value("reader.place") == left },
+                      "left at \(left), opened again at \(value("reader.place"))")
+        tap("reader.close")
+        wait("library.list")
+        #endif
     }
 
     /// Contacts and Calendar: the offer after sign-in, Settings' row and
@@ -985,14 +1676,14 @@ final class HearthUITests: XCTestCase {
             goTo("myFiles")
             tap("file.Documents")
             tap("file.Letters")
-            // Two deep, then another folder's row, a place, Home, a web place (the Library).
+            // Two deep, then another folder's row, a place, Home, the Library.
             sidebar("place./Documents")
             wait("file.Contract.pdf")
             sidebar("place.recent")
             sidebar("nav.home")
             wait("home")
             sidebar("nav.reader")
-            wait("web.page")
+            wait("library.list")
             XCTAssertEqual(app.state, .runningForeground, "round \(round): the app went down")
         }
         shot("split", "01-after-switches")
@@ -1020,12 +1711,8 @@ final class HearthUITests: XCTestCase {
         tap("file.Notes")
         wait("file.Shopping.txt", timeout: 30)
         shot("live", "02-notes")
-        if split {
-            sidebar("nav.reader")
-        } else {
-            app.tabBars.buttons["Library"].tap()
-        }
-        wait("web.page", timeout: 30)
+        toLibrary()
+        wait("library.list", timeout: 30)
     }
 
     /// The App Store's screenshots (ci/apple/store-shots.sh), light mode,
@@ -1211,6 +1898,21 @@ final class HearthUITests: XCTestCase {
         e.tap()
     }
 
+    /// Shared with you at the largest text: Add to My files lies under its
+    /// row's name, and its label is on one line (the button is less than
+    /// twice the height of the one-line name, which is in the same font).
+    /// Beside the text it broke its label a letter or two per line.
+    private func checkAddUnderText(file: StaticString = #filePath, line: UInt = #line) {
+        #if os(iOS)
+        guard env["HN_TEXT"] == "xxxl" else { return }
+        let add = element("place.add.Trip plans")
+        let name = app.staticTexts["Trip plans"].firstMatch
+        XCTAssertTrue(add.waitForExistence(timeout: 10) && name.exists, "Trip plans' row did not appear", file: file, line: line)
+        XCTAssertGreaterThanOrEqual(add.frame.minY, name.frame.maxY, "Add to My files is not under the name", file: file, line: line)
+        XCTAssertLessThan(add.frame.height, 2 * name.frame.height, "Add to My files' label is not on one line", file: file, line: line)
+        #endif
+    }
+
     /// Waits for an element a lazy list may not have made yet: scrolls
     /// down between looks (the largest text sizes).
     private func find(_ id: String, file: StaticString = #filePath, line: UInt = #line) {
@@ -1244,7 +1946,10 @@ final class HearthUITests: XCTestCase {
         if !e.waitForExistence(timeout: 5) { find(id) }
         XCTAssertTrue(e.exists, "\(id) did not appear")
         scrollTo(e)
-        e.tap()
+        // A field that already has the keyboard is typed into as it is: a
+        // tap there would drop the selection the app made (a suggested
+        // name selected so typing replaces it).
+        if (e.value(forKey: "hasKeyboardFocus") as? Bool) != true { e.tap() }
         e.typeText(text)
     }
 
@@ -1287,6 +1992,23 @@ final class HearthUITests: XCTestCase {
             app.swipeUp()
             #endif
         }
+    }
+
+    /// Scrolls toward the list's top until the element is made and lies
+    /// whole below the navigation bar. At the largest text sizes a row
+    /// scrolled under the bar still counts as hittable, but a touch there
+    /// reaches the bar (EAS c82f3bff: Travel's long press opened no menu;
+    /// ebe9fb97: All Notes had scrolled out of the list).
+    private func revealBelowBar(_ id: String) {
+        #if os(iOS)
+        let e = element(id)
+        let bar = app.navigationBars.firstMatch
+        for _ in 0..<8 {
+            let top = bar.exists ? bar.frame.maxY : app.frame.minY
+            if e.exists, e.isHittable, e.frame.minY >= top { return }
+            app.swipeDown()
+        }
+        #endif
     }
 
     /// Hands a link to the app through the system, as another app would
@@ -1553,9 +2275,10 @@ final class HearthUITests: XCTestCase {
         field.typeText(text)
     }
 
-    /// Closes Quick Look (Done on iOS; on the Mac its panel takes no
-    /// synthesized keys, so the app is started again, signed in, and
-    /// Documents opened unless `signedInAgain` is false).
+    /// Closes Quick Look or the PDF screen (Done or Close on iOS; on the
+    /// Mac Quick Look's panel takes no synthesized keys, so the app is
+    /// started again, signed in, and Documents opened unless
+    /// `signedInAgain` is false).
     private func closePreview(signedInAgain: Bool = true) {
         #if os(macOS)
         app.terminate()
@@ -1564,6 +2287,9 @@ final class HearthUITests: XCTestCase {
         files()
         tap("file.Documents")
         #else
+        // A PDF opens on Hearth's PDF screen, whose button is Close.
+        let close = app.buttons["pdf.close"].firstMatch
+        if close.exists { close.tap(); return }
         let done = app.buttons["Done"].firstMatch
         if done.waitForExistence(timeout: 5) { done.tap() } else { app.swipeDown() }
         #endif
@@ -1591,6 +2317,41 @@ final class HearthUITests: XCTestCase {
     /// To Home: its tab on a phone, the sidebar's first item.
     /// Opens Notes: its tab on phones, the sidebar's item on iPad and the
     /// Mac.
+    /// To the Library: its tab on phones, its sidebar row elsewhere.
+    private func toLibrary() {
+        if split {
+            sidebar("nav.reader")
+        } else {
+            app.tabBars.buttons["Library"].tap()
+        }
+        wait("library.list")
+    }
+
+    /// The shelf's top, its picker on screen: the list swiped back down
+    /// when a row found below the fold scrolled it away.
+    private func libraryTop() {
+        #if os(iOS)
+        let all = app.segmentedControls.buttons["All"].firstMatch
+        for _ in 0..<6 where !(all.exists && all.isHittable) {
+            element("library.list").swipeDown()
+        }
+        #endif
+    }
+
+    /// A segmented picker's choice (radio buttons on the Mac).
+    private func segment(_ label: String) {
+        #if os(macOS)
+        app.radioButtons[label].firstMatch.tap()
+        #else
+        app.segmentedControls.buttons[label].firstMatch.tap()
+        #endif
+    }
+
+    /// An element's accessibility value (the reader's probes).
+    private func value(_ id: String) -> String {
+        element(id).value as? String ?? ""
+    }
+
     private func toNotes() {
         if split {
             sidebar("nav.notes")

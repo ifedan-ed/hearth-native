@@ -25,6 +25,12 @@
         "HN_EAS_JOB": "talk-iphone"
       }
     },
+    "talk-ipad": {
+      "extends": "apple",
+      "env": {
+        "HN_EAS_JOB": "talk-ipad"
+      }
+    },
     "full-iphone": {
       "extends": "apple",
       "env": {

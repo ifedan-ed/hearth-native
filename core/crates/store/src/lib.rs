@@ -19,9 +19,12 @@
 //! choices on the device), sort (the orders rows are read in) and dav
 //! (the contacts', calendars' and tasks' last agreed versions, for the
 //! system adapters), talk (Talk's rooms and sealed messages, the room
-//! keys sealed, the outbox) and notes (notebooks, pages, opened pages'
+//! keys sealed, the outbox), notes (notebooks, pages, opened pages'
 //! documents and co-editing states, their changes waiting, pins, search's
-//! words).
+//! words), copilot (the Copilot's chats and each opened chat's turns),
+//! tasks (task lists and sections, tasks, the Inbox, the changes waiting)
+//! and reader (the Library's shelf and shelves, opened files' reader
+//! state, chapters' text, places waiting for Hearth).
 
 use rusqlite::Connection;
 use std::path::Path;
@@ -29,24 +32,30 @@ use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 mod copies;
+mod copilot;
 mod dav;
 mod entries;
 mod lists;
 mod notes;
 mod pending;
+mod reader;
 mod settings;
 mod sort;
 mod talk;
+mod tasks;
 mod transfers;
 
 pub use copies::Copy;
+pub use copilot::CopilotChatRow;
 pub use dav::{DavItem, DavSaved, DavState};
 pub use entries::{Changes, Listing};
 pub use lists::ListRow;
 pub use notes::{NoteBody, NoteBook, NoteListed, NoteOut, NotePageRow, NoteScope, NoteSection};
 pub use pending::{Pending, PendingOp};
+pub use reader::{ReaderItem, ReaderPlace, ReaderShelf};
 pub use sort::{Sort, SortKey};
 pub use talk::{TalkMemberRow, TalkMessageRow, TalkOutboxRow, TalkPersonRow, TalkRoomRow};
+pub use tasks::{TaskListRow, TaskOut, TaskRecord, TaskSettingsRow};
 pub use transfers::{NewTransfer, Step, Transfer, TransferKind, TransferState};
 
 /// The migrations, in order. A new one is a new file and a new line.
@@ -57,7 +66,10 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0004_sort_settings.sql"),
     include_str!("../migrations/0005_talk.sql"),
     include_str!("../migrations/0006_notes.sql"),
-    include_str!("../migrations/0007_talk_standard.sql"),
+    include_str!("../migrations/0007_copilot.sql"),
+    include_str!("../migrations/0008_tasks.sql"),
+    include_str!("../migrations/0009_reader.sql"),
+    include_str!("../migrations/0010_talk_standard.sql"),
 ];
 
 /// A store error: SQLite's, said plainly.

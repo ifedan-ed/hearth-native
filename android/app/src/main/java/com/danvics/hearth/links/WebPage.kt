@@ -108,7 +108,9 @@ fun WebPage(
     val imeUp = WindowInsets.isImeVisible
     val root = LocalView.current.rootView
     Column(Modifier.fillMaxSize().background(ground)) {
-        HearthTopBar(title, onBack = back, actions = actions)
+        // The main places' leading button (the Copilot's), once the page
+        // has started as before it (WebScreen); none elsewhere.
+        HearthTopBar(title, onBack = back, lead = com.danvics.hearth.ui.LocalLeadButton.current, actions = actions)
         Box(Modifier.fillMaxWidth().height(2.dp)) {
             if (place.loading) LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp), color = accent, trackColor = ground)
         }
@@ -144,8 +146,9 @@ fun WebPage(
     }
 }
 
-/** The path of the page a web screen shows, in its semantics: not read
- *  aloud (no accessibility role reads a custom key); for the UI tests. */
+/** The address of the page a web screen shows (path and query,
+ *  WebPlace.path), in its semantics: not read aloud (no accessibility
+ *  role reads a custom key); for the UI tests. */
 val WebPath = SemanticsPropertyKey<String>("WebPath")
 var SemanticsPropertyReceiver.webPath by WebPath
 

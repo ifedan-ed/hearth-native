@@ -374,6 +374,13 @@ impl Talk {
         self.streams.push((user, tx));
     }
 
+    /// Ends every open event stream (the network went: main.rs).
+    pub(crate) fn end_streams(&mut self) {
+        for (_, tx) in self.streams.drain(..) {
+            let _ = tx.send(crate::END_STREAM.into());
+        }
+    }
+
     fn room_view(&self, r: &Room, user: i64) -> Value {
         let lines: Vec<&Msg> = r.messages.iter().filter(|m| m.kind == kind::MESSAGE && m.reference == 0).collect();
         let read = r.reads.get(&user).copied().unwrap_or(0);

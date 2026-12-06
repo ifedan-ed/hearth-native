@@ -6,10 +6,16 @@
 	     are generated from the build settings (GENERATE_INFOPLIST_FILE). -->
 	<key>HearthOrigin</key>
 	<string>$(HEARTH_ORIGIN)</string>
+	<key>HearthPublicHost</key>
+	<string>$(HEARTH_PUBLIC_HOST)</string>
 	<key>HearthKeychainGroup</key>
 	<string>$(HEARTH_KEYCHAIN_GROUP)</string>
 	<key>HearthAppGroup</key>
 	<string>$(HEARTH_APP_GROUP)</string>
+	<!-- The Keychain group the app handoff's answer passes through to
+	     Hearth Talk (Shared/HandoffBox.swift). -->
+	<key>HearthHandoffGroup</key>
+	<string>$(HANDOFF_KEYCHAIN_GROUP)</string>
 	<!-- The data folder's name in the App Group (Hearth Talk's is "Talk"). -->
 	<key>HearthDataFolder</key>
 	<string>Hearth</string>
@@ -31,10 +37,17 @@
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>fetch</string>
+		<!-- Read aloud goes on with the screen locked (Library). -->
+		<string>audio</string>
 	</array>
 	<!-- The camera for uploads (iPhone and iPad). -->
 	<key>NSCameraUsageDescription</key>
 	<string>Take photos and videos to upload to Hearth.</string>
+	<!-- Quick capture's voice notes, written out on the device. -->
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Record voice notes for Quick capture.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Write out a voice note's words on this device.</string>
 	<!-- The app's own scheme: Hearth's paths (hearth:///files/all/Docs),
 	     for tests and the simulators, where universal links do not verify. -->
 	<key>CFBundleURLTypes</key>
@@ -45,6 +58,46 @@
 			<key>CFBundleURLSchemes</key>
 			<array>
 				<string>hearth</string>
+			</array>
+		</dict>
+	</array>
+	<!-- "Open in Hearth" for the office documents Hearth's Office edits
+	     (Maintainer, 2026-12-04; docs/decisions.md): the system hands the app
+	     a copy (not in place), which goes into a folder of Hearth's and
+	     opens in Office. Only these kinds: no other file is taken. The
+	     list matches FileEntry.office in HearthKit. -->
+	<key>CFBundleDocumentTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>Office document</string>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>LSHandlerRank</key>
+			<string>Alternate</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>org.openxmlformats.wordprocessingml.document</string>
+				<string>org.openxmlformats.wordprocessingml.document.macroenabled</string>
+				<string>org.openxmlformats.wordprocessingml.template</string>
+				<string>com.microsoft.word.doc</string>
+				<string>org.oasis-open.opendocument.text</string>
+				<string>org.oasis-open.opendocument.text-template</string>
+				<string>public.rtf</string>
+				<string>org.openxmlformats.spreadsheetml.sheet</string>
+				<string>org.openxmlformats.spreadsheetml.sheet.macroenabled</string>
+				<string>org.openxmlformats.spreadsheetml.template</string>
+				<string>com.microsoft.excel.xls</string>
+				<string>org.oasis-open.opendocument.spreadsheet</string>
+				<string>org.oasis-open.opendocument.spreadsheet-template</string>
+				<string>public.comma-separated-values-text</string>
+				<string>org.openxmlformats.presentationml.presentation</string>
+				<string>org.openxmlformats.presentationml.presentation.macroenabled</string>
+				<string>org.openxmlformats.presentationml.template</string>
+				<string>org.openxmlformats.presentationml.slideshow</string>
+				<string>com.microsoft.powerpoint.ppt</string>
+				<string>org.oasis-open.opendocument.presentation</string>
+				<string>org.oasis-open.opendocument.presentation-template</string>
 			</array>
 		</dict>
 	</array>

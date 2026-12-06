@@ -19,9 +19,14 @@
 //! goes, not only the session); a wrong password or code is an ordinary
 //! [`Error::Api`]. Network trouble is [`Error::Offline`], never a sign-out:
 //! the apps stay signed in until the person signs out.
+//!
+//! Files' bytes (uploads, an upload's chunks, downloads and their ranges)
+//! go on a client of their own, over [`BULK_TRANSPORT`]: HTTP/1.1, one
+//! connection per request in flight. Calls, the event stream and
+//! everything else stay on the main client (HTTP/2 where Hearth offers it).
 
 use std::path::Path;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
@@ -82,11 +87,46 @@ pub struct AppId {
     pub build: u32,
 }
 
+/// How files' bytes travel to and from Hearth (the bulk client's protocol).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BulkTransport {
+    /// HTTP/1.1 only: each request in flight on a TCP connection of its
+    /// own, so the receiver's buffers (the kernel's, grown as the line
+    /// asks) are the only window.
+    Http1,
+    /// HTTP/2 with these receive windows (bytes) for what the core
+    /// downloads; an upload's window is the server's to give, never these.
+    /// For measurements only: the apps use [`BULK_TRANSPORT`].
+    Http2 {
+        /// The window of one stream (one download or range).
+        stream_window: u32,
+        /// The window of the connection, shared by its streams.
+        connection_window: u32,
+    },
+}
+
+/// The bulk transport the apps use: HTTP/1.1, chosen by measurement
+/// (Hearth behind Caddy 2.11, 1 Gbit line, 150 ms round trip;
+/// docs/decisions.md, "Files' bytes over HTTP/1.1"):
+///   - uploads over HTTP/2 are held by the server's receive window (Go's
+///     HTTP/2 server: 1 MiB per connection, shared by its streams), so a
+///     chunked upload moved 6.8 MB/s however many chunks went at once;
+///     over HTTP/1.1 each chunk has its own connection and window, and six
+///     at once moved 47 to 50 MB/s;
+///   - downloads over HTTP/2 share one connection (and its congestion
+///     window): four ranges at once moved 27 MB/s, the same as one stream,
+///     where four over HTTP/1.1 moved 49 MB/s; and HTTP/2's default 2 MiB
+///     window of this client held one stream to 2 MiB a round trip.
+pub const BULK_TRANSPORT: BulkTransport = BulkTransport::Http1;
+
 /// A client of one Hearth. Cheap to clone; clones share the connection
-/// pool and the token.
+/// pools and the token.
 #[derive(Clone)]
 pub struct Client {
+    /// Calls and the event stream.
     http: reqwest::Client,
+    /// Files' bytes: uploads, chunks, downloads, ranges ([`BULK_TRANSPORT`]).
+    bulk: reqwest::Client,
     base: url::Url,
     app: String,
     token: Arc<RwLock<Option<String>>>,
@@ -96,17 +136,60 @@ pub struct Client {
 impl Client {
     /// A client for the Hearth at `origin` (`https://hearth.example`).
     pub fn new(origin: &str, app: &AppId) -> Result<Self, Error> {
+        Self::build(origin, app, BULK_TRANSPORT, None)
+    }
+
+    /// A client whose files' bytes go over `bulk` and that also trusts the
+    /// certificate authority `root_pem` (a test server's, a measuring rig's
+    /// own): for tests and measurements only, never the apps.
+    #[cfg(any(test, feature = "measure"))]
+    pub fn for_measurement(
+        origin: &str,
+        app: &AppId,
+        bulk: BulkTransport,
+        root_pem: Option<&[u8]>,
+    ) -> Result<Self, Error> {
+        let root = root_pem
+            .map(reqwest::Certificate::from_pem)
+            .transpose()
+            .map_err(|e| Error::Decode(format!("root certificate: {e}")))?;
+        Self::build(origin, app, bulk, root)
+    }
+
+    /// The two clients: calls, and files' bytes over `bulk`.
+    fn build(
+        origin: &str,
+        app: &AppId,
+        bulk: BulkTransport,
+        root: Option<reqwest::Certificate>,
+    ) -> Result<Self, Error> {
         let mut base = url::Url::parse(origin).map_err(|e| Error::Decode(format!("origin: {e}")))?;
         base.set_path("/api/v1/");
-        let http = reqwest::Client::builder()
-            .connect_timeout(Duration::from_secs(10))
-            // A long wait (sync's /sync/wait) sets its own timeout per call.
-            .timeout(Duration::from_secs(60))
-            .user_agent(format!("hearth-native/{} ({})", env!("CARGO_PKG_VERSION"), app.platform))
-            .build()
-            .map_err(|e| Error::Decode(format!("http client: {e}")))?;
+        // What both clients share: the connect timeout, the user agent and
+        // (tests, measurements) an extra root.
+        let common = || {
+            let b = reqwest::Client::builder()
+                .connect_timeout(Duration::from_secs(10))
+                // A long wait (sync's /sync/wait) or a file's bytes set their
+                // own timeout per call.
+                .timeout(Duration::from_secs(60))
+                .user_agent(format!("hearth-native/{} ({})", env!("CARGO_PKG_VERSION"), app.platform));
+            match &root {
+                Some(r) => b.add_root_certificate(r.clone()),
+                None => b,
+            }
+        };
+        let made = |b: reqwest::ClientBuilder| b.build().map_err(|e| Error::Decode(format!("http client: {e}")));
+        let http = made(common())?;
+        let bulk = made(match bulk {
+            BulkTransport::Http1 => common().http1_only(),
+            BulkTransport::Http2 { stream_window, connection_window } => common()
+                .http2_initial_stream_window_size(stream_window)
+                .http2_initial_connection_window_size(connection_window),
+        })?;
         Ok(Client {
             http,
+            bulk,
             base,
             app: format!("{}/{}", app.platform, app.build),
             token: Arc::new(RwLock::new(None)),
@@ -128,6 +211,13 @@ impl Client {
     /// Whether a token is set.
     pub fn has_token(&self) -> bool {
         self.token.read().unwrap_or_else(|e| e.into_inner()).is_some()
+    }
+
+    /// The server this client talks to, as an origin (`https://host`, with
+    /// the port when it is not the scheme's own): what a kept session is
+    /// bound to (hearth-core-session).
+    pub fn origin(&self) -> String {
+        self.base.origin().ascii_serialization()
     }
 
     /// The server's API version from its last answer (0 before any).
@@ -188,6 +278,21 @@ impl Client {
         headers: &[(&str, String)],
         body: Option<serde_json::Value>,
     ) -> Result<reqwest::Response, Error> {
+        let res = self.builder(method, path, query, headers, body)?.send().await.map_err(|_| Error::Offline)?;
+        self.note_api(res.headers());
+        Ok(res)
+    }
+
+    /// One request with the app's headers, the token and a JSON body,
+    /// ready to send (`send`, and `open_stream` with its own timeout).
+    fn builder(
+        &self,
+        method: reqwest::Method,
+        path: &str,
+        query: &[(&str, String)],
+        headers: &[(&str, String)],
+        body: Option<serde_json::Value>,
+    ) -> Result<reqwest::RequestBuilder, Error> {
         let url = self.base.join(path.trim_start_matches('/')).map_err(|e| Error::Decode(format!("path: {e}")))?;
         let mut req = self.http.request(method, url).header("X-Hearth-Client", "app").header("X-Hearth-App", &self.app);
         if !query.is_empty() {
@@ -202,9 +307,7 @@ impl Client {
         if let Some(b) = body {
             req = req.json(&b);
         }
-        let res = req.send().await.map_err(|_| Error::Offline)?;
-        self.note_api(res.headers());
-        Ok(res)
+        Ok(req)
     }
 
     fn note_api(&self, headers: &reqwest::header::HeaderMap) {
@@ -239,12 +342,28 @@ impl Client {
     /// body (an upload or a chunk), streamed: never more than a buffer of
     /// it in memory.
     pub async fn send_file(&self, req: &RawRequest, file: &Path, offset: u64, len: u64) -> Result<RawAnswer, Error> {
+        self.send_file_counted(req, file, offset, len, &Arc::new(AtomicU64::new(0))).await
+    }
+
+    /// [`Client::send_file`], adding each part of the body to `sent` as it
+    /// goes out (an upload's progress, read by whoever shows it; the bytes
+    /// are counted as the transport takes them, so the last buffer's worth
+    /// may still be on its way).
+    pub async fn send_file_counted(
+        &self,
+        req: &RawRequest,
+        file: &Path,
+        offset: u64,
+        len: u64,
+        sent: &Arc<AtomicU64>,
+    ) -> Result<RawAnswer, Error> {
         use tokio::io::{AsyncReadExt, AsyncSeekExt};
         let mut f = tokio::fs::File::open(file).await.map_err(|e| Error::Local(format!("{}: {e}", file.display())))?;
         f.seek(std::io::SeekFrom::Start(offset)).await.map_err(|e| Error::Local(e.to_string()))?;
-        let body = reqwest::Body::wrap_stream(tokio_util::io::ReaderStream::with_capacity(f.take(len), 1 << 20));
+        let counted = Counted { inner: f.take(len), sent: sent.clone() };
+        let body = reqwest::Body::wrap_stream(tokio_util::io::ReaderStream::with_capacity(counted, 1 << 20));
         let res = self
-            .raw_builder(req)?
+            .bulk_builder(req)?
             .header(reqwest::header::CONTENT_LENGTH, len)
             .body(body)
             // A chunk on a slow line: no total timeout, only the connect one.
@@ -275,7 +394,7 @@ impl Client {
         progress: &(dyn Fn(u64) + Send + Sync),
     ) -> Result<RawAnswer, Error> {
         let mut res =
-            self.raw_builder(req)?.timeout(Duration::from_secs(3600)).send().await.map_err(|_| Error::Offline)?;
+            self.bulk_builder(req)?.timeout(Duration::from_secs(3600)).send().await.map_err(|_| Error::Offline)?;
         self.note_api(res.headers());
         let status = res.status().as_u16();
         let headers = answer_headers(res.headers());
@@ -331,9 +450,76 @@ impl Client {
         Ok(RawAnswer { status, headers, body: Vec::new() })
     }
 
+    /// One range of a download: sends `req` asking for `len` bytes at
+    /// `offset` and, when Hearth answers 206 for exactly that range, writes
+    /// them into `dest` at `offset` (the file already has its full length),
+    /// adding each read's bytes to `got`; answers whether it wrote them.
+    /// Any other answer comes back with its body unread and nothing
+    /// written: a 200 means Hearth sent the whole file instead (no ranges),
+    /// a 206 of another range a file of another length now; the caller
+    /// decides. Runs on the caller's task: the core spawns each range on
+    /// its runtime.
+    pub async fn fetch_range_to(
+        &self,
+        req: &RawRequest,
+        dest: &Path,
+        offset: u64,
+        len: u64,
+        got: &AtomicU64,
+    ) -> Result<(RawAnswer, bool), Error> {
+        use tokio::io::{AsyncSeekExt, AsyncWriteExt};
+        let range = format!("bytes={offset}-{}", offset + len - 1);
+        let mut res = self
+            .bulk_builder(req)?
+            .header("Range", range)
+            .timeout(Duration::from_secs(3600))
+            .send()
+            .await
+            .map_err(|_| Error::Offline)?;
+        self.note_api(res.headers());
+        let status = res.status().as_u16();
+        let headers = answer_headers(res.headers());
+        let answer = RawAnswer { status, headers, body: Vec::new() };
+        // Exactly the range asked for, or the bytes would land elsewhere.
+        let want = format!("bytes {offset}-{}/", offset + len - 1);
+        if status != 206 || !answer.header("content-range").is_some_and(|r| r.starts_with(&want)) {
+            return Ok((answer, false));
+        }
+        let mut out = tokio::fs::OpenOptions::new()
+            .write(true)
+            .open(dest)
+            .await
+            .map_err(|e| Error::Local(format!("{}: {e}", dest.display())))?;
+        out.seek(std::io::SeekFrom::Start(offset)).await.map_err(|e| Error::Local(e.to_string()))?;
+        // One write per megabyte, not per network read (as fetch_to_with).
+        let mut out = tokio::io::BufWriter::with_capacity(1 << 20, out);
+        let mut written = 0u64;
+        while let Some(chunk) = res.chunk().await.map_err(|_| Error::Offline)? {
+            out.write_all(&chunk).await.map_err(|e| Error::Local(e.to_string()))?;
+            written += chunk.len() as u64;
+            got.fetch_add(chunk.len() as u64, Ordering::Relaxed);
+        }
+        out.flush().await.map_err(|e| Error::Local(e.to_string()))?;
+        // A connection that ended early is the network's, tried again.
+        if written != len {
+            return Err(Error::Offline);
+        }
+        Ok((answer, true))
+    }
+
+    /// A raw request on the main client (the event stream).
     fn raw_builder(&self, req: &RawRequest) -> Result<reqwest::RequestBuilder, Error> {
+        Self::raw_on(&self.http, req)
+    }
+
+    /// A raw request carrying a file's bytes, on the bulk client.
+    fn bulk_builder(&self, req: &RawRequest) -> Result<reqwest::RequestBuilder, Error> {
+        Self::raw_on(&self.bulk, req)
+    }
+
+    fn raw_on(http: &reqwest::Client, req: &RawRequest) -> Result<reqwest::RequestBuilder, Error> {
         let method = reqwest::Method::from_bytes(req.method.as_bytes()).map_err(|e| Error::Decode(e.to_string()))?;
-        let mut b = self.http.request(method, &req.url);
+        let mut b = http.request(method, &req.url);
         for (k, v) in &req.headers {
             b = b.header(k, v);
         }
@@ -486,4 +672,29 @@ fn segments(s: &str) -> String {
 }
 
 #[cfg(test)]
+mod bulk_tests;
+#[cfg(test)]
 mod tests;
+
+/// A reader that adds what it reads to a shared count: an upload body's
+/// bytes sent so far.
+struct Counted<R> {
+    inner: R,
+    sent: Arc<AtomicU64>,
+}
+
+impl<R: tokio::io::AsyncRead + Unpin> tokio::io::AsyncRead for Counted<R> {
+    fn poll_read(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+        buf: &mut tokio::io::ReadBuf<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        let before = buf.filled().len();
+        let r = std::pin::Pin::new(&mut self.inner).poll_read(cx, buf);
+        let read = buf.filled().len() - before;
+        if read > 0 {
+            self.sent.fetch_add(read as u64, Ordering::Relaxed);
+        }
+        r
+    }
+}

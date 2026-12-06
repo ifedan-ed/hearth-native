@@ -102,6 +102,9 @@ is that step, made from the same arguments through the same code:
 | `add_ink(page, strokes, style, contents, author)` | `comment_add` type `ink` with `strokes` |
 | `add_note(page, at, text, color, author)` | `pdf-edit` op `note` → `comment_add` type `note` |
 | `fill(values)` | `FillForm` → `form_fill` (the Copilot's fill, the step before signing) |
+| `add_shape(page, Rectangle, Oval, Line or Arrow, style, contents, author)` | `comment_add` type `rectangle` / `oval` / `line` / `arrow` |
+| `add_text_box(page, rect, text, font_size, style, author)` | `comment_add` type `textbox` |
+| `delete_comment(page, index)` (the eraser, after `comment_at`) | `comment_delete` |
 | `save` / `save_to` | `doc_save` with `full: false` |
 
 The core converts view space with the engine's `PageInfo::view_to_user`
@@ -136,6 +139,14 @@ pdf.js writes (`pdf-save`, PUT `/pdf/{id}/content?etag=`), while its
 notes, stamps, fields and text edits are engine steps (`pdf-edit`). So a
 highlight made in the app is the server's highlight, not pdf.js's; both
 are standard `/Highlight` annotations each side reads (section 10).
+
+Undo and redo (2026-12-04): each change keeps the document's object
+layer as it was before (`history.rs`), so undo and redo step through the
+edits in memory until a save, which clears them (a saved edit is undone
+by Hearth's versions, as on the web). The screens draw from a copy the
+core writes after each change (`write_shown`: the saved bytes while
+nothing changed, else the document as it would be saved), so the
+platform's renderer shows exactly what will be saved.
 
 ## 5. Saving back to Hearth
 
@@ -204,6 +215,21 @@ engine's (`ci/pdf-engine.sh check`), and runs the core lane (parity and
 budgets included); the mirror publishes the new `pdf-engine/` tag.
 
 ## 10. Decisions (2026-12-03) and what remains
+
+- Done 2026-12-04 (build 16, item 4): the PDF screens on Android
+  (PdfRenderer) and iPhone, iPad and Mac (PDFKit), reading (pages,
+  thumbnails, the outline with places, search with hits as found, page
+  jump), annotating (pen, highlighter, text box, shapes, eraser, undo),
+  forms (text, check box, radio, choice; previous and next) and signing:
+  marks saved on Hearth (`signing-marks`, `signing-mark-add`,
+  `signing-mark-png`), certificates (`signing-certificates`) and
+  `signing-sign` after the edits' conditional upload (the core waits for
+  it; a conflict is the transfers' `changed`, never an overwrite), then
+  the signed file fetched again. Forms with scripts offer Hearth's PDF
+  page. The agreement tests: PdfAgreementTest (Android, the ink
+  PdfRenderer draws against the engine's line boxes, and Android 15's
+  own text where present) and PdfAgreementTests (Apple, PageSpace and
+  PDFKit's characters against the engine's).
 
 - The mirror: lopdf's default `chrono-clock` is dropped in the engine
   (projects/hearth-pdfcraft branch lopdf-no-clock, 46e48c9b: nothing reads

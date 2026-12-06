@@ -1,5 +1,6 @@
 // Settings: the account, files kept offline (the room they take, Only on
-// Wi-Fi, Remove all downloads), connecting this device for sync, Contacts
+// Wi-Fi, Remove all downloads), the reader's read aloud (iPhone and iPad:
+// voice and speed), connecting this device for sync, Contacts
 // and Calendar, an update on offer (ad hoc builds), Report a problem,
 // signing out.
 
@@ -68,6 +69,12 @@ struct SettingsView: View {
                     .disabled(offline.used == 0)
                     .accessibilityIdentifier("settings.offline.remove")
             }
+            if let copilot = app.copilot {
+                Section("Copilot") { ShowStepsPicker(model: copilot) }
+            }
+            #if os(iOS)
+            ReaderSettingsSection(core: app.core)
+            #endif
             Section("Sync") { syncRow }
             if let updates = app.updates, let row = UpdateRow(model: updates) {
                 Section { row }

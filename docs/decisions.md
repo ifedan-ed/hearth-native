@@ -2,6 +2,192 @@
 
 Choices with lasting effect, and why. Newest first.
 
+## The built-in address moves with Hearth (2026-12-06)
+
+Hearth moves from its first address to hearth.example with no
+redirect; the first address is retired. The address in Hearth.xcconfig
+and build.gradle.kts (the host of the passkey and link associations, and
+the server whose data folder has no suffix) becomes the new one, in one
+commit, and builds made from it are released only after the move.
+
+- Two hosts are associated for passkeys and links: the new address and
+  hearthsuite.cloud, the public Hearth there may be (Maintainer, 2026-12-06:
+  the one he would build in; other people's servers are typed like
+  anyone's). Both platforms take two: Apple's entitlement is a list
+  (webcredentials and applinks for each), Android's filter names two
+  hosts and the passkey button shows for either. Each host is checked
+  against the file it serves: on Apple and on Android 12 and later by
+  itself, on Android 10 and 11 together, so there the links open in
+  the browser until both hosts serve Hearth's assetlinks.json. The
+  first address is dropped: it serves nothing after the move. The
+  public host is in the sources as it is; the owner's own stays the
+  placeholder in the public copy.
+- Passkeys on any other server: Android's passkeys are checked against
+  the server's own assetlinks.json (which every Hearth serves for this
+  app and its key), so the button could show for any server there; an
+  iPhone app can use passkeys only for the domains in its entitlement,
+  so there it needs the sign-in to happen in the system's browser sheet
+  (ASWebAuthenticationSession), where the passkey belongs to the web
+  page. Not built: sized in docs/progress.md.
+- An installed build keeps working by typing the new address: the person
+  signs out (the app does it with Hearth out of reach), types the
+  server, signs in. Until a build names the new host, that sign-in is by
+  password (no passkey button) and Hearth's links open in the browser.
+- No stored data crosses over. A server's data folder is named after
+  it; signing out removes the account's stores from the folder in use,
+  and a core that starts signed out removes any account's store it
+  finds (remove_files), so the unsuffixed folder, which was the first
+  address's, is emptied before the new address's account uses it. A
+  folder left by a build that reached the new address under its
+  suffixed name stays unused on the device until the app is removed;
+  transfers still queued in it are not sent, so they are let finish
+  before updating.
+- The in-app updater asks the Hearth the app is signed in to and trusts
+  the built-in release key, so it follows the move once the new
+  deployment serves the releases folder.
+- The public copy's placeholder stays one name. release/release.sh sets
+  the release environment's HEARTH_RELEASE_HOST from main's
+  build.gradle.kts at each release (and refuses when the Apple setting
+  differs), so nothing beside main has to be remembered.
+
+## Files' bytes over HTTP/1.1 (2026-12-05)
+
+The core sends and fetches files' bytes (a small upload's PUT, a chunked
+upload's chunks, downloads and their ranges) on an HTTP client of its
+own, HTTP/1.1 only (`hearth_core_api::BULK_TRANSPORT`); calls and the
+event stream stay on the main client, HTTP/2 where Hearth offers it.
+Measured against Hearth behind Caddy 2.11 on a shaped 1 Gbit line
+(the web repository's transfer-speed rig):
+
+- Uploads over HTTP/2 are held by the server's receive window: Go's
+  HTTP/2 server gives 1 MiB per connection, shared by every stream on
+  it, and Caddy has no setting for it. A chunked upload moved 51 MB/s
+  at 20 ms and 6.8 MB/s at 150 ms, however many chunks went at once.
+  The client cannot raise a server's receive window. Over HTTP/1.1 each
+  chunk has its own connection: one moved 17 MB/s at 150 ms, six at
+  once 47 to 50 MB/s, and at 20 ms the line's 98 to 109 MB/s.
+- Downloads over HTTP/2 share one TCP connection: four ranges at once
+  moved 27.1 MB/s at 150 ms, no more than one stream (25.2); four over
+  HTTP/1.1 moved 48.8 MB/s. Larger HTTP/2 windows (16 MiB a stream,
+  32 MiB the connection) would lift the core's old 2 MiB-a-round-trip
+  cap on one stream (about 13 MB/s at 150 ms) but not the one shared
+  connection, so HTTP/1.1 is used for downloads too.
+
+The core's own measurement (HN_TRANSFER_MEASURE=1: a local server with
+HTTP/2 windows at hyper's defaults, behind a proxy that delays every byte,
+so only the protocols' windows bind; 2026-12-05 on the x86 machine) shows
+the same caps at 150 ms: four chunks up 6.2 to 6.3 MB/s over HTTP/2
+whatever the client's windows, 134 MB/s over HTTP/1.1; one stream down
+12.8 MB/s with the old 2 MiB window, 79 with 16 MiB, 231 over HTTP/1.1.
+
+At most twelve requests carry bytes at once (three transfers, four
+chunks or ranges each), so at most twelve connections. A server that
+offers only HTTP/2 is not supported for files' bytes; there is no
+fallback to it. The background URLSession steps on Apple are the
+system's and unchanged. `HN_TRANSFER_MEASURE=1` and the transfers
+crate's `measure_against_a_real_hearth` (README) measure it again.
+
+## The Library's open judged against the web reader on the same device (2026-12-05)
+
+The rule is "never slower than the web", and a speed only compares on
+one machine. The iPhone and iPad budgets judged the native "book opened
+at its place" against 453 ms, the web's median on live Hearth timed in
+a browser on another machine. The simulator's native open is now judged
+against Hearth's web reader timed in Safari on the same simulator, in
+the same run, and 453 ms is no longer used for it.
+
+- The web app is Hearth's real one as the built-in Hearth serves it:
+  its page and built files are fetched (ci/apple/web-app.py), nothing
+  built, and the stand-in serves them (`--web`), signed in as demo by a
+  cookie, with its own reader API behind them. The book, its place and
+  chapter, the server and the machine are the native open's.
+- Chosen over pointing Safari at live Hearth (another server, the
+  network's time in every open) and over building the web app on the
+  worker (Node and the app's dependencies for each run, and a build that
+  may differ from the one people use).
+- Both are timed from the tap on the book a second after the shelf is
+  up to the words at the place: the native's when its page answers with
+  its words, the web's in the frame its words are laid out at the place
+  (the next frame's time, on screen, is logged too). Each opens in a
+  freshly started app (Safari, Hearth), the first not counted.
+- No figure, no judging: if the web app cannot be fetched or fewer than
+  five of Safari's opens reach the place, the open is not judged and the
+  budgets fail, saying so. The shelf (412 ms) and the chapter jump
+  (81 ms) still use the live figures until they are timed the same way;
+  so does Android's lane (453 ms).
+
+## The speed lane's switch (2026-12-04)
+
+The live speed lane times one stream against ranged downloads through a
+core switch, `set_downloads_one_stream_for_test`. A shipped app must not
+have it, and the lane must, so:
+
+- The switch exists only with the FFI's `speed-lane` feature. Gradle's
+  `hearth.speedLane` (on or off, required, no default) picks it for the
+  device libraries and for the host library the Kotlin bindings come
+  from.
+- `coreSwitchCheck` runs before every build of the shared module and
+  reads what was built: llvm-nm on each ABI's libhearth_core.so and the
+  generated Kotlin bindings. Off with the switch present, or on with it
+  missing, fails the build with one line. There is no way to skip it.
+- Off is checked only where a release core is built anyway, so it costs
+  no extra build and checks the build that ships: the lane's release
+  step (`ci/lanes/android.sh release`, part of the test machine's full lane) and
+  fastlane's release and Play builds. The debug lanes (android-quick,
+  android-ui, GitHub's android workflow) build with on, for
+  LiveTransferSpeed, and check that side. A separate off pass in every
+  debug lane cost about 7 minutes on EAS and was dropped.
+## Talk's photos (2026-12-04)
+
+Before Google Play's review (its photo and video permissions policy):
+Hearth Talk for Android asks no permission to the device's photos. The
+attach sheet is Camera, Photo library and Files; Photo library is the
+system's photo picker (PickMultipleVisualMedia), which hands over only
+what the person picks and needs no permission. The strip of recent
+photos, which read MediaStore under READ_MEDIA_IMAGES, is gone with it.
+ci/lanes/android.sh fails a Talk build that declares READ_MEDIA_IMAGES,
+READ_MEDIA_VISUAL_USER_SELECTED or READ_EXTERNAL_STORAGE.
+## A kept session belongs to one Hearth (2026-12-04)
+
+The secret stores name their items per app, not per server (one Keychain
+service, one sealed file), and the server can change (the Server field,
+Talk's handoff). So the core keeps the session's origin beside its token
+and reads the token only for that origin: over another server the app is
+signed out and nothing is sent, and the session stays kept for its own
+Hearth. Chosen over secret names per server: one rule in the core covers
+both platforms, every extension and any later way of changing server,
+and a store written before the rule needs no renaming (a session with no
+origin kept is bound to the server in use at the first start).
+
+Hearth Talk takes the app handoff's answer only as the reply to a
+request it has just opened itself while signed out (a nonce in memory,
+two minutes): its URL scheme can be opened by anything, so a link alone
+never changes the server or the account.
+
+The answer itself (the one-time code) never travels in a link, since a
+scheme can be claimed by any app: on Apple it passes through a Keychain
+access group the two apps alone hold. A universal link to Talk was the
+other choice; it works only for the built-in Hearth's host and needs an
+associated domain Talk's App ID does not have. This is the one thing
+the two apps share; each keeps its session in a group of its own.
+
+## Hearth's own Readium for iPhone and iPad (2026-12-04)
+
+Maintainer: fork Readium's Swift toolkit, as Hearth's PDF engine is forked.
+Stock Readium 3.11.1 waits a fixed 0.2 s after every chapter loads,
+0.3 s more before showing a place inside a chapter, and 0.3 s before it
+says where the page is, so a book can never open at its place as fast as
+the web's reader (453 ms) or jump chapters as fast (81 ms).
+
+- The fork, projects/hearth-readium-swift on Forgejo, is upstream's
+  3.11.1 with one small commit: the page says when its layout has
+  settled (two animation frames) instead of the fixed waits, and the
+  place is reported as soon as the page shown has loaded.
+- The app pins it by commit. Readium's BSD-3 licence and notice stay.
+- Nothing goes upstream, ever.
+- Android's Readium is measured the same way and forked only if it
+  shows the same fixed waits.
+
 ## In-app updates (2026-12-01)
 
 Maintainer: native code cannot be replaced over the air, so the apps check
@@ -29,10 +215,20 @@ silently.
   required). The system's confirmation always shows and Android installs
   only over the same signing key. iOS (ad hoc builds): Install opens
   Hearth's short-lived itms-services link; iOS asks.
-- Store builds have no updater, one explicit rule per platform. Android:
-  the installer package name; an app Google Play installed
-  (`com.android.vending`) is Play's to update (its policy, its key); any
-  other install has the updater. Apple: a build setting, `HEARTH_UPDATER`,
+- Store builds have no updater, one explicit rule per platform, decided
+  when the app is built. Android (2026-12-04, before Play's review; it
+  replaced a check of the installer package at run time, which left
+  REQUEST_INSTALL_PACKAGES in Play's build): Gradle's required
+  `hearth.distribution`, no default. `direct` (the APK on Get the apps,
+  and every debug, benchmark and test build) has the updater and the
+  permission; `play` (fastlane's play lane, the AAB) is Play's to update
+  (its policy, its key): BuildConfig.HEARTH_DISTRIBUTION turns the
+  updater off (updates/Distribution.kt) and src/play/AndroidManifest.xml
+  removes the permission and the installation receiver from the merged
+  manifest. fastlane's release lane names `direct`, its play lane `play`
+  and checks the AAB has no such permission; ci/lanes/android.sh's
+  release and play steps dump both builds' permissions and fail on a
+  wrong one. Hearth Talk has no updater and never the permission. Apple: a build setting, `HEARTH_UPDATER`,
   `NO` in Hearth.xcconfig (what Xcode Cloud's App Store and TestFlight
   archives read), and set for each type by the release lane
   (fastlane/Fastfile: `YES` for adhoc, `NO` for appstore; CI.xcconfig
@@ -264,3 +460,34 @@ kept ready is a frame inside a Hearth page and can only be handed over
 inside that page. It is made only on an unmetered network and dropped at
 Android's memory signals (running low, or in the background), as one
 web view holding an editor is the app's largest single use of memory.
+
+## Open in Hearth for office documents (Maintainer, 2026-12-04)
+
+Build 15 removed the share target that imported any file into Files
+(docs/plans/native-everything.md, 7b). Maintainer's 2026-12-04 decision adds
+one back for office documents only: Word, Excel, PowerPoint and
+OpenDocument files (the kinds Hearth's Office edits; FileEntry.office on
+Apple, WebKind.OFFICE and OfficeDocs.MIMES on Android) opened or shared
+from another app go into Hearth and open in Office, whose saves go to
+that file. iPhone, iPad and Mac: CFBundleDocumentTypes for those types,
+not opened in place (the system hands a copy, removed once staged).
+Android: MainActivity's ACTION_VIEW and ACTION_SEND filter on their MIME
+types. No other file is taken.
+
+Where it goes: the person picks the folder; the one offered is the folder
+the last document went to (per account), else My files. Never over a
+file already there: a taken name becomes "Name (2).docx", Hearth's own
+rule for new documents (the core's office_import, which sends it at once
+because the editor needs it on Hearth). Hearth out of reach at the start:
+nothing is queued and the app says so.
+
+Typst documents open at their own address in Hearth's web, /typst/<id>
+(Hearth branch typst-route), as office files at /office/<id>; a new one
+at /typst/<id>?edit=1, straight in the editor. Files' address
+(/files/all/<path>) was tried first: it drew the file over a web Files
+list the app's Done does not reach, under a second bar. In the app's web
+view the editor's bar keeps Edit, View, Cite and Export (PDF, under the
+web's rule); the app's bar has the rest. New Typst documents
+start from Hearth's templates, copied into the core
+(core/crates/files/typst) at Hearth commit 135420ae.
+

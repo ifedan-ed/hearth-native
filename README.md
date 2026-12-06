@@ -23,20 +23,23 @@ changing PDFs with Hearth's own PDF engine.
 
 | Crate | Job |
 | --- | --- |
-| hearth-core-api | Hearth's HTTP API. Its types and calls are generated at build time from Hearth's OpenAPI document (`core/api/openapi.json`, for the operations listed in `core/api/operations.txt`); unknown members and enum values in answers are read past, so an installed app keeps working with a newer server |
+| hearth-core-api | Hearth's HTTP API. Its types and calls are generated at build time from Hearth's OpenAPI document (`core/api/openapi.json`, for the operations listed in `core/api/operations.txt`); unknown members and enum values in answers are read past, so an installed app keeps working with a newer server; files' bytes (uploads, chunks, downloads, ranges) go on a client of their own over HTTP/1.1, one connection per request in flight, while calls and the event stream use HTTP/2 |
 | hearth-core-store | The offline database: one SQLite file per account, WAL mode, forward-only migrations; a cache of what is on the server; folder pages, lists and searches in any of Files' sorts (name, date modified, size, kind; either way; folders first or mixed), each an index range; the person's settings on the device |
 | hearth-core-session | Signing in (password, authenticator code, backup code, passkey, a mailed code and its link, a code from the Hearth app that signs Hearth Talk in on the same device), staying signed in, one-time tickets that sign a web screen in, connecting the device for sync with Hearth's device grant, and the app password of the system's contacts and calendars account (or of an Apple configuration profile), checked and revoked |
-| hearth-core-transfers | Uploads and downloads that go on when the app is closed: each step committed before the next; one PUT up to 10 MiB, Hearth's chunked upload above; sent by the core itself or handed to the platform's background transfer as complete requests; every write carries the condition the person's view had (If-Match, or no overwrite for a new name), and a file changed on Hearth meanwhile becomes a conflict to settle (keep both, replace, discard) |
-| hearth-core-files | Files on the device: folders from the cache, listed again with Hearth's validator (a 304 when unchanged); make, rename, move, delete and favourite, queued while offline and sent in order; favourites, recent, shared with and by one, links, search on the device (names) and on Hearth; sharing with Hearth's roles; opening, keeping files and folders offline and catching up (on Wi-Fi only if chosen), removing every download; the sort kept per device (one for Recent, one for the rest); thumbnails; the cache's change numbers for the system's file browsers |
-| hearth-core-dav | Contacts, calendars and tasks over CardDAV and CalDAV for the system's own stores: the client (address books and calendars, changes since a sync token, multiget, writes conditioned on the ETag), vCard and iCalendar read into the fields an address book or calendar holds and written back without losing what they do not hold, and the two-way sync of a collection (the device's changes up, a refused write merged three ways and sent again, Hearth's changes down, kept in one transaction once the platform has stored them) |
-| hearth-core-notes | Notes on the device: notebooks, sections and pages cached; the page's document as Hearth stores it (ProseMirror's JSON) and its co-editing state as the web keeps it (Yjs, through yrs), so edits made on the device are Yjs updates that merge with the web's; the flat lines the native editors draw, converted both ways without loss; edits made offline kept and merged when Hearth answers; search on the device; Hearth's ink files (the outlines drawn as the web draws them). `tools/notes/fixtures.sh` makes the compatibility fixtures with the web editor's own libraries and checks the core's states with them |
+| hearth-core-transfers | Uploads and downloads that go on when the app is closed: each step committed before the next; a download above 10 MiB as ranges, four at a time (by the core or as the platform's background steps), written into place and resumed range by range, a smaller one from where it stopped (either from the start if the file changed on Hearth; one stream from a Hearth without ranges, said in the app's transfer log); one PUT up to 10 MiB, Hearth's chunked upload above, four chunks at a time (three transfers at a time, so at most twelve chunks or ranges in flight, each on its own HTTP/1.1 connection); after any stop (Hearth restarting, the network changing, the app closed) Hearth is asked which chunks it kept and only the rest are sent; a download into another place is one of its own, and one transfer's error never holds the others back; progress and speed as bytes move; sent by the core itself or handed to the platform's background transfer as complete requests; every write carries the condition the person's view had (If-Match, or no overwrite for a new name), and a file changed on Hearth meanwhile becomes a conflict to settle (keep both, named as the web names a copy: `name (2).ext`; replace; discard) |
+| hearth-core-files | Files on the device: folders from the cache, listed again with Hearth's validator (a 304 when unchanged); make, rename, move, delete and favourite, queued while offline and sent in order; favourites, recent, shared with and by one, links, search on the device (names) and on Hearth; sharing with Hearth's roles; opening (a copy is named by a plain form of the file's name, never by a path), keeping files and folders offline and catching up (on Wi-Fi only if chosen), removing every download; an edit made on the device kept in a file of its own until Hearth has it, whatever happens to the copy meanwhile; the sort kept per device (one for Recent, one for the rest); thumbnails; the cache's change numbers for the system's file browsers |
+| hearth-core-dav | Contacts, calendars and tasks over CardDAV and CalDAV for the system's own stores: the client (address books and calendars, changes since a sync token, multiget, writes conditioned on the ETag), vCard and iCalendar read into the fields an address book or calendar holds and written back without losing what they do not hold, and the two-way sync of a collection (the device's changes up, a refused write merged three ways and sent again, Hearth's changes down, kept in one transaction once the platform has stored them; a sync cut short after its writes still tells the platform where they went, a write whose answer was lost is found again under its UID, and a row edited during the sync is never overwritten: its edit is merged at the next) |
+| hearth-core-notes | Notes on the device: notebooks, sections and pages cached; the page's document as Hearth stores it (ProseMirror's JSON) and its co-editing state as the web keeps it (Yjs, through yrs), so edits made on the device are Yjs updates that merge with the web's; the flat lines the native editors draw, converted both ways without loss; edits made offline kept and merged when Hearth answers; search on the device; notebooks and sections made, renamed, moved and deleted, offline too (placeholders until Hearth makes them, then Hearth's ids everywhere at once); Hearth's ink files (the outlines drawn as the web draws them), each save merged by stroke and written only over the version it merged with, a drawing made offline kept and sent later. `tools/notes/fixtures.sh` makes the compatibility fixtures with the web editor's own libraries and checks the core's states with them |
+| hearth-core-copilot | The Copilot on the device: a turn streamed from Hearth (its events read into steps, thoughts, words and results as the web reads them; words before a step are the model working, not the answer; failed steps never shown), the one live line and the Summary's timeline, citations numbered in reading order as Hearth numbers them, the answer's Markdown parsed into blocks (an open code fence, table row or emphasis held back until whole), result cards (figures, pages, files, presentations, reports, infographics) and proposals; the chats and conversations kept in the store for offline reading; pages and pictures fetched once and read from the device after |
+| hearth-core-tasks | Hearth's Tasks on the device: lists, sections and tasks kept in the store; the views (Today with Overdue, Upcoming by day, Important, All, a list by its sections, subtasks under their parents) and their counts worked out on the device; quick add with Hearth's reading of the line (dates, times, repeats, #list, /section, @label, p1 to p4), or the line as typed when offline for Hearth to read once sent; complete (a repeating task moves to its next day), change, move, delete and sections applied at once and sent in order through an outbox that survives the app stopping; a change refused by Hearth undone and said; Hearth's live events brought in while the app is in front |
+| hearth-core-reader | The Library and the reader on the device: the shelf (Continue reading, the person's shelves) and each opened book's state kept in the store and drawn from it first, then brought up to date; an EPUB chapter's text counted as the web counts it (UTF-16 offsets into the text of Hearth's clean HTML), so places and highlights are the same on the web and the apps; quotes (the words with what is around them) that carry a place between that text and the page Readium draws; places saved on the device at once and sent when Hearth answers; read aloud's pieces (the web's sentences, cut by Unicode's sentence rules) run chapter after chapter |
 | hearth-crypt | Hearth's own crypto crate (Talk's and end-to-end folders' formats), kept as an unchanged copy of Hearth's `crypt/core` at the commit in `core/crates/crypt/HEARTH_REV`: refreshed only with `tools/crypt/sync.sh`, checked with `ci/crypt-check.sh` |
 | hearth-core-talk | Hearth Talk on the device: the person's keys opened as the web opens them (a passkey's PRF output, or Hearth's sealed copy, or new keys) and kept in the platform's secret store; rooms, members, messages, reactions, read marks, typing and presence kept in the store with messages sealed as Hearth sends them (never their clear text) and room keys sealed under a device key; the chat list and pages opened and folded on reading; sends shown at once through an outbox that survives the app stopping and the network going, each sealed in the room's key generation (a new one made when due); files, photos, voice notes and comics sealed into the chat and opened from it (the web's older WebM voice notes repackaged as CAF for Apple's players, no decoding); Hearth's live event stream into the store; calls' keys sealed into the room and LiveKit's token from Hearth; Standard rooms (Hearth can read them): their messages (magic HRTC, byte for byte as Hearth writes them) read and sent unsealed with no keys, bots', the Copilot's and guests' messages shown under their names, polls with their votes counted from reactions |
 | hearth-core-theme | The accent colours of an instance's primary colour, derived as the web derives them |
 | hearth-core-updates | Updates of a build installed from Hearth rather than a store: Hearth's manifest of the newest build, taken only when its Ed25519 signature verifies with the key built into the app, it names this platform and app, and its build is higher than the running one; the build's file kept only when its size and SHA-256 are the signed ones |
-| hearth-core-pdf | PDFs with Hearth's PDF engine (projects/hearth-pdfcraft at `core/crates/pdf/ENGINE_REV`, the commit Hearth's server and web run): page sizes, each page's text with its glyphs' boxes, selection, search over every page with hits handed out in page order as they are found, comments (highlight, underline, ink, note) and form fields read and added or filled as the server's edits make them, saved as an incremental update. The apps draw the pages with the platform's renderer |
+| hearth-core-pdf | PDFs with Hearth's PDF engine (projects/hearth-pdfcraft at `core/crates/pdf/ENGINE_REV`, the commit Hearth's server and web run): page sizes, each page's text with its glyphs' boxes, selection, search over every page with hits handed out in page order as they are found, comments (highlight, underline, ink, note, shapes, text boxes) and form fields read, added, deleted or filled as the server's edits make them, undo and redo until a save, the outline with its places, saved as an incremental update. The apps draw the pages with the platform's renderer |
 | hearth-core-ffi | The UniFFI interface the apps call (Swift, Kotlin; C# through uniffi-bindgen-cs) |
-| hearth-core-standin | A stand-in server with fixed data for the apps' UI tests and speed budgets (and signed test releases for the updater, with a test key of its own); Talk with real keys and sealed messages (a direct chat with Ben, a group), its live event stream, Ben answering and calling on request (`/standin/talk/ring`, `/standin/talk/typing`, `/standin/talk/big` for 10,000 messages); Standard rooms with the Copilot answering "@Copilot" and `/standin/talk/bots` for a webhook's, a guest's, a poll's and a refusal's lines; Notes with live co-editing as Hearth relays it (`/standin/notes/web-edit`, `/standin/notes/many`) |
+| hearth-core-standin | A stand-in server with fixed data for the apps' UI tests and speed budgets (and signed test releases for the updater, with a test key of its own); Talk with real keys and sealed messages (a direct chat with Ben, a group), its live event stream, Ben answering and calling on request (`/standin/talk/ring`, `/standin/talk/typing`, `/standin/talk/big` for 10,000 messages); Standard rooms with the Copilot answering "@Copilot" and `/standin/talk/bots` for a webhook's, a guest's, a poll's and a refusal's lines; Notes with live co-editing as Hearth relays it (`/standin/notes/web-edit`, `/standin/notes/many`), notebooks and sections made, renamed, moved and deleted as Hearth answers; the Copilot's chats and a scripted answer streamed with its steps (`/standin/copilot` with `delay_ms` slows it); Tasks (an Inbox, Errands with sections, Work with subtasks; quick add's words; `/standin/tasks/web-add`, `/standin/tasks/many`); the Library with a small EPUB and PDF made from fixed text (`/Documents/Books`), one book half read and on a shelf |
 
 Calls that reach the network are async. Reads of the offline store are
 synchronous and paged, so a screen draws its first rows from the device
@@ -107,7 +110,11 @@ changes, content with ranges, uploads with their conditions, thumbnails,
 favourites, recent, search, sharing, two shares from others).
 `POST /standin/network` with `{"up": false}` answers every other call
 with bytes that are no HTTP (the apps see Hearth unreachable, as with no
-network) until `{"up": true}` or a reset. Contacts,
+network) until `{"up": true}` or a reset. `--state DIR` keeps the
+sessions and the chunked uploads under way across a restart of the
+stand-in (as Hearth keeps them across a deploy); `POST /standin/slow`
+with `{"chunk_ms": N}` slows each chunk's answer and `GET
+/standin/received` counts the chunks it was sent. Contacts,
 calendars and tasks over CardDAV and CalDAV at Hearth's addresses
 (`/remote.php/dav/`, with ETags, conditions, sync tokens and multiget)
 for app passwords it makes for the app session, and its Apple
@@ -115,10 +122,31 @@ configuration profile: the contact Ada Lovelace,
 the event Planning (2026-12-01 09:00, Europe/London) and the task Buy
 stamps in the calendar Personal, and Renew passport in the task list
 Tasks. `POST /standin/reset` puts the tree and the DAV data back as they
-started.
+started. `POST /standin/dav/lose` with `{"method": "PUT"}` does the next
+DAV request of that method and loses its answer.
+
+`--web DIR` also serves Hearth's real web app from DIR (what
+`ci/apple/web-app.py https://<hearth> DIR` fetches: the page and its
+built files): `/files/library` and `/reader/<id>` signed in as demo, and
+`/files/library?time=open`, which opens the book from Continue reading
+and posts how long until it shows at its place to `/standin/web-timing`.
 
 `cargo test -p hearth-core-standin` runs the core end to end against it;
 with `--release` its transfer budgets fail under their floor.
+
+Transfer speed, measured:
+
+    HN_TRANSFER_MEASURE=1 x86run native <checkout> core quick
+
+times four chunks up, four ranges down and one stream down at 20 and
+150 ms round trips (a local server behind a proxy that delays every
+byte), for HTTP/1.1 and HTTP/2 with small and large windows, into
+`.work/out/transfer-measure.txt`. Against a real Hearth (a measuring
+rig), the core's own sender up and down, once per transport:
+
+    HN_BENCH_ORIGIN=https://host:port HN_BENCH_USER=... HN_BENCH_PASSWORD=... \
+      HN_BENCH_CA=root.crt HN_BENCH_MB=300 HN_BENCH_TRANSPORTS="h1 h2-default h2-big" \
+      cargo test -p hearth-core-transfers --release -- --ignored --nocapture measure_against_a_real_hearth
 
 ## The Android app
 
@@ -126,12 +154,12 @@ Jetpack Compose and Material 3, Android 10 (API 29) and later. Sign-in
 (password, authenticator code, backup code, passkey through Credential
 Manager), Home (quick actions, recent files, favourites), Files, Notes
 (native), Talk and the reader's Library in the app's own frame, office documents (edited in
-Hearth Office), PDFs and books opened full screen, and Settings (account,
+Hearth Office) and books opened full screen, PDFs on the PDF screen (native), and Settings (account,
 Hearth in the Files app, offline files: storage used, only on Wi-Fi,
 remove all downloads; connecting the device for sync, signing out). On
 phones a floating bar with Home, Files, Notes, Talk and Library, the
 round New button (New note among its choices) and the search field; on
-tablets a sidebar with the same places, Files' places in a column and the file's details beside the list. Hearth appears in the system's
+tablets a sidebar with the same places, Files' places in a column and the file's details beside the list (a narrow tablet, such as a 7-inch one upright: a rail of icons, and each place laid out as on a phone until two panes fit). Hearth appears in the system's
 Files app and pickers as soon as one signs in. docs/design.md has the
 look. The session is kept in a file sealed
 with an AES-GCM key held by the Android Keystore.
@@ -150,7 +178,7 @@ Files:
   download; towards the start, add to or remove from favourites.
 - Search: the names on the device at once, then Hearth's search.
 - Per item: open (Android's viewer for its type through the documents
-  provider; PDFs and books as Hearth's web screens), send a copy, sharing
+  provider; PDFs on the PDF screen; books as Hearth's web screen), send a copy, sharing
   (links with a role, password and end date; people, groups, teams and
   addresses with Can view or Can edit, may share on, stop sharing),
   favourite, make available offline (a folder with everything in it),
@@ -158,25 +186,84 @@ Files:
 - Home: the recent files and the favourites.
 - Favourites are Hearth's own: a star made in the app shows on the web
   and the other way round.
-- New: a folder, a scan, a photo from the camera, photos and videos (the
-  photo picker), files (the document picker).
+- New: a note, Quick capture, a folder, a scan, a photo from the camera,
+  photos and videos (the document picker's Images and Videos, which hand
+  each file under its own name), files (the document picker).
 - Scan: Google's document scanner (edges, crop, filters, several pages),
-  saved as one PDF or a picture a page, named "Scan YYYY-MM-DD HH.MM", into
-  the folder scans last went to; queued like any upload, so it works
-  offline.
-- Office documents, PDFs and books open in one Hearth page the app keeps
-  ready on Wi-Fi, readied for the documents Files shows.
-- Transfers: progress, conflicts (Keep both, Replace, Discard), retry and
-  cancel; changes made offline that Hearth refused, to drop.
+  then one screen with the pages in a grid (drag to reorder; tap a page to
+  rotate, crop or delete it; add pages) above the save form: PDF (the
+  default) or a picture a page, named "Scan YYYY-MM-DD HH.MM", into the
+  folder scans last went to. The PDF is made by the core, the same file
+  on every platform; queued like any upload, so it works offline.
+- Office documents and books open in one Hearth page the app keeps
+  ready on Wi-Fi, readied for the documents Files shows. Typst documents
+  open in Hearth's Typst editor (preview, editing with others, export to
+  PDF).
+- PDFs: the PDF screen (below).
+- New document, spreadsheet and presentation (when the account has
+  Office): a name and Blank or a shared template; Hearth makes the file
+  in the folder and it opens in Office. New Typst document: Blank, a
+  letter, a report or a CV, opened in the Typst editor.
+- Open in Hearth: a Word, Excel, PowerPoint or OpenDocument file opened
+  or shared from another app (Mail, Files) goes into the folder picked
+  (the last one used is offered, shown in full), under "Name (2).docx" when the name is
+  taken, and opens in Office; edits save to that file. No other kind of
+  file is taken.
+- Transfers: progress with bytes and speed, conflicts (Keep both,
+  Replace, Discard), retry and cancel; changes made offline that Hearth
+  refused, to drop.
 - In the background (WorkManager): uploads and downloads go on with the
-  app closed (a data-sync foreground service for long ones), and a
+  app left or closed (a data-sync foreground service with the transfers'
+  notification, asked for while the app is still in front), and a
   catch-up with Hearth (changes made offline, kept folders) whenever a
   network is there and every few hours.
+- Report a problem (Settings): what the app's background work, its
+  place in the Files app and a crash met (when, where, the error's kind
+  and code; never a file's name or content), sent with one tap to the
+  Hearth one is signed in to; with no network, the share sheet.
+- The launcher's shortcuts (a long press on Hearth's icon, and the
+  launcher's search): Scan and Search beside New note and Quick note, and
+  the four most recent files, each opening in the app. Signing out
+  removes the files' shortcuts.
 - Hearth in Android's file picker and Files app (a DocumentsProvider):
   browse, search, thumbnails, open (files kept offline also with no
   network), write (saved over Hearth's file only if it is still the
   version it started from, a conflict otherwise), create, rename, move,
   delete.
+
+PDF screen (native, over hearth-core-pdf; pages drawn by PdfRenderer):
+- Reading: the pages in a column (pinch to zoom), "3 of 12" with a tap
+  to go to a page, the pages as small pictures, the contents (the PDF's
+  outline), search with the hits listed as they are found.
+- Annotate: pen, highlighter (over the text), text box, rectangle, oval,
+  line, arrow and eraser, in five colours; undo and redo until saved.
+- Fill in: the form a field at a time (text, tick boxes, radio buttons,
+  lists), previous and next, a tap on a field goes to it. Forms that need
+  their scripts open on Hearth's PDF page.
+- Sign: a signature saved on Hearth, or one drawn or typed (saved there
+  too), placed with a press; signed by Hearth with one's own certificate,
+  Hearth's, or the picture alone, with its record kept as on the web.
+- Every change is Hearth's PDF engine in the core, the same as the
+  server's for the web; saved when the screen closes or the app goes to
+  the background, through the upload that replaces only the version the
+  edits began from (a change made elsewhere meanwhile is a conflict in
+  Transfers).
+
+Copilot (native, over hearth-core-copilot; when the account has it):
+- Its button leads the bars of Home, Files, Notes and the Library (the
+  account stays at the end); on tablets the same button in the detail's
+  bar. Phones open the chat, with Chats in its bar; tablets show the chats
+  beside the chat.
+- An answer drawn as it streams: while it works, one line of three dots
+  and the running step (a tap opens the Summary); the answer replaces it,
+  with its sources as chips that open the file in the app, Copy, Answer
+  again, Summary and Continue. Results as cards: figures and pictures,
+  pages (working, in a web view with no network and no session; Open and
+  Download), files, presentations, reports and infographics (Show in
+  Files). Proposals with Confirm and Decline. Hearth's own words when a
+  model fails.
+- The field: attach files from Files, the model when there is a choice,
+  Send and Stop. Settings' Show steps: Summary, Listed, Hidden.
 
 Notes (native, over hearth-core-notes; the same notes as Hearth's web):
 - The list: the folder's name large with how many notes it holds, the
@@ -186,8 +273,12 @@ Notes (native, over hearth-core-notes; the same notes as Hearth's web):
   Hearth's answer behind. A swipe to the end pins, to the start deletes; a
   long press opens the note's sheet (Pin, Move to folder, Share, Delete).
 - Folders: every note, then each notebook with its sections and their
-  counts. Tablets show folders, list and note side by side (the folders
-  as a pane of their own on wide screens).
+  counts. New notebook in the bar; a long press on a notebook or section
+  opens its sheet (New section, Rename, Move to the top or after another,
+  Delete or, for a notebook shared with you, Leave, each asked once).
+  Made, renamed, moved and deleted on the device at once, offline too,
+  and sent to Hearth in order. Tablets show folders, list and note side
+  by side (the folders as a pane of their own on wide screens).
 - Search: the device's matches as one types, then Hearth's (every word).
 - The editor: the title, then the page's lines edited in place: body,
   Title, Heading, Subheading and Monostyled; bold, italic, underline,
@@ -208,11 +299,39 @@ Notes (native, over hearth-core-notes; the same notes as Hearth's web):
   draws, two fingers scroll and zoom, palms are ignored; pen, highlighter
   and the eraser that cuts, the web's colours and widths, undo and redo.
   Saved a moment after drawing stops, merged by stroke with what others
-  drew.
+  drew; a drawing made offline is kept on the device and sent later.
+- Quick capture (New, and Android's share sheet from any app): words, a
+  link (the page's title and picture added once online), photos, and a
+  voice note with the phone's on-device transcription. Each lands as a
+  page in Quick Notes at once, offline too; a swipe to the end files it
+  into a notebook.
 - New note and Quick Note by the intent actions com.danvics.hearth.NEW_NOTE
   and com.danvics.hearth.QUICK_NOTE: the launcher's shortcuts (a long
   press on the icon) and shortcuts pinned to the home screen from
   Folders. A new note left empty is dropped.
+
+Tasks (native, over hearth-core-tasks; the same tasks as Hearth's web):
+- Opened from Home's Tasks row on phones (the bar keeps Home, Files,
+  Notes and Library), from the sidebar on tablets, and from the
+  launcher's New task (a long press on the icon; the intent action
+  com.danvics.hearth.NEW_TASK), which opens the Inbox ready to type.
+- The views: Inbox, Today (Overdue first), Upcoming by day, Important,
+  All tasks, and each list by its sections, with open counts. Rows show
+  the priority's colour on the check circle, the due (red when late),
+  repeat, subtasks done, labels and the list. Ordered by hand, due date,
+  priority or title; completed shown or hidden.
+- Quick add at the foot, as Todoist's: "Call Ada tomorrow 9am #Work p1".
+  Hearth reads the line as it is typed and the words it read are
+  highlighted, with what they set shown above the field; Enter adds the
+  task at once and keeps the caret for the next, its row brought into
+  sight. Offline the line is added as typed and Hearth reads it
+  when it is sent.
+- A task's sheet: complete, title, notes, due date and time, repeat,
+  priority, list, section, delete. Sections can be added, renamed and
+  removed from a list's menu.
+- Everything is drawn from the device first and works offline; changes
+  are sent in order once Hearth can be reached, and others' changes
+  arrive live while the app is in front.
 
 Contacts and Calendar, with no other app needed:
 - Offered once on Home after sign-in, and in Settings, Contacts and
@@ -236,12 +355,11 @@ Contacts and Calendar, with no other app needed:
 - Remove revokes the app password on Hearth and takes the account, and
   the contacts and calendars it brought, off the phone; so does signing
   out. An app password revoked on the web takes the account off too.
-- Tasks: Android has no tasks store of its own. With OpenTasks installed,
-  Hearth's task lists sync both ways into its provider (and so into
-  OpenTasks and the apps that read it: done, due dates, subtasks,
-  priority). Without it, tasks stay on Hearth. jtx Board's own provider
-  is not written.
-- The app has no Contacts, Calendar or Tasks screens: they are the
+- Tasks in other apps: with OpenTasks installed, Hearth's task lists also
+  sync both ways into its provider (and so into OpenTasks and the apps
+  that read it: done, due dates, subtasks, priority). jtx Board's own
+  provider is not written. The app's own Tasks screens are above.
+- The app has no Contacts or Calendar screens: they are the
   system's apps. Settings, Contacts and Calendar shows the state, the
   last sync, Sync now, Remove, and opens the system's apps.
 
@@ -252,10 +370,25 @@ with cargo-ndk and writes the Kotlin bindings from it, so neither is
 committed:
 
     cd android
-    gradle -Phearth.abis=x86_64 assembleDebug testDebugUnitTest
+    gradle -Phearth.abis=x86_64 -Phearth.distribution=direct -Phearth.speedLane=off -Phearth.push=off assembleDebug testDebugUnitTest
 
 `hearth.abis` names the device ABIs to build the core for (`arm64-v8a`,
-`x86_64`, or both, comma-separated). The lane:
+`x86_64`, or both, comma-separated). `hearth.distribution` names where
+the build is installed from: `direct` (the APK on Get the apps, adb, and
+every debug and test build) has the in-app updater and
+REQUEST_INSTALL_PACKAGES; `play` (Google Play's AAB) has neither.
+`hearth.push` is `off` or the path of Firebase's `google-services.json`
+for the two apps (never committed): with it, Hearth's notifications reach
+the phone with the app closed and Hearth Talk's calls ring it, through
+Firebase Cloud Messaging, straight from Hearth; with `off` the build has
+no push and asks Firebase for nothing.
+`hearth.speedLane` is `on` or `off`: `on` builds the core with its
+`speed-lane` feature, a test-only switch that makes downloads one stream
+so the live speed lane can compare it with ranges; `off` leaves it out,
+and releases always use `off`. Every build checks the result
+(`coreSwitchCheck`): the switch's symbol in each ABI's library and its
+Kotlin binding must be there when `on` and absent when `off`, or the
+build fails. All three are required, with no default. The lane:
 
     ci/lanes/android.sh build      debug, benchmark and test APKs, lint
     ci/lanes/android.sh test       JVM tests (the bindings against the stand-in)
@@ -267,14 +400,30 @@ committed:
                                    (64 MiB down at 40 MB/s, up at 25 MB/s, or
                                    the step fails); needs /dev/kvm
                                    (HN_ONLY=notes: Notes' flow alone, both devices,
-                                   all three modes)
-    ci/lanes/android.sh release    the release APK (arm64-v8a, R8), unsigned
+                                   all three modes; HN_ONLY=capture: Quick
+                                   capture's and Scan's flows alone, all three;
+                                   HN_ONLY=pdf: the PDF screen's flow and
+                                   PdfRenderer against the engine, both devices,
+                                   all three modes, and its budgets: first page
+                                   200 ms, a page turn 16 ms; HN_ONLY=copilot:
+                                   the Copilot's flow alone, and its budgets;
+                                   HN_ONLY=tasks: Tasks' flow and its budgets,
+                                   the same way)
+    ci/lanes/android.sh release    the release APK (arm64-v8a, R8), unsigned, and
+                                   the check of its permissions
+    ci/lanes/android.sh play       both apps' Google Play AABs, unsigned, and the
+                                   check that neither can install apps
     ci/lanes/android.sh live       the debug build against a real Hearth with a test
                                    account (HN_LIVE_ORIGIN, HN_LIVE_USER,
                                    HN_LIVE_PASSWORD; HN_LIVE_RELEASE_APK also checks
-                                   a signed APK's App Links)
-    ci/android-sign.sh KEYSTORE ENVFILE APK
-                                   signs it with the release key
+                                   a signed APK's App Links; HN_ONLY=speed: a 200 MB
+                                   upload and its download, MB/s of each)
+                                   (HN_ONLY=typst: a new Typst document in Hearth's
+                                   own editor on a phone)
+    ci/android-sign.sh KEYSTORE ENVFILE APK MACHINE
+                                   signs it with the release key (aligned on the
+                                   test machine MACHINE names, signed where the
+                                   key is)
 
 Hearth's links open in the app (Android App Links, verified against
 Hearth's `/.well-known/assetlinks.json`): `/files/all/<path>` opens that
@@ -287,8 +436,10 @@ Updates: an APK installed from Hearth checks Hearth for a newer signed
 build at start and once a day. Settings then shows Update available with
 Update: the core downloads the build and checks its size and SHA-256
 against the signed manifest, and Android's own installer asks to confirm
-(it installs only over an app signed with the same key). An app installed
-from Google Play has no updater. The trusted public key is
+(it installs only over an app signed with the same key). Google Play's
+build has no updater and no permission to install apps: Gradle's
+`hearth.distribution` (`direct` or `play`, required) decides it when the
+app is built. The trusted public key is
 `hearthReleaseKey` in `android/app/build.gradle.kts`. Updates come from
 the Hearth the app is signed in to; one with no releases offers none.
 
@@ -326,13 +477,18 @@ docs/design.md (Hearth Talk) has the look.
   copy, forward or delete. One bar: attach, the field with the camera,
   and the microphone (hold to record a voice note, AAC) that becomes Send.
   The bar rides on the keyboard.
-- Attach: the newest photos (chosen in order), Camera, Photo library and
-  Files (the system's picker, where Hearth is one of the places).
+- Attach: Camera, Photo library (the system's photo picker, so the app
+  holds no permission to the phone's photos) and Files (the system's
+  picker, where Hearth is one of the places).
 - Calls: LiveKit, end-to-end encrypted with the call's key from the core,
   in the system's own call handling (a self-managed ConnectionService:
   the full-screen incoming call, headsets, the audio route); the other
   person full screen, one's own camera in the corner, microphone,
   speaker, camera and end.
+  Over the lock screen the app shows only for a call, ringing (the
+  caller, Answer, Decline) or live, and only the call: chats and
+  settings wait for the unlock. Only the ringing call's own Answer
+  joins a call; an intent from another app opens the app and no more.
   Calls ring a closed app from Hearth's call push (the FCM token given to
   Hearth at sign-in; the push read by the core); the app's Firebase set-up
   is still to come.
@@ -385,6 +541,14 @@ iOS 26 and macOS 26, Swift 6 with strict concurrency.
   sidebar with the same places, Files' places and Settings (on the Mac,
   its Settings window). Mail is the phone's own app (a /mail link opens
   in the browser); the rest of Hearth stays in the browser.
+- Copilot (native, when the account has it): its button leads the bars
+  of Home, Files, Notes and the Library; it opens over the app (iPad and
+  Mac: the chats beside the chat). The answer drawn as it streams, one
+  live line of dots and the running step until it is written, the
+  Summary as a sheet (a dialog on iPad and the Mac), sources as chips
+  that open the file, result cards (pages in a web view with no network
+  and nothing kept), proposals, attach from Files, the model, Stop,
+  Answer again; Show steps in Settings.
 - Notes (native): the list as Apple Notes shows it (the folder's name
   as the large title with its count, notes in rounded cards by Pinned,
   Today, Previous 7 Days, Previous 30 Days, months and years, each with
@@ -392,7 +556,12 @@ iOS 26 and macOS 26, Swift 6 with strict concurrency.
   type and then on Hearth, New in the bar beside the account; swipes pin,
   move and delete; the context menu pins, moves, shares and deletes. The
   folders: every note, each notebook and its sections with their counts
-  (iPad and Mac: in the sidebar, with the list beside the open note).
+  (iPad and Mac: in the sidebar, with the list beside the open note);
+  New Notebook in the folders' bar (the sidebar's Notes menu on iPad and
+  the Mac); each notebook's and section's context menu makes a section,
+  renames, moves (a sheet of places) and deletes or leaves, after a
+  question; swipes delete, move and rename. On the device at once,
+  offline too.
 - The note editor (TextKit 2): the title, then headings, body, bulleted,
   numbered and checklists (round checkboxes; Return continues a list,
   Return on an empty item leaves it; indent and outdent), quotes, code,
@@ -409,6 +578,11 @@ iOS 26 and macOS 26, Swift 6 with strict concurrency.
   highlighter, eraser and lasso in Hearth's colours and widths; saved as
   Hearth's ink files (merged by stroke id), shown exactly as the web
   draws them.
+- Quick capture (New, and the share sheet from any app on iPhone and
+  iPad): words, a link (the page's title and picture added once online),
+  photos, and a voice note with the on-device transcription. Each lands
+  as a page in Quick Notes at once, offline too; a swipe to the end files
+  it into a notebook.
 - New Note and Quick Note in Siri, Spotlight and the Shortcuts app (App
   Shortcuts, apple/Hearth/App/HearthShortcuts.swift; the intents in
   apple/Hearth/Intents). Notes in Spotlight: each note's title, first
@@ -416,10 +590,26 @@ iOS 26 and macOS 26, Swift 6 with strict concurrency.
   removed on delete, sign-out and wipe.
 - Talk and the Library are Hearth's web pages in the app's own bar (the
   page leaves out its header), kept loaded for the session. Office
-  documents, PDFs and books open full screen in one Hearth page the app
+  documents and books open full screen in one Hearth page the app
   keeps ready on Wi-Fi, readied for the documents Files shows.
-- Scan: VisionKit's document camera, saved as one PDF or a picture a
-  page, named "Scan YYYY-MM-DD HH.MM", into the folder scans last went to.
+- PDFs: the PDF screen, native over hearth-core-pdf with the pages
+  drawn by PDFKit (full screen on iPhone and iPad, a sheet on the Mac):
+  the pages, "3 of 12" with a tap to go to a page, the pages as small
+  pictures, the contents, search with the hits listed as found; annotate
+  (pen, highlighter, text box, rectangle, oval, line, arrow, eraser, five
+  colours, undo and redo); fill in a field at a time (text, tick boxes,
+  radio buttons, lists; previous and next); sign with a saved, drawn or
+  typed signature placed with a press, signed by Hearth with one's own
+  certificate, Hearth's or the picture alone. Every change is the core's
+  engine (the server's edits for the web); saved when the screen closes
+  or the app leaves the front, through the upload that replaces only the
+  version the edits began from. Forms that need their scripts open on
+  Hearth's PDF page.
+- Scan: VisionKit's document camera, then one screen with the pages in a
+  grid (drag to reorder; tap a page to rotate, crop or delete it; add
+  pages) above the save form: PDF (the default, made by the core) or a
+  picture a page, named "Scan YYYY-MM-DD HH.MM", into the folder scans
+  last went to.
 - Remote wipe: when Hearth wipes the device, the app deletes the
   account's files, keys and cache and returns to sign-in.
 - Report a problem (Settings, iPhone, iPad and Mac): what the app and
@@ -455,16 +645,23 @@ iOS 26 and macOS 26, Swift 6 with strict concurrency.
   available offline, save to Files (Download on the Mac), rename, move,
   delete. Favourites are Hearth's own: a star made in the app shows on
   the web and the other way round.
-  New: a folder, or uploads from Photos, the camera (iPhone and iPad) or
-  files.
+  New: a folder, or uploads from Photos (the originals, under the
+  library's names), the camera (iPhone and iPad) or
+  files; a document, spreadsheet or presentation (Office, Blank or a
+  shared template) and a Typst document (Blank, letter, report, CV), each
+  opened in its editor. Open in Hearth from Mail or Files for Word,
+  Excel, PowerPoint and OpenDocument files: into the folder picked (the
+  last one used is offered), then Office.
 - Sharing: a link with its access (Can view, Can edit, Upload only), a
   password and an end date; people, groups and addresses with Can view or
   Can edit and "May share on"; a copy sent through the share sheet.
-- Transfers: progress, conflicts (Keep both, Replace, Discard), retry
-  and cancel; changes made offline that Hearth refused. In front the core
-  sends transfers itself; in the background a background URLSession
-  sends them, also when the app is closed, and a background refresh
-  catches up kept files.
+- Transfers: progress with bytes and speed, conflicts (Keep both,
+  Replace, Discard), retry and cancel; changes made offline that Hearth
+  refused. In front the core sends transfers itself; in the background a
+  background URLSession sends them (a large upload's chunks several at a
+  time, one Hearth could not take started again by the system after its
+  wait), also when the app is closed, and a background refresh catches up
+  kept files.
 - Changes made offline are applied at once and sent when Hearth answers.
 - The Files app (iPhone and iPad): Hearth is a location there, read from
   the app's store and kept current; opening, adding, editing, renaming,
@@ -475,6 +672,13 @@ iOS 26 and macOS 26, Swift 6 with strict concurrency.
   removed there is a favourite on Hearth too. iOS gives third-party
   providers no "keep downloaded", so that stays in the app. The Mac app
   has no Finder integration yet.
+- Siri, Spotlight and the Shortcuts app also offer Search Hearth (a
+  phrase, shown in Files' search), Open Recent File (one of the recent
+  files) and, on iPhone and iPad, Scan Document (the document camera).
+- Spotlight finds the recent and favourite files (up to 500: name, kind,
+  folder, date, and the thumbnail when the device already has one); a
+  result opens the file in Hearth. The index is made from what is on the
+  device and emptied at sign-out.
 - Settings: the account, offline files (storage used, only on Wi-Fi,
   remove all downloads), connecting the device for sync (Hearth's device
   grant, approved in the system browser), Contacts and Calendar, signing
@@ -512,6 +716,10 @@ iOS 26 and macOS 26, Swift 6 with strict concurrency.
   `/calendar`, `/reader`, `/files/library`, and those apps in the
   navigation) open in a web view signed in with a one-time web ticket. The
   app's own scheme takes the same paths (`hearth:///files/all/Documents`).
+  A web view keeps pages of Hearth's own origin (scheme, host and port)
+  and sends any other to the browser; a link whose path has a `.` or `..`
+  name is not opened. The app's data folder is kept out of the device's
+  backups.
 
 Build on a Mac:
 
@@ -535,7 +743,9 @@ and on the Mac, in light and dark and, on the simulators, the largest
 text size (with Hearth opened in Apple's own Files app, the extension's
 log and crash reports kept), with the speed budgets (cold start to the Files list from the
 cache, first rows of a folder of 10,000 entries, a 64 MiB download and
-upload through the background session: 40 and 25 MB/s; HearthKit's tests
+upload through the background session: 40 and 25 MB/s; on the iPhone and
+iPad a book opened at its place, against Hearth's web reader timed in
+Safari on the same simulator in the same run; HearthKit's tests
 hold the Files app's 1,000 items in 50 ms and the extension's memory). Its screenshots, from a
 Linux machine:
 
@@ -548,6 +758,21 @@ scripts, Xcode and simulator; `ci/eas/`):
     ci/eas-run.sh <checkout> quick|talk-iphone|full-iphone
     ci/eas-fetch.sh <build id>             into .work/eas/<build id>/
     ci/eas-log.sh <build id>               the log while it runs
+
+The Android lane runs there too, on EAS Linux workers (EAS Workflows
+custom jobs, `ci/eas/android-*.yml` over `ci/eas/android-job.sh`):
+
+    ci/eas-run.sh <checkout> android-quick   build, lint, JVM tests
+    ci/eas-run.sh <checkout> android-ui      UI tests, screenshots and speed
+                                             budgets on the worker's emulator
+                                             (a phone; HN_DEVICE=tablet the
+                                             tablet; HN_ONLY, HN_CLASS as the lane;
+                                             HN_ONLY=speed with HN_LIVE_* a 200 MB
+                                             upload and download to a real Hearth)
+    ci/eas-fetch.sh --workflow <run id>      into .work/eas/<run id>/out/
+    ci/eas-log.sh --workflow <run id>        the log while it runs
+    ci/eas-run.sh runs                       recent builds and runs, with status
+    ci/eas-run.sh cancel build|workflow <id>
 
 `talk-adhoc` in place of the job makes Hearth Talk's signed ad hoc IPA
 with the release lane, from signing material held as secret variables of
@@ -577,9 +802,11 @@ Group in test builds, so its extensions use it too.
 Chats and calls in an app of their own (com.danvics.hearth.talk), for
 iPhone and iPad, over the same core. One sign-in for both: with Hearth on
 the device, Talk offers "Continue with Hearth"; Hearth asks to allow it
-and returns a one-time code and its server by Talk's URL scheme, and
-Talk exchanges the code for a session of its own (in its own Keychain
-group; it never reads Hearth's). Talk's sign-out ends only Talk's
+and leaves a one-time code and its server in a Keychain group only the
+two apps hold (no link carries them), and Talk, which takes an answer
+only to a request it has just made while signed out, exchanges the code
+for a session of its own (in its own Keychain group; it never reads
+Hearth's). Talk's sign-out ends only Talk's
 session; Hearth's ends both. Without Hearth, Talk has the same Server
 and sign-in screens. The apps share no group: Talk's settings and data
 ("Talk") stay in its own container.
@@ -631,8 +858,9 @@ Release builds run on GitHub's runners with fastlane
   release certificate, and then a Maestro flow
   (`flows/maestro/release-smoke.yaml`) installs the signed APK on GitHub's
   emulator and checks that it starts on its sign-in screen. On request,
-  the same build is also uploaded as an AAB to Google Play's internal
-  track as a draft.
+  the app's Google Play build (`hearth.distribution=play`: no in-app
+  updater, no REQUEST_INSTALL_PACKAGES, checked in the AAB) is also
+  uploaded as an AAB to a Google Play track as a draft.
 - iOS: the iPhone and iPad app, signed ad hoc for the registered devices
   or for the App Store (TestFlight through pilot), with one profile per
   target made through the App Store Connect API. codesign verifies it deep

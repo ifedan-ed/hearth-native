@@ -46,7 +46,7 @@ pub mod view;
 pub mod voice;
 
 pub use calls::{CallInvite, CallJoin};
-pub use keys::KeyState;
+pub use keys::{KeyState, forget_secrets};
 pub use payload::{Body, Kind, Media, PollOption};
 pub use view::{Message, Person, Preview, Quote, Reaction, Room, RoomCall, RoomKind, Status};
 

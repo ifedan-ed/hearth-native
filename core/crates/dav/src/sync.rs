@@ -10,6 +10,16 @@
 //! 2. What changed on Hearth since the sync token comes down (an unchanged
 //!    ctag with nothing sent skips this), fetched in batches; an expired
 //!    token lists the collection's ETags and compares them instead.
+//!
+//!    A run that fails after something of it reached Hearth (a later
+//!    write, or step 2, met no network) still answers with what it did,
+//!    marked `incomplete`: the platform must learn the paths of what was
+//!    sent, or its rows would be sent again as new at the next run (a new
+//!    row has no name on Hearth yet) and exist twice. Such an outcome
+//!    keeps the old token, so the next run reads Hearth's changes again.
+//!    A new item whose path is already taken on Hearth (its write arrived
+//!    and the answer was lost; the platform keeps a new row's UID before
+//!    it is sent) is settled as an edit of that resource.
 //! 3. The platform stores the outcome, then calls [`Sync::confirm`], which
 //!    writes the new versions and the token in one transaction. A run the
 //!    platform does not confirm (killed, its store refused a row) leaves
@@ -195,6 +205,10 @@ pub struct Outcome {
     pub removed: Vec<String>,
     /// The store's writes, made by [`Sync::confirm`].
     pub saved: DavSaved,
+    /// The run stopped early (Hearth out of reach midway): what is here
+    /// was done and is to be stored, the rest waits for the next run,
+    /// which the platform should ask for soon.
+    pub incomplete: bool,
 }
 
 /// The sync of one account's collections.
@@ -228,18 +242,49 @@ impl Sync {
     }
 
     /// Runs one collection's sync (the module's three steps, the first two).
+    ///
+    /// An error once nothing of the run is on Hearth fails the run, and
+    /// the next does the same work. After that an error ends the run with
+    /// the outcome so far ([`Outcome::incomplete`]): the changes not yet
+    /// sent are among `failed`, and nothing of step 2 is in it.
     pub async fn run(&self, col: &Collection, want: Want, local: Vec<LocalChange>) -> Result<Outcome, Error> {
         let state = self.store.dav_state(&want.key(&col.href)).map_err(store_err)?;
         let mut out = Outcome::default();
         // href -> what is now on both sides, after this run's writes.
         let mut settled: HashMap<String, DavItem> = HashMap::new();
         let sent_any = !local.is_empty();
-        for change in local {
-            self.push(col, want, change, &mut out, &mut settled).await?;
+        let ids: Vec<i64> = local.iter().map(|c| c.local_id).collect();
+        // The error that stopped the run, and how many changes were done.
+        let mut stopped: Option<(Error, usize)> = None;
+        for (n, change) in local.into_iter().enumerate() {
+            if let Err(e) = self.push(col, want, change, &mut out, &mut settled).await {
+                stopped = Some((e, n));
+                break;
+            }
         }
         let mut new_state = DavState { token: state.token.clone(), ctag: col.ctag.clone() };
-        if sent_any || state.token.is_empty() || col.ctag.is_empty() || col.ctag != state.ctag {
-            new_state.token = self.pull(col, want, &state.token, &mut out, &settled).await?;
+        let pull = sent_any || state.token.is_empty() || col.ctag.is_empty() || col.ctag != state.ctag;
+        if stopped.is_none() && pull {
+            // A failed pull leaves `out` as it was: it writes into it
+            // only once Hearth has answered everything.
+            match self.pull(col, want, &state.token, &mut out, &settled).await {
+                Ok(token) => new_state.token = token,
+                Err(e) => stopped = Some((e, ids.len())),
+            }
+        }
+        if let Some((e, done)) = stopped {
+            let reached_hearth = !settled.is_empty() || !out.saved.removed.is_empty();
+            if !reached_hearth {
+                return Err(e);
+            }
+            out.failed.extend_from_slice(&ids[done..]);
+            // A refused delete's row goes only together with Hearth's
+            // newer version (step 2), which this run does not bring.
+            out.failed.append(&mut out.dropped);
+            out.incomplete = true;
+            // The old token and no ctag: the next run reads Hearth's
+            // changes from where the last whole run left off.
+            new_state = DavState { token: state.token.clone(), ctag: String::new() };
         }
         out.saved.collection = col.href.clone();
         out.saved.state = new_state;
@@ -254,6 +299,16 @@ impl Sync {
         out.saved.items.iter_mut().for_each(|(h, _)| *h = want.key(h));
         out.saved.removed.iter_mut().for_each(|h| *h = want.key(h));
         Ok(out)
+    }
+
+    /// Takes resources out of what [`Sync::confirm`] will write: the
+    /// platform could not store Hearth's (or the merged) version of them
+    /// because their rows were edited meanwhile. The store then still
+    /// holds the version the edit was made from, so the next run sends
+    /// the edit on it and merges it with Hearth's three ways.
+    pub fn keep_back(saved: &mut DavSaved, hrefs: &[String]) {
+        // A key is "<kind>|<href>" (Want::key).
+        saved.items.retain(|(key, _)| !hrefs.iter().any(|h| key.split_once('|').is_some_and(|(_, k)| k == h)));
     }
 
     /// Writes what a run settled, after the platform stored its outcome.
@@ -304,7 +359,22 @@ impl Sync {
                             merged: false,
                         });
                     }
-                    None => out.failed.push(change.local_id),
+                    // The path is taken: this item's own earlier write,
+                    // whose answer was lost (the UID, kept by the platform
+                    // before sending, names the path). An edit of it.
+                    None => match self.resolve(&href, want, None, &item).await? {
+                        Some((f, merged)) => {
+                            settled.insert(href.clone(), DavItem { etag: f.etag.clone(), raw: f.data });
+                            out.uploaded.push(Uploaded {
+                                local_id: change.local_id,
+                                href,
+                                etag: f.etag,
+                                item: merged,
+                                merged: true,
+                            });
+                        }
+                        None => out.failed.push(change.local_id),
+                    },
                 }
             }
             (Some(item), Some(href)) => {

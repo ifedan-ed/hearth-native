@@ -22,9 +22,14 @@ tiny_http = "0.12"
 # (notes.rs).
 hearth-core-notes.workspace = true
 url.workspace = true
+# Tasks' days, as the core reads them (tasks.rs).
+hearth-core-tasks.workspace = true
 # Talk's keys and sealed messages, made as Hearth makes them (talk.rs).
 hearth-crypt.workspace = true
 zeroize = "1"
+# The PDF for the PDF screens' tests, its signing and the check of what
+# the web reads (signing.rs): Hearth's own engine, as the core uses it.
+hearth-core-pdf = { workspace = true, features = ["corpus"] }
 
 [dev-dependencies]
 # The end-to-end test of Talk against this binary (tests/talk.rs).
@@ -33,6 +38,9 @@ hearth-core-talk.workspace = true
 hearth-core-ffi.workspace = true
 # Another client's edits on the stand-in's DAV tree (tests/dav.rs).
 hearth-core-dav.workspace = true
+# What a page's run kept on the device, read as a new process would
+# (tests/notes.rs).
+hearth-core-store.workspace = true
 tokio.workspace = true
 tempfile = "3"
 # The tests' own calls to the stand-in's controls (tests/notes.rs).

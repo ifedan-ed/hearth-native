@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Google Play build's release (-Phearth.distribution=play): Play
+     updates the app, so the in-app updater's permission and its
+     installation receiver are removed from the merged manifest
+     (docs/decisions.md, "In-app updates"). The APK on Get the apps keeps
+     both. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <uses-permission
+        android:name="android.permission.REQUEST_INSTALL_PACKAGES"
+        tools:node="remove" />
+
+    <application>
+        <receiver
+            android:name="com.danvics.hearth.updates.InstallStatusReceiver"
+            tools:node="remove" />
+    </application>
+</manifest>

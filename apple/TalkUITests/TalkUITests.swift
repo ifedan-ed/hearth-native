@@ -48,9 +48,16 @@ final class TalkUITests: XCTestCase {
         reveal(element("settings.signout"), in: app)
         shot("list", "04-settings")
         app.buttons["Search"].firstMatch.tap()
+        // The iPad's search tab holds the field behind its bar's Search
+        // button (the iPhone's shows the field at once).
+        if device == "ipad" {
+            let barSearch = app.navigationBars["Search"].buttons["Search"]
+            XCTAssertTrue(barSearch.waitForExistence(timeout: 10), "the bar's Search button")
+            finger(barSearch)
+        }
         let field = app.searchFields.firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 10), "the search field")
-        field.tap()
+        finger(field)
         field.typeText("pitch")
         Thread.sleep(forTimeInterval: 0.8)
         shot("list", "05-search")
@@ -61,9 +68,9 @@ final class TalkUITests: XCTestCase {
     func testChat() throws {
         openAda()
         shot("chat", "01-chat")
-        type("composer.field", "On my way")
+        compose("On my way")
         shot("chat", "02-typing")
-        tap("composer.send")
+        press("composer.send")
         Thread.sleep(forTimeInterval: 1.2)
         shot("chat", "03-sent")
         // The keyboard down, so the long press's menu has room.
@@ -75,18 +82,47 @@ final class TalkUITests: XCTestCase {
         app.buttons["Reply"].firstMatch.tap()
         wait("composer.reply.cancel")
         shot("chat", "05-reply")
-        tap("composer.reply.cancel")
-        tap("sticker.a6")
+        press("composer.reply.cancel")
+        XCTAssertTrue(element("composer.reply.cancel").waitForNonExistence(timeout: 5), "Cancel reply closes the quote")
+        // The reply leaves the keyboard up over the sticker: lowered as a
+        // person does, then the sticker tapped where it shows clear of
+        // the floating top and the composer. XCUIElement.tap() scrolled it
+        // under the top bar with the keyboard up and missed (Expo
+        // 749373f5, bd753325, 22242b4a).
+        lowerKeyboard()
+        let sticker = element("sticker.a6")
+        XCTAssertTrue(sticker.waitForExistence(timeout: 10), "sticker.a6 did not appear")
+        inView(sticker).tap()
         wait("media.viewer")
         Thread.sleep(forTimeInterval: 0.5)
         shot("chat", "06-sticker")
         element("media.viewer").tap()
         XCTAssertTrue(element("media.viewer").waitForNonExistence(timeout: 5), "a tap closes the sticker")
-        tap("composer.attach")
+        press("composer.attach")
         wait("attach.camera")
         tap("attach.recent.food")
         Thread.sleep(forTimeInterval: 0.8)
         shot("attach", "01-attach")
+    }
+
+    /// A reply begun from the long press's menu and cancelled, three
+    /// times, the keyboard raised in between where it does not rise by
+    /// itself: the quote comes and goes and the app keeps answering. At
+    /// the largest text size the chat froze here, its main thread busy for
+    /// good placing the messages again and again (Expo d15e1d79, 8e6fc7d3;
+    /// testChat in e65cd1fc and 99f0ae8e).
+    func testReplyAndCancel() throws {
+        openAda()
+        for round in 1...3 {
+            element("message.a4").press(forDuration: 1.2)
+            app.buttons["Reply"].firstMatch.tap()
+            wait("composer.reply.cancel")
+            if !keyboardShown() { press("composer.field") }
+            shot("reply", "0\(round)-quote")
+            press("composer.reply.cancel")
+            XCTAssertTrue(element("composer.reply.cancel").waitForNonExistence(timeout: 10), "the quote goes (round \(round))")
+            lowerKeyboard()
+        }
     }
 
     /// A video call from the chat's top: the other side, the self view,
@@ -114,8 +150,8 @@ final class TalkUITests: XCTestCase {
         shot("standin", "01-chats")
         tap("chat.Ben Okafor")
         wait("composer.field")
-        type("composer.field", "Hello Ben")
-        tap("composer.send")
+        compose("Hello Ben")
+        press("composer.send")
         let answer = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Got it: Hello Ben")).firstMatch
         XCTAssertTrue(answer.waitForExistence(timeout: 30), "Ben answers")
         shot("standin", "02-answered")
@@ -215,7 +251,9 @@ final class TalkUITests: XCTestCase {
 
         // Hearth signs out: Talk's session ends with it.
         hearth.activate()
-        hearth.descendants(matching: .any).matching(identifier: "settings.open").firstMatch.tap()
+        // Hearth's avatar button: an element tap on it missed on iPad
+        // in three of four modes (Expo 63c9ae58, d6f86636).
+        finger(hearth.descendants(matching: .any).matching(identifier: "settings.open").firstMatch)
         let signOut = hearth.descendants(matching: .any).matching(identifier: "settings.signout").firstMatch
         reveal(signOut, in: hearth)
         signOut.tap()
@@ -227,6 +265,37 @@ final class TalkUITests: XCTestCase {
         app.activate()
         wait("signin.login", timeout: 30)
         shot("handoff", "04-talk-signed-out")
+    }
+
+    /// A handoff answer nobody asked for (any app or web page can open
+    /// Talk's scheme) changes nothing: Talk stays signed in on its own
+    /// server, now and after the next start. The server is typed as in a
+    /// release (HEARTH_TEST_SERVER=ask), so a kept server is what the app
+    /// starts over.
+    func testCraftedHandoffLinkChangesNothing() throws {
+        try XCTSkipUnless(env["HN_TEXT"] == "default" && env["HN_THEME"] == "light", "once per device")
+        app = XCUIApplication()
+        app.launchEnvironment["HEARTH_TEST_SERVER"] = "ask"
+        app.launchEnvironment["HEARTH_TEST_RESET"] = "1"
+        app.launch()
+        wait("signin.server")
+        type("signin.server", env["HN_STANDIN_ORIGIN"]!)
+        tap("signin.server.continue")
+        wait("signin.login", timeout: 20)
+        type("signin.login", "demo")
+        type("signin.password", "demo")
+        tap("signin.submit")
+        wait("chat.Ben Okafor", timeout: 30)
+        XCUIDevice.shared.system.open(URL(string: "hearthtalk://handoff?code=x&server=http://127.0.0.1:9&nonce=n")!)
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 20), "Talk in front")
+        Thread.sleep(forTimeInterval: 3)
+        XCTAssertTrue(element("chat.Ben Okafor").exists, "still signed in to its own Hearth")
+        // The next start is over the same server, signed in.
+        app.terminate()
+        app = XCUIApplication()
+        app.launchEnvironment["HEARTH_TEST_SERVER"] = "ask"
+        app.launch()
+        wait("chat.Ben Okafor", timeout: 30)
     }
 
     /// A call rings a closed app (VoIP push): the token registered at
@@ -349,6 +418,129 @@ final class TalkUITests: XCTestCase {
         if !e.waitForExistence(timeout: 10) { shot("failed", id) }
         e.tap()
         e.typeText(text)
+    }
+
+    /// The chat's composer bar, `id` one of its controls: waited for, then
+    /// tapped where a finger lands (finger).
+    private func press(_ id: String) {
+        let e = element(id)
+        if !e.waitForExistence(timeout: 10) { shot("failed", id) }
+        XCTAssertTrue(e.exists, "\(id) did not appear")
+        finger(e)
+    }
+
+    /// Types `text` into the composer's field, tapped as a finger does.
+    private func compose(_ text: String) {
+        press("composer.field")
+        element("composer.field").typeText(text)
+    }
+
+    /// A tap where a finger would land: the centre of `e`'s frame on the
+    /// screen. On iPad, in the chat beside the list, XCUIElement.tap() on
+    /// the composer misses: the field stays without keyboard focus while
+    /// a tap at its centre focuses it at once (Expo 2f131ca6, cf3f025b),
+    /// and Attach stays shut even once a centre tap opens it (a30d38b0).
+    /// The rest of the tests keep XCUIElement.tap(), which also scrolls a
+    /// control into view (the sign-in's button at the largest text size).
+    private func finger(_ e: XCUIElement) {
+        e.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+    }
+
+    /// Lowers the software keyboard when it is on the screen, as a finger
+    /// does on each device: the iPad's own Hide keyboard key; on iPhone,
+    /// which has none, the chat dragged down into the keyboard (the chat
+    /// dismisses it interactively). Then waits until it is off the screen.
+    /// An iPad keyboard can stay in the tree below the screen's edge with
+    /// nothing shown, and tapping its key there fails (Expo e65cd1fc), so
+    /// "shown" is its frame on the screen, not its existence.
+    private func lowerKeyboard() {
+        guard keyboardShown() else { return }
+        let hide = app.keyboards.buttons["Hide keyboard"]
+        if hide.exists && app.frame.contains(hide.frame) {
+            finger(hide)
+        } else {
+            let band = clearBand()
+            let x = element("composer.field").frame.midX
+            let from = point(x, band.maxY - 24)
+            from.press(forDuration: 0.05, thenDragTo: point(x, app.frame.maxY - 4), withVelocity: .slow, thenHoldForDuration: 0.3)
+        }
+        let lowered = eventually(timeout: 5) { !keyboardShown() }
+        if !lowered { shot("failed", "keyboard") }
+        XCTAssertTrue(lowered, "the keyboard is lowered")
+    }
+
+    /// The software keyboard covers part of the screen.
+    private func keyboardShown() -> Bool {
+        let keyboard = app.keyboards.firstMatch
+        return keyboard.exists && keyboard.frame.intersects(app.frame)
+    }
+
+    /// The chat's clear band: below the floating top (the bar, the photo
+    /// and name, the call buttons) and above the composer and keyboard.
+    /// Messages pass under both, where a tap reaches the bar or the
+    /// composer, not the message.
+    private func clearBand() -> CGRect {
+        let bar = app.navigationBars.containing(.any, identifier: "chat.video").firstMatch
+        let top = [bar.frame.maxY, element("chat.title").frame.maxY, element("chat.video").frame.maxY].max()!
+        var bottom = element("composer.attach").frame.minY
+        if keyboardShown() { bottom = min(bottom, app.keyboards.firstMatch.frame.minY) }
+        let margin: CGFloat = 8
+        return CGRect(x: app.frame.minX, y: top + margin, width: app.frame.width, height: max(0, bottom - top - 2 * margin))
+    }
+
+    /// Scrolls the chat with slow drags held at their end (no fling), as a
+    /// finger does, until `e` lies whole in the clear band (or, taller
+    /// than the band, fills its middle), and returns the point of `e` to
+    /// tap: the centre of its part in the band, once its place has settled.
+    private func inView(_ e: XCUIElement, file: StaticString = #filePath, line: UInt = #line) -> XCUICoordinate {
+        for _ in 0..<6 {
+            let frame = settledFrame(e)
+            let band = clearBand()
+            let shown = frame.intersection(band)
+            if !shown.isNull && shown.height >= min(frame.height, band.height) - 1 {
+                return point(shown.midX, shown.midY)
+            }
+            // Move e's centre to the band's middle: the drag starts where
+            // the chat is clear and ends that far up or down.
+            let distance = band.midY - frame.midY
+            let x = element("composer.field").frame.midX
+            let startY = distance > 0 ? band.minY + 12 : band.maxY - 12
+            let endY = min(max(startY + distance, band.minY), band.maxY)
+            point(x, startY).press(forDuration: 0.05, thenDragTo: point(x, endY), withVelocity: .slow, thenHoldForDuration: 0.3)
+        }
+        shot("failed", "in-view")
+        XCTFail("\(e) did not come into the chat's clear band", file: file, line: line)
+        return point(e.frame.midX, e.frame.midY)
+    }
+
+    /// `e`'s frame once it reads the same three times in a row (a scroll
+    /// or the keyboard's slide has ended); each read is a fresh snapshot
+    /// of the app, so the reads are spaced by the app's own answers.
+    private func settledFrame(_ e: XCUIElement) -> CGRect {
+        var last = e.frame
+        var same = 0
+        _ = eventually(timeout: 5) {
+            let now = e.frame
+            same = now == last ? same + 1 : 0
+            last = now
+            return same >= 2
+        }
+        return last
+    }
+
+    /// Checks `condition` until it holds or `timeout` passes. Each check
+    /// reads the app's tree (a snapshot), which paces the loop.
+    private func eventually(timeout: TimeInterval, _ condition: () -> Bool) -> Bool {
+        let end = Date().addingTimeInterval(timeout)
+        repeat {
+            if condition() { return true }
+        } while Date() < end
+        return false
+    }
+
+    /// A point on the screen, in points from the app's top left.
+    private func point(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate {
+        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: x, dy: y))
     }
 
     /// Writes the screen to HN_SHOTS and attaches it to the results.

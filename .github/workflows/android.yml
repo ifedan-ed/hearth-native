@@ -26,6 +26,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/pdf-engine
+      - uses: ./.github/actions/readium
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -70,6 +71,59 @@ jobs:
             android/shared/build/reports
           retention-days: 14
 
+  # The release builds' permissions (ci/lanes/android.sh release and play,
+  # both unsigned): the direct APK must hold REQUEST_INSTALL_PACKAGES, the
+  # Google Play AABs must not, and Hearth Talk must hold neither it nor
+  # any photo permission (docs/decisions.md, "In-app updates" and "Talk's
+  # photos"). The lane fails on a wrong one; the dumped lists are kept
+  # whatever happens.
+  permissions:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/pdf-engine
+      # The release builds hold the Library's reader (the lane stops
+      # when .engine/readium-kotlin is missing).
+      - uses: ./.github/actions/readium
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.14.3"
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/bin/cargo-ndk
+            core/target
+          key: android-core-${{ hashFiles('core/Cargo.lock', 'core/rust-toolchain.toml') }}
+          restore-keys: android-core-
+      - name: Toolchain
+        working-directory: core
+        run: |
+          rustup toolchain install
+          command -v cargo-ndk || cargo install cargo-ndk --version 3.5.4 --locked
+      - name: Release APK and Play AABs
+        env:
+          HN_OUT: ${{ github.workspace }}/.work/out
+        run: |
+          export ANDROID_NDK_HOME=$ANDROID_NDK_LATEST_HOME
+          # aapt2 for the lane's permission dumps: the build tools the
+          # build files name (buildToolsVersion), which Gradle installs.
+          export PATH=$PATH:$ANDROID_HOME/build-tools/36.0.0
+          mkdir -p ~/.gradle/init.d && cp ci/gradle/central-mirror.init.gradle ~/.gradle/init.d/
+          ci/retry-net.sh ci/lanes/android.sh release && ci/lanes/android.sh play
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-permissions
+          path: |
+            .work/out/release
+            .work/out/play
+          retention-days: 14
+
   emulator:
     runs-on: ubuntu-24.04
     strategy:
@@ -83,6 +137,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/pdf-engine
+      - uses: ./.github/actions/readium
       - name: KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules

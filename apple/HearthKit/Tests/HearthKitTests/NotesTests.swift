@@ -1,10 +1,12 @@
 // Notes' logic below the views: the lists and their groups, search, a
 // page's lines kept in step with the core, what Return and the format
-// sheet do to lines, list markers, tables, and drawings' stroke ids.
+// sheet do to lines, list markers, tables, and drawings' stroke ids;
+// notebooks and sections made, renamed, moved and deleted.
 
 import Foundation
 import HearthCore
 @testable import HearthKit
+import Observation
 import Testing
 
 @MainActor
@@ -105,6 +107,42 @@ struct NotesListTests {
         #expect(core.calls == ["notes new - true"])
     }
 
+    @Test func aCaptureIsHandedToTheCoreAndSent() async throws {
+        let core = FakeCore()
+        let model = NotesModel(core: core, now: { Date(timeIntervalSince1970: 1_794_441_600) })
+        let picture = URL(fileURLWithPath: "/tmp/capture/Photo.jpg")
+        let id = model.capture(NoteCapture(text: "Shelf brackets", pictures: [picture], transcript: ""))
+        #expect(id == "local-1")
+        let input = try #require(core.captures.first)
+        #expect(input.text == "Shelf brackets" && input.pictures == ["/tmp/capture/Photo.jpg"] && input.voice == "")
+        #expect(input.nowMs == 1_794_441_600_000)
+        // Sent behind the save.
+        for _ in 0..<50 where !core.calls.contains("notes send") { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(core.calls.contains("notes send"))
+    }
+
+    @Test func inboxRowsAreKnownBeforeAndAfterHearthMakesTheInbox() {
+        let core = FakeCore()
+        let model = NotesModel(core: core)
+        var row = noteRow("a", .today)
+        row.sectionId = 0
+        #expect(model.inInbox(row))
+        core.inboxSection = 9
+        model.reload()
+        row.sectionId = 9
+        #expect(model.inInbox(row))
+        row.sectionId = 1
+        #expect(!model.inInbox(row))
+    }
+
+    @Test func sharedWordsSplitIntoWordsAndLinks() {
+        let d = NoteCapture.shared(["Bread recipe", " https://example.org/bread ", "Bread recipe", "https://example.org/bread"])
+        #expect(d.text == "Bread recipe")
+        #expect(d.links == ["https://example.org/bread"])
+        #expect(NoteCapture().isEmpty && !d.isEmpty)
+        #expect(!NoteCapture.isAddress("see https://example.org"))
+    }
+
     @Test func groupHeadingsAndTimesAreWritten() {
         let format = NoteFormat(locale: Locale(identifier: "en_US"), timeZone: TimeZone(identifier: "UTC")!)
         #expect(format.title(.month(month: 2)) == "February")
@@ -125,7 +163,7 @@ struct NotesListTests {
     @Test func notesIsANativePlace() {
         let a = account(apps: ["files", "notes"])
         #expect(Navigation.hasNotes(a))
-        #expect(Navigation.webPlaces(a).map(\.id) == ["reader"])
+        #expect(Navigation.webPlaces(a).isEmpty)
     }
 }
 
@@ -197,6 +235,19 @@ struct NoteSessionTests {
         #expect(session.lines.map(\.plain) == ["Whole milk"])
     }
 
+    /// The core's run ended while the page is open (a refusal): the page's
+    /// work is started again, and it ends for good once the page is left.
+    @Test func thePagesWorkIsStartedAgainWhileItIsOpen() async throws {
+        let (_, editor, session) = page([.make(.paragraph, runs: [.plain("Milk")])])
+        editor.refusals = 2
+        let work = Task { await session.run(pause: .milliseconds(10)) }
+        for _ in 0..<400 where editor.runs < 3 { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(editor.runs == 3, "started again after each of the two refusals")
+        session.close()
+        await work.value
+        #expect(editor.runs == 3, "not started again once left")
+    }
+
     @Test func theCoresCorrectionIsApplied() {
         let (_, editor, session) = page([.make(.bullet, runs: [.plain("a")], depth: 1)])
         // A list item three levels deep after a top one is evened out.
@@ -255,6 +306,38 @@ struct NoteSessionTests {
         session.setTitle("Shopping")
         #expect(editor.pageTitle == "Shopping")
         #expect(session.title == "Shopping")
+    }
+
+    /// The typing budget from a page opened as the app opens it: a key is
+    /// measured from the view's "should change" to its "did change", and
+    /// every forty make one line. A change with no key asked first (text
+    /// inserted from code, which UIKit's delegate never hears of) is not
+    /// measured: the gap that left the budget with no measurement.
+    @Test func keysAreMeasuredFromAskedToHandled() {
+        let core = FakeCore()
+        core.noteEditors["p1"] = FakeNoteEditor(id: "p1", title: "Groceries", lines: [.make(.paragraph)])
+        let seen = Box<[BudgetMeasurement]>([])
+        let model = NotesModel(core: core, budgets: budgets(seen))
+        Self.models.append(model)
+        let session = try! model.open("p1")
+        for _ in 0..<40 { session.keyHandled() }
+        #expect(seen.value.isEmpty)
+        for _ in 0..<39 {
+            session.keyBegan()
+            session.keyHandled()
+        }
+        #expect(seen.value.isEmpty)
+        session.keyBegan()
+        session.keyHandled()
+        // A second "did change" for the same key is not a second key.
+        session.keyHandled()
+        #expect(seen.value.count == 1)
+        guard case .noteTyping(let keys, let median, let p95)? = seen.value.first else {
+            Issue.record("no typing measurement: \(seen.value)")
+            return
+        }
+        #expect(keys == 40)
+        #expect(median <= p95)
     }
 }
 
@@ -369,4 +452,107 @@ struct InkBookTests {
         #expect(BudgetMeasurement.noteTyping(keys: 40, median: .milliseconds(2), p95: .milliseconds(4)).line
             == "budget note-typing keys=40 median-ms=2.0 p95-ms=4.0")
     }
+}
+
+@MainActor
+struct NotesFoldersTests {
+    /// Two notebooks of one's own (Personal: Notes, Travel; Work:
+    /// Meetings) and one shared with the person, read only.
+    private func model(_ core: FakeCore = FakeCore()) -> (NotesModel, FakeCore) {
+        core.noteBooks = [
+            NoteBookInfo(id: 1, name: "Personal", color: "", shared: false, canEdit: true, sections: [
+                NoteSectionInfo(id: 11, name: "Notes", color: ""), NoteSectionInfo(id: 12, name: "Travel", color: ""),
+            ]),
+            NoteBookInfo(id: 2, name: "Work", color: "", shared: false, canEdit: true,
+                         sections: [NoteSectionInfo(id: 21, name: "Meetings", color: "")]),
+            NoteBookInfo(id: 3, name: "Family", color: "", shared: true, canEdit: false,
+                         sections: [NoteSectionInfo(id: 31, name: "Plans", color: "")]),
+        ]
+        return (NotesModel(core: core), core)
+    }
+
+    /// The notebooks read again unchanged (every refresh does) are not
+    /// set again: a set draws every view that reads them, the iPhone's
+    /// Notes root under a note being opened among them.
+    @Test func unchangedNotebooksAreNotSetAgain() {
+        let (m, core) = model()
+        m.reloadBooks()
+        let changed = ChangeSeen()
+        withObservationTracking { _ = m.books } onChange: { changed.set() }
+        m.reloadBooks()
+        #expect(!changed.value)
+        core.noteBooks[1] = NoteBookInfo(id: 2, name: "Office", color: "", shared: false, canEdit: true,
+                                         sections: [NoteSectionInfo(id: 21, name: "Meetings", color: "")])
+        m.reloadBooks()
+        #expect(changed.value)
+        #expect(m.books[1].name == "Office")
+    }
+
+    @Test func eachFolderAllowsWhatTheWebAllows() {
+        let (m, _) = model()
+        #expect(m.actions(notebook: 1) == FolderActions(newSection: true, rename: true, move: true, delete: true))
+        #expect(m.actions(notebook: 3) == FolderActions(delete: true, leave: true))
+        #expect(m.actions(section: 12) == FolderActions(rename: true, move: true, delete: true))
+        // Alone in its notebook: nothing to move among.
+        #expect(m.actions(section: 21) == FolderActions(rename: true, delete: true))
+        #expect(m.actions(section: 31).isEmpty)
+    }
+
+    @Test func placesAreFirstThenAfterEachSibling() {
+        let (m, _) = model()
+        let travel = NoteFolder(kind: .section, id: 12, name: "Travel")
+        #expect(m.places(for: travel) == [
+            FolderPlace(after: 0, name: "", current: false), FolderPlace(after: 11, name: "Notes", current: true),
+        ])
+        // Notebooks move among one's own (never past a shared one).
+        let work = NoteFolder(kind: .notebook, id: 2, name: "Work")
+        #expect(m.places(for: work).map(\.after) == [0, 1])
+        #expect(m.places(for: work).last?.current == true)
+    }
+
+    @Test func changesAreAskedOfTheCore() async {
+        let (m, core) = model()
+        let travel = NoteFolder(kind: .section, id: 12, name: "Travel")
+        #expect(await m.createNotebook("Garden") == .notebook(50))
+        #expect(await m.createSection(in: 1, "Ideas") == .section(50))
+        await m.rename(travel, to: "Trips")
+        await m.move(travel, after: 0)
+        await m.delete(NoteFolder(kind: .notebook, id: 2, name: "Work"))
+        #expect(core.calls == ["notebook new Garden", "section new 1 Ideas", "section rename 12 Trips",
+                               "section move 12 after 0", "notebook delete 2"])
+    }
+
+    @Test func aRefusalIsSaidOnce() async {
+        let (m, core) = model()
+        core.folderAnswer = .failure(.Refused(status: 409, code: "exists", message: "Something with this name is already there"))
+        #expect(await m.createNotebook("Work") == nil)
+        #expect(m.notice == "Something with this name is already there")
+    }
+
+    @Test func aPlaceholderFollowsHearthsIdAndADeletedFolderShowsAll() async throws {
+        let (m, core) = model()
+        m.show(.section(-3))
+        #expect(m.current(.section(-3)) == .all, "not among the folders yet")
+        core.noteBooks[0] = NoteBookInfo(id: 1, name: "Personal", color: "", shared: false, canEdit: true, sections: [
+            NoteSectionInfo(id: 11, name: "Notes", color: ""), NoteSectionInfo(id: 77, name: "Japan", color: ""),
+        ])
+        core.notesObserver?.noteFolderMade(from: -3, to: 77)
+        core.notesObserver?.notesChanged()
+        for _ in 0..<100 where m.current(.section(-3)) != .section(77) {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(m.current(.section(-3)) == .section(77))
+        #expect(m.title(of: .section(-3)) == "Japan")
+        // Travel is gone: a view still on it shows every note.
+        #expect(m.current(.section(12)) == .all)
+    }
+}
+
+/// A flag an observation's change sets (from any thread).
+final class ChangeSeen: @unchecked Sendable {
+    private let lock = NSLock()
+    private var raised = false
+
+    func set() { lock.withLock { raised = true } }
+    var value: Bool { lock.withLock { raised } }
 }

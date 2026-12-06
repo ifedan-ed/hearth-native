@@ -23,6 +23,14 @@ public final class AppModel {
     /// The signed-in account's Notes; nil while signed out or when the
     /// account has no Notes.
     public private(set) var notes: NotesModel?
+    /// The Copilot, when the account has it on (CopilotModel).
+    public private(set) var copilot: CopilotModel?
+    /// The signed-in account's Library; nil while signed out or when the
+    /// account has no Files (the Library comes with it).
+    public private(set) var library: LibraryModel?
+    /// The book open in the reader (a Library row or a file of Files),
+    /// until the reader closes.
+    public private(set) var reading: BookRequest?
     /// The signed-in account's Contacts and Calendar setup; nil while
     /// signed out.
     public private(set) var contactsSetup: ContactsSetupModel?
@@ -35,6 +43,8 @@ public final class AppModel {
     public private(set) var route: LinkRoute?
     /// A web screen shown signed in (a web ticket made it).
     public private(set) var webScreen: WebScreen?
+    /// The PDF open on the PDF screen.
+    public private(set) var pdf: PdfModel?
     /// A short message about something that could not be done (a web
     /// screen while offline), shown once.
     public private(set) var notice: String?
@@ -65,6 +75,11 @@ public final class AppModel {
     /// the sign-in shows: the platform deletes everything the app holds
     /// for the account that the core does not (DeviceWipe).
     @ObservationIgnored public var wipe: @MainActor () -> Void = {}
+    /// Told when the device's lists of files may have changed (the start
+    /// with a kept session, a sign-in, the core's change reports, a list
+    /// read again from Hearth): the system's search index follows
+    /// (SearchIndexer), in its own time.
+    @ObservationIgnored public var filesChanged: @MainActor () -> Void = {}
 
     /// Opens signed in at once when a session is kept on the device, with
     /// the Files list read from the cache: the first frame needs no network.
@@ -77,8 +92,10 @@ public final class AppModel {
         self.store = store
         session = SessionModel(core: core)
         if let kept = session.account {
-            files = FilesModel(core: core, budgets: budgets)
+            files = makeFiles()
             notes = makeNotes(kept)
+            copilot = makeCopilot(kept)
+            library = makeLibrary(kept)
             contactsSetup = ContactsSetupModel(core: core, store: store, userId: kept.userId)
             budgets.coldStartBegan()
         }
@@ -93,6 +110,9 @@ public final class AppModel {
     /// For the app's life (the root view's task): checks the kept session
     /// with Hearth and passes on what the core reports.
     public func run() async {
+        // After the first frame (this is the root view's task), never
+        // before it: the index is no part of the start.
+        if account != nil { filesChanged() }
         await withDiscardingTaskGroup { group in
             group.addTask { await self.session.restore() }
             group.addTask { await self.listen() }
@@ -103,7 +123,15 @@ public final class AppModel {
     /// Answers whether it is one the app opens.
     @discardableResult
     public func open(_ url: URL) -> Bool {
+        if url.isFileURL { return take(file: url) }
         guard let r = links.route(url) else { return false }
+        follow(r)
+        return true
+    }
+
+    /// Goes where `r` leads: a link's route, or what the system's search
+    /// and quick actions ask for (a file, Files' search, the scan).
+    public func follow(_ r: LinkRoute) {
         switch (r, phase) {
         case (.signInLink(let link), .signedOut):
             Task { await signIn.openLink(link) }
@@ -111,12 +139,34 @@ public final class AppModel {
             // Already signed in: a sign-in link has nothing to do.
             break
         case (.webScreen(let path), .signedIn):
-            Task { await openWeb(path) }
+            openScreen(path)
         default:
-            // Folders and web screens wait for sign-in; public links need none.
+            // Folders, files, the search, the scan and web screens wait
+            // for sign-in; public links need none.
             route = r
         }
+    }
+
+    /// A document another app handed over ("Open in Hearth"), waiting
+    /// for its folder: the root's sheet shows it while set.
+    public var handedOver: OfficeImport?
+
+    /// A file another app handed over: an office document, signed in,
+    /// waits for its folder (handedOver); anything else is not taken.
+    private func take(file url: URL) -> Bool {
+        guard OfficeImport.accepts(url), let account else { return false }
+        handedOver = OfficeImport(file: url, core: core, store: store, userId: account.userId)
         return true
+    }
+
+    /// A Hearth page from a link: a PDF's (`/pdf/<id>`) on the PDF screen
+    /// when the device knows the file, any other as Hearth's web screen.
+    private func openScreen(_ path: String) {
+        if let entry = pdfEntry(path) {
+            openPdf(entry)
+        } else {
+            Task { await openWeb(path) }
+        }
     }
 
     /// Opens a screen of Hearth's that is not native yet, signed in.
@@ -133,6 +183,35 @@ public final class AppModel {
         webScreen = nil
     }
 
+    /// Opens `entry` on the PDF screen (the one open stays when it is the same file).
+    public func openPdf(_ entry: FileEntry) {
+        if pdf?.entry.path == entry.path { return }
+        pdf?.close()
+        let began = ContinuousClock.now
+        let m = PdfModel(core: core, entry: entry, cacheDir: FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0])
+        m.opened = began
+        m.budgets = budgets
+        pdf = m
+        Task { await m.open() }
+    }
+
+    /// The PDF screen closes: it goes at once, its edits are saved behind.
+    public func closePdf() {
+        guard let m = pdf else { return }
+        pdf = nil
+        Task {
+            await m.save()
+            m.close()
+        }
+    }
+
+    /// The file of a PDF's web address, `/pdf/<id>`, when on the device.
+    private func pdfEntry(_ path: String) -> FileEntry? {
+        let parts = path.split(separator: "?")[0].split(separator: "/")
+        guard parts.count == 2, parts[0] == "pdf", let id = Int64(parts[1]) else { return nil }
+        return (try? core.fileEntryById(id: id)) ?? nil
+    }
+
     /// Something the app tried failed: shown once, in the core's words.
     public func failed(_ error: any Error) {
         notice = CoreErrors.message(error)
@@ -141,6 +220,13 @@ public final class AppModel {
     /// The notice was shown.
     public func noticeSeen() {
         notice = nil
+    }
+
+    /// Show in Files: the folder holding `path`, opened in Files as a link
+    /// to it would be.
+    public func showInFiles(_ path: String) {
+        let parent = path.split(separator: "/").dropLast().joined(separator: "/")
+        route = .folder("/" + parent)
     }
 
     /// The screen the route went to has opened it.
@@ -164,14 +250,40 @@ public final class AppModel {
             if session.handle(event) { continue }
             switch event {
             case .signedOut, .wiped: break
-            case .folderChanged(let path): files?.folderChanged(path)
+            case .folderChanged(let path):
+                files?.folderChanged(path)
+                filesChanged()
             case .transfersChanged:
                 // A finished download changes a row's mark (on the device).
                 files?.transfers.reload()
                 files?.reloadShown()
-            case .transferProgress(let id, let done, let size): files?.transfers.progress(id: id, done: done, size: size)
+                filesChanged()
+            case .transferProgress(let id, let done, let size, let perSecond):
+                files?.transfers.progress(id: id, done: done, size: size, perSecond: perSecond)
             }
         }
+    }
+
+    /// The account's files; a list read again from Hearth is a change
+    /// of the device's lists.
+    private func makeFiles() -> FilesModel {
+        FilesModel(core: core, budgets: budgets) { [weak self] in self?.filesChanged() }
+    }
+
+    /// The Library for an account with Files.
+    private func makeLibrary(_ account: Account) -> LibraryModel? {
+        Navigation.places(account).contains { $0.destination == .library } ? LibraryModel(core: core, budgets: budgets) : nil
+    }
+
+    /// Opens a book in the reader.
+    public func read(fileId: Int64, title: String) {
+        reading = BookRequest(fileId: fileId, title: title)
+    }
+
+    /// The reader closed: the shelf shows the place and percent it saved.
+    public func readerClosed() {
+        reading = nil
+        library?.reload()
     }
 
     /// Notes for an account that has them.
@@ -182,33 +294,57 @@ public final class AppModel {
         return n
     }
 
+    /// The Copilot for an account that has it on.
+    private func makeCopilot(_ account: Account) -> CopilotModel? {
+        guard Navigation.hasCopilot(account), let c = try? core.copilot() else { return nil }
+        return CopilotModel(core: c, budgets: budgets)
+    }
+
     /// Another account signed in (or the first): its places.
     private func signedIn(_ account: Account) {
-        files = FilesModel(core: core, budgets: budgets)
+        files = makeFiles()
         notes?.stop()
         notes = makeNotes(account)
+        copilot = makeCopilot(account)
+        library = makeLibrary(account)
+        reading = nil
         contactsSetup = ContactsSetupModel(core: core, store: store, userId: account.userId)
         sessionChanged(true)
+        filesChanged()
         if case .webScreen(let path) = route {
             route = nil
-            Task { await openWeb(path) }
+            openScreen(path)
         }
     }
 
     /// The session ended. A wiped device (O9) first deletes the app's own
     /// data (DeviceWipe) and what the model keeps per account (the
-    /// Contacts and Calendar setup's values); the system's file roots go
+    /// Contacts and Calendar setup's values, Office's last folder); the system's file roots go
     /// with the session (sessionChanged).
     private func signedOut(wiped: Bool) {
         if wiped {
             wipe()
             store.removeAll(prefix: ContactsSetupModel.storePrefix)
+            store.removeAll(prefix: OfficeImport.storePrefix)
         }
         budgets.coldStartAbandoned()
+        pdf?.close()
+        pdf = nil
         files = nil
         notes?.stop()
         notes = nil
+        copilot = nil
+        library = nil
+        reading = nil
         contactsSetup = nil
         sessionChanged(false)
     }
+}
+
+/// A book asked for in the reader.
+public struct BookRequest: Identifiable, Equatable, Sendable {
+    public let fileId: Int64
+    /// Its name until the book is read (the bar's title meanwhile).
+    public let title: String
+    public var id: Int64 { fileId }
 }

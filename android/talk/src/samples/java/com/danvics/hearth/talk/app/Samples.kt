@@ -15,6 +15,10 @@ import java.time.ZoneId
  * screenshots use it until the stand-in serves Talk.
  */
 internal object Samples {
+    /** The test builds put none of the system's questions (notifications):
+     *  the dialog would stand over the flows' screens. */
+    const val ASKS = false
+
     const val EXTRA = "hearth.talk.samples"
     private val TONES = mapOf("Sam Adeyemi" to 0, "Chidi Obi" to 1, "Design team" to 2, "Bisi Lawal" to 3)
 
@@ -23,7 +27,7 @@ internal object Samples {
         if (!intent.getBooleanExtra(EXTRA, false)) return null
         val talk = SampleTalk({ name -> file(context, name) }, ZoneId.systemDefault())
         return TalkParts(
-            talk, talk.me.name, { file(context, "person_me") }, recent = { recent(context) },
+            talk, talk.me.name, { file(context, "person_me") },
             newCall = { SampleCall(context).let { it to it } },
             // The mockups' own tones (data.mjs): SA 0, CO 1, DT 2, BL 3.
             tone = { name -> TONES[name] ?: name.hashCode() },
@@ -39,7 +43,4 @@ internal object Samples {
         }
         return out.path
     }
-
-    /** The recent photos of the attach sheet (the mockups' RECENT). */
-    fun recent(context: Context): List<String> = SampleTalk.RECENT.mapNotNull { file(context, it) }
 }

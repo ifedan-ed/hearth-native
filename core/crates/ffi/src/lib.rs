@@ -17,17 +17,27 @@ use hearth_core_transfers::Transfers;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
+mod copilot;
 mod dav;
 mod files;
 mod notes;
+mod office;
 mod pdf;
+mod reader;
+mod signing;
 mod talk;
+mod tasks;
 mod updates;
+pub use copilot::*;
 pub use dav::*;
 pub use files::*;
 pub use notes::*;
+pub use office::*;
 pub use pdf::*;
+pub use reader::*;
+pub use signing::*;
 pub use talk::*;
+pub use tasks::*;
 pub use updates::*;
 
 uniffi::setup_scaffolding!();
@@ -142,8 +152,14 @@ pub trait CoreObserver: Send + Sync {
     fn folder_changed(&self, path: String);
     /// The transfers changed (one added, finished, failed, in conflict).
     fn transfers_changed(&self);
-    /// A transfer's bytes so far (about every megabyte).
-    fn transfer_progress(&self, id: i64, done: i64, size: i64);
+    /// A transfer's bytes so far, as they move (a few times a second), and
+    /// its speed in bytes a second over the last few seconds (0 until
+    /// there is a span to tell).
+    fn transfer_progress(&self, id: i64, done: i64, size: i64, per_second: i64);
+    /// A line for the app's transfer log (Hearth answering ranges with
+    /// whole files, so downloads go as one stream): kept with the app's
+    /// diagnostics, never shown on a screen.
+    fn transfer_notice(&self, text: String);
     /// Hearth ended the session: show sign-in.
     fn signed_out(&self);
     /// Hearth wiped this device (401 `device_wiped`): the core has already
@@ -182,6 +198,22 @@ pub struct Account {
     pub instance_name: String,
     /// The accent colour, `#rrggbb` (may be empty).
     pub primary: String,
+    /// What Office offers this person.
+    pub office: OfficeAccess,
+}
+
+/// Office for the signed-in person (Hearth's boot): New's documents are
+/// offered when `enabled`, named with `format`'s extension.
+#[derive(uniffi::Record)]
+pub struct OfficeAccess {
+    /// Office is available to the person.
+    pub enabled: bool,
+    /// Extensions that open in Office (lower case, no dot).
+    pub extensions: Vec<String>,
+    /// Those the editor edits; the rest open read only.
+    pub edit: Vec<String>,
+    /// New documents' format: `ooxml` or `odf`.
+    pub format: String,
 }
 
 /// One app of the launcher.
@@ -204,6 +236,12 @@ impl From<session::Account> for Account {
             apps: a.apps.into_iter().map(|l| AppLink { id: l.id, name: l.name, path: l.path }).collect(),
             instance_name: a.instance_name,
             primary: a.primary,
+            office: OfficeAccess {
+                enabled: a.office.enabled,
+                extensions: a.office.extensions,
+                edit: a.office.edit,
+                format: a.office.format,
+            },
         }
     }
 }
@@ -403,6 +441,10 @@ pub struct Hearth {
     notes: Mutex<Option<Arc<hearth_core_notes::Notes>>>,
     /// Where Notes tells the app of changes (`notes_observe`).
     notes_observer: Arc<Mutex<Option<Arc<dyn NotesObserver>>>>,
+    /// The signed-in account's tasks; none while signed out.
+    tasks: Mutex<Option<Arc<hearth_core_tasks::Tasks>>>,
+    /// Where Tasks tells the app of changes (`tasks_observe`).
+    tasks_observer: Arc<Mutex<Option<Arc<dyn TasksObserver>>>>,
     /// The platform's last word on the network (metered or not), handed
     /// to each account's transfers as they open (`set_metered`).
     metered: std::sync::atomic::AtomicBool,
@@ -430,19 +472,23 @@ impl Hearth {
             files: Mutex::new(None),
             notes: Mutex::new(None),
             notes_observer: Default::default(),
+            tasks: Mutex::new(None),
+            tasks_observer: Default::default(),
             metered: Default::default(),
         }))
     }
 
     /// The stored session, checked with Hearth when it answers.
     pub async fn restore(&self) -> Result<Restored, CoreError> {
+        // Whose session is kept, read before the check may forget it.
+        let user = self.session.kept_user();
         match self.session.restore().await? {
             session::Restored::SignedOut => {
-                self.remove_files();
+                self.remove_files(user);
                 Ok(Restored { account: None, offline: false })
             }
             session::Restored::Wiped => {
-                self.remove_files();
+                self.remove_files(user);
                 self.observer.wiped();
                 Ok(Restored { account: None, offline: false })
             }
@@ -539,8 +585,9 @@ impl Hearth {
 
     /// Signs out and removes this account's data from the device.
     pub async fn sign_out(&self) {
+        let user = self.session.kept_user();
         self.session.sign_out().await;
-        self.remove_files();
+        self.remove_files(user);
     }
 
     /// Starts connecting this device for sync; open `verify_url` in the
@@ -602,6 +649,17 @@ impl Hearth {
         Ok(WebTicket { exchange_url: t.exchange_url, ticket: t.ticket, next: t.next, expires_in: t.expires_in })
     }
 
+    /// Registers this app's push token so Hearth's notifications reach
+    /// the device while the app is closed: the FCM token on Android (no
+    /// environment), APNs' device token (hex) with its environment
+    /// (`production` or `development`) on Apple. Call it after each
+    /// sign-in and whenever the platform hands out a new token; signing
+    /// out stops the pushes.
+    pub async fn register_push(&self, token: String, apns_environment: Option<String>) -> Result<(), CoreError> {
+        let platform = if self.config.platform == "ipados" { "ios" } else { self.config.platform.as_str() };
+        Ok(self.session.register_push(platform, &token, apns_environment.as_deref()).await?)
+    }
+
     /// Sends a problem report to the Hearth signed in to (Settings' Report a
     /// problem), with this app's platform, version and build; `device` is
     /// the device's kind, `text` what the app kept (Diagnostics). Answers
@@ -646,8 +704,11 @@ impl Hearth {
     /// work): forgotten, the account's data removed, the app told, as for
     /// the core's own calls (signed_out_check).
     pub(crate) fn session_gone(&self, wiped: bool) {
+        // None when the session's own guard already forgot it: the open
+        // account's files then say whose it was (remove_files).
+        let user = self.session.kept_user();
         self.session.forget();
-        self.remove_files();
+        self.remove_files(user);
         if wiped {
             self.observer.wiped();
         } else {
@@ -682,24 +743,40 @@ impl Hearth {
         }
         let store = Arc::new(Store::open(&self.store_path(user_id))?);
         let dir = self.account_dir(user_id);
-        let transfers = Arc::new(Transfers::new(store.clone(), dir.clone(), self.config.device_name.clone()));
+        let transfers = Arc::new(Transfers::new(store.clone(), dir.clone()));
         transfers.set_metered(self.metered.load(std::sync::atomic::Ordering::Relaxed));
         let sink = Arc::new(notes::Sink(self.notes_observer.clone()));
         *self.notes.lock().unwrap_or_else(|e| e.into_inner()) =
             Some(Arc::new(hearth_core_notes::Notes::new(store.clone(), dir.clone(), sink)));
+        let sink = Arc::new(tasks::Sink(self.tasks_observer.clone()));
+        *self.tasks.lock().unwrap_or_else(|e| e.into_inner()) =
+            Some(Arc::new(hearth_core_tasks::Tasks::new(store.clone(), sink)));
         *f = Some((user_id, Arc::new(Files::new(store, transfers, dir))));
         Ok(())
     }
 
     /// Closes the account's files and removes every account's store from
     /// the device (one account at a time is signed in, and a store left
-    /// by an earlier one is nobody's).
-    fn remove_files(&self) {
-        if let Some(t) = self.talk.lock().unwrap_or_else(|e| e.into_inner()).take() {
-            t.sign_out();
+    /// by an earlier one is nobody's), and Talk's keys from the secret
+    /// store. `user`: whose session ended, when the caller could still
+    /// read it; else the account whose files are open.
+    fn remove_files(&self, user: Option<i64>) {
+        let open = self.files.lock().unwrap_or_else(|e| e.into_inner()).take().map(|(id, _)| id);
+        // Talk's keys go whether or not Talk was opened in this process
+        // (they were kept by an earlier one).
+        match self.talk.lock().unwrap_or_else(|e| e.into_inner()).take() {
+            Some(t) => t.sign_out(),
+            None => {
+                if let Some(id) = user.or(open) {
+                    hearth_core_talk::forget_secrets(&Secrets(self.secrets.clone()), id);
+                }
+            }
         }
-        drop(self.files.lock().unwrap_or_else(|e| e.into_inner()).take());
         drop(self.notes.lock().unwrap_or_else(|e| e.into_inner()).take());
+        if let Some(t) = self.tasks.lock().unwrap_or_else(|e| e.into_inner()).take() {
+            // Its run loop ends; the account's rows go with the store below.
+            t.stop();
+        }
         let Ok(dir) = std::fs::read_dir(&self.config.data_dir) else { return };
         for f in dir.flatten() {
             if f.file_name().to_string_lossy().starts_with("account-") {
@@ -718,6 +795,10 @@ impl Hearth {
         self.notes.lock().unwrap_or_else(|e| e.into_inner()).clone().ok_or(CoreError::SignedOut)
     }
 
+    fn tasks(&self) -> Result<Arc<hearth_core_tasks::Tasks>, CoreError> {
+        self.tasks.lock().unwrap_or_else(|e| e.into_inner()).clone().ok_or(CoreError::SignedOut)
+    }
+
     /// The signed-in account's store (Files' and Talk's rows in one file).
     fn account_store(&self, user_id: i64) -> Result<Arc<Store>, CoreError> {
         self.open_files(user_id)?;
@@ -727,6 +808,13 @@ impl Hearth {
             .as_ref()
             .map(|(_, f)| f.shared_store())
             .ok_or(CoreError::SignedOut)
+    }
+
+    /// The transfers' notices to the observer, for the app's transfer log.
+    fn tell_notices(&self, f: &Files) {
+        for n in f.transfers().take_notices() {
+            self.observer.transfer_notice(n);
+        }
     }
 
     fn files(&self) -> Result<Arc<Files>, CoreError> {

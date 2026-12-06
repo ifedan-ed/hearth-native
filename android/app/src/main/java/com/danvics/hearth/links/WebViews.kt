@@ -11,7 +11,6 @@ import android.webkit.ConsoleMessage
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.view.ViewGroup
-import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
@@ -32,7 +31,11 @@ import com.danvics.hearth.BuildConfig
  * "HearthApp/<version>"), so the page leaves out its own header and the
  * app's bar stands in its place (Hearth's web/src/lib/inApp.ts).
  */
-class WebViews(private val context: Context, private val host: String) {
+class WebViews(private val context: Context, origin: String) {
+    /** Hearth's origin ([origin]: its address, or any address on it):
+     *  the pages the views keep. */
+    private val hearth = WebOrigin(origin)
+
     private val views = HashMap<String, WebPlace>()
 
     /** The place [key]'s view, made on first use. */
@@ -92,10 +95,11 @@ class WebViews(private val context: Context, private val host: String) {
         view.addJavascriptInterface(place.scroll, "HearthApp")
         view.webChromeClient = object : WebChromeClient() {
             // The page's errors in the device's log (hearth.web), where a
-            // web screen that fails on a phone can be read.
+            // web screen that fails on a phone can be read, without the
+            // addresses they came with (WebConsole).
             override fun onConsoleMessage(m: ConsoleMessage): Boolean {
                 if (m.messageLevel() == ConsoleMessage.MessageLevel.ERROR || m.messageLevel() == ConsoleMessage.MessageLevel.WARNING) {
-                    Log.w("hearth.web", "${m.message()} (${m.sourceId()}:${m.lineNumber()})")
+                    Log.w("hearth.web", WebConsole.line(m.message(), m.sourceId(), m.lineNumber()))
                 }
                 return true
             }
@@ -117,11 +121,15 @@ class WebViews(private val context: Context, private val host: String) {
         }
         view.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-                if (request.url.host.equals(host, ignoreCase = true)) return false
-                try {
-                    view.context.startActivity(Intent(Intent.ACTION_VIEW, request.url))
-                } catch (e: ActivityNotFoundException) {
-                    // Nothing on the device opens it; the page stays.
+                val to = request.url
+                when (hearth.step(to.scheme, to.host, to.port)) {
+                    WebStep.STAY -> return false
+                    WebStep.SYSTEM -> try {
+                        view.context.startActivity(Intent(Intent.ACTION_VIEW, to))
+                    } catch (e: ActivityNotFoundException) {
+                        // Nothing on the device opens it; the page stays.
+                    }
+                    WebStep.NOWHERE -> Unit
                 }
                 return true
             }
@@ -155,7 +163,7 @@ class WebViews(private val context: Context, private val host: String) {
                 place.painted = true
                 place.finished?.invoke(true)
                 place.finished = null
-                place.path = url?.let(Uri::parse)?.path.orEmpty()
+                place.path = url?.let(::address).orEmpty()
                 place.canGoBack = view.canGoBack()
                 place.applyInset()
                 view.evaluateJavascript(TOUCH_WATCH, null)
@@ -167,7 +175,7 @@ class WebViews(private val context: Context, private val host: String) {
                 // page's own move, pushState): read again once it has.
                 view.post { place.canGoBack = view.canGoBack() }
                 // A move inside the page (Hearth's own navigation) too.
-                url?.let(Uri::parse)?.path?.let { place.path = it }
+                url?.let { place.path = address(it) }
             }
         }
     }
@@ -258,8 +266,9 @@ class WebPlace internal constructor(val view: WebView) {
     var painted by mutableStateOf(false)
         internal set
 
-    /** The path of the page shown (the screen's semantics carry it, so a
-     *  test can tell which page a place shows). */
+    /** The address of the page shown, its path and query ("/typst/7?edit=1";
+     *  the screen's semantics carry it, so a test can tell which page a
+     *  place shows and how it was asked for). */
     var path by mutableStateOf("")
         internal set
 
@@ -331,8 +340,8 @@ internal class ScrollWatch {
     }
 }
 
-/** Forgets the web screens' Hearth session (at sign-out: the web view's
- *  cookies are the signed-in person's). */
-fun forgetWebSession() {
-    CookieManager.getInstance().removeAllCookies(null)
+/** A page's address within Hearth: the URL's path and its query, if any. */
+internal fun address(url: String): String {
+    val u = Uri.parse(url)
+    return u.path.orEmpty() + (u.encodedQuery?.let { "?$it" } ?: "")
 }

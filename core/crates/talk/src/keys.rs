@@ -15,6 +15,7 @@ use crate::{Error, Result, Talk, b64, hex, unb64};
 use aes_gcm::aead::{Aead, KeyInit, Payload};
 use aes_gcm::{Aes256Gcm, Nonce};
 use hearth_core_api::types;
+use hearth_core_session::Secrets;
 use hearth_crypt::identity::Identity;
 use hearth_crypt::talk::{self as ct, Keyring};
 use serde::{Deserialize, Serialize};
@@ -57,9 +58,25 @@ const IDENTITIES: &str = "talk.identities";
 /// The setting holding the last key number taken (talk-rooms' keysTo).
 pub(crate) const KEYS_TO: &str = "talk.keys_to";
 
+/// The name of one of Talk's secrets for the person `me`.
+fn secret_name(what: &str, me: i64) -> String {
+    format!("talk.{what}.{me}")
+}
+
+/// Removes every key of Talk kept for the person `me` from the secret
+/// store: the unlock key, the device tag and the device key. A sign-out
+/// or wipe does this whether or not Talk was opened in this process
+/// ([`Talk::sign_out`] when it was; the core's own sign-out when not), so
+/// no key of the account outlives its session.
+pub fn forget_secrets(secrets: &dyn Secrets, me: i64) {
+    for what in ["unlock", "tag", "device"] {
+        secrets.delete(&secret_name(what, me));
+    }
+}
+
 impl Talk {
     fn secret_name(&self, what: &str) -> String {
-        format!("talk.{what}.{}", self.me)
+        secret_name(what, self.me)
     }
 
     /// Where the keys stand.
@@ -210,9 +227,7 @@ impl Talk {
     /// store's rows go with the account's store file.
     pub fn sign_out(&self) {
         self.stop();
-        for what in ["unlock", "tag", "device"] {
-            self.secrets.delete(&self.secret_name(what));
-        }
+        forget_secrets(self.secrets.as_ref(), self.me);
         self.lock_opened().clear();
         let mut k = self.lock_keys();
         k.ring = None;

@@ -27,12 +27,18 @@ enum Startup {
             log.notice("\(measurement.line, privacy: .public)")
         }
         if LaunchSettings.testFloor { return .floor(budgets) }
+        // The session ended while only the File Provider extension ran:
+        // what only the app can remove goes now (DeviceWipe).
+        DeviceWipe.afterExtension()
         LaunchSettings.keepServerOfEarlierInstall()
         do {
             let began = ContinuousClock.now
             let settings = try LaunchSettings.read()
             // The system's Files app hears of every folder that changed.
-            let events = CoreEvents(onFolderChanged: { _ in FilesDomain.changed() })
+            let events = CoreEvents(
+                onFolderChanged: { _ in FilesDomain.changed() },
+                onNotice: { Diagnostics.record("app", "transfers", detail: $0, note: true) }
+            )
             let core = try settings.makeCore(observer: events)
             // Only on Wi-Fi: the core hears whether the network is metered.
             Metered.watch(core)
@@ -47,6 +53,13 @@ enum Startup {
             }
             let runner = TransferRunner(core: core)
             TransferRunner.shared = runner
+            // The system's search and quick actions (Spotlight's index of
+            // the recent and favourite files, the App Intents' way in).
+            // Nothing is indexed here: the first pass comes after the
+            // first frame, once the lists have settled.
+            let search = SystemSearch(app: app, core: core)
+            SystemSearch.shared = search
+            app.filesChanged = { search.filesChanged() }
             app.sessionChanged = { signedIn in
                 if signedIn {
                     FilesDomain.signedIn()
@@ -54,10 +67,18 @@ enum Startup {
                 } else {
                     FilesDomain.signedOut()
                     runner.stop()
+                    search.clear()
+                    // The extension heard of a wipe before the app heard
+                    // of the session's end: the wipe is run here.
+                    if SessionEndMark.take() == .wiped { DeviceWipe.run() }
                 }
             }
-            // A wiped device: the app deletes its own data (DeviceWipe).
-            app.wipe = { DeviceWipe.run() }
+            // A wiped device: the app deletes its own data (DeviceWipe);
+            // the extension's mark of the same end is spent.
+            app.wipe = {
+                _ = SessionEndMark.take()
+                DeviceWipe.run()
+            }
             // Notes in Spotlight.
             app.notesIndexer = NoteSpotlight()
             if app.account != nil { FilesDomain.signedIn() }

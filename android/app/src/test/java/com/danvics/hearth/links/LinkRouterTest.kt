@@ -16,7 +16,28 @@ class LinkRouterTest {
         assertEquals(LinkRoute.Files("/Budget 2026.xlsx"), r.route("https://hearth.example/files/all/Budget%202026.xlsx"))
         assertEquals(LinkRoute.Files("/a+b/Zoë"), r.route("https://hearth.example/files/all/a+b/Zo%C3%AB"))
         assertEquals(LinkRoute.Files("/a%2Fb"), r.route("https://hearth.example/files/all/a%252Fb"))
-        assertEquals(LinkRoute.Files("/x"), r.route("https://hearth.example/files/all/../x"))
+    }
+
+    /** A path that climbs, stays or carries a backslash, however encoded,
+     *  is no link of the app's: nothing later resolves it to another page. */
+    @Test
+    fun pathsThatClimbAreNotTheApps() {
+        for (p in listOf(
+            "/files/all/../x", "/calendar/../api/v1/admin", "/calendar/%2e%2e/admin", "/calendar/%2E%2E/admin",
+            "/calendar/./week", "/talk/..", "/files/library/..%5Cx", "/s/../admin", "/calendar/a%5C..%5Cb",
+        )) {
+            assertNull(p, r.route("https://hearth.example$p"))
+        }
+        // A name with dots in it is a name.
+        assertEquals(LinkRoute.Files("/a..b/..."), r.route("https://hearth.example/files/all/a..b/..."))
+    }
+
+    /** The web screen's path starts with one slash: "//host" would be
+     *  another site's address to whatever read it. */
+    @Test
+    fun aWebPathIsMadeAgainFromItsNames() {
+        assertEquals(LinkRoute.Web("/calendar/evil.example"), r.route("https://hearth.example//calendar//evil.example/"))
+        assertEquals(LinkRoute.Talk("/talk/r/42?m=7"), r.route("https://hearth.example/talk//r/42?m=7"))
     }
 
     @Test
@@ -33,10 +54,20 @@ class LinkRouterTest {
     }
 
     @Test
+    fun theLibraryAndTheReaderAreNative() {
+        assertEquals(LinkRoute.Library, r.route("https://hearth.example/files/library"))
+        assertEquals(LinkRoute.Library, r.route("https://hearth.example/files/library/b/12"))
+        assertEquals(LinkRoute.Library, r.route("https://hearth.example/reader"))
+        // A book or PDF in the web's reader: the native reader.
+        assertEquals(LinkRoute.Book(12), r.route("https://hearth.example/reader/12"))
+        assertEquals(LinkRoute.Book(12), r.route("https://hearth.example/reader/12?at=3"))
+        assertEquals(LinkRoute.Library, r.route("https://hearth.example/reader/x"))
+        // Another host's reader is not this Hearth's.
+        assertEquals(null, r.route("https://elsewhere.example/reader/12"))
+    }
+
+    @Test
     fun areasNotNativeYetGoToTheirWebScreens() {
-        assertEquals(LinkRoute.Web("/files/library"), r.route("https://hearth.example/files/library"))
-        assertEquals(LinkRoute.Web("/files/library/b/12"), r.route("https://hearth.example/files/library/b/12"))
-        assertEquals(LinkRoute.Web("/files/library"), r.route("https://hearth.example/reader"))
         // Talk is Hearth Talk's (an app of its own): handed to it, never a web screen here.
         assertEquals(LinkRoute.Talk("/talk/r/42?m=7"), r.route("https://hearth.example/talk/r/42?m=7"))
         // Mail is the phone's own app: its links stay the browser's.

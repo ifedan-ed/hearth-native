@@ -1,7 +1,8 @@
 // Notes' lists: the notebooks and sections, a list of pages grouped as
 // Apple Notes groups them, search, and what is done to a page from a list
 // (new, pin, move, delete). Drawn from the device in the first frame;
-// Hearth's answer follows behind (the core's notes_refresh).
+// Hearth's answer follows behind (the core's notes_refresh). Notebooks
+// and sections made, renamed, moved and deleted: NotesFolders.swift.
 
 import Foundation
 import HearthCore
@@ -60,6 +61,13 @@ public final class NotesModel {
     public private(set) var notice: String?
     /// Bumped when a pin changes (an open note's menu reads it).
     public private(set) var pinsChanged = 0
+    /// The inbox's section (Quick Notes) as the device knows it, read with
+    /// each list: 0 until Hearth has made it (its pages are listed with
+    /// section 0 till then).
+    public private(set) var inbox: Int64 = 0
+    /// The folder change being asked about (a name, a place, a
+    /// confirmation): one at a time, shown by the place's root view.
+    public var editing: FolderEdit?
 
     @ObservationIgnored public let core: any HearthProtocol
     @ObservationIgnored public let format: NoteFormat
@@ -75,6 +83,10 @@ public final class NotesModel {
     /// The pages open in an editor, by id (weakly: an editor that went
     /// away is not kept alive by the list).
     @ObservationIgnored private var open: [String: WeakSession] = [:]
+    /// Notebooks and sections made offline that Hearth has made since:
+    /// placeholder to Hearth's id, so a view still holding the placeholder
+    /// shows the folder (``current(_:)``).
+    @ObservationIgnored var made: [Int64: Int64] = [:]
 
     public init(core: any HearthProtocol, format: NoteFormat = NoteFormat(), budgets: Budgets? = nil,
                 now: @escaping () -> Date = Date.init) {
@@ -120,7 +132,7 @@ public final class NotesModel {
     /// Shows a list from the device at once (the first frame needs no
     /// network); `refresh` brings it up to date behind.
     public func show(_ scope: NotesScope) {
-        self.scope = scope
+        self.scope = current(scope)
         reload()
     }
 
@@ -133,6 +145,7 @@ public final class NotesModel {
         let read = (try? core.notesList(scope: scope.arg, limit: limit, offset: 0, nowMs: Self.ms(date),
                                         utcOffsetMin: format.utcOffsetMinutes(at: date))) ?? []
         count = Int((try? core.notesCount(scope: scope.arg)) ?? UInt32(read.count))
+        inbox = (try? core.notesInbox()) ?? 0
         rows = read
         groups = Self.grouped(read, format)
         budgets?.notesListed(rows: read.count, in: ContinuousClock.now - began)
@@ -161,7 +174,23 @@ public final class NotesModel {
         } catch {
             status = .failed(CoreErrors.message(error))
         }
-        books = (try? core.notesBooks()) ?? books
+        reloadBooks()
+    }
+
+    /// The notebooks again from the device. Set only when they changed:
+    /// every view that reads them (the iPhone's Notes root among them)
+    /// is drawn again on a set, a note opening under it too.
+    func reloadBooks() {
+        let read = (try? core.notesBooks()) ?? books
+        if read != books { books = read }
+    }
+
+    /// The shown list's scope kept on a folder that still exists (a
+    /// placeholder made on Hearth, or the folder deleted); set only when
+    /// it changed, as the notebooks are.
+    private func keepScope() {
+        let kept = current(scope)
+        if kept != scope { scope = kept }
     }
 
     /// How many pages a notebook or section has (the folders' counts).
@@ -171,7 +200,7 @@ public final class NotesModel {
 
     /// The shown list's name: "All Notes", a notebook's or a section's.
     public func title(of scope: NotesScope) -> String {
-        switch scope {
+        switch current(scope) {
         case .all: return "All Notes"
         case .notebook(let id): return books.first { $0.id == id }?.name ?? "Notes"
         case .section(let id):
@@ -241,6 +270,34 @@ public final class NotesModel {
     public func newNote(quick: Bool = false, section: Int64? = nil) async -> String? {
         do {
             return try await core.notesNew(section: section, quick: quick)
+        } catch {
+            notice = CoreErrors.message(error)
+            return nil
+        }
+    }
+
+    /// Whether a row is in the inbox (where a swipe files it into a
+    /// notebook).
+    public func inInbox(_ row: NoteRow) -> Bool {
+        row.sectionId == 0 || row.sectionId == inbox
+    }
+
+    /// Quick capture: what was captured becomes a page in the inbox, on
+    /// the device at once (offline too); it is sent to Hearth behind, its
+    /// pictures, recording and links' titles following. Answers the
+    /// page's id, or nil (the notice says why).
+    @discardableResult
+    public func capture(_ draft: NoteCapture) -> String? {
+        let date = now()
+        let input = NoteCaptureInput(text: draft.text, links: draft.links, pictures: draft.pictures.map(\.path),
+                                     voice: draft.voice?.path ?? "", transcript: draft.transcript,
+                                     nowMs: Self.ms(date), utcOffsetMin: format.utcOffsetMinutes(at: date))
+        do {
+            let id = try core.notesCapture(capture: input)
+            reload()
+            let core = self.core
+            Task { try? await core.notesSendPending() }
+            return id
         } catch {
             notice = CoreErrors.message(error)
             return nil
@@ -317,7 +374,8 @@ public final class NotesModel {
     private func handle(_ event: NotesEvent) {
         switch event {
         case .listChanged:
-            books = (try? core.notesBooks()) ?? books
+            reloadBooks()
+            keepScope()
             reload()
             reindex()
             if !query.isEmpty { search(query) }
@@ -328,6 +386,11 @@ public final class NotesModel {
                 open[to] = s
                 s.session?.renamed(to: to)
             }
+        case .folderMade(let from, let to):
+            // The device's store has Hearth's id already.
+            made[from] = to
+            reloadBooks()
+            keepScope()
         }
         open = open.filter { $0.value.session != nil }
     }

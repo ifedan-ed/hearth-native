@@ -17,6 +17,7 @@
 #                         macOS, and Hearth Talk for iOS where the
 #                         checkout has a Talk target
 #            talk-iphone  the workflow's "talk (iphone)" job
+#            talk-ipad    the workflow's "talk (ipad)" job
 #            full-iphone  the workflow's "full (iphone)" job: UI tests
 #                         and screenshots, then the speed budgets
 #   pack   .work/eas-out.tgz for the artifact step: the screenshots,
@@ -79,7 +80,14 @@ quick() {
   .work/apple-core/hearth-standin --listen 127.0.0.1:18990 &
   # Stopped with the job: a step ends only when its children have.
   trap "kill $!" EXIT
-  (cd apple/HearthKit && HN_STANDIN_ORIGIN=http://127.0.0.1:18990 swift test)
+  # HN_SWIFT_TEST_ARGS from ci/eas-run.sh, for diagnosis only (empty:
+  # the whole suite as always). Unquoted on purpose: its words are
+  # separate arguments.
+  local args=""
+  [ -f ci/eas/swift-test-args.txt ] && args=$(cat ci/eas/swift-test-args.txt)
+  [ -z "$args" ] || echo "swift test $args (HN_SWIFT_TEST_ARGS)"
+  # shellcheck disable=SC2086
+  (cd apple/HearthKit && HN_STANDIN_ORIGIN=http://127.0.0.1:18990 swift test $args)
   ci/apple/voice-probe.sh
   xcodebuild -project apple/Hearth.xcodeproj -scheme Hearth -configuration Debug \
     -destination 'generic/platform=iOS' -derivedDataPath .work/derived \
@@ -97,15 +105,44 @@ quick() {
   grep -E 'warning:' .work/build-mac.log | grep -v '/HearthCore.swift' | sort -u | head -40 || true
 }
 
-talk_iphone() {
+# The workflow's "talk (iphone)" or "talk (ipad)" job, narrowed when
+# ci/eas-run.sh asked for some modes or tests (HN_UI_MODES, HN_UI_TESTS,
+# read by ci/apple/talk-tests.sh).
+talk() {
   set -e
   project
-  ci/apple/talk-tests.sh iphone
+  if [ -s ci/eas/ui-narrow.env ]; then
+    set -a; . ci/eas/ui-narrow.env; set +a
+    echo "narrowed: modes '${HN_UI_MODES:-all}', tests '${HN_UI_TESTS:-all}'"
+  fi
+  ci/apple/talk-tests.sh "$1"
 }
 
 full_iphone() {
   project || return 1
   local rc=0
+  # A narrower run asked for by ci/eas-run.sh (HN_UI_MODES, HN_UI_TESTS):
+  # those modes and tests only, and no budgets.
+  if [ -s ci/eas/ui-narrow.env ]; then
+    set -a; . ci/eas/ui-narrow.env; set +a
+    # HN_UI_MODES=budgets: the speed budgets alone (the fourth job beside
+    # the four modes' jobs, so no job runs past EAS's two hours).
+    if [ "${HN_UI_MODES:-}" = budgets ]; then
+      echo "narrowed: budgets only"
+      ci/apple/ui-tests.sh iphone budgets || rc=1
+      return $rc
+    fi
+    # HN_UI_MODES=webreader: the budgets' web reader step alone (Safari
+    # timing Hearth's web reader on the simulator), for work on it.
+    if [ "${HN_UI_MODES:-}" = webreader ]; then
+      echo "narrowed: the web reader's step only"
+      ci/apple/ui-tests.sh iphone webreader || rc=1
+      return $rc
+    fi
+    echo "narrowed: modes '${HN_UI_MODES:-all}', tests '${HN_UI_TESTS:-all}'"
+    ci/apple/ui-tests.sh iphone ui || rc=1
+    return $rc
+  fi
   ci/apple/ui-tests.sh iphone ui || rc=1
   # The workflow runs the budgets after a failed UI step too.
   ci/apple/ui-tests.sh iphone budgets || rc=1
@@ -118,7 +155,8 @@ run() {
   local started=$SECONDS rc
   case "$job" in
     quick) (quick) ;;
-    talk-iphone) (talk_iphone) ;;
+    talk-iphone) (talk iphone) ;;
+    talk-ipad) (talk ipad) ;;
     full-iphone) (full_iphone) ;;
     *) echo "unknown job $job" >&2; (exit 2) ;;
   esac

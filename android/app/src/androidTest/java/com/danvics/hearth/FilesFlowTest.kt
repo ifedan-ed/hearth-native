@@ -81,34 +81,42 @@ class FilesFlowTest {
             Device.shot("details")
             compose.backIfShown()
 
-            // The Library: Hearth's web screen in the app's frame, through a
-            // ticket (the stand-in's plain page). Notes is native; Talk is
-            // Hearth Talk, an app of its own: no place here.
+            // The Library: native (LibraryFlowTest walks it). Notes is
+            // native; Talk is Hearth Talk, an app of its own: no place here.
             compose.until("nav:library")
             assertTrue(compose.onAllNodes(hasTestTag("nav:talk")).fetchSemanticsNodes().isEmpty())
-            // Each place shows its own page, through switches back and forth.
-            for ((tab, path) in listOf("library" to "/files/library", "files" to null, "library" to "/files/library")) {
-                compose.onNodeWithTag("nav:$tab").performClick()
-                if (path != null) compose.webPage(path)
+            compose.onNodeWithTag("nav:library").performClick()
+            compose.until("library")
+            compose.onNodeWithTag("nav:files").performClick()
+
+            // A page of Hearth the app has no screen for (a Calendar link):
+            // Hearth's web screen over everything, through a ticket (the
+            // stand-in's plain page).
+            scenario.onActivity { a ->
+                a.startActivity(
+                    android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("${Device.origin}/calendar"))
+                        .setClass(a, com.danvics.hearth.app.MainActivity::class.java)
+                        .putExtra(com.danvics.hearth.app.LaunchOrigin.EXTRA, Device.origin),
+                )
             }
-            Device.shot("library-web")
-            // The page is told how much of its foot the app covers: none on
-            // a phone, whose pill sits below the page, the gesture or button
-            // bar on a tablet, where the page reaches the screen's foot.
-            val inset = Flows.inPage(scenario, "/files/library", "getComputedStyle(document.documentElement).getPropertyValue('--app-bottom-inset').trim()").trim('"')
+            compose.webPage("/calendar")
+            Device.shot("web-screen")
+            // The page is told how much of its foot the app covers.
+            val inset = Flows.inPage(scenario, "/calendar", "getComputedStyle(document.documentElement).getPropertyValue('--app-bottom-inset').trim()").trim('"')
             assertTrue("covered foot: $inset", Regex("\\d+px").matches(inset))
             // Back in the bar walks the page's own history.
             val back = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext.getString(SharedR.string.back)
             // A tap of a finger (a script's click has no user gesture, and
             // Chromium then leaves the page it left out of back's history).
-            val at = Flows.inPage(scenario, "/files/library", "(()=>{const b=document.querySelector('a').getBoundingClientRect();return [(b.left+b.width/2)*devicePixelRatio,(b.top+b.height/2)*devicePixelRatio]})()")
+            val at = Flows.inPage(scenario, "/calendar", "(()=>{const b=document.querySelector('a').getBoundingClientRect();return [(b.left+b.width/2)*devicePixelRatio,(b.top+b.height/2)*devicePixelRatio]})()")
                 .trim('[', ']').split(',').map { it.trim().toFloat() }
-            compose.onNode(hasTestTag("web-page") and androidx.compose.ui.test.SemanticsMatcher.expectValue(com.danvics.hearth.links.WebPath, "/files/library")).performTouchInput { click(androidx.compose.ui.geometry.Offset(at[0], at[1])) }
-            compose.webPage("/further/files/library")
+            compose.onNode(hasTestTag("web-page") and androidx.compose.ui.test.SemanticsMatcher.expectValue(com.danvics.hearth.links.WebPath, "/calendar")).performTouchInput { click(androidx.compose.ui.geometry.Offset(at[0], at[1])) }
+            compose.webPage("/further/calendar")
             compose.waitUntilAtLeastOneExists(hasContentDescription(back), WAIT)
-            Device.shot("library-further")
+            Device.shot("web-further")
             compose.onNode(hasContentDescription(back)).performClick()
-            compose.webPage("/files/library")
+            compose.webPage("/calendar")
+            compose.onNode(hasContentDescription(back)).performClick()
             // New note: Notes with a new note in the native editor (the New
             // button's sheet on phones, Files' New menu on tablets).
             compose.files()
@@ -146,6 +154,11 @@ class FilesFlowTest {
             Device.shot("settings")
             connect(scenario)
 
+            // Report a problem: one tap, and the row says Sent.
+            compose.onNodeWithTag("report-problem").performScrollTo().performClick()
+            compose.waitUntilExactlyOneExists(androidx.compose.ui.test.hasText("Sent"), WAIT)
+            Device.shot("settings-report-sent")
+
             compose.onNodeWithTag("sign-out").performScrollTo().performClick()
             compose.waitUntilExactlyOneExists(hasTestTag("sign-out-confirm"), WAIT)
             Device.shot("sign-out")
@@ -160,7 +173,8 @@ class FilesFlowTest {
     private fun connect(scenario: ActivityScenario<MainActivity>) {
         val ctx = InstrumentationRegistry.getInstrumentation().targetContext
         val browser = ctx.packageManager.resolveActivity(Intent(Intent.ACTION_VIEW, Uri.parse("http://example.org")), 0) != null
-        compose.onNodeWithTag("connect").performClick()
+        // Below the fold at large text (the Reader section sits above Sync).
+        compose.onNodeWithTag("connect").performScrollTo().performClick()
         if (browser) {
             // Back from the browser tab to the app (it polls meanwhile).
             Device.backToApp(scenario)

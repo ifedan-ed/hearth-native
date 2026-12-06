@@ -26,6 +26,16 @@ impl Files {
         Ok(self.store.entry(&normal(path))?)
     }
 
+    /// A file as the device knows it: its folder's row, else a list's
+    /// (Home's Recent, the Library's shelf: files whose folder was never
+    /// opened still show their picture, open and stay offline).
+    pub(crate) fn known_entry(&self, path: &str) -> Result<Option<Entry>, Error> {
+        match self.store.entry(path)? {
+            Some(e) => Ok(Some(e)),
+            None => Ok(self.store.listed_entry(path)?),
+        }
+    }
+
     /// Sends any changes made offline, then lists the folder on Hearth (a
     /// 304 when nothing changed since the last listing) and stores it. Copies of files that left go from the
     /// device; kept copies that are out of date are fetched again; files

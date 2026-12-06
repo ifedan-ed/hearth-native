@@ -11,6 +11,9 @@ import UIKit
 struct TalkRootView: View {
     /// The server the core was made with (the Server field's first value).
     let origin: URL
+    /// The handoff request "Continue with Hearth" makes (TalkApp takes
+    /// its answer).
+    let handoffWait: HandoffWait
     @Environment(TalkAppModel.self) private var app
     @Environment(\.openURL) private var openURL
 
@@ -19,7 +22,7 @@ struct TalkRootView: View {
         Group {
             if app.session.account == nil {
                 SignInView(model: app.session.signIn, origin: origin, title: "Hearth Talk", offersPasskeys: false,
-                           handoff: HandoffOffer.whenHearthIsHere { openURL($0) })
+                           handoff: HandoffOffer.whenHearthIsHere(wait: handoffWait) { openURL($0) })
             } else if app.keyState == .needsPasskey {
                 UnlockView()
             } else if let list = app.list {
@@ -179,10 +182,11 @@ struct ChatScreen: View {
 
 extension HandoffOffer {
     /// "Continue with Hearth" when Hearth's app is on this device (it
-    /// answers its URL scheme): the tap asks it for the sign-in.
+    /// answers its URL scheme): the tap asks it for the sign-in with a new
+    /// request, whose answer `wait` then takes (TalkApp's onOpenURL).
     @MainActor
-    static func whenHearthIsHere(open: @escaping (URL) -> Void) -> HandoffOffer? {
-        guard UIApplication.shared.canOpenURL(AppHandoff.request) else { return nil }
-        return HandoffOffer { open(AppHandoff.request) }
+    static func whenHearthIsHere(wait: HandoffWait, open: @escaping (URL) -> Void) -> HandoffOffer? {
+        guard let hearth = URL(string: "\(AppHandoff.hearthScheme):///"), UIApplication.shared.canOpenURL(hearth) else { return nil }
+        return HandoffOffer { open(wait.ask()) }
     }
 }

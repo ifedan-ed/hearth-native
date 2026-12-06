@@ -10,15 +10,23 @@ sealed interface Opening {
     /** To another app, through the share sheet. */
     data class Send(val entry: FileEntry, val local: String) : Opening
 
-    /** As Hearth's web screen at [next] (office documents, PDFs, books). */
+    /** As Hearth's web screen at [next] (office and Typst documents). */
     data class Web(val next: String, val title: String) : Opening
+
+    /** A PDF, through the app's one way of opening PDFs
+     *  (library/PdfOpening.kt): the native PDF screen (pdf/PdfScreen). */
+    data class Pdf(val entry: FileEntry) : Opening
+
+    /** A book, in the native reader (reader/ReaderActivity.kt). */
+    data class Book(val entry: FileEntry) : Opening
 }
 
-/** Files that open as Hearth's web screens, full screen in the app's
- *  frame: office documents in Hearth Office (to edit), PDFs in Hearth's PDF
- *  app, books in its reader. */
+/** Files that open full screen in the app's frame: office documents in
+ *  Hearth Office (to edit) and Typst documents in Hearth's Typst editor,
+ *  as web screens; PDFs on the native PDF screen; books in the native
+ *  reader. */
 enum class WebKind {
-    Office, Pdf, Book;
+    Office, Typst, Pdf, Book;
 
     companion object {
         fun of(e: FileEntry): WebKind? = when {
@@ -26,12 +34,28 @@ enum class WebKind {
             e.mime == "application/pdf" || e.name.endsWith(".pdf", true) -> Pdf
             e.mime == "application/epub+zip" || e.name.endsWith(".epub", true) -> Book
             e.name.substringAfterLast('.', "").lowercase() in OFFICE -> Office
+            e.name.endsWith(".typ", true) -> Typst
             else -> null
         }
 
+        /** Where Hearth's web opens the file, when it does: each kind at
+         *  its own address by the file's id (a Typst document in the Typst
+         *  editor: preview, editing with others, export to PDF). */
+        fun path(e: FileEntry): String? = when (of(e)) {
+            Office -> "/office/${e.id}"
+            Typst -> "/typst/${e.id}"
+            Pdf -> "/pdf/${e.id}"
+            Book -> "/reader/${e.id}"
+            null -> null
+        }
+
+        /** Where a document just made opens: path, and a Typst one
+         *  straight in its editor (?edit=1) rather than on its pages. */
+        fun madePath(e: FileEntry): String? = path(e)?.let { if (of(e) == Typst) "$it?edit=1" else it }
+
         /** What Hearth Office edits: Word, Excel and PowerPoint, and their
          *  OpenDocument kinds (the web's office.ts list, its common part). */
-        private val OFFICE = setOf(
+        val OFFICE = setOf(
             "docx", "docm", "dotx", "doc", "odt", "ott", "rtf",
             "xlsx", "xlsm", "xltx", "xls", "ods", "ots", "csv",
             "pptx", "pptm", "potx", "ppsx", "ppt", "odp", "otp",

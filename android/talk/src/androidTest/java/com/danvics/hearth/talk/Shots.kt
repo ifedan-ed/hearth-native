@@ -110,3 +110,26 @@ object Shots {
 /** Waits for the node tagged [tag] (up to 20 s). */
 @OptIn(ExperimentalTestApi::class)
 fun ComposeTestRule.until(tag: String) = waitUntilAtLeastOneExists(hasTestTag(tag), 20_000)
+
+/**
+ * Waits (up to 5 s) until the node tagged [tag] is on screen and still:
+ * its bounds unchanged over every read (a frame or so apart) for 100 ms,
+ * long enough that two reads cannot both fall inside one frame of a
+ * running animation. A list that is still settling (the keyboard going
+ * down resizes it) would otherwise move the node, or take it out of the
+ * tree, between finding it and tapping it.
+ */
+fun ComposeTestRule.untilStill(tag: String) {
+    var last: androidx.compose.ui.geometry.Rect? = null
+    var since = 0L
+    val still = runCatching {
+        waitUntil(5_000) {
+            val now = onAllNodes(hasTestTag(tag)).fetchSemanticsNodes().singleOrNull()?.boundsInRoot
+            val clock = android.os.SystemClock.uptimeMillis()
+            if (now == null || now != last) since = clock
+            last = now
+            now != null && clock - since >= 100
+        }
+    }
+    if (still.isFailure) throw AssertionError("'$tag' did not come to rest within 5 s (last bounds: ${last ?: "not on screen"})")
+}

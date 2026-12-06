@@ -5,7 +5,7 @@
 use super::{CoreError, Hearth};
 use hearth_core_files::{self as files, List};
 use hearth_core_store::{self as store, Entry};
-use hearth_core_transfers::{self as transfers, Finished};
+use hearth_core_transfers::{self as transfers, Finished, Moving};
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -284,6 +284,10 @@ pub struct TransfersRun {
     pub offline: bool,
     /// Work is left (the budget ran out).
     pub more: bool,
+    /// Transfers wait to be tried again (Hearth answered that it could
+    /// not, say while it restarts): a sender that stops now must come back
+    /// for them.
+    pub waiting: bool,
 }
 
 /// A header.
@@ -312,6 +316,11 @@ pub struct TransferStep {
     pub body_file: String,
     /// Write a 2xx answer's body here (empty: keep it in memory).
     pub save_to: String,
+    /// Not started before this (Unix milliseconds; 0: now): a step tried
+    /// again after Hearth or the network failed, which the platform starts
+    /// by itself when the time comes (a background URLSession's
+    /// earliestBeginDate).
+    pub begin_at_ms: i64,
 }
 
 /// A share's role.
@@ -684,9 +693,12 @@ impl Hearth {
         let f = self.files()?;
         let obs = self.observer.clone();
         let r = f
-            .open(self.session.api(), &path, &move |id, done, size| obs.transfer_progress(id, done, size))
+            .open(self.session.api(), &path, &move |m: &Moving| {
+                obs.transfer_progress(m.transfer, m.done, m.size, m.per_second)
+            })
             .await
             .map_err(CoreError::from);
+        self.tell_notices(&f);
         let o = self.signed_out_check(r)?;
         Ok(OpenedFile { local: o.local.display().to_string(), etag: o.etag, stale: o.stale })
     }
@@ -812,6 +824,15 @@ impl Hearth {
         Ok(id)
     }
 
+    /// Saves bytes the system's file browser wrote from an older version
+    /// of the file than this device now holds: they never replace the
+    /// newer version; the edit waits as a conflict to settle.
+    pub fn save_older_edit(&self, path: String, local: String) -> Result<i64, CoreError> {
+        let id = self.files()?.save_older_edit(&path, &PathBuf::from(local))?;
+        self.observer.transfers_changed();
+        Ok(id)
+    }
+
     /// Queues a download of `path` into `dest` (a file the person picked).
     pub fn download_to(&self, path: String, dest: String) -> Result<i64, CoreError> {
         let f = self.files()?;
@@ -828,7 +849,7 @@ impl Hearth {
 
     /// Stops a transfer.
     pub fn cancel_transfer(&self, id: i64) -> Result<(), CoreError> {
-        self.files()?.transfers().cancel(id)?;
+        self.files()?.cancel(id)?;
         self.observer.transfers_changed();
         Ok(())
     }
@@ -847,7 +868,7 @@ impl Hearth {
             Resolution::Replace => transfers::Resolution::Replace,
             Resolution::Discard => transfers::Resolution::Discard,
         };
-        self.files()?.transfers().resolve(id, how)?;
+        self.files()?.resolve(id, how)?;
         self.observer.transfers_changed();
         Ok(())
     }
@@ -856,12 +877,13 @@ impl Hearth {
     pub async fn run_transfers(&self, budget_ms: u64, only: Option<Vec<i64>>) -> Result<TransfersRun, CoreError> {
         let f = self.files()?;
         let obs = self.observer.clone();
-        let progress = move |id, done, size| obs.transfer_progress(id, done, size);
+        let progress = move |m: &Moving| obs.transfer_progress(m.transfer, m.done, m.size, m.per_second);
         let r = f
             .transfers()
             .run(self.session.api(), Duration::from_millis(budget_ms), only.as_deref(), &progress)
             .await
             .map_err(CoreError::from);
+        self.tell_notices(&f);
         let report = self.signed_out_check(r)?;
         for fin in &report.finished {
             self.apply_finished(&f, fin)?;
@@ -869,7 +891,12 @@ impl Hearth {
         if !report.finished.is_empty() || !report.changed.is_empty() {
             self.observer.transfers_changed();
         }
-        Ok(TransfersRun { finished: report.finished.len() as u32, offline: report.offline, more: report.more })
+        Ok(TransfersRun {
+            finished: report.finished.len() as u32,
+            offline: report.offline,
+            more: report.more,
+            waiting: report.waiting,
+        })
     }
 
     /// Steps for the platform's background transfer, at most `max`.
@@ -886,6 +913,7 @@ impl Hearth {
                 headers: s.request.headers.into_iter().map(|(name, value)| Header { name, value }).collect(),
                 body_file: s.body_file.map(|p| p.display().to_string()).unwrap_or_default(),
                 save_to: s.save_to.map(|p| p.display().to_string()).unwrap_or_default(),
+                begin_at_ms: s.begin_at_ms,
             })
             .collect())
     }
@@ -906,11 +934,20 @@ impl Hearth {
             body,
         };
         let r = f.transfers().step_done(&step, &answer).map_err(CoreError::from);
+        self.tell_notices(&f);
         if let Some(fin) = self.signed_out_check(r)? {
             self.apply_finished(&f, &fin)?;
         }
         self.observer.transfers_changed();
         Ok(())
+    }
+
+    /// The platform's count of bytes sent for a step under way: goes to
+    /// the observer as the transfer's progress.
+    pub fn transfer_step_progress(&self, step: String, sent: i64) -> Result<(), CoreError> {
+        let obs = self.observer.clone();
+        let progress = move |m: &Moving| obs.transfer_progress(m.transfer, m.done, m.size, m.per_second);
+        Ok(self.files()?.transfers().step_progress(&step, sent, &progress)?)
     }
 
     /// The steps the core thinks are out with the platform.
@@ -929,6 +966,14 @@ impl Hearth {
         let f = self.files()?;
         let r = f.thumbnail(self.session.api(), &path, px).await.map_err(CoreError::from);
         Ok(self.signed_out_check(r)?.map(|p| p.display().to_string()))
+    }
+
+    /// The thumbnails already on the device for `paths`, one answer each
+    /// in their order (none: no picture kept). Never asks Hearth: for
+    /// the system's search index.
+    pub fn thumbnails_kept(&self, paths: Vec<String>) -> Result<Vec<Option<String>>, CoreError> {
+        let kept = self.files()?.thumbnails_kept(&paths)?;
+        Ok(kept.into_iter().map(|p| p.map(|p| p.display().to_string())).collect())
     }
 
     /// The shares of a file or folder.
@@ -1027,7 +1072,7 @@ impl Hearth {
 
 /// A cache row with whether its bytes are on the device. A kept file
 /// with no copy yet is fetching (its download queued or under way).
-fn row(f: &files::Files, e: Entry) -> Result<FileEntry, CoreError> {
+pub(crate) fn row(f: &files::Files, e: Entry) -> Result<FileEntry, CoreError> {
     let on_device = if e.is_dir {
         if f.kept_by(&e.path)?.is_some() { OnDevice::Kept } else { OnDevice::No }
     } else {
@@ -1080,5 +1125,20 @@ fn transfer_info(t: store::Transfer) -> TransferInfo {
         },
         error: t.error,
         purpose: t.purpose,
+    }
+}
+
+/// The live speed lane's switch, only in builds with the `speed-lane`
+/// feature (the Android lane's test builds, -Phearth.speedLane=on): a
+/// release app has neither the symbol nor its binding, so nothing shipped
+/// can turn ranged downloads off.
+#[cfg(feature = "speed-lane")]
+#[uniffi::export]
+impl Hearth {
+    /// Downloads go as one stream while on, so one run times one stream
+    /// against ranges on the same link (LiveTransferSpeed).
+    pub fn set_downloads_one_stream_for_test(&self, on: bool) -> Result<(), CoreError> {
+        self.files()?.transfers().set_downloads_one_stream(on);
+        Ok(())
     }
 }

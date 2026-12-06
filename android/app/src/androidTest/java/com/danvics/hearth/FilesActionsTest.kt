@@ -223,7 +223,9 @@ class FilesActionsTest {
     @Test
     fun uploadAndAConflict() {
         val ctx = InstrumentationRegistry.getInstrumentation().targetContext
-        val file = File(ctx.cacheDir, "Notes.txt").apply { writeText("from the phone") }
+        // In the app's files, not its cache: the sign-in screen that the
+        // launch shows first clears the cache of the session before it.
+        val file = File(ctx.filesDir, "Notes.txt").apply { writeText("from the phone") }
         TestSeams.pickFiles = { listOf(Uri.fromFile(file)) }
         Device.launch().use {
             compose.password("demo", "demo")
@@ -245,7 +247,7 @@ class FilesActionsTest {
             compose.waitUntilDoesNotExist(hasTestTag("keep-both"), 60_000)
             Device.shot("transfers-done")
             tap("transfers-close")
-            compose.waitUntilAtLeastOneExists(hasText("Notes (conflict", substring = true), 60_000)
+            compose.waitUntilAtLeastOneExists(hasText("Notes (2).txt"), 60_000)
             Device.shot("conflict-copy")
         }
     }

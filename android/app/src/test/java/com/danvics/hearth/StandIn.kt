@@ -31,14 +31,26 @@ class StandIn : AutoCloseable {
 
     /** What its releases offer next (core/crates/standin/src/releases.rs's
      *  cases: good, bad-signature, tampered, bad-hash, ...). */
-    fun offer(case: String, build: Long) {
-        val c = java.net.URL("$origin/standin/release").openConnection() as java.net.HttpURLConnection
+    fun offer(case: String, build: Long) = post("/standin/release", """{"case":"$case","build":$build}""")
+
+    /** Takes its network down ([up] false: every request but its own
+     *  controls answers as if Hearth could not be reached) or back up. */
+    fun network(up: Boolean) = post("/standin/network", """{"up":$up}""")
+
+    /** A POST to one of its controls, which must succeed (most answer
+     *  204; any 2xx is success). */
+    fun post(path: String, body: String) {
+        val c = java.net.URL("$origin$path").openConnection() as java.net.HttpURLConnection
         c.requestMethod = "POST"
         c.doOutput = true
-        c.outputStream.use { it.write("""{"case":"$case","build":$build}""".toByteArray()) }
-        check(c.responseCode == 204) { "offer: ${c.responseCode}" }
+        c.setRequestProperty("Content-Type", "application/json")
+        c.outputStream.use { it.write(body.toByteArray()) }
+        check(c.responseCode in 200..299) { "$path: ${c.responseCode}" }
         c.disconnect()
     }
+
+    /** Its Library and files back as they started. */
+    fun reset() = post("/standin/reset", "{}")
 
     /** The public half of its test release key. */
     fun releaseKey(): String {

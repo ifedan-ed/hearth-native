@@ -30,8 +30,10 @@ struct NewMenu: View {
     }
 }
 
-/// The things one can make or add into `dir`: a note (in Notes, when the
-/// account has it), a scan, a folder, photos, a photo taken now (iPhone
+/// The things one can make or add into `dir`: a note and a quick capture
+/// (in Notes, when the account has it), a document, spreadsheet or
+/// presentation (in Office, when the account has it), a Typst document, a
+/// scan, a folder, photos, a photo taken now (iPhone
 /// and iPad), files. Each choice only says what it is
 /// for; the pickers belong to the Presenter's presentations
 /// (NewPresentations), so Home's round actions start the same ones.
@@ -45,6 +47,22 @@ struct NewChoices: View {
             Button(action: newNote) { Label { Text("New note") } icon: { Image("ic_app_notes") } }
                 .accessibilityIdentifier("new.note")
         }
+        if presenter.notes != nil {
+            Button { presenter.capturing = true } label: { Label { Text("Quick capture") } icon: { Image("ic_note_quick") } }
+                .accessibilityIdentifier("new.capture")
+        }
+        if let format = presenter.officeFormat {
+            ForEach(OfficeKind.all, id: \.self) { kind in
+                Button { presenter.newDocument = files.newDocument(kind, in: dir, format: format) } label: {
+                    Label { Text(kind.title) } icon: { Image(kind.icon) }
+                }
+                .accessibilityIdentifier("new.office.\(kind)")
+            }
+        }
+        Button { presenter.newTypst = files.newTypst(in: dir) } label: {
+            Label { Text("New Typst document") } icon: { Image("ic_code") }
+        }
+        .accessibilityIdentifier("new.typst")
         #if os(iOS)
         if DocumentCamera.supported {
             Button { presenter.scanInto = dir } label: { Label { Text("Scan") } icon: { Image("ic_scan") } }
@@ -91,22 +109,19 @@ struct NewChoices: View {
 struct NewPresentations: ViewModifier {
     let files: FilesModel
     @Bindable var presenter: Presenter
-    @State private var photos: [PhotosPickerItem] = []
-    /// Where the photos and files picked go: kept apart from the ask,
-    /// which the picker's binding clears before its result arrives.
-    @State private var photosDir = "/"
+    /// Where the files picked go: kept apart from the ask, which the
+    /// picker's binding clears before its result arrives.
     @State private var filesDir = "/"
 
     func body(content: Content) -> some View {
         content
-            .photosPicker(isPresented: shown(\.photosInto), selection: $photos, maxSelectionCount: 50,
-                          matching: .any(of: [.images, .videos]))
-            .onChange(of: presenter.photosInto) { if let d = presenter.photosInto { photosDir = d } }
-            .onChange(of: photos) {
-                let picked = photos
-                let dir = photosDir
-                photos = []
-                Task { await upload(picked, into: dir) }
+            .sheet(isPresented: shown(\.photosInto)) {
+                let dir = presenter.photosInto ?? "/"
+                PhotoLibraryPicker { results in
+                    presenter.photosInto = nil
+                    LibraryUploads.upload(results, into: dir, files: files)
+                }
+                .ignoresSafeArea()
             }
             .onChange(of: presenter.filesInto) { if let d = presenter.filesInto { filesDir = d } }
             .fileImporter(isPresented: shown(\.filesInto), allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
@@ -116,6 +131,14 @@ struct NewPresentations: ViewModifier {
                     let scoped = url.startAccessingSecurityScopedResource()
                     files.upload(copyOf: url, into: dir)
                     if scoped { url.stopAccessingSecurityScopedResource() }
+                }
+            }
+            .sheet(isPresented: $presenter.capturing) {
+                if let notes = presenter.notes {
+                    CaptureView(full: true, save: { draft in
+                        notes.capture(draft)
+                        presenter.capturing = false
+                    }, cancel: { presenter.capturing = false })
                 }
             }
             .sheet(item: $presenter.scanned) { scan in
@@ -149,80 +172,4 @@ struct NewPresentations: ViewModifier {
     private func shown(_ key: ReferenceWritableKeyPath<Presenter, String?>) -> Binding<Bool> {
         Binding(get: { presenter[keyPath: key] != nil }, set: { if !$0 { presenter[keyPath: key] = nil } })
     }
-
-    /// Each picked photo or video, as its original file.
-    private func upload(_ items: [PhotosPickerItem], into dir: String) async {
-        for item in items {
-            guard let picked = try? await item.loadTransferable(type: PickedFile.self) else { continue }
-            files.upload(copyOf: picked.url, into: dir)
-            try? FileManager.default.removeItem(at: picked.url.deletingLastPathComponent())
-        }
-    }
 }
-
-/// A photo or video from Photos as its original file (copied out of the
-/// picker's temporary place, which goes when the call returns).
-struct PickedFile: Transferable {
-    let url: URL
-
-    static var transferRepresentation: some TransferRepresentation {
-        FileRepresentation(importedContentType: .item) { received in
-            let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
-            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-            let copy = dir.appendingPathComponent(received.file.lastPathComponent)
-            try FileManager.default.copyItem(at: received.file, to: copy)
-            return PickedFile(url: copy)
-        }
-    }
-}
-
-#if os(iOS)
-/// The camera, for a photo or a video (handed on as a file).
-struct CameraPicker: UIViewControllerRepresentable {
-    let taken: (URL) -> Void
-    @Environment(\.dismiss) private var dismiss
-
-    func makeUIViewController(context: Context) -> UIImagePickerController {
-        let p = UIImagePickerController()
-        p.sourceType = .camera
-        p.mediaTypes = [UTType.image.identifier, UTType.movie.identifier]
-        p.delegate = context.coordinator
-        return p
-    }
-
-    func updateUIViewController(_ controller: UIImagePickerController, context: Context) {}
-
-    func makeCoordinator() -> Coordinator { Coordinator(self) }
-
-    @MainActor
-    final class Coordinator: NSObject, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
-        let parent: CameraPicker
-        init(_ parent: CameraPicker) { self.parent = parent }
-
-        func imagePickerController(_ picker: UIImagePickerController,
-                                   didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
-            let stamp = Self.stamp.string(from: Date())
-            let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
-            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-            if let movie = info[.mediaURL] as? URL {
-                let file = dir.appendingPathComponent("Video \(stamp).\(movie.pathExtension)")
-                if (try? FileManager.default.copyItem(at: movie, to: file)) != nil { parent.taken(file) }
-            } else if let image = info[.originalImage] as? UIImage, let data = image.jpegData(compressionQuality: 0.9) {
-                let file = dir.appendingPathComponent("Photo \(stamp).jpg")
-                if (try? data.write(to: file)) != nil { parent.taken(file) }
-            }
-            parent.dismiss()
-        }
-
-        func imagePickerControllerDidCancel(_ picker: UIImagePickerController) {
-            parent.dismiss()
-        }
-
-        static let stamp: DateFormatter = {
-            let f = DateFormatter()
-            f.dateFormat = "yyyy-MM-dd HH.mm.ss"
-            return f
-        }()
-    }
-}
-#endif

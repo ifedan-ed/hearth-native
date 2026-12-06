@@ -2,21 +2,36 @@
 # image: native
 # kvm: yes
 #
-# ci/lanes/android.sh [build|test|emulator|attached|release|live|store|all] - the Android apps
+# ci/lanes/android.sh [build|test|emulator|attached|release|play|play-start|live|store|readium|all] - the Android apps
 # (Hearth, android/app; Hearth Talk, android/talk; both over android/shared):
 #   build     the debug, benchmark and test APKs of both apps for the
 #             emulator (x86_64), and lint
 #   test      the JVM tests (the bindings over the host's core, against
-#             the stand-in Hearth)
+#             the stand-in Hearth); HN_UNIT_TESTS=<filter> HN_UNIT_REPEAT=N
+#             runs one class or test N times instead
 #   emulator  the UI tests of both apps on a phone and a tablet AVD, each in
 #             light, dark and at font scale 2.0, against the stand-in
 #             started here; the screenshots (Talk's: talk-<device>-<mode>-*);
 #             and on the phone the speed budgets (plan 5.4):
 #             the cold start to the Files list from the cache, measured
 #             with am start on the benchmark build, and the transfer
-#             budgets (a 64 MiB download and upload through the core)
+#             budgets (a 64 MiB download and upload through the core);
+#             HN_UI_REPEAT=N runs each UI test run N times anew (with
+#             HN_ONLY or HN_CLASS, to judge a flake; ui-repeat.txt)
 #   release   the release APK for phones (arm64-v8a, R8), unsigned:
-#             ci/android-sign.sh signs it where the key is
+#             ci/android-sign.sh signs it where the key is; the direct
+#             build (Get the apps), so Hearth's must hold
+#             REQUEST_INSTALL_PACKAGES, and Talk's neither it nor photo
+#             access (release/*-permissions.txt)
+#   play      both apps' Google Play AABs (hearth.distribution=play),
+#             unsigned, and the proof that neither holds
+#             REQUEST_INSTALL_PACKAGES nor Talk photo access
+#             (play/*-permissions.txt)
+#   play-start  a Google Play AAB (HN_PLAY_AAB, a path in the checkout,
+#             required) installed on a phone AVD as Play would install it
+#             (bundletool's universal APK, signed with a key made for the
+#             run) and started: the app in front, no crash, no update
+#             prompt, and Hearth on its Server screen (play-start/)
 #   attached  the emulator step on a device already running (HN_DEVICE
 #             phone or tablet names it; GitHub's emulator runner)
 #   live      the debug build against a real Hearth with a temporary
@@ -57,17 +72,118 @@ target=${CARGO_TARGET_DIR:-$root/core/target}
 apks=android/app/build/outputs/apk
 talk_apks=android/talk/build/outputs/apk
 
-# Gradle as the image has it (8.14.3, no wrapper jar in git).
+# Gradle as the image has it (8.14.3, no wrapper jar in git):
+# gradle_ ABIS DISTRIBUTION TASKS... Both settings are required by the
+# build files; every build here but the play step's is `direct`. The
+# lane's test builds have the core's speed-lane switch on (LiveTransferSpeed
+# calls it); its release and play steps and fastlane's builds have it off.
+# Either way coreSwitchCheck, before every build, fails one whose core
+# disagrees (docs/decisions.md, "The speed lane's switch").
 gradle_() {
-  local abis=$1; shift
-  (cd android && gradle --no-daemon --console=plain --stacktrace -Phearth.abis="$abis" "$@")
+  local abis=$1 distribution=$2; shift 2
+  # No app build without the pinned Readium in place.
+  readium_fork || return 1
+  (cd android && gradle --no-daemon --console=plain --stacktrace -Phearth.abis="$abis" -Phearth.distribution="$distribution" -Phearth.speedLane=on -Phearth.push="${HN_PUSH:-off}" "$@")
+}
+
+# gradle_release ABIS DISTRIBUTION TASKS...: as gradle_, the switch off,
+# as a release ships.
+gradle_release() {
+  local abis=$1 distribution=$2; shift 2
+  # No app build without the pinned Readium in place.
+  readium_fork || return 1
+  (cd android && gradle --no-daemon --console=plain --stacktrace -Phearth.abis="$abis" -Phearth.distribution="$distribution" -Phearth.speedLane=off -Phearth.push="${HN_PUSH:-off}" "$@")
+}
+
+# Permissions Google Play reviews: the updater's (decisions.md, "In-app
+# updates"), only in Hearth's direct build; and broad photo access, which
+# Talk never holds (photos come through the system's photo picker).
+install_permission=android.permission.REQUEST_INSTALL_PACKAGES
+photo_permissions="android.permission.READ_MEDIA_IMAGES android.permission.READ_MEDIA_VISUAL_USER_SELECTED android.permission.READ_EXTERNAL_STORAGE"
+
+# permissions_of FILE: the permissions an APK, or an AAB's base module,
+# declares (aapt2 dump permissions). An AAB's manifest is in protobuf
+# form: it is put in a zip of its own and converted to binary first. The
+# manifest alone: with the resource table, aapt2 convert also wants every
+# resource file the table names, which the zip does not hold.
+permissions_of() {
+  local file=$1
+  case $file in
+    *.apk) aapt2 dump permissions "$file" ;;
+    *.aab)
+      local tmp; tmp=$(mktemp -d "$out/aab.XXXXXX")
+      unzip -q "$file" base/manifest/AndroidManifest.xml -d "$tmp"
+      jar cfM "$tmp/proto.zip" -C "$tmp/base/manifest" AndroidManifest.xml
+      aapt2 convert --output-format binary -o "$tmp/binary.apk" "$tmp/proto.zip"
+      aapt2 dump permissions "$tmp/binary.apk"
+      rm -rf "$tmp" ;;
+  esac
+}
+
+# expect_permissions FILE REPORT PERMISSION=yes|no...: writes FILE's
+# permissions to REPORT and fails unless each PERMISSION is there (yes)
+# or absent (no).
+expect_permissions() {
+  local file=$1 report=$2 rc=0 pair name want have; shift 2
+  permissions_of "$file" > "$report"
+  for pair in "$@"; do
+    name=${pair%=*} want=${pair#*=} have=no
+    grep -q "'$name'" "$report" && have=yes
+    echo "$(basename "$file"): $name $have"
+    [ "$have" = "$want" ] || { echo "$(basename "$file"): expected $name $want" >&2; rc=1; }
+  done
+  return $rc
+}
+
+# The no's for each of Talk's photo permissions.
+no_photos() { local p; for p in $photo_permissions; do echo "$p=no"; done; }
+
+# Hearth's own Readium Kotlin (projects/hearth-readium-kotlin, branch
+# hearth: upstream 3.3.0 plus Hearth's patches; never updated from
+# upstream by itself), at the commit android/READIUM_REV pins. Its files
+# are at .engine/readium-kotlin: ci/readium.sh unpack on this server and
+# the test machine (testrun copies .engine with the worktree), ci/eas-run.sh's
+# upload on EAS, the public copy's readium-kotlin/<commit> tag on GitHub
+# (.github/actions/readium). Its shared, streamer and navigator modules
+# are published to the local Maven repository at the version
+# android/gradle/libs.versions.toml names (readium), the only place the
+# app's build takes Readium from (android/settings.gradle.kts), and
+# published again whenever the pinned commit changes. Readium's own
+# build (its Gradle wrapper, buildSrc and plugins) stays apart from the
+# app's: as an included build its plugins and Gradle version would meet
+# the app's.
+readium_fork() {
+  local version rev src m2 got
+  version=$(sed -n 's/^readium = { strictly = "\(.*\)" }$/\1/p' android/gradle/libs.versions.toml)
+  [ -n "$version" ] || { echo "readium: no 'readium = { strictly = \"...\" }' in android/gradle/libs.versions.toml" >&2; return 1; }
+  rev=$(tr -d '[:space:]' < android/READIUM_REV)
+  src=.engine/readium-kotlin
+  m2=${HOME}/.m2/repository/org/readium/kotlin-toolkit/readium-navigator/$version
+  [ "$(cat "$m2/.hearth-rev" 2>/dev/null)" = "$rev" ] && return 0
+  got=$(cat "$src/.engine-rev" 2>/dev/null || true)
+  if [ "$got" != "$rev" ]; then
+    echo "readium: .engine/readium-kotlin is ${got:-missing}, android/READIUM_REV pins $rev (ci/readium.sh unpack kotlin)" >&2
+    return 1
+  fi
+  step "readium $version"
+  # Only the three modules the app uses, at Hearth's version (the
+  # command line's pom.version wins over the fork's gradle.properties).
+  # Unsigned: the fork signs only when a signing key is given
+  # (hearth-3.3.0-2), and a copy only this machine's builds read needs
+  # none. Skipping the sign tasks from here is not enough: the
+  # publication still lists the signature files and the publish fails.
+  (cd "$src" && ./gradlew --no-daemon --console=plain -Ppom.version="$version" \
+    :readium:readium-shared:publishToMavenLocal \
+    :readium:readium-streamer:publishToMavenLocal \
+    :readium:readium-navigator:publishToMavenLocal) || return 1
+  echo "$rev" > "$m2/.hearth-rev"
 }
 
 build() {
   step build
   local rc=0
   # --continue: every module's lint report is written, failing or not.
-  gradle_ x86_64 --continue assembleDebug assembleBenchmark assembleDebugAndroidTest lintDebug || rc=$?
+  gradle_ x86_64 direct --continue assembleDebug assembleBenchmark assembleDebugAndroidTest lintDebug || rc=$?
   rm -rf "$out/apks" && mkdir -p "$out/apks"
   for m in app talk shared; do
     cp "android/$m/build/reports/lint-results-debug.html" "$out/apks/$m-lint-results-debug.html" 2>/dev/null || true
@@ -83,7 +199,25 @@ build() {
 unit() {
   step JVM tests
   local rc=0
-  gradle_ x86_64 testDebugUnitTest || rc=$?
+  # HN_UNIT_TESTS: one class or test of the app (gradle's --tests filter)
+  # run HN_UNIT_REPEAT times (default 1), each run anew (--rerun): a
+  # flaky test's proof. The count of runs passed goes to unit-repeat.txt.
+  if [ -n "${HN_UNIT_TESTS:-}" ]; then
+    local n=${HN_UNIT_REPEAT:-1} passed=0 i
+    for i in $(seq 1 "$n"); do
+      if gradle_ x86_64 direct :app:testDebugUnitTest --rerun --tests "$HN_UNIT_TESTS"; then
+        passed=$((passed + 1))
+      else
+        rc=1
+        mkdir -p "$out/unit-failed/$i"
+        cp -r android/app/build/test-results/testDebugUnitTest/. "$out/unit-failed/$i/" 2>/dev/null || true
+      fi
+      echo "== $HN_UNIT_TESTS: run $i of $n, $passed passed"
+    done
+    echo "$HN_UNIT_TESTS: $passed of $n runs passed" | tee "$out/unit-repeat.txt"
+    return $rc
+  fi
+  gradle_ x86_64 direct testDebugUnitTest || rc=$?
   rm -rf "$out/unit" && mkdir -p "$out/unit"
   cp -r android/app/build/test-results/testDebugUnitTest/. "$out/unit/" 2>/dev/null || true
   cp -r android/talk/build/test-results/testDebugUnitTest/. "$out/unit/" 2>/dev/null || true
@@ -92,13 +226,94 @@ unit() {
 
 release() {
   step release
-  gradle_ arm64-v8a assembleRelease
+  gradle_release arm64-v8a direct assembleRelease
   rm -rf "$out/release" && mkdir -p "$out/release"
   cp "$apks/release/app-release-unsigned.apk" "$out/release/"
   cp "$talk_apks/release/talk-release-unsigned.apk" "$out/release/"
+  # The direct APK keeps the updater's permission; Talk has no updater.
+  expect_permissions "$out/release/app-release-unsigned.apk" "$out/release/app-permissions.txt" "$install_permission=yes"
+  # shellcheck disable=SC2046
+  expect_permissions "$out/release/talk-release-unsigned.apk" "$out/release/talk-permissions.txt" "$install_permission=no" $(no_photos)
   cp android/app/build/outputs/mapping/release/mapping.txt "$out/release/" 2>/dev/null || true
   sed -n 's/^val hearth\(Version\|Build\) = "\{0,1\}\([^"]*\)"\{0,1\}$/\1=\2/p' android/app/build.gradle.kts > "$out/release/version.txt"
   ls -l "$out/release"; cat "$out/release/version.txt"
+}
+
+# Both apps' Google Play AABs, unsigned (fastlane's play lane signs its
+# own on GitHub), and the proof that Play's build has no updater
+# permission.
+play() {
+  step play
+  gradle_release arm64-v8a play :app:bundleRelease :talk:bundleRelease
+  rm -rf "$out/play" && mkdir -p "$out/play"
+  cp android/app/build/outputs/bundle/release/app-release.aab android/talk/build/outputs/bundle/release/talk-release.aab "$out/play/"
+  cp android/app/build/intermediates/merged_manifests/release/processReleaseManifest/AndroidManifest.xml "$out/play/app-merged-manifest.xml" 2>/dev/null || true
+  expect_permissions "$out/play/app-release.aab" "$out/play/app-permissions.txt" "$install_permission=no"
+  # shellcheck disable=SC2046
+  expect_permissions "$out/play/talk-release.aab" "$out/play/talk-permissions.txt" "$install_permission=no" $(no_photos)
+  ls -l "$out/play"
+}
+
+# Google's bundletool, pinned by version and checksum, fetched once into
+# the lane's cache: it turns a Play AAB into the APK a phone gets.
+bundletool_version=1.18.1
+bundletool_sha256=675786493983787ffa11550bdb7c0715679a44e1643f3ff980a529e9c822595c
+
+bundletool_jar() {
+  local jar=${XDG_CACHE_HOME:-$HOME/.cache}/hearth/bundletool-$bundletool_version.jar
+  if ! echo "$bundletool_sha256  $jar" | sha256sum -c --status 2>/dev/null; then
+    mkdir -p "$(dirname "$jar")"
+    curl -fsSL -o "$jar.part" "https://github.com/google/bundletool/releases/download/$bundletool_version/bundletool-all-$bundletool_version.jar"
+    echo "$bundletool_sha256  $jar.part" | sha256sum -c --status || { echo "bundletool $bundletool_version: checksum differs" >&2; rm -f "$jar.part"; return 1; }
+    mv "$jar.part" "$jar"
+  fi
+  echo "$jar"
+}
+
+# play_start: the Play build started as a person gets it from Play. The
+# AAB (HN_PLAY_AAB) becomes bundletool's universal APK, signed with a key
+# made for this run (Play re-signs anyway; only the code and manifest
+# matter here), installed fresh on a phone AVD and launched. It passes
+# when the app is in front 10 s later, logcat has no crash of it, nothing
+# on screen offers an update (Play's build has no updater: decisions.md,
+# "In-app updates"), and Hearth shows its Server screen. The release AAB
+# is arm64-v8a; the x86_64 image runs it through Android's ARM translation.
+play_start() {
+  step play-start
+  local aab=${HN_PLAY_AAB:?set HN_PLAY_AAB to the Play AAB (a path in the checkout)}
+  [ -f "$aab" ] || { echo "play-start: no $aab" >&2; return 1; }
+  local dir=$out/play-start jar
+  rm -rf "$dir" && mkdir -p "$dir"
+  jar=$(bundletool_jar)
+  keytool -genkeypair -keystore "$dir/run.jks" -storepass play-start -keypass play-start -alias run \
+    -keyalg RSA -keysize 2048 -validity 1 -dname CN=play-start >/dev/null 2>&1
+  local package
+  package=$(java -jar "$jar" dump manifest --bundle "$aab" --xpath /manifest/@package)
+  java -jar "$jar" build-apks --bundle "$aab" --output "$dir/play.apks" --mode universal \
+    --ks "$dir/run.jks" --ks-pass pass:play-start --ks-key-alias run --key-pass pass:play-start
+  unzip -q -o "$dir/play.apks" universal.apk -d "$dir"
+  boot playstart pixel_7
+  adb install -r "$dir/universal.apk" >/dev/null
+  adb logcat -c
+  adb shell monkey -p "$package" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
+  sleep 10
+  adb exec-out screencap -p > "$dir/started.png"
+  adb shell uiautomator dump /data/local/tmp/ui.xml >/dev/null 2>&1 || true
+  adb shell cat /data/local/tmp/ui.xml > "$dir/ui.xml"
+  adb logcat -d > "$dir/logcat.txt"
+  local bad=()
+  adb shell dumpsys activity activities | grep -E "topResumedActivity|mResumedActivity" | grep -q "$package/" || bad+=("not in front")
+  grep -A3 "FATAL EXCEPTION" "$dir/logcat.txt" | grep -q "Process: $package" && bad+=("crashed")
+  grep -qE 'text="(Update available|Update Hearth|Update)"' "$dir/ui.xml" && bad+=("offers an update")
+  if [ "$package" = "$pkg" ]; then
+    grep -q 'text="Server"' "$dir/ui.xml" && grep -q 'text="Continue"' "$dir/ui.xml" || bad+=("no Server screen")
+  fi
+  halt
+  if [ ${#bad[@]} -gt 0 ]; then
+    echo "play-start $package: ${bad[*]}" | tee "$dir/result.txt" >&2
+    return 1
+  fi
+  echo "play-start $package: started, in front, no crash, no update offered" | tee "$dir/result.txt"
 }
 
 # --- The emulator ----------------------------------------------------------
@@ -188,14 +403,57 @@ mode() {
     large) adb shell cmd uimode night no; adb shell settings put system font_scale 2.0 ;;
   esac
   sleep 2
+  device_ready
 }
 
-# instrument PREFIX ARGS...: the UI tests, screenshots named PREFIX-*.
+# device_ready: waits (two minutes at most) until adb sees the device and
+# it reports booted. A mode switch restarts every activity; on GitHub's
+# software-drawn phone emulator adb was lost a few seconds after one
+# (run 47506822655, attempts 1 and 2, at the dark pass's start), and the
+# next am instrument then ended the whole lane with no test run.
+device_ready() {
+  timeout 120 adb wait-for-device || { echo "the device did not come back to adb in 120 s" >&2; return 0; }
+  local i
+  for i in $(seq 1 120); do
+    [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && return 0
+    sleep 1
+  done
+  echo "the device was not booted 120 s after it came back to adb" >&2
+}
+
+# instrument PREFIX ARGS...: one am instrument run (its log
+# instrument-PREFIX.txt, its shots PREFIX-*), a failure recorded with the
+# device's logcat. HN_UI_REPEAT=N runs each call N times anew instead, as
+# PREFIX-r1 .. PREFIX-rN, and appends "PREFIX: passed P of N" to
+# ui-repeat.txt: how a suspected flake in one class is judged (with
+# HN_ONLY or HN_CLASS to keep the run to that class).
 instrument() {
+  local prefix=$1; shift
+  local n=${HN_UI_REPEAT:-}
+  if [ -z "$n" ]; then
+    instrument_once "$prefix" "$@"
+    return 0
+  fi
+  local i passed=0 before
+  for i in $(seq 1 "$n"); do
+    before=${#failed[@]}
+    instrument_once "$prefix-r$i" "$@"
+    [ "${#failed[@]}" = "$before" ] && passed=$((passed + 1))
+  done
+  echo "$prefix: passed $passed of $n" | tee -a "$out/ui-repeat.txt"
+}
+
+instrument_once() {
   local prefix=$1; shift
   local log=$out/instrument-$prefix.txt
   adb logcat -c 2>/dev/null || true
-  adb shell am instrument -w -e hearthOrigin "$origin" -e shots "$prefix" "$@" "${use_runner:-$runner}" | tr -d '\r' | tee "$log"
+  # adb ending in an error means the device was lost, not a test result:
+  # the run is recorded as failed with the logcat read once the device is
+  # back, and the lane goes on to its other runs instead of stopping.
+  if ! adb shell am instrument -w -e hearthOrigin "$origin" -e shots "$prefix" "$@" "${use_runner:-$runner}" | tr -d '\r' | tee "$log"; then
+    echo "UI tests $prefix: adb lost the device" | tee -a "$log" >&2
+    device_ready
+  fi
   grep -q '^OK (' "$log" || { failed+=("$prefix"); echo "UI tests failed: $prefix" >&2; adb logcat -d > "$out/logcat-$prefix.txt" 2>/dev/null || true; }
 }
 
@@ -373,6 +631,51 @@ notes_budgets() {
     END { exit bad }' || { failed+=(notes-budgets); echo "Notes over budget" >&2; }
 }
 
+# tap_desc LABEL: taps the first view whose description is LABEL (an
+# icon button: the Copilot, Chats, Send).
+tap_desc() {
+  wait_past_anr
+  adb shell uiautomator dump /data/local/tmp/ui.xml >/dev/null 2>&1 || true
+  local b; b=$(adb shell cat /data/local/tmp/ui.xml | grep -o "content-desc=\"$1\"[^>]*bounds=\"[^\"]*\"" | sed 's/.*bounds="\[\([0-9]*\),\([0-9]*\)\]\[\([0-9]*\),\([0-9]*\)\]"/\1 \2 \3 \4/' | head -1 || true)
+  [ -n "$b" ] || { echo "nothing is \"$1\"" >&2; return 1; }
+  read -r x1 y1 x2 y2 <<<"$b"
+  adb shell input tap $(((x1 + x2) / 2)) $(((y1 + y2) / 2))
+}
+
+# The Copilot's budgets (plan 5.4) on the benchmark build signed in with
+# the stand-in's cache: Chats tapped to the list drawn from the device
+# within 100 ms; each streamed update drawn within a frame (16.7 ms) of
+# arriving (the copilot-stream-drawn spans of a scripted answer).
+copilot_speed() {
+  step copilot budgets
+  instrument copilot-prepare -e class com.danvics.hearth.StartupPrepare
+  adb install -r -d "$apks/benchmark/app-benchmark.apk" >/dev/null
+  adb shell cmd package compile -f -m speed-profile $pkg >/dev/null
+  adb shell am force-stop $pkg
+  adb logcat -c
+  adb shell am start -W -n $pkg/.app.MainActivity --es hearth.origin "$origin" >/dev/null
+  sleep 4
+  tap_desc Copilot || true; sleep 2
+  for _ in 1 2 3; do tap_desc Chats || true; sleep 2; adb shell input keyevent KEYCODE_BACK; sleep 1; done
+  tap "Ask Copilot" || true; sleep 1
+  adb shell input text "Make%sa%spage"; sleep 1
+  tap_desc Send || true; sleep 8
+  adb logcat -d -s hearth.timing:I | sed -n 's/.*hearth.timing: //p' > "$out/copilot-speed.txt"
+  awk '
+    $1 == "copilot-list" { l = $2 }
+    $1 == "copilot-stream-drawn" { v = $2 + 0; n++; t += v; if (v > m) m = v }
+    END {
+      if (l != "") printf "speed-copilot-list-ms %s (budget 100)\n", l
+      if (n) printf "speed-copilot-stream-drawn-mean-ms %.1f (max %.1f, %d updates; budget 16.7)\n", t / n, m, n
+      if (l == "" || !n) print "speed-copilot-missing (no list or no stream measured)"
+    }' "$out/copilot-speed.txt" | tee -a "$out/budgets.txt" | awk '
+    /^speed-copilot-list-ms/ && $2 + 0 > 100 { bad = 1 }
+    /^speed-copilot-stream-drawn-mean-ms/ && $2 + 0 > 16.7 { bad = 1 }
+    /^speed-copilot-missing/ { bad = 1 }
+    END { exit bad }' || { failed+=(copilot-budgets); echo "Copilot over budget" >&2; }
+  adb install -r -d "$apks/debug/app-debug.apk" >/dev/null
+}
+
 # Notes' budgets alone (HN_ONLY=notes, the phone): signed in with the
 # stand-in's cache, then the benchmark build compiled as installed.
 notes_speed() {
@@ -387,6 +690,207 @@ notes_speed() {
   notes_steps
   adb logcat -d -s hearth.timing:I | sed -n 's/.*hearth.timing: //p' > "$out/notes-speed.txt"
   notes_budgets "$out/notes-speed.txt"
+  adb install -r -d "$apks/debug/app-debug.apk" >/dev/null
+}
+
+# The PDF screen's budgets (HN_ONLY=pdf, the phone and the tablet: its
+# large pages draw fewer ahead, PageBitmaps.kt pagesAhead), on the benchmark
+# build signed in with StartupPrepare's cache: the long PDF opened twice
+# (the second from the device's copy) and its pages turned by flings.
+# Judged: the first page on screen within 200 ms of the tap from the
+# copy (the median of five opens), and every page turn's picture ready within a frame (16 ms;
+# pages near the one in view are drawn ahead). A turn is a page brought
+# in by scrolling; the others on screen at the open are reported apart.
+pdf_speed() {
+  local dev=$1
+  step "pdf budgets ($dev)"
+  instrument pdf-prepare -e class com.danvics.hearth.StartupPrepare
+  adb install -r -d "$apks/benchmark/app-benchmark.apk" >/dev/null
+  adb shell cmd package compile -f -m speed-profile $pkg >/dev/null
+  adb shell am force-stop $pkg
+  adb logcat -c
+  adb shell am start -W -n $pkg/.app.MainActivity --es hearth.origin "$origin" >/dev/null
+  sleep 4
+  local size; size=$(adb shell wm size | tr -d '\r' | sed -n 's/.*: \([0-9]*\)x\([0-9]*\)$/\1 \2/p' | tail -1)
+  read -r sw sh <<<"$size"
+  # Flings a round: a tablet's pages are about twice a screen tall, so
+  # it needs more to turn 20 or more pages over the two rounds.
+  local flings=12; [ "$dev" = tablet ] && flings=60
+  tap Files last || true; sleep 2
+  tap Documents || true; sleep 2
+  # Six opens: the first fetches the file, the other five open the
+  # device's copy, and their median is judged.
+  for round in 1 2 3 4 5 6; do
+    tap "Long read.pdf" || true; sleep 3
+    for _ in $(seq "$flings"); do adb shell input swipe $((sw / 2)) $((sh * 3 / 4)) $((sw / 2)) $((sh / 4)) 120; sleep 0.4; done
+    sleep 1
+    # The reader's memory after the flings (pages drawn ahead are held in
+    # a cache of an eighth of the app's heap; the ones far behind age out).
+    if [ "$round" = 6 ]; then adb shell dumpsys meminfo $pkg | tr -d '\r' \
+      | awk -v dev="$dev" '/TOTAL PSS:/ { printf "speed-pdf-reader-pss-mb %.0f (%s; informational)\n", $3 / 1024, dev }' | tee -a "$out/budgets.txt"; fi
+    adb shell input keyevent KEYCODE_BACK; sleep 2
+  done
+  adb logcat -d -s hearth.timing:I | sed -n 's/.*hearth.timing: //p' > "$out/pdf-speed-$dev.txt"
+  awk -v dev="$dev" '
+    $1 == "pdf-first-page" { opens++; if (opens > 1) { f[++nf] = $2 + 0; all = all (all == "" ? "" : ", ") $2 } }
+    $1 == "pdf-page-turn" { v = $2 + 0; n++; s += v; if (v > m) m = v; if ($3 == "cached") c++ }
+    $1 == "pdf-page-open" { v = $2 + 0; if (v > om) om = v }
+    END {
+      # The median of the opens from the copy (sorted by insertion).
+      for (i = 2; i <= nf; i++) { v = f[i]; j = i - 1; while (j > 0 && f[j] > v) { f[j + 1] = f[j]; j-- } f[j + 1] = v }
+      first = nf ? (nf % 2 ? f[(nf + 1) / 2] : (f[nf / 2] + f[nf / 2 + 1]) / 2) : ""
+      printf "speed-pdf-first-page-ms %s (%s; median of %d from the copy: %s; target 200)\n", (first == "" ? "none" : first), dev, nf, all
+      if (n) printf "speed-pdf-page-turn-max-ms %.1f (%s; mean %.1f, %d turns, %d ready ahead; target 16)\n", m, dev, s / n, n, c
+      else print "speed-pdf-page-turn-max-ms none (" dev ")"
+      # The pages beside the first on screen at the open: not turns.
+      printf "speed-pdf-page-open-max-ms %.1f (%s; informational)\n", om, dev
+    }' "$out/pdf-speed-$dev.txt" | tee -a "$out/budgets.txt"
+  # The turns' spread: the 95th percentile, and each turn as ms/c
+  # (drawn ahead) or ms/d (drawn while the page waited), in order.
+  awk '$1 == "pdf-page-turn" { print $2 }' "$out/pdf-speed-$dev.txt" | sort -n | awk -v dev="$dev" '
+    { v[NR] = $1 } END { if (NR) { i = int(NR * 0.95 + 0.999); if (i > NR) i = NR; printf "speed-pdf-page-turn-p95-ms %.1f (%s; %d turns; informational)\n", v[i], dev, NR } }' | tee -a "$out/budgets.txt"
+  awk '$1 == "pdf-page-turn" { printf "%s/%s ", $2, ($3 == "cached" ? "c" : "d") } END { print "" }' "$out/pdf-speed-$dev.txt" | sed "s/^/pdf-turns $dev: /"
+  grep -E '^speed-pdf' "$out/budgets.txt" | awk '
+    /^speed-pdf-first-page-ms/ && ($2 == "none" || $2 + 0 > 200) { bad = 1 }
+    /^speed-pdf-page-turn-max-ms/ && ($2 == "none" || $2 + 0 > 16) { bad = 1 }
+    END { exit bad }' || { failed+=(pdf-budgets); echo "PDF over budget" >&2; }
+  adb install -r -d "$apks/debug/app-debug.apk" >/dev/null
+}
+
+# tasks_budgets FILE: Tasks' spans in FILE (hearth.timing lines) into
+# budgets.txt, judged (plan 5.4): a view from the device to its first
+# rows within 100 ms, quick add's work to the new row drawn within a
+# frame (16 ms; Enter to that frame, vsync's wait included, is recorded
+# beside it).
+tasks_budgets() {
+  awk '
+    $1 == "tasks-list-first-rows" { v = $2 + 0; ln++; ls += v; if (v > lm) lm = v }
+    $1 == "tasks-quick-add" { v = $2 + 0; qn++; qs += v; if (v > qm) qm = v }
+    $1 == "tasks-quick-add-work" { v = $2 + 0; wn++; ws += v; if (v > wm) wm = v }
+    END {
+      if (ln) printf "speed-tasks-list-first-rows-max-ms %.1f (mean %.1f, %d opens; budget 100)\n", lm, ls / ln, ln
+      if (qn) printf "speed-tasks-quick-add-to-frame-mean-ms %.1f (max %.1f, %d adds)\n", qs / qn, qm, qn
+      if (wn) printf "speed-tasks-quick-add-work-mean-ms %.1f (max %.1f, %d adds; budget 16)\n", ws / wn, wm, wn
+      if (!ln || wn < 5) printf "speed-tasks-missing (%d list opens, %d of 5 quick adds measured)\n", ln, wn
+    }' "$1" | tee -a "$out/budgets.txt" | awk '
+    /^speed-tasks-missing/ { bad = 1 }
+    /^speed-tasks-list-first-rows-max-ms/ && $2 + 0 > 100 { bad = 1 }
+    /^speed-tasks-quick-add-work-mean-ms/ && $2 + 0 > 16 { bad = 1 }
+    END { exit bad }' || { failed+=(tasks-budgets); echo "Tasks over budget" >&2; }
+}
+
+# Tasks' budgets (HN_ONLY=tasks, the phone): signed in with the
+# stand-in's cache, then the benchmark build compiled as installed:
+# Tasks opened from Home five times, then five lines added in Today.
+tasks_speed() {
+  step tasks budgets
+  instrument tasks-prepare -e class com.danvics.hearth.StartupPrepare
+  adb install -r -d "$apks/benchmark/app-benchmark.apk" >/dev/null
+  adb shell cmd package compile -f -m speed-profile $pkg >/dev/null
+  adb shell am force-stop $pkg
+  adb logcat -c
+  adb shell am start -W -n $pkg/.app.MainActivity --es hearth.origin "$origin" >/dev/null
+  sleep 4
+  for _ in 1 2 3 4 5; do
+    tap Tasks || true; sleep 2
+    adb shell input keyevent KEYCODE_BACK; sleep 1
+  done
+  tap Tasks || true; sleep 2
+  # Quick add at the foot, by its id (the Tasks screen gives its tags
+  # to uiautomator as resource ids).
+  for i in 1 2 3 4 5; do
+    tap_id quick-add || { failed+=(tasks-speed-quick-add); echo "Tasks' quick add not found" >&2; break; }
+    sleep 1
+    adb shell input text "Speed%sline%s$i"; sleep 1
+    adb shell input keyevent KEYCODE_ENTER; sleep 1
+  done
+  sleep 2
+  adb logcat -d -s hearth.timing:I | sed -n 's/.*hearth.timing: //p' > "$out/tasks-speed.txt"
+  tasks_budgets "$out/tasks-speed.txt"
+  adb install -r -d "$apks/debug/app-debug.apk" >/dev/null
+}
+
+# tap_desc DESC: taps the middle of the node described DESC (an icon
+# button's content description: the reader's Contents).
+tap_desc() {
+  adb shell uiautomator dump /data/local/tmp/ui.xml >/dev/null 2>&1 || true
+  local b; b=$(adb shell cat /data/local/tmp/ui.xml | grep -o "content-desc=\"$1\"[^>]*bounds=\"[^\"]*\"" | sed 's/.*bounds="\[\([0-9]*\),\([0-9]*\)\]\[\([0-9]*\),\([0-9]*\)\]"/\1 \2 \3 \4/' | head -1 || true)
+  [ -n "$b" ] || { echo "nothing described \"$1\"" >&2; return 1; }
+  read -r x1 y1 x2 y2 <<<"$b"
+  adb shell input tap $(((x1 + x2) / 2)) $(((y1 + y2) / 2))
+}
+
+# The Library's steps on the installed app, signed in (StartupPrepare),
+# five rounds: the Library tab (its shelf from the device), the book
+# opened (to its first page drawn), Contents' jump to the other chapter (to its
+# page shown), back to the shelf and Home. The app's spans go to the log.
+library_steps() {
+  # The jump goes to the other chapter each round: the place is saved
+  # where the last one ended, and a jump to the chapter shown moves
+  # nothing (Readium tells no new place, so nothing would be measured).
+  local i target
+  for i in 1 2 3 4 5; do
+    if [ $((i % 2)) = 1 ]; then target="Two: The Lamp"; else target="One: The Quay"; fi
+    tap Library last || true; sleep 2
+    tap "Harbour Lights" last || true; sleep 4
+    # The bar is always shown.
+    tap_desc Contents || true; sleep 2
+    tap "$target" || true; sleep 3
+    adb shell input keyevent KEYCODE_BACK; sleep 2
+    tap Home last || true; sleep 1
+  done
+}
+
+# library_budgets FILE: the Library's spans in FILE (hearth.timing lines)
+# into budgets.txt as medians, judged against the web's own (measured on
+# live Hearth, build 16: shelf 412 ms, a book open at its place 453 ms, a
+# chapter jump 81 ms): the app is never slower.
+library_budgets() {
+  awk '
+    function median(a, n,   i, j, t) { for (i = 2; i <= n; i++) { t = a[i]; for (j = i - 1; j > 0 && a[j] > t; j--) a[j + 1] = a[j]; a[j + 1] = t } return n % 2 ? a[(n + 1) / 2] : (a[n / 2] + a[n / 2 + 1]) / 2 }
+    NF == 2 && $1 == "library-shelf-first-rows" { s[++sn] = $2 + 0 }
+    NF == 2 && $1 == "library-book-open" { o[++on] = $2 + 0 }
+    NF == 2 && $1 == "library-chapter-jump" { j[++jn] = $2 + 0 }
+    END {
+      if (sn) printf "speed-library-shelf-ms %.1f (median of %d; budget 412)\n", median(s, sn), sn
+      if (on) printf "speed-library-book-open-ms %.1f (median of %d; budget 453)\n", median(o, on), on
+      if (jn) printf "speed-library-chapter-jump-ms %.1f (median of %d; budget 81)\n", median(j, jn), jn
+      if (!sn || !on || !jn) print "speed-library: a span was not measured"
+    }' "$1" | tee -a "$out/budgets.txt" | awk '
+    /^speed-library-shelf-ms/ && $2 + 0 > 412 { bad = 1 }
+    /^speed-library-book-open-ms/ && $2 + 0 > 453 { bad = 1 }
+    /^speed-library-chapter-jump-ms/ && $2 + 0 > 81 { bad = 1 }
+    /not measured/ { bad = 1 }
+    END { exit bad }' || { failed+=(library-budgets); echo "Library over budget" >&2; }
+}
+
+# The open and the jump taken apart: each step's median ms into its span
+# ("library-book-open @readium-opened 140.2"), and the open to Readium's
+# first place (its 100 ms debounce included). Logged, never judged.
+library_parts() {
+  awk '
+    function median(a, n,   i, j, t) { for (i = 2; i <= n; i++) { t = a[i]; for (j = i - 1; j > 0 && a[j] > t; j--) a[j + 1] = a[j]; a[j + 1] = t } return n % 2 ? a[(n + 1) / 2] : (a[n / 2] + a[n / 2 + 1]) / 2 }
+    NF == 3 && $2 ~ /^@/ { k = $1 " " $2; n[k]++; v[k, n[k]] = $3 + 0; if (!(k in seen)) { seen[k] = 1; order[++m] = k } }
+    NF == 2 && $1 == "library-book-placed" { k = $1; n[k]++; v[k, n[k]] = $2 + 0; if (!(k in seen)) { seen[k] = 1; order[++m] = k } }
+    END { for (i = 1; i <= m; i++) { k = order[i]; delete a; for (c = 1; c <= n[k]; c++) a[c] = v[k, c]; printf "part %s %.1f (median of %d)\n", k, median(a, n[k]), n[k] } }
+  ' "$1" | tee -a "$out/budgets.txt"
+}
+
+# The Library's budgets alone (HN_ONLY=library, the phone): signed in with
+# the stand-in's cache, then the benchmark build compiled as installed.
+library_speed() {
+  step library budgets
+  instrument library-prepare -e class com.danvics.hearth.StartupPrepare
+  adb install -r -d "$apks/benchmark/app-benchmark.apk" >/dev/null
+  adb shell cmd package compile -f -m speed-profile $pkg >/dev/null
+  adb shell am force-stop $pkg
+  adb logcat -c
+  adb shell am start -W -n $pkg/.app.MainActivity --es hearth.origin "$origin" >/dev/null
+  sleep 4
+  library_steps
+  adb logcat -d -s hearth.timing:I | sed -n 's/.*hearth.timing: //p' > "$out/library-speed.txt"
+  library_budgets "$out/library-speed.txt"
+  library_parts "$out/library-speed.txt"
   adb install -r -d "$apks/debug/app-debug.apk" >/dev/null
 }
 
@@ -507,6 +1011,18 @@ tap() {
   adb shell input tap $(((x1 + x2) / 2)) $(((y1 + y2) / 2))
 }
 
+# tap_id ID: taps the element whose resource id is ID (a Compose test
+# tag, where the screen hands its tags to uiautomator); fails when none
+# shows.
+tap_id() {
+  wait_past_anr
+  adb shell uiautomator dump /data/local/tmp/ui.xml >/dev/null 2>&1 || true
+  local b; b=$(adb shell cat /data/local/tmp/ui.xml | grep -o "resource-id=\"$1\"[^>]*bounds=\"[^\"]*\"" | sed 's/.*bounds="\[\([0-9]*\),\([0-9]*\)\]\[\([0-9]*\),\([0-9]*\)\]"/\1 \2 \3 \4/' | head -1 || true)
+  [ -n "$b" ] || { echo "nothing has the id \"$1\"" >&2; return 1; }
+  read -r x1 y1 x2 y2 <<<"$b"
+  adb shell input tap $(((x1 + x2) / 2)) $(((y1 + y2) / 2))
+}
+
 # The mailed sign-in link (a fresh stand-in: the first code's state is
 # st-1): started in the app (MailedCodeStart), then opened as the mail's
 # link with that state, which signs in at once; started again and opened
@@ -622,6 +1138,20 @@ files_app_check() {
 }
 
 # The UI tests and screenshots on the device adb sees, named NAME.
+# Office's flow alone (OfficeFlowTest) on the device that is up, named
+# $1: installed, then light, dark and large, and its pictures pulled.
+office_tests() {
+  adb install -r -t "$apks/debug/app-debug.apk" >/dev/null
+  adb install -r -t "$apks/androidTest/debug/app-debug-androidTest.apk" >/dev/null
+  for m in light dark large; do
+    mode $m
+    instrument "$1-$m" -e class com.danvics.hearth.OfficeFlowTest
+  done
+  pull_shots
+  # How long each hand-over took, tap to file on Hearth (ms), per mode.
+  grep -H office-import "$shots"/budgets-*.txt 2>/dev/null || true
+}
+
 device_tests() {
   local name=$1
   # HN_ONLY=talk: Hearth Talk's flows alone.
@@ -630,8 +1160,60 @@ device_tests() {
     pull_shots
     return 0
   fi
+  # HN_ONLY=office: Office's flow alone, light, dark and large.
+  if [ "${HN_ONLY:-}" = office ]; then
+    office_tests "$name"
+    return 0
+  fi
   adb install -r -t "$apks/debug/app-debug.apk" >/dev/null
   adb install -r -t "$apks/androidTest/debug/app-debug-androidTest.apk" >/dev/null
+  # HN_ONLY=capture: Quick capture's flow and Scan's (CaptureFlowTest,
+  # ScanTest) alone, in light, dark and large, with their screenshots.
+  if [ "${HN_ONLY:-}" = capture ]; then
+    for m in light dark large; do
+      mode $m
+      instrument "$name-$m" -e class com.danvics.hearth.CaptureFlowTest,com.danvics.hearth.ScanTest
+    done
+    pull_shots
+    return 0
+  fi
+  # HN_ONLY=copilot: the Copilot's flow alone in light, dark and large
+  # with its screenshots; on the phone its budgets too.
+  if [ "${HN_ONLY:-}" = copilot ]; then
+    for m in light dark large; do
+      mode $m
+      instrument "$name-$m" -e class com.danvics.hearth.CopilotFlowTest
+    done
+    mode light
+    [ "$name" = phone ] && copilot_speed
+    pull_shots
+    return 0
+  fi
+  # HN_ONLY=tasks: Tasks' flow alone in light, dark and large, then (the
+  # phone) its budgets.
+  if [ "${HN_ONLY:-}" = tasks ]; then
+    for m in light dark large; do
+      mode $m
+      instrument "$name-$m" -e class com.danvics.hearth.TasksFlowTest
+    done
+    mode light
+    [ "$name" = phone ] && tasks_speed
+    pull_shots
+    return 0
+  fi
+  # HN_ONLY=library: the Library's flow alone in light, dark and large,
+  # then its budgets on the phone (as emulator_ does on a booted one).
+  if [ "${HN_ONLY:-}" = library ]; then
+    local m
+    for m in light dark large; do
+      mode $m
+      instrument "$name-$m" -e class com.danvics.hearth.LibraryFlowTest
+    done
+    mode light
+    [ "$name" = phone ] && library_speed
+    pull_shots
+    return 0
+  fi
   # First, while the stand-in has started no mailed code.
   [ "$name" = phone ] && [ -z "${HN_CLASS:-}" ] && mail_link_check
   # HN_CLASS: only that test class, light only, nothing else (a quick
@@ -644,11 +1226,11 @@ device_tests() {
   fi
   for m in light dark large; do
     mode $m
-    instrument "$name-$m" -e notClass com.danvics.hearth.StartupPrepare,com.danvics.hearth.HandoffSide,com.danvics.hearth.MailedCodeStart,com.danvics.hearth.LiveFlow,com.danvics.hearth.LiveSignOut,com.danvics.hearth.LiveFiles,com.danvics.hearth.TransferBudget,com.danvics.hearth.DavSyncTest,com.danvics.hearth.DavShowcase,com.danvics.hearth.LiveDav
+    instrument "$name-$m" -e notClass com.danvics.hearth.StartupPrepare,com.danvics.hearth.HandoffSide,com.danvics.hearth.MailedCodeStart,com.danvics.hearth.LiveFlow,com.danvics.hearth.LiveSignOut,com.danvics.hearth.LiveFiles,com.danvics.hearth.LiveTransferSpeed,com.danvics.hearth.LiveTypst,com.danvics.hearth.TransferBudget,com.danvics.hearth.DavSyncTest,com.danvics.hearth.DavShowcase,com.danvics.hearth.LiveDav
   done
   mode light
   talk_tests "$name"
-  [ "$name" = phone ] && cold_start && speed && files_app_check && links_check && transfer_budgets
+  [ "$name" = phone ] && cold_start && speed && tasks_speed && files_app_check && links_check && transfer_budgets
   [ "$name" = phone ] && dav_check
   pull_shots
 }
@@ -753,6 +1335,44 @@ emulator_() {
     emulator_end
     return
   fi
+  # HN_ONLY=pdf: the PDF screen alone: its flow (PdfFlowTest) on the phone
+  # and the tablet in light, dark and large, PdfRenderer and the engine
+  # agreeing (PdfAgreementTest), and on both its budgets.
+  if [ "${HN_ONLY:-}" = pdf ]; then
+    for d in phone:pixel_7 tablet:pixel_tablet; do
+      step "pdf on ${d%%:*}"
+      boot "${d%%:*}" "${d#*:}"
+      adb install -r -t "$apks/debug/app-debug.apk" >/dev/null
+      adb install -r -t "$apks/androidTest/debug/app-debug-androidTest.apk" >/dev/null
+      instrument "${d%%:*}-agreement" -e class com.danvics.hearth.PdfAgreementTest
+      for m in light dark large; do
+        mode $m
+        instrument "${d%%:*}-$m" -e class com.danvics.hearth.PdfFlowTest
+      done
+      mode light
+      pdf_speed "${d%%:*}"
+      pull_shots
+      halt
+    done
+    emulator_end
+    return
+  fi
+  # HN_ONLY=narrow: a 7-inch tablet upright (600 dp wide): the rail and
+  # every place beside it (NarrowTabletTest), in light, dark and large,
+  # with its pictures.
+  if [ "${HN_ONLY:-}" = narrow ]; then
+    boot tablet7 pixel_tablet 1200x1920@320
+    adb install -r -t "$apks/debug/app-debug.apk" >/dev/null
+    adb install -r -t "$apks/androidTest/debug/app-debug-androidTest.apk" >/dev/null
+    for m in light dark large; do
+      mode $m
+      instrument "tablet7-$m" -e class com.danvics.hearth.NarrowTabletTest
+    done
+    pull_shots
+    halt
+    emulator_end
+    return
+  fi
   # HN_ONLY=notes: Notes' flow alone (NotesFlowTest), on the phone and the
   # tablet in light, dark and large, with its screenshots and budgets.
   if [ "${HN_ONLY:-}" = notes ]; then
@@ -769,6 +1389,77 @@ emulator_() {
       pull_shots
       halt
     done
+    emulator_end
+    return
+  fi
+  # HN_ONLY=office: Office's flow alone (OfficeFlowTest: New's document,
+  # a document from another app taken in and edited), on the phone and
+  # the tablet in light, dark and large.
+  if [ "${HN_ONLY:-}" = office ]; then
+    for d in phone:pixel_7 tablet:pixel_tablet; do
+      step "office on ${d%%:*}"
+      boot "${d%%:*}" "${d#*:}"
+      office_tests "${d%%:*}"
+      halt
+    done
+    emulator_end
+    return
+  fi
+  # HN_ONLY=copilot: the Copilot's flow alone (CopilotFlowTest), on the
+  # phone and the tablet in light, dark and large, with its screenshots;
+  # its budgets on the phone's benchmark build.
+  if [ "${HN_ONLY:-}" = copilot ]; then
+    for d in phone:pixel_7 tablet:pixel_tablet; do
+      step "copilot on ${d%%:*}"
+      boot "${d%%:*}" "${d#*:}"
+      adb install -r -t "$apks/debug/app-debug.apk" >/dev/null
+      adb install -r -t "$apks/androidTest/debug/app-debug-androidTest.apk" >/dev/null
+      for m in light dark large; do
+        mode $m
+        instrument "${d%%:*}-$m" -e class com.danvics.hearth.CopilotFlowTest
+      done
+      [ "${d%%:*}" = phone ] && copilot_speed
+      pull_shots
+      halt
+    done
+    emulator_end
+    return
+  fi
+  # HN_ONLY=tasks: Tasks' flow alone (TasksFlowTest), on the phone and the
+  # tablet in light, dark and large, with its screenshots and budgets.
+  if [ "${HN_ONLY:-}" = tasks ]; then
+    for d in phone:pixel_7 tablet:pixel_tablet; do
+      step "tasks on ${d%%:*}"
+      boot "${d%%:*}" "${d#*:}"
+      adb install -r -t "$apks/debug/app-debug.apk" >/dev/null
+      adb install -r -t "$apks/androidTest/debug/app-debug-androidTest.apk" >/dev/null
+      for m in light dark large; do
+        mode $m
+        instrument "${d%%:*}-$m" -e class com.danvics.hearth.TasksFlowTest
+      done
+      [ "${d%%:*}" = phone ] && tasks_speed
+      pull_shots
+      halt
+    done
+    emulator_end
+    return
+  fi
+  # HN_ONLY=library: the Library's flow alone (LibraryFlowTest: the
+  # shelf, a book at its place, read aloud) on the phone in light, dark
+  # and large, with its screenshots, then its budgets (library_speed).
+  if [ "${HN_ONLY:-}" = library ]; then
+    step "library on phone"
+    boot phone pixel_7
+    adb install -r -t "$apks/debug/app-debug.apk" >/dev/null
+    adb install -r -t "$apks/androidTest/debug/app-debug-androidTest.apk" >/dev/null
+    for m in light dark large; do
+      mode $m
+      instrument "phone-$m" -e class com.danvics.hearth.LibraryFlowTest
+    done
+    mode light
+    library_speed
+    pull_shots
+    halt
     emulator_end
     return
   fi
@@ -815,6 +1506,8 @@ live() {
   [ "${HN_ONLY:-}" = dav ] && { live_dav; return; }
   [ "${HN_ONLY:-}" = walk ] && { live_walk; return; }
   [ "${HN_ONLY:-}" = handoff ] && { live_handoff; return; }
+  [ "${HN_ONLY:-}" = typst ] && { live_typst; return; }
+  [ "${HN_ONLY:-}" = speed ] && { live_speed; return; }
   build
   rm -rf "$shots" "$out/budgets.txt"
   adb start-server >/dev/null
@@ -852,6 +1545,44 @@ live() {
   done
   cat "$shots"/budgets-*.txt >> "$out/budgets.txt" 2>/dev/null || true
   cat "$out/budgets.txt" 2>/dev/null || true
+  if [ ${#failed[@]} -gt 0 ]; then echo "failed: ${failed[*]}" >&2; return 1; fi
+}
+
+# live, HN_ONLY=speed: a 200 MB upload and its download three times as
+# one stream and three times as ranges, by turns, through the app's core
+# against the real Hearth on a phone (LiveTransferSpeed), MB/s of each
+# into budgets.txt; fails when the ranges' median download is slower than
+# the upload.
+live_speed() {
+  build
+  rm -rf "$shots"
+  adb start-server >/dev/null
+  local secret=$root/.work/hearth-live
+  boot phone pixel_7
+  adb install -r -t "$apks/debug/app-debug.apk" >/dev/null
+  adb install -r -t "$apks/androidTest/debug/app-debug-androidTest.apk" >/dev/null
+  ( umask 077; printf '%s\n%s\n' "$HN_LIVE_USER" "$HN_LIVE_PASSWORD" > "$secret" )
+  adb push "$secret" /data/local/tmp/hearth-live >/dev/null
+  rm -f "$secret"
+  origin=$HN_LIVE_ORIGIN instrument phone-speed -e class com.danvics.hearth.LiveTransferSpeed
+  adb shell rm -f /data/local/tmp/hearth-live
+  pull_shots
+  halt
+  cat "$shots"/budgets-*.txt > "$out/budgets.txt" 2>/dev/null || true
+  cat "$out/budgets.txt" 2>/dev/null || true
+  # The budget: a download at least as fast as an upload over the same
+  # link (ranges at once down, chunks at once up).
+  local d u
+  d=$(sed -n 's/^live-download-200mb-mbs //p' "$out/budgets.txt")
+  u=$(sed -n 's/^live-upload-200mb-mbs //p' "$out/budgets.txt")
+  if [ -z "$d" ] || [ -z "$u" ]; then
+    failed+=("speed: no measurement")
+  elif awk -v d="$d" -v u="$u" 'BEGIN { exit !(d < u) }'; then
+    failed+=("speed: download $d MB/s under upload $u MB/s")
+  fi
+  local one
+  one=$(sed -n 's/^live-download-200mb-one-stream-median-mbs //p' "$out/budgets.txt")
+  echo "live 200 MB: download ${d:-?} MB/s as ranges (one stream ${one:-?}; medians of 3), upload ${u:-?} MB/s (budget: download at least upload)" | tee -a "$out/budgets.txt"
   if [ ${#failed[@]} -gt 0 ]; then echo "failed: ${failed[*]}" >&2; return 1; fi
 }
 
@@ -919,6 +1650,30 @@ live_dav() {
   origin=$HN_LIVE_ORIGIN instrument live-dav -e class com.danvics.hearth.LiveDav
   adb shell rm -f /data/local/tmp/hearth-live
   system_apps live "Live Hearth Contact" "Live Phone Event" 1796223600000
+  pull_shots
+  halt
+  if [ ${#failed[@]} -gt 0 ]; then echo "failed: ${failed[*]}" >&2; return 1; fi
+}
+
+# live, HN_ONLY=typst: a new Typst document on a phone against live
+# Hearth, opened in Hearth's own Typst editor in the app's web view (the
+# stand-in only draws a placeholder there): its source editor, then its
+# pages drawn in Preview, with a shot of each (LiveTypst; the document is
+# removed by the test).
+live_typst() {
+  build
+  rm -rf "$shots"
+  adb start-server >/dev/null
+  local secret=$root/.work/hearth-live
+  boot phone pixel_7
+  adb install -r -t "$apks/debug/app-debug.apk" >/dev/null
+  adb install -r -t "$apks/androidTest/debug/app-debug-androidTest.apk" >/dev/null
+  ( umask 077; printf '%s\n%s\n' "$HN_LIVE_USER" "$HN_LIVE_PASSWORD" > "$secret" )
+  adb push "$secret" /data/local/tmp/hearth-live >/dev/null
+  rm -f "$secret"
+  mode light
+  origin=$HN_LIVE_ORIGIN instrument live-typst -e class com.danvics.hearth.LiveTypst
+  adb shell rm -f /data/local/tmp/hearth-live
   pull_shots
   halt
   if [ ${#failed[@]} -gt 0 ]; then echo "failed: ${failed[*]}" >&2; return 1; fi
@@ -1161,6 +1916,11 @@ case "${1:-all}" in
   live) live ;;
   store) store ;;
   release) release ;;
+  play) play ;;
+  # Hearth's Readium in the local Maven repository alone, for a build that
+  # does not go through this lane (the release workflow's fastlane).
+  readium) readium_fork ;;
+  play-start) play_start ;;
   all) build; unit; emulator_; release ;;
-  *) echo "usage: ci/lanes/android.sh [build|test|emulator|attached|release|live|store|all]" >&2; exit 2 ;;
+  *) echo "usage: ci/lanes/android.sh [build|test|emulator|attached|release|play|play-start|live|store|readium|all]" >&2; exit 2 ;;
 esac

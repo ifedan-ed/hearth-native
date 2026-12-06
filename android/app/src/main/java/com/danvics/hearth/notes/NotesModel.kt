@@ -2,6 +2,7 @@ package com.danvics.hearth.notes
 
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
@@ -27,8 +28,10 @@ import kotlinx.coroutines.withContext
  * its rows from the device at once (the core's store, synchronous: the
  * first frame has them) and Hearth's answer behind them, the notebooks
  * for the folders screen and the move sheet, a search, and what the
- * person does to notes (new, pin, move, delete). The open note is
- * [open]; the editor's own state is [PageModel]'s.
+ * person does to notes (new, pin, move, delete) and to notebooks and
+ * sections (made, renamed, moved, deleted: [editing] is the question
+ * being asked, NotesFolders.kt the rules). The open note is [open]; the
+ * editor's own state is [PageModel]'s.
  *
  * [clock] gives now and the time zone's offset, so the groups and times
  * are what the person's clock says (and a test's fixed one).
@@ -56,6 +59,10 @@ class NotesModel(
 
     /** The notebooks and their sections, from the device. */
     var books by mutableStateOf<List<NoteBookInfo>>(emptyList())
+        private set
+
+    /** The inbox's section (Quick Notes; 0 until Hearth has made it). */
+    var inbox by mutableLongStateOf(0L)
         private set
 
     /** Each section's note count, by its id. */
@@ -88,12 +95,27 @@ class NotesModel(
     var offline by mutableStateOf(false)
         private set
 
+    /** The folder change being asked about (a name, a place, a
+     *  confirmation), or null. */
+    var editing by mutableStateOf<FolderEdit?>(null)
+
+    /** Notebooks and sections made offline that Hearth has made since:
+     *  placeholder to Hearth's id (a scope still on the placeholder
+     *  follows it). */
+    private val made = mutableMapOf<Long, Long>()
+
     private val problems = MutableSharedFlow<String>(extraBufferCapacity = 4)
 
     /** Refusals and failures, for the snackbar. */
     val problem: SharedFlow<String> = problems.asSharedFlow()
 
     private var searching: Job? = null
+
+    /** Notes deleted here whose deletion the core has not finished: kept
+     *  out of every read until it has, so a read already under way (a
+     *  move's, the core's word for an earlier change) cannot bring one
+     *  back. Main thread only. */
+    private val deleting = mutableSetOf<String>()
 
     init {
         reload()
@@ -104,6 +126,12 @@ class NotesModel(
             events.renamed.collect { (from, to) ->
                 if (open == from) open = to
                 if (fresh == from) fresh = to
+                reload()
+            }
+        }
+        viewModelScope.launch {
+            events.folderMade.collect { (from, to) ->
+                made[from] = to
                 reload()
             }
         }
@@ -134,10 +162,16 @@ class NotesModel(
         val nowMs = clock.now()
         val zone = clock.offsetMinutes(nowMs)
         val keep = rows.size.coerceAtLeast(PAGE)
-        rows = ended(emptyList()) { core.notesList(scope, keep.toUInt(), 0u, nowMs, zone) }
+        rows = ended(emptyList()) { core.notesList(scope, keep.toUInt(), 0u, nowMs, zone) }.filter { it.id !in deleting }
         count = ended(0) { core.notesCount(scope).toInt() }
         allCount = if (scope == NoteScopeArg.All) count else ended(0) { core.notesCount(NoteScopeArg.All).toInt() }
         books = ended(emptyList()) { core.notesBooks() }
+        inbox = ended(0L) { core.notesInbox() }
+        // The folder shown may have been made on Hearth or deleted.
+        Folders.current(books, scope, made).takeIf { it != scope }?.let { now ->
+            scope = now
+            return reload()
+        }
         sectionCounts = books.flatMap { it.sections }.associate { s -> s.id to ended(0) { core.notesCount(NoteScopeArg.Section(s.id)).toInt() } }
         query?.let(::searchHere)
     }
@@ -200,7 +234,11 @@ class NotesModel(
 
     private fun searchHere(q: String) {
         val nowMs = clock.now()
-        found = if (q.isBlank()) emptyList() else ended(emptyList()) { core.notesSearch(q, nowMs, clock.offsetMinutes(nowMs)) }
+        found = if (q.isBlank()) {
+            emptyList()
+        } else {
+            ended(emptyList()) { core.notesSearch(q, nowMs, clock.offsetMinutes(nowMs)) }.filter { it.id !in deleting }
+        }
     }
 
     // --- Notes --------------------------------------------------------
@@ -243,22 +281,68 @@ class NotesModel(
     /** Deletes [row] (to Hearth's trash; queued while offline). */
     fun delete(row: NoteRow) {
         if (open == row.id) open = null
-        // Gone from the list at once; the core's word redraws it after.
+        // Gone from the list at once, and from every read until the core
+        // has deleted it; the core's word redraws the list after.
+        deleting += row.id
         rows = rows.filter { it.id != row.id }
         found = found.filter { it.id != row.id }
-        act { core.notesDelete(row.id) }
+        act(done = { deleting -= row.id }) { core.notesDelete(row.id) }
     }
 
     /** Moves [row] into [section]. */
     fun move(row: NoteRow, section: Long) = act { core.notesMove(row.id, section) }
 
-    private fun act(block: suspend () -> Unit) {
+    /** Whether [row] is in the inbox (Quick Notes, or waiting for it),
+     *  where a swipe files it into a notebook rather than pinning it. */
+    fun inInbox(row: NoteRow): Boolean = row.sectionId == inbox || row.sectionId == 0L
+
+    /** Quick capture: [draft] filed into the inbox at once (offline too),
+     *  then sent; on the model's scope, so closing the sheet stops none of
+     *  it. */
+    fun capture(draft: CaptureDraft) {
+        viewModelScope.launch {
+            try {
+                Captures.save(core, draft)
+            } catch (e: CoreException) {
+                say(e)
+            }
+            reload()
+        }
+    }
+
+    // --- Notebooks and sections ----------------------------------------
+
+    /** What [folder] allows. */
+    fun actions(folder: NoteFolder): FolderActions = Folders.actions(books, folder)
+
+    /** Where [folder] can be moved to. */
+    fun places(folder: NoteFolder): List<FolderPlace> = Folders.places(books, folder)
+
+    /** Makes a notebook (Hearth adds its first section). */
+    fun createNotebook(name: String) = act { core.notesCreateNotebook(name) }
+
+    /** Makes a section at the end of notebook [book]. */
+    fun createSection(book: Long, name: String) = act { core.notesCreateSection(book, name) }
+
+    /** Renames [folder]. */
+    fun rename(folder: NoteFolder, name: String) = act { core.notesRenameFolder(folder.kind, folder.id, name) }
+
+    /** Moves [folder] just after [after] (0: first). */
+    fun move(folder: NoteFolder, after: Long) = act { core.notesMoveFolder(folder.kind, folder.id, after) }
+
+    /** Deletes [folder] with its notes (to Hearth's trash), or leaves a
+     *  shared notebook. */
+    fun delete(folder: NoteFolder) = act { core.notesDeleteFolder(folder.kind, folder.id) }
+
+    /** [block] off the main thread, then [done] and a [reload] on it. */
+    private fun act(done: () -> Unit = {}, block: suspend () -> Unit) {
         viewModelScope.launch {
             try {
                 withContext(Dispatchers.IO) { block() }
             } catch (e: CoreException) {
                 say(e)
             }
+            done()
             reload()
         }
     }

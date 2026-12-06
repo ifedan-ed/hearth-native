@@ -68,7 +68,7 @@ class FilesModelsTest {
             onMain { m.search(null) }
             assertTrue(onMain { m.foundHere.isEmpty() })
 
-            // Opening: a PDF goes to Hearth's PDF app, a sheet to Hearth
+            // Opening: a PDF goes to the PDF screen, a sheet to Hearth
             // Office, a text file is fetched for Android's viewer.
             val pdf = core.fileEntry("/Reading list.pdf")!!
             val text = core.fileEntry("/Welcome.txt")!!
@@ -79,7 +79,7 @@ class FilesModelsTest {
             onMain { m.openFile(text) }
             until { opened.size == 3 }
             job.cancel()
-            assertEquals(Opening.Web("/pdf/${pdf.id}", pdf.name), opened[0])
+            assertEquals(Opening.Pdf(pdf), opened[0])
             val sheet = core.fileEntry("/Budget 2026.xlsx")!!
             assertEquals(Opening.Web("/office/${sheet.id}", sheet.name), opened[1])
             assertTrue(File((opened[2] as Opening.View).local).exists())
@@ -126,7 +126,7 @@ class FilesModelsTest {
             until { onMain { t.transfers.all { it.state == TransferState.DONE } } }
             core.refreshFolder("/")
             val n = core.folderCount("/").toInt()
-            assertTrue(core.folderPage("/", FolderRows.BY_NAME, 0u, n.toULong()).any { it.name.startsWith("Welcome (conflict Test phone, ") })
+            assertTrue(core.folderPage("/", FolderRows.BY_NAME, 0u, n.toULong()).any { it.name == "Welcome (2).txt" })
 
             // Sharing: roles offered, a link, a person, a role change, the end.
             val e = core.fileEntry("/Documents")!!

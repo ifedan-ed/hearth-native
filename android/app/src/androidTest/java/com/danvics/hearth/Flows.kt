@@ -60,7 +60,9 @@ object Flows {
             waitUntil(WAIT) {
                 if (onAllNodes(hasTestTag("places")).fetchSemanticsNodes().isNotEmpty()) return@waitUntil true
                 if (onAllNodes(hasTestTag("nav:files")).fetchSemanticsNodes().size == 1) {
-                    onNodeWithTag("nav:files").performClick()
+                    // The pill can go between the look and the tap (a
+                    // keyboard coming up): the loop looks again.
+                    runCatching { onNodeWithTag("nav:files").performClick() }
                 } else if (keyboardShown()) {
                     shell("input keyevent 4")
                 }
@@ -202,7 +204,8 @@ object Flows {
     }
 
     /** Waits for the web screen to show the page at [path] (its frame's
-     *  WebPath): each place's own page, never another's. */
+     *  WebPath: path and query, as loaded): each place's own page, never
+     *  another's. */
     fun ComposeTestRule.webPage(path: String) {
         try {
             waitUntil(WAIT) {

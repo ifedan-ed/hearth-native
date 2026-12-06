@@ -32,15 +32,25 @@ pub(crate) struct Node {
 #[derive(Default)]
 pub(crate) struct Tree {
     pub(crate) nodes: BTreeMap<String, Node>,
-    uploads: HashMap<String, (String, BTreeMap<i64, Vec<u8>>)>,
+    uploads: HashMap<String, crate::keep::Upload>,
     pub(crate) shares: Shares,
     next_id: i64,
+    /// Signing a PDF oneself (signing.rs).
+    pub(crate) signing: crate::signing::Signing,
 }
 
 /// The size of the large file for the transfer budgets.
 const FILM: i64 = 64 << 20;
+/// The long PDF's pages (enough to turn through for a while).
+const LONG_READ_PAGES: usize = 60;
 
 impl Tree {
+    /// With the chunked uploads a run before this one left under way.
+    pub(crate) fn with_uploads(mut self, uploads: HashMap<String, crate::keep::Upload>) -> Tree {
+        self.uploads = uploads;
+        self
+    }
+
     /// The tree every run starts from.
     pub(crate) fn fixed() -> Tree {
         let mut t = Tree { next_id: 100_000, shares: Shares::fixed(), ..Tree::default() };
@@ -67,6 +77,25 @@ impl Tree {
         add("/Documents/Letters", true, 80_000, 10);
         add("/Documents/Contract.pdf", false, 230_114, 11);
         add("/Documents/Film.mp4", false, FILM, 12);
+        // A real PDF (pages, an outline, a form) for the PDF screens.
+        let form = hearth_core_pdf::corpus::sample();
+        add("/Documents/Harbour form.pdf", false, form.len() as i64, 13);
+        // A long one for the PDF screens' page-turn budget.
+        let long = hearth_core_pdf::corpus::text(LONG_READ_PAGES);
+        add("/Documents/Long read.pdf", false, long.len() as i64, 14);
+        // A turned page (/Rotate 90): where drawing and the engine's places
+        // most easily disagree.
+        let turned = hearth_core_pdf::corpus::text_with(2, 90);
+        add("/Documents/Turned.pdf", false, turned.len() as i64, 15);
+        // The Library's files (reader.rs): real bytes, opened by the apps' readers.
+        add("/Documents/Books", true, 0, crate::reader::EPUB_ID - 1);
+        let books = [
+            (crate::reader::EPUB_PATH, crate::reader::EPUB_ID, crate::reader::epub()),
+            (crate::reader::PDF_PATH, crate::reader::PDF_ID, crate::reader::pdf()),
+        ];
+        for (path, id, bytes) in &books {
+            add(path, false, bytes.len() as i64, *id);
+        }
         for i in 0..24 {
             add(&format!("/Photos/IMG_{:04}.jpg", 1000 + i), false, 3_100_000 + i, 20 + i);
         }
@@ -80,6 +109,14 @@ impl Tree {
             let dir = i % 10 == 0;
             let name = if dir { format!("/Big/folder {i:05}") } else { format!("/Big/file {i:05}.txt") };
             add(&name, dir, i, 100 + i);
+        }
+        t.nodes.get_mut("/Documents/Harbour form.pdf").expect("added above").bytes = Some(form);
+        t.nodes.get_mut("/Documents/Long read.pdf").expect("added above").bytes = Some(long);
+        t.nodes.get_mut("/Documents/Turned.pdf").expect("added above").bytes = Some(turned);
+        for (path, _, bytes) in books {
+            if let Some(n) = t.nodes.get_mut(path) {
+                n.bytes = Some(bytes);
+            }
         }
         t
     }
@@ -238,6 +275,7 @@ impl Tree {
                 let id = json_body["id"].as_str().unwrap_or("").to_string();
                 let dest = normal(json_body["path"].as_str().unwrap_or(""));
                 self.uploads.insert(id.clone(), (dest.clone(), BTreeMap::new()));
+                crate::keep::upload_started(&id, &dest);
                 json_answer(
                     201,
                     &json!({"id": id, "path": dest, "size": json_body["size"], "chunks": [], "created": "2026-11-28T10:00:00Z"}),
@@ -247,6 +285,7 @@ impl Tree {
                 let n: i64 = parts[4].parse().unwrap_or(0);
                 match self.uploads.get_mut(parts[3]) {
                     Some(up) => {
+                        crate::keep::chunk_kept(parts[3], n, &body);
                         up.1.insert(n, body);
                         json_answer(204, &Value::Null)
                     }
@@ -268,11 +307,13 @@ impl Tree {
                 let answer = self.write(&dest, bytes, header("if-match"), overwrite);
                 if answer.status_code().0 == 200 {
                     self.uploads.remove(parts[3]);
+                    crate::keep::upload_ended(parts[3]);
                 }
                 answer
             }
             (Method::Delete, _) if parts.len() == 4 && parts[2] == "uploads" => {
                 self.uploads.remove(parts[3]);
+                crate::keep::upload_ended(parts[3]);
                 json_answer(204, &Value::Null)
             }
             _ if path.starts_with("/shares") => return self.share_route(m, path, &q, &json_body),
@@ -312,24 +353,30 @@ impl Tree {
         if n.is_dir {
             return problem(409, "is_dir", "A folder");
         }
-        let from: u64 = range
-            .as_deref()
-            .and_then(|r| r.strip_prefix("bytes=")?.trim_end_matches('-').parse().ok())
-            .filter(|f: &u64| *f < n.size as u64)
-            .unwrap_or(0);
-        let len = n.size as u64 - from;
+        // `bytes=FROM-` or `bytes=FROM-TO` (inclusive), as Hearth reads
+        // them; anything else, or past the end, is the whole file.
+        let size = n.size as u64;
+        let asked = range.as_deref().and_then(|r| {
+            let (a, b) = r.strip_prefix("bytes=")?.split_once('-')?;
+            let from: u64 = a.parse().ok()?;
+            let to: u64 = if b.is_empty() { size - 1 } else { b.parse::<u64>().ok()?.min(size - 1) };
+            (from <= to && from < size).then_some((from, to))
+        });
+        let partial = asked.is_some();
+        let (from, to) = asked.unwrap_or((0, size.saturating_sub(1)));
+        let len = if size == 0 { 0 } else { to + 1 - from };
         let reader: Box<dyn Read + Send> = match &n.bytes {
-            Some(b) => Box::new(std::io::Cursor::new(b[from as usize..].to_vec())),
-            None => Box::new(Pattern::new(n.id as u64, from, n.size as u64)),
+            Some(b) => Box::new(std::io::Cursor::new(b[from as usize..(from + len) as usize].to_vec())),
+            None => Box::new(Pattern::new(n.id as u64, from, from + len)),
         };
         let mut h = vec![
             Header::from_bytes("Content-Type", mime(p, false)).unwrap(),
             Header::from_bytes("ETag", format!("\"e{}-{}\"", n.id, n.version)).unwrap(),
         ];
-        if from > 0 {
-            h.push(Header::from_bytes("Content-Range", format!("bytes {from}-{}/{}", n.size - 1, n.size)).unwrap());
+        if partial {
+            h.push(Header::from_bytes("Content-Range", format!("bytes {from}-{to}/{size}")).unwrap());
         }
-        Response::new(if from > 0 { 206.into() } else { 200.into() }, h, reader, Some(len as usize), None)
+        Response::new(if partial { 206.into() } else { 200.into() }, h, reader, Some(len as usize), None)
     }
 
     /// A whole file written (a PUT, or a chunked upload's finish), with
@@ -366,7 +413,7 @@ impl Tree {
         json_answer(200, &self.item(p, &node))
     }
 
-    fn new_node(&mut self, is_dir: bool, size: i64, bytes: Option<Vec<u8>>) -> Node {
+    pub(crate) fn new_node(&mut self, is_dir: bool, size: i64, bytes: Option<Vec<u8>>) -> Node {
         self.next_id += 1;
         Node {
             id: self.next_id,
@@ -439,6 +486,8 @@ pub(crate) fn mime(name: &str, dir: bool) -> &'static str {
         "httpd/unix-directory"
     } else if lower.ends_with(".pdf") {
         "application/pdf"
+    } else if lower.ends_with(".epub") {
+        "application/epub+zip"
     } else if lower.ends_with(".jpg") || lower.ends_with(".jpeg") {
         "image/jpeg"
     } else if lower.ends_with(".png") {
@@ -447,6 +496,10 @@ pub(crate) fn mime(name: &str, dir: bool) -> &'static str {
         "video/mp4"
     } else if lower.ends_with(".xlsx") {
         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    } else if lower.ends_with(".docx") {
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    } else if lower.ends_with(".pptx") {
+        "application/vnd.openxmlformats-officedocument.presentationml.presentation"
     } else {
         "text/plain"
     }
@@ -454,7 +507,7 @@ pub(crate) fn mime(name: &str, dir: bool) -> &'static str {
 
 fn has_preview(name: &str) -> bool {
     let m = mime(name, false);
-    m.starts_with("image/") || m == "application/pdf" || m.starts_with("video/")
+    m.starts_with("image/") || m == "application/pdf" || m == "application/epub+zip" || m.starts_with("video/")
 }
 
 pub(crate) fn problem(status: u16, code: &str, message: &str) -> Answer {

@@ -243,7 +243,7 @@ struct TalkAppModelTests {
         #expect(model.session.account != nil && model.list?.pinned.count == 3 && model.unread == 4)
     }
 
-    @Test func hearthsSignOutEndsTalksSession() async throws {
+    @Test(.timeLimit(.minutes(1))) func hearthsSignOutEndsTalksSession() async throws {
         let core = FakeCore()
         core.kept = account()
         core.restored = Restored(account: account(), offline: false)
@@ -255,7 +255,10 @@ struct TalkAppModelTests {
         // Hearth's app signed out: Talk's handed-over session answers 401,
         // which the core reports as signed_out.
         events.signedOut()
-        try await until { model.session.account == nil }
+        // Waited for on the model's state, not a clock: the event goes
+        // through the run loop's task, which a busy machine starts late
+        // (a 2 s wait ran out once in twenty runs on the test machine).
+        await observed { model.session.account == nil && model.list == nil && model.talk == nil }
         #expect(model.list == nil && model.talk == nil)
     }
 

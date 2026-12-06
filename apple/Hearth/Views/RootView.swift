@@ -2,21 +2,21 @@
 
 import HearthCore
 import HearthKit
-import CoreSpotlight
 import SwiftUI
 
 struct RootView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.openURL) private var openURL
-    /// Hearth Talk asked for a sign-in (AppHandoff): the confirm sheet.
-    @State private var handoffAsked = false
+    /// Hearth Talk asked for a sign-in (AppHandoff): its request's nonce,
+    /// while the confirm sheet shows.
+    @State private var handoffNonce: String?
 
     var body: some View {
         let colours = HearthColours(primary: app.account?.primary ?? "")
         Group {
             switch app.phase {
             case .signedOut: SignInView(model: app.signIn, origin: app.links.origin, title: "Hearth", offersPasskeys: true, handoff: nil)
-            case .signedIn(let account): SignedInView(account: account, host: app.links.origin.host())
+            case .signedIn(let account): SignedInView(account: account, hearth: app.links)
             }
         }
         .tint(Color(colours.accent))
@@ -45,24 +45,23 @@ struct RootView: View {
         // own Mail app and the web keep Mail) goes on to the browser.
         .onOpenURL { url in
             // Hearth Talk asks to be signed in (signed in here only).
-            if AppHandoff.isRequest(url) {
-                if app.account != nil { handoffAsked = true }
+            if url.scheme == AppHandoff.hearthScheme, url.path == "/handoff" {
+                if app.account != nil { handoffNonce = AppHandoff.requestNonce(in: url) }
                 return
             }
-            if !app.open(url), url.scheme == "https" { openURL(url) }
+            if !app.open(HandedOver.readable(url)), url.scheme == "https" { openURL(url) }
         }
         .task { if let link = LaunchSettings.testLink { app.open(link) } }
-        .confirmationDialog("Sign in to Hearth Talk as \(app.account?.displayName ?? "")", isPresented: $handoffAsked,
-                            titleVisibility: .visible) {
-            Button("Allow") { Task { await handOff() } }
+        .confirmationDialog("Sign in to Hearth Talk as \(app.account?.displayName ?? "")", isPresented: handoffAsked,
+                            titleVisibility: .visible, presenting: handoffNonce) { nonce in
+            Button("Allow") { Task { await handOff(nonce: nonce) } }
                 .accessibilityIdentifier("handoff.allow")
             Button("Cancel", role: .cancel) {}
                 .accessibilityIdentifier("handoff.cancel")
         }
-        // A note found in Spotlight: Notes opens it (NoteSpotlight).
-        .onContinueUserActivity(CSSearchableItemActionType) { activity in
-            if let id = NoteSpotlight.noteId(of: activity) { NoteRequests.shared.ask(.open(id)) }
-        }
+        // A result of the system's search: a note opens in Notes, a file
+        // or folder through its link (SystemSearchResults).
+        .modifier(SystemSearchResults())
         // A file opened in Office, the PDF app or the reader (or a Hearth
         // page from a link) covers the screen on iPhone and iPad, under the
         // app's bar with the file's name; on the Mac, a sheet.
@@ -75,6 +74,19 @@ struct RootView: View {
             WebSheet(request: screen.request, title: screen.title ?? webTitle(screen.next)) { app.webScreenClosed() }
         }
         #endif
+        // A document another app handed over: its folder, then Office.
+        .sheet(item: handedOver) { model in
+            if let files = app.files {
+                OfficeImportSheet(model: model, files: files) { app.handedOver = nil }
+            }
+        }
+        // A PDF on the PDF screen: full screen on iPhone and iPad, a large
+        // sheet on the Mac.
+        #if os(iOS)
+        .fullScreenCover(item: pdfScreen) { PdfScreen(model: $0) }
+        #else
+        .sheet(item: pdfScreen) { PdfScreen(model: $0).frame(minWidth: 900, minHeight: 640) }
+        #endif
         .sheet(item: publicLink) { link in
             WebSheet(request: URLRequest(url: link.url), title: "Shared link") { app.routeOpened() }
         }
@@ -84,11 +96,18 @@ struct RootView: View {
         .task { await app.run() }
     }
 
-    /// Allowed: a one-time code from Hearth, returned to Hearth Talk by its
-    /// URL scheme (on this device only).
-    private func handOff() async {
+    /// The confirm sheet shows while a request waits.
+    private var handoffAsked: Binding<Bool> {
+        Binding(get: { handoffNonce != nil }, set: { if !$0 { handoffNonce = nil } })
+    }
+
+    /// Allowed: a one-time code from Hearth, left with the request's nonce
+    /// where only Hearth Talk reads it (HandoffBox); then Talk is opened,
+    /// by a link that carries nothing.
+    private func handOff(nonce: String) async {
         do {
-            openURL(try await AppHandoff.allow(core: app.core, server: app.links.origin.absoluteString))
+            let answer = try await AppHandoff.allow(core: app.core, server: app.links.origin.absoluteString, nonce: nonce)
+            if HandoffBox.put(answer) { openURL(AppHandoff.returned) }
         } catch {
             app.failed(error)
         }
@@ -111,6 +130,16 @@ extension RootView {
         let path = next.split(separator: "?").first.map(String.init) ?? next
         let apps = app.account?.apps ?? []
         return apps.first { path == $0.path || path.hasPrefix($0.path + "/") }?.name ?? app.account?.instanceName ?? "Hearth"
+    }
+
+    /// A document handed over by another app; closing the sheet drops it.
+    private var handedOver: Binding<OfficeImport?> {
+        Binding(get: { app.handedOver }, set: { if $0 == nil { app.handedOver = nil } })
+    }
+
+    /// The PDF open; closing the screen saves and ends it.
+    private var pdfScreen: Binding<PdfModel?> {
+        Binding(get: { app.pdf }, set: { if $0 == nil { app.closePdf() } })
     }
 
     /// The web screen open; closing the sheet ends it.
@@ -145,21 +174,24 @@ struct SignedInView: View {
     /// The page kept for opening office documents (KeptOffice).
     @State private var kept: KeptOffice?
     @Environment(AppModel.self) private var app
+    @Environment(\.colours) private var colours
     @State private var offerShown = false
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var sizeClass
     #endif
 
-    /// `host`: Hearth's (the web places keep their pages to it).
-    init(account: Account, host: String?) {
+    /// `hearth`: Hearth's address (the web places keep their pages to it).
+    init(account: Account, hearth: LinkRouter) {
         self.account = account
-        _places = State(initialValue: WebPlaces(host: host))
+        _places = State(initialValue: WebPlaces(hearth: hearth))
     }
 
     var body: some View {
         shell
             // Once per account, after sign-in: Contacts and Calendar.
             .task(id: account.userId) {
+                // Test builds: a document handed over once signed in.
+                if let doc = LaunchSettings.testHandedOver { app.open(doc) }
                 guard let setup = app.contactsSetup else { return }
                 if LaunchSettings.testSkipsOffers { setup.offerSeen() }
                 offerShown = setup.offerDue
@@ -181,11 +213,24 @@ struct SignedInView: View {
             .fullScreenCover(item: keptOpen) { open in
                 if let kept { KeptSheet(kept: kept, open: open) }
             }
+            // A book in the app's reader (from the Library or Files).
+            .fullScreenCover(item: reading) { request in
+                ReaderScreen(request: request, core: app.core, budgets: app.budgets) { app.readerClosed() }
+                    .environment(app)
+                    .environment(\.colours, colours)
+            }
             #else
             .sheet(item: keptOpen) { open in
                 if let kept { KeptSheet(kept: kept, open: open) }
             }
             #endif
+            // A link to a book (/reader/<id>): the reader, through the
+            // one place that decides where books open (BookOpener).
+            .onChange(of: app.route, initial: true) {
+                guard case .book(let id) = app.route else { return }
+                app.routeOpened()
+                Task { await BookOpener.openBook(fileId: id, title: "", app: app) }
+            }
             // Signed out: the web session goes with the app's.
             .onDisappear {
                 kept?.stop()
@@ -207,6 +252,11 @@ struct SignedInView: View {
 }
 
 extension SignedInView {
+    /// The book open in the reader; closing the cover closes it.
+    private var reading: Binding<BookRequest?> {
+        Binding(get: { app.reading }, set: { if $0 == nil { app.readerClosed() } })
+    }
+
     /// The open shown in the kept Office page; closing the cover closes it.
     private var keptOpen: Binding<KeptOpen?> {
         Binding(get: { kept?.showing }, set: { if $0 == nil { kept?.close() } })

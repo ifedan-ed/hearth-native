@@ -109,8 +109,13 @@ has the app. A Talk link opens Hearth Talk at that chat (its
 installed, a small sheet, "Get Hearth Talk", whose Get the apps opens
 Hearth's Get the apps page. Office
 documents (to edit), PDFs and books open from Files and Home full screen.
-Contacts, calendars and tasks sync into the phone's own apps (Settings
-turns it on); everything else of Hearth stays in the browser.
+Contacts and calendars sync into the phone's own apps (Settings turns it
+on). Tasks is native on Android (2026-12-03) without a place in the
+phone's bar, which keeps its four: a Tasks row on Home (under the search
+bar, with today's open count) opens it over the shell as Settings opens;
+on tablets it is a place of the sidebar; the launcher's New task opens
+the Inbox with quick add ready. Everything else of Hearth stays in the
+browser.
 
 - Phones (polish-15: as Google's Files and Drive, Apple's Files): on
   Android Material's bottom navigation bar with Home, Files, Notes and
@@ -140,6 +145,44 @@ turns it on); everything else of Hearth stays in the browser.
   sidebar on iPad and Mac. The system's tab bar (Liquid Glass) is
   accepted (decision D5); the New button is a toolbar button on Apple,
   where a floating round button is not the platform's way.
+
+## The system's search and quick actions
+
+The apps are reached from the system as its own apps are: no screen of
+the app is about it, and each action lands on the screen the same tap
+inside the app would.
+
+- Apple: Siri, Spotlight and the Shortcuts app offer Search Hearth (a
+  phrase; Files' search opens with it), Open Recent File (one of the
+  recent files, opened as a tap on its row) and, on iPhone and iPad, Scan
+  Document (the document camera, saving into the top folder); with Notes,
+  New Note and Quick Note. Spotlight also finds the recent and favourite
+  files themselves (up to 500), with the file's kind, folder, date and
+  thumbnail; a tap opens the file, or the folder in Files.
+- Android: a long press on Hearth's icon, and the launcher's search,
+  offer New note, Quick note, Scan and Search (and New task, with
+  Tasks), then the four most recent files. Their icons are Hearth's own (Fluent) on a white tile.
+- The labels are the action's name only ("Search", "Scan").
+- Only what is already on the device is shown to the system, and nothing
+  of it stays after sign-out or a wipe.
+
+## Tasks (Android)
+
+Todoist and Hearth's web are the model. Phones: the view shown (Today
+at first) with its title, the lists button and More (order, completed,
+add section) in the bar; the views and lists over it from the lists
+button. Tablets: the views and lists in a 280 dp pane beside. Headings
+are Overdue (red), the days, or a list's sections (each with its menu:
+rename, remove). A row: the check circle in its priority's colour
+(high red, medium orange, low blue), the title, then one small line
+(due, red when late; repeat; subtasks done; labels; the list outside a
+list's own view). Quick add sits at the foot above the keyboard, a
+rounded field on the fill colour: what Hearth read is highlighted in the
+accent as one types, and set above the field. The caret stays after
+Enter for the next task, and the new row is brought into sight at the
+foot of the list. A task opens in a bottom sheet: the check and title,
+notes, then due, repeat, priority (four flags), list, section, Delete in
+the danger colour.
 
 ## Home
 
@@ -382,9 +425,12 @@ top right on iPhone; the self-view a 112 x 164 dp rounded tile at the
 top right; one dark glass bar at the foot: mute (white when on), speaker,
 video, end (red).
 
-Attach: the platform's sheet, a strip of recent photos (selectable, a
-numbered check), then Camera, Photo library and Files as large soft round
-buttons with labels. Nothing else.
+Attach: the platform's sheet with Camera, Photo library and Files as
+large soft round buttons with labels. Nothing else. On Android there is
+no strip of recent photos: Photo library is the system's photo picker,
+and the app holds no permission to the photos (decisions.md, "Talk's
+photos"); iPhone keeps its strip of recent photos (selectable, a
+numbered check) above the buttons.
 
 The sample chats in the test builds' screenshots use the invented art in
 design/talk-samples (people, photos and a sticker drawn for the mockups;

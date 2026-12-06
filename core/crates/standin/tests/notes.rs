@@ -1,7 +1,9 @@
 //! Notes through the core as the apps use it, end to end against the
 //! stand-in binary: the lists and their groups, opening and editing a
 //! page, another person's edit arriving live, two devices typing in the
-//! same line at once, edits made offline, a new note, drawings; and the
+//! same line at once, edits made offline, a new note, drawings,
+//! notebooks and sections made, renamed, moved and deleted (online and
+//! offline, with a note made in a section Hearth has not made yet); and the
 //! core's budgets (a list from the device, opening a page, a keystroke).
 
 use hearth_core::*;
@@ -58,7 +60,8 @@ impl CoreObserver for Quiet {
     fn signed_out(&self) {}
     fn wiped(&self) {}
     fn transfers_changed(&self) {}
-    fn transfer_progress(&self, _: i64, _: i64, _: i64) {}
+    fn transfer_progress(&self, _: i64, _: i64, _: i64, _: i64) {}
+    fn transfer_notice(&self, _: String) {}
 }
 
 /// What Notes told the app.
@@ -73,6 +76,9 @@ impl NotesObserver for Told {
     }
     fn note_renamed(&self, from: String, to: String) {
         self.0.lock().unwrap().push(format!("renamed {from} {to}"));
+    }
+    fn note_folder_made(&self, from: i64, to: i64) {
+        self.0.lock().unwrap().push(format!("folder {from} {to}"));
     }
 }
 
@@ -273,6 +279,135 @@ async fn offline_edits_are_kept_and_sent() {
     finish(run_o).await;
 }
 
+/// The network goes while a page is open and live (its event stream
+/// ends, the catch-up after it fails): the run goes on, what is typed
+/// afterwards is kept on the device (a new process finds it) and sent
+/// when Hearth is back. The run once ended here without a word, and
+/// everything typed after it stayed in memory.
+#[tokio::test(flavor = "multi_thread")]
+async fn typing_goes_on_through_a_lost_network() {
+    let s = standin();
+    let dir = tempfile::tempdir().unwrap();
+    let (h, _) = device(&s.1, dir.path(), false).await;
+    let (e, run) = open(&h, "p-books");
+    until("sync", || plain(&e.lines()).len() == 3).await;
+    // Live: an edit goes through Hearth's relay and is saved.
+    e.edit(3, 0, vec![para("Before the blip")]).unwrap();
+    tokio::time::sleep(Duration::from_millis(2500)).await;
+    post(&s.1, "/standin/network", r#"{"up":false}"#).await;
+    // The stream has ended and the catch-up has failed by now.
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    assert!(!run.is_finished(), "the run goes on while the page is open");
+    e.edit(4, 0, vec![para("Typed after the blip")]).unwrap();
+    // Kept on the device without the page being closed: what a new
+    // process (the app killed here) opens.
+    let kept = || {
+        let file = std::fs::read_dir(dir.path())
+            .unwrap()
+            .flatten()
+            .map(|f| f.path())
+            .find(|f| f.extension().is_some_and(|x| x == "sqlite"))
+            .expect("the account's store");
+        let store = hearth_core_store::Store::open(&file).unwrap();
+        store.note_body("p-books").unwrap().expect("the page's body").dirty
+    };
+    until("the edit kept on the device", kept).await;
+    // Hearth is back: the same run sends it, nothing closed or reopened.
+    post(&s.1, "/standin/network", r#"{"up":true}"#).await;
+    let (other, _) = device(&s.1, tempfile::tempdir().unwrap().path(), false).await;
+    let start = Instant::now();
+    loop {
+        other.notes_refresh().await.unwrap();
+        let (eo, run_o) = open(&other, "p-books");
+        tokio::time::sleep(Duration::from_millis(700)).await;
+        let p = plain(&eo.lines());
+        eo.close();
+        finish(run_o).await;
+        if p.contains(&"Typed after the blip".to_string()) && p.contains(&"Before the blip".to_string()) {
+            break;
+        }
+        assert!(start.elapsed() < Duration::from_secs(30), "the edit made after the blip never reached Hearth: {p:?}");
+    }
+    e.close();
+    finish(run).await;
+}
+
+/// A page left with no run going (its run ended on a refusal): close
+/// keeps what was typed on the device.
+#[tokio::test(flavor = "multi_thread")]
+async fn closing_without_a_run_keeps_the_page() {
+    let s = standin();
+    let dir = tempfile::tempdir().unwrap();
+    let (h, _) = device(&s.1, dir.path(), false).await;
+    let (e, run) = open(&h, "p-books");
+    until("sync", || plain(&e.lines()).len() == 3).await;
+    e.close();
+    finish(run).await;
+    // Opened again and typed in with no run at all.
+    let e = h.clone().notes_open("p-books".into()).unwrap();
+    e.edit(3, 0, vec![para("Typed with no run")]).unwrap();
+    e.close();
+    drop(e);
+    let e = h.clone().notes_open("p-books".into()).unwrap();
+    assert!(plain(&e.lines()).contains(&"Typed with no run".to_string()), "close kept the page");
+}
+
+/// A page edited offline was deleted on Hearth meanwhile: the refresh
+/// goes on (the lists are brought up to date, the dirty page after it is
+/// sent), and what was typed is kept as a new note, made on Hearth by the
+/// next refresh. One refused page once failed every refresh from then on.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refused_page_does_not_hold_up_the_rest() {
+    let s = standin();
+    let dir = tempfile::tempdir().unwrap();
+    let (h, _) = device(&s.1, dir.path(), false).await;
+    // Two pages opened and synced, then edited with no network.
+    let (books, run_b) = open(&h, "p-books");
+    let (gift, run_g) = open(&h, "p-gift");
+    until("sync", || plain(&books.lines()).len() == 3 && !gift.path().is_empty()).await;
+    post(&s.1, "/standin/network", r#"{"up":false}"#).await;
+    books.edit(3, 0, vec![para("Kept though deleted")]).unwrap();
+    let n = gift.lines().len() as u32;
+    gift.edit(n, 0, vec![para("Sent after the refused one")]).unwrap();
+    books.close();
+    gift.close();
+    finish(run_b).await;
+    finish(run_g).await;
+    post(&s.1, "/standin/network", r#"{"up":true}"#).await;
+    // Meanwhile the first page is deleted on the web.
+    let (web, _) = device(&s.1, tempfile::tempdir().unwrap().path(), false).await;
+    web.notes_delete("p-books".into()).await.unwrap();
+
+    h.notes_refresh().await.expect("a refused page does not fail the refresh");
+    let rows = h.notes_list(NoteScopeArg::All, 100, 0, now(), 0).unwrap();
+    assert!(!rows.iter().any(|r| r.id == "p-books"), "the deleted page is gone from the list");
+    let copy = rows.iter().find(|r| r.id.starts_with("local-")).expect("the text kept as a new note");
+    let title = copy.title.clone();
+    let e = h.clone().notes_open(copy.id.clone()).unwrap();
+    assert!(plain(&e.lines()).contains(&"Kept though deleted".to_string()));
+    drop(e);
+    // The page after it was sent in the same refresh.
+    web.notes_refresh().await.unwrap();
+    let (eg, run) = open(&web, "p-gift");
+    until("the second page's edit on Hearth", || {
+        plain(&eg.lines()).contains(&"Sent after the refused one".to_string())
+    })
+    .await;
+    eg.close();
+    finish(run).await;
+    // The next refresh makes the kept note on Hearth.
+    h.notes_refresh().await.unwrap();
+    let rows = h.notes_list(NoteScopeArg::All, 100, 0, now(), 0).unwrap();
+    assert!(!rows.iter().any(|r| r.id.starts_with("local-")), "made on Hearth");
+    web.notes_refresh().await.unwrap();
+    let made = web.notes_list(NoteScopeArg::All, 100, 0, now(), 0).unwrap();
+    let made = made.iter().find(|r| r.title == title).expect("the kept note is on Hearth");
+    let (em, run) = open(&web, &made.id);
+    until("the kept note's text on Hearth", || plain(&em.lines()).contains(&"Kept though deleted".to_string())).await;
+    em.close();
+    finish(run).await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_new_note_reaches_hearth_and_an_empty_one_does_not() {
     let s = standin();
@@ -307,10 +442,243 @@ async fn a_new_note_reaches_hearth_and_an_empty_one_does_not() {
     assert_eq!(made.snippet, "Passport");
     assert_eq!(rows.iter().filter(|r| r.snippet == "Passport" || r.title == "P").count(), 1, "made once");
     finish(second).await;
-    // A Quick Note goes into Quick Notes, made on first use.
-    h.notes_new(None, true).await.unwrap();
+    // A Quick Note goes into the inbox (Quick Notes) at once, made on
+    // Hearth with the page.
+    let quick = h.notes_new(None, true).await.unwrap();
+    assert_eq!(h.notes_row(quick.clone(), now(), 0).unwrap().unwrap().section, "Quick Notes");
+    let (e, run) = open(&h, &quick);
+    e.edit(0, 1, vec![para("Bins out Thursday")]).unwrap();
+    e.close();
+    finish(run).await;
     let books = h.notes_books().unwrap();
-    assert!(books[0].sections.iter().any(|s| s.name == "Quick Notes"));
+    let inbox = books[0].sections.iter().find(|s| s.name == "Quick Notes").expect("the inbox made");
+    h.notes_refresh().await.unwrap();
+    let rows = h.notes_list(NoteScopeArg::Section { id: inbox.id }, 10, 0, now(), 0).unwrap();
+    assert_eq!(rows.iter().map(|r| r.title.as_str()).collect::<Vec<_>>(), ["Bins out Thursday"]);
+}
+
+/// A file in a test's folder, as a picker or recorder leaves one.
+fn file_of(dir: &std::path::Path, name: &str, bytes: &[u8]) -> String {
+    let p = dir.join(name);
+    std::fs::write(&p, bytes).unwrap();
+    p.display().to_string()
+}
+
+/// Quick capture offline, before the inbox exists: the page is listed at
+/// once under Quick Notes; when Hearth is back the inbox is made, the
+/// page goes up, the picture is stored beside it, and the link's page
+/// gives its title and picture.
+#[tokio::test(flavor = "multi_thread")]
+async fn captures_land_at_once_and_complete_online() {
+    let s = standin();
+    let dir = tempfile::tempdir().unwrap();
+    let picked = tempfile::tempdir().unwrap();
+    let (h, _) = device(&s.1, dir.path(), false).await;
+    post(&s.1, "/standin/network", r#"{"up":false}"#).await;
+    let link = format!("{}/standin/link", s.1);
+    let input = |text: String, pictures: Vec<String>, voice: String, transcript: &str| NoteCaptureInput {
+        text,
+        links: vec![],
+        pictures,
+        voice,
+        transcript: transcript.into(),
+        now_ms: now(),
+        utc_offset_min: 0,
+    };
+    let photo = file_of(picked.path(), "IMG_0001.jpg", b"\xFF\xD8 a photo");
+    let id = h.notes_capture(input(format!("{link}\n"), vec![photo.clone()], String::new(), "")).unwrap();
+    assert!(id.starts_with("local-"));
+    assert!(!std::path::Path::new(&photo).exists(), "the picture is the core's now");
+    let row = h.notes_row(id.clone(), now(), 0).unwrap().unwrap();
+    assert_eq!((row.title.as_str(), row.section.as_str()), ("127.0.0.1", "Quick Notes"));
+    // A recording with its transcription.
+    let audio = file_of(picked.path(), "Voice note.m4a", b"audio");
+    let voice = h.notes_capture(input(String::new(), vec![], audio, "Call the garage about the tyres")).unwrap();
+    let vrow = h.notes_row(voice.clone(), now(), 0).unwrap().unwrap();
+    assert!(vrow.title.starts_with("Voice note "), "{}", vrow.title);
+    assert_eq!(vrow.snippet, "Call the garage about the tyres");
+    // Typed words stay the title; the link's page gives only its picture.
+    let titled = h.notes_capture(input(format!("Read later\n{link}"), vec![], String::new(), "")).unwrap();
+    // Offline the send waits.
+    assert!(matches!(h.notes_send_pending().await, Err(CoreError::Offline)));
+
+    post(&s.1, "/standin/network", r#"{"up":true}"#).await;
+    h.notes_send_pending().await.unwrap();
+    h.notes_refresh().await.unwrap();
+    let books = h.notes_books().unwrap();
+    let inbox = books[0].sections.iter().find(|s| s.name == "Quick Notes").expect("the inbox made").id;
+    let rows = h.notes_list(NoteScopeArg::Section { id: inbox }, 10, 0, now(), 0).unwrap();
+    let walk = rows.iter().find(|r| r.title == "Autumn walk in the hills").expect("the link's title");
+    assert!(rows.iter().any(|r| r.id != walk.id && r.title.starts_with("Voice note ")));
+    assert!(rows.iter().any(|r| r.title == "Read later"), "typed title kept: {titled}");
+    assert!(rows.iter().all(|r| !r.id.starts_with("local-")));
+
+    let (e, run) = open(&h, &walk.id);
+    until("the page from Hearth", || e.lines().iter().filter(|l| l.kind == NoteLineKind::Image).count() == 2).await;
+    let lines = e.lines();
+    assert_eq!(lines[0].runs[0].link, link);
+    let photo_src = &lines.iter().find(|l| l.kind == NoteLineKind::Image).unwrap().src;
+    // The device keeps the stored picture: shown without fetching it.
+    let kept = h.notes_file(e.file_path(photo_src.clone())).await.unwrap();
+    assert_eq!(std::fs::read(kept).unwrap(), b"\xFF\xD8 a photo");
+    e.close();
+    finish(run).await;
+
+    let vid = rows.iter().find(|r| r.title.starts_with("Voice note ")).unwrap().id.clone();
+    let (e, run) = open(&h, &vid);
+    until("the recording's line", || e.lines().iter().any(|l| l.kind == NoteLineKind::Attachment)).await;
+    let att = e.lines().into_iter().find(|l| l.kind == NoteLineKind::Attachment).unwrap();
+    assert_eq!(att.name, "Voice note.m4a");
+    assert_eq!(plain(&e.lines())[0], "Call the garage about the tyres");
+    e.close();
+    finish(run).await;
+    // Nothing is left waiting.
+    h.notes_send_pending().await.unwrap();
+}
+
+/// A capture moved out of the inbox with one gesture goes with its
+/// pictures still to come; deleting one drops what waited.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_capture_is_filed_into_a_notebook() {
+    let s = standin();
+    let dir = tempfile::tempdir().unwrap();
+    let picked = tempfile::tempdir().unwrap();
+    let (h, _) = device(&s.1, dir.path(), false).await;
+    let input = |text: &str, pictures: Vec<String>| NoteCaptureInput {
+        text: text.into(),
+        links: vec![],
+        pictures,
+        voice: String::new(),
+        transcript: String::new(),
+        now_ms: now(),
+        utc_offset_min: 0,
+    };
+    let photo = file_of(picked.path(), "Receipt.jpg", b"\xFF\xD8 receipt");
+    let id = h.notes_capture(input("Hardware shop\nScrews and hinges", vec![photo])).unwrap();
+    h.notes_move(id.clone(), 4102).await.unwrap();
+    h.notes_send_pending().await.unwrap();
+    h.notes_refresh().await.unwrap();
+    let rows = h.notes_list(NoteScopeArg::Section { id: 4102 }, 50, 0, now(), 0).unwrap();
+    let filed = rows.iter().find(|r| r.title == "Hardware shop").expect("filed into the section");
+    assert_eq!(filed.snippet, "Screws and hinges");
+    let (e, run) = open(&h, &filed.id);
+    until("its picture", || e.lines().iter().any(|l| l.kind == NoteLineKind::Image)).await;
+    e.close();
+    finish(run).await;
+
+    let gone = h.notes_capture(input("Never mind", vec![file_of(picked.path(), "x.jpg", b"x")])).unwrap();
+    h.notes_delete(gone).await.unwrap();
+    h.notes_send_pending().await.unwrap();
+    assert!(h.notes_list(NoteScopeArg::All, 500, 0, now(), 0).unwrap().iter().all(|r| r.title != "Never mind"));
+}
+
+/// The notebooks as "Name: Section, Section", in order.
+fn tree(h: &Hearth) -> Vec<String> {
+    h.notes_books()
+        .unwrap()
+        .iter()
+        .map(|b| format!("{}: {}", b.name, b.sections.iter().map(|s| s.name.as_str()).collect::<Vec<_>>().join(", ")))
+        .collect()
+}
+
+/// A notebook's id and its sections' ids, by name.
+fn book(h: &Hearth, name: &str) -> (i64, Vec<i64>) {
+    let books = h.notes_books().unwrap();
+    let b = books.iter().find(|b| b.name == name).unwrap_or_else(|| panic!("no notebook {name}"));
+    (b.id, b.sections.iter().map(|s| s.id).collect())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn folders_made_renamed_moved_and_deleted_online() {
+    let s = standin();
+    let dir = tempfile::tempdir().unwrap();
+    let (h, _) = device(&s.1, dir.path(), false).await;
+    // Made on Hearth at once, with Hearth's first section; names cleaned
+    // as Hearth cleans them.
+    let garden = h.notes_create_notebook("  Garden ".into()).await.unwrap();
+    assert!(garden > 0);
+    assert_eq!(tree(&h).last().unwrap(), "Garden: General");
+    // Refused names: Hearth's words, nothing changed.
+    let taken = h.notes_create_notebook("Garden".into()).await.unwrap_err();
+    assert!(matches!(taken, CoreError::Refused { status: 409, .. }), "{taken:?}");
+    assert!(matches!(h.notes_create_notebook("..".into()).await, Err(CoreError::Refused { status: 400, .. })));
+    let seeds = h.notes_create_section(garden, "Seeds".into()).await.unwrap();
+    assert!(seeds > 0);
+    h.notes_rename_folder(NoteFolderKind::Section, seeds, "Seedlings".into()).await.unwrap();
+    h.notes_move_folder(NoteFolderKind::Section, seeds, 0).await.unwrap();
+    h.notes_move_folder(NoteFolderKind::Notebook, garden, 0).await.unwrap();
+    h.notes_rename_folder(NoteFolderKind::Notebook, 4002, "Office".into()).await.unwrap();
+    let want = ["Garden: Seedlings, General", "Personal: Notes, Travel", "Office: Meetings"];
+    assert_eq!(tree(&h), want);
+    // Hearth holds the same.
+    h.notes_refresh().await.unwrap();
+    assert_eq!(tree(&h), want);
+    // A section and a notebook deleted, their pages with them.
+    h.notes_delete_folder(NoteFolderKind::Section, 4102).await.unwrap();
+    h.notes_delete_folder(NoteFolderKind::Notebook, 4002).await.unwrap();
+    assert_eq!(h.notes_count(NoteScopeArg::Section { id: 4103 }).unwrap(), 0);
+    h.notes_refresh().await.unwrap();
+    assert_eq!(tree(&h), ["Garden: Seedlings, General", "Personal: Notes"]);
+    // A rename Hearth refuses (a name taken there meanwhile by another
+    // device) comes back as its error, and the tree is Hearth's again.
+    let (other, _) = device(&s.1, tempfile::tempdir().unwrap().path(), false).await;
+    other.notes_create_notebook("Recipes".into()).await.unwrap();
+    let e = h.notes_rename_folder(NoteFolderKind::Notebook, garden, "Recipes".into()).await.unwrap_err();
+    assert!(matches!(e, CoreError::Refused { status: 409, .. }), "{e:?}");
+    assert_eq!(tree(&h), ["Garden: Seedlings, General", "Personal: Notes", "Recipes: General"]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn folders_made_offline_reach_hearth_in_order() {
+    let s = standin();
+    let dir = tempfile::tempdir().unwrap();
+    let (h, told) = device(&s.1, dir.path(), false).await;
+    post(&s.1, "/standin/network", r#"{"up":false}"#).await;
+    // Offline: placeholders, shown at once.
+    let trips = h.notes_create_notebook("Trips".into()).await.unwrap();
+    assert!(trips < 0);
+    let japan = h.notes_create_section(trips, "Japan".into()).await.unwrap();
+    assert!(japan < 0 && japan != trips);
+    h.notes_rename_folder(NoteFolderKind::Notebook, trips, "Travel plans".into()).await.unwrap();
+    h.notes_move_folder(NoteFolderKind::Section, japan, 0).await.unwrap();
+    h.notes_delete_folder(NoteFolderKind::Section, 4103).await.unwrap();
+    assert_eq!(tree(&h), ["Personal: Notes, Travel", "Work: ", "Travel plans: Japan, General"]);
+    // A note in the new section: kept until Hearth has the section.
+    let page = h.notes_new(Some(japan), false).await.unwrap();
+    let (e, run) = open(&h, &page);
+    e.set_title("Kyoto".into());
+    e.edit(0, 1, vec![para("Temples")]).unwrap();
+    e.close();
+    finish(run).await;
+    assert_eq!(h.notes_count(NoteScopeArg::Section { id: japan }).unwrap(), 1);
+    // A notebook Hearth will refuse: the same name made elsewhere first.
+    let ideas = h.notes_create_notebook("Ideas".into()).await.unwrap();
+    let ideas_first = book(&h, "Ideas").1[0];
+    let stray = h.notes_new(Some(ideas_first), false).await.unwrap();
+    let (e, run) = open(&h, &stray);
+    e.set_title("Stray thought".into());
+    e.close();
+    finish(run).await;
+
+    post(&s.1, "/standin/network", r#"{"up":true}"#).await;
+    let (other, _) = device(&s.1, tempfile::tempdir().unwrap().path(), false).await;
+    other.notes_create_notebook("Ideas".into()).await.unwrap();
+    h.notes_refresh().await.unwrap();
+    // Hearth's ids, the app told of each.
+    let (real, sections) = book(&h, "Travel plans");
+    assert!(real > 0 && sections.iter().all(|s| *s > 0));
+    let told = told.0.lock().unwrap().clone();
+    assert!(told.contains(&format!("folder {trips} {real}")), "{told:?}");
+    assert!(told.contains(&format!("folder {japan} {}", sections[0])), "{told:?}");
+    assert!(!told.iter().any(|t| t.starts_with(&format!("folder {ideas} "))));
+    // Hearth holds it all, in the order each reached it (the other
+    // device's Ideas first).
+    assert_eq!(tree(&h), ["Personal: Notes, Travel", "Work: ", "Ideas: General", "Travel plans: Japan, General"]);
+    let rows = h.notes_list(NoteScopeArg::Section { id: sections[0] }, 10, 0, now(), 0).unwrap();
+    assert_eq!(rows.iter().map(|r| r.title.as_str()).collect::<Vec<_>>(), ["Kyoto"]);
+    // The refused notebook's note is not lost: in the first section.
+    let rows = h.notes_list(NoteScopeArg::Section { id: 4101 }, 50, 0, now(), 0).unwrap();
+    assert!(rows.iter().any(|r| r.title == "Stray thought"), "{:?}", rows.iter().map(|r| &r.title).collect::<Vec<_>>());
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -343,6 +711,52 @@ async fn drawings_merge_by_stroke() {
     let local = h.notes_file(path).await.unwrap();
     let svg = std::fs::read_to_string(local).unwrap();
     assert!(svg.contains("<path d=\"M") && svg.contains("hearth-ink"));
+    e.close();
+    finish(run).await;
+}
+
+/// A drawing made with Hearth out of reach: the save keeps it on the
+/// device (it once failed, and the editors dropped the strokes), the
+/// drawing reads back as drawn, and the next refresh sends it, merged
+/// with what another device drew meanwhile.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_drawing_made_offline_is_kept_and_sent() {
+    let s = standin();
+    let dir = tempfile::tempdir().unwrap();
+    let (h, _) = device(&s.1, dir.path(), false).await;
+    let (e, run) = open(&h, "p-gift");
+    until("sync", || !e.path().is_empty()).await;
+    let src = h.notes_new_ink("p-gift".into(), 390.0).await.unwrap();
+    let path = e.file_path(src);
+    let empty = h.notes_read_ink(path.clone()).await.unwrap();
+    let stroke = |id: &str| InkStroke {
+        id: id.into(),
+        color: "#1d1d1f".into(),
+        width: 4.0,
+        highlighter: false,
+        points: vec![InkPoint { x: 1.0, y: 1.0, pressure: 0.4 }, InkPoint { x: 30.0, y: 20.0, pressure: 0.6 }],
+    };
+    post(&s.1, "/standin/network", r#"{"up":false}"#).await;
+    let mut mine = empty.clone();
+    mine.strokes.push(stroke("aaaaaaaaaaaa"));
+    let kept = h
+        .notes_save_ink(path.clone(), mine, vec!["aaaaaaaaaaaa".into()], vec![])
+        .await
+        .expect("a save with Hearth out of reach keeps the drawing");
+    assert_eq!(kept.strokes.len(), 1);
+    // The editor opened again, still offline: as drawn.
+    assert_eq!(h.notes_read_ink(path.clone()).await.unwrap().strokes.len(), 1);
+    post(&s.1, "/standin/network", r#"{"up":true}"#).await;
+    // Meanwhile another device draws in the same drawing.
+    let (other, _) = device(&s.1, tempfile::tempdir().unwrap().path(), false).await;
+    let mut theirs = empty.clone();
+    theirs.strokes.push(stroke("bbbbbbbbbbbb"));
+    other.notes_save_ink(path.clone(), theirs, vec!["bbbbbbbbbbbb".into()], vec![]).await.unwrap();
+    // Hearth is back: the refresh sends what waited.
+    h.notes_refresh().await.unwrap();
+    let mut ids: Vec<String> = other.notes_read_ink(path).await.unwrap().strokes.into_iter().map(|s| s.id).collect();
+    ids.sort();
+    assert_eq!(ids, ["aaaaaaaaaaaa", "bbbbbbbbbbbb"]);
     e.close();
     finish(run).await;
 }

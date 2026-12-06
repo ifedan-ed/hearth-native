@@ -55,6 +55,10 @@ struct OfflineFavouritesSortTests {
             return rows(files.root).first { $0.name == "Welcome.txt" }?.onDevice == .kept
         }
 
+        // The network off, played by an address where nothing answers: the
+        // kept session is bound to its server (the core reads it for no
+        // other), so the test binds it to that address.
+        secrets.set(key: "origin", value: "http://127.0.0.1:9")
         let (offline, _) = try makeCore(secrets, dir: dir, origin: "http://127.0.0.1:9")
         #expect(try offline.restoreKept() != nil)
         let again = FilesModel(core: offline, budgets: budgets())

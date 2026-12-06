@@ -19,6 +19,7 @@ import com.danvics.hearth.core.TransferKind
 import com.danvics.hearth.core.TransferState
 import kotlinx.coroutines.flow.StateFlow
 import com.danvics.hearth.platform.CoreEvents
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -55,6 +56,7 @@ class FilesModel(
     private val homeLists = HashMap<FileList, ListRows>()
     private val problems = MutableSharedFlow<String>(extraBufferCapacity = 4)
     private val opening = MutableSharedFlow<Opening>(extraBufferCapacity = 4)
+    private val recent = MutableSharedFlow<Unit>(replay = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST).apply { tryEmit(Unit) }
     private var searching: Job? = null
 
     /** The place shown. */
@@ -116,6 +118,12 @@ class FilesModel(
 
     /** Hearth's refusals, for a snackbar. */
     val messages: SharedFlow<String> = problems.asSharedFlow()
+
+    /** Recent as the device holds it may have changed: once for what the
+     *  store has at the start, then each time it was read again from
+     *  Hearth (the launcher's shortcuts to the recent files follow). A
+     *  late or slow collector gets the latest only. */
+    val recentRead: SharedFlow<Unit> = recent.asSharedFlow()
 
     /** The folder shown. */
     val current: String get() = stack.last()
@@ -222,6 +230,7 @@ class FilesModel(
             rows.reload()
             homeLists[list]?.reload()
             rows.refreshing = false
+            if (list == FileList.RECENT) recent.tryEmit(Unit)
         }
     }
 
@@ -261,14 +270,46 @@ class FilesModel(
         }
     }
 
-    /** Opens a file: a PDF or a book as Hearth's web screen, anything else
-     *  from its copy on the device (fetched first when it has none). */
+    /** Opens a file: a PDF on the PDF screen, a book in the native
+     *  reader, an office or Typst document as Hearth's web screen,
+     *  anything else from its copy on the device (fetched first when it
+     *  has none). */
     fun openFile(e: FileEntry) {
         when (WebKind.of(e)) {
-            WebKind.Office -> opening.tryEmit(Opening.Web("/office/${e.id}", e.name))
-            WebKind.Pdf -> opening.tryEmit(Opening.Web("/pdf/${e.id}", e.name))
-            WebKind.Book -> opening.tryEmit(Opening.Web("/reader/${e.id}", e.name))
+            WebKind.Pdf -> opening.tryEmit(Opening.Pdf(e))
+            WebKind.Book -> opening.tryEmit(Opening.Book(e))
+            WebKind.Office, WebKind.Typst -> WebKind.path(e)?.let { opening.tryEmit(Opening.Web(it, e.name)) }
             null -> fetch(e) { Opening.View(e, it) }
+        }
+    }
+
+    /** Opens a document just made (New, Open in Hearth): as openFile, a
+     *  Typst one in its editor rather than on its pages. */
+    fun openMade(e: FileEntry) {
+        val web = WebKind.madePath(e) ?: return openFile(e)
+        opening.tryEmit(Opening.Web(web, e.name))
+    }
+
+    /**
+     * Opens the file at [path] from outside its list (a launcher's
+     * shortcut to a recent file): its row on the device, read from Hearth
+     * with its folder first when the device never listed that folder. A
+     * path with no file there says [notFound].
+     */
+    fun openFileAt(path: String, notFound: String) {
+        viewModelScope.launch {
+            var missing = false
+            val e = call {
+                withContext(Dispatchers.Default) {
+                    val parent = parentOf(path)
+                    if (!reader.listed(parent)) core.refreshFolder(parent)
+                    core.fileEntry(path).also { missing = it == null }
+                }
+            }
+            when {
+                e != null && !e.isDir -> openFile(e)
+                missing -> problems.tryEmit(notFound)
+            }
         }
     }
 
@@ -413,7 +454,7 @@ class FilesModel(
             try {
                 withContext(Dispatchers.Default) { core.refreshFolder(parent) }
             } catch (e: CoreException) {
-                Log.w(TAG, "open $path", e)
+                Log.w(TAG, "open", e)
             }
             // Still where the link put the person (nothing tapped since).
             if (current == parent && selected == null) land(path, parent)
@@ -472,7 +513,7 @@ class FilesModel(
             } catch (e: CoreException.SignedOut) {
                 // The core told the session; sign-in follows.
             } catch (e: CoreException) {
-                Log.w(TAG, "refresh $path", e)
+                Log.w(TAG, "refresh", e)
                 problems.tryEmit(e.words())
             } finally {
                 rows.refreshing = false
