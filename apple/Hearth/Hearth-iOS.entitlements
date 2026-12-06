@@ -15,6 +15,8 @@
 	<array>
 		<string>webcredentials:$(HEARTH_HOST)</string>
 		<string>applinks:$(HEARTH_HOST)</string>
+		<string>webcredentials:$(HEARTH_PUBLIC_HOST)</string>
+		<string>applinks:$(HEARTH_PUBLIC_HOST)</string>
 	</array>
 </dict>
 </plist>

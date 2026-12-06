@@ -7,6 +7,9 @@
 HEARTH_ORIGIN = https:/$()/hearth.example
 // The host of the passkey and universal-link associations.
 HEARTH_HOST = hearth.example
+// A second Hearth the app is associated with for passkeys and links: the
+// public one. Only a name for those associations, never a default server.
+HEARTH_PUBLIC_HOST = hearthsuite.cloud
 // The Keychain group and App Group shared with the extensions (N1).
 HEARTH_KEYCHAIN_GROUP = $(AppIdentifierPrefix)com.danvics.hearth
 HEARTH_APP_GROUP = group.com.danvics.hearth

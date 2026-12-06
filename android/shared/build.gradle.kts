@@ -238,6 +238,7 @@ dependencies {
     api(libs.androidx.credentials)
     api(libs.androidx.credentials.play)
     api(libs.kotlinx.coroutines.android)
+    api(libs.firebase.messaging)
     api(platform(libs.compose.bom))
     api(libs.compose.ui)
     api(libs.compose.ui.tooling.preview)

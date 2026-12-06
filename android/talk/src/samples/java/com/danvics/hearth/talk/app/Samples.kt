@@ -15,6 +15,10 @@ import java.time.ZoneId
  * screenshots use it until the stand-in serves Talk.
  */
 internal object Samples {
+    /** The test builds put none of the system's questions (notifications):
+     *  the dialog would stand over the flows' screens. */
+    const val ASKS = false
+
     const val EXTRA = "hearth.talk.samples"
     private val TONES = mapOf("Sam Adeyemi" to 0, "Chidi Obi" to 1, "Design team" to 2, "Bisi Lawal" to 3)
 

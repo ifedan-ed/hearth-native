@@ -2,6 +2,54 @@
 
 Choices with lasting effect, and why. Newest first.
 
+## The built-in address moves with Hearth (2026-12-06)
+
+Hearth moves from its first address to hearth.example with no
+redirect; the first address is retired. The address in Hearth.xcconfig
+and build.gradle.kts (the host of the passkey and link associations, and
+the server whose data folder has no suffix) becomes the new one, in one
+commit, and builds made from it are released only after the move.
+
+- Two hosts are associated for passkeys and links: the new address and
+  hearthsuite.cloud, the public Hearth there may be (Maintainer, 2026-12-06:
+  the one he would build in; other people's servers are typed like
+  anyone's). Both platforms take two: Apple's entitlement is a list
+  (webcredentials and applinks for each), Android's filter names two
+  hosts and the passkey button shows for either. Each host is checked
+  against the file it serves: on Apple and on Android 12 and later by
+  itself, on Android 10 and 11 together, so there the links open in
+  the browser until both hosts serve Hearth's assetlinks.json. The
+  first address is dropped: it serves nothing after the move. The
+  public host is in the sources as it is; the owner's own stays the
+  placeholder in the public copy.
+- Passkeys on any other server: Android's passkeys are checked against
+  the server's own assetlinks.json (which every Hearth serves for this
+  app and its key), so the button could show for any server there; an
+  iPhone app can use passkeys only for the domains in its entitlement,
+  so there it needs the sign-in to happen in the system's browser sheet
+  (ASWebAuthenticationSession), where the passkey belongs to the web
+  page. Not built: sized in docs/progress.md.
+- An installed build keeps working by typing the new address: the person
+  signs out (the app does it with Hearth out of reach), types the
+  server, signs in. Until a build names the new host, that sign-in is by
+  password (no passkey button) and Hearth's links open in the browser.
+- No stored data crosses over. A server's data folder is named after
+  it; signing out removes the account's stores from the folder in use,
+  and a core that starts signed out removes any account's store it
+  finds (remove_files), so the unsuffixed folder, which was the first
+  address's, is emptied before the new address's account uses it. A
+  folder left by a build that reached the new address under its
+  suffixed name stays unused on the device until the app is removed;
+  transfers still queued in it are not sent, so they are let finish
+  before updating.
+- The in-app updater asks the Hearth the app is signed in to and trusts
+  the built-in release key, so it follows the move once the new
+  deployment serves the releases folder.
+- The public copy's placeholder stays one name. release/release.sh sets
+  the release environment's HEARTH_RELEASE_HOST from main's
+  build.gradle.kts at each release (and refuses when the Apple setting
+  differs), so nothing beside main has to be remembered.
+
 ## Files' bytes over HTTP/1.1 (2026-12-05)
 
 The core sends and fetches files' bytes (a small upload's PUT, a chunked

@@ -90,6 +90,7 @@ jobs:
       - name: Release APK
         env:
           HEARTH_RELEASE_HOST: ${{ secrets.HEARTH_RELEASE_HOST }}
+          HEARTH_FIREBASE_JSON_B64: ${{ secrets.HEARTH_FIREBASE_JSON_B64 }}
           ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
@@ -107,6 +108,7 @@ jobs:
         continue-on-error: true
         env:
           HEARTH_RELEASE_HOST: ${{ secrets.HEARTH_RELEASE_HOST }}
+          HEARTH_FIREBASE_JSON_B64: ${{ secrets.HEARTH_FIREBASE_JSON_B64 }}
           ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}

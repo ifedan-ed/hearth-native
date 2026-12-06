@@ -141,6 +141,7 @@
     <string name="sign_out">Sign out</string>
     <string name="sign_out_confirm">Sign out of Hearth?</string>
     <string name="version">Version</string>
+    <string name="notifications">Notifications</string>
     <string name="report_problem">Report a problem</string>
     <string name="report_sent">Sent</string>
     <!-- The in-app updater's row in Settings (updates/UpdateRow.kt). -->

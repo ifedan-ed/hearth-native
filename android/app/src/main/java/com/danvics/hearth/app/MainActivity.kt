@@ -77,6 +77,14 @@ class MainActivity : ComponentActivity() {
      *  with no place in the app (/mail) goes on to the browser. */
     private fun take(intent: Intent) {
         AppShortcuts.routeOf(intent)?.let { links.offer(it); return }
+        // A tapped notification: the push's link, a path on this Hearth
+        // (Android starts the app with the push's data when it showed the
+        // notification itself; push/Notifications when the app did).
+        intent.getStringExtra(com.danvics.hearth.push.Notifications.LINK)?.takeIf { it.startsWith("/") }?.let { path ->
+            intent.removeExtra(com.danvics.hearth.push.Notifications.LINK)
+            router.routeOfPath(path)?.let { links.offer(it) }
+            return
+        }
         com.danvics.hearth.files.OfficeDocs.handedOver(this, intent)?.let { links.offer(LinkRoute.HandedOver(it.toString())); return }
         if (intent.action != Intent.ACTION_VIEW) return
         val data = intent.data ?: return
