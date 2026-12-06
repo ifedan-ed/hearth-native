@@ -24,6 +24,12 @@ plugins {
 // Hearth Talk (../talk) reads it from here (extra["hearthOrigin"]).
 val hearthOrigin = "https://hearth.example"
 extra["hearthOrigin"] = hearthOrigin
+// A second Hearth whose passkeys and links the apps are associated with:
+// the public one (docs/decisions.md, "The built-in address moves with
+// Hearth"). Only a name for those two associations: no default server,
+// no data folder of its own kind.
+val hearthPublicHost = "hearthsuite.cloud"
+extra["hearthPublicHost"] = hearthPublicHost
 // The version. versionCode stays above the Expo builds' (their last
 // Android build was 1, appVersionSource remote) so this APK installs over
 // them under the same key (D8).
@@ -61,10 +67,12 @@ android {
         versionCode = hearthBuild
         versionName = hearthVersion
         buildConfigField("String", "HEARTH_ORIGIN", "\"$hearthOrigin\"")
+        buildConfigField("String", "HEARTH_PUBLIC_ORIGIN", "\"https://$hearthPublicHost\"")
         buildConfigField("String", "HEARTH_RELEASE_KEY", "\"$hearthReleaseKey\"")
         buildConfigField("String", "HEARTH_DISTRIBUTION", "\"$distribution\"")
         // The App Links' host, from the same one place.
         manifestPlaceholders["hearthHost"] = URI(hearthOrigin).host
+        manifestPlaceholders["hearthPublicHost"] = hearthPublicHost
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters += deviceAbis }
     }

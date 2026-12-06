@@ -60,7 +60,10 @@
             </intent-filter>
             <!-- App Links: Hearth's own links open here (Hearth's
                  /.well-known/assetlinks.json names this app and its key).
-                 The host is build.gradle.kts's hearthOrigin; the paths are
+                 The hosts are build.gradle.kts's hearthOrigin and
+                 hearthPublicHost (Android 12 and later check each host by
+                 itself; before, one host without its file leaves both
+                 unverified, and the links open in the browser); the paths are
                  the ones LinkRouter reads. Sign-in, connect and the API
                  stay in the browser. -->
             <intent-filter android:autoVerify="true">
@@ -69,6 +72,7 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="https" />
                 <data android:host="${hearthHost}" />
+                <data android:host="${hearthPublicHost}" />
                 <data android:path="/files" />
                 <data android:pathPrefix="/files/" />
                 <data android:pathPrefix="/s/" />

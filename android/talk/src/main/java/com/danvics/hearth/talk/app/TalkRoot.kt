@@ -92,7 +92,7 @@ fun TalkRoot(core: TalkCore, passkeys: PasskeyPrompt, onServerKept: () -> Unit) 
                     com.danvics.hearth.ui.AppIconLayers(R.drawable.ic_launcher_background, R.drawable.ic_launcher_foreground), model, passkeys,
                     server = core.origin,
                     onServerKept = onServerKept,
-                    passkeysOffered = core.origin == BuildConfig.HEARTH_ORIGIN,
+                    passkeysOffered = core.origin == BuildConfig.HEARTH_ORIGIN || core.origin == BuildConfig.HEARTH_PUBLIC_ORIGIN,
                     continueAs = hearthName,
                     onContinue = { runCatching { ask.launch(Handoff.ask("talk", core.origin)) } },
                 )

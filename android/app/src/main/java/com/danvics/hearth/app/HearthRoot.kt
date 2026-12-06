@@ -173,7 +173,7 @@ fun HearthRoot(services: CoreServices, passkeys: PasskeyPrompt, links: LinkModel
                     // a core for it (HearthApplication.services).
                     onServerKept = { activity?.recreate() },
                     // Passkeys work for the Hearth the app's assetlinks name.
-                    passkeysOffered = services.origin == BuildConfig.HEARTH_ORIGIN,
+                    passkeysOffered = services.origin == BuildConfig.HEARTH_ORIGIN || services.origin == BuildConfig.HEARTH_PUBLIC_ORIGIN,
                     // Hearth is where a handoff comes from, never where it goes.
                     continueAs = null, onContinue = {},
                 )

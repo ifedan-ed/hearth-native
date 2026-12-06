@@ -36,6 +36,7 @@ android {
         versionCode = talkBuild
         versionName = talkVersion
         buildConfigField("String", "HEARTH_ORIGIN", "\"$hearthOrigin\"")
+        buildConfigField("String", "HEARTH_PUBLIC_ORIGIN", "\"https://${project(":app").extra["hearthPublicHost"]}\"")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters += deviceAbis }
     }

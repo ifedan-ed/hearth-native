@@ -410,8 +410,10 @@ build fails. All three are required, with no default. The lane:
                                    upload and its download, MB/s of each)
                                    (HN_ONLY=typst: a new Typst document in Hearth's
                                    own editor on a phone)
-    ci/android-sign.sh KEYSTORE ENVFILE APK
-                                   signs it with the release key
+    ci/android-sign.sh KEYSTORE ENVFILE APK MACHINE
+                                   signs it with the release key (aligned on the
+                                   test machine MACHINE names, signed where the
+                                   key is)
 
 Hearth's links open in the app (Android App Links, verified against
 Hearth's `/.well-known/assetlinks.json`): `/files/all/<path>` opens that

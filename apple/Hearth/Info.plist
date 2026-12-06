@@ -6,6 +6,8 @@
 	     are generated from the build settings (GENERATE_INFOPLIST_FILE). -->
 	<key>HearthOrigin</key>
 	<string>$(HEARTH_ORIGIN)</string>
+	<key>HearthPublicHost</key>
+	<string>$(HEARTH_PUBLIC_HOST)</string>
 	<key>HearthKeychainGroup</key>
 	<string>$(HEARTH_KEYCHAIN_GROUP)</string>
 	<key>HearthAppGroup</key>
