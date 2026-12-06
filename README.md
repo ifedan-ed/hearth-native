@@ -370,13 +370,18 @@ with cargo-ndk and writes the Kotlin bindings from it, so neither is
 committed:
 
     cd android
-    gradle -Phearth.abis=x86_64 -Phearth.distribution=direct -Phearth.speedLane=off assembleDebug testDebugUnitTest
+    gradle -Phearth.abis=x86_64 -Phearth.distribution=direct -Phearth.speedLane=off -Phearth.push=off assembleDebug testDebugUnitTest
 
 `hearth.abis` names the device ABIs to build the core for (`arm64-v8a`,
 `x86_64`, or both, comma-separated). `hearth.distribution` names where
 the build is installed from: `direct` (the APK on Get the apps, adb, and
 every debug and test build) has the in-app updater and
 REQUEST_INSTALL_PACKAGES; `play` (Google Play's AAB) has neither.
+`hearth.push` is `off` or the path of Firebase's `google-services.json`
+for the two apps (never committed): with it, Hearth's notifications reach
+the phone with the app closed and Hearth Talk's calls ring it, through
+Firebase Cloud Messaging, straight from Hearth; with `off` the build has
+no push and asks Firebase for nothing.
 `hearth.speedLane` is `on` or `off`: `on` builds the core with its
 `speed-lane` feature, a test-only switch that makes downloads one stream
 so the live speed lane can compare it with ranges; `off` leaves it out,
@@ -415,8 +420,10 @@ build fails. All three are required, with no default. The lane:
                                    upload and its download, MB/s of each)
                                    (HN_ONLY=typst: a new Typst document in Hearth's
                                    own editor on a phone)
-    ci/android-sign.sh KEYSTORE ENVFILE APK
-                                   signs it with the release key
+    ci/android-sign.sh KEYSTORE ENVFILE APK MACHINE
+                                   signs it with the release key (aligned on the
+                                   test machine MACHINE names, signed where the
+                                   key is)
 
 Hearth's links open in the app (Android App Links, verified against
 Hearth's `/.well-known/assetlinks.json`): `/files/all/<path>` opens that

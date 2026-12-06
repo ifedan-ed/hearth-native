@@ -11,6 +11,8 @@
 	     (GENERATE_INFOPLIST_FILE). -->
 	<key>HearthOrigin</key>
 	<string>$(HEARTH_ORIGIN)</string>
+	<key>HearthPublicHost</key>
+	<string>$(HEARTH_PUBLIC_HOST)</string>
 	<key>HearthKeychainGroup</key>
 	<string>$(TALK_KEYCHAIN_GROUP)</string>
 	<!-- The Keychain group Hearth's app leaves the handoff's answer in

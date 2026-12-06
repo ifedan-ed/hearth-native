@@ -649,6 +649,17 @@ impl Hearth {
         Ok(WebTicket { exchange_url: t.exchange_url, ticket: t.ticket, next: t.next, expires_in: t.expires_in })
     }
 
+    /// Registers this app's push token so Hearth's notifications reach
+    /// the device while the app is closed: the FCM token on Android (no
+    /// environment), APNs' device token (hex) with its environment
+    /// (`production` or `development`) on Apple. Call it after each
+    /// sign-in and whenever the platform hands out a new token; signing
+    /// out stops the pushes.
+    pub async fn register_push(&self, token: String, apns_environment: Option<String>) -> Result<(), CoreError> {
+        let platform = if self.config.platform == "ipados" { "ios" } else { self.config.platform.as_str() };
+        Ok(self.session.register_push(platform, &token, apns_environment.as_deref()).await?)
+    }
+
     /// Sends a problem report to the Hearth signed in to (Settings' Report a
     /// problem), with this app's platform, version and build; `device` is
     /// the device's kind, `text` what the app kept (Diagnostics). Answers

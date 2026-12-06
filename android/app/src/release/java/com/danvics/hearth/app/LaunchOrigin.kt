@@ -9,6 +9,9 @@ import com.danvics.hearth.signin.ServerChoice
  *  last one used), whatever started the app; none until one is typed.
  *  The updater's release key is the built-in one. */
 internal object LaunchOrigin {
+    /** The release build puts the system's questions (notifications). */
+    const val ASKS = true
+
     @Suppress("UNUSED_PARAMETER")
     fun of(context: Context, intent: Intent): String? {
         keepServerOfEarlierInstall(context)

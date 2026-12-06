@@ -83,7 +83,7 @@ gradle_() {
   local abis=$1 distribution=$2; shift 2
   # No app build without the pinned Readium in place.
   readium_fork || return 1
-  (cd android && gradle --no-daemon --console=plain --stacktrace -Phearth.abis="$abis" -Phearth.distribution="$distribution" -Phearth.speedLane=on "$@")
+  (cd android && gradle --no-daemon --console=plain --stacktrace -Phearth.abis="$abis" -Phearth.distribution="$distribution" -Phearth.speedLane=on -Phearth.push="${HN_PUSH:-off}" "$@")
 }
 
 # gradle_release ABIS DISTRIBUTION TASKS...: as gradle_, the switch off,
@@ -92,7 +92,7 @@ gradle_release() {
   local abis=$1 distribution=$2; shift 2
   # No app build without the pinned Readium in place.
   readium_fork || return 1
-  (cd android && gradle --no-daemon --console=plain --stacktrace -Phearth.abis="$abis" -Phearth.distribution="$distribution" -Phearth.speedLane=off "$@")
+  (cd android && gradle --no-daemon --console=plain --stacktrace -Phearth.abis="$abis" -Phearth.distribution="$distribution" -Phearth.speedLane=off -Phearth.push="${HN_PUSH:-off}" "$@")
 }
 
 # Permissions Google Play reviews: the updater's (decisions.md, "In-app

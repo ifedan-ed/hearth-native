@@ -27,6 +27,11 @@ motionprediction = "1.0.1"
 # Hearth Talk's calls (talk/): LiveKit's Android SDK, end-to-end
 # encrypted frames with the call's key from the core.
 livekit = "2.29.2"
+# Push (Hearth's notifications, Hearth Talk's calls ringing a closed
+# app): Firebase Cloud Messaging's client alone, set up from the build's
+# own values (platform/Push.kt), with no Google services Gradle plugin
+# and none of Firebase's other libraries.
+firebaseMessaging = "25.0.1"
 junit = "4.13.2"
 androidxTestRunner = "1.7.0"
 androidxTestCore = "1.7.0"
@@ -74,6 +79,7 @@ kotlinx-coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutine
 kotlinx-coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "coroutines" }
 jna = { module = "net.java.dev.jna:jna", version.ref = "jna" }
 livekit-android = { module = "io.livekit:livekit-android", version.ref = "livekit" }
+firebase-messaging = { module = "com.google.firebase:firebase-messaging", version.ref = "firebaseMessaging" }
 junit = { module = "junit:junit", version.ref = "junit" }
 androidx-test-runner = { module = "androidx.test:runner", version.ref = "androidxTestRunner" }
 androidx-test-core = { module = "androidx.test:core", version.ref = "androidxTestCore" }

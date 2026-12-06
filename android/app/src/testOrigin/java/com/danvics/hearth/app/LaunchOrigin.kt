@@ -15,6 +15,10 @@ import com.danvics.hearth.BuildConfig
  * the stand-in's test key), else the built-in one.
  */
 internal object LaunchOrigin {
+    /** The test builds put none of the system's questions (notifications):
+     *  the dialog would stand over the flows' screens. */
+    const val ASKS = false
+
     /** The launch intent's extra naming another Hearth. */
     const val EXTRA = "hearth.origin"
     /** The launch intent's extra naming another release key. */

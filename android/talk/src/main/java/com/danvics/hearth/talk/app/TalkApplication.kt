@@ -19,6 +19,17 @@ import java.io.File
 class TalkApplication : Application() {
     private var services: TalkCore? = null
 
+    /** Push, before anything else of Firebase runs: a call's push starts
+     *  the process at TalkPushService with no screen. Set up from the
+     *  build's values (hearth.push); a build without them has none. */
+    override fun onCreate() {
+        super.onCreate()
+        com.danvics.hearth.platform.Push.start(
+            this,
+            com.danvics.hearth.platform.Push.Settings(BuildConfig.PUSH_APP_ID, BuildConfig.PUSH_API_KEY, BuildConfig.PUSH_PROJECT_ID, BuildConfig.PUSH_SENDER_ID),
+        )
+    }
+
     /** The secret store: the session's token and the kept account. */
     private val secrets by lazy { SealedSecretStore(File(noBackupFilesDir, "secrets.bin"), KeystoreSealer()) }
 

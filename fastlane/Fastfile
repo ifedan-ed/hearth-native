@@ -88,6 +88,18 @@ def write_host(path, settings)
   File.write(path, text)
 end
 
+# The push setting (hearth.push): Firebase's google-services.json, kept
+# out of git (it lists the owner's other apps) and handed to the release
+# as the environment's HEARTH_FIREBASE_JSON_B64, written here to a file
+# outside the checkout for Gradle to read.
+def push_file
+  require "base64"
+  require "tmpdir"
+  path = File.join(Dir.tmpdir, "hearth-google-services.json")
+  File.binwrite(path, Base64.strict_decode64(required_env("HEARTH_FIREBASE_JSON_B64")))
+  path
+end
+
 # The lines that hold Hearth's address, per platform.
 ANDROID_HOST = [/^(val hearthOrigin = "https:\/\/)#{Regexp.escape(PLACEHOLDER)}(")$/].freeze
 APPLE_HOST = [
@@ -143,7 +155,7 @@ platform :android do
       # The APK on Get the apps: the in-app updater and its permission
       # (docs/decisions.md, "In-app updates"); speedLane off: no test
       # switch in what ships.
-      properties: { "hearth.abis" => "arm64-v8a", "hearth.distribution" => "direct", "hearth.speedLane" => "off" },
+      properties: { "hearth.abis" => "arm64-v8a", "hearth.distribution" => "direct", "hearth.speedLane" => "off", "hearth.push" => push_file },
       flags: "--no-daemon --console=plain",
       # The app has no wrapper jar in git (AGENTS.md): the runner's Gradle
       # (setup-gradle, the pinned 8.14.3).
@@ -178,7 +190,7 @@ platform :android do
       # Play's build: no in-app updater, no REQUEST_INSTALL_PACKAGES
       # (Play updates the app; docs/decisions.md, "In-app updates");
       # speedLane off: no test switch in what ships.
-      properties: { "hearth.abis" => "arm64-v8a", "hearth.distribution" => "play", "hearth.speedLane" => "off" },
+      properties: { "hearth.abis" => "arm64-v8a", "hearth.distribution" => "play", "hearth.speedLane" => "off", "hearth.push" => push_file },
       flags: "--no-daemon --console=plain",
       # The app has no wrapper jar in git (AGENTS.md): the runner's Gradle
       # (setup-gradle, the pinned 8.14.3).

@@ -184,7 +184,7 @@ fun HearthRoot(services: CoreServices, passkeys: PasskeyPrompt, links: LinkModel
                     // a core for it (HearthApplication.services).
                     onServerKept = { activity?.recreate() },
                     // Passkeys work for the Hearth the app's assetlinks name.
-                    passkeysOffered = services.origin == BuildConfig.HEARTH_ORIGIN,
+                    passkeysOffered = services.origin == BuildConfig.HEARTH_ORIGIN || services.origin == BuildConfig.HEARTH_PUBLIC_ORIGIN,
                     // Hearth is where a handoff comes from, never where it goes.
                     continueAs = null, onContinue = {},
                 )
@@ -318,6 +318,25 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
         keyboard?.hide()
         SystemFiles.announce(app)
     }
+    // Push: this device's token goes to Hearth after the sign-in and
+    // whenever Firebase hands out a new one (push/PushService), so
+    // Hearth's notifications reach the phone with the app closed. A
+    // build without push has no token.
+    LaunchedEffect(s.epoch) {
+        launch { com.danvics.hearth.platform.Push.token(app)?.let { com.danvics.hearth.push.Notifications.tokens.value = it } }
+        com.danvics.hearth.push.Notifications.tokens.collect { t ->
+            if (t != null) {
+                try {
+                    services.hearth.registerPush(t, null)
+                } catch (e: com.danvics.hearth.core.CoreException) {
+                    com.danvics.hearth.platform.Diagnostics.record(app, "push", "register", e)
+                }
+            }
+        }
+    }
+    // Notifications (uploads going on, Hearth's own): asked for once, by
+    // the system.
+    com.danvics.hearth.platform.NotificationsAsk(LaunchOrigin.ASKS)
 
     val screen = LocalConfiguration.current.screenWidthDp.dp
     val wide = screen >= WIDE

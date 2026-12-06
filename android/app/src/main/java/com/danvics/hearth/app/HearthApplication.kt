@@ -22,11 +22,20 @@ class HearthApplication : Application() {
     /** The secret store, made with the process so it can be read early. */
     private val secrets by lazy { SealedSecretStore(File(noBackupFilesDir, "secrets.bin"), KeystoreSealer()) }
 
+    /** Firebase's values of this build (hearth.push). */
+    private val pushSettings = com.danvics.hearth.platform.Push.Settings(
+        BuildConfig.PUSH_APP_ID, BuildConfig.PUSH_API_KEY, BuildConfig.PUSH_PROJECT_ID, BuildConfig.PUSH_SENDER_ID,
+    )
+
     override fun onCreate() {
         super.onCreate()
         Timings.mark("start-app")
         // A crash leaves its line for Report a problem.
         com.danvics.hearth.platform.Diagnostics.recordCrashes(this)
+        // Push, before anything else of Firebase runs (a push starts the
+        // process at its messaging service): set up from the build's
+        // values; a build without them has none.
+        if (com.danvics.hearth.platform.Push.start(this, pushSettings)) com.danvics.hearth.push.Notifications.channel(this)
         warmUp()
     }
 
