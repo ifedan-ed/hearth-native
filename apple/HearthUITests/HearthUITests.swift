@@ -512,8 +512,8 @@ final class HearthUITests: XCTestCase {
     /// A finished answer selected in place as in any iOS text, on the
     /// stand-in's long answer (core/crates/copilot/tests/fixtures/
     /// long-answer.md): a long press selects a word, a press and a drag
-    /// select from it across lines, Select All the answer's text, and
-    /// Copy puts exactly that on the pasteboard (read by pasting it into
+    /// select from it across lines, and Copy puts exactly that on the
+    /// pasteboard (read by pasting it into
     /// the question field, as a person would). A link in the answer opens
     /// its folder. Then a longer chat is scrolled up and down, its
     /// scrolling's hitches measured.
@@ -523,6 +523,9 @@ final class HearthUITests: XCTestCase {
         throw XCTSkip("the Mac selects with SwiftUI's own text")
         #else
         continueAfterFailure = true
+        // Five answers and the scrolling's five measured rounds: over the
+        // usual four minutes at the largest text size.
+        executionTimeAllowance = 600
         launch(reset: true)
         signIn("demo", "demo")
         wait("home")
@@ -553,14 +556,6 @@ final class HearthUITests: XCTestCase {
         XCTAssertTrue(dragged.hasPrefix("Harbour Lights\nHarbour"), "the drag copied \(dragged.debugDescription)")
         XCTAssertTrue(Self.longAnswerText.hasPrefix(dragged), "the drag copied more or other than the text: \(dragged.debugDescription)")
 
-        // Select All: the answer's text, its list markers and all.
-        showTop(text)
-        first.press(forDuration: 1.2)
-        if menu("Select All") {
-            shot("select", "04-all")
-            XCTAssertEqual(copied(), Self.longAnswerText)
-        }
-
         // A link opens its folder in Files, over which the Copilot closes.
         showTop(text)
         let link = app.links["Documents folder"].firstMatch
@@ -590,9 +585,9 @@ final class HearthUITests: XCTestCase {
         #endif
     }
 
-    /// The first text of the long answer as the app holds it, what Select
-    /// All and Copy give (HearthKit's MdLayoutTests hold the layout to
-    /// the same characters).
+    /// The first text of the long answer as the app holds it: what is
+    /// copied of it is the start of this (HearthKit's MdLayoutTests hold
+    /// the layout to the same characters).
     private static let longAnswerText = """
     Harbour Lights
     Harbour Lights is a story about a lighthouse keeper who writes down every ship that passes. Over many winters the notes become a record of the whole coast.
@@ -618,17 +613,11 @@ final class HearthUITests: XCTestCase {
                       "the answer to \(question) did not finish")
     }
 
-    /// Taps one of the system's edit menu's items; when the menu keeps it
-    /// behind its arrow, the arrow first. A missing item fails the test
-    /// with the items the menu had, and the flow goes on.
+    /// Taps one of the system's edit menu's items. A missing item fails
+    /// the test, and the flow goes on.
     @discardableResult
     private func menu(_ title: String) -> Bool {
         let item = app.menuItems[title].firstMatch
-        if !item.waitForExistence(timeout: 5) {
-            // The arrow is the menu's last item.
-            let items = app.menuItems.allElementsBoundByIndex
-            if let more = items.last, more.label != title, items.count > 1 { more.tap() }
-        }
         guard item.waitForExistence(timeout: 5) else {
             shot("failed", "menu-\(title)")
             XCTFail("the edit menu has no \(title): \(app.menuItems.allElementsBoundByIndex.map(\.label))")

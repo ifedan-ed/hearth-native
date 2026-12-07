@@ -2,8 +2,8 @@
 // own Markdown parser and the stand-in's long answer
 // (core/crates/copilot/tests/fixtures/long-answer.md): which blocks share
 // one text, and the exact characters a selection copies from it. The
-// iPhone UI test (testCopilotSelect) expects the same characters on the
-// pasteboard after Select All and Copy.
+// iPhone UI test (testCopilotSelect) holds what it copies to the start of
+// the same characters.
 
 import Foundation
 import HearthCore
