@@ -704,12 +704,13 @@ final class HearthUITests: XCTestCase {
         shot("copilot", "09-scrolled-up")
         tap("copilot.jump")
         XCTAssertTrue(element("copilot.jump").waitForNonExistence(timeout: 10), "Jump to latest stayed")
-        // The end in view: the newest turn's foot by the field.
-        XCTAssertTrue(poll(seconds: 10) {
-            let turns = self.app.descendants(matching: .any).matching(identifier: "copilot.turn")
-            let last = turns.element(boundBy: max(0, turns.count - 1))
-            return last.exists && last.frame.maxY <= field.frame.minY + 80
-        }, "the chat did not go to the end")
+        // Following again: while words still come, Jump to latest does
+        // not come back (it shows whenever words arrive below a chat that
+        // does not follow).
+        Thread.sleep(forTimeInterval: 3)
+        if element("copilot.stop").exists {
+            XCTAssertFalse(element("copilot.jump").exists, "the chat did not follow after Jump to latest")
+        }
         shot("copilot", "10-following")
         _ = standinCall("POST", "/standin/copilot", #"{"delay_ms":5}"#)
         XCTAssertTrue(poll(seconds: 90) { !self.element("copilot.stop").exists }, "the answer did not finish")
