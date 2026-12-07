@@ -168,7 +168,11 @@ final class HearthUITests: XCTestCase {
         XCTAssertTrue(poll(seconds: 10) {
             String(decoding: self.standinCall("GET", "/api/v1/notifications"), as: UTF8.self).contains("\"unread\":0")
         }, "Hearth still has unread notifications")
-        XCTAssertTrue(poll(seconds: 10) { !self.element("bell.readAll").isEnabled }, "Mark all read stayed on")
+        // The list shows none unread (a toolbar button's enabled state is
+        // not always reported, so the rows are read).
+        XCTAssertTrue(poll(seconds: 10) {
+            self.app.descendants(matching: .any).matching(NSPredicate(format: "value == 'Unread'")).count == 0
+        }, "rows still unread")
         shot("demo", "02-bell-read")
         tap("bell.done")
         wait("home")
@@ -674,20 +678,22 @@ final class HearthUITests: XCTestCase {
         launch(reset: true)
         signIn("demo", "demo")
         wait("home")
-        _ = standinCall("POST", "/standin/copilot", #"{"delay_ms":250}"#)
+        // A first long answer in full, so the chat is taller than the
+        // screen at every text size; then a second one, slow.
+        _ = standinCall("POST", "/standin/copilot", #"{"delay_ms":5}"#)
         tap("copilot.open")
-        wait("copilot.field")
+        ask("Write a long note")
+        _ = standinCall("POST", "/standin/copilot", #"{"delay_ms":250}"#)
         let field = element("copilot.field")
         field.tap()
-        field.typeText("Write a long note")
+        field.typeText("One more long note")
         tap("copilot.send")
         wait("copilot.stop")
-        // Enough of the answer to scroll in.
-        Thread.sleep(forTimeInterval: 6)
+        Thread.sleep(forTimeInterval: 2)
         drag(by: 300)
         Thread.sleep(forTimeInterval: 1)
-        // The turn (question and answer): its top moves only when the
-        // chat scrolls.
+        // The first turn (question and answer): its top moves only when
+        // the chat scrolls.
         let question = element("copilot.turn")
         XCTAssertTrue(question.waitForExistence(timeout: 10), "the turn is not in view after scrolling up")
         let before = question.frame.minY

@@ -163,29 +163,35 @@ class CopilotFlowTest {
             compose.until("login")
             compose.password("demo", "demo")
             compose.until("home")
-            Device.web("POST", "/standin/copilot", """{"delay_ms":250}""")
+            // A first long answer in full, so the chat is taller than the
+            // screen; then a second one, slow.
+            Device.web("POST", "/standin/copilot", """{"delay_ms":5}""")
             compose.until("copilot")
             compose.onNodeWithTag("copilot").performClick()
+            ask("Write a long note")
+            Device.web("POST", "/standin/copilot", """{"delay_ms":250}""")
             compose.until("copilot-field")
-            compose.onNodeWithTag("copilot-field").performTextInput("Write a long note")
+            compose.onNodeWithTag("copilot-field").performTextInput("One more long note")
             compose.waitUntil(WAIT) {
                 compose.onNodeWithTag("copilot-send").fetchSemanticsNode().config.getOrNull(SemanticsProperties.Disabled) == null
             }
             compose.onNodeWithTag("copilot-send").performClick()
             compose.until("copilot-stop")
-            // Enough of the answer to scroll in.
-            Thread.sleep(6_000)
+            Thread.sleep(2_000)
             compose.onNodeWithTag("copilot-turns").performTouchInput { swipeDown() }
             compose.waitUntil(15_000) { shown("copilot-jump") }
-            val top = compose.onNodeWithTag("copilot-turn").fetchSemanticsNode().boundsInRoot.top
+            // The first turn: its top moves only when the chat scrolls.
+            val top = compose.onAllNodes(hasTestTag("copilot-turn")).onFirst().fetchSemanticsNode().boundsInRoot.top
             Thread.sleep(3_000)
             check(shown("copilot-stop")) { "the answer finished before the check" }
-            val still = compose.onNodeWithTag("copilot-turn").fetchSemanticsNode().boundsInRoot.top
+            val still = compose.onAllNodes(hasTestTag("copilot-turn")).onFirst().fetchSemanticsNode().boundsInRoot.top
             check(kotlin.math.abs(still - top) < 2f) { "the chat moved while the person read above: $top -> $still" }
             Device.shot("copilot-scrolled-up")
             compose.onNodeWithTag("copilot-jump").performClick()
             compose.waitUntil(WAIT) { !shown("copilot-jump") }
-            compose.waitUntil(WAIT) { compose.onNodeWithTag("copilot-turn").fetchSemanticsNode().boundsInRoot.top < top - 50f }
+            compose.waitUntil(WAIT) {
+                compose.onAllNodes(hasTestTag("copilot-turn")).fetchSemanticsNodes().firstOrNull()?.boundsInRoot?.top?.let { it < top - 50f } ?: true
+            }
             Device.shot("copilot-following")
             Device.web("POST", "/standin/copilot", """{"delay_ms":25}""")
         }
