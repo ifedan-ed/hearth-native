@@ -282,17 +282,7 @@ private fun TopActions(model: PdfModel, foot: Foot, setFoot: (Foot) -> Unit, set
     IconButton(onClick = { more = true }, modifier = Modifier.testTag("pdf-more")) {
         Icon(painterResource(R.drawable.ic_more), null)
     }
-    val reading = com.danvics.hearth.library.LocalReading.current
     DropdownMenu(more, { more = false }) {
-        // Read, as the web's PDF screen has it: the PDF joins the Library.
-        // Filled and off once it is there.
-        if (reading != null) {
-            val held = reading.held(model.entry.id)
-            DropdownMenuItem(text = { Text(stringResource(R.string.read)) },
-                leadingIcon = { Icon(painterResource(if (held) R.drawable.ic_app_library_on else R.drawable.ic_app_library), null) },
-                enabled = !held,
-                onClick = { more = false; reading.add(model.entry) }, modifier = Modifier.testTag("pdf-menu-read"))
-        }
         DropdownMenuItem(text = { Text(stringResource(R.string.pdf_pages)) }, leadingIcon = { Icon(painterResource(R.drawable.ic_pdf_pages), null) },
             onClick = { more = false; setSheet("pages") }, modifier = Modifier.testTag("pdf-menu-pages"))
         if (model.outline.isNotEmpty()) {

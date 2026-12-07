@@ -62,24 +62,6 @@ class PdfFlowTest {
             compose.waitForIdle()
             Device.shot("pdf-reader")
 
-            // Read: the PDF joins the Library, and the menu's Read is
-            // then off (it is there already).
-            compose.onNodeWithTag("pdf-more").performClick()
-            compose.until("pdf-menu-read")
-            Device.shot("pdf-menu-read")
-            compose.onNodeWithTag("pdf-menu-read").performClick()
-            compose.waitUntil(WAIT) {
-                if (compose.onAllNodes(hasTestTag("pdf-menu-read")).fetchSemanticsNodes().isEmpty()) {
-                    compose.onNodeWithTag("pdf-more").performClick()
-                    compose.waitForIdle()
-                }
-                val off = compose.onAllNodes(hasTestTag("pdf-menu-read") and androidx.compose.ui.test.isNotEnabled()).fetchSemanticsNodes().isNotEmpty()
-                if (!off) androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
-                off
-            }
-            androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
-            compose.waitUntil(WAIT) { compose.onAllNodes(hasTestTag("pdf-menu-read")).fetchSemanticsNodes().isEmpty() }
-
             // The contents and the pages.
             compose.onNodeWithTag("pdf-more").performClick()
             compose.onNodeWithTag("pdf-menu-outline").performClick()

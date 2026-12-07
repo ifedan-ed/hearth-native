@@ -457,26 +457,6 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
     // A file of the Library (or one added to it, or a /reader link):
     // books in the native reader, PDFs through the seam; either way it is
     // on the shelf after (opening puts it there).
-    // Read on a PDF (its file menu, the PDF screen's menu): into the
-    // Library, as the web's Read does; only with the Library.
-    val reading = library?.let { shelf ->
-        com.danvics.hearth.library.Reading(
-            held = { id -> shelf.items.any { it.fileId == id } },
-            read = { e ->
-                scope.launch {
-                    runCatching { withContext(Dispatchers.IO) { services.hearth.readerOpen(e.id) } }
-                    shelf.opened()
-                }
-                pdf.open(e.id, e.path, e.name)
-            },
-            add = { e ->
-                scope.launch {
-                    runCatching { withContext(Dispatchers.IO) { services.hearth.readerOpen(e.id) } }
-                    shelf.opened()
-                }
-            },
-        )
-    }
     val openBook: (Long, String, String, Boolean) -> Unit = { id, path, title, isPdf ->
         if (isPdf) {
             scope.launch {
@@ -645,7 +625,6 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
         if (entry == null) {
             pdfPath = null
         } else {
-            CompositionLocalProvider(com.danvics.hearth.library.LocalReading provides reading) {
             PdfScreen(pdfs.open(entry), services.hearth, onClose = { pdfs.closed(); pdfPath = null }, onWeb = { next ->
                 // A form with scripts: saved and closed here, filled on Hearth's page.
                 pdfs.closed()
@@ -654,7 +633,6 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
                 web = next
                 webName = entry.name
             })
-            }
             return
         }
     }
@@ -796,10 +774,7 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
     @Composable
     fun Content(key: String, onBack: (() -> Unit)?) {
         val main = key == Places.HOME || key == Places.FILES || key == Places.NOTES || key == Places.LIBRARY
-        CompositionLocalProvider(
-            LocalLeadButton provides if (main) copilotButton else null,
-            com.danvics.hearth.library.LocalReading provides reading,
-        ) { PlaceBody(key, onBack) }
+        CompositionLocalProvider(LocalLeadButton provides if (main) copilotButton else null) { PlaceBody(key, onBack) }
     }
 
     // Phones' pill holds five: Home, Files and the web places.

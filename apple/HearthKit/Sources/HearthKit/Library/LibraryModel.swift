@@ -211,11 +211,6 @@ public final class LibraryModel {
         await perform { _ = try await self.core.readerOpen(fileId: entry.id) }
     }
 
-    /// Whether the file is in the Library already (as last listed).
-    public func holds(_ entry: FileEntry) -> Bool {
-        books.contains { $0.fileId == entry.id }
-    }
-
     /// What Add books offers: EPUB books and PDFs.
     public static func readable(_ entry: FileEntry) -> Bool {
         !entry.isDir && (entry.isBook || entry.isPdf)

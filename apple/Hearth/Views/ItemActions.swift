@@ -71,18 +71,6 @@ struct ItemMenu: View {
             Button("Open", systemImage: "eye") { Task { await openEntry(entry, files: files, presenter: presenter, app: app) } }
                 .accessibilityIdentifier("action.open")
         }
-        // Read, for a PDF (the web's PDF screen has the same): it joins
-        // the Library and opens, as the Library's Add does. A book needs
-        // none: opening it is reading it.
-        if entry.isPdf, let library = app.library {
-            Button {
-                Task {
-                    await library.add(entry)
-                    await openEntry(entry, files: files, presenter: presenter, app: app)
-                }
-            } label: { Label { Text("Read") } icon: { Image("ic_app_library") } }
-                .accessibilityIdentifier("action.read")
-        }
         if entry.mayShare || entry.mayChange {
             Button("Share", systemImage: "person.crop.circle.badge.plus") { presenter.sharing = entry }
                 .accessibilityIdentifier("action.share")

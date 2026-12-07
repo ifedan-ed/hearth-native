@@ -195,17 +195,6 @@ struct PdfScreen: View {
 
     private var more: some View {
         Menu {
-            // Read, as the web's PDF screen has it: the PDF joins the
-            // Library (Hearth's reader opens it once) and is there next
-            // time. Filled once it is in the Library; nothing more to do then.
-            if let library = app.library {
-                let held = library.holds(model.entry)
-                Button { Task { await library.add(model.entry) } } label: {
-                    Label { Text("Read") } icon: { Image(held ? "ic_app_library_on" : "ic_app_library") }
-                }
-                .disabled(held)
-                .accessibilityIdentifier("pdf.menu.read")
-            }
             Button { sheet = .pages } label: { Label { Text("Pages") } icon: { Image("ic_pdf_pages") } }
                 .accessibilityIdentifier("pdf.menu.pages")
             if !model.outline.isEmpty {
