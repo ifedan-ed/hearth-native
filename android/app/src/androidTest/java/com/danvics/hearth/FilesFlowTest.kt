@@ -9,6 +9,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.performTouchInput
@@ -166,9 +167,15 @@ class FilesFlowTest {
                 compose.waitUntilExactlyOneExists(hasTestTag("settings"), WAIT)
             }
 
-            // Report a problem: one tap, and the row says Sent.
+            // Report a problem: the person's words, then Send; the row
+            // says Sent and Hearth has the words with the log.
             compose.onNodeWithTag("report-problem").performScrollTo().performClick()
+            compose.waitUntilExactlyOneExists(hasTestTag("report-words"), WAIT)
+            compose.onNodeWithTag("report-words").performTextInput("The list stopped scrolling")
+            Device.shot("settings-report-words")
+            compose.onNodeWithTag("report-send").performClick()
             compose.waitUntilExactlyOneExists(androidx.compose.ui.test.hasText("Sent"), WAIT)
+            check(Device.web("GET", "/standin/reports").second.contains("The list stopped scrolling")) { "the words did not reach Hearth" }
             Device.shot("settings-report-sent")
 
             compose.onNodeWithTag("sign-out").performScrollTo().performClick()

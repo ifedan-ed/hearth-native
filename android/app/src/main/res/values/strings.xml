@@ -38,6 +38,7 @@
     <string name="nothing_here">Nothing here</string>
     <string name="more">More</string>
     <string name="open">Open</string>
+    <string name="read">Read</string>
     <string name="details">Details</string>
     <string name="send_copy">Send a copy</string>
     <string name="sharing">Sharing</string>
@@ -144,6 +145,8 @@
     <string name="notifications">Notifications</string>
     <string name="report_problem">Report a problem</string>
     <string name="report_sent">Sent</string>
+    <string name="report_what">What went wrong?</string>
+    <string name="report_send">Send</string>
     <!-- The in-app updater's row in Settings (updates/UpdateRow.kt). -->
     <string name="update_available">Update available</string>
     <string name="update_install">Update</string>

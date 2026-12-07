@@ -135,6 +135,17 @@ final class HearthUITests: XCTestCase {
             connectForSync()
         }
 
+        // Report a problem: the person's words, then Send; the row says
+        // Sent and Hearth has the words with the log.
+        reveal("settings.problems.send")
+        tap("settings.problems.send")
+        type("report.words", "The list stopped scrolling")
+        shot("demo", "08-report")
+        tap("report.send")
+        wait("settings.problems.sent", timeout: 20)
+        let reports = String(decoding: standinCall("GET", "/standin/reports"), as: UTF8.self)
+        XCTAssertTrue(reports.contains("The list stopped scrolling"), "the words did not reach Hearth: \(reports.prefix(200))")
+
         reveal("settings.signout")
         press("settings.signout")
         confirmSignOut()
@@ -380,8 +391,28 @@ final class HearthUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 1)
         shot("pdf", "01-reader")
 
-        // The contents, then the pages.
+        // Read: the PDF joins the Library (the web's Read), and the
+        // menu's Read is then off.
         tap("pdf.more")
+        wait("pdf.menu.read")
+        shot("pdf", "01-menu-read")
+        tap("pdf.menu.read")
+        // The menu is looked at again until the Library has the file
+        // (Hearth's answer): closed beside itself in between.
+        var held = false
+        for _ in 0..<6 where !held {
+            tap("pdf.more")
+            let read = element("pdf.menu.read")
+            XCTAssertTrue(read.waitForExistence(timeout: 10), "pdf.menu.read did not appear")
+            held = !read.isEnabled
+            if !held {
+                app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.9)).tap()
+                Thread.sleep(forTimeInterval: 1)
+            }
+        }
+        XCTAssertTrue(held, "Read stayed on: the PDF did not reach the Library")
+
+        // The contents, then the pages (the menu is open).
         tap("pdf.menu.outline")
         wait("pdf.outline.1")
         shot("pdf", "02-outline")

@@ -38,4 +38,10 @@ class ProblemReporterTest {
             assertEquals(ReportState.Offline, withTimeout(15_000) { m.report.first { it != ReportState.Sending } })
         }
     }
+
+    @Test
+    fun theWordsComeFirstThenTheLog() {
+        assertEquals("It froze\n\nlog", composeReport("  It froze \n", "log"))
+        assertEquals("log", composeReport("   ", "log"))
+    }
 }
