@@ -122,11 +122,16 @@ class CopilotFlowTest {
             Device.shot("copilot-chats")
             if (phone) Device.readShell("input keyevent 4")
 
-            // A source chip opens the file in Files.
+            // A source chip shows its sheet (number, kind, title, place);
+            // its Open opens the file in Files.
             compose.waitUntil(WAIT) { shown("copilot-source") }
             // The chips follow the answer, below the screen's end.
             compose.onNodeWithTag("copilot-turns").performScrollToNode(hasTestTag("copilot-source"))
             compose.onAllNodes(hasTestTag("copilot-source")).onFirst().performClick()
+            compose.until("copilot-source-sheet")
+            check(shown("copilot-field")) { "the source opened at once" }
+            Device.shot("copilot-source-sheet")
+            compose.onNodeWithTag("copilot-source-open").performClick()
             compose.waitUntil(WAIT) { !shown("copilot-field") }
             Device.shot("copilot-source-opened")
 
@@ -152,6 +157,51 @@ class CopilotFlowTest {
      * answer opens its folder. A longer chat is then scrolled through and
      * back, its janky frames recorded.
      */
+    /**
+     * A long answer streaming: scrolled up mid-stream, the chat stays where
+     * the person put it while words keep coming below, and Jump to latest
+     * shows; tapped, the chat goes to the end and follows again.
+     */
+    @Test
+    fun followsOnlyAtTheEnd() {
+        Device.launch().use {
+            compose.until("login")
+            compose.password("demo", "demo")
+            compose.until("home")
+            // A first long answer in full, so the chat is taller than the
+            // screen; then a second one, slow.
+            Device.web("POST", "/standin/copilot", """{"delay_ms":5}""")
+            compose.until("copilot")
+            compose.onNodeWithTag("copilot").performClick()
+            ask("Write a long note")
+            Device.web("POST", "/standin/copilot", """{"delay_ms":250}""")
+            compose.until("copilot-field")
+            compose.onNodeWithTag("copilot-field").performTextInput("One more long note")
+            compose.waitUntil(WAIT) {
+                compose.onNodeWithTag("copilot-send").fetchSemanticsNode().config.getOrNull(SemanticsProperties.Disabled) == null
+            }
+            compose.onNodeWithTag("copilot-send").performClick()
+            compose.until("copilot-stop")
+            Thread.sleep(2_000)
+            compose.onNodeWithTag("copilot-turns").performTouchInput { swipeDown() }
+            compose.waitUntil(15_000) { shown("copilot-jump") }
+            // The first turn: its top moves only when the chat scrolls.
+            val top = compose.onAllNodes(hasTestTag("copilot-turn")).onFirst().fetchSemanticsNode().boundsInRoot.top
+            Thread.sleep(3_000)
+            check(shown("copilot-stop")) { "the answer finished before the check" }
+            val still = compose.onAllNodes(hasTestTag("copilot-turn")).onFirst().fetchSemanticsNode().boundsInRoot.top
+            check(kotlin.math.abs(still - top) < 2f) { "the chat moved while the person read above: $top -> $still" }
+            Device.shot("copilot-scrolled-up")
+            compose.onNodeWithTag("copilot-jump").performClick()
+            compose.waitUntil(WAIT) { !shown("copilot-jump") }
+            compose.waitUntil(WAIT) {
+                compose.onAllNodes(hasTestTag("copilot-turn")).fetchSemanticsNodes().firstOrNull()?.boundsInRoot?.top?.let { it < top - 50f } ?: true
+            }
+            Device.shot("copilot-following")
+            Device.web("POST", "/standin/copilot", """{"delay_ms":25}""")
+        }
+    }
+
     @Test
     fun selectCopyAndOpenALink() {
         Device.launch().use {

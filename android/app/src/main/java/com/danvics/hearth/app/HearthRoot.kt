@@ -284,6 +284,17 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
         }
         LaunchedEffect(updates) { SystemInstaller.Ended.events.collect { updates.installEnded() } }
     }
+    // Hearth's notifications (the bell on Home's bar), read again each time
+    // the app comes to the front; none left unread clears Hearth's from the
+    // shade (and the launcher's dot with them).
+    val bell: com.danvics.hearth.bell.BellModel = viewModel(key = "bell-${services.origin}-${s.epoch}") {
+        com.danvics.hearth.bell.BellModel(services.hearth) { unread -> com.danvics.hearth.push.Notifications.badge(context.applicationContext, unread) }
+    }
+    var bellShown by rememberSaveable(s.epoch) { mutableStateOf(false) }
+    LifecycleResumeEffect(bell) {
+        bell.load()
+        onPauseOrDispose {}
+    }
     // Home's one-time offer of Hearth's contacts and calendars on the device.
     var contactsCard by remember(s.epoch) { mutableStateOf(accounts.offerDue()) }
     val views = remember(s.epoch) { WebViews(context, services.origin) }
@@ -691,6 +702,9 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
             runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))) }
         }
     }
+    if (bellShown) {
+        com.danvics.hearth.bell.BellSheet(bell, onOpen = { link -> bellShown = false; openLink(link) }, onDismiss = { bellShown = false })
+    }
     // The main places' bars lead with the Copilot (plan section 0).
     val copilotButton: (@Composable () -> Unit)? = if (copilot != null) {
         {
@@ -725,7 +739,12 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
                 onSeeAll = { place = Places.FILES; files.show(Place.Recent) },
                 onSeeFavourites = { place = Places.FILES; files.show(Place.Favourites) },
                 onSearch = { place = Places.FILES; files.search("") },
-                account = accountButton,
+                account = {
+                    androidx.compose.foundation.layout.Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        com.danvics.hearth.bell.BellButton(bell) { bellShown = true }
+                        accountButton()
+                    }
+                },
                 tasks = tasks?.let { t -> { TasksEntry(t, openTasks) } },
                 offer = if (contactsCard) ({
                     ContactsCalendarCard(accounts, onDone = { contactsCard = false }, onDenied = { open(Places.CONTACTS_CALENDAR) })

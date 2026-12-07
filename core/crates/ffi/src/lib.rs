@@ -59,6 +59,32 @@ pub struct CoreConfig {
     pub device_name: String,
 }
 
+/// The person's notifications as the web's bell shows them.
+#[derive(uniffi::Record)]
+pub struct NotificationsPage {
+    /// Newest first.
+    pub items: Vec<AppNotification>,
+    /// How many are unread (all, not only those listed): the icon's badge.
+    pub unread: u32,
+}
+
+/// One of Hearth's notifications.
+#[derive(uniffi::Record)]
+pub struct AppNotification {
+    /// Hearth's id (to mark it read).
+    pub id: i64,
+    /// What it is about (Hearth's kind: share, mention, ...).
+    pub kind: String,
+    /// Its line.
+    pub subject: String,
+    /// The path on Hearth a tap opens (the apps route it as a link).
+    pub link: String,
+    /// When it was made (RFC 3339).
+    pub created_at: String,
+    /// Read already.
+    pub read: bool,
+}
+
 /// An error, in the terms the apps act on.
 #[derive(Debug, thiserror::Error, uniffi::Error)]
 pub enum CoreError {
@@ -696,11 +722,30 @@ impl Hearth {
         Ok(self.session.send_report(&report).await?)
     }
 
-    /// The person's unread notifications (the web bell's count), for the
-    /// app icon's badge: set on start and whenever the app comes to the
-    /// front, so a badge a push left goes when the notifications are read.
-    pub async fn unread_notifications(&self) -> Result<u32, CoreError> {
-        Ok(self.session.unread_notifications().await?)
+    /// The person's notifications (the web bell's list), newest first,
+    /// with the unread count for the icon's badge.
+    pub async fn notifications(&self) -> Result<NotificationsPage, CoreError> {
+        let n = self.session.notifications().await?;
+        Ok(NotificationsPage {
+            items: n
+                .items
+                .into_iter()
+                .map(|i| AppNotification {
+                    id: i.id,
+                    kind: i.kind,
+                    subject: i.subject,
+                    link: i.link,
+                    created_at: i.created_at,
+                    read: i.read,
+                })
+                .collect(),
+            unread: n.unread,
+        })
+    }
+
+    /// Marks one notification read (`id`), or all of them (`None`).
+    pub async fn mark_notifications_read(&self, id: Option<i64>) -> Result<(), CoreError> {
+        Ok(self.session.mark_notifications_read(id).await?)
     }
 
     /// The server's API version and the oldest builds it serves.

@@ -143,6 +143,9 @@
     <string name="sign_out_confirm">Sign out of Hearth?</string>
     <string name="version">Version</string>
     <string name="notifications">Notifications</string>
+    <string name="mark_all_read">Mark all read</string>
+    <string name="mark_read">Read</string>
+    <string name="no_notifications">No notifications</string>
     <string name="report_problem">Report a problem</string>
     <string name="report_sent">Sent</string>
     <string name="report_what">What went wrong?</string>

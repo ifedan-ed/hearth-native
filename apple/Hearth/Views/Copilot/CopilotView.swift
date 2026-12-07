@@ -182,9 +182,17 @@ private struct ChatView: View {
 
     /// Where the chat is scrolled: at its end from the first draw.
     @State private var position = ScrollPosition(edge: .bottom)
-    /// Whether the chat follows its end as it grows: from a new question
-    /// or word until the person moves the chat themselves.
+    /// Whether the chat follows its end as it grows: only while the person
+    /// is at the end (within about a line). Scrolling up stops it until
+    /// they come back down or tap Jump to latest (Maintainer, 2026-12-07: the
+    /// answer kept pulling him down while he read above).
     @State private var follows = true
+    /// Whether the end is in view (within about a line), as last scrolled.
+    @State private var atEnd = true
+    /// The person is moving the chat now.
+    @State private var moving = false
+    /// Words came below while the chat did not follow: Jump to latest shows.
+    @State private var newBelow = false
 
     var body: some View {
         ScrollView {
@@ -207,23 +215,50 @@ private struct ChatView: View {
             // again, Summary), about 100 pt tall at the largest text
             // sizes, lay under the field, where no tap could reach it.
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { _ in
-                if follows { position.scrollTo(edge: .bottom) }
+                if follows { position.scrollTo(edge: .bottom) } else if model.writing { newBelow = true }
             }
         }
         .accessibilityIdentifier("copilot.turns")
         .scrollPosition($position)
-        // The person moving the chat (to read above, to reach More) ends
-        // the following, so older turns loading leave the chat where it is.
-        .onScrollPhaseChange { _, phase in
-            if phase == .tracking || phase == .interacting { follows = false }
+        // Whether the end is in view, within about a line (40 pt).
+        .onScrollGeometryChange(for: Bool.self) { g in
+            g.contentOffset.y + g.containerSize.height - g.contentInsets.bottom >= g.contentSize.height - 40
+        } action: { _, end in
+            atEnd = end
+            // Only the person's own scrolling decides the following.
+            if moving { follows = end }
+            if end { newBelow = false }
         }
-        // A new question or a new word: to the end, even after the person
-        // has scrolled up to read.
-        .onChange(of: model.turns.last) {
+        .onScrollPhaseChange { _, phase in
+            moving = phase != .idle && phase != .animating
+            if moving { follows = atEnd }
+        }
+        // A new question (a new turn), once: to its end, following again.
+        // A new word moves nothing here; the layout above follows it only
+        // while the person is at the end.
+        .onChange(of: model.turns.last?.key) {
             follows = true
+            newBelow = false
             position.scrollTo(edge: .bottom)
         }
-        .safeAreaInset(edge: .bottom) { Composer(model: model, attach: attach) }
+        .safeAreaInset(edge: .bottom) {
+            VStack(spacing: 8) {
+                // While words come below a chat scrolled up: back to them,
+                // following again.
+                if !follows && newBelow {
+                    Button {
+                        follows = true
+                        newBelow = false
+                        position.scrollTo(edge: .bottom)
+                    } label: {
+                        Label("Jump to latest", systemImage: "arrow.down")
+                    }
+                    .buttonStyle(.glass)
+                    .accessibilityIdentifier("copilot.jump")
+                }
+                Composer(model: model, attach: attach)
+            }
+        }
         .navigationTitle(model.title.isEmpty ? "Copilot" : model.title)
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
@@ -266,6 +301,8 @@ private struct TurnView: View {
     let isLast: Bool
     let link: (String) -> Void
     @Environment(\.colours) private var colours
+    /// A citation tapped: its source in a small sheet, with Open.
+    @State private var source: CopilotSource?
 
     var body: some View {
         let steps = model.prefs.steps
@@ -291,6 +328,9 @@ private struct TurnView: View {
         // could not tell it apart).
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("copilot.turn")
+        .sheet(item: $source) { s in
+            SourceSheet(source: s) { link(s.link) }
+        }
     }
 
     private var answered: Bool {
@@ -328,14 +368,14 @@ private struct TurnView: View {
             // SwiftUI's text, which takes each new word without redoing
             // the whole answer's layout.
             MdBlocksView(blocks: blocks, actions: MdActions(cite: { n in
-                if let s = cited.first(where: { Int($0.n) == n }), !s.link.isEmpty { link(s.link) }
+                source = cited.first(where: { Int($0.n) == n })
             }, link: link), selectable: !turn.live)
             // A container, so the answer's links and tables keep their
             // own identities under "copilot.answer" (on its own the
             // identifier was stamped on every block of the answer).
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("copilot.answer")
-            if !cited.isEmpty { Sources(cited: cited, link: link) }
+            if !cited.isEmpty { Sources(cited: cited) { source = $0 } }
         case .card(let card):
             ResultCardView(card: card, model: model, link: link)
         case .proposal(let proposal):
@@ -410,18 +450,18 @@ private struct ListedSteps: View {
     }
 }
 
-/// The sources an answer cites, as chips in the order cited; a tap opens
-/// the file in the app (or the page).
+/// The sources an answer cites, as chips in the order cited; a tap shows
+/// the source (SourceSheet), as a citation's number does.
 private struct Sources: View {
     let cited: [CopilotSource]
-    let link: (String) -> Void
+    let show: (CopilotSource) -> Void
     @Environment(\.colours) private var colours
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 6) {
                 ForEach(cited, id: \.n) { s in
-                    Button { if !s.link.isEmpty { link(s.link) } } label: {
+                    Button { show(s) } label: {
                         HStack(spacing: 6) {
                             Image(s.kind == "web" ? "ic_globe" : "ic_file").resizable().frame(width: 14, height: 14)
                             Text("\(s.n)  \(s.title)").font(.footnote).lineLimit(1)
@@ -433,6 +473,68 @@ private struct Sources: View {
                     .accessibilityIdentifier("copilot.source")
                 }
             }
+        }
+    }
+}
+
+/// A source is shown by its number (one per source in an answer).
+extension CopilotSource: @retroactive Identifiable {
+    public var id: UInt32 { n }
+}
+
+/// A cited source, before it opens (Maintainer, 2026-12-07, as the web's
+/// card: a tap on a citation no longer opens at once): its number and
+/// kind, its title, where it is, and Open.
+private struct SourceSheet: View {
+    let source: CopilotSource
+    let open: () -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label {
+                Text("\(source.n)  \(Self.kindName(source.kind))").font(.subheadline).foregroundStyle(.secondary)
+            } icon: {
+                Image(source.kind == "web" ? "ic_globe" : "ic_file")
+            }
+            Text(source.title).font(.headline)
+                .accessibilityIdentifier("copilot.source.title")
+            if !source.detail.isEmpty {
+                Text(source.detail).font(.subheadline).foregroundStyle(.secondary)
+            }
+            Button {
+                dismiss()
+                open()
+            } label: {
+                Text("Open").frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            .disabled(source.link.isEmpty)
+            .accessibilityIdentifier("copilot.source.open")
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .presentationDetents([.medium, .large])
+        // A container, so the title and Open keep their own identifiers.
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("copilot.source.sheet")
+    }
+
+    /// The source's kind in a word, as the web's list names it.
+    static func kindName(_ kind: String) -> String {
+        switch kind {
+        case "file": "File"
+        case "folder": "Folder"
+        case "mail": "Mail"
+        case "event": "Event"
+        case "contact": "Contact"
+        case "task": "Task"
+        case "page": "Space page"
+        case "item": "Row"
+        case "board", "card": "Board"
+        case "web": "Web"
+        case "paper": "Paper"
+        default: "Source"
         }
     }
 }

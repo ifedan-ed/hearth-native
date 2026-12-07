@@ -24,6 +24,8 @@ final class Presenter {
     var exporting: ExportedFile?
     /// The transfers sheet.
     var transfersShown = false
+    /// Hearth's notifications (the bar's bell).
+    var notificationsShown = false
     /// A new folder's name, while its alert is up.
     var newFolderIn: String?
     /// The pickers of New (NewPresentations): the folder each uploads into
@@ -166,6 +168,7 @@ func openEntry(_ entry: FileEntry, files: FilesModel, presenter: Presenter, app:
 struct ItemPresentations: ViewModifier {
     let files: FilesModel
     @Bindable var presenter: Presenter
+    @Environment(AppModel.self) private var app
 
     func body(content: Content) -> some View {
         content
@@ -215,6 +218,14 @@ struct ItemPresentations: ViewModifier {
                 #if os(macOS)
                     .frame(minWidth: 460, minHeight: 480)
                 #endif
+            }
+            .sheet(isPresented: $presenter.notificationsShown) {
+                if let bell = app.bell {
+                    NavigationStack { NotificationsView(bell: bell) }
+                    #if os(macOS)
+                        .frame(minWidth: 460, minHeight: 420)
+                    #endif
+                }
             }
             .sheet(isPresented: $presenter.transfersShown) {
                 NavigationStack { TransfersView(model: files.transfers) }

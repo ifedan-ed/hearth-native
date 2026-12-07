@@ -142,7 +142,8 @@ final class TransferRunner {
 
 #if os(iOS)
 /// UIKit's calls that SwiftUI has no form of: the background session's
-/// wake-up, and the background refresh's registration at launch.
+/// wake-up, the background refresh's registration at launch, and the
+/// device's push token.
 @MainActor
 final class AppDelegate: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication,
@@ -154,6 +155,15 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication, handleEventsForBackgroundURLSession identifier: String,
                      completionHandler: @escaping () -> Void) {
         TransferRunner.shared?.woke(done: completionHandler)
+    }
+
+    /// The device's APNs token for Hearth's notifications (HearthPush).
+    func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
+        HearthPush.received(deviceToken)
+    }
+
+    func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: any Error) {
+        Diagnostics.record("push", "register", error)
     }
 }
 #endif

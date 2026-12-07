@@ -33,6 +33,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Button
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledIconButton
@@ -50,6 +52,8 @@ import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -78,6 +82,8 @@ import com.danvics.hearth.core.CopilotTurn
 import com.danvics.hearth.ui.HearthTopBar
 import com.danvics.hearth.ui.hearthColours
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.material3.FilledTonalButton
 
 /**
  * The Copilot (plan section 7): its chats and the chat open. Phones show
@@ -166,11 +172,53 @@ private fun Chat(
     pickFile: (onPick: (Long) -> Unit) -> Unit,
 ) {
     val list = rememberLazyListState()
+    val scope = rememberCoroutineScope()
     val turns = model.turns
-    // The newest words stay in view as they arrive.
     val last = turns.lastOrNull()
-    LaunchedEffect(turns.size, last?.parts?.size, (last?.parts?.lastOrNull() as? CopilotPart.Answer)?.text?.length) {
-        if (turns.isNotEmpty()) list.scrollToItem(turns.size)
+    // The newest words stay in view as they arrive only while the person is
+    // at the end (within about a line): scrolling up stops it until they
+    // come back down or tap Jump to latest (Maintainer, 2026-12-07: the answer
+    // kept pulling him down while he read above). A new question goes to
+    // the end once; nothing else moves the chat.
+    var follows by remember { mutableStateOf(true) }
+    var newBelow by remember { mutableStateOf(false) }
+    // The person has moved the chat since it last followed.
+    var touched by remember { mutableStateOf(false) }
+    val line = with(androidx.compose.ui.platform.LocalDensity.current) { 40.dp.roundToPx() }
+    val atEnd by remember {
+        derivedStateOf {
+            val info = list.layoutInfo
+            val lastShown = info.visibleItemsInfo.lastOrNull()
+            lastShown == null || (lastShown.index == info.totalItemsCount - 1 &&
+                lastShown.offset + lastShown.size <= info.viewportEndOffset - info.afterContentPadding + line)
+        }
+    }
+    LaunchedEffect(list) {
+        list.interactionSource.interactions.collect { i ->
+            if (i is androidx.compose.foundation.interaction.DragInteraction.Start) touched = true
+        }
+    }
+    LaunchedEffect(list) {
+        snapshotFlow { atEnd }.collect { end ->
+            if (!touched) return@collect
+            follows = end
+            if (end) {
+                // Back at the end by the person's own hand: following again.
+                touched = false
+                newBelow = false
+            }
+        }
+    }
+    LaunchedEffect(turns.size) {
+        if (turns.isEmpty()) return@LaunchedEffect
+        follows = true
+        touched = false
+        newBelow = false
+        list.toEnd(turns.size)
+    }
+    LaunchedEffect(last?.parts?.size, (last?.parts?.lastOrNull() as? CopilotPart.Answer)?.text?.length) {
+        if (turns.isEmpty()) return@LaunchedEffect
+        if (follows) list.toEnd(turns.size) else if (model.writing) newBelow = true
     }
     Column(Modifier.fillMaxSize().statusBarsPadding().imePadding()) {
         HearthTopBar(model.title.ifEmpty { stringResource(R.string.copilot) }, onBack = onBack, backTag = "copilot-back") {
@@ -198,6 +246,19 @@ private fun Chat(
                 items(turns, key = { it.key }) { t -> TurnView(model, t, isLast = t === last, onLink = onLink) }
             }
         }
+        if (!follows && newBelow) {
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                FilledTonalButton(
+                    onClick = {
+                        follows = true
+                        touched = false
+                        newBelow = false
+                        scope.launch { list.toEnd(turns.size) }
+                    },
+                    modifier = Modifier.testTag("copilot-jump"),
+                ) { Text(stringResource(R.string.copilot_jump)) }
+            }
+        }
         Composer(model, pickFile)
     }
     val open = model.summary
@@ -220,6 +281,9 @@ private fun TurnView(model: CopilotModel, t: CopilotTurn, isLast: Boolean, onLin
     // The turn being written: a stream's update ends its span as its frame
     // is drawn (the item's own layer; the list's draw does not run again).
     val drawn = if (isLast) Modifier.drawWithContent { drawContent(); Timings.end(CopilotModel.DRAWN_SPAN) } else Modifier
+    // A citation tapped: its source in a small sheet, with Open.
+    var source by remember { mutableStateOf<CopilotSource?>(null) }
+    source?.let { s -> SourceSheet(s, onOpen = { source = null; if (s.link.isNotEmpty()) onLink(s.link) }, onDismiss = { source = null }) }
     Column(Modifier.fillMaxWidth().then(drawn).testTag("copilot-turn"), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         // The question, on the trailing side.
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
@@ -248,7 +312,7 @@ private fun TurnView(model: CopilotModel, t: CopilotTurn, isLast: Boolean, onLin
             }
         }
         val actions = MdActions(
-            onCite = { n -> sourceOf(t, n)?.link?.takeIf { it.isNotEmpty() }?.let(onLink) },
+            onCite = { n -> source = sourceOf(t, n) },
             onLink = onLink,
         )
         t.parts.forEach { p ->
@@ -256,7 +320,7 @@ private fun TurnView(model: CopilotModel, t: CopilotTurn, isLast: Boolean, onLin
                 is CopilotPart.Activity -> if (steps == CopilotSteps.LISTED) ListedSteps(p, t.live) { model.summary = t.key }
                 is CopilotPart.Answer -> {
                     MdBlocks(p.blocks, actions, Modifier.testTag("copilot-answer"))
-                    if (p.cited.isNotEmpty()) Sources(p.cited, onLink)
+                    if (p.cited.isNotEmpty()) Sources(p.cited) { source = it }
                 }
                 is CopilotPart.Card -> ResultCard(p.card, model, onLink)
                 is CopilotPart.Proposal -> ProposalCard(p.proposal, enabled = !model.writing) { yes -> model.decide(t.key, p.proposal.id, yes) }
@@ -309,20 +373,60 @@ private fun ListedSteps(p: CopilotPart.Activity, live: Boolean, onOpen: () -> Un
     }
 }
 
-/** The sources an answer cites, as chips in the order cited; a tap opens
- *  the file in the app (or the page). */
+/** The sources an answer cites, as chips in the order cited; a tap shows
+ *  the source ([SourceSheet]), as a citation's number does. */
 @Composable
-private fun Sources(cited: List<CopilotSource>, onLink: (String) -> Unit) {
+private fun Sources(cited: List<CopilotSource>, onShow: (CopilotSource) -> Unit) {
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         cited.forEach { s ->
             AssistChip(
-                onClick = { if (s.link.isNotEmpty()) onLink(s.link) },
+                onClick = { onShow(s) },
                 label = { Text("${s.n}  ${s.title}", maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 220.dp)) },
                 leadingIcon = { Icon(painterResource(if (s.kind == "web") R.drawable.ic_globe else R.drawable.ic_file), null, Modifier.size(16.dp)) },
                 modifier = Modifier.testTag("copilot-source"),
             )
         }
     }
+}
+
+/**
+ * A cited source, before it opens (Maintainer, 2026-12-07, as the web's card:
+ * a tap on a citation no longer opens at once): its number and kind, its
+ * title, where it is, and Open.
+ */
+@Composable
+private fun SourceSheet(s: CopilotSource, onOpen: () -> Unit, onDismiss: () -> Unit) {
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 24.dp).testTag("copilot-source-sheet"),
+            verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(painterResource(if (s.kind == "web") R.drawable.ic_globe else R.drawable.ic_file), null, Modifier.size(18.dp))
+                Text("${s.n}  ${stringResource(kindName(s.kind))}", style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Text(s.title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.testTag("copilot-source-title"))
+            if (s.detail.isNotEmpty()) Text(s.detail, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Button(onClick = onOpen, enabled = s.link.isNotEmpty(), modifier = Modifier.fillMaxWidth().testTag("copilot-source-open")) {
+                Text(stringResource(R.string.open))
+            }
+        }
+    }
+}
+
+/** A source's kind in a word, as the web's list names it. */
+private fun kindName(kind: String): Int = when (kind) {
+    "file" -> R.string.copilot_kind_file
+    "folder" -> R.string.copilot_kind_folder
+    "mail" -> R.string.copilot_kind_mail
+    "event" -> R.string.copilot_kind_event
+    "contact" -> R.string.copilot_kind_contact
+    "task" -> R.string.copilot_kind_task
+    "page" -> R.string.copilot_kind_page
+    "item" -> R.string.copilot_kind_item
+    "board", "card" -> R.string.copilot_kind_board
+    "web" -> R.string.copilot_kind_web
+    "paper" -> R.string.copilot_kind_paper
+    else -> R.string.copilot_kind_source
 }
 
 private fun sourceOf(t: CopilotTurn, n: Int): CopilotSource? =
@@ -449,4 +553,11 @@ fun CopilotButton(onClick: () -> Unit) {
     IconButton(onClick = onClick, modifier = Modifier.testTag("copilot")) {
         Icon(painterResource(R.drawable.ic_copilot), stringResource(R.string.copilot))
     }
+}
+
+/** To the chat's very end: the last turn, then to its foot (a long answer
+ *  is taller than the screen, and its newest words are at its foot). */
+private suspend fun androidx.compose.foundation.lazy.LazyListState.toEnd(lastIndex: Int) {
+    scrollToItem(lastIndex)
+    scrollBy(100_000f)
 }

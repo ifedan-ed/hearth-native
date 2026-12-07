@@ -184,6 +184,19 @@ fn main() {
 }
 
 /// One request: the body read and the answer written outside the lock.
+/// The bell's fixed notifications, newest first, all unread: a share, a
+/// mention in a chat and a comment on a file.
+fn bell_seed() -> Vec<Value> {
+    vec![
+        json!({"id": 3, "kind": "share", "subject": "Ben Okafor shared Budget 2026.xlsx with you",
+               "link": "/files/all/Documents", "createdAt": talk::real_text(0)}),
+        json!({"id": 2, "kind": "mention", "subject": "Grace Hopper mentioned you in Weekend trip",
+               "link": "/talk/r/2", "createdAt": talk::real_text(0)}),
+        json!({"id": 1, "kind": "comment", "subject": "Ben Okafor commented on Welcome.txt",
+               "link": "/files/all", "createdAt": talk::real_text(0)}),
+    ]
+}
+
 /// Hearth's refusal of a sync API call without its version header (the
 /// hello alone is exempt), as Hearth's syncCommon answers it.
 fn sync_api_refusal(path: &str, headers: &[(String, String)]) -> Option<(u16, Value)> {
@@ -453,6 +466,9 @@ struct State {
     releases: releases::Releases,
     /// Problem reports the apps sent (`GET /standin/reports` lists them).
     reports: Vec<Value>,
+    /// The bell's notifications (None: the fixed three, made at first use
+    /// and again after a reset).
+    bell: Option<Vec<Value>>,
     /// Talk: people with keys, rooms, sealed messages, streams.
     talk: talk::Talk,
     /// Hearth Talk signed in by the Hearth app (the app handoff).
@@ -543,6 +559,7 @@ impl State {
             self.down = false;
             self.talk = talk::Talk::seeded();
             self.copilot = copilot::Copilot::seeded();
+            self.bell = None;
             self.sessions.extend(web_session());
             return json_answer(204, &Value::Null);
         }
@@ -843,6 +860,21 @@ impl State {
                     return problem(400, "bad_device", "Unknown platform, environment, kind or token");
                 }
                 self.talk.register_push(kind, body["token"].as_str().unwrap_or(""));
+                (204, Value::Null)
+            }
+            // The bell: the fixed notifications, read one by one or all.
+            (Method::Get, "/api/v1/notifications") if signed_in => {
+                let items = self.bell.get_or_insert_with(bell_seed).clone();
+                let unread = items.iter().filter(|n| n["readAt"].is_null()).count();
+                (200, json!({"items": items, "unread": unread}))
+            }
+            (Method::Post, "/api/v1/notifications/read") if signed_in => {
+                let id = body["id"].as_i64();
+                for n in self.bell.get_or_insert_with(bell_seed).iter_mut() {
+                    if n["readAt"].is_null() && id.is_none_or(|id| n["id"].as_i64() == Some(id)) {
+                        n["readAt"] = json!(talk::real_text(0));
+                    }
+                }
                 (204, Value::Null)
             }
             (Method::Get, "/api/v1/apps/native") => {

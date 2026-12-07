@@ -3,6 +3,20 @@
 <resources>
     <string name="copilot">Copilot</string>
     <string name="copilot_new_chat">New chat</string>
+    <string name="copilot_jump">Jump to latest</string>
+    <!-- A cited source's kind, in its sheet (as the web's list names them). -->
+    <string name="copilot_kind_file">File</string>
+    <string name="copilot_kind_folder">Folder</string>
+    <string name="copilot_kind_mail">Mail</string>
+    <string name="copilot_kind_event">Event</string>
+    <string name="copilot_kind_contact">Contact</string>
+    <string name="copilot_kind_task">Task</string>
+    <string name="copilot_kind_page">Space page</string>
+    <string name="copilot_kind_item">Row</string>
+    <string name="copilot_kind_board">Board</string>
+    <string name="copilot_kind_web">Web</string>
+    <string name="copilot_kind_paper">Paper</string>
+    <string name="copilot_kind_source">Source</string>
     <string name="copilot_chats">Chats</string>
     <string name="copilot_ask">Ask Copilot</string>
     <string name="copilot_send">Send</string>

@@ -101,6 +101,12 @@ targets:
         INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace[sdk=iphoneos*]: NO
         INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace[sdk=iphonesimulator*]: NO
         INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace[sdk=macosx*]: YES
+      # APNs' environment: the push entitlement and the token's registration.
+      configs:
+        Debug:
+          HEARTH_APNS_ENVIRONMENT: development
+        Release:
+          HEARTH_APNS_ENVIRONMENT: production
   HearthFiles:
     type: app-extension
     supportedDestinations: [iOS]

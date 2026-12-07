@@ -52,6 +52,7 @@ final class HearthUITests: XCTestCase {
         wait("home")
         Thread.sleep(forTimeInterval: 1.5)
         shot("demo", "02-home")
+        bell()
         files()
         shot("demo", "02-files")
 
@@ -151,6 +152,30 @@ final class HearthUITests: XCTestCase {
         confirmSignOut()
         wait("signin.login")
         shot("demo", "09-signed-out")
+    }
+
+    /// Home's bell: Hearth's three notifications, one marked read by a
+    /// swipe, then all; Hearth has none unread after.
+    private func bell() {
+        tap("bell.open")
+        wait("bell.item.3")
+        shot("demo", "02-bell")
+        #if os(iOS)
+        element("bell.item.3").swipeLeft()
+        tap("bell.read.3")
+        #endif
+        tap("bell.readAll")
+        XCTAssertTrue(poll(seconds: 10) {
+            String(decoding: self.standinCall("GET", "/api/v1/notifications"), as: UTF8.self).contains("\"unread\":0")
+        }, "Hearth still has unread notifications")
+        // The list shows none unread (a toolbar button's enabled state is
+        // not always reported, so the rows are read).
+        XCTAssertTrue(poll(seconds: 10) {
+            self.app.descendants(matching: .any).matching(NSPredicate(format: "value == 'Unread'")).count == 0
+        }, "rows still unread")
+        shot("demo", "02-bell-read")
+        tap("bell.done")
+        wait("home")
     }
 
     /// Settings' Sync row (iPad, Mac): Connect this device, approved by
@@ -637,6 +662,70 @@ final class HearthUITests: XCTestCase {
             Thread.sleep(forTimeInterval: 2)
         }
         shot("select", "07-scrolled")
+        _ = standinCall("POST", "/standin/copilot", #"{"delay_ms":25}"#)
+        #endif
+    }
+
+    /// A long answer streaming: scrolled up mid-stream, the chat stays
+    /// where the person put it while words keep coming below, and Jump to
+    /// latest shows; tapped, the chat goes to the end and follows again.
+    func testCopilotFollowsOnlyAtTheEnd() throws {
+        try requireStandin()
+        #if os(macOS)
+        throw XCTSkip("the Mac's chat follows the same model; the swipe is the phone's")
+        #else
+        executionTimeAllowance = 300
+        launch(reset: true)
+        signIn("demo", "demo")
+        wait("home")
+        // A first long answer in full, so the chat is taller than the
+        // screen at every text size; then a second one, slow.
+        _ = standinCall("POST", "/standin/copilot", #"{"delay_ms":5}"#)
+        tap("copilot.open")
+        ask("Write a long note")
+        _ = standinCall("POST", "/standin/copilot", #"{"delay_ms":250}"#)
+        let field = element("copilot.field")
+        field.tap()
+        field.typeText("One more long note")
+        tap("copilot.send")
+        wait("copilot.stop")
+        Thread.sleep(forTimeInterval: 2)
+        drag(by: 300)
+        Thread.sleep(forTimeInterval: 1)
+        // The first turn (question and answer): its top moves only when
+        // the chat scrolls.
+        let question = element("copilot.turn")
+        XCTAssertTrue(question.waitForExistence(timeout: 10), "the turn is not in view after scrolling up")
+        let before = question.frame.minY
+        wait("copilot.jump", timeout: 15)
+        Thread.sleep(forTimeInterval: 3)
+        XCTAssertTrue(element("copilot.stop").exists, "the answer finished before the check")
+        XCTAssertEqual(question.frame.minY, before, accuracy: 2, "the chat moved while the person read above")
+        shot("copilot", "09-scrolled-up")
+        tap("copilot.jump")
+        XCTAssertTrue(element("copilot.jump").waitForNonExistence(timeout: 10), "Jump to latest stayed")
+        // Following again: while words still come, Jump to latest does
+        // not come back (it shows whenever words arrive below a chat that
+        // does not follow).
+        Thread.sleep(forTimeInterval: 3)
+        if element("copilot.stop").exists {
+            XCTAssertFalse(element("copilot.jump").exists, "the chat did not follow after Jump to latest")
+        }
+        shot("copilot", "10-following")
+        _ = standinCall("POST", "/standin/copilot", #"{"delay_ms":5}"#)
+        XCTAssertTrue(poll(seconds: 90) { !self.element("copilot.stop").exists }, "the answer did not finish")
+
+        // A source tapped: its sheet (number, kind, title, place) and
+        // Open, rather than opening at once.
+        let chip = app.descendants(matching: .any).matching(identifier: "copilot.source").firstMatch
+        XCTAssertTrue(chip.waitForExistence(timeout: 10), "no source under the answer")
+        scrollTo(chip)
+        chip.tap()
+        wait("copilot.source.sheet")
+        XCTAssertTrue(shownText("copilot.source.title").contains("Welcome"), shownText("copilot.source.title"))
+        shot("copilot", "11-source")
+        tap("copilot.source.open")
+        XCTAssertTrue(element("copilot.source.sheet").waitForNonExistence(timeout: 10), "the sheet stayed after Open")
         _ = standinCall("POST", "/standin/copilot", #"{"delay_ms":25}"#)
         #endif
     }
@@ -1583,7 +1672,12 @@ final class HearthUITests: XCTestCase {
         wait("shelves.sheet")
         shot("library", "04-shelves")
         #if os(iOS)
-        app.swipeDown(velocity: .fast)
+        // Its Done: on an iPad the sheet is a card in the screen's middle,
+        // where a swipe down started inside it and left it open over the
+        // shelf ("library.continue... not hittable", run 47681165196).
+        let done = app.buttons["Done"].firstMatch
+        if done.waitForExistence(timeout: 5) { done.tap() } else { app.swipeDown(velocity: .fast) }
+        XCTAssertTrue(element("shelves.sheet").waitForNonExistence(timeout: 10), "the shelves sheet closed")
         #else
         app.typeKey(.escape, modifierFlags: [])
         #endif
@@ -1681,7 +1775,10 @@ final class HearthUITests: XCTestCase {
         app.activate()
         #endif
         wait("contacts.steps.install", timeout: 30)
-        XCTAssertTrue(shownText("contacts.state").hasSuffix("Downloaded"), shownText("contacts.state"))
+        XCTAssertTrue(shownText("contacts.state").hasSuffix("Waiting to sign in"), shownText("contacts.state"))
+        // While the download waits to be installed, no second Add: each
+        // would make another password.
+        XCTAssertFalse(element("contacts.add.again").exists, "Add again while the download waits")
         shot("contacts", "05-steps")
         #if os(macOS)
         // The Mac shows its own "Profile Downloaded" alert (OK) and brings
@@ -2166,7 +2263,7 @@ final class HearthUITests: XCTestCase {
         let e = element(id)
         for _ in 0..<6 where !e.waitForExistence(timeout: 3) {
             #if os(iOS)
-            app.swipeUp()
+            scrollPlaceUp()
             #endif
         }
         if !e.exists {
@@ -2174,6 +2271,23 @@ final class HearthUITests: XCTestCase {
             XCTFail("\(id) did not appear", file: file, line: line)
         }
     }
+
+    #if os(iOS)
+    /// Scrolls the open place's list up by a swipe. On an iPad the swipe
+    /// is made in the place's column, toward its trailing side: the
+    /// screen's middle, where a plain swipe starts, lies on the Library's
+    /// row of covers (a sideways list) or by the sidebar, and at the
+    /// largest text size the place's list did not move (run 47681165196:
+    /// library.row.*, file.* never appeared).
+    private func scrollPlaceUp() {
+        guard UIDevice.current.userInterfaceIdiom == .pad else { app.swipeUp(); return }
+        let f = app.frame
+        let origin = app.coordinate(withNormalizedOffset: .zero)
+        let from = origin.withOffset(CGVector(dx: f.width * 0.85, dy: f.height * 0.75))
+        let to = origin.withOffset(CGVector(dx: f.width * 0.85, dy: f.height * 0.3))
+        from.press(forDuration: 0.05, thenDragTo: to)
+    }
+    #endif
 
     /// Scrolls until the element can be touched (at the largest text sizes
     /// rows and sidebar places lie below the fold, or above it).
@@ -2435,6 +2549,18 @@ final class HearthUITests: XCTestCase {
         #endif
     }
 
+    #if os(iOS)
+    /// An item of the menu that is open, to swipe on: an item's menu
+    /// (its Open) or the New menu (its first entries). The New menu was
+    /// not known here, so on an iPad at the largest text size, where New
+    /// folder is below the menu's fold, the swipe went to the screen
+    /// beside the menu and closed it (testChanges and testUploadConflict,
+    /// run 47558709186: "new.folder did not appear" with no menu shown).
+    private func openMenuItem() -> XCUIElement? {
+        ["action.open", "new.note", "new.capture", "new.photos"].lazy.map { self.element($0) }.first { $0.exists }
+    }
+    #endif
+
     /// A menu item or dialog button: by identifier, else by its words (the
     /// Mac's menus and alerts do not always carry identifiers).
     private func choose(_ id: String, _ label: String) {
@@ -2450,8 +2576,7 @@ final class HearthUITests: XCTestCase {
             // Those label queries over a long menu's hierarchy timed out
             // ("Failed to get matching snapshots", testChanges at xxxl, run
             // 46997554293) before the scrolling below was reached.
-            let inMenu = element("action.open")
-            if inMenu.exists {
+            if let inMenu = openMenuItem() {
                 for _ in 0..<3 {
                     inMenu.swipeUp()
                     if byID.waitForExistence(timeout: 2) { byID.tap(); return }
@@ -2471,9 +2596,9 @@ final class HearthUITests: XCTestCase {
         // A long menu at the largest text sizes scrolls; its lower items
         // exist only once they are scrolled into view.
         // Swiped on the menu itself: a swipe beside an iPad's menu closes it.
-        let inMenu = element("action.open")
+        let inMenu = openMenuItem()
         for _ in 0..<3 {
-            let target: XCUIElement = inMenu.exists ? inMenu : app
+            let target: XCUIElement = inMenu ?? app
             target.swipeUp()
             let e = id.isEmpty ? app.buttons[label].firstMatch : element(id)
             if e.waitForExistence(timeout: 2) { e.tap(); return }

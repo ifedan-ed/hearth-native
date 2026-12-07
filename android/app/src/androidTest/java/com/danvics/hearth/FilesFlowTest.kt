@@ -13,6 +13,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -52,6 +53,20 @@ class FilesFlowTest {
             // Signed in, the app opens on Home: the round actions, the recent files.
             compose.until("home")
             Device.shot("home")
+
+            // The bell: Hearth's three notifications; one marked read by a
+            // swipe, then all; Hearth has none unread after.
+            compose.onNodeWithTag("bell").performClick()
+            compose.waitUntilExactlyOneExists(hasTestTag("bell-unread:3"), WAIT)
+            Device.shot("bell")
+            compose.onNodeWithTag("bell-item:3").performTouchInput { swipeLeft() }
+            compose.waitUntilExactlyOneExists(hasTestTag("bell-read:3"), WAIT)
+            compose.onNodeWithTag("bell-read-all").performClick()
+            compose.waitUntilExactlyOneExists(hasTestTag("bell-read:1"), WAIT)
+            check(Device.web("GET", "/api/v1/notifications").second.contains("\"unread\":0")) { "Hearth still has unread notifications" }
+            Device.shot("bell-read")
+            androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+            compose.waitUntilDoesNotExist(hasTestTag("bell-sheet"), WAIT)
             compose.files()
             compose.row("Documents")
             compose.row("Welcome.txt")

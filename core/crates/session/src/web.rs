@@ -85,13 +85,33 @@ impl Session {
         Ok(())
     }
 
-    /// How many of the person's notifications are unread (the web bell's
-    /// count): the app icon's badge, which pushes set only as they are
-    /// sent and so leave standing after the notifications are read.
-    pub async fn unread_notifications(&self) -> Result<u32, Error> {
+    /// The person's newest notifications, newest first, and how many are
+    /// unread (the web bell's list and count).
+    pub async fn notifications(&self) -> Result<Notifications, Error> {
         let r = self.api.notifications().await;
         let out = self.guard(r)?;
-        Ok(u32::try_from(out.unread).unwrap_or(0))
+        Ok(Notifications {
+            items: out
+                .items
+                .into_iter()
+                .map(|n| Notification {
+                    id: n.id,
+                    kind: n.kind,
+                    subject: n.subject,
+                    link: n.link,
+                    created_at: n.created_at,
+                    read: n.read_at.is_some(),
+                })
+                .collect(),
+            unread: u32::try_from(out.unread).unwrap_or(0),
+        })
+    }
+
+    /// Marks one notification read (`id`), or every one (`None`).
+    pub async fn mark_notifications_read(&self, id: Option<i64>) -> Result<(), Error> {
+        let r = self.api.notifications_read(&types::MarkReadInputBody { id }).await;
+        self.guard(r)?;
+        Ok(())
     }
 
     /// What the server serves (asked at start, to show "Update Hearth"
@@ -119,4 +139,28 @@ pub struct ProblemReport {
     pub device: String,
     /// The person's words and the app's error kinds and codes, never names.
     pub text: String,
+}
+
+/// The person's notifications as the web's bell shows them.
+pub struct Notifications {
+    /// Newest first.
+    pub items: Vec<Notification>,
+    /// How many are unread (all of them, not only those listed).
+    pub unread: u32,
+}
+
+/// One notification.
+pub struct Notification {
+    /// Hearth's id (to mark it read).
+    pub id: i64,
+    /// What it is about (Hearth's kind: share, mention, ...).
+    pub kind: String,
+    /// Its line.
+    pub subject: String,
+    /// The path on Hearth it opens (/files/..., /talk/r/...).
+    pub link: String,
+    /// When it was made (RFC 3339).
+    pub created_at: String,
+    /// Read already.
+    pub read: bool,
 }
