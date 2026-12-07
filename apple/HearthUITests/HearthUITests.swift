@@ -554,11 +554,13 @@ final class HearthUITests: XCTestCase {
         // Select All: the answer's text, its list markers and all.
         showTop(text)
         first.press(forDuration: 1.2)
-        menu("Select All")
-        shot("select", "04-all")
-        XCTAssertEqual(copied(), Self.longAnswerText)
+        if menu("Select All") {
+            shot("select", "04-all")
+            XCTAssertEqual(copied(), Self.longAnswerText)
+        }
 
         // A link opens its folder in Files, over which the Copilot closes.
+        showTop(text)
         let link = app.links["Documents folder"].firstMatch
         XCTAssertTrue(link.waitForExistence(timeout: 10), "the answer's link is not a link")
         let limit = element("copilot.field").frame.minY - 20
@@ -612,27 +614,40 @@ final class HearthUITests: XCTestCase {
                       "the answer to \(question) did not finish")
     }
 
-    /// One of the system's edit menu's items.
-    private func menu(_ title: String) {
+    /// Taps one of the system's edit menu's items; when the menu keeps it
+    /// behind its arrow, the arrow first. A missing item fails the test
+    /// with the items the menu had, and the flow goes on.
+    @discardableResult
+    private func menu(_ title: String) -> Bool {
         let item = app.menuItems[title].firstMatch
-        if !item.waitForExistence(timeout: 5) { shot("failed", "menu-\(title)") }
-        XCTAssertTrue(item.exists, "the edit menu has no \(title)")
+        if !item.waitForExistence(timeout: 5) {
+            // The arrow is the menu's last item.
+            let items = app.menuItems.allElementsBoundByIndex
+            if let more = items.last, more.label != title, items.count > 1 { more.tap() }
+        }
+        guard item.waitForExistence(timeout: 5) else {
+            shot("failed", "menu-\(title)")
+            XCTFail("the edit menu has no \(title): \(app.menuItems.allElementsBoundByIndex.map(\.label))")
+            return false
+        }
         item.tap()
+        return true
     }
 
     /// Copies the selection with the edit menu's Copy and reads what the
-    /// pasteboard then holds: pasted into the question field (the app's
-    /// own paste, so the system asks nothing), read, and cleared again.
+    /// pasteboard then holds, as a person would: pasted into the question
+    /// field (the app's own paste, so the system asks nothing) and sent,
+    /// which also lets the keyboard go for the next gesture.
     private func copied() -> String {
-        menu("Copy")
+        guard menu("Copy") else { return "" }
         let field = element("copilot.field")
         field.tap()
         field.press(forDuration: 1.2)
-        menu("Paste")
+        guard menu("Paste") else { return "" }
         let value = field.value as? String ?? ""
-        field.press(forDuration: 1.2)
-        menu("Select All")
-        field.typeText(XCUIKeyboardKey.delete.rawValue)
+        tap("copilot.send")
+        XCTAssertTrue(poll(seconds: 90) { !element("copilot.stop").exists && element("copilot.send").exists },
+                      "the pasted question's answer did not finish")
         return value
     }
 
