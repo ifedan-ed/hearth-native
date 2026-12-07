@@ -696,6 +696,13 @@ impl Hearth {
         Ok(self.session.send_report(&report).await?)
     }
 
+    /// The person's unread notifications (the web bell's count), for the
+    /// app icon's badge: set on start and whenever the app comes to the
+    /// front, so a badge a push left goes when the notifications are read.
+    pub async fn unread_notifications(&self) -> Result<u32, CoreError> {
+        Ok(self.session.unread_notifications().await?)
+    }
+
     /// The server's API version and the oldest builds it serves.
     pub async fn native_info(&self) -> Result<NativeInfo, CoreError> {
         let i = self.session.native_info().await?;

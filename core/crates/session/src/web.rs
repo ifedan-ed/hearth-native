@@ -85,6 +85,15 @@ impl Session {
         Ok(())
     }
 
+    /// How many of the person's notifications are unread (the web bell's
+    /// count): the app icon's badge, which pushes set only as they are
+    /// sent and so leave standing after the notifications are read.
+    pub async fn unread_notifications(&self) -> Result<u32, Error> {
+        let r = self.api.notifications().await;
+        let out = self.guard(r)?;
+        Ok(u32::try_from(out.unread).unwrap_or(0))
+    }
+
     /// What the server serves (asked at start, to show "Update Hearth"
     /// before any call fails).
     pub async fn native_info(&self) -> Result<NativeInfo, Error> {

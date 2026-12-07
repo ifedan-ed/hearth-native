@@ -261,3 +261,17 @@ async fn a_web_ticket_names_the_exchange() {
     assert_eq!(t.exchange_url, format!("{}/api/v1/auth/web-ticket/exchange", s.uri()));
     assert_eq!((t.ticket.as_str(), t.expires_in, t.next.as_str()), ("t", 60, "/mail"));
 }
+
+/// The icon's badge: Hearth's count of unread notifications, as the web
+/// bell shows it.
+#[tokio::test]
+async fn unread_notifications_are_the_bells_count() {
+    let s = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api/v1/notifications"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({"items": [], "unread": 3})))
+        .mount(&s)
+        .await;
+    let (sess, _) = session(&s.uri());
+    assert_eq!(sess.unread_notifications().await.unwrap(), 3);
+}

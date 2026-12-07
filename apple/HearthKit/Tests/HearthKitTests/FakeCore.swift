@@ -104,6 +104,7 @@ final class FakeCore: HearthProtocol, @unchecked Sendable {
         return try signInAnswer.get()
     }
     func nativeInfo() async throws -> NativeInfo { NativeInfo(api: 1, minIos: 0, minMacos: 0, minAndroid: 0) }
+    func unreadNotifications() async throws -> UInt32 { 0 }
     func registerPush(token: String, apnsEnvironment: String?) async throws {
         calls.append("push \(token) \(apnsEnvironment ?? "-")")
     }
