@@ -26,10 +26,10 @@ sealed interface ReportState {
 }
 
 /**
- * Settings' Report a problem (Maintainer, 2026-12-01: one tap, no share sheet
- * first): the report goes to the Hearth the app is signed in to, which
- * keeps it 30 days for its administrators. With no network the row offers
- * the share sheet instead.
+ * Settings' Report a problem (Maintainer, 2026-12-01: no share sheet first;
+ * 2026-12-07: with a box for the person's own words): the report goes to
+ * the Hearth the app is signed in to, which keeps it 30 days for its
+ * administrators. With no network the row offers the share sheet instead.
  */
 class ProblemReporter(private val core: HearthInterface) : ViewModel() {
     private val state = MutableStateFlow<ReportState>(ReportState.Idle)
@@ -37,9 +37,15 @@ class ProblemReporter(private val core: HearthInterface) : ViewModel() {
     /** The current state. */
     val report: StateFlow<ReportState> = state.asStateFlow()
 
-    /** Sends [text] (Diagnostics' report) as from [device]. */
+    /** The last report made (the person's words and the log): what the
+     *  share sheet offers when Hearth could not be reached. */
+    var lastText: String? = null
+        private set
+
+    /** Sends [text] (the person's words and Diagnostics' report, [compose]) as from [device]. */
     fun send(device: String, text: String) {
         if (state.value == ReportState.Sending) return
+        lastText = text
         state.value = ReportState.Sending
         viewModelScope.launch {
             state.value = try {
@@ -52,4 +58,11 @@ class ProblemReporter(private val core: HearthInterface) : ViewModel() {
             }
         }
     }
+}
+
+/** The report's text: the person's [words] first (left out when they
+ *  wrote none), then the app's log. */
+fun composeReport(words: String, diagnostics: String): String {
+    val said = words.trim()
+    return if (said.isEmpty()) diagnostics else "$said\n\n$diagnostics"
 }

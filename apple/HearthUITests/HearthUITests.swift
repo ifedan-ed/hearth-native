@@ -135,6 +135,17 @@ final class HearthUITests: XCTestCase {
             connectForSync()
         }
 
+        // Report a problem: the person's words, then Send; the row says
+        // Sent and Hearth has the words with the log.
+        reveal("settings.problems.send")
+        tap("settings.problems.send")
+        type("report.words", "The list stopped scrolling")
+        shot("demo", "08-report")
+        tap("report.send")
+        wait("settings.problems.sent", timeout: 20)
+        let reports = String(decoding: standinCall("GET", "/standin/reports"), as: UTF8.self)
+        XCTAssertTrue(reports.contains("The list stopped scrolling"), "the words did not reach Hearth: \(reports.prefix(200))")
+
         reveal("settings.signout")
         press("settings.signout")
         confirmSignOut()
