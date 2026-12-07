@@ -209,6 +209,9 @@ struct SplitShell: View {
     @State private var detailPath: [String] = []
     @State private var presenter = Presenter()
     @State private var settingsShown = false
+    #if os(iOS)
+    @Environment(\.dynamicTypeSize) private var typeSize
+    #endif
 
     var body: some View {
         if let files = app.files {
@@ -250,6 +253,8 @@ struct SplitShell: View {
                 .navigationTitle(account.instanceName)
                 #if os(macOS)
                 .navigationSplitViewColumnWidth(min: 200, ideal: 240)
+                #else
+                .modifier(WideSidebar(on: typeSize.isAccessibilitySize))
                 #endif
             } detail: {
                 NavigationStack(path: $detailPath) {
@@ -724,3 +729,21 @@ struct PushedFolder: View {
             }
     }
 }
+
+#if os(iOS)
+/// At the accessibility text sizes the system's sidebar column was too
+/// narrow for one word ("Favourit", then "es" on the next line): there the
+/// column is 440 pt, which still leaves the place most of an 11-inch
+/// screen. At every other size the column is the system's own.
+private struct WideSidebar: ViewModifier {
+    let on: Bool
+
+    func body(content: Content) -> some View {
+        if on {
+            content.navigationSplitViewColumnWidth(min: 280, ideal: 440, max: 440)
+        } else {
+            content
+        }
+    }
+}
+#endif

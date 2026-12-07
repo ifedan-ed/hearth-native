@@ -1604,7 +1604,12 @@ final class HearthUITests: XCTestCase {
         wait("shelves.sheet")
         shot("library", "04-shelves")
         #if os(iOS)
-        app.swipeDown(velocity: .fast)
+        // Its Done: on an iPad the sheet is a card in the screen's middle,
+        // where a swipe down started inside it and left it open over the
+        // shelf ("library.continue... not hittable", run 47681165196).
+        let done = app.buttons["Done"].firstMatch
+        if done.waitForExistence(timeout: 5) { done.tap() } else { app.swipeDown(velocity: .fast) }
+        XCTAssertTrue(element("shelves.sheet").waitForNonExistence(timeout: 10), "the shelves sheet closed")
         #else
         app.typeKey(.escape, modifierFlags: [])
         #endif
@@ -2190,7 +2195,7 @@ final class HearthUITests: XCTestCase {
         let e = element(id)
         for _ in 0..<6 where !e.waitForExistence(timeout: 3) {
             #if os(iOS)
-            app.swipeUp()
+            scrollPlaceUp()
             #endif
         }
         if !e.exists {
@@ -2198,6 +2203,23 @@ final class HearthUITests: XCTestCase {
             XCTFail("\(id) did not appear", file: file, line: line)
         }
     }
+
+    #if os(iOS)
+    /// Scrolls the open place's list up by a swipe. On an iPad the swipe
+    /// is made in the place's column, toward its trailing side: the
+    /// screen's middle, where a plain swipe starts, lies on the Library's
+    /// row of covers (a sideways list) or by the sidebar, and at the
+    /// largest text size the place's list did not move (run 47681165196:
+    /// library.row.*, file.* never appeared).
+    private func scrollPlaceUp() {
+        guard UIDevice.current.userInterfaceIdiom == .pad else { app.swipeUp(); return }
+        let f = app.frame
+        let origin = app.coordinate(withNormalizedOffset: .zero)
+        let from = origin.withOffset(CGVector(dx: f.width * 0.85, dy: f.height * 0.75))
+        let to = origin.withOffset(CGVector(dx: f.width * 0.85, dy: f.height * 0.3))
+        from.press(forDuration: 0.05, thenDragTo: to)
+    }
+    #endif
 
     /// Scrolls until the element can be touched (at the largest text sizes
     /// rows and sidebar places lie below the fold, or above it).
@@ -2459,6 +2481,18 @@ final class HearthUITests: XCTestCase {
         #endif
     }
 
+    #if os(iOS)
+    /// An item of the menu that is open, to swipe on: an item's menu
+    /// (its Open) or the New menu (its first entries). The New menu was
+    /// not known here, so on an iPad at the largest text size, where New
+    /// folder is below the menu's fold, the swipe went to the screen
+    /// beside the menu and closed it (testChanges and testUploadConflict,
+    /// run 47558709186: "new.folder did not appear" with no menu shown).
+    private func openMenuItem() -> XCUIElement? {
+        ["action.open", "new.note", "new.capture", "new.photos"].lazy.map { self.element($0) }.first { $0.exists }
+    }
+    #endif
+
     /// A menu item or dialog button: by identifier, else by its words (the
     /// Mac's menus and alerts do not always carry identifiers).
     private func choose(_ id: String, _ label: String) {
@@ -2474,8 +2508,7 @@ final class HearthUITests: XCTestCase {
             // Those label queries over a long menu's hierarchy timed out
             // ("Failed to get matching snapshots", testChanges at xxxl, run
             // 46997554293) before the scrolling below was reached.
-            let inMenu = element("action.open")
-            if inMenu.exists {
+            if let inMenu = openMenuItem() {
                 for _ in 0..<3 {
                     inMenu.swipeUp()
                     if byID.waitForExistence(timeout: 2) { byID.tap(); return }
@@ -2495,9 +2528,9 @@ final class HearthUITests: XCTestCase {
         // A long menu at the largest text sizes scrolls; its lower items
         // exist only once they are scrolled into view.
         // Swiped on the menu itself: a swipe beside an iPad's menu closes it.
-        let inMenu = element("action.open")
+        let inMenu = openMenuItem()
         for _ in 0..<3 {
-            let target: XCUIElement = inMenu.exists ? inMenu : app
+            let target: XCUIElement = inMenu ?? app
             target.swipeUp()
             let e = id.isEmpty ? app.buttons[label].firstMatch : element(id)
             if e.waitForExistence(timeout: 2) { e.tap(); return }
