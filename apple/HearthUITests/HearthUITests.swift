@@ -660,9 +660,11 @@ final class HearthUITests: XCTestCase {
     /// with room below it for a drag.
     private func showTop(_ e: XCUIElement) {
         for _ in 0..<40 {
-            // Far above (the largest text sizes), or dropped by the lazy
-            // list: a whole swipe towards the chat's start.
-            guard e.exists, e.frame.minY > -400 else {
+            // Far above (the largest text sizes), or out of the lazy
+            // list's laid-out rows (its frame is then infinite, and it lies
+            // above: the steps here only ever look back up the chat): a
+            // whole swipe towards the chat's start.
+            guard e.exists, e.frame.minY.isFinite, e.frame.minY > -400 else {
                 app.swipeDown()
                 continue
             }
