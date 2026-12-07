@@ -576,6 +576,10 @@ final class HearthUITests: XCTestCase {
         measure(metrics: [XCTOSSignpostMetric.scrollingAndDecelerationMetric], options: options) {
             turns.swipeDown(velocity: .fast)
             turns.swipeUp(velocity: .fast)
+            // The deceleration ends inside its round: one still running
+            // as the round closed was counted in the next, and the rounds'
+            // counts then differed (a failure of the measurement).
+            Thread.sleep(forTimeInterval: 2)
         }
         shot("select", "07-scrolled")
         _ = standinCall("POST", "/standin/copilot", #"{"delay_ms":25}"#)
