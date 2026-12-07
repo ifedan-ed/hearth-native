@@ -16,6 +16,9 @@ import com.danvics.hearth.core.CopilotThread
 import com.danvics.hearth.core.CopilotTurn
 import com.danvics.hearth.core.CopilotUpdate
 import com.danvics.hearth.core.CoreException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -31,6 +34,10 @@ import kotlinx.coroutines.launch
  * call hands over everything that arrived since the last, so the turn
  * is drawn once per update and never falls behind a fast model. When it
  * ends, the chat as Hearth keeps it replaces the streamed turn.
+ *
+ * While a chat is open, turns made on the person's other devices are
+ * heard of on Hearth's live event stream (the core's watch) and the chat
+ * is read again, so the next question is asked after them.
  *
  * [onTaken] is told when an update has been taken (the screen's span
  * for "streamed text drawn within a frame" ends at its next frame).
@@ -93,6 +100,9 @@ class CopilotModel(
      *  and an older turn's updates are no longer taken here. */
     private var following = 0
 
+    /** The watch for turns made elsewhere, while a chat is open. */
+    private var watching: Job? = null
+
     init {
         reload()
         refresh()
@@ -124,6 +134,7 @@ class CopilotModel(
     /** Opens chat [id]: its turns from the device at once, Hearth's behind. */
     fun open(id: Long) {
         if (chat == id) return
+        watch()
         following++
         writing = false
         chat = id
@@ -159,6 +170,32 @@ class CopilotModel(
     fun close() {
         chat = null
         summary = null
+        watching?.cancel()
+        watching = null
+    }
+
+    /** Follows the live event stream while a chat is open: a turn made on
+     *  another device in the chat shown (or events missed while the
+     *  stream was down: 0) reads the chat again, unless this device is
+     *  writing. */
+    private fun watch() {
+        if (watching != null) return
+        val w = core.watch()
+        watching = viewModelScope.launch {
+            while (true) {
+                try {
+                    val changed = w.changed()
+                    val id = chat ?: continue
+                    if (id == 0L || (changed != 0L && changed != id) || writing) continue
+                    val fresh = core.refreshThread(id)
+                    if (chat == id && !writing) show(fresh)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: CoreException) {
+                    delay(5_000)
+                }
+            }
+        }
     }
 
     private fun show(t: CopilotThread?) {
@@ -187,6 +224,7 @@ class CopilotModel(
         if (q.isEmpty() || writing) return
         val id = chat ?: 0L
         if (chat == null) newChat()
+        watch()
         val files = attached
         attached = emptyList()
         start {
