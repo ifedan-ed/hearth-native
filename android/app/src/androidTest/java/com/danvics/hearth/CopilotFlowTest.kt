@@ -258,8 +258,11 @@ class CopilotFlowTest {
             instrumentation.runOnMainSync { text = clipboard.primaryClip?.getItemAt(0)?.text?.toString().orEmpty() }
             return text
         }
-        // Nothing reads the clipboard before the gesture: with a read just
-        // before it, the selection came without its handles and menu.
+        // The window in touch mode, as a finger leaves it: the rule's
+        // touches go to the views directly and leave the mode as the
+        // flow's taps through semantics left it (off), and Compose gives a
+        // selection made out of touch mode no handles and no menu.
+        instrumentation.setInTouchMode(true)
         select()
         // The selection with its handles and menu, settled: they come a
         // moment after the finger lifts (a screen taken at once showed
