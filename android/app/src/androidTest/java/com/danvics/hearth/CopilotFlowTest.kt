@@ -203,7 +203,9 @@ class CopilotFlowTest {
             compose.row("Contract.pdf")
             Device.shot("copilot-select-link-opened")
 
-            // A longer chat: two more answers, then scrolled through and back.
+            // A longer chat: two more answers, then scrolled through and back
+            // (the Copilot's button leads Files' top, not the folder).
+            repeat(3) { if (!shown("copilot")) { Device.readShell("input keyevent KEYCODE_BACK"); compose.waitForIdle() } }
             compose.until("copilot")
             compose.onNodeWithTag("copilot").performClick()
             ask("Write a long note again")
