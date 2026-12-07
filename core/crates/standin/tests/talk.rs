@@ -409,6 +409,11 @@ async fn standard_room_end_to_end() {
     .await;
     let call = talk.start_call(alone, false).await.unwrap();
     assert_eq!(call.key.len(), 32);
+    // Hearth tells a call's start to every member's live stream, the
+    // starter's own included: a call started here never rings here.
+    until("the call's start told", || talk.room(alone).unwrap().unwrap().call.is_some()).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(told.invites.lock().unwrap().is_empty(), "a call started here rang here");
     talk.left_call(call.call_id);
 
     // The Encrypted group beside it still seals (the stand-in refuses an

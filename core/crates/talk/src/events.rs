@@ -12,7 +12,7 @@ use crate::{Result, Talk};
 use hearth_core_api::{Error as ApiError, types};
 use hearth_core_store::now_ms;
 use serde::Deserialize;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -38,6 +38,10 @@ pub(crate) struct Live {
     /// The calls this device is in: call id -> (room, the call notice's
     /// seq, the key's place now).
     pub(crate) joined: HashMap<i64, (i64, i64, u32)>,
+    /// Rooms where this device is starting a call now: Hearth tells the
+    /// call's start to every member's live stream, the starter's own
+    /// included, possibly before the start's answer is back.
+    pub(crate) starting: HashSet<i64>,
 }
 
 /// A `talk` event's data (Hearth's internal/talk event).
@@ -203,7 +207,7 @@ impl Talk {
                 let active = c.ended_at.is_none();
                 let json = serde_json::to_string(&c).ok().filter(|_| active);
                 self.store.set_talk_call(c.room, json.as_deref())?;
-                if ev.ring && active && c.started_by != self.me {
+                if ev.ring && active && !self.started_here(&c) {
                     let caller_name = self
                         .store
                         .talk_people()?
@@ -231,6 +235,15 @@ impl Talk {
             _ => {}
         }
         Ok(())
+    }
+
+    /// The call is this person's own or this device's: it never rings
+    /// here. Started by me (on any device), or by this device (being
+    /// started in its room, or already joined), whatever the event says
+    /// of its starter.
+    fn started_here(&self, c: &types::TalkCall) -> bool {
+        let live = self.lock_live();
+        c.started_by == self.me || live.starting.contains(&c.room) || live.joined.contains_key(&c.id)
     }
 
     /// Reads the list again in the background.

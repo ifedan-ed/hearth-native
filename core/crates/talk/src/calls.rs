@@ -90,8 +90,15 @@ impl Talk {
             ..Default::default()
         };
         let seq = self.send_notice(room, 0, &payload).await?;
-        let j = self.api.talk_call_start(room, &types::TalkCallStartInputBody { seq, video }).await?;
-        self.lock_live().joined.insert(j.call.id, (room, seq, 0));
+        // Marked as starting here until Hearth answers, so its own ring
+        // (told to this device's live stream too) never rings here.
+        self.lock_live().starting.insert(room);
+        let started = self.api.talk_call_start(room, &types::TalkCallStartInputBody { seq, video }).await;
+        let mut live = self.lock_live();
+        live.starting.remove(&room);
+        let j = started?;
+        live.joined.insert(j.call.id, (room, seq, 0));
+        drop(live);
         Ok(joined(j, room, raw, 0))
     }
 

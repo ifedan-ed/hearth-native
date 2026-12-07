@@ -111,7 +111,10 @@ final class CallCenter: NSObject {
     /// A call coming in while the app runs (Talk's call_incoming): the
     /// system's incoming call screen.
     private func incoming(_ invite: IncomingCall) {
-        guard let provider, current == nil else { return }
+        // One call at a time: never while a call of this device's own is
+        // being started or is on (the core already leaves out calls this
+        // person or device started).
+        guard let provider, current == nil, app.call == nil else { return }
         let uuid = UUID()
         current = (uuid, invite.roomId, invite.video, invite.callerName)
         pending = invite
