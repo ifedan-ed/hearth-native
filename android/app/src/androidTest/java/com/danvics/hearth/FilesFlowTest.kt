@@ -159,6 +159,11 @@ class FilesFlowTest {
                 connect(scenario)
             } else {
                 compose.waitUntilDoesNotExist(hasTestTag("connect"), WAIT)
+                // The Calendar link above left the activity holding the
+                // link's intent; on tablets connect's way back from the
+                // browser gives it the launcher's again, here this does.
+                Device.launcherStart()
+                compose.waitUntilExactlyOneExists(hasTestTag("settings"), WAIT)
             }
 
             // Report a problem: one tap, and the row says Sent.
