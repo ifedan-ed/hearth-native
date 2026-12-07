@@ -271,6 +271,10 @@ struct NewGroupView: View {
         }
         .listStyle(.plain)
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always))
+        // Create stays in view while people are searched: on iPhone the
+        // search otherwise takes the bar, and Create showed only after
+        // the search was closed.
+        .searchPresentationToolbarBehavior(.avoidHidingContent)
         .navigationTitle("New group")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
