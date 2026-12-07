@@ -11,6 +11,9 @@
 	<array>
 		<string>$(HEARTH_APP_GROUP)</string>
 	</array>
+	<!-- Hearth's notifications, straight from Hearth (APNs). -->
+	<key>aps-environment</key>
+	<string>$(HEARTH_APNS_ENVIRONMENT)</string>
 	<key>com.apple.developer.associated-domains</key>
 	<array>
 		<string>webcredentials:$(HEARTH_HOST)</string>

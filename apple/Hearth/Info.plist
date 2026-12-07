@@ -34,6 +34,9 @@
 	<array>
 		<string>com.danvics.hearth.refresh</string>
 	</array>
+	<!-- APNs' environment of this build, sent with the device's token. -->
+	<key>HearthApnsEnvironment</key>
+	<string>$(HEARTH_APNS_ENVIRONMENT)</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>fetch</string>

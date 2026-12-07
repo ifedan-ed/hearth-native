@@ -33,6 +33,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Button
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledIconButton
@@ -279,6 +281,9 @@ private fun TurnView(model: CopilotModel, t: CopilotTurn, isLast: Boolean, onLin
     // The turn being written: a stream's update ends its span as its frame
     // is drawn (the item's own layer; the list's draw does not run again).
     val drawn = if (isLast) Modifier.drawWithContent { drawContent(); Timings.end(CopilotModel.DRAWN_SPAN) } else Modifier
+    // A citation tapped: its source in a small sheet, with Open.
+    var source by remember { mutableStateOf<CopilotSource?>(null) }
+    source?.let { s -> SourceSheet(s, onOpen = { source = null; if (s.link.isNotEmpty()) onLink(s.link) }, onDismiss = { source = null }) }
     Column(Modifier.fillMaxWidth().then(drawn).testTag("copilot-turn"), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         // The question, on the trailing side.
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
@@ -307,7 +312,7 @@ private fun TurnView(model: CopilotModel, t: CopilotTurn, isLast: Boolean, onLin
             }
         }
         val actions = MdActions(
-            onCite = { n -> sourceOf(t, n)?.link?.takeIf { it.isNotEmpty() }?.let(onLink) },
+            onCite = { n -> source = sourceOf(t, n) },
             onLink = onLink,
         )
         t.parts.forEach { p ->
@@ -315,7 +320,7 @@ private fun TurnView(model: CopilotModel, t: CopilotTurn, isLast: Boolean, onLin
                 is CopilotPart.Activity -> if (steps == CopilotSteps.LISTED) ListedSteps(p, t.live) { model.summary = t.key }
                 is CopilotPart.Answer -> {
                     MdBlocks(p.blocks, actions, Modifier.testTag("copilot-answer"))
-                    if (p.cited.isNotEmpty()) Sources(p.cited, onLink)
+                    if (p.cited.isNotEmpty()) Sources(p.cited) { source = it }
                 }
                 is CopilotPart.Card -> ResultCard(p.card, model, onLink)
                 is CopilotPart.Proposal -> ProposalCard(p.proposal, enabled = !model.writing) { yes -> model.decide(t.key, p.proposal.id, yes) }
@@ -368,20 +373,60 @@ private fun ListedSteps(p: CopilotPart.Activity, live: Boolean, onOpen: () -> Un
     }
 }
 
-/** The sources an answer cites, as chips in the order cited; a tap opens
- *  the file in the app (or the page). */
+/** The sources an answer cites, as chips in the order cited; a tap shows
+ *  the source ([SourceSheet]), as a citation's number does. */
 @Composable
-private fun Sources(cited: List<CopilotSource>, onLink: (String) -> Unit) {
+private fun Sources(cited: List<CopilotSource>, onShow: (CopilotSource) -> Unit) {
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         cited.forEach { s ->
             AssistChip(
-                onClick = { if (s.link.isNotEmpty()) onLink(s.link) },
+                onClick = { onShow(s) },
                 label = { Text("${s.n}  ${s.title}", maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 220.dp)) },
                 leadingIcon = { Icon(painterResource(if (s.kind == "web") R.drawable.ic_globe else R.drawable.ic_file), null, Modifier.size(16.dp)) },
                 modifier = Modifier.testTag("copilot-source"),
             )
         }
     }
+}
+
+/**
+ * A cited source, before it opens (Maintainer, 2026-12-07, as the web's card:
+ * a tap on a citation no longer opens at once): its number and kind, its
+ * title, where it is, and Open.
+ */
+@Composable
+private fun SourceSheet(s: CopilotSource, onOpen: () -> Unit, onDismiss: () -> Unit) {
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 24.dp).testTag("copilot-source-sheet"),
+            verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(painterResource(if (s.kind == "web") R.drawable.ic_globe else R.drawable.ic_file), null, Modifier.size(18.dp))
+                Text("${s.n}  ${stringResource(kindName(s.kind))}", style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Text(s.title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.testTag("copilot-source-title"))
+            if (s.detail.isNotEmpty()) Text(s.detail, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Button(onClick = onOpen, enabled = s.link.isNotEmpty(), modifier = Modifier.fillMaxWidth().testTag("copilot-source-open")) {
+                Text(stringResource(R.string.open))
+            }
+        }
+    }
+}
+
+/** A source's kind in a word, as the web's list names it. */
+private fun kindName(kind: String): Int = when (kind) {
+    "file" -> R.string.copilot_kind_file
+    "folder" -> R.string.copilot_kind_folder
+    "mail" -> R.string.copilot_kind_mail
+    "event" -> R.string.copilot_kind_event
+    "contact" -> R.string.copilot_kind_contact
+    "task" -> R.string.copilot_kind_task
+    "page" -> R.string.copilot_kind_page
+    "item" -> R.string.copilot_kind_item
+    "board", "card" -> R.string.copilot_kind_board
+    "web" -> R.string.copilot_kind_web
+    "paper" -> R.string.copilot_kind_paper
+    else -> R.string.copilot_kind_source
 }
 
 private fun sourceOf(t: CopilotTurn, n: Int): CopilotSource? =

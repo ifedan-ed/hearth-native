@@ -60,6 +60,17 @@ struct HearthApp: App {
                     .task(id: UpdateMoment(active: phase == .active, account: app.account?.userId)) {
                         app.setBadge = { count in try? await UNUserNotificationCenter.current().setBadgeCount(Int(count)) }
                         guard phase == .active else { return }
+                        #if os(iOS)
+                        // Hearth's own notifications: the token given to
+                        // Hearth at every start, sign-in and return.
+                        if app.account != nil {
+                            HearthPush.start { token in
+                                Task { try? await app.core.registerPush(token: token, apnsEnvironment: HearthPush.environment) }
+                            }
+                        } else {
+                            HearthPush.stop()
+                        }
+                        #endif
                         if let bell = app.bell {
                             await bell.load()
                         } else if app.account == nil {

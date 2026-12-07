@@ -706,6 +706,20 @@ final class HearthUITests: XCTestCase {
         XCTAssertTrue(element("copilot.jump").waitForNonExistence(timeout: 10), "Jump to latest stayed")
         XCTAssertTrue(poll(seconds: 10) { !question.exists || question.frame.minY < before - 50 }, "the chat did not go to the end")
         shot("copilot", "10-following")
+        _ = standinCall("POST", "/standin/copilot", #"{"delay_ms":5}"#)
+        XCTAssertTrue(poll(seconds: 90) { !self.element("copilot.stop").exists }, "the answer did not finish")
+
+        // A source tapped: its sheet (number, kind, title, place) and
+        // Open, rather than opening at once.
+        let chip = app.descendants(matching: .any).matching(identifier: "copilot.source").firstMatch
+        XCTAssertTrue(chip.waitForExistence(timeout: 10), "no source under the answer")
+        scrollTo(chip)
+        chip.tap()
+        wait("copilot.source.sheet")
+        XCTAssertTrue(shownText("copilot.source.title").contains("Welcome"), shownText("copilot.source.title"))
+        shot("copilot", "11-source")
+        tap("copilot.source.open")
+        XCTAssertTrue(element("copilot.source.sheet").waitForNonExistence(timeout: 10), "the sheet stayed after Open")
         _ = standinCall("POST", "/standin/copilot", #"{"delay_ms":25}"#)
         #endif
     }

@@ -122,11 +122,16 @@ class CopilotFlowTest {
             Device.shot("copilot-chats")
             if (phone) Device.readShell("input keyevent 4")
 
-            // A source chip opens the file in Files.
+            // A source chip shows its sheet (number, kind, title, place);
+            // its Open opens the file in Files.
             compose.waitUntil(WAIT) { shown("copilot-source") }
             // The chips follow the answer, below the screen's end.
             compose.onNodeWithTag("copilot-turns").performScrollToNode(hasTestTag("copilot-source"))
             compose.onAllNodes(hasTestTag("copilot-source")).onFirst().performClick()
+            compose.until("copilot-source-sheet")
+            check(shown("copilot-field")) { "the source opened at once" }
+            Device.shot("copilot-source-sheet")
+            compose.onNodeWithTag("copilot-source-open").performClick()
             compose.waitUntil(WAIT) { !shown("copilot-field") }
             Device.shot("copilot-source-opened")
 

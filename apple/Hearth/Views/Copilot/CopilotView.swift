@@ -301,6 +301,8 @@ private struct TurnView: View {
     let isLast: Bool
     let link: (String) -> Void
     @Environment(\.colours) private var colours
+    /// A citation tapped: its source in a small sheet, with Open.
+    @State private var source: CopilotSource?
 
     var body: some View {
         let steps = model.prefs.steps
@@ -326,6 +328,9 @@ private struct TurnView: View {
         // could not tell it apart).
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("copilot.turn")
+        .sheet(item: $source) { s in
+            SourceSheet(source: s) { link(s.link) }
+        }
     }
 
     private var answered: Bool {
@@ -363,14 +368,14 @@ private struct TurnView: View {
             // SwiftUI's text, which takes each new word without redoing
             // the whole answer's layout.
             MdBlocksView(blocks: blocks, actions: MdActions(cite: { n in
-                if let s = cited.first(where: { Int($0.n) == n }), !s.link.isEmpty { link(s.link) }
+                source = cited.first(where: { Int($0.n) == n })
             }, link: link), selectable: !turn.live)
             // A container, so the answer's links and tables keep their
             // own identities under "copilot.answer" (on its own the
             // identifier was stamped on every block of the answer).
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("copilot.answer")
-            if !cited.isEmpty { Sources(cited: cited, link: link) }
+            if !cited.isEmpty { Sources(cited: cited) { source = $0 } }
         case .card(let card):
             ResultCardView(card: card, model: model, link: link)
         case .proposal(let proposal):
@@ -445,18 +450,18 @@ private struct ListedSteps: View {
     }
 }
 
-/// The sources an answer cites, as chips in the order cited; a tap opens
-/// the file in the app (or the page).
+/// The sources an answer cites, as chips in the order cited; a tap shows
+/// the source (SourceSheet), as a citation's number does.
 private struct Sources: View {
     let cited: [CopilotSource]
-    let link: (String) -> Void
+    let show: (CopilotSource) -> Void
     @Environment(\.colours) private var colours
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 6) {
                 ForEach(cited, id: \.n) { s in
-                    Button { if !s.link.isEmpty { link(s.link) } } label: {
+                    Button { show(s) } label: {
                         HStack(spacing: 6) {
                             Image(s.kind == "web" ? "ic_globe" : "ic_file").resizable().frame(width: 14, height: 14)
                             Text("\(s.n)  \(s.title)").font(.footnote).lineLimit(1)
@@ -468,6 +473,66 @@ private struct Sources: View {
                     .accessibilityIdentifier("copilot.source")
                 }
             }
+        }
+    }
+}
+
+/// A source is shown by its number (one per source in an answer).
+extension CopilotSource: @retroactive Identifiable {
+    public var id: UInt32 { n }
+}
+
+/// A cited source, before it opens (Maintainer, 2026-12-07, as the web's
+/// card: a tap on a citation no longer opens at once): its number and
+/// kind, its title, where it is, and Open.
+private struct SourceSheet: View {
+    let source: CopilotSource
+    let open: () -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label {
+                Text("\(source.n)  \(Self.kindName(source.kind))").font(.subheadline).foregroundStyle(.secondary)
+            } icon: {
+                Image(source.kind == "web" ? "ic_globe" : "ic_file")
+            }
+            Text(source.title).font(.headline)
+                .accessibilityIdentifier("copilot.source.title")
+            if !source.detail.isEmpty {
+                Text(source.detail).font(.subheadline).foregroundStyle(.secondary)
+            }
+            Button {
+                dismiss()
+                open()
+            } label: {
+                Text("Open").frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            .disabled(source.link.isEmpty)
+            .accessibilityIdentifier("copilot.source.open")
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .presentationDetents([.medium, .large])
+        .accessibilityIdentifier("copilot.source.sheet")
+    }
+
+    /// The source's kind in a word, as the web's list names it.
+    static func kindName(_ kind: String) -> String {
+        switch kind {
+        case "file": "File"
+        case "folder": "Folder"
+        case "mail": "Mail"
+        case "event": "Event"
+        case "contact": "Contact"
+        case "task": "Task"
+        case "page": "Space page"
+        case "item": "Row"
+        case "board", "card": "Board"
+        case "web": "Web"
+        case "paper": "Paper"
+        default: "Source"
         }
     }
 }
