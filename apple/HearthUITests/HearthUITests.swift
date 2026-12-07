@@ -1655,7 +1655,7 @@ final class HearthUITests: XCTestCase {
         let alert = app.alerts.firstMatch
         XCTAssertTrue(alert.waitForExistence(timeout: 10), "no Go to page")
         alert.textFields.firstMatch.typeText("2")
-        alert.buttons["Go"].tap()
+        alert.buttons["Go"].firstMatch.tap()
         // The page turned to is Hearth's reading place once the screen closes.
         Thread.sleep(forTimeInterval: 2)
         tap("pdf.close")
