@@ -94,7 +94,7 @@ struct ContactsSetupTests {
         core.davStates[42] = .used
         await setup.refresh()
         #expect(setup.state == .added && core.davStates[41] == .gone)
-        #expect(store.values["contacts-setup.1.previous-id"] == nil)
+        #expect(store.values["contacts-setup.1.kept-ids"] == nil)
     }
 
     @Test func aFailedReplacementKeepsTheInstalledProfile() async {
@@ -160,13 +160,60 @@ struct ContactsSetupTests {
         #expect(setup.state == .notAdded && store.values["contacts-setup.1.password-id"] == nil)
     }
 
-    @Test func addingAgainRevokesTheUninstalledOne() async {
+    /// While the download waits to be installed, Add makes no new
+    /// password; once its address has run out, a new download keeps the
+    /// earlier password (it may be the installed one) until the new one
+    /// signs in.
+    @Test func addingAgainKeepsTheEarlierPasswordUntilTheNewOneSignsIn() async {
         let setup = model()
         let opener = RecordingOpener()
-        await setup.add(deviceName: "iPad", opener: opener)
-        await setup.add(deviceName: "iPad", opener: opener)
-        #expect(core.calls == ["dav profile iPad 41", "dav revoke 41", "dav profile iPad 42"])
+        let start = Date()
+        await setup.add(deviceName: "iPad", opener: opener, now: start)
+        await setup.add(deviceName: "iPad", opener: opener, now: start.addingTimeInterval(60))
+        #expect(core.calls == ["dav profile iPad 41"], "a second Add while the download waits")
+        await setup.add(deviceName: "iPad", opener: opener, now: start.addingTimeInterval(601))
+        #expect(core.calls == ["dav profile iPad 41", "dav profile iPad 42"], "nothing revoked")
         #expect(store.values["contacts-setup.1.password-id"] == "42" && opener.opened.count == 2)
+        core.davStates[42] = .used
+        await setup.refresh()
+        #expect(setup.state == .added && core.calls.last == "dav revoke 41")
+    }
+
+    /// Maintainer's loop (2026-12-07): the installed profile signed in, a new
+    /// profile made, Hearth Mail refused its password so it never signed
+    /// in, and Add was tapped five times. Now: one new password, and the
+    /// installed profile's never revoked.
+    @Test func repeatedAddsNeverRevokeTheInstalledPassword() async {
+        let setup = model()
+        await setup.add(deviceName: "iPhone", opener: RecordingOpener())
+        core.davStates[41] = .used
+        await setup.refresh()
+        #expect(setup.state == .added)
+        let start = Date()
+        for i in 0..<6 {
+            await setup.add(deviceName: "iPhone", opener: RecordingOpener(), now: start.addingTimeInterval(Double(i * 30)))
+            await setup.refresh()
+        }
+        #expect(setup.state == .downloaded)
+        #expect(core.calls.filter { $0.hasPrefix("dav profile") }.count == 2, "\(core.calls)")
+        #expect(!core.calls.contains { $0.hasPrefix("dav revoke") }, "\(core.calls)")
+        #expect(core.davStates[41] == .used)
+        // Removing the setup revokes both.
+        await setup.remove()
+        #expect(core.davStates[41] == .gone && core.davStates[42] == .gone)
+    }
+
+    /// A build before this kept the replaced password as "previous-id":
+    /// it is kept, and revoked once the newer one signs in.
+    @Test func anEarlierBuildsReplacedPasswordIsKept() async {
+        store.values["contacts-setup.1.password-id"] = "42"
+        store.values["contacts-setup.1.previous-id"] = "41"
+        core.davStates[41] = .used
+        core.davStates[42] = .used
+        let setup = model()
+        await setup.refresh()
+        #expect(setup.state == .added && core.davStates[41] == .gone)
+        #expect(store.values["contacts-setup.1.previous-id"] == nil)
     }
 
     /// Nothing revokes the link's password before Safari has fetched it:

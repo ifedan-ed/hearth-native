@@ -1681,7 +1681,10 @@ final class HearthUITests: XCTestCase {
         app.activate()
         #endif
         wait("contacts.steps.install", timeout: 30)
-        XCTAssertTrue(shownText("contacts.state").hasSuffix("Downloaded"), shownText("contacts.state"))
+        XCTAssertTrue(shownText("contacts.state").hasSuffix("Waiting to sign in"), shownText("contacts.state"))
+        // While the download waits to be installed, no second Add: each
+        // would make another password.
+        XCTAssertFalse(element("contacts.add.again").exists, "Add again while the download waits")
         shot("contacts", "05-steps")
         #if os(macOS)
         // The Mac shows its own "Profile Downloaded" alert (OK) and brings
