@@ -1354,7 +1354,12 @@ final class HearthUITests: XCTestCase {
         wait("shelves.sheet")
         shot("library", "04-shelves")
         #if os(iOS)
-        app.swipeDown(velocity: .fast)
+        // Its Done: on an iPad the sheet is a card in the screen's middle,
+        // where a swipe down started inside it and left it open over the
+        // shelf ("library.continue... not hittable", run 47681165196).
+        let done = app.buttons["Done"].firstMatch
+        if done.waitForExistence(timeout: 5) { done.tap() } else { app.swipeDown(velocity: .fast) }
+        XCTAssertTrue(element("shelves.sheet").waitForNonExistence(timeout: 10), "the shelves sheet closed")
         #else
         app.typeKey(.escape, modifierFlags: [])
         #endif
@@ -1937,7 +1942,7 @@ final class HearthUITests: XCTestCase {
         let e = element(id)
         for _ in 0..<6 where !e.waitForExistence(timeout: 3) {
             #if os(iOS)
-            app.swipeUp()
+            scrollPlaceUp()
             #endif
         }
         if !e.exists {
@@ -1945,6 +1950,23 @@ final class HearthUITests: XCTestCase {
             XCTFail("\(id) did not appear", file: file, line: line)
         }
     }
+
+    #if os(iOS)
+    /// Scrolls the open place's list up by a swipe. On an iPad the swipe
+    /// is made in the place's column, toward its trailing side: the
+    /// screen's middle, where a plain swipe starts, lies on the Library's
+    /// row of covers (a sideways list) or by the sidebar, and at the
+    /// largest text size the place's list did not move (run 47681165196:
+    /// library.row.*, file.* never appeared).
+    private func scrollPlaceUp() {
+        guard UIDevice.current.userInterfaceIdiom == .pad else { app.swipeUp(); return }
+        let f = app.frame
+        let origin = app.coordinate(withNormalizedOffset: .zero)
+        let from = origin.withOffset(CGVector(dx: f.width * 0.85, dy: f.height * 0.75))
+        let to = origin.withOffset(CGVector(dx: f.width * 0.85, dy: f.height * 0.3))
+        from.press(forDuration: 0.05, thenDragTo: to)
+    }
+    #endif
 
     /// Scrolls until the element can be touched (at the largest text sizes
     /// rows and sidebar places lie below the fold, or above it).
