@@ -52,6 +52,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -139,17 +140,26 @@ fun ChatScreen(
     // shown asks for the next page.
     val atTop by remember { derivedStateOf { list.layoutInfo.visibleItemsInfo.lastOrNull()?.index == list.layoutInfo.totalItemsCount - 1 } }
     LaunchedEffect(atTop) { if (atTop) model.loadOlder() }
-    // A message sent, or one arriving while the newest is in view, goes to
-    // the bottom. The column keeps the item at its foot in place when
-    // several arrive at once (a bot's batch), so its index grows by the
-    // batch: whether the person was at the foot is read from that item's
-    // key (the newest before the change), not from the index alone.
-    val newest = ui.items.lastOrNull()?.id
-    var footWas by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(newest) {
-        val foot = list.layoutInfo.visibleItemsInfo.firstOrNull()?.key
-        if (list.firstVisibleItemIndex <= 2 || (footWas != null && foot == footWas)) list.scrollToItem(0)
-        footWas = newest
+    // A message sent, or one arriving while the newest was in view, goes
+    // to the bottom. Whether the newest was in view is taken from the last
+    // layout of the same items: when items arrive, the column keeps the
+    // item at its foot in place (the batch lands below it, out of view),
+    // so the layout after the change cannot say where the person was, and
+    // the effect below may run before or after that layout. The person's
+    // own scrolling changes no count, so it is what moves `following`.
+    var following by remember { mutableStateOf(true) }
+    LaunchedEffect(list) {
+        var countWas = -1
+        snapshotFlow { list.layoutInfo.let { it.totalItemsCount to (it.visibleItemsInfo.firstOrNull()?.index == 0) } }
+            .collect { (count, atFoot) ->
+                if (count == countWas) following = atFoot
+                countWas = count
+            }
+    }
+    val newestItem = ui.items.lastOrNull()
+    LaunchedEffect(newestItem?.id) {
+        val ownSend = (newestItem as? ChatItem.Bubble)?.message?.own == true
+        if (following || ownSend) list.scrollToItem(0)
     }
 
     BackHandler(enabled = ui.viewing != null) { model.view(null) }

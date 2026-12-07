@@ -92,8 +92,10 @@ class StandardRoomTest {
             compose.waitUntilAtLeastOneExists(hasTestTagPrefix("writer:") and hasAnyDescendant(hasText("CI")), 10_000)
             compose.onNodeWithTag("messages").performScrollToNode(hasTestTag("poll-option:1"))
             compose.onNodeWithTag("poll-option:1").performClick()
+            // The count's tag is inside the clickable answer, whose node
+            // merges it away: it is read in the unmerged tree.
             compose.waitUntil(20_000) {
-                runCatching { compose.onNodeWithTag("poll-votes:1").assertTextEquals("1") }.isSuccess
+                runCatching { compose.onNodeWithTag("poll-votes:1", useUnmergedTree = true).assertTextEquals("1") }.isSuccess
             }
             Shots.shot("standard-bots")
 
