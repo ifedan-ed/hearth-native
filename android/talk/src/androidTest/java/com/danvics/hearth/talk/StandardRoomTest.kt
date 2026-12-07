@@ -9,6 +9,7 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
@@ -19,6 +20,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.danvics.hearth.signin.ServerChoice
 import com.danvics.hearth.talk.app.TalkActivity
+import org.junit.Assert.assertFalse
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -49,7 +51,7 @@ class StandardRoomTest {
             compose.onNodeWithTag("password").performTextInput("demo")
             compose.onNodeWithTag("password").performImeAction()
             compose.until("row:Ben Okafor")
-            compose.waitUntilDoesNotExist(hasTestTag("standard:Ben Okafor"), 1_000)
+            assertFalse("an Encrypted chat is not marked", marked("standard:Ben Okafor"))
 
             // New chat: Encrypted unless Standard is picked; New group.
             compose.onNodeWithTag("new-chat-button").performClick()
@@ -101,10 +103,17 @@ class StandardRoomTest {
 
             // The list: the new group's mark.
             if (!Shots.wide) compose.onNodeWithTag("back").performClick()
-            compose.until("standard:Team")
+            compose.waitUntil(20_000) { marked("standard:Team") }
             Shots.shot("standard-list")
         } }
     }
+
+    /**
+     * A chat's Standard mark in the list: read in the unmerged tree, as
+     * the clickable row merges its children's tags away.
+     */
+    private fun marked(tag: String) =
+        compose.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
 
     /** A node whose test tag starts with [prefix] (a message's writer line). */
     private fun hasTestTagPrefix(prefix: String) = androidx.compose.ui.test.SemanticsMatcher("tag starts with $prefix") {
