@@ -317,7 +317,9 @@ async fn a_question_names_the_answer_seen_not_where_it_goes() {
     Mock::given(method("POST"))
         .and(path("/api/v1/copilot/send"))
         .and(wiremock::matchers::body_partial_json(serde_json::json!({"chat": 994, "seen": 1021})))
-        .respond_with(ResponseTemplate::new(200).insert_header("Content-Type", "text/event-stream").set_body_string(FILES_SSE))
+        .respond_with(
+            ResponseTemplate::new(200).insert_header("Content-Type", "text/event-stream").set_body_string(FILES_SSE),
+        )
         .mount(&server)
         .await;
     chat(&server, 994, fixture("chat-files.json")).await;
@@ -325,7 +327,8 @@ async fn a_question_names_the_answer_seen_not_where_it_goes() {
     let thread = Thread { id: 994, ..turn::from_chat(&serde_json::from_value(fixture("chat-files.json")).unwrap()) };
     assert_eq!(run::seen(&thread), 1021);
     assert_eq!(run::seen(&Thread::default()), 0);
-    let ask = Ask::Send { text: "And then?".into(), model: String::new(), attachments: vec![], seen: run::seen(&thread) };
+    let ask =
+        Ask::Send { text: "And then?".into(), model: String::new(), attachments: vec![], seen: run::seen(&thread) };
     let r = cp.start(&api, &thread, thread.turns.len(), ask).await.unwrap();
     drain(&r).await;
     let sent: Vec<serde_json::Value> = server
@@ -355,7 +358,9 @@ async fn a_watch_hears_turns_made_elsewhere_and_catches_up_after_a_drop() {
                event: copilot_chat\ndata: {\"chat\":7,\"run\":42,\"busy\":false}\n\n";
     Mock::given(method("GET"))
         .and(path("/api/v1/events"))
-        .respond_with(ResponseTemplate::new(200).insert_header("Content-Type", "text/event-stream").set_body_string(sse))
+        .respond_with(
+            ResponseTemplate::new(200).insert_header("Content-Type", "text/event-stream").set_body_string(sse),
+        )
         .mount(&server)
         .await;
     let (cp, api, _dir) = setup(&server);
