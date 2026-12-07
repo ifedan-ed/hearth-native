@@ -529,8 +529,10 @@ final class HearthUITests: XCTestCase {
         _ = standinCall("POST", "/standin/copilot", #"{"delay_ms":5}"#)
         tap("copilot.open")
         ask("Write a long note")
-        let text = element("copilot.answer.text")
-        wait("copilot.answer.text", timeout: 60)
+        // The long answer's first text: the pasted questions below get
+        // answers of their own, and a lazy list drops what is far above.
+        let text = app.textViews.matching(NSPredicate(format: "identifier == 'copilot.answer.text' AND value BEGINSWITH 'Harbour Lights'")).firstMatch
+        XCTAssertTrue(text.waitForExistence(timeout: 60), "the long answer is not selectable text")
         showTop(text)
         shot("select", "01-answer")
 
@@ -654,7 +656,13 @@ final class HearthUITests: XCTestCase {
     /// Scrolls the chat until the top of `e` is in view under the bar,
     /// with room below it for a drag.
     private func showTop(_ e: XCUIElement) {
-        for _ in 0..<12 {
+        for _ in 0..<40 {
+            // Far above (the largest text sizes), or dropped by the lazy
+            // list: a whole swipe towards the chat's start.
+            guard e.exists, e.frame.minY > -400 else {
+                app.swipeDown()
+                continue
+            }
             let y = e.frame.minY
             if y < 140 {
                 drag(by: min(200, 180 - y))
