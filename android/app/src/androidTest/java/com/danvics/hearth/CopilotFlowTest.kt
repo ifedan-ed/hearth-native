@@ -258,6 +258,10 @@ class CopilotFlowTest {
         val clipboard = instrumentation.targetContext.getSystemService(ClipboardManager::class.java)
         instrumentation.runOnMainSync { clipboard.clearPrimaryClip() }
         select()
+        // The menu comes a moment after the finger lifts; asked for at
+        // once, UI Automator's first look came before it, and its menu was
+        // then never found (a look after two seconds found it every time).
+        Thread.sleep(2000)
         val item = menu.wait(Until.findObject(By.text(Pattern.compile("(?i)copy"))), WAIT)
         if (item == null) Device.shot("failed-copy-menu")
         checkNotNull(item) { "no Copy in the selection's menu" }.click()
