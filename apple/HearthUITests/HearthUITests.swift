@@ -513,27 +513,15 @@ final class HearthUITests: XCTestCase {
     /// stand-in's long answer (core/crates/copilot/tests/fixtures/
     /// long-answer.md): a long press selects a word, a press and a drag
     /// select from it across lines, and Copy puts exactly that on the
-    /// pasteboard (read by pasting it into
-    /// the question field, as a person would). A link in the answer opens
-    /// its folder. Then a longer chat is scrolled up and down, its
-    /// scrolling's hitches measured.
+    /// pasteboard (read by pasting it into the question field, as a
+    /// person would).
     func testCopilotSelect() throws {
         try requireStandin()
         #if os(macOS)
         throw XCTSkip("the Mac selects with SwiftUI's own text")
         #else
         continueAfterFailure = true
-        launch(reset: true)
-        signIn("demo", "demo")
-        wait("home")
-        _ = standinCall("POST", "/standin/copilot", #"{"delay_ms":5}"#)
-        tap("copilot.open")
-        ask("Write a long note")
-        // The long answer's first text: the pasted questions below get
-        // answers of their own, and a lazy list drops what is far above.
-        let text = app.textViews.matching(NSPredicate(format: "identifier == 'copilot.answer.text' AND value BEGINSWITH 'Harbour Lights'")).firstMatch
-        XCTAssertTrue(text.waitForExistence(timeout: 60), "the long answer is not selectable text")
-        showTop(text)
+        let text = openLongAnswer()
         shot("select", "01-answer")
 
         // A long press on the answer's first word: that word.
@@ -552,9 +540,21 @@ final class HearthUITests: XCTestCase {
         let dragged = copied()
         XCTAssertTrue(dragged.hasPrefix("Harbour Lights\nHarbour"), "the drag copied \(dragged.debugDescription)")
         XCTAssertTrue(Self.longAnswerText.hasPrefix(dragged), "the drag copied more or other than the text: \(dragged.debugDescription)")
+        _ = standinCall("POST", "/standin/copilot", #"{"delay_ms":25}"#)
+        #endif
+    }
 
-        // A link opens its folder in Files, over which the Copilot closes.
-        showTop(text)
+    /// The long answer as selectable text keeps its link: a tap opens its
+    /// folder in Files, over which the Copilot closes. Then a chat of
+    /// three long answers is scrolled up and down, the scrolling measured
+    /// (on a device its hitches; a simulator reports the time alone).
+    func testCopilotLinkAndScroll() throws {
+        try requireStandin()
+        #if os(macOS)
+        throw XCTSkip("the Mac's answers are SwiftUI's own text")
+        #else
+        continueAfterFailure = true
+        let text = openLongAnswer()
         let link = app.links["Documents folder"].firstMatch
         XCTAssertTrue(link.waitForExistence(timeout: 10), "the answer's link is not a link")
         let limit = element("copilot.field").frame.minY - 20
@@ -563,14 +563,12 @@ final class HearthUITests: XCTestCase {
         wait("file.Contract.pdf")
         shot("select", "05-link-opened")
 
-        // A longer chat: one more answer, scrolled through and back (the
-        // Copilot's button leads Files' top, not the folder).
+        // The Copilot's button leads Files' top, not the folder.
         goBack(from: "Documents")
         tap("copilot.open")
-        // One more long answer: with the two pasted questions' answers,
-        // five turns (more ran past the lane's five minutes a test at the
-        // largest text size on GitHub's Macs).
+        XCTAssertTrue(text.waitForExistence(timeout: 10), "the chat did not come back")
         ask("Write a long note again")
+        ask("One more long note")
         shot("select", "06-long-chat")
         let turns = element("copilot.turns")
         let options = XCTMeasureOptions()
@@ -600,6 +598,23 @@ final class HearthUITests: XCTestCase {
     """
 
     #if os(iOS)
+    /// Signed in as demo, the Copilot asked for the stand-in's long
+    /// answer (written fast); its first text, its top in view.
+    private func openLongAnswer() -> XCUIElement {
+        launch(reset: true)
+        signIn("demo", "demo")
+        wait("home")
+        _ = standinCall("POST", "/standin/copilot", #"{"delay_ms":5}"#)
+        tap("copilot.open")
+        ask("Write a long note")
+        // The long answer's first text: questions asked after it get
+        // answers of their own, and a lazy list drops what is far above.
+        let text = app.textViews.matching(NSPredicate(format: "identifier == 'copilot.answer.text' AND value BEGINSWITH 'Harbour Lights'")).firstMatch
+        XCTAssertTrue(text.waitForExistence(timeout: 60), "the long answer is not selectable text")
+        showTop(text)
+        return text
+    }
+
     /// Asks the Copilot `question` and waits until the answer is done
     /// (Stop gives way to Send).
     private func ask(_ question: String) {
@@ -658,9 +673,9 @@ final class HearthUITests: XCTestCase {
             }
             let y = e.frame.minY
             if y < 140 {
-                drag(by: min(200, 180 - y))
+                drag(by: 180 - y)
             } else if y > 320 {
-                drag(by: -min(200, y - 260))
+                drag(by: 260 - y)
             } else {
                 return
             }
@@ -670,11 +685,15 @@ final class HearthUITests: XCTestCase {
         XCTFail("the answer's top did not come into view: exists \(e.exists), frame \(e.frame); text views: \(texts)")
     }
 
-    /// A slow finger's drag down (positive) or up, from above the field.
+    /// A finger's drag down (positive) or up by `dy` points, at most half
+    /// the screen, held at its end so the chat stops where the finger
+    /// does (no fling): down from near the top, up from near the bottom.
     private func drag(by dy: CGFloat) {
-        let mid = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
-        mid.press(forDuration: 0.05, thenDragTo: mid.withOffset(CGVector(dx: 0, dy: dy)), withVelocity: 300, thenHoldForDuration: 0.3)
-        Thread.sleep(forTimeInterval: 0.4)
+        let height = app.frame.height
+        let distance = max(-height / 2, min(height / 2, dy))
+        let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: distance > 0 ? 0.2 : 0.6))
+        from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: distance)), withVelocity: 1000, thenHoldForDuration: 0.3)
+        Thread.sleep(forTimeInterval: 0.3)
     }
     #endif
 
