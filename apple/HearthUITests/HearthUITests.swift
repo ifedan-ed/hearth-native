@@ -521,6 +521,9 @@ final class HearthUITests: XCTestCase {
         throw XCTSkip("the Mac selects with SwiftUI's own text")
         #else
         continueAfterFailure = true
+        // The lane's most (GitHub's Macs took 232 s of its usual 240 at
+        // the largest text size).
+        executionTimeAllowance = 300
         let text = openLongAnswer()
         shot("select", "01-answer")
 
@@ -554,6 +557,9 @@ final class HearthUITests: XCTestCase {
         throw XCTSkip("the Mac's answers are SwiftUI's own text")
         #else
         continueAfterFailure = true
+        // The lane's most (GitHub's Macs took 232 s of its usual 240 at
+        // the largest text size).
+        executionTimeAllowance = 300
         let text = openLongAnswer()
         let link = app.links["Documents folder"].firstMatch
         XCTAssertTrue(link.waitForExistence(timeout: 10), "the answer's link is not a link")
