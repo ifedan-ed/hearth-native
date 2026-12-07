@@ -563,7 +563,7 @@ final class HearthUITests: XCTestCase {
         wait("file.Contract.pdf")
         shot("select", "05-link-opened")
 
-        // A longer chat: two more answers, scrolled through and back (the
+        // A longer chat: one more answer, scrolled through and back (the
         // Copilot's button leads Files' top, not the folder).
         goBack(from: "Documents")
         tap("copilot.open")
