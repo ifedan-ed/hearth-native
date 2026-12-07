@@ -39,7 +39,7 @@ changing PDFs with Hearth's own PDF engine.
 | hearth-core-updates | Updates of a build installed from Hearth rather than a store: Hearth's manifest of the newest build, taken only when its Ed25519 signature verifies with the key built into the app, it names this platform and app, and its build is higher than the running one; the build's file kept only when its size and SHA-256 are the signed ones |
 | hearth-core-pdf | PDFs with Hearth's PDF engine (projects/hearth-pdfcraft at `core/crates/pdf/ENGINE_REV`, the commit Hearth's server and web run): page sizes, each page's text with its glyphs' boxes, selection, search over every page with hits handed out in page order as they are found, comments (highlight, underline, ink, note, shapes, text boxes) and form fields read, added, deleted or filled as the server's edits make them, undo and redo until a save, the outline with its places, saved as an incremental update. The apps draw the pages with the platform's renderer |
 | hearth-core-ffi | The UniFFI interface the apps call (Swift, Kotlin; C# through uniffi-bindgen-cs) |
-| hearth-core-standin | A stand-in server with fixed data for the apps' UI tests and speed budgets (and signed test releases for the updater, with a test key of its own); Talk with real keys and sealed messages (a direct chat with Ben, a group), its live event stream, Ben answering and calling on request (`/standin/talk/ring`, `/standin/talk/typing`, `/standin/talk/big` for 10,000 messages); Standard rooms with the Copilot answering "@Copilot" and `/standin/talk/bots` for a webhook's, a guest's, a poll's and a refusal's lines; Notes with live co-editing as Hearth relays it (`/standin/notes/web-edit`, `/standin/notes/many`), notebooks and sections made, renamed, moved and deleted as Hearth answers; the Copilot's chats and a scripted answer streamed with its steps (`/standin/copilot` with `delay_ms` slows it); Tasks (an Inbox, Errands with sections, Work with subtasks; quick add's words; `/standin/tasks/web-add`, `/standin/tasks/many`); the Library with a small EPUB and PDF made from fixed text (`/Documents/Books`), one book half read and on a shelf |
+| hearth-core-standin | A stand-in server with fixed data for the apps' UI tests and speed budgets (and signed test releases for the updater, with a test key of its own); Talk with real keys and sealed messages (a direct chat with Ben, a group), its live event stream, Ben answering and calling on request (`/standin/talk/ring`, `/standin/talk/typing`, `/standin/talk/big` for 10,000 messages); Standard rooms with the Copilot answering "@Copilot" and `/standin/talk/bots` for a webhook's, a guest's, a poll's and a refusal's lines; Notes with live co-editing as Hearth relays it (`/standin/notes/web-edit`, `/standin/notes/many`), notebooks and sections made, renamed, moved and deleted as Hearth answers; the Copilot's chats and a scripted answer streamed with its steps (`/standin/copilot` with `delay_ms` slows it; a question with "long" in it gets a long answer with every kind of block); Tasks (an Inbox, Errands with sections, Work with subtasks; quick add's words; `/standin/tasks/web-add`, `/standin/tasks/many`); the Library with a small EPUB and PDF made from fixed text (`/Documents/Books`), one book half read and on a shelf |
 
 Calls that reach the network are async. Reads of the offline store are
 synchronous and paged, so a screen draws its first rows from the device
@@ -257,7 +257,11 @@ Copilot (native, over hearth-core-copilot; when the account has it):
 - An answer drawn as it streams: while it works, one line of three dots
   and the running step (a tap opens the Summary); the answer replaces it,
   with its sources as chips that open the file in the app, Copy, Answer
-  again, Summary and Continue. Results as cards: figures and pictures,
+  again, Summary and Continue. A finished answer and each question are
+  selectable in place: a long press selects a word, a drag or the
+  handles extend it across lines and paragraphs, and the system's menu
+  copies, looks up, translates or shares it (a table's cells copy one
+  at a time). Results as cards: figures and pictures,
   pages (working, in a web view with no network and no session; Open and
   Download), files, presentations, reports and infographics (Show in
   Files). Proposals with Confirm and Decline. Hearth's own words when a
@@ -548,7 +552,9 @@ iOS 26 and macOS 26, Swift 6 with strict concurrency.
   Summary as a sheet (a dialog on iPad and the Mac), sources as chips
   that open the file, result cards (pages in a web view with no network
   and nothing kept), proposals, attach from Files, the model, Stop,
-  Answer again; Show steps in Settings.
+  Answer again; Show steps in Settings. On iPhone and iPad a finished
+  answer and each question are selectable in place with the system's
+  handles and menu (Copy, Select All, Look Up, Translate, Share).
 - Notes (native): the list as Apple Notes shows it (the folder's name
   as the large title with its count, notes in rounded cards by Pinned,
   Today, Previous 7 Days, Previous 30 Days, months and years, each with

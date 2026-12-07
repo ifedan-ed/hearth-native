@@ -29,6 +29,14 @@ on:
         description: Run the live check
         type: boolean
         default: true
+      # And to some of its tests and modes (ci/apple/ui-tests.sh's
+      # HN_UI_TESTS and HN_UI_MODES; empty: all of them).
+      tests:
+        description: The full job's UI tests, e.g. "testCopilot testCopilotSelect"
+        default: ""
+      modes:
+        description: The full job's modes, e.g. "light:default dark:xxxl"
+        default: ""
 
 concurrency:
   group: apple-${{ github.ref }}
@@ -185,9 +193,13 @@ jobs:
           brew install xcodegen
           (cd apple && xcodegen generate)
       - name: UI tests and screenshots
+        env:
+          HN_UI_TESTS: ${{ inputs.tests }}
+          HN_UI_MODES: ${{ inputs.modes }}
         run: ci/apple/ui-tests.sh ${{ matrix.device }} ui
       - name: Speed budgets
-        if: always()
+        # Not in a run narrowed to some tests.
+        if: always() && !inputs.tests
         run: ci/apple/ui-tests.sh ${{ matrix.device }} budgets
       - if: always()
         uses: actions/upload-artifact@v4

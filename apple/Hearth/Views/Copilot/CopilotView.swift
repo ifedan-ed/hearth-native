@@ -299,10 +299,9 @@ private struct TurnView: View {
 
     private var question: some View {
         VStack(alignment: .trailing, spacing: 6) {
-            Text(turn.question)
+            questionText
                 .padding(.horizontal, 16).padding(.vertical, 10)
                 .background(Color(colours.fill), in: RoundedRectangle(cornerRadius: 20))
-                .textSelection(.enabled)
             ForEach(turn.attachments, id: \.self) { name in
                 Label { Text(name).lineLimit(1) } icon: { Image("ic_attach") }.font(.caption)
             }
@@ -310,14 +309,27 @@ private struct TurnView: View {
         .frame(maxWidth: .infinity, alignment: .trailing)
     }
 
+    /// The question's words, selectable in place (iPhone and iPad: the
+    /// system's handles; the Mac: SwiftUI's selection).
+    @ViewBuilder private var questionText: some View {
+        #if os(iOS)
+        SelectableQuestion(text: turn.question)
+        #else
+        Text(turn.question).textSelection(.enabled)
+        #endif
+    }
+
     @ViewBuilder private func part(_ p: CopilotPart, _ steps: CopilotSteps) -> some View {
         switch p {
         case .activity(_, let rows):
             if steps == .listed { ListedSteps(rows: rows) { model.summary = turn.key } }
         case .answer(_, let blocks, let cited, _):
+            // Selectable text once the turn is done; while it streams,
+            // SwiftUI's text, which takes each new word without redoing
+            // the whole answer's layout.
             MdBlocksView(blocks: blocks, actions: MdActions(cite: { n in
                 if let s = cited.first(where: { Int($0.n) == n }), !s.link.isEmpty { link(s.link) }
-            }, link: link))
+            }, link: link), selectable: !turn.live)
             // A container, so the answer's links and tables keep their
             // own identities under "copilot.answer" (on its own the
             // identifier was stamped on every block of the answer).

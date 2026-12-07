@@ -527,6 +527,204 @@ final class HearthUITests: XCTestCase {
         _ = standinCall("POST", "/standin/copilot", #"{"delay_ms":25}"#)
     }
 
+    /// A finished answer selected in place as in any iOS text, on the
+    /// stand-in's long answer (core/crates/copilot/tests/fixtures/
+    /// long-answer.md): a long press selects a word, a press and a drag
+    /// select from it across lines, and Copy puts exactly that on the
+    /// pasteboard (read by pasting it into the question field, as a
+    /// person would).
+    func testCopilotSelect() throws {
+        try requireStandin()
+        #if os(macOS)
+        throw XCTSkip("the Mac selects with SwiftUI's own text")
+        #else
+        continueAfterFailure = true
+        // The lane's most (GitHub's Macs took 232 s of its usual 240 at
+        // the largest text size).
+        executionTimeAllowance = 300
+        let text = openLongAnswer()
+        shot("select", "01-answer")
+
+        // A long press on the answer's first word: that word.
+        let first = text.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 12, dy: 10))
+        first.press(forDuration: 1.2)
+        shot("select", "02-word")
+        XCTAssertEqual(copied(), "Harbour")
+
+        // A press and a drag: from that word to one a few lines down.
+        showTop(text)
+        let bottom = min(text.frame.maxY, element("copilot.field").frame.minY - 60)
+        let down = max(40, min(220, bottom - text.frame.minY - 20))
+        let start = text.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 12, dy: 10))
+        start.press(forDuration: 1.2, thenDragTo: start.withOffset(CGVector(dx: text.frame.width * 0.5, dy: down)))
+        shot("select", "03-drag")
+        let dragged = copied()
+        XCTAssertTrue(dragged.hasPrefix("Harbour Lights\nHarbour"), "the drag copied \(dragged.debugDescription)")
+        XCTAssertTrue(Self.longAnswerText.hasPrefix(dragged), "the drag copied more or other than the text: \(dragged.debugDescription)")
+        _ = standinCall("POST", "/standin/copilot", #"{"delay_ms":25}"#)
+        #endif
+    }
+
+    /// The long answer as selectable text keeps its link: a tap opens its
+    /// folder in Files, over which the Copilot closes. Then a chat of
+    /// three long answers is scrolled up and down, the scrolling measured
+    /// (on a device its hitches; a simulator reports the time alone).
+    func testCopilotLinkAndScroll() throws {
+        try requireStandin()
+        #if os(macOS)
+        throw XCTSkip("the Mac's answers are SwiftUI's own text")
+        #else
+        continueAfterFailure = true
+        // The lane's most (GitHub's Macs took 232 s of its usual 240 at
+        // the largest text size).
+        executionTimeAllowance = 300
+        let text = openLongAnswer()
+        let link = app.links["Documents folder"].firstMatch
+        XCTAssertTrue(link.waitForExistence(timeout: 10), "the answer's link is not a link")
+        let limit = element("copilot.field").frame.minY - 20
+        for _ in 0..<8 where link.frame.maxY > limit { drag(by: -150) }
+        link.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        wait("file.Contract.pdf")
+        shot("select", "05-link-opened")
+
+        // The Copilot's button leads Files' top, not the folder.
+        goBack(from: "Documents")
+        tap("copilot.open")
+        XCTAssertTrue(text.waitForExistence(timeout: 10), "the chat did not come back")
+        ask("Write a long note again")
+        ask("One more long note")
+        shot("select", "06-long-chat")
+        let turns = element("copilot.turns")
+        let options = XCTMeasureOptions()
+        options.iterationCount = 5
+        measure(metrics: [XCTOSSignpostMetric.scrollingAndDecelerationMetric], options: options) {
+            turns.swipeDown(velocity: .fast)
+            turns.swipeUp(velocity: .fast)
+            // The deceleration ends inside its round: one still running
+            // as the round closed was counted in the next, and the rounds'
+            // counts then differed (a failure of the measurement).
+            Thread.sleep(forTimeInterval: 2)
+        }
+        shot("select", "07-scrolled")
+        _ = standinCall("POST", "/standin/copilot", #"{"delay_ms":25}"#)
+        #endif
+    }
+
+    /// The first text of the long answer as the app holds it: what is
+    /// copied of it is the start of this (HearthKit's MdLayoutTests hold
+    /// the layout to the same characters).
+    private static let longAnswerText = """
+    Harbour Lights
+    Harbour Lights is a story about a lighthouse keeper who writes down every ship that passes. Over many winters the notes become a record of the whole coast.
+    1.\tOpen Files and choose Documents.
+    2.\tPick a file and press Share to send it.
+    3.\tThe rest is in the Documents folder.
+    •\tNotes are kept in Notes
+    ◦\teach in a folder of its own
+    •\tOld notes are deleted kept
+    The keeper wrote by lamplight, one line for each ship, and never missed a night.
+    """
+
+    #if os(iOS)
+    /// Signed in as demo, the Copilot asked for the stand-in's long
+    /// answer (written fast); its first text, its top in view.
+    private func openLongAnswer() -> XCUIElement {
+        launch(reset: true)
+        signIn("demo", "demo")
+        wait("home")
+        _ = standinCall("POST", "/standin/copilot", #"{"delay_ms":5}"#)
+        tap("copilot.open")
+        ask("Write a long note")
+        // The long answer's first text: questions asked after it get
+        // answers of their own, and a lazy list drops what is far above.
+        let text = app.textViews.matching(NSPredicate(format: "identifier == 'copilot.answer.text' AND value BEGINSWITH 'Harbour Lights'")).firstMatch
+        XCTAssertTrue(text.waitForExistence(timeout: 60), "the long answer is not selectable text")
+        showTop(text)
+        return text
+    }
+
+    /// Asks the Copilot `question` and waits until the answer is done
+    /// (Stop gives way to Send).
+    private func ask(_ question: String) {
+        wait("copilot.field")
+        let field = element("copilot.field")
+        field.tap()
+        field.typeText(question)
+        tap("copilot.send")
+        XCTAssertTrue(poll(seconds: 90) { !element("copilot.stop").exists && element("copilot.send").exists },
+                      "the answer to \(question) did not finish")
+    }
+
+    /// Taps one of the system's edit menu's items. A missing item fails
+    /// the test, and the flow goes on.
+    @discardableResult
+    private func menu(_ title: String) -> Bool {
+        let item = app.menuItems[title].firstMatch
+        guard item.waitForExistence(timeout: 5) else {
+            shot("failed", "menu-\(title)")
+            XCTFail("the edit menu has no \(title): \(app.menuItems.allElementsBoundByIndex.map(\.label))")
+            return false
+        }
+        item.tap()
+        return true
+    }
+
+    /// Copies the selection with the edit menu's Copy and reads what the
+    /// pasteboard then holds, as a person would: pasted into the question
+    /// field (the app's own paste, so the system asks nothing) and sent.
+    /// Sending lets go of the field and its keyboard (a press in the
+    /// answer while the field still held them selected nothing).
+    private func copied() -> String {
+        guard menu("Copy") else { return "" }
+        let field = element("copilot.field")
+        field.tap()
+        field.press(forDuration: 1.2)
+        guard menu("Paste") else { return "" }
+        let value = field.value as? String ?? ""
+        tap("copilot.send")
+        XCTAssertTrue(poll(seconds: 90) { !element("copilot.stop").exists && element("copilot.send").exists },
+                      "the pasted question's answer did not finish")
+        return value
+    }
+
+    /// Scrolls the chat until the top of `e` is in view under the bar,
+    /// with room below it for a drag.
+    private func showTop(_ e: XCUIElement) {
+        for _ in 0..<40 {
+            // Far above (the largest text sizes), or out of the lazy
+            // list's laid-out rows (its frame is then infinite, and it lies
+            // above: the steps here only ever look back up the chat): a
+            // whole swipe towards the chat's start.
+            guard e.exists, e.frame.minY.isFinite, e.frame.minY > -400 else {
+                app.swipeDown()
+                continue
+            }
+            let y = e.frame.minY
+            if y < 140 {
+                drag(by: 180 - y)
+            } else if y > 320 {
+                drag(by: 260 - y)
+            } else {
+                return
+            }
+        }
+        shot("failed", "show-top")
+        let texts = app.textViews.allElementsBoundByIndex.map { "\($0.identifier) \($0.frame.minY) \(String((($0.value as? String) ?? "").prefix(20)).debugDescription)" }
+        XCTFail("the answer's top did not come into view: exists \(e.exists), frame \(e.frame); text views: \(texts)")
+    }
+
+    /// A finger's drag down (positive) or up by `dy` points, at most half
+    /// the screen, held at its end so the chat stops where the finger
+    /// does (no fling): down from near the top, up from near the bottom.
+    private func drag(by dy: CGFloat) {
+        let height = app.frame.height
+        let distance = max(-height / 2, min(height / 2, dy))
+        let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: distance > 0 ? 0.2 : 0.6))
+        from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: distance)), withVelocity: 1000, thenHoldForDuration: 0.3)
+        Thread.sleep(forTimeInterval: 0.3)
+    }
+    #endif
+
     func testTwoFactor() throws {
         try requireStandin()
         launch(reset: true)
