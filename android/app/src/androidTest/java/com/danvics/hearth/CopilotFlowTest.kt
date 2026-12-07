@@ -9,6 +9,7 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.test.hasTestTag
@@ -172,6 +173,25 @@ class CopilotFlowTest {
             compose.onNodeWithTag("copilot-turns").performScrollToNode(heading)
             Device.shot("copilot-select-answer")
             val first = onScreen(heading, layoutOf(heading).getBoundingBox(1).center)
+            run {
+                // Diagnosis: the rule's own long click, then what holds the focus,
+                // whether a menu came, and whether the copy key copies.
+                val local = layoutOf(heading).getBoundingBox(1).center
+                compose.onNode(heading).performTouchInput { longClick(local) }
+                Thread.sleep(2000)
+                Device.shot("debug-rule-press")
+                val focused = compose.onAllNodes(androidx.compose.ui.test.isFocused(), useUnmergedTree = true).fetchSemanticsNodes()
+                    .map { it.config.toString().take(160) }
+                val menu = UiDevice.getInstance(instrumentation).findObject(By.text(Pattern.compile("(?i)copy"))) != null
+                val cm = instrumentation.targetContext.getSystemService(ClipboardManager::class.java)
+                Device.readShell("input keyevent 278")
+                Thread.sleep(1000)
+                var clip = ""
+                instrumentation.runOnMainSync { clip = cm.primaryClip?.getItemAt(0)?.text?.toString().orEmpty() }
+                Device.record("debug-menu-${if (menu) 1 else 0}-clip-${clip.length}-focused-${focused.size}", 0.0)
+                java.io.File(checkNotNull(instrumentation.targetContext.getExternalFilesDir("shots")), "debug-focus.txt")
+                    .writeText("menu=$menu clip=$clip\n" + focused.joinToString("\n"))
+            }
             val word = copy { finger(first, first) }
             check(word == "Harbour") { "the long press copied \"$word\"" }
 
