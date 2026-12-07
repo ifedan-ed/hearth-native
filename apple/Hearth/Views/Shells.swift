@@ -209,6 +209,12 @@ struct SplitShell: View {
     @State private var detailPath: [String] = []
     @State private var presenter = Presenter()
     @State private var settingsShown = false
+    #if os(iOS)
+    @Environment(\.dynamicTypeSize) private var typeSize
+    /// The sidebar's width: the system's own, wider at the accessibility
+    /// text sizes so a place's name is not broken inside a word.
+    private var sidebarWidth: CGFloat { typeSize.isAccessibilitySize ? 440 : 320 }
+    #endif
 
     var body: some View {
         if let files = app.files {
@@ -250,6 +256,12 @@ struct SplitShell: View {
                 .navigationTitle(account.instanceName)
                 #if os(macOS)
                 .navigationSplitViewColumnWidth(min: 200, ideal: 240)
+                #else
+                // At the accessibility text sizes the system's column was
+                // too narrow for one word ("Favourit", then "es" on the
+                // next line): the column grows with them, to a width that
+                // still leaves the place most of an 11-inch screen.
+                .navigationSplitViewColumnWidth(min: 280, ideal: sidebarWidth, max: sidebarWidth)
                 #endif
             } detail: {
                 NavigationStack(path: $detailPath) {
