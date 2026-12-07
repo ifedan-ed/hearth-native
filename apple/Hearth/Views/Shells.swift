@@ -499,21 +499,13 @@ struct FilesStack: View {
         #endif
     }
 
-    /// A folder opened in the stack, searchable as the top is (the
-    /// results show over it while there is text).
+    /// A folder opened in the stack. It has its own search field, empty
+    /// when it opens: a folder opened from the top's results shows the
+    /// folder, not the same results again (they stacked one copy per tap),
+    /// and Back returns to the results as they were.
     private func folder(_ path: String) -> some View {
-        FolderView(folder: files.folder(path), files: files, presenter: presenter, ownToolbar: false)
-            .overlay {
-                if !query.trimmingCharacters(in: .whitespaces).isEmpty {
-                    SearchResults(search: files.search, files: files, presenter: presenter)
-                        .background(Color(colours.page))
-                }
-            }
-            .modifier(Searching(query: $query, files: files))
-            .toolbar {
-                FilesToolbar(files: files, presenter: presenter, dir: path, place: .myFiles,
-                             settingsShown: $settingsShown, account: account)
-            }
+        PushedFolder(path: path, files: files, presenter: presenter,
+                     settingsShown: $settingsShown, account: account)
     }
 
 }
@@ -683,5 +675,32 @@ struct TransfersButton: ToolbarContent {
         }
         .badge(model.active)
         .accessibilityIdentifier("transfers.open")
+    }
+}
+
+/// A folder pushed over the Files stack, searchable on its own: its query
+/// starts empty, so opening a folder from search results shows that folder.
+struct PushedFolder: View {
+    let path: String
+    let files: FilesModel
+    let presenter: Presenter
+    @Binding var settingsShown: Bool
+    let account: Account
+    @Environment(\.colours) private var colours
+    @State private var query = ""
+
+    var body: some View {
+        FolderView(folder: files.folder(path), files: files, presenter: presenter, ownToolbar: false)
+            .overlay {
+                if !query.trimmingCharacters(in: .whitespaces).isEmpty {
+                    SearchResults(search: files.search, files: files, presenter: presenter)
+                        .background(Color(colours.page))
+                }
+            }
+            .modifier(Searching(query: $query, files: files))
+            .toolbar {
+                FilesToolbar(files: files, presenter: presenter, dir: path, place: .myFiles,
+                             settingsShown: $settingsShown, account: account)
+            }
     }
 }
