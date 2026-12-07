@@ -228,6 +228,7 @@ class CopilotFlowTest {
     }
 
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
+    private var lastCopied = ""
 
     /** Asks [question] in the chat open and waits for the answer to end. */
     private fun ask(question: String) {
@@ -249,7 +250,7 @@ class CopilotFlowTest {
 
     /** Makes a selection with [select] (its screen kept as [shot]), taps
      *  the system menu's Copy, and answers what the clipboard then holds
-     *  (which differs from what it held before). */
+     *  (which differs from what the last copy put there). */
     private fun copy(shot: String, select: () -> Unit): String {
         val clipboard = instrumentation.targetContext.getSystemService(ClipboardManager::class.java)
         fun clip(): String {
@@ -257,7 +258,8 @@ class CopilotFlowTest {
             instrumentation.runOnMainSync { text = clipboard.primaryClip?.getItemAt(0)?.text?.toString().orEmpty() }
             return text
         }
-        val before = clip()
+        // Nothing reads the clipboard before the gesture: with a read just
+        // before it, the selection came without its handles and menu.
         select()
         // The selection with its handles and menu, settled: they come a
         // moment after the finger lifts (a screen taken at once showed
@@ -274,8 +276,9 @@ class CopilotFlowTest {
         var text = ""
         compose.waitUntil(WAIT) {
             text = clip()
-            text.isNotEmpty() && text != before
+            text.isNotEmpty() && text != lastCopied
         }
+        lastCopied = text
         // The system's copied-text preview goes before the next step: a
         // new selection's menu does not come while it is up.
         menu.wait(Until.gone(By.res(Pattern.compile("com.android.systemui:id/clipboard.*"))), 15_000)
