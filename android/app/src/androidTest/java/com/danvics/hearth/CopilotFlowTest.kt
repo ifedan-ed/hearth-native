@@ -250,6 +250,7 @@ class CopilotFlowTest {
         val (x1, y1, x2, y2) = listOf(from.x, from.y, to.x, to.y).map { it.toInt() }
         if (from == to) {
             Device.readShell("input touchscreen swipe $x1 $y1 $x1 $y1 1200")
+            Device.shot("debug-after-press")
         } else {
             Device.readShell("input touchscreen draganddrop $x1 $y1 $x2 $y2 1500")
         }
@@ -269,8 +270,13 @@ class CopilotFlowTest {
         val clipboard = instrumentation.targetContext.getSystemService(ClipboardManager::class.java)
         instrumentation.runOnMainSync { clipboard.clearPrimaryClip() }
         select()
-        val item = UiDevice.getInstance(instrumentation).wait(Until.findObject(By.text(Pattern.compile("(?i)copy"))), WAIT)
-        if (item == null) Device.shot("failed-copy-menu")
+        val device = UiDevice.getInstance(instrumentation)
+        val item = device.wait(Until.findObject(By.text(Pattern.compile("(?i)copy"))), WAIT)
+        if (item == null) {
+            Device.shot("failed-copy-menu")
+            val dir = checkNotNull(instrumentation.targetContext.getExternalFilesDir("shots"))
+            java.io.File(dir, "failed-copy-menu-windows.xml").outputStream().use { device.dumpWindowHierarchy(it) }
+        }
         checkNotNull(item) { "no Copy in the selection's menu" }.click()
         var text = ""
         compose.waitUntil(WAIT) {
