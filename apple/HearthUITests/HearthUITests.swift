@@ -675,6 +675,9 @@ final class HearthUITests: XCTestCase {
                 return
             }
         }
+        shot("failed", "show-top")
+        let texts = app.textViews.allElementsBoundByIndex.map { "\($0.identifier) \($0.frame.minY) \(String((($0.value as? String) ?? "").prefix(20)).debugDescription)" }
+        XCTFail("the answer's top did not come into view: exists \(e.exists), frame \(e.frame); text views: \(texts)")
     }
 
     /// A slow finger's drag down (positive) or up, from above the field.
