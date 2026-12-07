@@ -259,9 +259,10 @@ class CopilotFlowTest {
         }
         val before = clip()
         select()
-        // The selection with its handles and menu, settled: the menu comes
-        // a moment after the finger lifts (looked for at once, it was never
-        // found; after this it was).
+        // The selection with its handles and menu, settled: they come a
+        // moment after the finger lifts (a screen taken at once showed
+        // neither, and the menu was never found; two seconds on, it was).
+        Thread.sleep(2000)
         Device.shot(shot)
         // UI Automator reads the system's windows only now: connected
         // before the gesture (its accessibility settings in force), the
