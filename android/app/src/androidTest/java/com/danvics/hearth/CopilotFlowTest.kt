@@ -1,7 +1,6 @@
 package com.danvics.hearth
 
 import android.content.ClipboardManager
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -159,6 +158,10 @@ class CopilotFlowTest {
      */
     @Test
     fun selectCopyAndOpenALink() {
+        // UI Automator (the system menu's Copy) connected first: its
+        // connecting to accessibility as a selection is made redraws the
+        // app, and the menu that came with the selection went.
+        menu = UiDevice.getInstance(instrumentation)
         Device.launch().use {
             compose.until("login")
             compose.password("demo", "demo")
@@ -172,27 +175,8 @@ class CopilotFlowTest {
             val heading = hasText("Harbour Lights")
             compose.onNodeWithTag("copilot-turns").performScrollToNode(heading)
             Device.shot("copilot-select-answer")
-            val first = onScreen(heading, layoutOf(heading).getBoundingBox(1).center)
-            run {
-                // Diagnosis: the rule's own long click, then what holds the focus,
-                // whether a menu came, and whether the copy key copies.
-                val local = layoutOf(heading).getBoundingBox(1).center
-                compose.onNode(heading).performTouchInput { longClick(local) }
-                Thread.sleep(2000)
-                Device.shot("debug-rule-press")
-                val focused = compose.onAllNodes(androidx.compose.ui.test.isFocused(), useUnmergedTree = true).fetchSemanticsNodes()
-                    .map { it.config.toString().take(160) }
-                val menu = UiDevice.getInstance(instrumentation).findObject(By.text(Pattern.compile("(?i)copy"))) != null
-                val cm = instrumentation.targetContext.getSystemService(ClipboardManager::class.java)
-                Device.readShell("input keyevent 278")
-                Thread.sleep(1000)
-                var clip = ""
-                instrumentation.runOnMainSync { clip = cm.primaryClip?.getItemAt(0)?.text?.toString().orEmpty() }
-                Device.record("debug-menu-${if (menu) 1 else 0}-clip-${clip.length}-focused-${focused.size}", 0.0)
-                java.io.File(checkNotNull(instrumentation.targetContext.getExternalFilesDir("shots")), "debug-focus.txt")
-                    .writeText("menu=$menu clip=$clip\n" + focused.joinToString("\n"))
-            }
-            val word = copy { finger(first, first) }
+            val first = layoutOf(heading).getBoundingBox(1).center
+            val word = copy { compose.onNode(heading).performTouchInput { longClick(first) } }
             check(word == "Harbour") { "the long press copied \"$word\"" }
 
             // A press and a drag: from the paragraph's first word to the
@@ -202,10 +186,15 @@ class CopilotFlowTest {
             val layout = layoutOf(para)
             check(layout.lineCount >= 2) { "the paragraph is on one line" }
             val words = layout.layoutInput.text.text
-            val from = onScreen(para, layout.getBoundingBox(1).center)
-            val to = onScreen(para, layout.getBoundingBox(layout.getLineStart(1) + 1).center)
+            val from = layout.getBoundingBox(1).center
+            val to = layout.getBoundingBox(layout.getLineStart(1) + 1).center
             val dragged = copy {
-                finger(from, to)
+                compose.onNode(para).performTouchInput {
+                    down(from)
+                    advanceEventTime(viewConfiguration.longPressTimeoutMillis + 300)
+                    for (i in 1..10) moveTo(from + (to - from) * (i / 10f))
+                    up()
+                }
                 Device.shot("copilot-select-drag")
             }
             check(dragged.length > layout.getLineStart(1) && words.startsWith(dragged)) {
@@ -243,6 +232,7 @@ class CopilotFlowTest {
     }
 
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
+    private lateinit var menu: UiDevice
 
     /** Asks [question] in the chat open and waits for the answer to end. */
     private fun ask(question: String) {
@@ -253,28 +243,6 @@ class CopilotFlowTest {
         }
         compose.onNodeWithTag("copilot-send").performClick()
         compose.waitUntil(60_000) { !shown("copilot-stop") && shown("copilot-send") }
-    }
-
-    /** [at], a place in the text [matcher] finds, on the screen. */
-    private fun onScreen(matcher: SemanticsMatcher, at: Offset): Offset =
-        compose.onNode(matcher).fetchSemanticsNode().positionOnScreen + at
-
-    /**
-     * A finger through the device's own input command, as a person's:
-     * held still at [from] past a long press, then (when [to] is
-     * elsewhere) dragged there; lifted. (The Compose rule's touch input
-     * selected the words but the system's text menu came up only now and
-     * then after it; events made in the test's process selected nothing.)
-     */
-    private fun finger(from: Offset, to: Offset) {
-        val (x1, y1, x2, y2) = listOf(from.x, from.y, to.x, to.y).map { it.toInt() }
-        if (from == to) {
-            Device.readShell("input touchscreen swipe $x1 $y1 $x1 $y1 1200")
-            Device.shot("debug-after-press")
-        } else {
-            Device.readShell("input touchscreen draganddrop $x1 $y1 $x2 $y2 1500")
-        }
-        compose.waitForIdle()
     }
 
     /** The text's layout as drawn, for the places of its characters. */
@@ -290,19 +258,17 @@ class CopilotFlowTest {
         val clipboard = instrumentation.targetContext.getSystemService(ClipboardManager::class.java)
         instrumentation.runOnMainSync { clipboard.clearPrimaryClip() }
         select()
-        val device = UiDevice.getInstance(instrumentation)
-        val item = device.wait(Until.findObject(By.text(Pattern.compile("(?i)copy"))), WAIT)
-        if (item == null) {
-            Device.shot("failed-copy-menu")
-            val dir = checkNotNull(instrumentation.targetContext.getExternalFilesDir("shots"))
-            java.io.File(dir, "failed-copy-menu-windows.xml").outputStream().use { device.dumpWindowHierarchy(it) }
-        }
+        val item = menu.wait(Until.findObject(By.text(Pattern.compile("(?i)copy"))), WAIT)
+        if (item == null) Device.shot("failed-copy-menu")
         checkNotNull(item) { "no Copy in the selection's menu" }.click()
         var text = ""
         compose.waitUntil(WAIT) {
             instrumentation.runOnMainSync { text = clipboard.primaryClip?.getItemAt(0)?.text?.toString().orEmpty() }
             text.isNotEmpty()
         }
+        // The system's copied-text preview goes before the next step: a
+        // new selection's menu does not come while it is up.
+        menu.wait(Until.gone(By.res(Pattern.compile("com.android.systemui:id/clipboard.*"))), 15_000)
         return text
     }
 }
