@@ -196,7 +196,11 @@ async fn device_grant_proves_the_verifier() {
         })))
         .mount(&s)
         .await;
-    Mock::given(path("/api/v1/sync/device/grants")).and(body_partial_json(serde_json::json!({"approval": "browser", "platform": "ios"})))
+    // Both calls after the hello carry the sync API's version, as Hearth
+    // refuses them without it (400 sync_api_required).
+    Mock::given(path("/api/v1/sync/device/grants"))
+        .and(header("X-Hearth-Sync-Api", "1"))
+        .and(body_partial_json(serde_json::json!({"approval": "browser", "platform": "ios"})))
         .respond_with(|r: &Request| {
             let b: serde_json::Value = serde_json::from_slice(&r.body).unwrap();
             // Remember the challenge in the grant's name, to check below.
@@ -205,7 +209,7 @@ async fn device_grant_proves_the_verifier() {
             }))
         })
         .mount(&s).await;
-    Mock::given(path("/api/v1/sync/device/token")).respond_with(|r: &Request| {
+    Mock::given(path("/api/v1/sync/device/token")).and(header("X-Hearth-Sync-Api", "1")).respond_with(|r: &Request| {
         let b: serde_json::Value = serde_json::from_slice(&r.body).unwrap();
         let challenge = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(sha2::Sha256::digest(b["verifier"].as_str().unwrap()));
         assert_eq!(b["grant"].as_str().unwrap(), format!("g_{challenge}"));

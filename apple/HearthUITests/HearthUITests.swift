@@ -121,6 +121,30 @@ final class HearthUITests: XCTestCase {
         home()
 
         openSettings()
+        #if os(iOS)
+        // Sync is not on phones (nothing there uses the device's token).
+        let phone = UIDevice.current.userInterfaceIdiom == .phone
+        #else
+        let phone = false
+        #endif
+        if phone {
+            find("settings.signout")
+            XCTAssertFalse(element("sync.connect").exists, "no Sync section on a phone")
+            shot("demo", "07-settings")
+        } else {
+            connectForSync()
+        }
+
+        reveal("settings.signout")
+        press("settings.signout")
+        confirmSignOut()
+        wait("signin.login")
+        shot("demo", "09-signed-out")
+    }
+
+    /// Settings' Sync row (iPad, Mac): Connect this device, approved by
+    /// the stand-in at its second poll.
+    private func connectForSync() {
         // Settings holds more than a screen (offline files, an update):
         // the row is found by scrolling to it.
         find("sync.connect")
@@ -139,12 +163,6 @@ final class HearthUITests: XCTestCase {
         // find it, then lose it, and fail (seen at the largest text).
         _ = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch.waitForNonExistence(timeout: 10)
         #endif
-
-        reveal("settings.signout")
-        press("settings.signout")
-        confirmSignOut()
-        wait("signin.login")
-        shot("demo", "09-signed-out")
     }
 
     /// An action by its identifier, in an alert, a dialog or a row's

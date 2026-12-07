@@ -93,6 +93,22 @@ pub enum CoreError {
     },
 }
 
+/// What a person reads for a refusal that is not theirs to act on.
+const UNEXPECTED: &str = "Hearth could not do this. Try again later.";
+
+/// Refusals whose words are for developers, not people: Hearth's own
+/// failures (5xx), and the protocol's demands on how the app asks (a
+/// header or length it left out), which only a fault of this build
+/// causes. Their code and status still reach the app; their message is
+/// replaced with [`UNEXPECTED`] so no screen shows "Send X-Hearth-...".
+fn unexpected(status: u16, code: &str) -> bool {
+    status >= 500
+        || matches!(
+            code,
+            "sync_api_required" | "sync_api_unsupported" | "device_required" | "app_only" | "length_required"
+        )
+}
+
 impl From<ApiError> for CoreError {
     fn from(e: ApiError) -> Self {
         match e {
@@ -100,7 +116,10 @@ impl From<ApiError> for CoreError {
             ApiError::SignedOut => CoreError::SignedOut,
             ApiError::Wiped => CoreError::Wiped,
             ApiError::UpdateRequired => CoreError::UpdateRequired,
-            ApiError::Api { status, code, message } => CoreError::Refused { status, code, message },
+            ApiError::Api { status, code, message } => {
+                let message = if unexpected(status, &code) { UNEXPECTED.to_string() } else { message };
+                CoreError::Refused { status, code, message }
+            }
             ApiError::Decode(m) | ApiError::Local(m) => CoreError::Internal { message: m },
         }
     }

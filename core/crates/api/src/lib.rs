@@ -38,6 +38,10 @@ pub use sse::{Event, EventStream, IDLE};
 /// The API version this core is built against (Hearth's `X-Hearth-API`).
 pub const API_VERSION: u32 = 1;
 
+/// The sync API version this core speaks (Hearth's `X-Hearth-Sync-Api`,
+/// sent on every sync call but the hello).
+pub const SYNC_API_VERSION: &str = "1";
+
 /// What went wrong with a call, in the terms the apps act on.
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
 pub enum Error {
@@ -297,6 +301,12 @@ impl Client {
         let mut req = self.http.request(method, url).header("X-Hearth-Client", "app").header("X-Hearth-App", &self.app);
         if !query.is_empty() {
             req = req.query(query);
+        }
+        // Hearth's sync API wants its version on every call but the hello
+        // (docs/sync-api.md in Hearth, 1.2): without it the device grant is
+        // refused with 400 sync_api_required.
+        if path.trim_start_matches('/').starts_with("sync/") {
+            req = req.header("X-Hearth-Sync-Api", SYNC_API_VERSION);
         }
         for (k, v) in headers {
             req = req.header(*k, v);
