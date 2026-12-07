@@ -56,17 +56,19 @@ import com.danvics.hearth.core.Account
  *  files kept offline ([offline]: OfflineSection), the Copilot's
  *  Show steps ([copilot], when the account has it), read aloud's voice
  *  and speed ([reader]: ReaderSettings),
- *  connecting the device for sync, the version with an update on offer
- *  above it ([update]'s row), signing out. [onBack] is null where Settings is
+ *  connecting the device for sync ([connect]; tablets only), the version with an update on offer
+ *  above it ([update]'s row), Report a problem ([report]: ReportRow),
+ *  signing out. [onBack] is null where Settings is
  *  a place of its own (the tablets' sidebar). */
 @Composable
 fun SettingsScreen(
     account: Account,
-    connect: ConnectModel,
+    connect: ConnectModel?,
     onSignOut: () -> Unit,
     onFilesApp: () -> Unit,
     onBack: (() -> Unit)?,
     update: @Composable () -> Unit,
+    report: @Composable () -> Unit,
     offline: @Composable () -> Unit,
     copilot: (@Composable () -> Unit)? = null,
     reader: (@Composable () -> Unit)?,
@@ -102,14 +104,20 @@ fun SettingsScreen(
                     Section(R.string.reader)
                     reader()
                 }
-                Section(R.string.sync)
-                SyncItem(connect)
+                // Phones have no Sync section: nothing on a phone uses the
+                // device's sync token yet (offline files, the Files app's
+                // provider and the transfers go on the app's session).
+                if (connect != null) {
+                    Section(R.string.sync)
+                    SyncItem(connect)
+                }
                 update()
                 ListItem(
                     headlineContent = { Text(stringResource(R.string.version)) },
                     trailingContent = { Text("${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant) },
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                 )
+                report()
                 // Sign out as a row in the danger colour, as Google's
                 // account settings end; asked once.
                 ListItem(

@@ -31,15 +31,9 @@ Work agreed but not started, newest first.
     both light modes, after sign-in's submit): HearthTalk at 0% CPU, its
     main thread waiting in the run loop, the chat list drawn: the app
     is idle, XCTest's wait for "animations complete" is what hangs.
-  - Ringing a closed Android app: Firebase for com.danvics.hearth.talk
-    (Maintainer), then the FCM message into CallPush.received.
   - The App Group group.com.danvics.hearth on Talk's App ID (Maintainer), then
     "Continue as <name>" on iPhone; associated domains for passkeys.
   - Stickers, GIFs and Copilot in a chat (the core first).
-
-- Android: Report a problem (the app keeps no problem records yet: record
-  the core's and the providers' failures as Apple's Diagnostics does,
-  then the same one-tap send through the core's send_report).
 
 - Quarantined Apple UI tests (skipped unless HN_QUARANTINED=1, so the
   lane's result means something): testContactsSystem1Install (Safari's
@@ -74,10 +68,3 @@ Work agreed but not started, newest first.
   (CallKit on Apple, ConnectionService on Android) over the LiveKit calls
   the web is getting, and an unread count on Talk's tab (the core needs
   the rooms' unread from GET /talk/rooms first).
-
-- Android at 600 dp wide (a 7-inch tablet upright): Hearth's sidebar,
-  places column and file list side by side leave the list a few
-  characters wide (names cut to letters); Hearth Talk's chat pane beside
-  the list is too narrow for its header and composer. Seen in the Play
-  store screenshots (ci/lanes/android.sh store at 1200x1920, 2026-12-03).
-

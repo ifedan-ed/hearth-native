@@ -32,7 +32,24 @@ public struct Person: Sendable, Equatable, Hashable {
 /// What a message holds, without its content (the list's preview, the
 /// quote's icon).
 public enum MessageKind: Sendable, Equatable {
-    case text, photo, video, file, voice, sticker, gif, xkcd, card, call, notice, deleted, unreadable
+    case text, photo, video, file, voice, sticker, gif, xkcd, card, call, notice, poll, deleted, unreadable
+}
+
+/// One answer of a poll: its words, the reaction that votes for it (1️⃣,
+/// 2️⃣, ...; empty past the tenth, which cannot be voted for) and its votes.
+public struct PollOption: Sendable, Equatable {
+    public let text: String
+    public let emoji: String
+    public let votes: UInt32
+    /// The person voted for it.
+    public let mine: Bool
+
+    public init(text: String, emoji: String, votes: UInt32 = 0, mine: Bool = false) {
+        self.text = text
+        self.emoji = emoji
+        self.votes = votes
+        self.mine = mine
+    }
 }
 
 /// Where one's own message stands. Hearth has no "delivered": the second
@@ -110,10 +127,13 @@ public struct Chat: Sendable, Equatable, Identifiable {
     public let online: Bool
     public let call: CallInfo?
     public let members: UInt32
+    /// A Standard room (Hearth can read it), not an Encrypted one: marked
+    /// with an open lock in the list and the header. Fixed once made.
+    public let standard: Bool
 
     public init(id: Int64, kind: ChatKind, name: String, picture: Int64, peer: Person? = nil, last: Preview?,
                 lastAtMs: Int64, unread: UInt32 = 0, pinned: Bool = false, muted: Bool = false, typing: [String] = [],
-                online: Bool = false, call: CallInfo? = nil, members: UInt32 = 2) {
+                online: Bool = false, call: CallInfo? = nil, members: UInt32 = 2, standard: Bool = false) {
         self.id = id
         self.kind = kind
         self.name = name
@@ -128,6 +148,7 @@ public struct Chat: Sendable, Equatable, Identifiable {
         self.online = online
         self.call = call
         self.members = members
+        self.standard = standard
     }
 
     /// The same chat with some fields changed (the sample service's and
@@ -136,7 +157,8 @@ public struct Chat: Sendable, Equatable, Identifiable {
                      last: Preview?? = nil, lastAtMs: Int64? = nil) -> Chat {
         Chat(id: id, kind: kind, name: name, picture: picture, peer: peer, last: last ?? self.last,
              lastAtMs: lastAtMs ?? self.lastAtMs, unread: unread ?? self.unread, pinned: pinned ?? self.pinned,
-             muted: muted ?? self.muted, typing: typing ?? self.typing, online: online, call: call, members: members)
+             muted: muted ?? self.muted, typing: typing ?? self.typing, online: online, call: call, members: members,
+             standard: standard)
     }
 }
 
@@ -173,6 +195,9 @@ public enum MessageBody: Sendable, Equatable {
     case call(video: Bool)
     /// Something that happened in the room (someone joined), centred.
     case notice(String)
+    /// A poll (a Standard room's /poll); a vote is the option's emoji given
+    /// as a reaction.
+    case poll(question: String, options: [PollOption])
     case deleted
     /// Sealed with a key this device does not hold.
     case unreadable
@@ -191,6 +216,7 @@ public enum MessageBody: Sendable, Equatable {
         case .card: .card
         case .call: .call
         case .notice: .notice
+        case .poll: .poll
         case .deleted: .deleted
         case .unreadable: .unreadable
         }
@@ -203,6 +229,7 @@ public enum MessageBody: Sendable, Equatable {
         case .photo(_, let c), .video(_, let c), .file(_, let c): c.isEmpty ? nil : c
         case .card(_, let title, _, let url): "\(title) \(url)"
         case .gif(let url, _, _, _): url
+        case .poll(let question, let options): ([question] + options.map(\.text)).joined(separator: "\n")
         default: nil
         }
     }
@@ -254,8 +281,13 @@ public struct ChatMessage: Sendable, Equatable, Identifiable {
     public let senderId: Int64
     public let senderName: String
     public let own: Bool
-    /// Copilot's answer.
+    /// Written by a bot (the Copilot, or in a Standard room a webhook, a
+    /// bot or a command): ``senderName`` is the bot's, shown with a bot mark.
     public let bot: Bool
+    /// Written by a guest by link (``senderName`` is theirs).
+    public let guest: Bool
+    /// A bot's refusal: the Copilot could not answer.
+    public let refused: Bool
     public let sentAtMs: Int64
     public let body: MessageBody
     public let replyTo: Quote?
@@ -267,7 +299,7 @@ public struct ChatMessage: Sendable, Equatable, Identifiable {
     public var id: String { key }
 
     public init(key: String, seq: Int64, roomId: Int64, senderId: Int64, senderName: String, own: Bool, bot: Bool = false,
-                sentAtMs: Int64, body: MessageBody, replyTo: Quote? = nil, reactions: [Reaction] = [],
+                guest: Bool = false, refused: Bool = false, sentAtMs: Int64, body: MessageBody, replyTo: Quote? = nil, reactions: [Reaction] = [],
                 status: MessageStatus = .sent, edited: Bool = false, canDeleteForEveryone: Bool = false) {
         self.key = key
         self.seq = seq
@@ -276,6 +308,8 @@ public struct ChatMessage: Sendable, Equatable, Identifiable {
         self.senderName = senderName
         self.own = own
         self.bot = bot
+        self.guest = guest
+        self.refused = refused
         self.sentAtMs = sentAtMs
         self.body = body
         self.replyTo = replyTo
@@ -290,7 +324,7 @@ public struct ChatMessage: Sendable, Equatable, Identifiable {
     public func with(reactions: [Reaction]? = nil, status: MessageStatus? = nil, body: MessageBody? = nil,
                      seq: Int64? = nil) -> ChatMessage {
         ChatMessage(key: key, seq: seq ?? self.seq, roomId: roomId, senderId: senderId, senderName: senderName, own: own,
-                    bot: bot, sentAtMs: sentAtMs, body: body ?? self.body, replyTo: replyTo,
+                    bot: bot, guest: guest, refused: refused, sentAtMs: sentAtMs, body: body ?? self.body, replyTo: replyTo,
                     reactions: reactions ?? self.reactions, status: status ?? self.status, edited: edited,
                     canDeleteForEveryone: canDeleteForEveryone)
     }
@@ -309,6 +343,7 @@ public struct ChatMessage: Sendable, Equatable, Identifiable {
         case .card(_, let title, _, _): title
         case .call(let video): video ? "Video call" : "Call"
         case .notice(let t): t
+        case .poll(let question, _): question
         case .deleted: "Deleted"
         case .unreadable: "Cannot be read on this device"
         }

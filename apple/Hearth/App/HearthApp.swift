@@ -2,6 +2,7 @@
 
 import HearthKit
 import SwiftUI
+import UserNotifications
 
 @main
 struct HearthApp: App {
@@ -49,6 +50,17 @@ struct HearthApp: App {
                     // most once a day); only signed in, as Hearth answers.
                     .task(id: UpdateMoment(active: phase == .active, account: app.account?.userId)) {
                         if phase == .active, app.account != nil { await app.updates?.check() }
+                    }
+                    // The icon's badge: Hearth's unread notifications, read
+                    // at start, at a sign-in and whenever the app comes to
+                    // the front. A push sets it only as it is sent, so
+                    // without this it stood after the notifications were
+                    // read (none when signed out).
+                    .task(id: UpdateMoment(active: phase == .active, account: app.account?.userId)) {
+                        guard phase == .active else { return }
+                        let unread = app.account == nil ? 0 : (try? await app.core.unreadNotifications())
+                        guard let unread else { return }
+                        try? await UNUserNotificationCenter.current().setBadgeCount(Int(unread))
                     }
             case .server:
                 ServerView(title: "Hearth", handoff: nil) { startup = Startup.start() }

@@ -60,7 +60,10 @@
             </intent-filter>
             <!-- App Links: Hearth's own links open here (Hearth's
                  /.well-known/assetlinks.json names this app and its key).
-                 The host is build.gradle.kts's hearthOrigin; the paths are
+                 The hosts are build.gradle.kts's hearthOrigin and
+                 hearthPublicHost (Android 12 and later check each host by
+                 itself; before, one host without its file leaves both
+                 unverified, and the links open in the browser); the paths are
                  the ones LinkRouter reads. Sign-in, connect and the API
                  stay in the browser. -->
             <intent-filter android:autoVerify="true">
@@ -69,6 +72,7 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="https" />
                 <data android:host="${hearthHost}" />
+                <data android:host="${hearthPublicHost}" />
                 <data android:path="/files" />
                 <data android:pathPrefix="/files/" />
                 <data android:pathPrefix="/s/" />
@@ -265,6 +269,26 @@
             android:name="com.google.mlkit.common.internal.MlKitInitProvider"
             android:authorities="${applicationId}.mlkitinitprovider"
             tools:node="remove" />
+
+        <!-- Firebase is set up by the app from the build's own values
+             (platform/Push.kt), not by Firebase's start-up provider from
+             resources Google's Gradle plugin would write. -->
+        <provider
+            android:name="com.google.firebase.provider.FirebaseInitProvider"
+            android:authorities="${applicationId}.firebaseinitprovider"
+            tools:node="remove" />
+
+        <!-- Push: a new token, and a notification that arrives while the
+             app is in front (push/PushService.kt). In the background
+             Android shows Hearth's notification itself, on this channel
+             with this icon. -->
+        <service android:name=".push.PushService" android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
+        <meta-data android:name="com.google.firebase.messaging.default_notification_channel_id" android:value="notifications" />
+        <meta-data android:name="com.google.firebase.messaging.default_notification_icon" android:resource="@drawable/ic_notifications" />
     </application>
 
     <!-- Custom Tabs: the browser that opens the device grant's page; and

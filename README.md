@@ -34,12 +34,12 @@ changing PDFs with Hearth's own PDF engine.
 | hearth-core-tasks | Hearth's Tasks on the device: lists, sections and tasks kept in the store; the views (Today with Overdue, Upcoming by day, Important, All, a list by its sections, subtasks under their parents) and their counts worked out on the device; quick add with Hearth's reading of the line (dates, times, repeats, #list, /section, @label, p1 to p4), or the line as typed when offline for Hearth to read once sent; complete (a repeating task moves to its next day), change, move, delete and sections applied at once and sent in order through an outbox that survives the app stopping; a change refused by Hearth undone and said; Hearth's live events brought in while the app is in front |
 | hearth-core-reader | The Library and the reader on the device: the shelf (Continue reading, the person's shelves) and each opened book's state kept in the store and drawn from it first, then brought up to date; an EPUB chapter's text counted as the web counts it (UTF-16 offsets into the text of Hearth's clean HTML), so places and highlights are the same on the web and the apps; quotes (the words with what is around them) that carry a place between that text and the page Readium draws; places saved on the device at once and sent when Hearth answers; read aloud's pieces (the web's sentences, cut by Unicode's sentence rules) run chapter after chapter |
 | hearth-crypt | Hearth's own crypto crate (Talk's and end-to-end folders' formats), kept as an unchanged copy of Hearth's `crypt/core` at the commit in `core/crates/crypt/HEARTH_REV`: refreshed only with `tools/crypt/sync.sh`, checked with `ci/crypt-check.sh` |
-| hearth-core-talk | Hearth Talk on the device: the person's keys opened as the web opens them (a passkey's PRF output, or Hearth's sealed copy, or new keys) and kept in the platform's secret store; rooms, members, messages, reactions, read marks, typing and presence kept in the store with messages sealed as Hearth sends them (never their clear text) and room keys sealed under a device key; the chat list and pages opened and folded on reading; sends shown at once through an outbox that survives the app stopping and the network going, each sealed in the room's key generation (a new one made when due); files, photos, voice notes and comics sealed into the chat and opened from it (the web's older WebM voice notes repackaged as CAF for Apple's players, no decoding); Hearth's live event stream into the store; calls' keys sealed into the room and LiveKit's token from Hearth |
+| hearth-core-talk | Hearth Talk on the device: the person's keys opened as the web opens them (a passkey's PRF output, or Hearth's sealed copy, or new keys) and kept in the platform's secret store; rooms, members, messages, reactions, read marks, typing and presence kept in the store with messages sealed as Hearth sends them (never their clear text) and room keys sealed under a device key; the chat list and pages opened and folded on reading; sends shown at once through an outbox that survives the app stopping and the network going, each sealed in the room's key generation (a new one made when due); files, photos, voice notes and comics sealed into the chat and opened from it (the web's older WebM voice notes repackaged as CAF for Apple's players, no decoding); Hearth's live event stream into the store; calls' keys sealed into the room and LiveKit's token from Hearth; Standard rooms (Hearth can read them): their messages (magic HRTC, byte for byte as Hearth writes them) read and sent unsealed with no keys, bots', the Copilot's and guests' messages shown under their names, polls with their votes counted from reactions |
 | hearth-core-theme | The accent colours of an instance's primary colour, derived as the web derives them |
 | hearth-core-updates | Updates of a build installed from Hearth rather than a store: Hearth's manifest of the newest build, taken only when its Ed25519 signature verifies with the key built into the app, it names this platform and app, and its build is higher than the running one; the build's file kept only when its size and SHA-256 are the signed ones |
 | hearth-core-pdf | PDFs with Hearth's PDF engine (projects/hearth-pdfcraft at `core/crates/pdf/ENGINE_REV`, the commit Hearth's server and web run): page sizes, each page's text with its glyphs' boxes, selection, search over every page with hits handed out in page order as they are found, comments (highlight, underline, ink, note, shapes, text boxes) and form fields read, added, deleted or filled as the server's edits make them, undo and redo until a save, the outline with its places, saved as an incremental update. The apps draw the pages with the platform's renderer |
 | hearth-core-ffi | The UniFFI interface the apps call (Swift, Kotlin; C# through uniffi-bindgen-cs) |
-| hearth-core-standin | A stand-in server with fixed data for the apps' UI tests and speed budgets (and signed test releases for the updater, with a test key of its own); Talk with real keys and sealed messages (a direct chat with Ben, a group), its live event stream, Ben answering and calling on request (`/standin/talk/ring`, `/standin/talk/typing`, `/standin/talk/big` for 10,000 messages); Notes with live co-editing as Hearth relays it (`/standin/notes/web-edit`, `/standin/notes/many`), notebooks and sections made, renamed, moved and deleted as Hearth answers; the Copilot's chats and a scripted answer streamed with its steps (`/standin/copilot` with `delay_ms` slows it); Tasks (an Inbox, Errands with sections, Work with subtasks; quick add's words; `/standin/tasks/web-add`, `/standin/tasks/many`); the Library with a small EPUB and PDF made from fixed text (`/Documents/Books`), one book half read and on a shelf |
+| hearth-core-standin | A stand-in server with fixed data for the apps' UI tests and speed budgets (and signed test releases for the updater, with a test key of its own); Talk with real keys and sealed messages (a direct chat with Ben, a group), its live event stream, Ben answering and calling on request (`/standin/talk/ring`, `/standin/talk/typing`, `/standin/talk/big` for 10,000 messages); Standard rooms with the Copilot answering "@Copilot" and `/standin/talk/bots` for a webhook's, a guest's, a poll's and a refusal's lines; Notes with live co-editing as Hearth relays it (`/standin/notes/web-edit`, `/standin/notes/many`), notebooks and sections made, renamed, moved and deleted as Hearth answers; the Copilot's chats and a scripted answer streamed with its steps (`/standin/copilot` with `delay_ms` slows it); Tasks (an Inbox, Errands with sections, Work with subtasks; quick add's words; `/standin/tasks/web-add`, `/standin/tasks/many`); the Library with a small EPUB and PDF made from fixed text (`/Documents/Books`), one book half read and on a shelf |
 
 Calls that reach the network are async. Reads of the offline store are
 synchronous and paged, so a screen draws its first rows from the device
@@ -159,7 +159,7 @@ Hearth in the Files app, offline files: storage used, only on Wi-Fi,
 remove all downloads; connecting the device for sync, signing out). On
 phones a floating bar with Home, Files, Notes, Talk and Library, the
 round New button (New note among its choices) and the search field; on
-tablets a sidebar with the same places, Files' places in a column and the file's details beside the list. Hearth appears in the system's
+tablets a sidebar with the same places, Files' places in a column and the file's details beside the list (a narrow tablet, such as a 7-inch one upright: a rail of icons, and each place laid out as on a phone until two panes fit). Hearth appears in the system's
 Files app and pickers as soon as one signs in. docs/design.md has the
 look. The session is kept in a file sealed
 with an AES-GCM key held by the Android Keystore.
@@ -213,9 +213,14 @@ Files:
   Replace, Discard), retry and cancel; changes made offline that Hearth
   refused, to drop.
 - In the background (WorkManager): uploads and downloads go on with the
-  app closed (a data-sync foreground service for long ones), and a
+  app left or closed (a data-sync foreground service with the transfers'
+  notification, asked for while the app is still in front), and a
   catch-up with Hearth (changes made offline, kept folders) whenever a
   network is there and every few hours.
+- Report a problem (Settings): what the app's background work, its
+  place in the Files app and a crash met (when, where, the error's kind
+  and code; never a file's name or content), sent with one tap to the
+  Hearth one is signed in to; with no network, the share sheet.
 - The launcher's shortcuts (a long press on Hearth's icon, and the
   launcher's search): Scan and Search beside New note and Quick note, and
   the four most recent files, each opening in the app. Signing out
@@ -365,13 +370,18 @@ with cargo-ndk and writes the Kotlin bindings from it, so neither is
 committed:
 
     cd android
-    gradle -Phearth.abis=x86_64 -Phearth.distribution=direct -Phearth.speedLane=off assembleDebug testDebugUnitTest
+    gradle -Phearth.abis=x86_64 -Phearth.distribution=direct -Phearth.speedLane=off -Phearth.push=off assembleDebug testDebugUnitTest
 
 `hearth.abis` names the device ABIs to build the core for (`arm64-v8a`,
 `x86_64`, or both, comma-separated). `hearth.distribution` names where
 the build is installed from: `direct` (the APK on Get the apps, adb, and
 every debug and test build) has the in-app updater and
 REQUEST_INSTALL_PACKAGES; `play` (Google Play's AAB) has neither.
+`hearth.push` is `off` or the path of Firebase's `google-services.json`
+for the two apps (never committed): with it, Hearth's notifications reach
+the phone with the app closed and Hearth Talk's calls ring it, through
+Firebase Cloud Messaging, straight from Hearth; with `off` the build has
+no push and asks Firebase for nothing.
 `hearth.speedLane` is `on` or `off`: `on` builds the core with its
 `speed-lane` feature, a test-only switch that makes downloads one stream
 so the live speed lane can compare it with ranges; `off` leaves it out,
@@ -410,8 +420,10 @@ build fails. All three are required, with no default. The lane:
                                    upload and its download, MB/s of each)
                                    (HN_ONLY=typst: a new Typst document in Hearth's
                                    own editor on a phone)
-    ci/android-sign.sh KEYSTORE ENVFILE APK
-                                   signs it with the release key
+    ci/android-sign.sh KEYSTORE ENVFILE APK MACHINE
+                                   signs it with the release key (aligned on the
+                                   test machine MACHINE names, signed where the
+                                   key is)
 
 Hearth's links open in the app (Android App Links, verified against
 Hearth's `/.well-known/assetlinks.json`): `/files/all/<path>` opens that
@@ -453,7 +465,11 @@ docs/design.md (Hearth Talk) has the look.
   large photos, then every chat with its photo, last message (the group's
   sender, a voice note's length, ticks for one's own), time, unread count
   or muted mark; swipe towards the end for Read, towards the start for Pin
-  and Mute. New chat searches Hearth's people.
+  and Mute. New chat searches Hearth's people, with the kind (Encrypted,
+  or Standard, which Hearth can read) and New group (Standard unless
+  Encrypted is picked); a Standard room has an open lock beside its name.
+- Standard rooms: bots' and the Copilot's messages under their names with
+  a bot mark, guests' with "Guest", polls to vote on.
 - A chat: bubbles with ticks (sent, read), day lines, quoted replies,
   photos standing alone with their caption under them, voice notes with
   their waveform, reactions, stickers and comics full screen on a tap
@@ -798,7 +814,11 @@ and sign-in screens. The apps share no group: Talk's settings and data
 - Chats: the pinned chats as large round photos, then the others with
   the last message, time, unread count, muted mark and one's own ticks;
   swipes to pin, mute and mark read; Read all; search (the tab bar's
-  search); New chat with someone on the Hearth.
+  search); New chat with someone on the Hearth and New group, each with
+  the kind (Encrypted, or Standard, which Hearth can read: an open lock
+  beside its name in the list and the header).
+- Standard rooms: bots' and the Copilot's messages under their names with
+  a bot mark, guests' with "Guest", polls to vote on.
 - A chat: bubbles in runs, day names, quoted replies, photos, voice notes
   with their waveform, reactions, stickers and GIFs shown full screen on
   a tap (a tap closes them); swipe a bubble to reply; a long press to

@@ -28,6 +28,9 @@ app-handoff-exchange
 # The server's API version and the oldest builds it serves
 apps-native
 apps-native-report
+# The person's unread notifications (the web bell's count), for the
+# app icon's badge
+notifications
 
 # Connecting the device for sync (docs/sync-api.md in Hearth, section 3)
 sync-hello

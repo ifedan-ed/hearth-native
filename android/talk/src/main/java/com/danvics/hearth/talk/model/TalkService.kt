@@ -69,8 +69,11 @@ interface TalkService {
 
     // People.
     suspend fun people(query: String): List<Person>
-    suspend fun openDirect(userId: Long): Long
-    suspend fun createGroup(name: String, userIds: List<Long>): Long
+    /** The direct chat with [userId], made when there is none as Standard
+     *  or Encrypted ([standard]); one that exists keeps its kind. */
+    suspend fun openDirect(userId: Long, standard: Boolean): Long
+    /** A new group, Standard or Encrypted (fixed once made). */
+    suspend fun createGroup(name: String, userIds: List<Long>, standard: Boolean): Long
 
     // Calls.
     suspend fun startCall(roomId: Long, video: Boolean): CallJoin

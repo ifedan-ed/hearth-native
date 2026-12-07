@@ -111,7 +111,8 @@ struct ChatView: View {
                 .padding(.bottom, 4)
         case .message(let m):
             SwipeToReply(own: m.message.own) { chat.reply(to: m.message) } content: {
-                MessageView(item: m, roomId: chat.roomId, quoted: quoted(m.message), openMedia: { shown = $0 })
+                MessageView(item: m, roomId: chat.roomId, quoted: quoted(m.message), openMedia: { shown = $0 },
+                            react: { chat.react(m.message, $0) })
             }
             .padding(.top, m.startsRun ? 12 : 3)
             .contextMenu { menu(m.message) }
@@ -180,9 +181,12 @@ struct ChatTitle: View {
                 ChatAvatar(chat: c, size: 44)
             }
             VStack(spacing: 0) {
-                Text(chat.chat?.name ?? "")
-                    .font(.footnote.weight(.semibold))
-                    .lineLimit(1)
+                HStack(spacing: 4) {
+                    Text(chat.chat?.name ?? "")
+                        .font(.footnote.weight(.semibold))
+                        .lineLimit(1)
+                    if chat.chat?.standard == true { StandardMark(size: 12) }
+                }
                 if let status = chat.status {
                     Text(status)
                         .font(.caption2.weight(.medium))

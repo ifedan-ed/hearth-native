@@ -92,7 +92,7 @@ fun TalkRoot(core: TalkCore, passkeys: PasskeyPrompt, onServerKept: () -> Unit) 
                     com.danvics.hearth.ui.AppIconLayers(R.drawable.ic_launcher_background, R.drawable.ic_launcher_foreground), model, passkeys,
                     server = core.origin,
                     onServerKept = onServerKept,
-                    passkeysOffered = core.origin == BuildConfig.HEARTH_ORIGIN,
+                    passkeysOffered = core.origin == BuildConfig.HEARTH_ORIGIN || core.origin == BuildConfig.HEARTH_PUBLIC_ORIGIN,
                     continueAs = hearthName,
                     onContinue = { runCatching { ask.launch(Handoff.ask("talk", core.origin)) } },
                 )
@@ -130,11 +130,15 @@ private fun SignedIn(talk: CoreTalk, name: String, origin: String, passkeys: Pas
         talk.events.collect { e -> if (e is TalkEvent.KeyChanged) key = e.state }
     }
     // The device's push token goes to Hearth after the sign-in and
-    // whenever it changes (CallPush; none until the app has Firebase).
+    // whenever it changes (CallPush): the one kept, then Firebase's
+    // current one (it tells of a later change itself, TalkPushService).
     LaunchedEffect(talk) {
         CallPush.token(context)?.let { CallPush.tokens.value = it }
+        launch { com.danvics.hearth.platform.Push.token(context)?.let { CallPush.tokenChanged(context, it) } }
         CallPush.tokens.collect { t -> if (t != null) runCatching { talk.registerPush(t) } }
     }
+    // Calls ring through a notification: asked for once, by the system.
+    com.danvics.hearth.platform.NotificationsAsk(Samples.ASKS)
     LifecycleStartEffect(talk) {
         talk.start()
         onStopOrDispose { talk.stop() }

@@ -101,6 +101,10 @@ object Calls {
 
     /** Tells the system a call is ringing (the core's call_incoming). */
     fun incoming(context: Context, invite: CallInvite) {
+        // One call at a time: never over a call this device is dialing or
+        // in (the core already leaves out calls this person or device
+        // started; a push could still arrive for one).
+        if (current.value != null) return
         val telecom = context.getSystemService(TelecomManager::class.java) ?: return
         val extras = Bundle().apply {
             putParcelable(TelecomManager.EXTRA_PHONE_ACCOUNT_HANDLE, handle(context))

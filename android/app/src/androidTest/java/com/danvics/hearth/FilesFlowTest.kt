@@ -152,7 +152,24 @@ class FilesFlowTest {
             compose.onNodeWithTag("account").performClick()
             compose.waitUntilExactlyOneExists(hasTestTag("settings"), WAIT)
             Device.shot("settings")
-            connect(scenario)
+            // Sync is on tablets only (the app's sidebar from 600 dp); a
+            // phone shows no such section.
+            val wide = InstrumentationRegistry.getInstrumentation().targetContext.resources.configuration.screenWidthDp >= 600
+            if (wide) {
+                connect(scenario)
+            } else {
+                compose.waitUntilDoesNotExist(hasTestTag("connect"), WAIT)
+                // The Calendar link above left the activity holding the
+                // link's intent; on tablets connect's way back from the
+                // browser gives it the launcher's again, here this does.
+                Device.launcherStart()
+                compose.waitUntilExactlyOneExists(hasTestTag("settings"), WAIT)
+            }
+
+            // Report a problem: one tap, and the row says Sent.
+            compose.onNodeWithTag("report-problem").performScrollTo().performClick()
+            compose.waitUntilExactlyOneExists(androidx.compose.ui.test.hasText("Sent"), WAIT)
+            Device.shot("settings-report-sent")
 
             compose.onNodeWithTag("sign-out").performScrollTo().performClick()
             compose.waitUntilExactlyOneExists(hasTestTag("sign-out-confirm"), WAIT)

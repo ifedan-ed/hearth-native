@@ -9,12 +9,21 @@
 //! "Weekend trip", with a few messages each. Ben answers every message
 //! sent to a room he is in ("Got it") and reads it, so ticks turn to Read.
 //!
+//! Standard rooms (Hearth's docs/plans/talk-standard.md) as Hearth keeps
+//! them: made as asked (`standard`; left out, a group is Standard), their
+//! messages unsealed (magic HRTC, generation 0), a sealed message refused
+//! in one and the other way. "@Copilot" in a Standard room is answered by
+//! the server: the Copilot types, then writes as sender 0.
+//!
 //! Controls for tests: `POST /standin/talk/ring` `{"room": n}` makes Ben
 //! call (answers `{"call", "key"}`); `POST /standin/talk/big` adds the
 //! room "Archive" with 10,000 messages (for the scroll budget);
 //! `POST /standin/talk/typing` `{"room": n}` makes Ben type;
 //! `POST /standin/talk/push` lists demo's push tokens and the call pushes
-//! sent to the VoIP ones.
+//! sent to the VoIP ones; `POST /standin/talk/bots` `{"room": n}` (or
+//! `{"name": "..."}`, the newest room of that name) writes
+//! into a Standard room what only the server writes: a webhook's message,
+//! a guest's, a poll with a vote, and the Copilot's refusal.
 //!
 //! The live stream (`GET /api/v1/events`) is written by hand on the raw
 //! connection (main.rs): events go out the moment they happen.
@@ -79,6 +88,46 @@ struct Room {
     favourite: HashSet<i64>,
     call: Option<Value>,
     attachments: HashMap<i64, Vec<u8>>,
+    /// A Standard room: messages unsealed, no generations.
+    standard: bool,
+}
+
+/// A Standard room's message starts with this (Hearth's plain.go).
+const PLAIN_MAGIC: &[u8; 4] = b"HRTC";
+
+/// A Standard room's message as Hearth's PlainMessage writes it: the
+/// sealed header's layout (generation and pgen 0) under the HRTC magic,
+/// then the payload's JSON. `sender` is signed: 0 the server, below 0 a
+/// guest.
+fn plain_message(k: u8, room: i64, sender: i64, reference: i64, client: [u8; 16], payload: &Value) -> Vec<u8> {
+    let head = talk::Head {
+        kind: k,
+        room: room as u64,
+        generation: 0,
+        sender: sender as u64,
+        sender_pgen: 0,
+        reference: reference as u64,
+        client,
+    };
+    let mut m = head.to_bytes().to_vec();
+    m[..4].copy_from_slice(PLAIN_MAGIC);
+    m.extend_from_slice(payload.to_string().as_bytes());
+    m
+}
+
+/// A Standard room's message read as Hearth's ParsePlain does: its header
+/// (kind, room, sender, reference, client) and payload, or None.
+fn plain_parse(m: &[u8]) -> Option<(u8, i64, i64, i64, [u8; 16], Value)> {
+    if m.len() <= talk::HEAD_LEN || &m[..4] != PLAIN_MAGIC || m[4] != 1 || m[5] == 0 || m[5] > kind::LAST {
+        return None;
+    }
+    let i64_at = |i: usize| i64::from_be_bytes(m[i..i + 8].try_into().expect("8"));
+    if m[14..18] != [0; 4] || m[26..30] != [0; 4] {
+        return None;
+    }
+    let payload: Value = serde_json::from_slice(&m[talk::HEAD_LEN..]).ok()?;
+    (payload["v"] == 1).then_some(())?;
+    Some((m[5], i64_at(6), i64_at(18), i64_at(30), m[38..54].try_into().ok()?, payload))
 }
 
 /// Talk's state.
@@ -232,6 +281,7 @@ impl Talk {
             favourite: HashSet::new(),
             call: None,
             attachments: HashMap::new(),
+            standard: false,
         });
         let g = self.person_mut(creator).ring.new_generation(id as u64, 1).expect("generation");
         let mut wraps = HashMap::new();
@@ -257,15 +307,20 @@ impl Talk {
         self.say_at(room, who, k, reference, payload, at)
     }
 
-    /// [`Talk::say`] at a given time.
+    /// [`Talk::say`] at a given time: sealed in an Encrypted room,
+    /// unsealed in a Standard one (`who` 0: the server, below 0: a guest).
     fn say_at(&mut self, room: i64, who: i64, k: u8, reference: i64, payload: Value, at: String) -> Msg {
-        let generation = self.room(room).expect("room").generation;
+        let r = self.room(room).expect("room");
+        let (generation, standard) = (r.generation, r.standard);
         let client = random::<16>();
-        let body = self
-            .person(who)
-            .ring
-            .seal(k, room as u64, generation, reference as u64, client, payload.to_string().as_bytes())
-            .expect("seal");
+        let body = if standard {
+            plain_message(k, room, who, reference, client, &payload)
+        } else {
+            self.person(who)
+                .ring
+                .seal(k, room as u64, generation, reference as u64, client, payload.to_string().as_bytes())
+                .expect("seal")
+        };
         let r = self.room(room).expect("room");
         let m = Msg { seq: r.messages.len() as i64 + 1, sender: who, kind: k, reference, generation, at, body, client };
         r.messages.push(m.clone());
@@ -341,7 +396,7 @@ impl Talk {
             "peer": peer.map(|p| { let q = self.person(p); json!({"user": p, "username": q.username, "displayName": q.name,
                 "presence": {"user": p, "state": "online"}}) }),
             "peerRead": peer.map(|p| r.reads.get(&p).copied().unwrap_or(0)),
-            "picture": 0, "open": {}, "call": r.call, "role": "member", "copilot": false,
+            "picture": 0, "open": {}, "call": r.call, "role": "member", "copilot": r.standard, "standard": r.standard,
             "scheduled": 0, "scheduledStale": 0, "threadUnread": 0, "waiting": false,
         })
     }
@@ -425,6 +480,9 @@ impl Talk {
                 let mut all = vec![user];
                 all.extend(members.iter().copied().filter(|m| *m != user));
                 let name = body["name"].as_str().unwrap_or("").to_string();
+                // Hearth's StandardByDefault: a group is Standard unless
+                // the maker chose; a direct chat Encrypted.
+                let standard = body["standard"].as_bool().unwrap_or(k == "group");
                 self.rooms.push(Room {
                     id,
                     kind: k,
@@ -438,6 +496,7 @@ impl Talk {
                     favourite: HashSet::new(),
                     call: None,
                     attachments: HashMap::new(),
+                    standard,
                 });
                 self.publish(&all, json!({"t": "room", "room": id}));
                 ok(json!({"id": id}))
@@ -454,7 +513,9 @@ impl Talk {
                                "pending": false, "guest": false, "readSeq": r.reads.get(u).copied().unwrap_or(0)})
                     })
                     .collect();
-                ok(json!({"members": members}))
+                // No guests: the stand-in invites none (a guest's lines come
+                // from /standin/talk/bots, as the server writes them).
+                ok(json!({"members": members, "guests": []}))
             }
             (Method::Get, ["rooms", room, "messages"]) => {
                 let room: i64 = room.parse().ok()?;
@@ -471,7 +532,8 @@ impl Talk {
                     page.into_iter().rev().take(limit).collect()
                 };
                 let messages: Vec<Value> = page.iter().map(|m| Self::message_json(room, m)).collect();
-                let senders: HashSet<i64> = page.iter().map(|m| m.sender).collect();
+                // Only members sign; the server (0) and guests (below 0) do not.
+                let senders: HashSet<i64> = page.iter().map(|m| m.sender).filter(|s| *s > 0).collect();
                 let signers: Vec<Value> = senders.iter().map(|s| self.signer(*s)).collect();
                 ok(json!({"messages": messages, "more": more, "signers": signers}))
             }
@@ -565,9 +627,13 @@ impl Talk {
     /// stored once per client id, everyone told; Ben answers.
     fn send(&mut self, user: i64, room: i64, body: &Value) -> Option<(u16, Value, Option<Vec<u8>>)> {
         let bytes = B64.decode(body["body"].as_str().unwrap_or("")).ok()?;
-        let (head, _, _) = talk::parse_message(&bytes).ok()?;
+        if self.room(room)?.standard {
+            return self.send_plain(user, room, bytes);
+        }
+        let bad = |m: &str| Some((422, json!({"status": 422, "code": "talk_bad_message", "message": m}), None));
+        let Ok((head, _, _)) = talk::parse_message(&bytes) else { return bad("Not a sealed message") };
         if head.sender != user as u64 || head.room != room as u64 {
-            return Some((422, json!({"status": 422, "code": "talk_bad_message", "message": "Not yours"}), None));
+            return bad("Not yours");
         }
         if let Some(g) = body.get("generation").filter(|g| g.is_object()) {
             self.take_generation(user, room, g)?;
@@ -606,6 +672,77 @@ impl Talk {
         ok_sent(&m, false)
     }
 
+    /// talk-send in a Standard room: an unsealed message of the sender's
+    /// own, with none of the fields only the server writes; stored once
+    /// per client id, everyone told; Ben answers, and so does the Copilot
+    /// when asked.
+    fn send_plain(&mut self, user: i64, room: i64, bytes: Vec<u8>) -> Option<(u16, Value, Option<Vec<u8>>)> {
+        let bad = |m: &str| Some((422, json!({"status": 422, "code": "talk_bad_message", "message": m}), None));
+        let Some((k, r_id, sender, reference, client, payload)) = plain_parse(&bytes) else {
+            return bad("Not a Standard room's message");
+        };
+        if sender != user || r_id != room {
+            return bad("Not yours");
+        }
+        if ["bot", "botName", "from", "guest"].iter().any(|f| payload.get(f).is_some()) {
+            return bad("Only Hearth writes that");
+        }
+        let r = self.room(room)?;
+        if let Some(m) = r.messages.iter().find(|m| m.sender == user && m.client == client) {
+            return ok_sent(m, true);
+        }
+        let m = Msg {
+            seq: r.messages.len() as i64 + 1,
+            sender: user,
+            kind: k,
+            reference,
+            generation: 0,
+            at: real_text(0),
+            body: bytes,
+            client,
+        };
+        r.messages.push(m.clone());
+        let members = r.members.clone();
+        let signer = self.signer(user);
+        self.publish(
+            &members,
+            json!({"t": "message", "room": room, "message": Self::message_json(room, &m), "signer": signer}),
+        );
+        if m.kind == kind::MESSAGE {
+            let text = payload["text"].as_str().unwrap_or("").to_string();
+            if members.contains(&BEN) && user != BEN {
+                self.ben_answers(room, &m);
+            }
+            if text.to_lowercase().contains("@copilot") {
+                self.copilot_answers(room, m.seq);
+            }
+        }
+        ok_sent(&m, false)
+    }
+
+    /// The Copilot answers a question in a Standard room as Hearth's
+    /// talk.copilot job does: the members see it typing, then its answer
+    /// (sender 0, `bot` "copilot", named "Copilot", `for` the question).
+    fn copilot_answers(&mut self, room: i64, question: i64) {
+        let members = self.room(room).expect("room").members.clone();
+        self.publish(&members, json!({"t": "typing", "room": room, "bot": "copilot"}));
+        let answer = json!({"v": 1, "text": "The train leaves at 9:40.", "bot": "copilot", "botName": "Copilot", "for": question});
+        self.server_says(room, kind::MESSAGE, 0, answer, 2);
+    }
+
+    /// Writes a message as the server (sender 0) or a guest (below 0) and
+    /// tells everyone; neither has a signing key.
+    fn server_says(&mut self, room: i64, k: u8, reference: i64, payload: Value, later: i64) -> Msg {
+        self.server_says_as(room, 0, k, reference, payload, later)
+    }
+
+    fn server_says_as(&mut self, room: i64, who: i64, k: u8, reference: i64, payload: Value, later: i64) -> Msg {
+        let m = self.say_at(room, who, k, reference, payload, real_text(later));
+        let members = self.room(room).expect("room").members.clone();
+        self.publish(&members, json!({"t": "message", "room": room, "message": Self::message_json(room, &m)}));
+        m
+    }
+
     /// A new generation sent with a message: kept, and Ben (and Cara) open
     /// theirs so they can answer.
     fn take_generation(&mut self, user: i64, room: i64, g: &Value) -> Option<()> {
@@ -640,14 +777,13 @@ impl Talk {
 
     /// Ben reads the message and answers it.
     fn ben_answers(&mut self, room: i64, m: &Msg) {
-        let text = self
-            .person(BEN)
-            .ring
-            .open(&m.body)
-            .ok()
-            .and_then(|(_, p)| serde_json::from_slice::<Value>(&p).ok())
-            .and_then(|p| p["text"].as_str().map(str::to_string))
-            .unwrap_or_default();
+        let payload = match plain_parse(&m.body) {
+            Some((.., p)) => Some(p),
+            None => {
+                self.person(BEN).ring.open(&m.body).ok().and_then(|(_, p)| serde_json::from_slice::<Value>(&p).ok())
+            }
+        };
+        let text = payload.and_then(|p| p["text"].as_str().map(str::to_string)).unwrap_or_default();
         let r = self.room(room).expect("room");
         r.reads.insert(BEN, m.seq);
         let members = r.members.clone();
@@ -684,6 +820,58 @@ impl Talk {
                 Some((200, json!({"call": c["id"], "key": B64.encode(key)})))
             }
             "/standin/talk/push" => Some((200, self.push_log())),
+            "/standin/talk/bots" => {
+                // By id, or by name for a UI test that made the room.
+                let room = body["room"].as_i64().unwrap_or_else(|| {
+                    self.rooms.iter().rev().find(|r| body["name"] == r.name.as_str()).map(|r| r.id).unwrap_or(0)
+                });
+                if !self.room(room)?.standard {
+                    return Some((
+                        422,
+                        json!({"status": 422, "code": "talk_not_standard", "message": "Not a Standard room"}),
+                    ));
+                }
+                self.server_says(
+                    room,
+                    kind::MESSAGE,
+                    0,
+                    json!({"v": 1, "text": "Build 412 passed", "bot": "webhook", "botName": "CI"}),
+                    0,
+                );
+                self.server_says_as(
+                    room,
+                    -7,
+                    kind::MESSAGE,
+                    0,
+                    json!({"v": 1, "text": "Hello from the front desk", "from": "Ada", "guest": true}),
+                    1,
+                );
+                let poll = self.server_says(
+                    room,
+                    kind::MESSAGE,
+                    0,
+                    json!({"v": 1, "bot": "command", "botName": "Poll", "poll": {"question": "Lunch on Friday?", "options": ["Pizza", "Salad", "Soup"]}}),
+                    2,
+                );
+                // Ben votes for the first option, as Hearth's poll counts
+                // votes: reactions with the options' keycaps.
+                let vote = self.say_at(
+                    room,
+                    BEN,
+                    kind::REACTION,
+                    poll.seq,
+                    json!({"v": 1, "emoji": "1\u{FE0F}\u{20E3}", "on": true}),
+                    real_text(3),
+                );
+                let members = self.room(room)?.members.clone();
+                let signer = self.signer(BEN);
+                self.publish(
+                    &members,
+                    json!({"t": "message", "room": room, "message": Self::message_json(room, &vote), "signer": signer}),
+                );
+                self.server_says(room, kind::MESSAGE, 0, json!({"v": 1, "text": "Copilot is not available right now.", "bot": "copilot", "botName": "Copilot", "failed": true}), 4);
+                Some((204, Value::Null))
+            }
             "/standin/talk/typing" => {
                 let room = body["room"].as_i64().unwrap_or(1);
                 self.publish(&[DEMO], json!({"t": "typing", "room": room, "user": BEN}));

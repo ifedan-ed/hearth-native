@@ -46,7 +46,15 @@ import kotlinx.coroutines.launch
 class LiveKitEngine(context: Context) : CallEngine, CallVideo {
     private val app = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-    private val keys = BaseKeyProvider(ratchetSalt = "LKFrameEncryptionKey", enableSharedKey = true)
+    // LiveKit's key provider is made by WebRTC's native library, which
+    // LiveKit loads in LiveKit.create; the provider is needed before that
+    // (it goes into the room's options), so the library is loaded first.
+    // Without this the first call ended the app (UnsatisfiedLinkError in
+    // FrameCryptorFactory, builds 1 and 2).
+    private val keys = run {
+        LiveKit.init(app)
+        BaseKeyProvider(ratchetSalt = "LKFrameEncryptionKey", enableSharedKey = true)
+    }
     private val room: Room = LiveKit.create(
         app,
         RoomOptions(adaptiveStream = true, dynacast = true, e2eeOptions = E2EEOptions(keyProvider = keys)),

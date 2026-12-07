@@ -93,6 +93,22 @@ pub enum CoreError {
     },
 }
 
+/// What a person reads for a refusal that is not theirs to act on.
+const UNEXPECTED: &str = "Hearth could not do this. Try again later.";
+
+/// Refusals whose words are for developers, not people: Hearth's own
+/// failures (5xx), and the protocol's demands on how the app asks (a
+/// header or length it left out), which only a fault of this build
+/// causes. Their code and status still reach the app; their message is
+/// replaced with [`UNEXPECTED`] so no screen shows "Send X-Hearth-...".
+fn unexpected(status: u16, code: &str) -> bool {
+    status >= 500
+        || matches!(
+            code,
+            "sync_api_required" | "sync_api_unsupported" | "device_required" | "app_only" | "length_required"
+        )
+}
+
 impl From<ApiError> for CoreError {
     fn from(e: ApiError) -> Self {
         match e {
@@ -100,7 +116,10 @@ impl From<ApiError> for CoreError {
             ApiError::SignedOut => CoreError::SignedOut,
             ApiError::Wiped => CoreError::Wiped,
             ApiError::UpdateRequired => CoreError::UpdateRequired,
-            ApiError::Api { status, code, message } => CoreError::Refused { status, code, message },
+            ApiError::Api { status, code, message } => {
+                let message = if unexpected(status, &code) { UNEXPECTED.to_string() } else { message };
+                CoreError::Refused { status, code, message }
+            }
             ApiError::Decode(m) | ApiError::Local(m) => CoreError::Internal { message: m },
         }
     }
@@ -649,6 +668,17 @@ impl Hearth {
         Ok(WebTicket { exchange_url: t.exchange_url, ticket: t.ticket, next: t.next, expires_in: t.expires_in })
     }
 
+    /// Registers this app's push token so Hearth's notifications reach
+    /// the device while the app is closed: the FCM token on Android (no
+    /// environment), APNs' device token (hex) with its environment
+    /// (`production` or `development`) on Apple. Call it after each
+    /// sign-in and whenever the platform hands out a new token; signing
+    /// out stops the pushes.
+    pub async fn register_push(&self, token: String, apns_environment: Option<String>) -> Result<(), CoreError> {
+        let platform = if self.config.platform == "ipados" { "ios" } else { self.config.platform.as_str() };
+        Ok(self.session.register_push(platform, &token, apns_environment.as_deref()).await?)
+    }
+
     /// Sends a problem report to the Hearth signed in to (Settings' Report a
     /// problem), with this app's platform, version and build; `device` is
     /// the device's kind, `text` what the app kept (Diagnostics). Answers
@@ -664,6 +694,13 @@ impl Hearth {
             text,
         };
         Ok(self.session.send_report(&report).await?)
+    }
+
+    /// The person's unread notifications (the web bell's count), for the
+    /// app icon's badge: set on start and whenever the app comes to the
+    /// front, so a badge a push left goes when the notifications are read.
+    pub async fn unread_notifications(&self) -> Result<u32, CoreError> {
+        Ok(self.session.unread_notifications().await?)
     }
 
     /// The server's API version and the oldest builds it serves.

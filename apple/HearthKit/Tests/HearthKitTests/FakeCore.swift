@@ -104,6 +104,11 @@ final class FakeCore: HearthProtocol, @unchecked Sendable {
         return try signInAnswer.get()
     }
     func nativeInfo() async throws -> NativeInfo { NativeInfo(api: 1, minIos: 0, minMacos: 0, minAndroid: 0) }
+    func unreadNotifications() async throws -> UInt32 { 0 }
+    func registerPush(token: String, apnsEnvironment: String?) async throws {
+        calls.append("push \(token) \(apnsEnvironment ?? "-")")
+    }
+
     /// Report a problem: what the next send answers (an id or an error).
     @Locked var reportAnswer: Result<Int64, CoreError> = .success(1)
     func sendReport(device: String, text: String) async throws -> Int64 {

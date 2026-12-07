@@ -109,8 +109,9 @@ class CoreTalk private constructor(private val talk: TalkInterface, private val 
     override fun setMuted(roomId: Long, on: Boolean) = talk.setMuted(roomId, on)
 
     override suspend fun people(query: String) = talk.people(query).map { it.app() }
-    override suspend fun openDirect(userId: Long) = talk.openDirect(userId)
-    override suspend fun createGroup(name: String, userIds: List<Long>) = talk.createGroup(name, userIds)
+    override suspend fun openDirect(userId: Long, standard: Boolean) = talk.openDirect(userId, standard)
+    override suspend fun createGroup(name: String, userIds: List<Long>, standard: Boolean) =
+        talk.createGroup(name, userIds, standard)
 
     override suspend fun startCall(roomId: Long, video: Boolean) = talk.startCall(roomId, video).app()
     override suspend fun joinCall(roomId: Long, callId: Long) = talk.joinCall(roomId, callId).app()
@@ -152,6 +153,7 @@ private fun TalkKind.app() = when (this) {
     TalkKind.CARD -> Kind.Card
     TalkKind.CALL -> Kind.Call
     TalkKind.NOTICE -> Kind.Notice
+    TalkKind.POLL -> Kind.Poll
     TalkKind.DELETED -> Kind.Deleted
     TalkKind.UNREADABLE -> Kind.Unreadable
 }
@@ -161,6 +163,7 @@ private fun TalkPreview.app() = Preview(senderName, own, kind.app(), text, durat
 private fun TalkRoom.app() = Room(
     id, when (kind) { TalkRoomKind.DIRECT -> RoomKind.Direct; TalkRoomKind.GROUP -> RoomKind.Group; TalkRoomKind.OWN -> RoomKind.Own },
     name, picture, peer?.app(), last?.app(), lastAtMs, unread.toInt(), pinned, muted, typing, online, call?.app(), members.toInt(),
+    standard,
 )
 
 private fun TalkMedia.app() = Media(mime, name, size, width.toInt(), height.toInt())
@@ -177,6 +180,7 @@ private fun TalkBody.app(): Body = when (this) {
     is TalkBody.Card -> Body.Card(kind, title, sub, url)
     is TalkBody.Call -> Body.Call(hasVideo)
     is TalkBody.Notice -> Body.Notice(line)
+    is TalkBody.Poll -> Body.Poll(question, options.map { PollOption(it.text, it.emoji, it.votes.toInt(), it.mine) })
     TalkBody.Deleted -> Body.Deleted
     TalkBody.Unreadable -> Body.Unreadable
 }
@@ -185,7 +189,7 @@ private fun TalkMessage.app() = Message(
     key, seq, roomId, senderId, senderName, own, bot, sentAtMs, body.app(),
     replyTo?.let { Quote(it.seq, it.senderName, it.text) },
     reactions.map { Reaction(it.emoji, it.count.toInt(), it.mine) },
-    status.app(), edited, canDeleteForEveryone,
+    status.app(), edited, canDeleteForEveryone, guest, refused,
 )
 
 private fun com.danvics.hearth.core.CallJoin.app() = CallJoin(callId, roomId, url, token, key, keyIndex.toInt(), video)

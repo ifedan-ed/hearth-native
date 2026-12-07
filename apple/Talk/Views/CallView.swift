@@ -39,6 +39,7 @@ struct CallView: View {
         .foregroundStyle(.white)
         .environment(\.colorScheme, .dark)
         .onChange(of: call.phase) { _, phase in
+            if case .active = phase { calls?.answered() }
             if phase == .ended {
                 calls?.ended()
                 app.callClosed()

@@ -120,8 +120,19 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.danvics.hearth.BuildConfig
 
-/** Width from which the app uses the sidebar and list-detail panes. */
+/** Width from which the app uses the sidebar. */
 private val WIDE = 600.dp
+
+/** Width from which the sidebar has its labels; narrower, it is a rail. */
+private val SIDEBAR_LABELS = 1000.dp
+
+/** Room beside the sidebar from which a place puts two panes side by
+ *  side (a list and what is open), and from which Files adds a file's
+ *  details as a third. With less, a tablet's places are laid out as a
+ *  phone's: on a screen 600 dp wide three columns left Files' list a few
+ *  letters (Play's 7-inch screenshots, 2026-12-03). */
+private val TWO_PANES = 700.dp
+private val THREE_PANES = 900.dp
 
 /** The app: sign-in, the update screen, or the signed-in shell. */
 @Composable
@@ -173,7 +184,7 @@ fun HearthRoot(services: CoreServices, passkeys: PasskeyPrompt, links: LinkModel
                     // a core for it (HearthApplication.services).
                     onServerKept = { activity?.recreate() },
                     // Passkeys work for the Hearth the app's assetlinks name.
-                    passkeysOffered = services.origin == BuildConfig.HEARTH_ORIGIN,
+                    passkeysOffered = services.origin == BuildConfig.HEARTH_ORIGIN || services.origin == BuildConfig.HEARTH_PUBLIC_ORIGIN,
                     // Hearth is where a handoff comes from, never where it goes.
                     continueAs = null, onContinue = {},
                 )
@@ -249,6 +260,8 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
         com.danvics.hearth.files.TransfersModel(services.hearth, services.events) { com.danvics.hearth.transfers.Work.transfers(app) }
     }
     val connect: ConnectModel = viewModel(key = "connect-${services.origin}-${s.epoch}") { ConnectModel(services.hearth) }
+    val reporter: com.danvics.hearth.settings.ProblemReporter =
+        viewModel(key = "report-${services.origin}-${s.epoch}") { com.danvics.hearth.settings.ProblemReporter(services.hearth) }
     val accounts: SystemAccountModel = viewModel(key = "accounts-${services.origin}-${s.epoch}") {
         SystemAccountModel(app as android.app.Application, services.hearth, s.account, services.origin)
     }
@@ -305,8 +318,33 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
         keyboard?.hide()
         SystemFiles.announce(app)
     }
+    // Push: this device's token goes to Hearth after the sign-in and
+    // whenever Firebase hands out a new one (push/PushService), so
+    // Hearth's notifications reach the phone with the app closed. A
+    // build without push has no token.
+    LaunchedEffect(s.epoch) {
+        launch { com.danvics.hearth.platform.Push.token(app)?.let { com.danvics.hearth.push.Notifications.tokens.value = it } }
+        com.danvics.hearth.push.Notifications.tokens.collect { t ->
+            if (t != null) {
+                try {
+                    services.hearth.registerPush(t, null)
+                } catch (e: com.danvics.hearth.core.CoreException) {
+                    com.danvics.hearth.platform.Diagnostics.record(app, "push", "register", e)
+                }
+            }
+        }
+    }
+    // Notifications (uploads going on, Hearth's own): asked for once, by
+    // the system.
+    com.danvics.hearth.platform.NotificationsAsk(LaunchOrigin.ASKS)
 
-    val wide = LocalConfiguration.current.screenWidthDp.dp >= WIDE
+    val screen = LocalConfiguration.current.screenWidthDp.dp
+    val wide = screen >= WIDE
+    val rail = wide && screen < SIDEBAR_LABELS
+    // The room the open place has beside the sidebar, and what fits in it.
+    val room = if (wide) screen - (if (rail) com.danvics.hearth.ui.RailWidth else com.danvics.hearth.ui.SidebarWidth) else screen
+    val panes = wide && room >= TWO_PANES
+    val filesLayout = com.danvics.hearth.files.FilesLayout(ownNew = wide, placesColumn = panes, detailsPane = wide && room >= THREE_PANES)
     // The Library, native: its shelf's model for the session, when the
     // account has Files.
     val hasLibrary = s.account.apps.any { it.id == FILES_APP }
@@ -671,19 +709,20 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
                     ContactsCalendarCard(accounts, onDone = { contactsCard = false }, onDenied = { open(Places.CONTACTS_CALENDAR) })
                 }) else null,
             )
-            Places.FILES -> FilesScreen(files, transfers, wide, snackbar, newActions, accountButton)
+            Places.FILES -> FilesScreen(files, transfers, filesLayout, snackbar, newActions, accountButton)
             Places.SETTINGS -> SettingsScreen(
-                s.account, connect,
+                s.account, connect.takeIf { wide },
                 onSignOut = { scope.launch { accounts.leave(); session.signOut() } },
                 onFilesApp = openFilesApp, onBack = onBack,
                 update = { updates?.let { UpdateRow(it) } },
+                report = { com.danvics.hearth.settings.ReportRow(reporter, (app as HearthApplication).deviceName()) },
                 offline = { com.danvics.hearth.settings.OfflineSection(services.hearth) { com.danvics.hearth.transfers.Work.transfers(app) } },
                 copilot = if (copilot != null) ({ ShowStepsRow(copilot) }) else null,
                 reader = if (library != null) ({ com.danvics.hearth.aloud.ReaderSettings(services.hearth) }) else null,
             ) { ContactsCalendarRow(accounts) { open(Places.CONTACTS_CALENDAR) } }
             Places.NOTES -> if (notes != null) {
                 NotesPlace(
-                    notes, services.notes, wide,
+                    notes, services.notes, wide = panes, ownNew = wide,
                     // Room for the phones' bar and New button.
                     bottom = if (wide) 0.dp else 88.dp,
                     account = if (wide) null else accountButton,
@@ -694,13 +733,13 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
                 LaunchedEffect(key) { place = Places.HOME; pushed = null }
             }
             Places.COPILOT -> if (copilot != null) {
-                CopilotPlace(copilot, wide, onBack = onBack, onLink = openLink, pickFile = { attachTo = it })
+                CopilotPlace(copilot, panes, onBack = onBack, onLink = openLink, pickFile = { attachTo = it })
             } else {
                 // The account lost the Copilot while it was open.
                 LaunchedEffect(key) { place = Places.HOME; pushed = null }
             }
             Places.TASKS -> if (tasks != null) {
-                TasksPlace(tasks, wide, quickTask, onBack = onBack, onProblem = { m -> scope.launch { snackbar.showSnackbar(m) } })
+                TasksPlace(tasks, panes, quickTask, onBack = onBack, onProblem = { m -> scope.launch { snackbar.showSnackbar(m) } })
             } else {
                 // The account lost Tasks while it was open.
                 LaunchedEffect(key) { place = Places.HOME; pushed = null }
@@ -779,6 +818,7 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
                     ),
                     footer = listOf(NavItem(Places.SETTINGS, stringResource(R.string.settings), R.drawable.ic_settings, R.drawable.ic_settings, "nav:settings")),
                     selected = place,
+                    rail = rail,
                     onSelect = select,
                 )
                 VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)

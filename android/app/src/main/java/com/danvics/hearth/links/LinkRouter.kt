@@ -93,7 +93,10 @@ sealed interface LinkRoute {
  * Hearth's has one, and such a path would name another page to whatever
  * resolved it later (the web ticket's "next").
  */
-class LinkRouter(origin: String) {
+class LinkRouter(private val origin: String) {
+    /** The route of [path], a path on this Hearth (a notification's link). */
+    fun routeOfPath(path: String): LinkRoute? = route(origin.trimEnd('/') + path)
+
     private val base = WebOrigin(origin)
 
     /** The route of [link], or null when the app has none for it. */

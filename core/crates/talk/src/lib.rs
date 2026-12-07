@@ -8,7 +8,10 @@
 //! - [`view`]: what the apps draw, read from the store and opened
 //!   (reactions, edits and deletions folded in, ticks worked out);
 //! - [`send`]: optimistic sends through the outbox, a new key generation
-//!   made when the room needs one;
+//!   made when the room needs one (Encrypted rooms; a Standard room's
+//!   messages go unsealed, [`plain`]);
+//! - [`plain`]: Standard rooms' messages (magic `HRTC`), read and written
+//!   without keys;
 //! - [`media`]: files, pictures and voice notes sealed into a chat, and
 //!   opened from it;
 //! - [`events`]: Hearth's live stream into the store, the app told per
@@ -35,6 +38,7 @@ pub mod events;
 pub mod keys;
 pub mod media;
 pub mod payload;
+pub mod plain;
 pub mod push;
 pub mod send;
 pub mod sync;
@@ -43,7 +47,7 @@ pub mod voice;
 
 pub use calls::{CallInvite, CallJoin};
 pub use keys::{KeyState, forget_secrets};
-pub use payload::{Body, Kind, Media};
+pub use payload::{Body, Kind, Media, PollOption};
 pub use view::{Message, Person, Preview, Quote, Reaction, Room, RoomCall, RoomKind, Status};
 
 #[cfg(test)]
@@ -133,6 +137,12 @@ pub struct Talk {
     pub(crate) live: Mutex<events::Live>,
     /// One flush of the outbox at a time, so sends go in the order written.
     pub(crate) flushing: tokio::sync::Mutex<()>,
+    /// One read of the room list at a time, asked and taken together. The
+    /// list replaces the store's rooms, so an older answer taken after a
+    /// newer one removed a room made in between (a group made while an
+    /// event's read of the list was still on its way: gone from the list
+    /// until the next read).
+    pub(crate) listing: tokio::sync::Mutex<()>,
 }
 
 impl Talk {
@@ -166,6 +176,7 @@ impl Talk {
             opened: Mutex::new(HashMap::new()),
             live: Mutex::new(events::Live::default()),
             flushing: tokio::sync::Mutex::new(()),
+            listing: tokio::sync::Mutex::new(()),
         });
         // What this device kept opens without Hearth: the list draws at once.
         talk.open_kept()?;

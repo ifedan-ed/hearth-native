@@ -324,3 +324,46 @@ talk-call-decline, and the events stream. Its seed people have Talk keys
 made at start; a second person (Ben) answers a message sent to him with
 one of his own, sealed with his keys, and calls when asked, so a test sees
 an incoming call.
+
+## 10. Standard rooms (2026-12-04)
+
+Hearth's docs/plans/talk-standard.md (approved by Maintainer 2026-12-04): a
+room is Encrypted (everything above) or Standard, which Hearth can read;
+fixed when made (`standard` on each room of talk-rooms, and on
+talk-create-room).
+
+- The format: crates/talk/src/plain.rs reads and writes a Standard room's
+  message, magic `HRTC`, the sealed header's 54 bytes (generation and
+  pgen 0; the sender read as signed: 0 the server, below 0 a guest) and
+  the payload's JSON as it is. Built byte for byte as Hearth's
+  talk.PlainMessage (its tests hold bytes Hearth's Go wrote). The store
+  keeps these bytes as it keeps sealed ones; view.rs opens a message by
+  its magic, so a Standard room reads (and sends) while the person's
+  Talk keys are locked on this device.
+- Sending: send.rs writes a Standard room's messages unsealed with
+  generation 0: no generation made, nothing to rotate, no copies. Edits,
+  deletions, reactions, replies and call notices go the same way.
+- Who wrote it: a message from sender 0 or a guest carries its name
+  (`botName`, `from`); the core shows it, `bot` and `guest` set, and a
+  bot's `failed` as a refusal. A member's message is always shown under
+  the member's own name, whatever its payload says. A run of messages
+  ends where the name changes, as the server writes as one sender.
+- Polls (`poll`: question and options): the options' votes are the
+  message's reactions with the keycaps 1️⃣ to 9️⃣ and 🔟, counted in the
+  core; a vote is a reaction (`react`). An option past the tenth is shown
+  and cannot be voted for.
+- The Copilot in a Standard room is Hearth's (it reads the chat): the
+  apps send the question as any message; Hearth's "typing" with
+  `bot: "copilot"` shows as "Copilot" typing. The apps have no Copilot
+  of their own to switch off there.
+- The apps: the kind's choice when making a chat (Encrypted for one
+  person, Standard for a group, unless picked otherwise), New group on
+  both, the open lock beside a Standard room's name in the list and the
+  header, the writer's name with a bot mark or "Guest" over a run no
+  member wrote.
+- The stand-in: Standard rooms as Hearth keeps them (the kind's default,
+  unsealed messages refused in an Encrypted room and the other way, a
+  member's message posing as a bot refused), the Copilot answering
+  "@Copilot", and `POST /standin/talk/bots` for a webhook's line, a
+  guest's, a poll with a vote and a refusal (tests/talk.rs,
+  standard_room_end_to_end).

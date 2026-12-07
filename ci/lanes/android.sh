@@ -83,7 +83,7 @@ gradle_() {
   local abis=$1 distribution=$2; shift 2
   # No app build without the pinned Readium in place.
   readium_fork || return 1
-  (cd android && gradle --no-daemon --console=plain --stacktrace -Phearth.abis="$abis" -Phearth.distribution="$distribution" -Phearth.speedLane=on "$@")
+  (cd android && gradle --no-daemon --console=plain --stacktrace -Phearth.abis="$abis" -Phearth.distribution="$distribution" -Phearth.speedLane=on -Phearth.push="${HN_PUSH:-off}" "$@")
 }
 
 # gradle_release ABIS DISTRIBUTION TASKS...: as gradle_, the switch off,
@@ -92,7 +92,7 @@ gradle_release() {
   local abis=$1 distribution=$2; shift 2
   # No app build without the pinned Readium in place.
   readium_fork || return 1
-  (cd android && gradle --no-daemon --console=plain --stacktrace -Phearth.abis="$abis" -Phearth.distribution="$distribution" -Phearth.speedLane=off "$@")
+  (cd android && gradle --no-daemon --console=plain --stacktrace -Phearth.abis="$abis" -Phearth.distribution="$distribution" -Phearth.speedLane=off -Phearth.push="${HN_PUSH:-off}" "$@")
 }
 
 # Permissions Google Play reviews: the updater's (decisions.md, "In-app
@@ -1354,6 +1354,22 @@ emulator_() {
       pull_shots
       halt
     done
+    emulator_end
+    return
+  fi
+  # HN_ONLY=narrow: a 7-inch tablet upright (600 dp wide): the rail and
+  # every place beside it (NarrowTabletTest), in light, dark and large,
+  # with its pictures.
+  if [ "${HN_ONLY:-}" = narrow ]; then
+    boot tablet7 pixel_tablet 1200x1920@320
+    adb install -r -t "$apks/debug/app-debug.apk" >/dev/null
+    adb install -r -t "$apks/androidTest/debug/app-debug-androidTest.apk" >/dev/null
+    for m in light dark large; do
+      mode $m
+      instrument "tablet7-$m" -e class com.danvics.hearth.NarrowTabletTest
+    done
+    pull_shots
+    halt
     emulator_end
     return
   fi

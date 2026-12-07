@@ -406,6 +406,19 @@ photo, name and status, video, call). One bottom bar: attach (+), the
 field with the camera inside its end, and the microphone, which becomes
 Send while there is text. The field rides on the keyboard.
 
+Standard rooms (Hearth can read them; docs/plans/talk-core.md, section
+10): a small open lock (Fluent lock_open, muted, 14 to 16) after the name
+in the list's row and the chat's header, read out as "Standard"; an
+Encrypted room has no mark. New chat starts with the kind as a segmented
+control (Encrypted with a closed lock, Standard with an open one;
+Encrypted chosen) and a New group row; New group has the name, the same
+control (Standard chosen), then people to tick. A message no member wrote
+has its writer's name (12 to 13 semibold, muted) over its run, after a
+small bot mark (Fluent bot) for a bot or before "Guest" for a guest; a
+bot's refusal is in italics; a poll is a bubble with the question
+(semibold), then a row per answer: a ring (filled with the accent when it
+is one's vote), the answer, its count.
+
 Call: the other person's video full screen (their photo, blurred and
 dimmed, with audio only); the name and duration top left; switch camera
 top right on iPhone; the self-view a 112 x 164 dp rounded tile at the
