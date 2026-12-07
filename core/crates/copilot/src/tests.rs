@@ -60,7 +60,7 @@ async fn drain(run: &Run) -> Vec<Snapshot> {
 }
 
 fn send(text: &str) -> Ask {
-    Ask::Send { text: text.into(), model: String::new(), attachments: vec![], after: 0 }
+    Ask::Send { text: text.into(), model: String::new(), attachments: vec![], seen: 0 }
 }
 
 #[test]
@@ -305,4 +305,65 @@ fn citations_are_numbered_in_reading_order_as_hearth_does() {
         let want: Vec<u32> = case["order"].as_array().unwrap().iter().map(|n| n.as_u64().unwrap() as u32).collect();
         assert_eq!(order, want, "{}", case["name"]);
     }
+}
+
+#[tokio::test]
+async fn a_question_names_the_answer_seen_not_where_it_goes() {
+    // The device shows chat 994 with its one turn (run 1021). Its next
+    // question says it saw that answer (seen), never "after" it: Hearth
+    // puts it after any newer answer asked on another device meanwhile,
+    // and the chat read when it settles shows them all.
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/v1/copilot/send"))
+        .and(wiremock::matchers::body_partial_json(serde_json::json!({"chat": 994, "seen": 1021})))
+        .respond_with(ResponseTemplate::new(200).insert_header("Content-Type", "text/event-stream").set_body_string(FILES_SSE))
+        .mount(&server)
+        .await;
+    chat(&server, 994, fixture("chat-files.json")).await;
+    let (cp, api, _dir) = setup(&server);
+    let thread = Thread { id: 994, ..turn::from_chat(&serde_json::from_value(fixture("chat-files.json")).unwrap()) };
+    assert_eq!(run::seen(&thread), 1021);
+    assert_eq!(run::seen(&Thread::default()), 0);
+    let ask = Ask::Send { text: "And then?".into(), model: String::new(), attachments: vec![], seen: run::seen(&thread) };
+    let r = cp.start(&api, &thread, thread.turns.len(), ask).await.unwrap();
+    drain(&r).await;
+    let sent: Vec<serde_json::Value> = server
+        .received_requests()
+        .await
+        .unwrap()
+        .iter()
+        .filter(|q| q.method.as_str() == "POST")
+        .map(|q| serde_json::from_slice(&q.body).unwrap())
+        .collect();
+    assert_eq!(sent.len(), 1);
+    assert!(sent[0].get("after").is_none(), "{}", sent[0]);
+    // A first question names nothing.
+    let r = cp.start(&api, &Thread { id: 994, ..Thread::default() }, 0, send("Hi")).await;
+    assert!(r.is_err(), "sent without seen: the mock matches only seen 1021");
+}
+
+#[tokio::test]
+async fn a_watch_hears_turns_made_elsewhere_and_catches_up_after_a_drop() {
+    // The live stream: another event, this device's own run (passed
+    // over), then a turn of chat 7 made on another device; then the
+    // stream ends.
+    let server = MockServer::start().await;
+    let sse = "event: hello\ndata: {}\n\n\
+               event: copilot_chat\ndata: {\"chat\":7,\"run\":41,\"busy\":true}\n\n\
+               event: ping\ndata: {}\n\n\
+               event: copilot_chat\ndata: {\"chat\":7,\"run\":42,\"busy\":false}\n\n";
+    Mock::given(method("GET"))
+        .and(path("/api/v1/events"))
+        .respond_with(ResponseTemplate::new(200).insert_header("Content-Type", "text/event-stream").set_body_string(sse))
+        .mount(&server)
+        .await;
+    let (cp, api, _dir) = setup(&server);
+    cp.own(41);
+    let w = Watch::new(cp.clone(), api);
+    assert_eq!(w.changed().await.unwrap(), 7);
+    // The stream ended: it is opened again and says events may have been
+    // missed (0), then hears the next.
+    assert_eq!(w.changed().await.unwrap(), 0);
+    assert_eq!(w.changed().await.unwrap(), 7);
 }

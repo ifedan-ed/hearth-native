@@ -571,6 +571,24 @@ impl CopilotRun {
     }
 }
 
+/// A watch on Hearth's live event stream for turns made on the person's
+/// other devices, held while a chat is open (hearth_core_copilot::watch).
+#[derive(uniffi::Object)]
+pub struct CopilotWatch {
+    inner: core_copilot::Watch,
+}
+
+#[uniffi::export(async_runtime = "tokio")]
+impl CopilotWatch {
+    /// Waits for a turn made elsewhere: its chat's id, or 0 when events
+    /// may have been missed (the stream was opened again): either way the
+    /// app reads the chat it shows if it is that one. Offline is the
+    /// error; wait a little and ask again.
+    pub async fn changed(&self) -> Result<i64, CoreError> {
+        Ok(self.inner.changed().await?)
+    }
+}
+
 /// The Copilot of the signed-in account.
 #[derive(uniffi::Object)]
 pub struct Copilot {
@@ -725,8 +743,9 @@ impl Copilot {
     }
 
     /// Sends a question in chat `chat` (0: a new chat) after its last
-    /// turn. A refusal (the chat is busy, the Copilot is off) is the
-    /// error, and the words go back to the field.
+    /// turn (Hearth's newest, if another device asked meanwhile). A
+    /// refusal (the chat is busy, the Copilot is off) is the error, and
+    /// the words go back to the field.
     pub async fn send(
         &self,
         chat: i64,
@@ -736,9 +755,15 @@ impl Copilot {
     ) -> Result<Arc<CopilotRun>, CoreError> {
         let t = if chat == 0 { Thread::default() } else { self.inner.thread(chat)?.unwrap_or_default() };
         let t = Thread { id: chat, ..t };
-        let after = t.turns.last().and_then(|x| x.run()).map(|r| r.id).unwrap_or(0);
+        let seen = hearth_core_copilot::run::seen(&t);
         let cut = t.turns.len();
-        self.start(&t, cut, Ask::Send { text, model, attachments, after }).await
+        self.start(&t, cut, Ask::Send { text, model, attachments, seen }).await
+    }
+
+    /// A watch for turns made on the person's other devices (its stream
+    /// opens on the first call to changed).
+    pub fn watch(&self) -> Arc<CopilotWatch> {
+        Arc::new(CopilotWatch { inner: core_copilot::Watch::new(self.inner.clone(), self.api.clone()) })
     }
 
     /// Answers the question of turn `key` again (with `model`; empty: the

@@ -62,7 +62,11 @@ pub struct Run {
 
 /// What a turn is.
 pub enum Ask {
-    /// A question (`after`: the run it follows; 0: the end of the branch).
+    /// A question after the last answer this device shows (`seen`: that
+    /// answer's run; 0: none yet). Hearth puts it after the newest answer
+    /// at or below `seen`, so a question from a device that was behind
+    /// (another device asked meanwhile) goes on the chat, never beside
+    /// it; the settled chat read afterwards shows both.
     Send {
         /// The question.
         text: String,
@@ -70,8 +74,8 @@ pub enum Ask {
         model: String,
         /// Attachments' ids.
         attachments: Vec<i64>,
-        /// The run it follows.
-        after: i64,
+        /// The last answer's run shown.
+        seen: i64,
     },
     /// The question of turn `cut` answered again.
     Again {
@@ -94,6 +98,13 @@ pub enum Ask {
     },
 }
 
+/// The answer a question sent at the end of `thread` names as seen: the
+/// last turn's run shown (0: no turn yet). Hearth puts the question after
+/// the newest answer at or below it.
+pub fn seen(thread: &Thread) -> i64 {
+    thread.turns.last().and_then(|t| t.run()).map(|r| r.id).unwrap_or(0)
+}
+
 impl Copilot {
     /// Starts a turn in chat `chat` (0: a new chat) whose live turn goes at
     /// `cut` of `thread`'s turns. Opening the stream is awaited: a refusal
@@ -108,7 +119,7 @@ impl Copilot {
     ) -> Result<Arc<Run>, Error> {
         let chat = thread.id;
         let (stream, live) = match ask {
-            Ask::Send { text, model, attachments, after } => {
+            Ask::Send { text, model, attachments, seen } => {
                 let key: String = (0..16).map(|_| format!("{:x}", rand::random::<u8>() & 15)).collect();
                 let body = hearth_core_api::types::CopilotSendInputBody {
                     chat,
@@ -116,7 +127,7 @@ impl Copilot {
                     key: Some(key),
                     model: Some(model).filter(|m| !m.is_empty()),
                     attachments: Some(attachments).filter(|a| !a.is_empty()),
-                    after: Some(after).filter(|a| *a > 0),
+                    seen: Some(seen).filter(|a| *a > 0),
                     ..Default::default()
                 };
                 (api.copilot_send(&body).await?, turn::start_live(cut, &text, None))
@@ -255,6 +266,12 @@ impl Run {
                         s.title = c.title.clone();
                     });
                 }
+            }
+            "run" => {
+                if let Some(r) = &e.run {
+                    copilot.own(r.id);
+                }
+                self.change(|s| s.live.apply(e))
             }
             "source" => {
                 if let Some(src) = &e.source {

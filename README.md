@@ -266,6 +266,11 @@ Copilot (native, over hearth-core-copilot; when the account has it):
   Download), files, presentations, reports and infographics (Show in
   Files). Proposals with Confirm and Decline. Hearth's own words when a
   model fails.
+- One chat on several devices: questions and answers asked on the web or
+  another device show in the open chat as they happen, and a question
+  from a device that was behind goes after the newest answer instead of
+  starting a side branch. An answer keeps being written on Hearth when
+  the app closes the chat or goes to the background.
 - The field: attach files from Files, the model when there is a choice,
   Send and Stop. Settings' Show steps: Summary, Listed, Hidden.
 
