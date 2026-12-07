@@ -184,6 +184,19 @@ fn main() {
 }
 
 /// One request: the body read and the answer written outside the lock.
+/// Hearth's refusal of a sync API call without its version header (the
+/// hello alone is exempt), as Hearth's syncCommon answers it.
+fn sync_api_refusal(path: &str, headers: &[(String, String)]) -> Option<(u16, Value)> {
+    if !path.starts_with("/api/v1/sync/") || path == "/api/v1/sync/hello" {
+        return None;
+    }
+    match headers.iter().find(|(k, _)| k == "x-hearth-sync-api").map(|(_, v)| v.as_str()) {
+        Some("1") => None,
+        Some(_) => Some(problem(400, "sync_api_unsupported", "This server does not speak that version of the sync API")),
+        None => Some(problem(400, "sync_api_required", "Send X-Hearth-Sync-Api")),
+    }
+}
+
 fn handle(shared: &Mutex<State>, mut req: Request) {
     let mut body = Vec::with_capacity(req.body_length().unwrap_or(0));
     let _ = req.as_reader().read_to_end(&mut body);
@@ -251,6 +264,14 @@ fn handle(shared: &Mutex<State>, mut req: Request) {
                 None => {}
             }
         }
+    }
+    // Hearth's sync API (docs/sync-api.md, 1.2): every call but the hello
+    // names its version in X-Hearth-Sync-Api, or is refused before
+    // anything else is looked at.
+    if let Some((status, v)) = sync_api_refusal(url.path(), &headers) {
+        drop(state);
+        let _ = req.respond(json_answer(status, &v));
+        return;
     }
     let method = req.method().clone();
     let started = std::time::Instant::now();

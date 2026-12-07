@@ -75,7 +75,9 @@ struct SettingsView: View {
             #if os(iOS)
             ReaderSettingsSection(core: app.core)
             #endif
-            Section("Sync") { syncRow }
+            if showsSync {
+                Section("Sync") { syncRow }
+            }
             if let updates = app.updates, let row = UpdateRow(model: updates) {
                 Section { row }
             }
@@ -148,6 +150,17 @@ struct SettingsView: View {
                 Button("Done") { dismiss() }.accessibilityIdentifier("settings.done")
             }
         }
+        #endif
+    }
+
+    /// Phones have no Sync section: nothing on a phone uses the device's
+    /// sync token yet (offline files, the Files app's extension and the
+    /// transfers go on the app's session).
+    private var showsSync: Bool {
+        #if os(iOS)
+        UIDevice.current.userInterfaceIdiom != .phone
+        #else
+        true
         #endif
     }
 

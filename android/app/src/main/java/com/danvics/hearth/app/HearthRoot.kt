@@ -733,7 +733,7 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
             )
             Places.FILES -> FilesScreen(files, transfers, filesLayout, snackbar, newActions, accountButton)
             Places.SETTINGS -> SettingsScreen(
-                s.account, connect,
+                s.account, connect.takeIf { wide },
                 onSignOut = { scope.launch { accounts.leave(); session.signOut() } },
                 onFilesApp = openFilesApp, onBack = onBack,
                 update = { updates?.let { UpdateRow(it) } },
