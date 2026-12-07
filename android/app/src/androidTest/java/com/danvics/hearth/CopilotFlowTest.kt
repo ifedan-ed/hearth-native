@@ -176,7 +176,7 @@ class CopilotFlowTest {
             compose.onNodeWithTag("copilot-turns").performScrollToNode(heading)
             Device.shot("copilot-select-answer")
             val first = layoutOf(heading).getBoundingBox(1).center
-            val word = copy { compose.onNode(heading).performTouchInput { longClick(first) } }
+            val word = copy("copilot-select-word") { compose.onNode(heading).performTouchInput { longClick(first) } }
             check(word == "Harbour") { "the long press copied \"$word\"" }
 
             // A press and a drag: from the paragraph's first word to the
@@ -188,14 +188,13 @@ class CopilotFlowTest {
             val words = layout.layoutInput.text.text
             val from = layout.getBoundingBox(1).center
             val to = layout.getBoundingBox(layout.getLineStart(1) + 1).center
-            val dragged = copy {
+            val dragged = copy("copilot-select-drag") {
                 compose.onNode(para).performTouchInput {
                     down(from)
                     advanceEventTime(viewConfiguration.longPressTimeoutMillis + 300)
                     for (i in 1..10) moveTo(from + (to - from) * (i / 10f))
                     up()
                 }
-                Device.shot("copilot-select-drag")
             }
             check(dragged.length > layout.getLineStart(1) && words.startsWith(dragged)) {
                 "the drag copied \"$dragged\", not the paragraph's start to its second line"
@@ -252,23 +251,29 @@ class CopilotFlowTest {
         return out.single()
     }
 
-    /** Makes a selection with [select], taps the system menu's Copy, and
-     *  answers what the clipboard then holds. */
-    private fun copy(select: () -> Unit): String {
+    /** Makes a selection with [select] (its screen kept as [shot]), taps
+     *  the system menu's Copy, and answers what the clipboard then holds
+     *  (which differs from what it held before). */
+    private fun copy(shot: String, select: () -> Unit): String {
         val clipboard = instrumentation.targetContext.getSystemService(ClipboardManager::class.java)
-        instrumentation.runOnMainSync { clipboard.clearPrimaryClip() }
+        fun clip(): String {
+            var text = ""
+            instrumentation.runOnMainSync { text = clipboard.primaryClip?.getItemAt(0)?.text?.toString().orEmpty() }
+            return text
+        }
+        val before = clip()
         select()
-        // The menu comes a moment after the finger lifts; asked for at
-        // once, UI Automator's first look came before it, and its menu was
-        // then never found (a look two seconds later found it).
-        Thread.sleep(2000)
+        // The selection with its handles and menu, settled: the menu comes
+        // a moment after the finger lifts (looked for at once, it was never
+        // found; after this it was).
+        Device.shot(shot)
         val item = menu.wait(Until.findObject(By.text(Pattern.compile("(?i)copy"))), WAIT)
         if (item == null) Device.shot("failed-copy-menu")
         checkNotNull(item) { "no Copy in the selection's menu" }.click()
         var text = ""
         compose.waitUntil(WAIT) {
-            instrumentation.runOnMainSync { text = clipboard.primaryClip?.getItemAt(0)?.text?.toString().orEmpty() }
-            text.isNotEmpty()
+            text = clip()
+            text.isNotEmpty() && text != before
         }
         // The system's copied-text preview goes before the next step: a
         // new selection's menu does not come while it is up.
