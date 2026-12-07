@@ -55,6 +55,8 @@ import com.danvics.hearth.core.OnDevice
 /** The things one can do to an item, offered as its rights allow. */
 enum class Action(val label: Int, val tag: String) {
     Open(R.string.open, "open"),
+    /** A PDF into the Library, and opened (library/Reading.kt). */
+    Read(R.string.read, "read"),
     Details(R.string.details, "details"),
     Send(R.string.send_copy, "send"),
     Sharing(R.string.sharing, "sharing"),
@@ -74,6 +76,7 @@ enum class Action(val label: Int, val tag: String) {
         fun of(e: FileEntry): List<Action> = if (e.path.isEmpty()) emptyList() else buildList {
             if (!e.isDir) {
                 add(Open)
+                if (WebKind.of(e) == WebKind.Pdf) add(Read)
                 add(Details)
                 add(Send)
             }
@@ -110,7 +113,9 @@ fun ItemMenu(core: HearthInterface, e: FileEntry, open: Boolean, onDismiss: () -
                 Text(e.name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.MiddleEllipsis)
             }
             HorizontalDivider(Modifier.padding(vertical = 4.dp), color = MaterialTheme.colorScheme.outlineVariant)
-            for (a in Action.of(e)) {
+            // Read only where the shell offers it (an account with the Library).
+            val reading = com.danvics.hearth.library.LocalReading.current
+            for (a in Action.of(e).filter { it != Action.Read || reading != null }) {
                 val danger = a == Action.Delete
                 val colour = if (danger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
                 Row(
@@ -135,6 +140,7 @@ fun ItemMenu(core: HearthInterface, e: FileEntry, open: Boolean, onDismiss: () -
 fun ActionIcon(a: Action) {
     val icon = when (a) {
         Action.Open -> R.drawable.ic_file
+        Action.Read -> R.drawable.ic_app_library
         Action.Details -> R.drawable.ic_info
         Action.Send -> R.drawable.ic_share
         Action.Sharing -> R.drawable.ic_people

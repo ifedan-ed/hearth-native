@@ -122,6 +122,14 @@ struct LibraryModelTests {
         #expect(core.calls.filter { $0.hasPrefix("open") } == ["open 6"])
     }
 
+    /// Read on a PDF (its file menu, the PDF screen): the Library knows
+    /// whether it holds the file, so the action shows as done.
+    @Test func theLibrarySaysWhetherItHoldsAFile() {
+        let library = model(FakeCore())
+        #expect(library.holds(entry("/Field Guide.pdf", id: 61)))
+        #expect(!library.holds(entry("/Letter.pdf", id: 99)))
+    }
+
     @Test func theShelfsFirstRowsAreMeasuredOnce() async {
         let seen = Box<[BudgetMeasurement]>([])
         let core = FakeCore()

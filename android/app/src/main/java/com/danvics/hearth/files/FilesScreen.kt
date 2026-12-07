@@ -216,12 +216,14 @@ private fun FilesBody(
     setOver: (Over?) -> Unit,
 ) {
     val core = model.core
+    val reading = com.danvics.hearth.library.LocalReading.current
     val act: (FileEntry, Action) -> Unit = { e, a ->
         when (a) {
             Action.Open -> {
                 Timings.start(Timings.OPEN_FILE)
                 model.openFile(e)
             }
+            Action.Read -> reading?.read?.invoke(e)
             Action.Details -> model.details(e)
             Action.Send -> model.sendFile(e)
             Action.Sharing -> onSharing(e)
@@ -778,7 +780,7 @@ fun EntryDetails(model: FilesModel, e: FileEntry, act: (FileEntry, Action) -> Un
         }
         item {
             // The details' own buttons: everything but Details itself.
-            val actions = Action.of(live) - Action.Details
+            val actions = Action.of(live) - Action.Details - Action.Read
             if (actions.isEmpty() && e.path.isEmpty()) {
                 // Shared with one, not in one's files yet.
                 val shareId = model.listRows(com.danvics.hearth.core.FileList.SHARED_WITH_ME).let { rows ->
