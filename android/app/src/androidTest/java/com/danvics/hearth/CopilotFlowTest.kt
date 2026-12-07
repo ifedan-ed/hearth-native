@@ -1,6 +1,5 @@
 package com.danvics.hearth
 
-import android.app.UiAutomation
 import android.content.ClipboardManager
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -23,9 +22,6 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import androidx.test.uiautomator.By
-import androidx.test.uiautomator.UiDevice
-import androidx.test.uiautomator.Until
 import com.danvics.hearth.Flows.WAIT
 import com.danvics.hearth.Flows.goTo
 import com.danvics.hearth.Flows.password
@@ -37,7 +33,6 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import java.util.regex.Pattern
 
 /**
  * The Copilot, native, signed in as demo against the stand-in's chats and
@@ -153,7 +148,7 @@ class CopilotFlowTest {
      * A finished answer selected in place, on the stand-in's long answer
      * (core/crates/copilot/tests/fixtures/long-answer.md): a long press
      * selects a word, a press and a drag select from it across lines, and
-     * the system's Copy puts exactly that on the clipboard. A link in the
+     * a copy puts exactly that on the clipboard. A link in the
      * answer opens its folder. A longer chat is then scrolled through and
      * back, its janky frames recorded.
      */
@@ -248,9 +243,12 @@ class CopilotFlowTest {
         return out.single()
     }
 
-    /** Makes a selection with [select] (its screen kept as [shot]), taps
-     *  the system menu's Copy, and answers what the clipboard then holds
-     *  (which differs from what the last copy put there). */
+    /** Makes a selection with [select] (its screen kept as [shot]),
+     *  copies it with the copy key (KEYCODE_COPY, which the selection
+     *  handles itself), and answers what the clipboard then holds (which
+     *  differs from what the last copy put there). The system's floating
+     *  menu is not used: under the test rule's touches it came up in two
+     *  of about fourteen tries, and UI Automator could not wait for it. */
     private fun copy(shot: String, select: () -> Unit): String {
         val clipboard = instrumentation.targetContext.getSystemService(ClipboardManager::class.java)
         fun clip(): String {
@@ -258,36 +256,15 @@ class CopilotFlowTest {
             instrumentation.runOnMainSync { text = clipboard.primaryClip?.getItemAt(0)?.text?.toString().orEmpty() }
             return text
         }
-        // The window in touch mode, as a finger leaves it: the rule's
-        // touches go to the views directly and leave the mode as the
-        // flow's taps through semantics left it (off), and Compose gives a
-        // selection made out of touch mode no handles and no menu.
-        instrumentation.setInTouchMode(true)
         select()
-        // The selection with its handles and menu, settled: they come a
-        // moment after the finger lifts (a screen taken at once showed
-        // neither, and the menu was never found; two seconds on, it was).
-        Thread.sleep(2000)
         Device.shot(shot)
-        // UI Automator reads the system's windows only now: connected
-        // before the gesture (its accessibility settings in force), the
-        // selection came without its handles and menu.
-        val menu = UiDevice.getInstance(instrumentation)
-        val item = menu.wait(Until.findObject(By.text(Pattern.compile("(?i)copy"))), WAIT)
-        if (item == null) Device.shot("failed-copy-menu")
-        checkNotNull(item) { "no Copy in the selection's menu" }.click()
+        Device.readShell("input keyevent KEYCODE_COPY")
         var text = ""
         compose.waitUntil(WAIT) {
             text = clip()
             text.isNotEmpty() && text != lastCopied
         }
         lastCopied = text
-        // The system's copied-text preview goes before the next step: a
-        // new selection's menu does not come while it is up.
-        menu.wait(Until.gone(By.res(Pattern.compile("com.android.systemui:id/clipboard.*"))), 15_000)
-        // And let go of those settings again for the next gesture.
-        instrumentation.getUiAutomation(UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES)
-        instrumentation.getUiAutomation()
         return text
     }
 }
