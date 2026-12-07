@@ -138,6 +138,28 @@ final class TalkUITests: XCTestCase {
         XCTAssertTrue(element("call.end").waitForNonExistence(timeout: 5), "the call screen closes")
     }
 
+    /// A call started here never rings here: Hearth tells the call's start
+    /// to every member's live stream, the caller's own included (the
+    /// stand-in does the same), and CallKit is told of no incoming call.
+    func testOwnCallNeverRings() throws {
+        launch(reset: true, samples: false)
+        wait("signin.login")
+        type("signin.login", "demo")
+        type("signin.password", "demo")
+        tap("signin.submit")
+        wait("chat.Ben Okafor", timeout: 30)
+        tap("chat.Ben Okafor")
+        wait("composer.field")
+        tap("chat.video")
+        // The call's start reaches this device's live stream meanwhile.
+        Thread.sleep(forTimeInterval: 5)
+        let outcome = element("test.callkit")
+        XCTAssertFalse(outcome.exists && outcome.label.hasPrefix("ringing"), "CallKit was told of an incoming call: \(outcome.label)")
+        XCTAssertFalse(XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Accept"].exists, "an incoming call screen")
+        shot("call", "02-own-call")
+        if element("call.end").exists { tap("call.end") }
+    }
+
     /// The core's Talk against the stand-in: the list from Hearth, a chat
     /// opened, a message sent and Ben's answer arriving.
     func testStandinChat() throws {
