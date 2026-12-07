@@ -515,6 +515,8 @@ private struct SourceSheet: View {
         .padding(20)
         .frame(maxWidth: .infinity, alignment: .leading)
         .presentationDetents([.medium, .large])
+        // A container, so the title and Open keep their own identifiers.
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("copilot.source.sheet")
     }
 
