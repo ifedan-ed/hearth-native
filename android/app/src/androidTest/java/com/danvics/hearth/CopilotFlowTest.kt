@@ -1,5 +1,6 @@
 package com.danvics.hearth
 
+import android.app.UiAutomation
 import android.content.ClipboardManager
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -158,10 +159,6 @@ class CopilotFlowTest {
      */
     @Test
     fun selectCopyAndOpenALink() {
-        // UI Automator (the system menu's Copy) connected first: its
-        // connecting to accessibility as a selection is made redraws the
-        // app, and the menu that came with the selection went.
-        menu = UiDevice.getInstance(instrumentation)
         Device.launch().use {
             compose.until("login")
             compose.password("demo", "demo")
@@ -231,7 +228,6 @@ class CopilotFlowTest {
     }
 
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
-    private lateinit var menu: UiDevice
 
     /** Asks [question] in the chat open and waits for the answer to end. */
     private fun ask(question: String) {
@@ -267,6 +263,10 @@ class CopilotFlowTest {
         // a moment after the finger lifts (looked for at once, it was never
         // found; after this it was).
         Device.shot(shot)
+        // UI Automator reads the system's windows only now: connected
+        // before the gesture (its accessibility settings in force), the
+        // selection came without its handles and menu.
+        val menu = UiDevice.getInstance(instrumentation)
         val item = menu.wait(Until.findObject(By.text(Pattern.compile("(?i)copy"))), WAIT)
         if (item == null) Device.shot("failed-copy-menu")
         checkNotNull(item) { "no Copy in the selection's menu" }.click()
@@ -278,6 +278,9 @@ class CopilotFlowTest {
         // The system's copied-text preview goes before the next step: a
         // new selection's menu does not come while it is up.
         menu.wait(Until.gone(By.res(Pattern.compile("com.android.systemui:id/clipboard.*"))), 15_000)
+        // And let go of those settings again for the next gesture.
+        instrumentation.getUiAutomation(UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES)
+        instrumentation.getUiAutomation()
         return text
     }
 }
