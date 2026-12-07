@@ -52,6 +52,7 @@ final class HearthUITests: XCTestCase {
         wait("home")
         Thread.sleep(forTimeInterval: 1.5)
         shot("demo", "02-home")
+        bell()
         files()
         shot("demo", "02-files")
 
@@ -151,6 +152,26 @@ final class HearthUITests: XCTestCase {
         confirmSignOut()
         wait("signin.login")
         shot("demo", "09-signed-out")
+    }
+
+    /// Home's bell: Hearth's three notifications, one marked read by a
+    /// swipe, then all; Hearth has none unread after.
+    private func bell() {
+        tap("bell.open")
+        wait("bell.item.3")
+        shot("demo", "02-bell")
+        #if os(iOS)
+        element("bell.item.3").swipeLeft()
+        tap("bell.read.3")
+        #endif
+        tap("bell.readAll")
+        XCTAssertTrue(poll(seconds: 10) {
+            String(decoding: self.standinCall("GET", "/api/v1/notifications"), as: UTF8.self).contains("\"unread\":0")
+        }, "Hearth still has unread notifications")
+        XCTAssertTrue(poll(seconds: 10) { !self.element("bell.readAll").isEnabled }, "Mark all read stayed on")
+        shot("demo", "02-bell-read")
+        tap("bell.done")
+        wait("home")
     }
 
     /// Settings' Sync row (iPad, Mac): Connect this device, approved by

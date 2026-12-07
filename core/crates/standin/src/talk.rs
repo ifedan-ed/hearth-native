@@ -156,7 +156,7 @@ fn now_text(n: i64) -> String {
 /// What happens during a test (a send, Ben's answer, a call) is stamped
 /// with the real time, `later` seconds from now: answers come after what
 /// they answer, in time order and under the right day.
-fn real_text(later: i64) -> String {
+pub(crate) fn real_text(later: i64) -> String {
     let now =
         std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
     time_text(now + later)

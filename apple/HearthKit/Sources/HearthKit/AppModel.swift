@@ -34,6 +34,11 @@ public final class AppModel {
     /// The signed-in account's Contacts and Calendar setup; nil while
     /// signed out.
     public private(set) var contactsSetup: ContactsSetupModel?
+    /// Hearth's notifications (the bar's bell); nil while signed out.
+    public private(set) var bell: NotificationsModel?
+    /// Sets the app icon's number (the app hands in the system's; tests
+    /// leave it).
+    @ObservationIgnored public var setBadge: @MainActor (UInt32) async -> Void = { _ in }
     /// Hearth needs a newer build of the app.
     public var updateRequired: Bool { session.updateRequired }
     /// The device's store could not be opened (a bug or a full disk).
@@ -309,6 +314,7 @@ public final class AppModel {
         library = makeLibrary(account)
         reading = nil
         contactsSetup = ContactsSetupModel(core: core, store: store, userId: account.userId)
+        bell = NotificationsModel(core: core) { [weak self] count in await self?.setBadge(count) }
         sessionChanged(true)
         filesChanged()
         if case .webScreen(let path) = route {
@@ -337,6 +343,7 @@ public final class AppModel {
         library = nil
         reading = nil
         contactsSetup = nil
+        bell = nil
         sessionChanged(false)
     }
 }

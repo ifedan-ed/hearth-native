@@ -603,12 +603,32 @@ struct HomeToolbar: ToolbarContent {
 
     var body: some ToolbarContent {
         CopilotToolbarButton()
+        BellButton(presenter: presenter)
         ToolbarItem(placement: .primaryAction) {
             NewMenu(dir: "/", files: files, presenter: presenter, mayCreate: true)
         }
         #if os(iOS)
         SettingsButton(shown: $settingsShown, account: account)
         #endif
+    }
+}
+
+/// Hearth's notifications (the web's bell): the unread count as its mark;
+/// a tap shows the list.
+struct BellButton: ToolbarContent {
+    let presenter: Presenter
+    @Environment(AppModel.self) private var app
+
+    var body: some ToolbarContent {
+        if let bell = app.bell {
+            ToolbarItem(placement: .primaryAction) {
+                Button { presenter.notificationsShown = true } label: {
+                    Label { Text("Notifications") } icon: { Image("ic_notifications") }
+                }
+                .badge(Int(bell.unread))
+                .accessibilityIdentifier("bell.open")
+            }
+        }
     }
 }
 

@@ -51,16 +51,20 @@ struct HearthApp: App {
                     .task(id: UpdateMoment(active: phase == .active, account: app.account?.userId)) {
                         if phase == .active, app.account != nil { await app.updates?.check() }
                     }
-                    // The icon's badge: Hearth's unread notifications, read
-                    // at start, at a sign-in and whenever the app comes to
-                    // the front. A push sets it only as it is sent, so
-                    // without this it stood after the notifications were
-                    // read (none when signed out).
+                    // The icon's badge: Hearth's unread notifications
+                    // (the bell's list, NotificationsModel, sets it each
+                    // time it reads them), read at start, at a sign-in and
+                    // whenever the app comes to the front. A push sets it
+                    // only as it is sent, so without this it stood after
+                    // the notifications were read (none when signed out).
                     .task(id: UpdateMoment(active: phase == .active, account: app.account?.userId)) {
+                        app.setBadge = { count in try? await UNUserNotificationCenter.current().setBadgeCount(Int(count)) }
                         guard phase == .active else { return }
-                        let unread = app.account == nil ? 0 : (try? await app.core.unreadNotifications())
-                        guard let unread else { return }
-                        try? await UNUserNotificationCenter.current().setBadgeCount(Int(unread))
+                        if let bell = app.bell {
+                            await bell.load()
+                        } else if app.account == nil {
+                            try? await UNUserNotificationCenter.current().setBadgeCount(0)
+                        }
                     }
             case .server:
                 ServerView(title: "Hearth", handoff: nil) { startup = Startup.start() }

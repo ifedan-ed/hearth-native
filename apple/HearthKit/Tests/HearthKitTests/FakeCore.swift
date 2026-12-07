@@ -104,7 +104,18 @@ final class FakeCore: HearthProtocol, @unchecked Sendable {
         return try signInAnswer.get()
     }
     func nativeInfo() async throws -> NativeInfo { NativeInfo(api: 1, minIos: 0, minMacos: 0, minAndroid: 0) }
-    func unreadNotifications() async throws -> UInt32 { 0 }
+    /// Hearth's notifications; marks are recorded in `calls`.
+    @Locked var bellItems: [AppNotification] = []
+    func notifications() async throws -> NotificationsPage {
+        NotificationsPage(items: bellItems, unread: UInt32(bellItems.filter { !$0.read }.count))
+    }
+    func markNotificationsRead(id: Int64?) async throws {
+        calls.append("read \(id.map(String.init) ?? "all")")
+        bellItems = bellItems.map { n in
+            guard id == nil || n.id == id else { return n }
+            return AppNotification(id: n.id, kind: n.kind, subject: n.subject, link: n.link, createdAt: n.createdAt, read: true)
+        }
+    }
     func registerPush(token: String, apnsEnvironment: String?) async throws {
         calls.append("push \(token) \(apnsEnvironment ?? "-")")
     }
