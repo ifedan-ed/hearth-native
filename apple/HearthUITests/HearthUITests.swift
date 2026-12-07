@@ -571,7 +571,9 @@ final class HearthUITests: XCTestCase {
         wait("file.Contract.pdf")
         shot("select", "05-link-opened")
 
-        // A longer chat: two more answers, scrolled through and back.
+        // A longer chat: two more answers, scrolled through and back (the
+        // Copilot's button leads Files' top, not the folder).
+        goBack(from: "Documents")
         tap("copilot.open")
         ask("Write a long note again")
         ask("One more long note")
@@ -638,8 +640,9 @@ final class HearthUITests: XCTestCase {
 
     /// Copies the selection with the edit menu's Copy and reads what the
     /// pasteboard then holds, as a person would: pasted into the question
-    /// field (the app's own paste, so the system asks nothing), read, and
-    /// deleted; then a drag down the chat lets the keyboard go.
+    /// field (the app's own paste, so the system asks nothing) and sent.
+    /// Sending lets go of the field and its keyboard (a press in the
+    /// answer while the field still held them selected nothing).
     private func copied() -> String {
         guard menu("Copy") else { return "" }
         let field = element("copilot.field")
@@ -647,11 +650,9 @@ final class HearthUITests: XCTestCase {
         field.press(forDuration: 1.2)
         guard menu("Paste") else { return "" }
         let value = field.value as? String ?? ""
-        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: value.count))
-        let top = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
-        top.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)),
-                  withVelocity: 600, thenHoldForDuration: 0.2)
-        XCTAssertTrue(poll(seconds: 5) { !app.keyboards.firstMatch.exists }, "the keyboard stayed after a drag down the chat")
+        tap("copilot.send")
+        XCTAssertTrue(poll(seconds: 90) { !element("copilot.stop").exists && element("copilot.send").exists },
+                      "the pasted question's answer did not finish")
         return value
     }
 

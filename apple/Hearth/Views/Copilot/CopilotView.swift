@@ -211,9 +211,6 @@ private struct ChatView: View {
             }
         }
         .accessibilityIdentifier("copilot.turns")
-        // A drag down the chat into the keyboard takes it away, as in
-        // Messages.
-        .scrollDismissesKeyboard(.interactively)
         .scrollPosition($position)
         // The person moving the chat (to read above, to reach More) ends
         // the following, so older turns loading leave the chat where it is.
