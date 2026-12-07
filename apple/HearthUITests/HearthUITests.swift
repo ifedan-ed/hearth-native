@@ -1650,8 +1650,12 @@ final class HearthUITests: XCTestCase {
         XCTAssertFalse(element("pdf.menu.sign").exists, "Sign while reading")
         shot("pdf", "20-reading")
         tap("pdf.menu.jump")
-        type("pdf.jump.field", "2")
-        tap("pdf.jump.go")
+        // The alert's field and button carry no identifiers on iOS 26: by
+        // the alert's own.
+        let alert = app.alerts.firstMatch
+        XCTAssertTrue(alert.waitForExistence(timeout: 10), "no Go to page")
+        alert.textFields.firstMatch.typeText("2")
+        alert.buttons["Go"].tap()
         // The page turned to is Hearth's reading place once the screen closes.
         Thread.sleep(forTimeInterval: 2)
         tap("pdf.close")
