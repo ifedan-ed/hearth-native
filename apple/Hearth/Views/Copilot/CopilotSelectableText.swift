@@ -206,7 +206,11 @@ struct SelectableText: UIViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator(actions: actions) }
 
     func makeUIView(context: Context) -> MdTextView {
-        let v = MdTextView(usingTextLayoutManager: true)
+        // The designated initialiser (TextKit 2, the default): the class
+        // method init(usingTextLayoutManager:) makes the instance without
+        // running a Swift subclass's property initialisers, and the first
+        // use of `quotes` crashed.
+        let v = MdTextView(frame: .zero)
         v.isEditable = false
         v.isSelectable = true
         v.isScrollEnabled = false
