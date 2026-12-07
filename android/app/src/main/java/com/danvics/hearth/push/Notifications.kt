@@ -38,6 +38,24 @@ object Notifications {
         )
     }
 
+    /** The data's kind of Hearth's unread count (with "count"). */
+    const val BADGE = "badge"
+
+    /** The unread count a push carries ({kind: "badge", count: N}); null
+     *  for any other push. */
+    fun badgeCount(data: Map<String, String>): Int? =
+        if (data["kind"] == BADGE) data["count"]?.toIntOrNull()?.coerceAtLeast(0) else null
+
+    /** Hearth's unread count changed: none left takes Hearth's
+     *  notifications off the shade, and with them the launcher's dot or
+     *  number (counted from the notifications shown). With some left,
+     *  those shown stay as they are. */
+    fun badge(context: Context, unread: Int) {
+        if (unread > 0) return
+        val manager = context.getSystemService(NotificationManager::class.java)
+        manager.activeNotifications.filter { it.notification.channelId == CHANNEL }.forEach { manager.cancel(it.tag, it.id) }
+    }
+
     /** Shows one notification; a tap opens [link] in the app. Nothing
      *  when the person has turned the app's notifications off. */
     fun show(context: Context, id: Int, title: String, body: String, link: String) {
