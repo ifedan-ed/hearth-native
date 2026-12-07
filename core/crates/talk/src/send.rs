@@ -5,8 +5,10 @@
 //! key) and shown at once: the app is told before anything touches the
 //! network. The outbox is then flushed in the order written, one flush at
 //! a time: each message is sealed in the room's current key generation
-//! (made first when the room has none, or someone left), posted, and
-//! moved to the room's messages with Hearth's seq in one transaction. A
+//! (made first when the room has none, or someone left) or, in a Standard
+//! room, written unsealed with generation 0 (plain.rs; no keys, nothing
+//! to rotate), posted, and moved to the room's messages with Hearth's seq
+//! in one transaction. A
 //! network failure leaves it waiting for the next flush (the stream's
 //! hello, the next open); a refusal marks it failed; `talk_stale_keys`
 //! (the generation moved on meanwhile) takes the list again and tries
@@ -65,7 +67,9 @@ impl Talk {
         payload: &Payload,
         file: Option<String>,
     ) -> Result<Message> {
-        if self.key_state() != crate::KeyState::Ready {
+        // A Standard room needs no Talk keys: its messages go unsealed.
+        let standard = self.store.talk_room(room)?.is_some_and(|r| r.standard);
+        if !standard && self.key_state() != crate::KeyState::Ready {
             return Err(Error::Locked);
         }
         let client = hex(&rand::random::<[u8; 16]>());
@@ -173,8 +177,9 @@ impl Talk {
     }
 
     /// Seals a payload in the room's current generation (making the next
-    /// one first when due) and posts it: Hearth's seq and time, the sealed
-    /// bytes and the generation used.
+    /// one first when due), or in a Standard room writes it unsealed, and
+    /// posts it: Hearth's seq and time, the bytes sent and the generation
+    /// used (0 in a Standard room).
     pub(crate) async fn seal_and_send(
         &self,
         room: i64,
@@ -185,10 +190,25 @@ impl Talk {
         media: &str,
     ) -> Result<(i64, i64, Vec<u8>, i64)> {
         let r = self.store.talk_room(room)?.ok_or(Error::Missing("the chat"))?;
+        let json = serde_json::to_vec(payload).map_err(|_| Error::Crypto)?;
+        if r.standard {
+            let body = crate::plain::build(kind, room, self.me, reference, client, &json)?;
+            let sent = self
+                .api
+                .talk_send(
+                    room,
+                    &types::TalkSendInputBody {
+                        body: b64(&body),
+                        generation: None,
+                        media: (!media.is_empty()).then(|| media.to_string()),
+                    },
+                )
+                .await?;
+            return Ok((sent.seq, crate::ms(&sent.at), body, 0));
+        }
         let next = r.generation < 1 || r.rotate;
         let g = if next { r.generation + 1 } else { r.generation };
         let generation = if next { Some(self.make_generation(room, g).await?) } else { None };
-        let json = serde_json::to_vec(payload).map_err(|_| Error::Crypto)?;
         let body =
             self.with_ring(|ring| Ok(ring.seal(kind, room as u64, g as u32, reference as u64, client, &json)?))?;
         let sent = self
@@ -390,26 +410,32 @@ impl Talk {
         Ok(())
     }
 
-    /// Opens a direct chat with someone (Hearth finds the one that exists).
-    pub async fn open_direct(&self, user: i64) -> Result<i64> {
+    /// Opens a direct chat with someone (Hearth finds the one that exists,
+    /// whose kind stays as it was made). `standard`: made as a Standard
+    /// room rather than an Encrypted one; the app's choice, Encrypted
+    /// unless the person picks Standard.
+    pub async fn open_direct(&self, user: i64, standard: bool) -> Result<i64> {
         self.create(types::TalkCreateInputBody {
             description: None,
             kind: "direct".into(),
             members: vec![user],
             name: None,
             open: None,
+            standard: Some(standard),
         })
         .await
     }
 
-    /// Makes a group with these people.
-    pub async fn create_group(&self, name: &str, users: Vec<i64>) -> Result<i64> {
+    /// Makes a group with these people, Standard or Encrypted (fixed once
+    /// made; the app offers Standard first for a group).
+    pub async fn create_group(&self, name: &str, users: Vec<i64>, standard: bool) -> Result<i64> {
         self.create(types::TalkCreateInputBody {
             description: None,
             kind: "group".into(),
             members: users,
             name: Some(name.to_string()),
             open: None,
+            standard: Some(standard),
         })
         .await
     }

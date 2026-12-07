@@ -85,7 +85,12 @@ public final class CoreTalk: TalkService, @unchecked Sendable {
     // MARK: People and calls
 
     public func people(query: String) async throws -> [Person] { try await talk.people(query: query).map(Self.person) }
-    public func openDirect(userId: Int64) async throws -> Int64 { try await talk.openDirect(userId: userId) }
+    public func openDirect(userId: Int64, standard: Bool) async throws -> Int64 {
+        try await talk.openDirect(userId: userId, standard: standard)
+    }
+    public func createGroup(name: String, userIds: [Int64], standard: Bool) async throws -> Int64 {
+        try await talk.createGroup(name: name, userIds: userIds, standard: standard)
+    }
     public func startCall(roomId: Int64, video: Bool) async throws -> CallTicket {
         Self.ticket(try await talk.startCall(roomId: roomId, video: video))
     }
@@ -149,6 +154,7 @@ public final class CoreTalk: TalkService, @unchecked Sendable {
         case .card: .card
         case .call: .call
         case .notice: .notice
+        case .poll: .poll
         case .deleted: .deleted
         case .unreadable: .unreadable
         }
@@ -168,7 +174,7 @@ public final class CoreTalk: TalkService, @unchecked Sendable {
         let call = r.call.map { CallInfo(id: $0.id, video: $0.video, startedBy: $0.startedBy, joined: $0.joined, active: true) }
         return Chat(id: r.id, kind: roomKind, name: r.name, picture: r.picture, peer: r.peer.map(person), last: last,
                     lastAtMs: r.lastAtMs, unread: r.unread, pinned: r.pinned, muted: r.muted, typing: r.typing,
-                    online: r.online, call: call, members: r.members)
+                    online: r.online, call: call, members: r.members, standard: r.standard)
     }
 
     static func media(_ m: TalkMedia) -> Media {
@@ -188,6 +194,9 @@ public final class CoreTalk: TalkService, @unchecked Sendable {
         case .card(let kind, let title, let sub, let url): .card(kind: kind, title: title, sub: sub, url: url)
         case .call(let video): .call(video: video)
         case .notice(let text): .notice(text)
+        case .poll(let question, let options):
+            .poll(question: question,
+                  options: options.map { PollOption(text: $0.text, emoji: $0.emoji, votes: $0.votes, mine: $0.mine) })
         case .deleted: .deleted
         case .unreadable: .unreadable
         }
@@ -195,7 +204,7 @@ public final class CoreTalk: TalkService, @unchecked Sendable {
 
     static func message(_ m: TalkMessage) -> ChatMessage {
         ChatMessage(key: m.key, seq: m.seq, roomId: m.roomId, senderId: m.senderId, senderName: m.senderName, own: m.own,
-                    bot: m.bot, sentAtMs: m.sentAtMs, body: body(m.body),
+                    bot: m.bot, guest: m.guest, refused: m.refused, sentAtMs: m.sentAtMs, body: body(m.body),
                     replyTo: m.replyTo.map { Quote(seq: $0.seq, senderName: $0.senderName, text: $0.text) },
                     reactions: m.reactions.map { Reaction(emoji: $0.emoji, count: $0.count, mine: $0.mine) },
                     status: status(m.status), edited: m.edited, canDeleteForEveryone: m.canDeleteForEveryone)

@@ -339,3 +339,22 @@ async fn a_problem_report_goes_to_hearth() {
     let id = h.send_report("iPad".into(), "files enumerate: core Offline".into()).await.unwrap();
     assert_eq!(id, 3);
 }
+
+/// A refusal a person can act on keeps Hearth's words; Hearth's own
+/// failures and the protocol's demands on the app (a header this build
+/// left out) read as one plain sentence, their code kept.
+#[test]
+fn refusals_people_read() {
+    let message = |status, code: &str, raw: &str| match CoreError::from(ApiError::Api {
+        status,
+        code: code.into(),
+        message: raw.into(),
+    }) {
+        CoreError::Refused { status: s, code: c, message } if s == status && c == code => message,
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(message(400, "empty_query", "Type something to search for"), "Type something to search for");
+    assert_eq!(message(400, "sync_api_required", "Send X-Hearth-Sync-Api"), UNEXPECTED);
+    assert_eq!(message(400, "device_required", "Send X-Hearth-Device"), UNEXPECTED);
+    assert_eq!(message(500, "internal", "pq: deadlock"), UNEXPECTED);
+}

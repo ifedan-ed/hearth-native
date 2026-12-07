@@ -52,6 +52,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -130,6 +131,7 @@ fun ChatScreen(
             onView = model::view,
             onPlay = { m -> scope.launch { runCatching { player.toggle(scope, m.key, model.attachment(m)) } } },
             onRetry = model::retry,
+            onReact = model::react,
             picture = { m -> runCatching { model.attachment(m) }.getOrNull() },
         )
     }
@@ -138,9 +140,27 @@ fun ChatScreen(
     // shown asks for the next page.
     val atTop by remember { derivedStateOf { list.layoutInfo.visibleItemsInfo.lastOrNull()?.index == list.layoutInfo.totalItemsCount - 1 } }
     LaunchedEffect(atTop) { if (atTop) model.loadOlder() }
-    // A message sent goes to the bottom.
-    val newest = ui.items.lastOrNull()?.id
-    LaunchedEffect(newest) { if (list.firstVisibleItemIndex <= 2) list.scrollToItem(0) }
+    // A message sent, or one arriving while the newest was in view, goes
+    // to the bottom. Whether the newest was in view is taken from the last
+    // layout of the same items: when items arrive, the column keeps the
+    // item at its foot in place (the batch lands below it, out of view),
+    // so the layout after the change cannot say where the person was, and
+    // the effect below may run before or after that layout. The person's
+    // own scrolling changes no count, so it is what moves `following`.
+    var following by remember { mutableStateOf(true) }
+    LaunchedEffect(list) {
+        var countWas = -1
+        snapshotFlow { list.layoutInfo.let { it.totalItemsCount to (it.visibleItemsInfo.firstOrNull()?.index == 0) } }
+            .collect { (count, atFoot) ->
+                if (count == countWas) following = atFoot
+                countWas = count
+            }
+    }
+    val newestItem = ui.items.lastOrNull()
+    LaunchedEffect(newestItem?.id) {
+        val ownSend = (newestItem as? ChatItem.Bubble)?.message?.own == true
+        if (following || ownSend) list.scrollToItem(0)
+    }
 
     BackHandler(enabled = ui.viewing != null) { model.view(null) }
     Box(Modifier.fillMaxSize().background(c.ground).testTag("chat")) {
@@ -215,7 +235,16 @@ private fun Header(ui: ChatUi, pictures: Pictures, showBack: Boolean, onBack: ()
                 } else Spacer(Modifier.width(12.dp))
                 Avatar(room.name, 44.dp, pictureKey(room), { pictures.of(room) })
                 Column(Modifier.weight(1f).padding(start = 14.dp)) {
-                    Text(room.name, fontSize = 18.sp, fontWeight = FontWeight.Medium, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            room.name, fontSize = 18.sp, fontWeight = FontWeight.Medium, color = c.text, maxLines = 1,
+                            overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
+                        )
+                        if (room.standard) {
+                            Spacer(Modifier.width(6.dp))
+                            com.danvics.hearth.talk.ui.StandardMark(modifier = Modifier.testTag("standard-mark"))
+                        }
+                    }
                     presenceText(ui.presence)?.let {
                         Text(it, fontSize = 13.5.sp, fontWeight = FontWeight.Medium, color = c.accent, maxLines = 1, modifier = Modifier.testTag("presence"))
                     }

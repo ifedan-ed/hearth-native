@@ -14,6 +14,9 @@ pub const PAGE: u32 = 50;
 impl Talk {
     /// Reads the chat list from Hearth.
     pub async fn sync_rooms(&self) -> Result<()> {
+        // Asked and taken under one lock (Talk.listing): the list taken
+        // last is the one asked for last.
+        let _one = self.listing.lock().await;
         let list = self.api.talk_rooms(Some(self.keys_to()?)).await?;
         self.take_list(list).await
     }
@@ -154,11 +157,13 @@ fn room_row(r: &types::TalkRoomView) -> TalkRoomRow {
         joinable: r.link.as_deref().is_some_and(|l| !l.is_empty())
             || r.open.org == Some(true)
             || r.open.team.is_some_and(|t| t > 0),
+        standard: r.standard,
     }
 }
 
-/// A message as the store keeps it; its client id is read from the sealed
-/// header (bytes 38..54), never trusted from anywhere else.
+/// A message as the store keeps it; its client id is read from the
+/// header (bytes 38..54; the same place in a sealed message and a
+/// Standard room's), never trusted from anywhere else.
 pub(crate) fn row_of(m: &types::TalkMessage) -> TalkMessageRow {
     let body = unb64(&m.body).unwrap_or_default();
     let client = body.get(38..54).map(crate::hex).unwrap_or_default();

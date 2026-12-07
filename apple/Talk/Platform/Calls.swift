@@ -26,6 +26,8 @@ final class CallCenter: NSObject {
     /// The call CallKit knows, and Hearth's call it stands for.
     private var current: (uuid: UUID, roomId: Int64, video: Bool, title: String)?
     private var pending: IncomingCall?
+    /// The outgoing call was reported connected (once per call).
+    private var connected = false
 
     init(app: TalkAppModel, useCallKit: Bool, makeMedia: @escaping @MainActor () -> any CallMedia & CallStage) {
         self.app = app
@@ -88,6 +90,7 @@ final class CallCenter: NSObject {
         }
         let uuid = UUID()
         current = (uuid, roomId, video, title)
+        connected = false
         let action = CXStartCallAction(call: uuid, handle: CXHandle(type: .generic, value: title))
         action.isVideo = video
         controller.request(CXTransaction(action: action)) { [weak self] error in
@@ -108,7 +111,10 @@ final class CallCenter: NSObject {
     /// A call coming in while the app runs (Talk's call_incoming): the
     /// system's incoming call screen.
     private func incoming(_ invite: IncomingCall) {
-        guard let provider, current == nil else { return }
+        // One call at a time: never while a call of this device's own is
+        // being started or is on (the core already leaves out calls this
+        // person or device started).
+        guard let provider, current == nil, app.call == nil else { return }
         let uuid = UUID()
         current = (uuid, invite.roomId, invite.video, invite.callerName)
         pending = invite
@@ -129,6 +135,17 @@ final class CallCenter: NSObject {
     }
 
     nonisolated private static let log = Logger(subsystem: "com.danvics.hearth.talk", category: "calls")
+
+    /// The other side joined a call started here: CallKit shows it as
+    /// connected from now, and counts from now. Told at the start, as it
+    /// was, the phone showed a call nobody had answered as answered
+    /// ("it picks itself", Maintainer, 2026-12-06). A call answered here is
+    /// connected by its answer.
+    func answered() {
+        guard let current, let provider, pending == nil, !connected else { return }
+        connected = true
+        provider.reportOutgoingCall(with: current.uuid, connectedAt: Date())
+    }
 
     /// The call ended (either side): CallKit is told.
     func ended() {
@@ -156,7 +173,8 @@ extension CallCenter: CXProviderDelegate {
             guard let current else { action.fail(); return }
             self.provider?.reportOutgoingCall(with: action.callUUID, startedConnectingAt: Date())
             await app.startCall(roomId: current.roomId, title: current.title, video: current.video, media: media())
-            self.provider?.reportOutgoingCall(with: action.callUUID, connectedAt: Date())
+            // Not "connected" yet: only this side is in the call. The
+            // system is told when the other side joins (answered()).
             action.fulfill()
         }
     }

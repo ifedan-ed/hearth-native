@@ -5,7 +5,8 @@
 //! the live stream, typing, a file sealed and opened again, a send made
 //! offline that survives a restart, and calls (start, an incoming one
 //! joined with the caller's key), and signing out taking Talk's keys out
-//! of the secret store.
+//! of the secret store. Standard rooms: unsealed messages both ways,
+//! the Copilot, bots, guests and polls.
 
 use base64::Engine;
 use hearth_core::*;
@@ -290,6 +291,137 @@ async fn talk_end_to_end() {
     assert!(secrets.0.lock().unwrap().keys().any(|k| k.starts_with("talk.")));
     h.sign_out().await;
     assert!(!secrets.0.lock().unwrap().keys().any(|k| k.starts_with("talk.")), "Talk's keys left with the account");
+}
+
+/// A Standard room end to end: made as one from the app (the kind sent,
+/// the room marked), messages written unsealed and read back, Ben's answer,
+/// the Copilot typing then answering as the server, what only the server
+/// writes (a webhook's line, a guest's, a poll with a vote counted, the
+/// Copilot's refusal) shown under their names, a vote given from here, a
+/// reaction and an edit in generation 0; an Encrypted group made beside it
+/// stays sealed.
+#[tokio::test(flavor = "multi_thread")]
+async fn standard_room_end_to_end() {
+    let s = standin();
+    let dir = tempfile::tempdir().unwrap();
+    let h = hearth(&s.1, dir.path(), Arc::new(Mem::default()));
+    let SignInStep::SignedIn { .. } = h.sign_in("demo".into(), "demo".into()).await.unwrap() else { panic!() };
+    let told = Arc::new(Told::default());
+    let talk = h.clone().talk(told.clone()).unwrap();
+    assert_eq!(talk.open().await.unwrap(), TalkKeyState::Ready);
+    talk.start();
+
+    // The seeded rooms are Encrypted; a group made as Standard is marked,
+    // one made as Encrypted is not.
+    assert!(talk.rooms().unwrap().iter().all(|r| !r.standard));
+    let room = talk.create_group("Team".into(), vec![4, 5], true).await.unwrap();
+    let sealed = talk.create_group("Private".into(), vec![4, 5], false).await.unwrap();
+    assert!(talk.room(room).unwrap().unwrap().standard);
+    assert!(!talk.room(sealed).unwrap().unwrap().standard);
+
+    // A send: unsealed bytes on the wire (the stand-in refuses a sealed
+    // one here), numbered, Ben's answer; the Copilot types, then answers
+    // as the server, named, with the bot mark.
+    let sent = talk.send_text(room, "@Copilot when does the train leave?".into(), None).unwrap();
+    until("the Copilot's answer", || {
+        let page = talk.messages(room, None, 50).unwrap();
+        page.iter().any(|m| m.key == sent.key && m.seq > 0)
+            && page.iter().any(|m| text(m) == "Got it: @Copilot when does the train leave?")
+            && page.iter().any(|m| m.bot && m.sender_name == "Copilot")
+    })
+    .await;
+    assert!(told.typing.lock().unwrap().iter().any(|(r, n)| *r == room && n == &["Copilot"]), "the Copilot typing");
+    let page = talk.messages(room, None, 50).unwrap();
+    let answer = page.iter().find(|m| m.bot).unwrap();
+    assert_eq!((answer.sender_id, answer.own, answer.guest, answer.refused), (0, false, false, false));
+    assert_eq!(text(answer), "The train leaves at 9:40.");
+    let ben = page.iter().find(|m| m.sender_id == 4).unwrap();
+    assert_eq!((ben.sender_name.as_str(), ben.bot), ("Ben Okafor", false));
+
+    // What only the server writes.
+    post(&s.1, "/standin/talk/bots", &format!("{{\"room\":{room}}}"));
+    until("the bots' lines", || talk.messages(room, None, 50).unwrap().iter().any(|m| m.refused)).await;
+    let page = talk.messages(room, None, 50).unwrap();
+    let ci = page.iter().find(|m| text(m) == "Build 412 passed").unwrap();
+    assert_eq!((ci.sender_name.as_str(), ci.bot, ci.guest), ("CI", true, false));
+    let guest = page.iter().find(|m| text(m) == "Hello from the front desk").unwrap();
+    assert_eq!((guest.sender_name.as_str(), guest.bot, guest.guest), ("Ada", false, true));
+    assert!(guest.sender_id < 0);
+    let refusal = page.iter().find(|m| m.refused).unwrap();
+    assert_eq!(
+        (refusal.sender_name.as_str(), text(refusal).as_str()),
+        ("Copilot", "Copilot is not available right now.")
+    );
+    let poll = page.iter().find(|m| matches!(m.body, TalkBody::Poll { .. })).unwrap().clone();
+    let TalkBody::Poll { question, options } = &poll.body else { unreachable!() };
+    assert_eq!(question, "Lunch on Friday?");
+    assert_eq!(
+        options.iter().map(|o| (o.text.as_str(), o.emoji.as_str(), o.votes, o.mine)).collect::<Vec<_>>(),
+        [
+            ("Pizza", "1\u{FE0F}\u{20E3}", 1, false),
+            ("Salad", "2\u{FE0F}\u{20E3}", 0, false),
+            ("Soup", "3\u{FE0F}\u{20E3}", 0, false)
+        ]
+    );
+    assert_eq!((poll.sender_name.as_str(), poll.bot), ("Poll", true));
+    // The list's line: the newest, under its writer's name.
+    let last = talk.room(room).unwrap().unwrap().last.unwrap();
+    assert_eq!(
+        (last.sender_name.as_deref(), last.text.as_str()),
+        (Some("Copilot"), "Copilot is not available right now.")
+    );
+
+    // A vote from here is the option's reaction, in generation 0.
+    talk.react(room, poll.key.clone(), options[1].emoji.clone()).unwrap();
+    until("the vote", || {
+        talk.messages(room, None, 50).unwrap().iter().any(|m| match &m.body {
+            TalkBody::Poll { options, .. } => options[1].votes == 1 && options[1].mine,
+            _ => false,
+        })
+    })
+    .await;
+
+    // An edit of one's own message, unsealed too.
+    talk.edit(room, sent.key.clone(), "@Copilot when does the bus leave?".into()).unwrap();
+    until("the edit", || {
+        talk.messages(room, None, 50)
+            .unwrap()
+            .iter()
+            .any(|m| m.key == sent.key && m.edited && text(m) == "@Copilot when does the bus leave?")
+    })
+    .await;
+
+    // A call started in the Standard room: its notice goes unsealed, as
+    // everything there (a sealed one is refused: Hearth answers 422, and
+    // builds before Standard rooms ended every call there so), and
+    // LiveKit's token and a 32-byte key come back.
+    let call = talk.start_call(room, false).await.unwrap();
+    assert_eq!(call.key.len(), 32);
+    assert!(call.url.starts_with("wss://") && !call.token.is_empty());
+    talk.left_call(call.call_id);
+
+    // A room of one (an imported chat): made, sent to and called in.
+    let alone = talk.create_group("Archive notes".into(), vec![], true).await.unwrap();
+    let only = talk.send_text(alone, "A note to myself".into(), None).unwrap();
+    until("the send in a room of one", || {
+        talk.messages(alone, None, 50).unwrap().iter().any(|m| m.key == only.key && m.seq > 0)
+    })
+    .await;
+    let call = talk.start_call(alone, false).await.unwrap();
+    assert_eq!(call.key.len(), 32);
+    // Hearth tells a call's start to every member's live stream, the
+    // starter's own included: a call started here never rings here.
+    until("the call's start told", || talk.room(alone).unwrap().unwrap().call.is_some()).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(told.invites.lock().unwrap().is_empty(), "a call started here rang here");
+    talk.left_call(call.call_id);
+
+    // The Encrypted group beside it still seals (the stand-in refuses an
+    // unsealed message there).
+    let s2 = talk.send_text(sealed, "Sealed as before".into(), None).unwrap();
+    until("the sealed send", || talk.messages(sealed, None, 50).unwrap().iter().any(|m| m.key == s2.key && m.seq > 0))
+        .await;
+    talk.stop();
 }
 
 /// Hearth Talk signed in by the Hearth app (the app handoff): the code

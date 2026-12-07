@@ -24,7 +24,7 @@ enum class KeyState {
 enum class RoomKind { Direct, Group, Own }
 
 /** A message's kind, for the list's one-line preview. */
-enum class Kind { Text, Photo, Video, File, Voice, Sticker, Gif, Xkcd, Card, Call, Notice, Deleted, Unreadable }
+enum class Kind { Text, Photo, Video, File, Voice, Sticker, Gif, Xkcd, Card, Call, Notice, Poll, Deleted, Unreadable }
 
 /** Where a message stands. There is no "delivered": the second tick means
  *  read (Hearth keeps read marks only). */
@@ -55,7 +55,9 @@ data class Preview(
 /** One chat of the list. [pinned] is Hearth's favourite; [muted] is kept
  *  on the device only. [picture] is the chat's photo's version (0: none;
  *  TalkService.picture fetches it): a group's own picture. Hearth has no
- *  photos of people, so a direct chat shows initials. */
+ *  photos of people, so a direct chat shows initials. [standard]: a
+ *  Standard room (Hearth can read it), marked with an open lock in the list
+ *  and the header; otherwise Encrypted. Fixed once made. */
 data class Room(
     val id: Long,
     val kind: RoomKind,
@@ -71,6 +73,7 @@ data class Room(
     val online: Boolean,
     val call: Call?,
     val members: Int,
+    val standard: Boolean = false,
 )
 
 /** An attachment's description; the bytes come from TalkService.attachment. */
@@ -91,9 +94,16 @@ sealed interface Body {
     /** A call happened in the chat (its line in the history). */
     data class Call(val video: Boolean) : Body
     data class Notice(val text: String) : Body
+    /** A poll (a Standard room's /poll); a vote is the option's emoji given
+     *  as a reaction. */
+    data class Poll(val question: String, val options: List<PollOption>) : Body
     data object Deleted : Body
     data object Unreadable : Body
 }
+
+/** One answer of a poll: the reaction that votes for it ([emoji]: 1️⃣,
+ *  2️⃣, ...; empty past the tenth, which cannot be voted for) and its votes. */
+data class PollOption(val text: String, val emoji: String, val votes: Int, val mine: Boolean)
 
 /** The message a reply quotes. */
 data class Quote(val seq: Long, val senderName: String, val text: String)
@@ -104,7 +114,10 @@ data class Reaction(val emoji: String, val count: Int, val mine: Boolean)
 /**
  * One message. [key] is stable from the moment it is sent on this device
  * (the client id): the list's identity and the handle of every
- * per-message call. [seq] is 0 until Hearth numbers it.
+ * per-message call. [seq] is 0 until Hearth numbers it. [bot]: written by
+ * a bot (the Copilot, or in a Standard room a webhook, a bot or a command),
+ * [senderName] being the bot's; [guest]: written by a guest by link;
+ * [refused]: a bot's refusal (the Copilot could not answer).
  */
 data class Message(
     val key: String,
@@ -121,6 +134,8 @@ data class Message(
     val status: Status,
     val edited: Boolean,
     val canDeleteForEveryone: Boolean,
+    val guest: Boolean = false,
+    val refused: Boolean = false,
 )
 
 /** What joining a call needs: LiveKit's address and token, and the call's

@@ -12,7 +12,7 @@ use crate::{Result, Talk};
 use hearth_core_api::{Error as ApiError, types};
 use hearth_core_store::now_ms;
 use serde::Deserialize;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -38,6 +38,10 @@ pub(crate) struct Live {
     /// The calls this device is in: call id -> (room, the call notice's
     /// seq, the key's place now).
     pub(crate) joined: HashMap<i64, (i64, i64, u32)>,
+    /// Rooms where this device is starting a call now: Hearth tells the
+    /// call's start to every member's live stream, the starter's own
+    /// included, possibly before the start's answer is back.
+    pub(crate) starting: HashSet<i64>,
 }
 
 /// A `talk` event's data (Hearth's internal/talk event).
@@ -62,7 +66,15 @@ pub(crate) struct TalkEvent {
     pub(crate) ring: bool,
     #[serde(default)]
     pub(crate) rekey: bool,
+    /// With `typing`: the one writing is the server's ("copilot", in a
+    /// Standard room) rather than a person; `user` is then 0.
+    #[serde(default)]
+    pub(crate) bot: Option<String>,
 }
+
+/// The typing line's name for the Copilot answering in a Standard room
+/// (Hearth's own name for it, as the answer's `botName`).
+const COPILOT: &str = "Copilot";
 
 impl Talk {
     /// Starts the live stream (the app in the foreground); nothing when
@@ -164,7 +176,10 @@ impl Talk {
                     self.observer.room_changed(ev.room);
                 }
             }
-            "typing" if ev.user != self.me => {
+            // The Copilot answering is told as user 0 (no one's id), so it
+            // stops typing when its answer (sender 0) arrives, as people
+            // do; another 0 has no name to show and is left out.
+            "typing" if ev.user != self.me && (ev.user != 0 || ev.bot.as_deref() == Some("copilot")) => {
                 let until = now_ms() + TYPING_MS;
                 {
                     let mut live = self.lock_live();
@@ -192,7 +207,7 @@ impl Talk {
                 let active = c.ended_at.is_none();
                 let json = serde_json::to_string(&c).ok().filter(|_| active);
                 self.store.set_talk_call(c.room, json.as_deref())?;
-                if ev.ring && active && c.started_by != self.me {
+                if ev.ring && active && !self.started_here(&c) {
                     let caller_name = self
                         .store
                         .talk_people()?
@@ -220,6 +235,15 @@ impl Talk {
             _ => {}
         }
         Ok(())
+    }
+
+    /// The call is this person's own or this device's: it never rings
+    /// here. Started by me (on any device), or by this device (being
+    /// started in its room, or already joined), whatever the event says
+    /// of its starter.
+    fn started_here(&self, c: &types::TalkCall) -> bool {
+        let live = self.lock_live();
+        c.started_by == self.me || live.starting.contains(&c.room) || live.joined.contains_key(&c.id)
     }
 
     /// Reads the list again in the background.
@@ -263,6 +287,12 @@ impl Talk {
             return Vec::new();
         }
         let people = self.store.talk_people().unwrap_or_default();
-        users.iter().filter_map(|u| people.iter().find(|p| p.user == *u).map(|p| p.name.clone())).collect()
+        users
+            .iter()
+            .filter_map(|u| match u {
+                0 => Some(COPILOT.to_string()),
+                _ => people.iter().find(|p| p.user == *u).map(|p| p.name.clone()),
+            })
+            .collect()
     }
 }

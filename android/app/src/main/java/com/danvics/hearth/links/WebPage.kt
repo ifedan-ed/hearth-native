@@ -127,7 +127,12 @@ fun WebPage(
                     // A view kept from an earlier visit leaves its old frame first.
                     (place.view.parent as? ViewGroup)?.removeView(place.view)
                     addView(place.view)
-                    setOnChildScrollUpCallback { _, _ -> !place.scroll.atTop || pinching }
+                    // No pull to refresh over an office document: the
+                    // editor scrolls its own canvas inside a frame the
+                    // page cannot see into, so the page always looks "at
+                    // its top" and a drag down in the document was also
+                    // taken as a pull, which shook it (Maintainer, 2026-12-06).
+                    setOnChildScrollUpCallback { _, _ -> !place.scroll.atTop || pinching || isOfficePath(place.path) }
                     setOnRefreshListener {
                         place.view.reload()
                         isRefreshing = false
@@ -138,6 +143,11 @@ fun WebPage(
                 // The theme's ground behind the page: no white before the
                 // first paint, none between pages.
                 place.view.setBackgroundColor(ground.toArgb())
+                // An office document fills the view and scrolls itself:
+                // no refresh spinner and no overscroll glow from the view.
+                val office = isOfficePath(place.path)
+                layout.isEnabled = !office
+                place.view.overScrollMode = if (office) android.view.View.OVER_SCROLL_NEVER else android.view.View.OVER_SCROLL_IF_CONTENT_SCROLLS
                 place.view.alpha = if (place.painted) 1f else 0f
                 layout.setColorSchemeColors(accent.toArgb())
                 layout.setProgressBackgroundColorSchemeColor(ground.toArgb())
@@ -151,6 +161,9 @@ fun WebPage(
  *  role reads a custom key); for the UI tests. */
 val WebPath = SemanticsPropertyKey<String>("WebPath")
 var SemanticsPropertyReceiver.webPath by WebPath
+
+/** Whether [path] is an office document's page (Hearth's /office/<id>). */
+internal fun isOfficePath(path: String): Boolean = path.startsWith("/office/")
 
 /**
  * Pull to refresh that never starts during a gesture of two or more

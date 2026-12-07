@@ -213,10 +213,17 @@ private fun RoomRowView(row: RoomRow, pictures: Pictures, selected: Boolean, onC
         Spacer(Modifier.width(16.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    r.name, fontSize = 17.sp, fontWeight = FontWeight.Medium, color = c.text,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
-                )
+                // The name, and a Standard room's mark after it.
+                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        r.name, fontSize = 17.sp, fontWeight = FontWeight.Medium, color = c.text,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (r.standard) {
+                        Spacer(Modifier.width(6.dp))
+                        com.danvics.hearth.talk.ui.StandardMark(modifier = Modifier.testTag("standard:${r.name}"))
+                    }
+                }
                 row.time?.let {
                     Spacer(Modifier.width(8.dp))
                     Text(whenText(it), fontSize = 12.5.sp, letterSpacing = 0.2.sp, color = if (r.unread > 0) c.accent else c.muted)

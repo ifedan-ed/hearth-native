@@ -228,12 +228,13 @@ public final class ChatModel {
     }
 
     /// Two neighbours belong to one run: one sender, one day, close in time,
-    /// and neither a notice.
+    /// and neither a notice. The server writes as many (bots, the Copilot)
+    /// under one sender id, so the name must match too.
     private static func sameRun(_ a: ChatMessage?, _ b: ChatMessage?, _ time: ChatTime) -> Bool {
         guard let a, let b else { return false }
         if case .notice = a.body { return false }
         if case .notice = b.body { return false }
-        return a.senderId == b.senderId && time.sameDay(a.sentAtMs, b.sentAtMs) && b.sentAtMs - a.sentAtMs <= runGapMs
+        return a.senderId == b.senderId && a.senderName == b.senderName && time.sameDay(a.sentAtMs, b.sentAtMs) && b.sentAtMs - a.sentAtMs <= runGapMs
     }
 
     private var messageCount: Int {

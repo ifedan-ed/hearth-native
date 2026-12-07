@@ -176,3 +176,86 @@ struct UnreadBadge: View {
             .accessibilityLabel("\(count) unread")
     }
 }
+
+/// A Standard room's mark (an open lock, read out as "Standard"): beside
+/// the name in the chat list and the chat's header. An Encrypted room has
+/// none: encrypted is what a chat is unless marked.
+struct StandardMark: View {
+    var size: CGFloat = 14
+
+    var body: some View {
+        Image("ic_lock_open")
+            .renderingMode(.template)
+            .resizable()
+            .scaledToFit()
+            .frame(width: size, height: size)
+            .foregroundStyle(.secondary)
+            .accessibilityLabel("Standard")
+    }
+}
+
+/// The name over a message no member wrote, at its run's start: a bot's
+/// (with a small bot mark) or a guest's (with "Guest"), or an imported
+/// writer's name.
+struct WriterLine: View {
+    let message: ChatMessage
+
+    var body: some View {
+        HStack(spacing: 4) {
+            if message.bot {
+                Image("ic_bot")
+                    .renderingMode(.template)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 14, height: 14)
+                    .accessibilityLabel("Bot")
+            }
+            Text(message.senderName).font(.caption.weight(.semibold))
+            if message.guest {
+                Text("Guest").font(.caption)
+            }
+        }
+        .foregroundStyle(.secondary)
+        .padding(.horizontal, 14)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("writer.\(message.key)")
+    }
+}
+
+/// A poll in its bubble: the question, then each answer as a button that
+/// votes (the answer's emoji given as a reaction, taken back on a second
+/// tap) with its count; the person's own vote ticked.
+struct PollView: View {
+    let question: String
+    let options: [PollOption]
+    let vote: (String) -> Void
+    @Environment(\.colours) private var colours
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(question).font(.body.weight(.semibold))
+            ForEach(Array(options.enumerated()), id: \.offset) { i, option in
+                Button { vote(option.emoji) } label: {
+                    HStack(spacing: 8) {
+                        Image(option.mine ? "ic_selected" : "ic_unselected")
+                            .renderingMode(.template)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(width: 20, height: 20)
+                            .foregroundStyle(option.mine ? Color(colours.accent) : .secondary)
+                        Text(option.text).frame(maxWidth: .infinity, alignment: .leading)
+                        Text("\(option.votes)").font(.callout.monospacedDigit()).foregroundStyle(.secondary)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                // Past the tenth answer there is no emoji to vote with.
+                .disabled(option.emoji.isEmpty)
+                .accessibilityLabel("\(option.text), \(option.votes)")
+                .accessibilityAddTraits(option.mine ? .isSelected : [])
+                .accessibilityIdentifier("poll.option.\(i)")
+            }
+        }
+        .frame(minWidth: 200, alignment: .leading)
+    }
+}

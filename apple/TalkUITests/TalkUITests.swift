@@ -1,7 +1,8 @@
 // Hearth Talk's flows: the screens on the sample chats of the mockups
 // (HEARTH_TEST_TALK=samples), signed in against the stand-in Hearth, with
 // a screenshot of every screen; and the stand-in's own Talk through the
-// core (testStandinChat: Ben answers what is sent). ci/apple/talk-tests.sh starts the stand-in, sets the theme and
+// core (testStandinChat: Ben answers what is sent; testStandardRoom: a
+// Standard group, the Copilot and bots). ci/apple/talk-tests.sh starts the stand-in, sets the theme and
 // passes these through xcodebuild (TEST_RUNNER_ prefixed):
 //   HN_STANDIN_ORIGIN  the stand-in's address
 //   HN_SHOTS           the screenshots' folder, flow-step-device-theme-text.png
@@ -154,6 +155,66 @@ final class TalkUITests: XCTestCase {
         let answer = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Got it: Hello Ben")).firstMatch
         XCTAssertTrue(answer.waitForExistence(timeout: 30), "Ben answers")
         shot("standin", "02-answered")
+    }
+
+    /// A Standard group made from New chat (the kind picked for a group
+    /// is Standard), marked in its header and in the list; the Copilot
+    /// answering "@Copilot" as the server, under its name with the bot mark;
+    /// what only the server writes (a webhook's line, a guest's, a poll, a
+    /// refusal), and a vote on the poll. Through the core, on the stand-in.
+    func testStandardRoom() async throws {
+        launch(reset: true, samples: false)
+        wait("signin.login")
+        type("signin.login", "demo")
+        type("signin.password", "demo")
+        tap("signin.submit")
+        wait("chat.Ben Okafor", timeout: 30)
+        tap("chats.new")
+        tap("chat.newGroup")
+        wait("group.name")
+        type("group.name", "Team")
+        let search = app.searchFields.firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 10), "the people search")
+        search.tap()
+        search.typeText("gra")
+        tap("pick.grace")
+        let standard = element("chat.kind").buttons.matching(NSPredicate(format: "label CONTAINS 'Standard'")).firstMatch
+        XCTAssertTrue(standard.isSelected, "a group is Standard unless Encrypted is picked")
+        shot("standard", "01-new-group")
+        tap("group.create")
+        wait("composer.field", timeout: 20)
+        let title = element("chat.title")
+        XCTAssertTrue(title.waitForExistence(timeout: 10))
+        XCTAssertTrue(title.label.contains("Standard"), "the header's mark: \(title.label)")
+        shot("standard", "02-chat")
+
+        type("composer.field", "@Copilot when does the train leave?")
+        tap("composer.send")
+        let answer = labelled("The train leaves at 9:40.")
+        XCTAssertTrue(answer.waitForExistence(timeout: 30), "the Copilot answers")
+        let writer = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "identifier BEGINSWITH 'writer.' AND label CONTAINS 'Bot' AND label CONTAINS 'Copilot'"))
+            .firstMatch
+        XCTAssertTrue(writer.waitForExistence(timeout: 10), "the answer under the Copilot's name with the bot mark")
+        app.swipeDown()
+        try await Task.sleep(for: .milliseconds(600))
+        shot("standard", "03-copilot")
+
+        _ = try await standin("/standin/talk/bots", body: ["name": "Team"])
+        XCTAssertTrue(labelled("Copilot is not available right now.").waitForExistence(timeout: 30), "the server's lines")
+        XCTAssertTrue(labelled("Hello from the front desk").exists, "a guest's line")
+        tap("poll.option.1")
+        XCTAssertTrue(labelled("Salad, 1").waitForExistence(timeout: 20), "the vote counted")
+        try await Task.sleep(for: .milliseconds(600))
+        shot("standard", "04-bots")
+
+        // Back to the list (on iPad it is beside the chat): the row's mark.
+        let row = element("chat.Team")
+        if !(row.exists && row.isHittable) { app.navigationBars.buttons.firstMatch.tap() }
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        XCTAssertTrue(row.label.contains("Standard"), "the list's mark: \(row.label)")
+        XCTAssertFalse(element("chat.Ben Okafor").label.contains("Standard"), "an Encrypted chat has none")
+        shot("standard", "05-list")
     }
 
     /// One sign-in for both apps (the app handoff): Hearth signed in, Talk
@@ -315,6 +376,11 @@ final class TalkUITests: XCTestCase {
             app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
         }
         app.launch()
+    }
+
+    /// The first element whose label holds `text`.
+    private func labelled(_ text: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
     }
 
     private func element(_ id: String) -> XCUIElement {

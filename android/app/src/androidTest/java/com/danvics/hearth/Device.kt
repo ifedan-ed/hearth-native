@@ -148,16 +148,25 @@ object Device {
      *  start itself from the background, and on tablets the tab is not
      *  always above it in one task, so the system's back is no sure way.) */
     fun backToApp(scenario: ActivityScenario<*>) {
-        val pkg = instrumentation.targetContext.packageName
         // Again while the browser is still opening over it (a browser's
         // first start can come to the front after the first try).
         repeat(10) {
             Thread.sleep(1000)
             if (scenario.state == Lifecycle.State.RESUMED) return
-            shell("am start -n $pkg/.app.MainActivity --es ${LaunchOrigin.EXTRA} $origin")
+            launcherStart()
         }
         Thread.sleep(1000)
         check(scenario.state == Lifecycle.State.RESUMED) { "the app did not come back: ${scenario.state}" }
+    }
+
+    /** Starts the app's activity as the launcher does. As it is
+     *  singleTask the running one takes the start as its intent again:
+     *  after a link has replaced the activity's intent (onNewIntent),
+     *  ActivityScenario follows the activity again only once its intent is
+     *  the scenario's own kind (no action, no data), or its close waits
+     *  for a DESTROYED it never hears of. */
+    fun launcherStart() {
+        shell("am start -n ${instrumentation.targetContext.packageName}/.app.MainActivity --es ${LaunchOrigin.EXTRA} $origin")
     }
 
     /** The test's screenshot of the whole screen, system bars and all,

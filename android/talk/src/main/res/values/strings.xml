@@ -92,4 +92,12 @@
     <string name="sign_out">Sign out</string>
     <string name="sign_out_confirm">Sign out of Hearth and Hearth Talk?</string>
     <string name="version">Version</string>
+    <!-- Standard rooms: the kind of a room, its mark, the new group, bots and guests. -->
+    <string name="kind_encrypted">Encrypted</string>
+    <string name="kind_standard">Standard</string>
+    <string name="new_group">New group</string>
+    <string name="group_name">Group name</string>
+    <string name="create">Create</string>
+    <string name="bot">Bot</string>
+    <string name="guest">Guest</string>
 </resources>

@@ -49,6 +49,9 @@ pub struct TalkRoomRow {
     /// People can join by themselves (open, or a link): new generations
     /// get a sealed copy.
     pub joinable: bool,
+    /// A Standard room (the server reads it; messages unsealed, no key
+    /// generations), not an Encrypted one. Fixed when the room is made.
+    pub standard: bool,
 }
 
 /// One member of a room.
@@ -126,7 +129,7 @@ pub struct TalkOutboxRow {
 }
 
 const ROOM_COLS: &str = "id, kind, name, gen, rotate, favourite, muted, unread, read_seq, last_seq, last_at, peer, \
-    peer_read, picture, members, call, joinable";
+    peer_read, picture, members, call, joinable, standard";
 
 fn room_of(r: &rusqlite::Row<'_>) -> rusqlite::Result<TalkRoomRow> {
     Ok(TalkRoomRow {
@@ -147,6 +150,7 @@ fn room_of(r: &rusqlite::Row<'_>) -> rusqlite::Result<TalkRoomRow> {
         members: r.get(14)?,
         call: r.get(15)?,
         joinable: r.get(16)?,
+        standard: r.get(17)?,
     })
 }
 
@@ -195,13 +199,14 @@ impl Store {
         {
             let mut up = tx.prepare_cached(
                 "INSERT INTO talk_rooms (id, kind, name, gen, rotate, favourite, unread, read_seq, last_seq, last_at, \
-                 peer, peer_read, picture, members, call, joinable) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16) \
+                 peer, peer_read, picture, members, call, joinable, standard) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17) \
                  ON CONFLICT (id) DO UPDATE SET kind = excluded.kind, name = excluded.name, gen = excluded.gen, \
                  rotate = excluded.rotate, favourite = excluded.favourite, unread = excluded.unread, \
                  read_seq = excluded.read_seq, last_seq = excluded.last_seq, last_at = excluded.last_at, \
                  peer = excluded.peer, peer_read = excluded.peer_read, picture = excluded.picture, \
-                 members = excluded.members, call = excluded.call, joinable = excluded.joinable",
+                 members = excluded.members, call = excluded.call, joinable = excluded.joinable, \
+                 standard = excluded.standard",
             )?;
             let mut seen = tx.prepare_cached("INSERT OR IGNORE INTO talk_seen (id) VALUES (?1)")?;
             for r in rooms {
@@ -221,7 +226,8 @@ impl Store {
                     r.picture,
                     r.members,
                     r.call,
-                    r.joinable
+                    r.joinable,
+                    r.standard
                 ])?;
                 seen.execute([r.id])?;
             }
@@ -239,13 +245,14 @@ impl Store {
     pub fn put_talk_room(&self, r: &TalkRoomRow) -> Result<(), Error> {
         self.conn().execute(
             "INSERT INTO talk_rooms (id, kind, name, gen, rotate, favourite, unread, read_seq, last_seq, last_at, \
-             peer, peer_read, picture, members, call, joinable) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16) \
+             peer, peer_read, picture, members, call, joinable, standard) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17) \
              ON CONFLICT (id) DO UPDATE SET kind = excluded.kind, name = excluded.name, gen = excluded.gen, \
              rotate = excluded.rotate, favourite = excluded.favourite, unread = excluded.unread, \
              read_seq = excluded.read_seq, last_seq = excluded.last_seq, last_at = excluded.last_at, \
              peer = excluded.peer, peer_read = excluded.peer_read, picture = excluded.picture, \
-             members = excluded.members, call = excluded.call, joinable = excluded.joinable",
+             members = excluded.members, call = excluded.call, joinable = excluded.joinable, \
+             standard = excluded.standard",
             params![
                 r.id,
                 r.kind,
@@ -262,7 +269,8 @@ impl Store {
                 r.picture,
                 r.members,
                 r.call,
-                r.joinable
+                r.joinable,
+                r.standard
             ],
         )?;
         Ok(())
