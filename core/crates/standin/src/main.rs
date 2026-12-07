@@ -192,7 +192,9 @@ fn sync_api_refusal(path: &str, headers: &[(String, String)]) -> Option<(u16, Va
     }
     match headers.iter().find(|(k, _)| k == "x-hearth-sync-api").map(|(_, v)| v.as_str()) {
         Some("1") => None,
-        Some(_) => Some(problem(400, "sync_api_unsupported", "This server does not speak that version of the sync API")),
+        Some(_) => {
+            Some(problem(400, "sync_api_unsupported", "This server does not speak that version of the sync API"))
+        }
         None => Some(problem(400, "sync_api_required", "Send X-Hearth-Sync-Api")),
     }
 }
