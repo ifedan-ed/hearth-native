@@ -523,9 +523,6 @@ final class HearthUITests: XCTestCase {
         throw XCTSkip("the Mac selects with SwiftUI's own text")
         #else
         continueAfterFailure = true
-        // Five answers and the scrolling's five measured rounds: over the
-        // usual four minutes at the largest text size.
-        executionTimeAllowance = 600
         launch(reset: true)
         signIn("demo", "demo")
         wait("home")
@@ -570,8 +567,10 @@ final class HearthUITests: XCTestCase {
         // Copilot's button leads Files' top, not the folder).
         goBack(from: "Documents")
         tap("copilot.open")
+        // One more long answer: with the two pasted questions' answers,
+        // five turns (more ran past the lane's five minutes a test at the
+        // largest text size on GitHub's Macs).
         ask("Write a long note again")
-        ask("One more long note")
         shot("select", "06-long-chat")
         let turns = element("copilot.turns")
         let options = XCTMeasureOptions()
