@@ -197,7 +197,7 @@ final class TalkUITests: XCTestCase {
             .firstMatch
         XCTAssertTrue(writer.waitForExistence(timeout: 10), "the answer under the Copilot's name with the bot mark")
         app.swipeDown()
-        Thread.sleep(forTimeInterval: 0.6)
+        try await Task.sleep(for: .milliseconds(600))
         shot("standard", "03-copilot")
 
         _ = try await standin("/standin/talk/bots", body: ["name": "Team"])
@@ -205,7 +205,7 @@ final class TalkUITests: XCTestCase {
         XCTAssertTrue(labelled("Hello from the front desk").exists, "a guest's line")
         tap("poll.option.1")
         XCTAssertTrue(labelled("Salad, 1").waitForExistence(timeout: 20), "the vote counted")
-        Thread.sleep(forTimeInterval: 0.6)
+        try await Task.sleep(for: .milliseconds(600))
         shot("standard", "04-bots")
 
         // Back to the list (on iPad it is beside the chat): the row's mark.
