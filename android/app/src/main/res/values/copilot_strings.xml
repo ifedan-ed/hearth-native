@@ -3,6 +3,7 @@
 <resources>
     <string name="copilot">Copilot</string>
     <string name="copilot_new_chat">New chat</string>
+    <string name="copilot_jump">Jump to latest</string>
     <string name="copilot_chats">Chats</string>
     <string name="copilot_ask">Ask Copilot</string>
     <string name="copilot_send">Send</string>

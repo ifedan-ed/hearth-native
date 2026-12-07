@@ -662,6 +662,48 @@ final class HearthUITests: XCTestCase {
         #endif
     }
 
+    /// A long answer streaming: scrolled up mid-stream, the chat stays
+    /// where the person put it while words keep coming below, and Jump to
+    /// latest shows; tapped, the chat goes to the end and follows again.
+    func testCopilotFollowsOnlyAtTheEnd() throws {
+        try requireStandin()
+        #if os(macOS)
+        throw XCTSkip("the Mac's chat follows the same model; the swipe is the phone's")
+        #else
+        executionTimeAllowance = 300
+        launch(reset: true)
+        signIn("demo", "demo")
+        wait("home")
+        _ = standinCall("POST", "/standin/copilot", #"{"delay_ms":250}"#)
+        tap("copilot.open")
+        wait("copilot.field")
+        let field = element("copilot.field")
+        field.tap()
+        field.typeText("Write a long note")
+        tap("copilot.send")
+        wait("copilot.stop")
+        // Enough of the answer to scroll in.
+        Thread.sleep(forTimeInterval: 6)
+        drag(by: 300)
+        Thread.sleep(forTimeInterval: 1)
+        // The turn (question and answer): its top moves only when the
+        // chat scrolls.
+        let question = element("copilot.turn")
+        XCTAssertTrue(question.waitForExistence(timeout: 10), "the turn is not in view after scrolling up")
+        let before = question.frame.minY
+        wait("copilot.jump", timeout: 15)
+        Thread.sleep(forTimeInterval: 3)
+        XCTAssertTrue(element("copilot.stop").exists, "the answer finished before the check")
+        XCTAssertEqual(question.frame.minY, before, accuracy: 2, "the chat moved while the person read above")
+        shot("copilot", "09-scrolled-up")
+        tap("copilot.jump")
+        XCTAssertTrue(element("copilot.jump").waitForNonExistence(timeout: 10), "Jump to latest stayed")
+        XCTAssertTrue(poll(seconds: 10) { !question.exists || question.frame.minY < before - 50 }, "the chat did not go to the end")
+        shot("copilot", "10-following")
+        _ = standinCall("POST", "/standin/copilot", #"{"delay_ms":25}"#)
+        #endif
+    }
+
     /// The first text of the long answer as the app holds it: what is
     /// copied of it is the start of this (HearthKit's MdLayoutTests hold
     /// the layout to the same characters).

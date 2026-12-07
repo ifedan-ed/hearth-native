@@ -50,6 +50,8 @@ import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -78,6 +80,8 @@ import com.danvics.hearth.core.CopilotTurn
 import com.danvics.hearth.ui.HearthTopBar
 import com.danvics.hearth.ui.hearthColours
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.material3.FilledTonalButton
 
 /**
  * The Copilot (plan section 7): its chats and the chat open. Phones show
@@ -166,11 +170,53 @@ private fun Chat(
     pickFile: (onPick: (Long) -> Unit) -> Unit,
 ) {
     val list = rememberLazyListState()
+    val scope = rememberCoroutineScope()
     val turns = model.turns
-    // The newest words stay in view as they arrive.
     val last = turns.lastOrNull()
-    LaunchedEffect(turns.size, last?.parts?.size, (last?.parts?.lastOrNull() as? CopilotPart.Answer)?.text?.length) {
-        if (turns.isNotEmpty()) list.scrollToItem(turns.size)
+    // The newest words stay in view as they arrive only while the person is
+    // at the end (within about a line): scrolling up stops it until they
+    // come back down or tap Jump to latest (Maintainer, 2026-12-07: the answer
+    // kept pulling him down while he read above). A new question goes to
+    // the end once; nothing else moves the chat.
+    var follows by remember { mutableStateOf(true) }
+    var newBelow by remember { mutableStateOf(false) }
+    // The person has moved the chat since it last followed.
+    var touched by remember { mutableStateOf(false) }
+    val line = with(androidx.compose.ui.platform.LocalDensity.current) { 40.dp.roundToPx() }
+    val atEnd by remember {
+        derivedStateOf {
+            val info = list.layoutInfo
+            val lastShown = info.visibleItemsInfo.lastOrNull()
+            lastShown == null || (lastShown.index == info.totalItemsCount - 1 &&
+                lastShown.offset + lastShown.size <= info.viewportEndOffset - info.afterContentPadding + line)
+        }
+    }
+    LaunchedEffect(list) {
+        list.interactionSource.interactions.collect { i ->
+            if (i is androidx.compose.foundation.interaction.DragInteraction.Start) touched = true
+        }
+    }
+    LaunchedEffect(list) {
+        snapshotFlow { atEnd }.collect { end ->
+            if (!touched) return@collect
+            follows = end
+            if (end) {
+                // Back at the end by the person's own hand: following again.
+                touched = false
+                newBelow = false
+            }
+        }
+    }
+    LaunchedEffect(turns.size) {
+        if (turns.isEmpty()) return@LaunchedEffect
+        follows = true
+        touched = false
+        newBelow = false
+        list.toEnd(turns.size)
+    }
+    LaunchedEffect(last?.parts?.size, (last?.parts?.lastOrNull() as? CopilotPart.Answer)?.text?.length) {
+        if (turns.isEmpty()) return@LaunchedEffect
+        if (follows) list.toEnd(turns.size) else if (model.writing) newBelow = true
     }
     Column(Modifier.fillMaxSize().statusBarsPadding().imePadding()) {
         HearthTopBar(model.title.ifEmpty { stringResource(R.string.copilot) }, onBack = onBack, backTag = "copilot-back") {
@@ -196,6 +242,19 @@ private fun Chat(
                     }
                 }
                 items(turns, key = { it.key }) { t -> TurnView(model, t, isLast = t === last, onLink = onLink) }
+            }
+        }
+        if (!follows && newBelow) {
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                FilledTonalButton(
+                    onClick = {
+                        follows = true
+                        touched = false
+                        newBelow = false
+                        scope.launch { list.toEnd(turns.size) }
+                    },
+                    modifier = Modifier.testTag("copilot-jump"),
+                ) { Text(stringResource(R.string.copilot_jump)) }
             }
         }
         Composer(model, pickFile)
@@ -449,4 +508,11 @@ fun CopilotButton(onClick: () -> Unit) {
     IconButton(onClick = onClick, modifier = Modifier.testTag("copilot")) {
         Icon(painterResource(R.drawable.ic_copilot), stringResource(R.string.copilot))
     }
+}
+
+/** To the chat's very end: the last turn, then to its foot (a long answer
+ *  is taller than the screen, and its newest words are at its foot). */
+private suspend fun androidx.compose.foundation.lazy.LazyListState.toEnd(lastIndex: Int) {
+    scrollToItem(lastIndex)
+    scrollBy(100_000f)
 }

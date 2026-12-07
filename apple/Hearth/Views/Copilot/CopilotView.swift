@@ -182,9 +182,17 @@ private struct ChatView: View {
 
     /// Where the chat is scrolled: at its end from the first draw.
     @State private var position = ScrollPosition(edge: .bottom)
-    /// Whether the chat follows its end as it grows: from a new question
-    /// or word until the person moves the chat themselves.
+    /// Whether the chat follows its end as it grows: only while the person
+    /// is at the end (within about a line). Scrolling up stops it until
+    /// they come back down or tap Jump to latest (Maintainer, 2026-12-07: the
+    /// answer kept pulling him down while he read above).
     @State private var follows = true
+    /// Whether the end is in view (within about a line), as last scrolled.
+    @State private var atEnd = true
+    /// The person is moving the chat now.
+    @State private var moving = false
+    /// Words came below while the chat did not follow: Jump to latest shows.
+    @State private var newBelow = false
 
     var body: some View {
         ScrollView {
@@ -207,23 +215,50 @@ private struct ChatView: View {
             // again, Summary), about 100 pt tall at the largest text
             // sizes, lay under the field, where no tap could reach it.
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { _ in
-                if follows { position.scrollTo(edge: .bottom) }
+                if follows { position.scrollTo(edge: .bottom) } else if model.writing { newBelow = true }
             }
         }
         .accessibilityIdentifier("copilot.turns")
         .scrollPosition($position)
-        // The person moving the chat (to read above, to reach More) ends
-        // the following, so older turns loading leave the chat where it is.
-        .onScrollPhaseChange { _, phase in
-            if phase == .tracking || phase == .interacting { follows = false }
+        // Whether the end is in view, within about a line (40 pt).
+        .onScrollGeometryChange(for: Bool.self) { g in
+            g.contentOffset.y + g.containerSize.height - g.contentInsets.bottom >= g.contentSize.height - 40
+        } action: { _, end in
+            atEnd = end
+            // Only the person's own scrolling decides the following.
+            if moving { follows = end }
+            if end { newBelow = false }
         }
-        // A new question or a new word: to the end, even after the person
-        // has scrolled up to read.
-        .onChange(of: model.turns.last) {
+        .onScrollPhaseChange { _, phase in
+            moving = phase != .idle && phase != .animating
+            if moving { follows = atEnd }
+        }
+        // A new question (a new turn), once: to its end, following again.
+        // A new word moves nothing here; the layout above follows it only
+        // while the person is at the end.
+        .onChange(of: model.turns.last?.key) {
             follows = true
+            newBelow = false
             position.scrollTo(edge: .bottom)
         }
-        .safeAreaInset(edge: .bottom) { Composer(model: model, attach: attach) }
+        .safeAreaInset(edge: .bottom) {
+            VStack(spacing: 8) {
+                // While words come below a chat scrolled up: back to them,
+                // following again.
+                if !follows && newBelow {
+                    Button {
+                        follows = true
+                        newBelow = false
+                        position.scrollTo(edge: .bottom)
+                    } label: {
+                        Label("Jump to latest", systemImage: "arrow.down")
+                    }
+                    .buttonStyle(.glass)
+                    .accessibilityIdentifier("copilot.jump")
+                }
+                Composer(model: model, attach: attach)
+            }
+        }
         .navigationTitle(model.title.isEmpty ? "Copilot" : model.title)
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
