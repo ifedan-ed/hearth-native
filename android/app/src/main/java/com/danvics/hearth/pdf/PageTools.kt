@@ -72,7 +72,7 @@ fun Modifier.pageTools(
     Tool.Read, Tool.Fill -> pointerInput(model.tool, page, scale) {
         detectTapGestures { at ->
             val p = at.points(scale)
-            val f = if (model.mayEdit) model.fieldAt(page, p) else null
+            val f = if (model.editable) model.fieldAt(page, p) else null
             if (f != null) model.goToField(f)
         }
     }

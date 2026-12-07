@@ -62,6 +62,21 @@ final class CallCenter: NSObject {
         pending = nil
     }
 
+    /// A VoIP push about the call this device is in (its own, started or
+    /// answered here: Hearth tells every member's devices when it is
+    /// answered or ends, the caller's too). iOS wants a call reported for
+    /// every VoIP push; reported against the call CallKit already holds,
+    /// it is refused as a call that exists and shows nothing, where a new
+    /// report would flash an incoming call on the caller's own phone.
+    /// False when this device holds no such call.
+    func reportHeld(callId: Int64) -> Bool {
+        guard let current, let provider, app.call?.callId == callId else { return false }
+        let update = CXCallUpdate()
+        update.remoteHandle = CXHandle(type: .generic, value: current.title)
+        provider.reportNewIncomingCall(with: current.uuid, update: update) { _ in }
+        return true
+    }
+
     /// A VoIP push for no call ringing here: iOS still wants a call
     /// reported for it, so one is reported and ended at once.
     func reportEnded() {
@@ -243,7 +258,11 @@ final class VoipPush: NSObject, PKPushRegistryDelegate {
             calls.reportEnded()
             return
         }
-        if call.state != .ring && !calls.ringing(callId: call.callId) { calls.reportEnded() }
+        if call.state != .ring && !calls.ringing(callId: call.callId) && !calls.reportHeld(callId: call.callId) {
+            calls.reportEnded()
+        }
+        // A ring for the call this device is in (its own) rings nothing.
+        if call.state == .ring && calls.reportHeld(callId: call.callId) { return }
         app.pushed(call)
     }
 

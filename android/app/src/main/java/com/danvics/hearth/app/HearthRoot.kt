@@ -418,6 +418,9 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
     var webKept by rememberSaveable { mutableStateOf(false) }
     // A PDF open on the PDF screen, by path (kept when the activity is made again).
     var pdfPath by rememberSaveable { mutableStateOf<String?>(null) }
+    // The PDF was opened to read (from the Library, or Read): its editing
+    // tools wait behind Edit, at Hearth's reading place (PdfScreen).
+    var pdfReading by rememberSaveable { mutableStateOf(false) }
     val pdfs: PdfHolder = viewModel(key = "pdf-${services.origin}-${s.epoch}") {
         PdfHolder(services.hearth, app.cacheDir) { Work.transfers(app) }
     }
@@ -464,7 +467,7 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
     )
     // PDFs open through one seam (library/PdfOpening.kt), from Files,
     // the Library and /reader links alike: the native PDF screen.
-    val pdf = remember { PdfOpening { _, path, _ -> pdfPath = path } }
+    val pdf = remember { PdfOpening { _, path, _ -> pdfReading = false; pdfPath = path } }
     // A file of the Library (or one added to it, or a /reader link):
     // books in the native reader, PDFs through the seam; either way it is
     // on the shelf after (opening puts it there).
@@ -479,6 +482,7 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
                     shelf.opened()
                 }
                 pdf.open(e.id, e.path, e.name)
+                pdfReading = true
             },
             add = { e ->
                 scope.launch {
@@ -493,8 +497,15 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
             scope.launch {
                 runCatching { withContext(Dispatchers.IO) { services.hearth.readerOpen(id) } }
                 library?.opened()
+                // A book's folder may never have been opened in Files: read
+                // from Hearth, so the PDF opens on the native screen.
+                if (runCatching { services.hearth.fileEntry(path) }.getOrNull() == null) {
+                    runCatching { withContext(Dispatchers.IO) { services.hearth.refreshFolder(path.substringBeforeLast('/').ifEmpty { "/" }) } }
+                }
+                // To read, as the web's Library opens it.
+                pdf.open(id, path, title)
+                pdfReading = true
             }
-            pdf.open(id, path, title)
         } else {
             ReaderActivity.open(context, id, title)
         }
@@ -657,7 +668,7 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
             pdfPath = null
         } else {
             CompositionLocalProvider(com.danvics.hearth.library.LocalReading provides reading) {
-            PdfScreen(pdfs.open(entry), services.hearth, onClose = { pdfs.closed(); pdfPath = null }, onWeb = { next ->
+            PdfScreen(pdfs.open(entry).also { it.reading = pdfReading }, services.hearth, onClose = { pdfs.closed(); pdfPath = null }, onWeb = { next ->
                 // A form with scripts: saved and closed here, filled on Hearth's page.
                 pdfs.closed()
                 pdfPath = null

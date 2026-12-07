@@ -106,6 +106,18 @@ class PdfModel(
     /** The file may be changed: the person may edit it on Hearth, and it
      *  is no XFA form. */
     var mayEdit by mutableStateOf(false)
+
+    /** Opened from the Library to read (Maintainer, 2026-12-07: as the web's
+     *  Library opens its reader): the editing tools wait behind Edit, and
+     *  the place is Hearth's reading place, kept as one reads. */
+    var reading by mutableStateOf(false)
+
+    /** Edit was chosen on a PDF opened to read: its tools are offered. */
+    var editing by mutableStateOf(false)
+
+    /** Whether the editing tools are offered: the file may change, and it
+     *  was not opened to read or Edit was chosen. */
+    val editable: Boolean get() = mayEdit && (!reading || editing)
         private set
 
     /** A signed PDF whose change waits for the person's agreement. */

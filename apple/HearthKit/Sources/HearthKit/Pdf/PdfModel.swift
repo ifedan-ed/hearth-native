@@ -75,6 +75,15 @@ public final class PdfModel: Identifiable {
     /// The file may be changed: the person may edit it on Hearth, and it
     /// is no XFA form.
     public private(set) var mayEdit = false
+    /// Opened from the Library to read (Maintainer, 2026-12-07: as the web's
+    /// Library opens its reader): the editing tools wait behind Edit, and
+    /// the place is Hearth's reading place, kept as one reads.
+    public var reading = false
+    /// Edit was chosen on a PDF opened to read: its tools are offered.
+    public var editing = false
+    /// Whether the editing tools are offered: the file may change, and it
+    /// was not opened to read or Edit was chosen.
+    public var editable: Bool { mayEdit && (!reading || editing) }
     /// A signed PDF whose change waits for the person's agreement.
     public private(set) var askSignatures = false
     /// A short line to show (a refusal, a failure); cleared when shown.

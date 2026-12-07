@@ -74,6 +74,11 @@ import com.danvics.hearth.core.SignWith
 import com.danvics.hearth.ui.EmptyState
 import com.danvics.hearth.ui.HearthTopBar
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.drop
+import androidx.compose.runtime.snapshotFlow
+import com.danvics.hearth.core.BookPlace
 import kotlin.math.roundToInt
 
 /** What the screen's foot shows. */
@@ -123,6 +128,31 @@ fun PdfScreen(model: PdfModel, core: HearthInterface, onClose: () -> Unit, onWeb
     }
     // The app going to the background saves (the screen may never come back).
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { scope.launch { model.save() } }
+    // Opened to read: at Hearth's reading place (the web's reader keeps
+    // the same), and the page in view saved as that place as one reads,
+    // sent to Hearth when the screen goes.
+    if (model.reading) {
+        var placed by remember(model) { mutableStateOf(false) }
+        LaunchedEffect(model, model.sizes.size) {
+            if (placed || model.sizes.isEmpty()) return@LaunchedEffect
+            placed = true
+            val book = runCatching { withContext(Dispatchers.IO) { core.readerOpen(model.entry.id) } }.getOrNull()
+            val p = book?.place as? BookPlace.Pdf ?: return@LaunchedEffect
+            val page = (p.page - 1).toInt()
+            if (page in model.sizes.indices) reader.goTo(page, if (p.at > 0) p.at * model.sizes[page].height else null)
+        }
+        LaunchedEffect(model) {
+            snapshotFlow { reader.visiblePage }.drop(1).collect { page ->
+                if (placed) runCatching { core.readerSavePdfPlace(model.entry.id, page + 1L, 0.0, model.sizes.size.toLong()) }
+            }
+        }
+        DisposableEffect(model) {
+            onDispose {
+                @OptIn(kotlinx.coroutines.DelicateCoroutinesApi::class)
+                kotlinx.coroutines.GlobalScope.launch(Dispatchers.IO) { runCatching { core.readerSendPlaces() } }
+            }
+        }
+    }
     val close: () -> Unit = {
         if (!closing) {
             closing = true
@@ -270,7 +300,11 @@ private fun TopActions(model: PdfModel, foot: Foot, setFoot: (Foot) -> Unit, set
     IconButton(onClick = { setFoot(Foot.Search) }, modifier = Modifier.testTag("pdf-search")) {
         Icon(painterResource(R.drawable.ic_search), stringResource(R.string.search))
     }
-    if (model.mayEdit) {
+    // Opened to read: the tools wait behind Edit.
+    if (model.mayEdit && !model.editable) {
+        TextButton(onClick = { model.editing = true }, modifier = Modifier.testTag("pdf-edit")) { Text(stringResource(R.string.pdf_edit)) }
+    }
+    if (model.editable) {
         IconToggleButton(checked = foot == Foot.Annotate, onCheckedChange = { on ->
             setFoot(if (on) Foot.Annotate else Foot.None)
             model.tool = if (on) Tool.Pen else Tool.Read
@@ -301,11 +335,11 @@ private fun TopActions(model: PdfModel, foot: Foot, setFoot: (Foot) -> Unit, set
         }
         DropdownMenuItem(text = { Text(stringResource(R.string.pdf_go_to_page)) }, leadingIcon = { Icon(painterResource(R.drawable.ic_pdf_page_number), null) },
             onClick = { more = false; setSheet("jump") }, modifier = Modifier.testTag("pdf-menu-jump"))
-        if (model.mayEdit && model.fieldOrder.isNotEmpty()) {
+        if (model.editable && model.fieldOrder.isNotEmpty()) {
             DropdownMenuItem(text = { Text(stringResource(R.string.pdf_fill)) }, leadingIcon = { Icon(painterResource(R.drawable.ic_pdf_form), null) },
                 onClick = { more = false; model.tool = Tool.Fill; model.goToField(0) }, modifier = Modifier.testTag("pdf-menu-fill"))
         }
-        if (model.mayEdit) {
+        if (model.editable) {
             DropdownMenuItem(text = { Text(stringResource(R.string.pdf_sign)) }, leadingIcon = { Icon(painterResource(R.drawable.ic_signature), null) },
                 onClick = { more = false; setSheet("signature") }, modifier = Modifier.testTag("pdf-menu-sign"))
         }
