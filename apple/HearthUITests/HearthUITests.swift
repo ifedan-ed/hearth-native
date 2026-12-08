@@ -750,9 +750,12 @@ final class HearthUITests: XCTestCase {
         ask("Two")
 
         // Edit the second question: a version beside it, with arrows.
+        // The second (last) question's Edit: a lazy list may hold only it.
         let edits = app.descendants(matching: .any).matching(identifier: "copilot.edit")
-        XCTAssertTrue(edits.element(boundBy: 1).waitForExistence(timeout: 10), "no Edit on the second question")
-        edits.element(boundBy: 1).tap()
+        XCTAssertTrue(edits.firstMatch.waitForExistence(timeout: 10), "no Edit on the second question")
+        let edit2 = edits.element(boundBy: edits.count - 1)
+        scrollTo(edit2)
+        edit2.tap()
         wait("copilot.edit.field")
         let edit = element("copilot.edit.field")
         edit.tap()
@@ -851,8 +854,11 @@ final class HearthUITests: XCTestCase {
         if search.waitForExistence(timeout: 5) {
             // The bar's search field takes the keyboard once it opens.
             search.tap()
-            _ = poll(seconds: 3) { (search.value(forKey: "hasKeyboardFocus") as? Bool) == true }
-            app.typeText("mail")
+            // The bar's field opens on the first tap; the open field takes
+            // the keyboard on the next.
+            if !app.keyboards.firstMatch.waitForExistence(timeout: 3) { app.searchFields.firstMatch.tap() }
+            XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "the search field took no keyboard")
+            app.searchFields.firstMatch.typeText("mail")
             XCTAssertTrue(app.staticTexts["Found"].waitForExistence(timeout: 10) || app.otherElements["Found"].exists, "no search results")
             shot("parity", "15-search")
             app.buttons["Cancel"].firstMatch.tap()

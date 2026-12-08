@@ -6,6 +6,8 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.longClick
@@ -297,7 +299,7 @@ class CopilotFlowTest {
             ask("One")
             ask("Two")
             // Edit the second question: a version beside it, with arrows.
-            compose.onAllNodes(hasTestTag("copilot-edit")).onLast().performClick()
+            compose.onAllNodes(hasTestTag("copilot-edit")).onLast().press()
             compose.until("copilot-edit-field")
             compose.onNodeWithTag("copilot-edit-field").performTextReplacement("Two, again")
             compose.waitUntil(WAIT) { compose.onAllNodes(hasText("Two, again", substring = true)).fetchSemanticsNodes().isNotEmpty() }
@@ -306,7 +308,7 @@ class CopilotFlowTest {
             // goes, and the chat brings it into view.
             Device.readShell("input keyevent 4")
             compose.onNodeWithTag("copilot-turns").performScrollToNode(hasTestTag("copilot-edit-send"))
-            compose.onNodeWithTag("copilot-edit-send").performClick()
+            compose.onNodeWithTag("copilot-edit-send").press()
             compose.waitUntil(60_000) { shown("copilot-version") && !shown("copilot-stop") }
             Device.shot("copilot-parity-versions")
             compose.onNodeWithTag("copilot-version-previous").performClick()
@@ -315,13 +317,13 @@ class CopilotFlowTest {
 
             // Answer the last question again: two answers, with arrows.
             compose.onNodeWithTag("copilot-turns").performScrollToNode(hasTestTag("copilot-again"))
-            compose.onAllNodes(hasTestTag("copilot-again")).onLast().performClick()
+            compose.onAllNodes(hasTestTag("copilot-again")).onLast().press()
             compose.waitUntil(60_000) { shown("copilot-answers") && !shown("copilot-stop") }
             Device.shot("copilot-parity-answers")
 
             // Branch from the first answer: its chip over the field.
             compose.onNodeWithTag("copilot-turns").performScrollToNode(hasTestTag("copilot-more"))
-            compose.onAllNodes(hasTestTag("copilot-more")).onFirst().performClick()
+            compose.onAllNodes(hasTestTag("copilot-more")).onFirst().press()
             compose.until("copilot-branch")
             Device.shot("copilot-parity-more")
             compose.onNodeWithTag("copilot-branch").performClick()
@@ -332,7 +334,7 @@ class CopilotFlowTest {
 
             // Saved as a PDF: the snackbar says where, with Show.
             compose.onNodeWithTag("copilot-turns").performScrollToNode(hasTestTag("copilot-more"))
-            compose.onAllNodes(hasTestTag("copilot-more")).onLast().performClick()
+            compose.onAllNodes(hasTestTag("copilot-more")).onLast().press()
             compose.until("copilot-save-as")
             compose.onNodeWithTag("copilot-save-as").performClick()
             compose.until("copilot-save:pdf")
@@ -388,6 +390,11 @@ class CopilotFlowTest {
             Device.shot("copilot-parity-archive")
         }
     }
+
+    /** A tap by the node's own click action: a control below the screen's
+     *  edge (under the field or the keyboard) is pressed all the same, as
+     *  a touch at its place would miss it. */
+    private fun SemanticsNodeInteraction.press() = performSemanticsAction(SemanticsActions.OnClick)
 
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
     private var lastCopied = ""
