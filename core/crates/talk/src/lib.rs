@@ -16,6 +16,8 @@
 //!   opened from it;
 //! - [`events`]: Hearth's live stream into the store, the app told per
 //!   room;
+//! - [`links`]: the links in a message's text (what is drawn, what opens),
+//!   by one set of rules for both apps;
 //! - [`pins`]: messages pinned for everyone in a chat;
 //! - [`threads`]: a message's thread of replies;
 //! - [`calls`]: a call's key sealed into the room, LiveKit's token from
@@ -41,6 +43,7 @@ pub mod calls;
 pub mod details;
 pub mod events;
 pub mod keys;
+pub mod links;
 pub mod media;
 pub mod meeting;
 pub mod payload;

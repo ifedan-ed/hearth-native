@@ -31,6 +31,16 @@ public struct MessageItem: Sendable, Equatable {
     public let endsRun: Bool
     /// The time in the bubble.
     public let time: String
+    /// The message's own words (MessageBody.words) as runs of plain text
+    /// and links, read once here rather than at every drawing; empty for
+    /// a message with no words of its own.
+    public let parts: [TextPart]
+
+    /// The links in the message's words, in order, each once.
+    public var links: [MessageLink] {
+        var seen = Set<String>()
+        return parts.compactMap(\.link).filter { seen.insert($0.address).inserted }
+    }
 }
 
 @MainActor
@@ -98,7 +108,7 @@ public final class ChatModel {
         guard let chat else { return nil }
         switch chat.kind {
         case .direct: return chat.online ? "online" : nil
-        case .group: return "\(chat.members) members"
+        case .group: return MessageText.members(chat.members)
         case .own: return nil
         }
     }
@@ -380,7 +390,8 @@ public final class ChatModel {
             let newDay = prev.map { !time.sameDay($0.sentAtMs, m.sentAtMs) } ?? true
             if newDay { out.append(.day(time.dayLabel(m.sentAtMs, now: now), at: m.sentAtMs)) }
             out.append(.message(MessageItem(message: m, startsRun: newDay || !sameRun(prev, m, time),
-                                            endsRun: !sameRun(m, next, time), time: time.time(m.sentAtMs))))
+                                            endsRun: !sameRun(m, next, time), time: time.time(m.sentAtMs),
+                                            parts: m.body.words.map(MessageText.parts) ?? [])))
         }
         return out
     }

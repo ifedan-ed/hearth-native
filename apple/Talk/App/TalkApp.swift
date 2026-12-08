@@ -24,6 +24,17 @@ struct TalkApp: App {
     @Environment(\.scenePhase) private var phase
     @Environment(\.openURL) private var openURL
 
+    /// Joins the meeting `url` names (https://<Hearth>/meet/<token>), as
+    /// oneself on Talk's own server, else as a guest: false when the link
+    /// is not a meeting's.
+    private func join(_ url: URL) -> Bool {
+        var mine: (core: Hearth, origin: URL)?
+        if case .ready(let ready) = startup, ready.app.session.account != nil { mine = (ready.core, ready.origin) }
+        guard let link = MeetingLink.open(url, signedIn: mine) else { return false }
+        meeting = link
+        return true
+    }
+
     var body: some Scene {
         WindowGroup {
             Group {
@@ -65,13 +76,13 @@ struct TalkApp: App {
             .fullScreenCover(item: $meeting) { link in
                 MeetingView(model: link.model, stage: link.media) { meeting = nil }
             }
+            // A meeting's link tapped in a message joins it as one opened
+            // from outside does (the system never hands an app its own
+            // universal links).
+            .environment(\.joinMeeting, { url in join(url) })
             .onOpenURL { url in
-                // A meeting's link (https://<Hearth>/meet/<token>): joined
-                // here, as oneself on Talk's own server, else as a guest.
                 if url.scheme == "https" || url.scheme == "http" {
-                    var mine: (core: Hearth, origin: URL)?
-                    if case .ready(let ready) = startup, ready.app.session.account != nil { mine = (ready.core, ready.origin) }
-                    if let link = MeetingLink.open(url, signedIn: mine) { meeting = link }
+                    _ = join(url)
                     return
                 }
                 let signedIn: Bool

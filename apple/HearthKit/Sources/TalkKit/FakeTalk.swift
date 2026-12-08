@@ -569,8 +569,34 @@ struct Samples {
             }
             messages[chat.id] = [msg("c\(chat.id)", 1, chat.id, from: from, chat.lastAtMs, body, status: last.status)]
         }
+        // The Design team's chat also holds links as people send them (a
+        // short one, a tracking link of over 300 characters, one inside a
+        // sentence, mail and telephone, names with underscores, a long
+        // word with no break), before its last message.
+        let tunde = person(15)
+        let linked: [(Person, String)] = [
+            (tunde, "https://example.com/guide"),
+            (me, Self.longLink),
+            (tunde, "The notes are at https://example.com/wiki/Trip_(2026)?tab=plan&day=2, have a look."),
+            (me, "Write to mailto:ada@example.com or see www.example.org/contact."),
+            (tunde, "Rename trip_plan_final_v2.txt to trip_plan.txt, not __draft__"),
+            (me, String(repeating: "0123456789abcdef", count: 8)),
+            (tunde, "Call tel:+234-800-555-0100"),
+        ]
+        messages[Self.linksRoom]?.insert(contentsOf: linked.enumerated().map { i, m in
+            msg("l\(i + 1)", Int64(i + 1), Self.linksRoom, from: m.0, at(0, 9, 10 + i), .text(m.1), status: .read)
+        }, at: 0)
+        if let last = messages[Self.linksRoom]?.last {
+            messages[Self.linksRoom]?[linked.count] = last.with(seq: Int64(linked.count + 1))
+        }
         self.messages = messages
     }
+
+    /// The chat that also holds the sample links (Design team).
+    static let linksRoom: Int64 = 2
+    /// A tracking link of over 300 characters, as newsletters send them.
+    static let longLink = "https://shop.example.com/track/click?utm_source=newsletter&utm_medium=email&utm_campaign=december&recipient="
+        + String(repeating: "4f9a1c7e2b", count: 18) + "&redirect=https%3A%2F%2Fexample.com%2Foffers%2Fwinter&sig=9f8e7d6c5b4a"
 
     /// The sample file an attachment shows.
     static func mediaSample(_ body: MessageBody) -> String? {

@@ -401,6 +401,26 @@ class SampleTalk(
         )
         attachments["ada-103"] = "scene_sunset"
         attachments["ada-106"] = "sticker_sun"
+
+        // The Design team's chat holds links as people send them (a short
+        // one, a tracking link of over 300 characters, one inside a
+        // sentence, mail and telephone, names with underscores, a long
+        // word with no break).
+        val tunde = PEOPLE[6]
+        listOf(
+            false to "https://example.com/guide",
+            true to LONG_LINK,
+            false to "The notes are at https://example.com/wiki/Trip_(2026)?tab=plan&day=2, have a look.",
+            true to "Write to mailto:ada@example.com or see www.example.org/contact.",
+            false to "Rename trip_plan_final_v2.txt to trip_plan.txt, not __draft__",
+            true to "0123456789abcdef".repeat(8),
+            false to "Call tel:+234-800-555-0100",
+        ).forEachIndexed { i, (own, text) ->
+            messages.getOrPut(LINKS_ROOM) { mutableListOf() } += Message(
+                "link-${i + 1}", i + 1L, LINKS_ROOM, if (own) ME else tunde.userId, if (own) me.name else tunde.name, own, false,
+                at(today, 9, 10 + i), Body.Text(text), null, emptyList(), Status.Read, false, own,
+            )
+        }
     }
 
     companion object {
@@ -409,6 +429,11 @@ class SampleTalk(
         /** The call address the sample calls give (CallScreen shows the
          *  sample video stills instead of LiveKit for it). */
         const val SAMPLE_CALL_URL = "sample:"
+        /** The chat that holds the sample links (Design team). */
+        const val LINKS_ROOM = 3L
+        /** A tracking link of over 300 characters, as newsletters send them. */
+        val LONG_LINK = "https://shop.example.com/track/click?utm_source=newsletter&utm_medium=email&utm_campaign=december&recipient=" +
+            "4f9a1c7e2b".repeat(18) + "&redirect=https%3A%2F%2Fexample.com%2Foffers%2Fwinter&sig=9f8e7d6c5b4a"
 
         private val ADA = Person(2, "Ada Okafor", "ada")
         private val PEOPLE = listOf(

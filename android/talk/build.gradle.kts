@@ -124,6 +124,8 @@ dependencies {
     // The core, sign-in, the session and Hearth's theme.
     implementation(project(":shared"))
     implementation(libs.livekit.android)
+    // A web link in a message opens in a browser tab over Talk.
+    implementation(libs.androidx.browser)
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)

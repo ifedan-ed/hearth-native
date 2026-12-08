@@ -65,7 +65,7 @@ struct MessageView: View {
         switch message.body {
         case .photo(_, let caption), .video(_, let caption):
             photo
-            if !caption.isEmpty { bubble { textBody(caption) } }
+            if !caption.isEmpty { bubble { textBody(caption, linked: true) } }
         case .sticker, .gif, .xkcd:
             sticker
         case .voice(_, let duration, let waveform):
@@ -82,8 +82,8 @@ struct MessageView: View {
             bubble { textBody("Deleted", italic: true) }
         case .poll(let question, let options):
             bubble { PollView(question: question, options: options, vote: react) }
-        case .text(let text) where message.refused:
-            bubble { textBody(text, italic: true) }
+        case .text(let text):
+            bubble { textBody(text, italic: message.refused, linked: true) }
         default:
             bubble { textBody(message.summary) }
         }
@@ -109,14 +109,36 @@ struct MessageView: View {
 
     /// Text with the time and ticks at the end of its last line: the meta
     /// is drawn over the corner, and the same words in clear reserve its
-    /// room so the last line wraps around it.
-    private func textBody(_ text: String, italic: Bool = false) -> some View {
+    /// room so the last line wraps around it. `linked`: the text is the
+    /// message's own words, drawn with their links (item.parts). A word
+    /// wider than the bubble (a long address, a key) breaks anywhere, as
+    /// Text does when a line has no other place to break.
+    private func textBody(_ text: String, italic: Bool = false, linked: Bool = false) -> some View {
         ZStack(alignment: .bottomTrailing) {
-            (Text(text).italic(italic) + Text(verbatim: "   " + metaReserve).font(.caption2).foregroundColor(.clear))
+            (Text(linked ? words : AttributedString(text)).italic(italic)
+                + Text(verbatim: "   " + metaReserve).font(.caption2).foregroundColor(.clear))
                 .font(.body)
+                // A link's colour is the text's tint: white (underlined) on
+                // one's own blue, the accent on the others' grey, as the web.
+                .tint(own ? TalkTheme.ownText : Color(colours.accent))
                 .fixedSize(horizontal: false, vertical: true)
             meta.offset(y: 2)
         }
+    }
+
+    /// The message's words with each link a link: a tap opens it through
+    /// the chat's openURL (MessageLinks); a long link reads shortened.
+    private var words: AttributedString {
+        var out = AttributedString()
+        for part in item.parts {
+            var run = AttributedString(part.text)
+            if let url = part.link?.url {
+                run.link = url
+                if own { run.underlineStyle = .single }
+            }
+            out += run
+        }
+        return out
     }
 
     /// The time and one's ticks in a bubble.

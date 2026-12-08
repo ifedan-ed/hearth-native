@@ -22,13 +22,22 @@ struct ChatView: View {
     @State private var deleting: ChatMessage?
     @State private var forwardingSelected = false
     @State private var showingDetails = false
+    /// Where the column is scrolled to: its foot at first.
+    @State private var position = ScrollPosition(edge: .bottom)
     /// Details' Scheduled messages: the list opens once details closed.
     @State private var listAfterDetails = false
     @Environment(\.dismiss) private var close
     @State private var deletingSelected = false
+    /// A message's web link open in the browser inside Talk.
+    @State private var browsing: BrowsedLink?
+    @Environment(\.joinMeeting) private var joinMeeting
+    /// How far the title's photo and capsule hang below the bar (ChatTitle;
+    /// fixed, as the title barely grows with the text).
+    static let titleOverhang: CGFloat = 52
 
     var body: some View {
         column
+            .opensMessageLinks($browsing, joinMeeting: joinMeeting)
             .background(TalkTheme.ground.ignoresSafeArea())
             // A soft wash of the ground under the floating top, so the photo,
             // the name and the buttons read over any message behind them.
@@ -44,6 +53,11 @@ struct ChatView: View {
                         FindBar(chat: chat)
                     } else if !chat.pins.isEmpty {
                         PinnedBar(chat: chat)
+                    } else {
+                        // The first message starts below the title's photo
+                        // and capsule, not under them; scrolled, the
+                        // column still passes beneath.
+                        Color.clear.frame(height: Self.titleOverhang).allowsHitTesting(false)
                     }
                 }
             }
@@ -164,7 +178,31 @@ struct ChatView: View {
             .padding(.bottom, 8)
         }
         .defaultScrollAnchor(.bottom)
+        .scrollPosition($position)
+        // The newest message stays above the composer: when the column
+        // grows (a message, an older page read while the chat is short)
+        // or its room shrinks (the keyboard, a reply's quote over the
+        // field) while its foot was in view, it goes to its foot again.
+        // "Was" is the reading before the change: after it, the foot is
+        // already out of view.
+        .onScrollGeometryChange(for: ColumnFoot.self) { ColumnFoot($0) } action: { was, now in
+            if was.inView && (was.content != now.content || was.room != now.room) { position.scrollTo(edge: .bottom) }
+        }
         .scrollDismissesKeyboard(.interactively)
+    }
+
+    /// The column's height, the room it has between the top and the
+    /// composer, and whether its foot is in that room.
+    private struct ColumnFoot: Equatable {
+        let content: CGFloat
+        let room: CGFloat
+        let inView: Bool
+
+        init(_ g: ScrollGeometry) {
+            content = g.contentSize.height.rounded()
+            room = (g.containerSize.height - g.contentInsets.top - g.contentInsets.bottom).rounded()
+            inView = g.contentOffset.y + g.containerSize.height - g.contentInsets.bottom >= g.contentSize.height - 24
+        }
     }
 
     @ViewBuilder private func row(_ item: ChatItem) -> some View {
@@ -197,7 +235,7 @@ struct ChatView: View {
                         MessageView(item: m, roomId: chat.roomId, quoted: quoted(m.message), openMedia: { shown = $0 },
                                     react: { chat.react(m.message, $0) })
                     }
-                    .contextMenu { menu(m.message) }
+                    .contextMenu { menu(m.message, links: m.links) }
                     if m.message.replies > 0 { ThreadChip(message: m.message) { chat.thread = m.message } }
                 }
                 .frame(maxWidth: .infinity, alignment: m.message.own ? .trailing : .leading)
@@ -215,10 +253,11 @@ struct ChatView: View {
         return nil
     }
 
-    /// Touch and hold: react (a row of emoji), Reply, Reply in thread,
-    /// Copy, Edit (one's own words), Pin or Unpin, Forward, Select, Delete.
-    /// A message still sending has only what needs no number.
-    @ViewBuilder private func menu(_ message: ChatMessage) -> some View {
+    /// Touch and hold: react (a row of emoji), a link's Open, Copy and
+    /// Share, Reply, Reply in thread, Copy, Edit (one's own words), Pin or
+    /// Unpin, Forward, Select, Delete. A message still sending has only
+    /// what needs no number.
+    @ViewBuilder private func menu(_ message: ChatMessage, links: [MessageLink]) -> some View {
         let numbered = message.seq > 0 && message.body != .deleted
         ControlGroup {
             ForEach(ChatModel.quickReactions, id: \.self) { emoji in
@@ -226,6 +265,11 @@ struct ChatView: View {
             }
         }
         .controlGroupStyle(.palette)
+        if !links.isEmpty {
+            LinkActions(links: links) { url in
+                MessageLinks.open(url, joinMeeting: joinMeeting) { browsing = BrowsedLink(url: $0) }
+            }
+        }
         Button { chat.reply(to: message) } label: { Label("Reply", image: "ic_reply") }
         if numbered && message.body.threadable {
             Button { chat.thread = message } label: { Label("Reply in thread", image: "ic_thread") }
@@ -391,7 +435,7 @@ struct PinnedBar: View {
     /// How far the title's photo and capsule reach below the bar. Fixed:
     /// the title's text barely grows (a scaled gap left the bar mid-screen
     /// at the largest size, EAS 6be379a2).
-    private let titleOverhang: CGFloat = 52
+    private let titleOverhang = ChatView.titleOverhang
 
     var body: some View {
         if let pin = chat.pins[safe: chat.pinShown] {

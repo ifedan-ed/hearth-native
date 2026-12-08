@@ -4,11 +4,15 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.danvics.hearth.talk.model.Body
 import com.danvics.hearth.talk.model.Day
+import com.danvics.hearth.talk.model.Link
 import com.danvics.hearth.talk.model.Message
 import com.danvics.hearth.talk.model.Pinned
 import com.danvics.hearth.talk.model.Room
 import com.danvics.hearth.talk.model.TalkEvent
 import com.danvics.hearth.talk.model.TalkService
+import com.danvics.hearth.talk.model.TextPart
+import com.danvics.hearth.talk.model.textParts
+import com.danvics.hearth.talk.model.words
 import com.danvics.hearth.talk.model.Times
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -29,9 +33,18 @@ sealed interface ChatItem {
      * small, so a run reads as one block, and only a run's first message
      * has the space above it. [quoted] is the message the reply quotes,
      * when it is loaded (its photo's thumbnail is drawn in the quote).
+     * [parts] is the message's own words (Body.words) as runs of plain
+     * text and links, read once here rather than at every drawing; empty
+     * for a message with no words of its own.
      */
-    data class Bubble(val message: Message, val first: Boolean, val last: Boolean, val quoted: Message?) : ChatItem {
+    data class Bubble(
+        val message: Message, val first: Boolean, val last: Boolean, val quoted: Message?,
+        val parts: List<TextPart> = emptyList(),
+    ) : ChatItem {
         override val id: String get() = message.key
+
+        /** The links in the message's words, in order, each once. */
+        val links: List<Link> get() = parts.mapNotNull { it.link }.distinctBy { it.address }
     }
 }
 
@@ -349,6 +362,7 @@ class ChatModel(
                     first = prev == null || !sameRun(prev, m, times),
                     last = next == null || !sameRun(m, next, times),
                     quoted = m.replyTo?.let { bySeq[it.seq] },
+                    parts = m.body.words?.let(::textParts).orEmpty(),
                 )
             }
             return out

@@ -66,6 +66,11 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -81,10 +86,12 @@ import com.danvics.hearth.talk.R
 import com.danvics.hearth.talk.list.Pictures
 import com.danvics.hearth.talk.list.pictureKey
 import com.danvics.hearth.talk.model.Body
+import com.danvics.hearth.talk.model.Link
 import com.danvics.hearth.talk.model.Message
 import com.danvics.hearth.talk.model.Room
 import com.danvics.hearth.talk.model.Times
 import com.danvics.hearth.talk.platform.VoicePlayer
+import com.danvics.hearth.talk.platform.Links
 import com.danvics.hearth.talk.platform.VoiceRecorder
 import com.danvics.hearth.talk.ui.Avatar
 import com.danvics.hearth.talk.ui.FilePicture
@@ -123,7 +130,15 @@ fun ChatScreen(
     val player = remember { VoicePlayer() }
     val recorder = remember { VoiceRecorder(context) }
     val playing by player.playing.collectAsState()
-    var acting by remember { mutableStateOf<Message?>(null) }
+    // The message held, with its links (its sheet's Open, Copy and Share).
+    var acting by remember { mutableStateOf<ChatItem.Bubble?>(null) }
+    // The header's and the bottom bar's heights as laid out: the column
+    // keeps that much clear at its ends, so the first message starts
+    // below the header and the newest stands above the bar whatever
+    // they hold (a pinned bar, a reply's quote, several lines, large text).
+    var headerPx by remember { mutableIntStateOf(0) }
+    var barPx by remember { mutableIntStateOf(0) }
+    val density = androidx.compose.ui.platform.LocalDensity.current
     var laterMenu by remember { mutableStateOf(false) }
     var laterCustom by remember { mutableStateOf(false) }
     var laterList by remember { mutableStateOf(false) }
@@ -143,6 +158,7 @@ fun ChatScreen(
             picture = { m -> runCatching { model.attachment(m) }.getOrNull() },
             onThread = model::openThread,
             onToggle = model::toggleSelect,
+            onLink = { link -> Links.open(context, link) },
         )
     }
     val list = rememberLazyListState()
@@ -186,7 +202,7 @@ fun ChatScreen(
             Modifier.fillMaxSize().imePadding().testTag("messages"),
             state = list,
             reverseLayout = true,
-            contentPadding = PaddingValues(top = 120.dp + pinnedBarRoom(ui.pins.isNotEmpty()) + statusBarHeight(), bottom = 104.dp + navBarHeight()),
+            contentPadding = with(density) { PaddingValues(top = headerPx.toDp(), bottom = barPx.toDp() + 12.dp + navBarHeight()) },
         ) {
             items(reversed, key = { it.id }, contentType = { it::class }) { item ->
                 when (item) {
@@ -198,7 +214,7 @@ fun ChatScreen(
                 }
             }
         }
-        Column(Modifier.fillMaxWidth()) {
+        Column(Modifier.fillMaxWidth().onSizeChanged { headerPx = it.height }) {
             val selected = ui.selected
             if (selected != null) {
                 @Suppress("DEPRECATION") val clipboard = LocalClipboardManager.current
@@ -219,7 +235,8 @@ fun ChatScreen(
                 }
             }
         }
-        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().imePadding()) {
+        // Measured inside the bars' and the keyboard's padding: the bar alone.
+        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().imePadding().onSizeChanged { barPx = it.height }) {
             ui.editing?.let { EditBar(it, model::cancelEdit) }
             ui.replyTo?.let { ReplyBar(it) { model.replyTo(null) } }
             Composer(ui.draft, model::setDraft, model::send, onAttach, onCamera, recorder, onVoice = { n ->
@@ -272,11 +289,16 @@ fun ChatScreen(
         model.laterNoted()
     }
 
-    acting?.let { m ->
+    acting?.let { held ->
+        val m = held.message
         @Suppress("DEPRECATION") val clipboard = LocalClipboardManager.current
         ModalBottomSheet(onDismissRequest = { acting = null }, containerColor = c.low) {
             ActionsSheet(
                 m,
+                links = held.links,
+                onOpenLink = { link -> Links.open(context, link); acting = null },
+                onCopyLink = { link -> clipboard.setText(AnnotatedString(link.copy)); acting = null },
+                onShareLink = { link -> Links.share(context, link); acting = null },
                 inThread = ui.thread != null,
                 onReact = { e -> model.react(m, e); acting = null },
                 onReply = { if (ui.thread == null) model.replyTo(m); acting = null },
@@ -430,12 +452,6 @@ private fun EditBar(m: Message, onCancel: () -> Unit) {
     }
 }
 
-/** The room the pinned bar takes over the column: its two lines grow
- *  with the font scale. */
-@Composable
-private fun pinnedBarRoom(shown: Boolean) =
-    if (shown) 56.dp * androidx.compose.ui.platform.LocalDensity.current.fontScale.coerceAtLeast(1f) else 0.dp
-
 @Composable
 private fun statusBarHeight() = with(androidx.compose.ui.platform.LocalDensity.current) { WindowInsets.statusBars.getTop(this).toDp() }
 
@@ -506,7 +522,7 @@ private fun presenceText(p: Presence): String? = when (p) {
     Presence.None -> null
     Presence.Online -> stringResource(R.string.online)
     is Presence.Typing -> if (p.names.size == 1) stringResource(R.string.typing) else p.names.joinToString(", ") + " " + stringResource(R.string.typing)
-    is Presence.Members -> stringResource(R.string.members, p.count)
+    is Presence.Members -> pluralStringResource(R.plurals.members, p.count, p.count)
 }
 
 /** The message being answered, above the bar, with its close button. */
@@ -613,19 +629,25 @@ private fun Composer(
     }
 }
 
+/** A held message's sheet offers this many of its links. */
+private const val SHEET_LINKS = 3
+
 /**
- * A long press's sheet: the quick reactions, then Reply, Reply in thread,
- * Copy, Edit (one's own words), Pin or Unpin, Forward, Select, and the
- * deletions. A message still sending has only what needs no number.
+ * A long press's sheet: the quick reactions, then the message's links
+ * (each as the bubble draws it, with Open, Copy and Share), Reply, Reply
+ * in thread, Copy, Edit (one's own words), Pin or Unpin, Forward, Select,
+ * and the deletions. A message still sending has only what needs no
+ * number. The sheet scrolls when it is taller than the screen.
  */
 @Composable
 private fun ActionsSheet(
-    m: Message, inThread: Boolean, onReact: (String) -> Unit, onReply: () -> Unit, onThread: () -> Unit, onCopy: () -> Unit,
+    m: Message, links: List<Link>, onOpenLink: (Link) -> Unit, onCopyLink: (Link) -> Unit, onShareLink: (Link) -> Unit,
+    inThread: Boolean, onReact: (String) -> Unit, onReply: () -> Unit, onThread: () -> Unit, onCopy: () -> Unit,
     onEdit: () -> Unit, onPin: () -> Unit, onForward: () -> Unit, onSelect: () -> Unit, onDelete: (Boolean) -> Unit,
     onDraft: (() -> Unit)? = null,
 ) {
     val c = talkColours
-    Column(Modifier.fillMaxWidth().padding(bottom = 16.dp).testTag("actions")) {
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 16.dp).testTag("actions")) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
             for (e in QuickReactions) {
                 val mine = m.reactions.any { it.mine && it.emoji == e }
@@ -636,6 +658,15 @@ private fun ActionsSheet(
             }
         }
         Spacer(Modifier.height(8.dp))
+        links.take(SHEET_LINKS).forEachIndexed { i, link ->
+            Text(
+                link.shown, fontSize = 13.sp, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("link-shown:$i"),
+            )
+            SheetRow(R.drawable.ic_open, R.string.open_link, "action-link-open:$i") { onOpenLink(link) }
+            SheetRow(R.drawable.ic_link, R.string.copy_link, "action-link-copy:$i") { onCopyLink(link) }
+            SheetRow(R.drawable.ic_share, R.string.share_link, "action-link-share:$i") { onShareLink(link) }
+        }
         val numbered = m.seq > 0 && m.body !is Body.Deleted
         if (!inThread) SheetRow(R.drawable.ic_reply, R.string.reply, "action-reply", onClick = onReply)
         if (!inThread && numbered && m.body !is Body.Notice && m.body !is Body.Call) {
