@@ -181,6 +181,26 @@ final class TalkUITests: XCTestCase {
         wait("pinned.Grace")
     }
 
+    /// A chat's details (Mute, the members, the media) and Find in chat.
+    func testDetailsAndFind() throws {
+        openAda()
+        lowerKeyboard()
+        press("chat.find")
+        wait("find.field")
+        element("find.field").typeText("cool box")
+        wait("find.found.a7")
+        shot("details", "01-find")
+        press("find.done")
+        XCTAssertTrue(element("find.field").waitForNonExistence(timeout: 5), "Done closes Find")
+        press("chat.details")
+        wait("details.mute")
+        shot("details", "02-details")
+        element("details.mute").switches.firstMatch.tap()
+        wait("details.mediaKind")
+        shot("details", "03-media")
+        press("details.done")
+    }
+
     /// A context menu's action, scrolled to when the menu is longer than
     /// the screen (the largest text sizes).
     private func menuButton(_ name: String) -> XCUIElement {

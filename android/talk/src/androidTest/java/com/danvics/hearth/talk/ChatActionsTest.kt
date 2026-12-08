@@ -9,6 +9,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeRight
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -100,6 +101,34 @@ class ChatActionsTest {
             compose.onNode(hasText("Pinned words") and !hasTestTag("pinned-bar")).performTouchInput { swipeRight() }
             compose.until("reply-bar")
             Shots.shot("chat-swiped-reply")
+        } }
+    }
+
+    /** A chat's details (mute, members, photos) and Find in chat. */
+    @Test
+    fun detailsAndFind() {
+        Shots.samples().use { Shots.guard("detailsAndFind") {
+            compose.until("pinned:Ada Okafor")
+            compose.onNodeWithTag("pinned:Ada Okafor").performClick()
+            compose.until("messages")
+            // Find in chat: the field, the matches, a tap goes to one.
+            compose.onNodeWithTag("find").performClick()
+            compose.until("find-field")
+            compose.onNodeWithTag("find-field").performTextInput("cool box")
+            compose.until("found")
+            Shots.shot("chat-find")
+            compose.onNodeWithTag("find-close").performClick()
+            compose.waitUntilDoesNotExist(hasTestTag("find-bar"), 5_000)
+            // Details: Mute, the members, the photos sent.
+            compose.onNodeWithTag("header-details").performClick()
+            compose.until("details")
+            compose.until("details-mute")
+            Shots.shot("chat-details")
+            compose.onNodeWithTag("details-mute").performClick()
+            compose.onNodeWithTag("details").performScrollToNode(hasTestTag("media-tab:Media"))
+            Shots.shot("chat-details-media")
+            compose.onNodeWithTag("details-back").performClick()
+            compose.waitUntilDoesNotExist(hasTestTag("details"), 5_000)
         } }
     }
 }
