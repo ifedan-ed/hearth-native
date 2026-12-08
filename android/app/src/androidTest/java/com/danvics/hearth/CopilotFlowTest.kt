@@ -7,6 +7,7 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasText
@@ -311,7 +312,7 @@ class CopilotFlowTest {
             compose.onNodeWithTag("copilot-edit-send").press()
             compose.waitUntil(60_000) { shown("copilot-version") && !shown("copilot-stop") }
             Device.shot("copilot-parity-versions")
-            compose.onNodeWithTag("copilot-version-previous").performClick()
+            compose.onNodeWithTag("copilot-version-previous").press()
             compose.waitUntil(WAIT) { compose.onAllNodes(hasText("Two")).fetchSemanticsNodes().isNotEmpty() }
             Device.shot("copilot-parity-version-back")
 
@@ -322,7 +323,9 @@ class CopilotFlowTest {
             Device.shot("copilot-parity-answers")
 
             // Branch from the first answer: its chip over the field.
-            compose.onNodeWithTag("copilot-turns").performScrollToNode(hasTestTag("copilot-more"))
+            // The first turn (item 1, after the older turns' row): at the
+            // largest text the list holds only the turns near the screen.
+            compose.onNodeWithTag("copilot-turns").performScrollToIndex(1)
             compose.onAllNodes(hasTestTag("copilot-more")).onFirst().press()
             compose.until("copilot-branch")
             Device.shot("copilot-parity-more")

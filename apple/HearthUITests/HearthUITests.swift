@@ -857,7 +857,8 @@ final class HearthUITests: XCTestCase {
             search.typeText("mail")
             XCTAssertTrue(app.staticTexts["Found"].waitForExistence(timeout: 10) || app.otherElements["Found"].exists, "no search results")
             shot("parity", "15-search")
-            app.buttons["Cancel"].firstMatch.tap()
+            // Emptied, the list is back.
+            search.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 4))
         }
         find("copilot.archive")
         tap("copilot.archive")
