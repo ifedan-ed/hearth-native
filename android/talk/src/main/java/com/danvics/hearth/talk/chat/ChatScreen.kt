@@ -203,9 +203,9 @@ fun ChatScreen(
                     onDelete = { model.deleteSelected(forEveryone = model.selectedMessages().all { it.canDeleteForEveryone }) },
                 )
             } else if (ui.finding != null) {
-                FindBar(ui.finding, model::find)
+                FindBar(ui.finding.orEmpty(), model::find)
             } else Header(ui, pictures, showBack, onBack, onCall, onDetails = { model.showDetails(true) }, onFind = { model.find("") })
-            if (ui.pins.isNotEmpty()) {
+            if (ui.pins.isNotEmpty() && ui.finding == null) {
                 PinnedBar(ui.pins, ui.pinShown) {
                     ui.pins.getOrNull(ui.pinShown)?.let { p -> jumpTo(p.message) }
                     model.nextPin()
