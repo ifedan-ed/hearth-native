@@ -205,8 +205,8 @@ internal fun PictureFile(path: String, modifier: Modifier, description: String) 
     }
     Box(modifier.semantics { contentDescription = description }) {
         when (val d = drawn) {
-            // A web view of its own per file: it never loads anew.
-            is String -> key(path) { IsolatedPage(d, Modifier.fillMaxSize(), picture = true) }
+            // A web view of its own per picture: it never loads anew.
+            is String -> key(d) { IsolatedPage(d, Modifier.fillMaxSize(), picture = true) }
             is ImageBitmap -> Image(d, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
             else -> Unit
         }
