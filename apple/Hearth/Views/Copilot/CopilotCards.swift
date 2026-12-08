@@ -137,7 +137,7 @@ private struct PictureBody: View {
         .accessibilityIdentifier("copilot.picture")
         .task(id: scheme) { path = await model.picture(card.key, dark: scheme == .dark && card.figure) }
         if !card.figure { Text(card.title).font(.subheadline) }
-        HStack {
+        CardButtons {
             SaveOrShow(path: card.path, save: { await model.savePicture(card.key) }, link: link)
             DownloadButton { await model.pictureFile(card.key, title: card.title) }
         }
@@ -220,7 +220,7 @@ private struct PageBody: View {
         .frame(height: 320)
         .clipShape(RoundedRectangle(cornerRadius: 12))
         .task(id: card.key) { html = await model.page(card.key) }
-        HStack {
+        CardButtons {
             Button { open = true } label: { Label { Text("Open") } icon: { Image("ic_open") } }
                 .disabled(html == nil)
                 .accessibilityIdentifier("copilot.page.open")
@@ -307,7 +307,7 @@ private struct MadeBody: View {
     }
 
     private func actions(_ m: CopilotMade) -> some View {
-        HStack {
+        CardButtons {
             if let p = savedPath {
                 Button("Show in Files") { link(CopilotModel.filesLink(p)) }
                     .buttonStyle(.borderedProminent)
@@ -494,7 +494,7 @@ struct ProposalCardView: View {
             }
             ForEach(Array(proposal.fields.enumerated()), id: \.offset) { _, f in field(f) }
             if proposal.state == "pending" {
-                HStack {
+                CardButtons {
                     Button("Confirm") { decide(true) }.buttonStyle(.borderedProminent)
                         .accessibilityIdentifier("copilot.confirm")
                     Button("Decline") { decide(false) }.buttonStyle(.bordered)
@@ -686,4 +686,17 @@ private func make(_ html: String, picture: Bool, _ guardian: PageGuard) -> WKWeb
         view.loadHTMLString(html, baseURL: nil)
     }
     return view
+}
+
+/// A card's buttons in a row, or one under another when the row does not
+/// fit (the largest text sizes: in a row their words broke mid-word).
+struct CardButtons<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack { content() }
+            VStack(alignment: .leading) { content() }
+        }
+    }
 }
