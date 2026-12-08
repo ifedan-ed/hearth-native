@@ -129,8 +129,11 @@ private struct PictureBody: View {
             Group {
                 if let path { PictureFile(path: path) } else { Color.clear }
             }
+            // An SVG's web view takes no touch: the press is the button's.
+            .allowsHitTesting(false)
             .aspectRatio(ratio, contentMode: .fit)
             .clipShape(RoundedRectangle(cornerRadius: 12))
+            .contentShape(RoundedRectangle(cornerRadius: 12))
         }
         .buttonStyle(.plain)
         .accessibilityLabel(card.title)
@@ -555,9 +558,13 @@ private struct ProposalDrawing: View {
     var body: some View {
         let page = Self.page(svg)
         Button { big = true } label: {
+            // The web view takes no touch: the press is the button's (a
+            // UIKit view under the label kept the tap from it).
             IsolatedWeb(html: page, picture: true)
+                .allowsHitTesting(false)
                 .aspectRatio(4 / 3, contentMode: .fit)
                 .clipShape(RoundedRectangle(cornerRadius: 12))
+                .contentShape(RoundedRectangle(cornerRadius: 12))
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
