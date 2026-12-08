@@ -24,7 +24,9 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.doubleClick
+import androidx.compose.ui.test.pinch
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -442,6 +444,14 @@ class CopilotFlowTest {
             compose.onNodeWithTag("svg-viewer-picture").performTouchInput { doubleClick(center) }
             Thread.sleep(1_500)
             Device.shot("copilot-drawing-viewer-zoomed")
+            compose.onNodeWithTag("svg-viewer-picture").performTouchInput { doubleClick(center) }
+            Thread.sleep(1_500)
+            Device.shot("copilot-drawing-viewer-whole")
+            compose.onNodeWithTag("svg-viewer-picture").performTouchInput {
+                pinch(center - Offset(40f, 0f), center - Offset(300f, 0f), center + Offset(40f, 0f), center + Offset(300f, 0f))
+            }
+            Thread.sleep(1_500)
+            Device.shot("copilot-drawing-viewer-pinched")
             compose.onNodeWithTag("svg-viewer-close").performClick()
             compose.waitUntil(WAIT) { !shown("svg-viewer") }
             // Behind it, Files at its folder.

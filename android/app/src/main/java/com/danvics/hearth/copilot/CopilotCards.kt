@@ -478,11 +478,31 @@ fun IsolatedPage(html: String, modifier: Modifier, picture: Boolean = false, zoo
                     isHorizontalScrollBarEnabled = false
                 }
                 if (picture && zooms) {
+                    // Pinch zooms by the web view's own zoom (the page's
+                    // viewport allows 1 to 8 times). A double tap, which a
+                    // mobile page's viewport turns off in the web view,
+                    // zooms in three times here, and out again to the
+                    // whole picture (zoomBy is clamped to the viewport's
+                    // smallest scale).
                     settings.setSupportZoom(true)
                     settings.builtInZoomControls = true
                     settings.displayZoomControls = false
-                    settings.useWideViewPort = true
-                    settings.loadWithOverviewMode = true
+                    val view = this
+                    val taps = android.view.GestureDetector(
+                        context,
+                        object : android.view.GestureDetector.SimpleOnGestureListener() {
+                            override fun onDoubleTap(e: android.view.MotionEvent): Boolean {
+                                @Suppress("DEPRECATION")
+                                val zoomed = view.scale > view.resources.displayMetrics.density * 1.05f
+                                view.zoomBy(if (zoomed) 0.01f else 3f)
+                                return true
+                            }
+                        },
+                    )
+                    setOnTouchListener { _, e ->
+                        taps.onTouchEvent(e)
+                        false
+                    }
                 } else if (picture) {
                     // The card's own taps act: the picture takes none.
                     setOnTouchListener { _, _ -> false }
