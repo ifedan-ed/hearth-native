@@ -101,7 +101,7 @@ private fun BeforeJoining(model: MeetingModel, ui: MeetingUi) {
         Text(info.title, fontSize = 24.sp, fontWeight = FontWeight.Medium, color = c.text, textAlign = TextAlign.Center, modifier = Modifier.testTag("meeting-title"))
         Spacer(Modifier.height(6.dp))
         Text(info.organiser, fontSize = 15.sp, color = c.muted)
-        if (info.callId != null && info.inCall > 0) {
+        if (info.callId != null && info.inCall > 0u) {
             Spacer(Modifier.height(4.dp))
             Text(stringResource(R.string.in_call, info.inCall.toInt()), fontSize = 14.sp, color = c.accent)
         }
