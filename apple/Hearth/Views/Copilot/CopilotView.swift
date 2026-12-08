@@ -572,8 +572,10 @@ private struct ShortcutsList: View {
 
     var body: some View {
         NavigationStack {
-            List(keys, id: \.0) { k in
-                LabeledContent(k.1) { Text(k.0).font(.body.monospaced()) }
+            List {
+                ForEach(Array(keys.enumerated()), id: \.offset) { _, k in
+                    LabeledContent(k.1) { Text(k.0).font(.body.monospaced()) }
+                }
             }
             .navigationTitle("Keyboard shortcuts")
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }

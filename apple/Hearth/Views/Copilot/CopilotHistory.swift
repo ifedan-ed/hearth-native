@@ -283,7 +283,6 @@ private struct ProjectEditor: View {
                                 }
                             }
                     }
-                    .onDelete { files.remove(atOffsets: $0) }
                     Button { picking = true } label: { Label { Text("Add files") } icon: { Image("ic_add") } }
                         .disabled(files.count >= 50)
                         .accessibilityIdentifier("copilot.project.add")

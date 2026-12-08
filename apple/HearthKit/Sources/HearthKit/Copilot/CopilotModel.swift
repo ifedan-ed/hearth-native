@@ -232,12 +232,14 @@ public final class CopilotModel {
         let id = chat ?? 0
         let files = attached
         attached = []
-        let question = CopilotQuestion(
-            text: q, model: model, attachments: files.map(\.id), pictures: pictures,
-            folder: folder, edit: 0, after: branching ?? 0)
+        // The question's parts as plain values, the record made in the
+        // task that sends it.
+        let (model, ids, pictures, folder, after) = (self.model, files.map(\.id), self.pictures, self.folder, branching ?? 0)
         branching = nil
         start { [core] in
-            try await core.send(chat: id, q: question)
+            let question = CopilotQuestion(
+                text: q, model: model, attachments: ids, pictures: pictures, folder: folder, edit: 0, after: after)
+            return try await core.send(chat: id, q: question)
         } refused: { [weak self] in
             self?.attached = files
             self?.returned = q
@@ -256,10 +258,13 @@ public final class CopilotModel {
     public func edit(_ key: Int64, _ text: String) {
         let q = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let id = chat, id != 0, !q.isEmpty, !writing else { return }
-        let question = CopilotQuestion(
-            text: q, model: model, attachments: [], pictures: pictures, folder: 0, edit: key, after: 0)
+        let (model, pictures) = (self.model, self.pictures)
         editing = nil
-        start { [core] in try await core.send(chat: id, q: question) }
+        start { [core] in
+            let question = CopilotQuestion(
+                text: q, model: model, attachments: [], pictures: pictures, folder: 0, edit: key, after: 0)
+            return try await core.send(chat: id, q: question)
+        }
     }
 
     /// Edits the last question in place (the Up arrow in an empty field).

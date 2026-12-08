@@ -509,7 +509,16 @@ class CopilotModel(
     /** Archives chat [id] or brings it back. */
     fun archive(id: Long, on: Boolean, done: () -> Unit = {}) = change(id, NO_CHANGE.copy(archived = on)) {
         if (on && chat == id) close()
-        if (!on) viewModelScope.launch { ended(false) { core.refreshChats() }; reload() }
+        if (!on) {
+            viewModelScope.launch {
+                try {
+                    core.refreshChats()
+                } catch (e: CoreException) {
+                    say(e)
+                }
+                reload()
+            }
+        }
         done()
     }
 
@@ -587,7 +596,7 @@ class CopilotModel(
         emptyList()
     }
 
-    private fun folders(f: suspend () -> List<CopilotFolder>, after: () -> Unit = {}) {
+    private fun foldersFrom(f: suspend () -> List<CopilotFolder>, after: () -> Unit = {}) {
         viewModelScope.launch {
             try {
                 folders = f()
@@ -600,20 +609,20 @@ class CopilotModel(
 
     /** Makes a folder. */
     fun addFolder(name: String) {
-        if (name.isNotBlank()) folders({ core.addFolder(name.trim()) })
+        if (name.isNotBlank()) foldersFrom({ core.addFolder(name.trim()) })
     }
 
     /** Renames a folder. */
     fun renameFolder(id: Long, name: String) {
-        if (name.isNotBlank()) folders({ core.renameFolder(id, name.trim()) })
+        if (name.isNotBlank()) foldersFrom({ core.renameFolder(id, name.trim()) })
     }
 
     /** Deletes a folder; its chats stay, in no folder. */
-    fun removeFolder(id: Long) = folders({ core.removeFolder(id) }) { reload() }
+    fun removeFolder(id: Long) = foldersFrom({ core.removeFolder(id) }) { reload() }
 
     /** Makes a folder a project, or changes one. */
     fun setProject(id: Long, instructions: String, files: List<Long>, done: () -> Unit) =
-        folders({ core.setProject(id, instructions, files) }, done)
+        foldersFrom({ core.setProject(id, instructions, files) }, done)
 
     /** A chat someone shared by link (its token), read only. */
     suspend fun shared(token: String): CopilotShared? = try {

@@ -187,7 +187,7 @@ struct CopilotStandinTests {
         #expect(link.contains("/copilot/shared/"))
         let found = await copilot.search("harbour")
         #expect(found.first?.chat.id == chat)
-        #expect(CopilotSnippet.runs("Where are the <<harbour>> plans?").map(\.marked) == [false, true, false])
+        #expect(CopilotSnippet.runs("Where are the <<harbour>> plans?").map { $0.marked } == [false, true, false])
 
         let turn = try #require(copilot.turns.last)
         let saved = await copilot.saveAnswer(run: turn.run, format: "docx")
