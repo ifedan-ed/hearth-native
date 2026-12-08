@@ -481,9 +481,11 @@ fun IsolatedPage(html: String, modifier: Modifier, picture: Boolean = false, zoo
                     // Pinch zooms by the web view's own zoom (the page's
                     // viewport allows 1 to 8 times). A double tap, which a
                     // mobile page's viewport turns off in the web view,
-                    // zooms in three times here, and out again to the
-                    // whole picture (zoomBy is clamped to the viewport's
-                    // smallest scale).
+                    // zooms in three times here, keeping the tapped point
+                    // under the finger (zoomBy zooms about the view's
+                    // middle), and out again to the whole picture (zoomBy
+                    // is clamped to the viewport's smallest scale; 0.01
+                    // is refused).
                     settings.setSupportZoom(true)
                     settings.builtInZoomControls = true
                     settings.displayZoomControls = false
@@ -493,8 +495,22 @@ fun IsolatedPage(html: String, modifier: Modifier, picture: Boolean = false, zoo
                         object : android.view.GestureDetector.SimpleOnGestureListener() {
                             override fun onDoubleTap(e: android.view.MotionEvent): Boolean {
                                 @Suppress("DEPRECATION")
-                                val zoomed = view.scale > view.resources.displayMetrics.density * 1.05f
-                                view.zoomBy(if (zoomed) 0.02f else 3f)
+                                val before = view.scale
+                                if (before > view.resources.displayMetrics.density * 1.05f) {
+                                    view.zoomBy(0.02f)
+                                    return true
+                                }
+                                // The tapped point in the page's own units.
+                                val x = (view.scrollX + e.x) / before
+                                val y = (view.scrollY + e.y) / before
+                                view.zoomBy(3f)
+                                // The zoom lands in a frame or two; then the
+                                // point goes back under the finger.
+                                view.postDelayed({
+                                    @Suppress("DEPRECATION")
+                                    val after = view.scale
+                                    view.scrollTo((x * after - e.x).toInt().coerceAtLeast(0), (y * after - e.y).toInt().coerceAtLeast(0))
+                                }, 300)
                                 return true
                             }
                         },
@@ -629,16 +645,15 @@ private fun Diff(text: String) {
 }
 
 /** A page holding an SVG as a picture to look at closely (an <img>: none
- *  of its scripts run): whole and in the middle of the screen at first
- *  (a zoom goes into the screen's middle, so into the picture), zoomed
- *  by pinch or double tap up to eight times. Only for a viewer whose
- *  size is known as it loads (full screen), unlike a card's. */
+ *  of its scripts run): as wide as the screen, its height by its own
+ *  shape (a height from the screen's, 100% or 100vh, drew nothing: the
+ *  web view's height is not known as it loads), zoomed by pinch or double
+ *  tap up to eight times. */
 internal fun svgZoomPage(svg: String): String {
     val b64 = android.util.Base64.encodeToString(svg.toByteArray(), android.util.Base64.NO_WRAP)
     return "<!doctype html><html><head><meta name=\"viewport\" content=\"width=device-width,initial-scale=1," +
         "minimum-scale=1,maximum-scale=8,user-scalable=yes\">" +
-        "<style>html,body{margin:0;padding:0;height:100%;background:transparent}" +
-        "body{display:flex;align-items:center;justify-content:center}" +
-        "img{display:block;width:100%;height:auto;max-height:100%;object-fit:contain}</style></head>" +
+        "<style>html,body{margin:0;padding:0;background:transparent}" +
+        "img{display:block;width:100%;height:auto}</style></head>" +
         "<body><img alt=\"\" src=\"data:image/svg+xml;base64,$b64\"></body></html>"
 }

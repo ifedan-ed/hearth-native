@@ -440,17 +440,28 @@ class CopilotFlowTest {
             compose.until("svg-viewer-share")
             compose.until("svg-viewer-download")
             Thread.sleep(1_500)
+            val whole = colourOnScreen()
+            check(whole > 0.02) { "the viewer drew no picture ($whole of the screen in colour)" }
             Device.shot("copilot-drawing-viewer")
-            compose.onNodeWithTag("svg-viewer-picture").performTouchInput { doubleClick(center) }
+            // A double tap on the drawing (its top part: the picture is as
+            // wide as the screen) zooms into it: more of the screen in its
+            // colour; another shows it whole again.
+            val onIt: androidx.compose.ui.test.TouchInjectionScope.() -> Offset = { Offset(centerX, top + width * 0.3f) }
+            compose.onNodeWithTag("svg-viewer-picture").performTouchInput { doubleClick(onIt()) }
             Thread.sleep(1_500)
+            val zoomed = colourOnScreen()
+            check(zoomed > whole * 1.5) { "a double tap did not zoom in ($whole -> $zoomed)" }
             Device.shot("copilot-drawing-viewer-zoomed")
-            compose.onNodeWithTag("svg-viewer-picture").performTouchInput { doubleClick(center) }
+            compose.onNodeWithTag("svg-viewer-picture").performTouchInput { doubleClick(onIt()) }
             Thread.sleep(1_500)
+            check(colourOnScreen() < zoomed) { "a second double tap did not zoom out" }
             Device.shot("copilot-drawing-viewer-whole")
             compose.onNodeWithTag("svg-viewer-picture").performTouchInput {
-                pinch(center - Offset(40f, 0f), center - Offset(300f, 0f), center + Offset(40f, 0f), center + Offset(300f, 0f))
+                val at = onIt()
+                pinch(at - Offset(40f, 0f), at - Offset(300f, 0f), at + Offset(40f, 0f), at + Offset(300f, 0f))
             }
             Thread.sleep(1_500)
+            check(colourOnScreen() > whole * 1.5) { "a pinch did not zoom in" }
             Device.shot("copilot-drawing-viewer-pinched")
             compose.onNodeWithTag("svg-viewer-close").performClick()
             compose.waitUntil(WAIT) { !shown("svg-viewer") }
@@ -462,11 +473,30 @@ class CopilotFlowTest {
             compose.onNodeWithTag("row:Sketch.svg").performClick()
             compose.until("svg-viewer-picture")
             Thread.sleep(1_500)
+            check(colourOnScreen() > 0.02) { "the viewer drew no picture from Files" }
             Device.shot("files-svg-viewer")
             Device.readShell("input keyevent KEYCODE_BACK")
             compose.waitUntil(WAIT) { !shown("svg-viewer") }
             compose.row("Sketch.svg")
         }
+    }
+
+    /** How much of the screen is in colour (saturated, as a drawing's
+     *  fills; the app's bars and text are greys): 0 to 1, from a
+     *  screenshot sampled every fourth pixel. */
+    private fun colourOnScreen(): Double {
+        val shot = checkNotNull(androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()) { "no screenshot" }
+        var coloured = 0
+        var all = 0
+        for (y in 0 until shot.height step 4) for (x in 0 until shot.width step 4) {
+            val c = shot.getPixel(x, y)
+            val r = (c shr 16) and 0xff
+            val g = (c shr 8) and 0xff
+            val b = c and 0xff
+            if (maxOf(r, g, b) - minOf(r, g, b) > 60) coloured++
+            all++
+        }
+        return coloured.toDouble() / all
     }
 
     /** Waits until the Copilot has closed over Files: its field gone, or
