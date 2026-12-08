@@ -179,7 +179,7 @@ fun ChatScreen(
             Modifier.fillMaxSize().imePadding().testTag("messages"),
             state = list,
             reverseLayout = true,
-            contentPadding = PaddingValues(top = 120.dp + (if (ui.pins.isNotEmpty()) 56.dp else 0.dp) + statusBarHeight(), bottom = 104.dp + navBarHeight()),
+            contentPadding = PaddingValues(top = 120.dp + pinnedBarRoom(ui.pins.isNotEmpty()) + statusBarHeight(), bottom = 104.dp + navBarHeight()),
         ) {
             items(reversed, key = { it.id }, contentType = { it::class }) { item ->
                 when (item) {
@@ -290,7 +290,9 @@ private fun PinnedBar(pins: List<com.danvics.hearth.talk.model.Pinned>, shown: I
     val c = talkColours
     val p = pins.getOrNull(shown) ?: return
     Row(
-        Modifier.fillMaxWidth().height(56.dp).background(c.header).clickable(onClick = onTap).padding(horizontal = 16.dp).testTag("pinned-bar"),
+        // Grows with the text size (two lines at font scale 2 did not fit 56 dp).
+        Modifier.fillMaxWidth().heightIn(min = 56.dp).background(c.header).clickable(onClick = onTap)
+            .padding(horizontal = 16.dp, vertical = 6.dp).testTag("pinned-bar"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.width(3.dp).height(36.dp).background(c.accent, RoundedCornerShape(3.dp)))
@@ -340,6 +342,12 @@ private fun EditBar(m: Message, onCancel: () -> Unit) {
         }
     }
 }
+
+/** The room the pinned bar takes over the column: its two lines grow
+ *  with the font scale. */
+@Composable
+private fun pinnedBarRoom(shown: Boolean) =
+    if (shown) 56.dp * androidx.compose.ui.platform.LocalDensity.current.fontScale.coerceAtLeast(1f) else 0.dp
 
 @Composable
 private fun statusBarHeight() = with(androidx.compose.ui.platform.LocalDensity.current) { WindowInsets.statusBars.getTop(this).toDp() }
