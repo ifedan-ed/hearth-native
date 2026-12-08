@@ -6,6 +6,8 @@
 // Settings (Gradle properties, -P):
 //   hearth.abis  the device ABIs, comma-separated (as ../app)
 
+import java.net.URI
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -43,7 +45,7 @@ android {
         )
         buildConfigField("String", "HEARTH_PUBLIC_ORIGIN", "\"https://${project(":app").extra["hearthPublicHost"]}\"")
         // The hosts whose meeting links Talk opens (App Links, the manifest).
-        manifestPlaceholders["hearthHost"] = java.net.URI(hearthOrigin).host
+        manifestPlaceholders["hearthHost"] = URI(hearthOrigin).host
         manifestPlaceholders["hearthPublicHost"] = project(":app").extra["hearthPublicHost"] as String
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters += deviceAbis }

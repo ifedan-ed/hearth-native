@@ -494,7 +494,7 @@ impl Transfers {
             Part::Start => {
                 let up_id = format!("hn-{}-{:016x}", t.id, rand::random::<u64>());
                 let body = types::UploadStartBody { id: up_id, path: t.remote.clone(), size: t.size };
-                api.uploads_start(&body).await.map(|u| RawAnswer {
+                api.uploads_start(None, &body).await.map(|u| RawAnswer {
                     status: 201,
                     body: serde_json::to_vec(&u).unwrap_or_default(),
                     ..Default::default()
@@ -959,7 +959,7 @@ impl Transfers {
                 let up_id = format!("hn-{}-{:016x}", t.id, rand::random::<u64>());
                 let body = types::UploadStartBody { id: up_id, path: t.remote.clone(), size: t.size };
                 let f = write_json(serde_json::to_value(&body).map_err(|e| Error::Local(e.to_string()))?)?;
-                (with_json(api.uploads_start_request()), Some(f.clone()), None, f)
+                (with_json(api.uploads_start_request(None)), Some(f.clone()), None, f)
             }
             Part::Chunk(n) => {
                 let (off, len) = chunk_range(t.size, n);
