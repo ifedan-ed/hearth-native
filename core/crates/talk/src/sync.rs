@@ -174,6 +174,7 @@ fn room_row(r: &types::TalkRoomView) -> TalkRoomRow {
             || r.open.org == Some(true)
             || r.open.team.is_some_and(|t| t > 0),
         standard: r.standard,
+        copilot: r.copilot,
     }
 }
 

@@ -230,6 +230,9 @@ pub struct TalkRoom {
     /// A Standard room (the server reads it), not an Encrypted one; fixed
     /// once made. The apps mark it in the list and the header.
     pub standard: bool,
+    /// The Copilot is in the room (a Standard room's messages then offer
+    /// its draft of a reply).
+    pub copilot: bool,
 }
 
 impl From<core_talk::Room> for TalkRoom {
@@ -261,6 +264,7 @@ impl From<core_talk::Room> for TalkRoom {
             call: r.call.map(|c| TalkCall { id: c.id, video: c.video, started_by: c.started_by, joined: c.joined }),
             members: r.members,
             standard: r.standard,
+            copilot: r.copilot,
         }
     }
 }

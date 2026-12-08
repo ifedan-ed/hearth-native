@@ -52,6 +52,8 @@ pub struct TalkRoomRow {
     /// A Standard room (the server reads it; messages unsealed, no key
     /// generations), not an Encrypted one. Fixed when the room is made.
     pub standard: bool,
+    /// The Copilot is in the room (its switch, as Hearth lists it).
+    pub copilot: bool,
 }
 
 /// One member of a room.
@@ -152,7 +154,7 @@ pub struct TalkOutboxRow {
 }
 
 const ROOM_COLS: &str = "id, kind, name, gen, rotate, favourite, muted, unread, read_seq, last_seq, last_at, peer, \
-    peer_read, picture, members, call, joinable, standard";
+    peer_read, picture, members, call, joinable, standard, copilot";
 
 fn room_of(r: &rusqlite::Row<'_>) -> rusqlite::Result<TalkRoomRow> {
     Ok(TalkRoomRow {
@@ -174,6 +176,7 @@ fn room_of(r: &rusqlite::Row<'_>) -> rusqlite::Result<TalkRoomRow> {
         call: r.get(15)?,
         joinable: r.get(16)?,
         standard: r.get(17)?,
+        copilot: r.get(18)?,
     })
 }
 
@@ -213,8 +216,8 @@ fn outbox_of(r: &rusqlite::Row<'_>) -> rusqlite::Result<TalkOutboxRow> {
 impl Store {
     // ---------------------------------------------------------------- rooms
 
-    /// Replaces the rooms with Hearth's list, keeping the device's own
-    /// choices (muted); rooms no longer listed go with their messages.
+    /// Replaces the rooms with Hearth's list (each person's mute included:
+    /// Hearth keeps it); rooms no longer listed go with their messages.
     pub fn put_talk_rooms(&self, rooms: &[TalkRoomRow]) -> Result<(), Error> {
         let mut conn = self.conn();
         let tx = conn.transaction()?;
@@ -222,14 +225,14 @@ impl Store {
         {
             let mut up = tx.prepare_cached(
                 "INSERT INTO talk_rooms (id, kind, name, gen, rotate, favourite, unread, read_seq, last_seq, last_at, \
-                 peer, peer_read, picture, members, call, joinable, standard, muted) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18) \
+                 peer, peer_read, picture, members, call, joinable, standard, muted, copilot) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19) \
                  ON CONFLICT (id) DO UPDATE SET kind = excluded.kind, name = excluded.name, gen = excluded.gen, \
                  rotate = excluded.rotate, favourite = excluded.favourite, unread = excluded.unread, \
                  read_seq = excluded.read_seq, last_seq = excluded.last_seq, last_at = excluded.last_at, \
                  peer = excluded.peer, peer_read = excluded.peer_read, picture = excluded.picture, \
                  members = excluded.members, call = excluded.call, joinable = excluded.joinable, \
-                 standard = excluded.standard, muted = excluded.muted",
+                 standard = excluded.standard, muted = excluded.muted, copilot = excluded.copilot",
             )?;
             let mut seen = tx.prepare_cached("INSERT OR IGNORE INTO talk_seen (id) VALUES (?1)")?;
             for r in rooms {
@@ -251,7 +254,8 @@ impl Store {
                     r.call,
                     r.joinable,
                     r.standard,
-                    r.muted
+                    r.muted,
+                    r.copilot
                 ])?;
                 seen.execute([r.id])?;
             }
@@ -269,14 +273,14 @@ impl Store {
     pub fn put_talk_room(&self, r: &TalkRoomRow) -> Result<(), Error> {
         self.conn().execute(
             "INSERT INTO talk_rooms (id, kind, name, gen, rotate, favourite, unread, read_seq, last_seq, last_at, \
-             peer, peer_read, picture, members, call, joinable, standard, muted) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18) \
+             peer, peer_read, picture, members, call, joinable, standard, muted, copilot) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19) \
              ON CONFLICT (id) DO UPDATE SET kind = excluded.kind, name = excluded.name, gen = excluded.gen, \
              rotate = excluded.rotate, favourite = excluded.favourite, unread = excluded.unread, \
              read_seq = excluded.read_seq, last_seq = excluded.last_seq, last_at = excluded.last_at, \
              peer = excluded.peer, peer_read = excluded.peer_read, picture = excluded.picture, \
              members = excluded.members, call = excluded.call, joinable = excluded.joinable, \
-             standard = excluded.standard, muted = excluded.muted",
+             standard = excluded.standard, muted = excluded.muted, copilot = excluded.copilot",
             params![
                 r.id,
                 r.kind,
@@ -295,7 +299,8 @@ impl Store {
                 r.call,
                 r.joinable,
                 r.standard,
-                r.muted
+                r.muted,
+                r.copilot
             ],
         )?;
         Ok(())

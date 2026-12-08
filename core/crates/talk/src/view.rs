@@ -113,6 +113,9 @@ pub struct Room {
     /// A Standard room (the server can read it), not an Encrypted one;
     /// fixed when the room was made.
     pub standard: bool,
+    /// The Copilot is in the room: in a Standard room, a message's menu
+    /// offers its draft of a reply (as the web's).
+    pub copilot: bool,
 }
 
 /// A quoted message.
@@ -272,6 +275,7 @@ impl Talk {
             }),
             members: r.members.max(0) as u32,
             standard: r.standard,
+            copilot: r.copilot,
         })
     }
 
