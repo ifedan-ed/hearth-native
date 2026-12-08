@@ -86,6 +86,9 @@ pub struct ActionField {
     /// The value is a document's Markdown, drawn formatted at the card's
     /// width.
     pub markdown: bool,
+    /// The value is an SVG drawing Hearth cleaned (no scripts, no outside
+    /// references), drawn as a picture and never shown as text.
+    pub picture: bool,
 }
 
 /// A proposal waiting for the person (send this mail, add this event).
@@ -436,6 +439,7 @@ pub fn turn_view(t: &Turn, sources: &[ChatSource], live: bool, error: &str) -> T
                         label: f.label.clone(),
                         value: f.value.clone(),
                         markdown: f.markdown.unwrap_or(false),
+                        picture: f.picture.unwrap_or(false),
                     })
                     .collect(),
                 result: a.result.clone().unwrap_or_default(),

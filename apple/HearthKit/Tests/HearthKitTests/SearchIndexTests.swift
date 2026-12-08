@@ -268,6 +268,27 @@ struct SystemRouteTests {
         #expect(files.notice == "File not found")
     }
 
+    /// A link into Files (`/files/all/<path>`, a Copilot card's Open)
+    /// that names a file is that file, opened over its folder; a folder,
+    /// the top and a path not found are left to the folder's screen,
+    /// with no notice of their own.
+    @Test func aLinkIntoFilesNamesAFileOrLeavesItToTheFolder() async {
+        let core = FakeCore()
+        let app = signedIn(core)
+        let files = app.files!
+        core.rows["/"] = [entry("/Docs", dir: true, id: 2), entry("/Sketch.svg", id: 3)]
+        #expect(await files.fileAtLink("/Sketch.svg")?.name == "Sketch.svg")
+        #expect(await files.fileAtLink("/Docs") == nil)
+        #expect(await files.fileAtLink("/") == nil)
+        #expect(core.calls.isEmpty)
+
+        core.onHearth["/Docs"] = [entry("/Docs/Oxygen.svg", id: 4)]
+        #expect(await files.fileAtLink("/Docs/Oxygen.svg")?.path == "/Docs/Oxygen.svg")
+        #expect(core.calls == ["refresh /Docs"])
+        #expect(await files.fileAtLink("/Docs/gone") == nil)
+        #expect(files.notice == nil)
+    }
+
     @Test func theIndexHearsOfTheStartSignInChangesAndListsReadAgain() async {
         let core = FakeCore()
         core.kept = account()

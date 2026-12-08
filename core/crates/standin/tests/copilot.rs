@@ -64,6 +64,12 @@ impl CoreObserver for Quiet {
 /// The demo account's Copilot on a fresh device (its folder lives as
 /// long as the returned directory).
 async fn signed_in(s: &Standin) -> (Arc<Copilot>, tempfile::TempDir) {
+    let (h, dir) = hearth(s).await;
+    (h.copilot().unwrap(), dir)
+}
+
+/// The demo account signed in on a fresh device, the whole core.
+async fn hearth(s: &Standin) -> (Arc<Hearth>, tempfile::TempDir) {
     let dir = tempfile::tempdir().unwrap();
     let config = CoreConfig {
         origin: s.1.clone(),
@@ -75,7 +81,7 @@ async fn signed_in(s: &Standin) -> (Arc<Copilot>, tempfile::TempDir) {
     };
     let h = Hearth::new(config, Arc::new(Mem::default()), Arc::new(Quiet)).unwrap();
     let SignInStep::SignedIn { .. } = h.sign_in("demo".into(), "demo".into()).await.unwrap() else { panic!() };
-    (h.clone().copilot().unwrap(), dir)
+    (h, dir)
 }
 
 /// A plain question at the chat's end.
@@ -269,6 +275,46 @@ async fn a_presentation_a_figure_and_a_proposal() {
     let turn = t.turns.last().unwrap();
     assert!(turn.parts.iter().any(|p| matches!(p, CopilotPart::Proposal { proposal } if proposal.state == "done")));
     assert!(turn.parts.iter().any(|p| matches!(p, CopilotPart::Answer { text, .. } if text.contains("sent"))));
+}
+
+/// An SVG the Copilot writes (create_file): its card carries the drawing
+/// as a picture field, never as text to show; confirmed, the file is
+/// written and the card's Open is Hearth's link to that file.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_svg_proposal_is_a_drawing_and_opens_its_file() {
+    let s = standin();
+    let (h, _dir) = hearth(&s).await;
+    let cp = h.clone().copilot().unwrap();
+    let t = settled(cp.send(0, question("Draw an svg of the plan")).await.unwrap()).await;
+    let turn = t.turns.last().unwrap();
+    let p = turn
+        .parts
+        .iter()
+        .find_map(|p| match p {
+            CopilotPart::Proposal { proposal } => Some(proposal.clone()),
+            _ => None,
+        })
+        .expect("a proposal");
+    assert_eq!((p.tool.as_str(), p.state.as_str()), ("create_file", "pending"));
+    let drawing = p.fields.iter().find(|f| f.label == "Drawing").expect("the drawing");
+    assert!(drawing.picture && !drawing.markdown && drawing.value.starts_with("<svg"));
+    assert!(p.fields.iter().filter(|f| f.label != "Drawing").all(|f| !f.picture));
+    let t = settled(cp.decide(t.id, turn.key, p.id, true).await.unwrap()).await;
+    let done = t
+        .turns
+        .last()
+        .unwrap()
+        .parts
+        .iter()
+        .find_map(|p| match p {
+            CopilotPart::Proposal { proposal } if proposal.state == "done" => Some(proposal.clone()),
+            _ => None,
+        })
+        .expect("the proposal done");
+    assert_eq!(done.link, "/files/all/Documents/Sketch.svg");
+    h.refresh_folder("/Documents".into()).await.unwrap();
+    let file = h.file_entry("/Documents/Sketch.svg".into()).unwrap().expect("the file written");
+    assert!(!file.is_dir);
 }
 
 fn page_key(t: &CopilotTurn) -> Option<String> {

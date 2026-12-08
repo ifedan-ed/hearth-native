@@ -395,6 +395,48 @@ class CopilotFlowTest {
         }
     }
 
+    /**
+     * An SVG the Copilot writes as a file: its card shows the drawing,
+     * never its code, a tap shows it larger; confirmed, Open opens the
+     * file over its folder in Files (Android's viewer for it), never the
+     * file as a folder ("That is not a folder", build 24).
+     */
+    @Test
+    fun aDrawingShownAndOpenOpensTheFile() {
+        Device.launch().use { scenario ->
+            compose.until("login")
+            compose.password("demo", "demo")
+            compose.until("home")
+            compose.until("copilot")
+            compose.onNodeWithTag("copilot").performClick()
+            ask("Draw an svg of the plan")
+            compose.onNodeWithTag("copilot-turns").performScrollToNode(hasTestTag("copilot-drawing"))
+            check(compose.onAllNodes(hasText("<svg", substring = true)).fetchSemanticsNodes().isEmpty()) { "the drawing's code is on the card" }
+            Device.shot("copilot-drawing-card")
+            compose.onNodeWithTag("copilot-drawing").press()
+            compose.until("copilot-drawing-full")
+            Device.shot("copilot-drawing-larger")
+            Device.readShell("input keyevent KEYCODE_BACK")
+            compose.waitUntil(WAIT) { !shown("copilot-drawing-full") }
+
+            compose.onNodeWithTag("copilot-turns").performScrollToNode(hasTestTag("copilot-confirm"))
+            compose.onNodeWithTag("copilot-confirm").performClick()
+            compose.waitUntil(60_000) { compose.onAllNodes(hasText("Sketch.svg is saved", substring = true)).fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithTag("copilot-turns").performScrollToNode(hasTestTag("copilot-proposal-open"))
+            Device.shot("copilot-drawing-done")
+            compose.onNodeWithTag("copilot-proposal-open").press()
+            compose.waitUntil(WAIT) { !shown("copilot-field") }
+            // The file went to its viewer (another app, when the device
+            // has one for it); back in the app, Files is at its folder.
+            Thread.sleep(3_000)
+            Device.screencap("copilot-drawing-opened")
+            Device.backToApp(scenario)
+            compose.row("Sketch.svg")
+            check(compose.onAllNodes(hasText("That is not a folder")).fetchSemanticsNodes().isEmpty()) { "Open treated the file as a folder" }
+            Device.shot("copilot-drawing-its-folder")
+        }
+    }
+
     /** A tap by the node's own click action: a control below the screen's
      *  edge (under the field or the keyboard) is pressed all the same, as
      *  a touch at its place would miss it. */

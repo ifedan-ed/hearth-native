@@ -433,10 +433,13 @@ class FilesModel(
 
     /**
      * Goes to [path] (an opened link): its folders from the root down, as
-     * if each were tapped, so back leads up through them. A file is shown
-     * selected in its folder. Whether the last part is a folder or a file
-     * is read from its folder's cache, or, when that folder was never
-     * listed here, from Hearth's listing of it first.
+     * if each were tapped, so back leads up through them. A file opens
+     * over its folder as a tap on its row opens it (in its viewer: the PDF
+     * screen, Office, the reader, Android's viewer), as Hearth's web opens
+     * a link to a file; a Copilot card's Open is such a link. Whether the
+     * last part is a folder or a file is read from its folder's cache,
+     * or, when that folder was never listed here or lacks it, from
+     * Hearth's listing of it first.
      */
     fun openPath(path: String) {
         val parent = parentOf(path)
@@ -445,8 +448,10 @@ class FilesModel(
         selected = null
         if (path == ROOT) return
         // The store itself, not the folder's drawn rows: those reload only
-        // when the core's change report has come through.
-        if (reader.listed(parent)) {
+        // when the core's change report has come through. A path the
+        // listed folder lacks may be new there (a file the Copilot just
+        // wrote): the folder is read again first.
+        if (reader.listed(parent) && find(parent, path) != null) {
             land(path, parent)
             return
         }
@@ -461,11 +466,11 @@ class FilesModel(
         }
     }
 
-    /** The link's last step: into the folder, or the file selected. A
+    /** The link's last step: into the folder, or the file opened. A
      *  path its folder does not have leaves the folder shown. */
     private fun land(path: String, parent: String) {
         val e = find(parent, path) ?: return
-        if (e.isDir) stack.add(e.path) else selected = e
+        if (e.isDir) stack.add(e.path) else openFile(e)
     }
 
     /** [path]'s row in [parent]'s cache, read a page at a time. */

@@ -413,6 +413,12 @@ impl Tree {
         json_answer(200, &self.item(p, &node))
     }
 
+    /// A file written by the stand-in itself (what a confirmed Copilot
+    /// proposal makes), over one of the same path.
+    pub(crate) fn put(&mut self, p: &str, bytes: Vec<u8>) {
+        let _ = self.write(p, bytes, None, true);
+    }
+
     pub(crate) fn new_node(&mut self, is_dir: bool, size: i64, bytes: Option<Vec<u8>>) -> Node {
         self.next_id += 1;
         Node {
@@ -492,6 +498,8 @@ pub(crate) fn mime(name: &str, dir: bool) -> &'static str {
         "image/jpeg"
     } else if lower.ends_with(".png") {
         "image/png"
+    } else if lower.ends_with(".svg") {
+        "image/svg+xml"
     } else if lower.ends_with(".mp4") {
         "video/mp4"
     } else if lower.ends_with(".xlsx") {
@@ -506,8 +514,13 @@ pub(crate) fn mime(name: &str, dir: bool) -> &'static str {
 }
 
 fn has_preview(name: &str) -> bool {
+    // An SVG is drawn from its own bytes (the stand-in makes no previews of
+    // drawings, as it has no picture engine).
     let m = mime(name, false);
-    m.starts_with("image/") || m == "application/pdf" || m == "application/epub+zip" || m.starts_with("video/")
+    (m.starts_with("image/") && m != "image/svg+xml")
+        || m == "application/pdf"
+        || m == "application/epub+zip"
+        || m.starts_with("video/")
 }
 
 pub(crate) fn problem(status: u16, code: &str, message: &str) -> Answer {
