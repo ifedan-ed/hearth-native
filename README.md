@@ -474,7 +474,9 @@ those areas; `/app/signin/...` is the emailed sign-in link. Sign-in,
 connect and API pages stay in the browser.
 
 Updates: an APK installed from Hearth checks Hearth for a newer signed
-build at start and once a day. Settings then shows Update available with
+build at start, on every return to the front and once a day; when Hearth
+cannot answer (offline, restarting) it asks again after 15 seconds,
+doubling up to 15 minutes, and at the next return. Settings then shows Update available with
 Update: the core downloads the build and checks its size and SHA-256
 against the signed manifest, and Android's own installer asks to confirm
 (it installs only over an app signed with the same key). Google Play's
@@ -771,7 +773,9 @@ iOS 26 and macOS 26, Swift 6 with strict concurrency.
   it replaces the old one, whose passwords are revoked once the new
   profile is in use.
 - Updates (ad hoc iPhone and iPad builds installed from Hearth): Hearth
-  is checked for a newer signed build at start and once a day; Settings
+  is checked for a newer signed build at start, on every return to the
+  front and once a day, and again after 15 seconds (doubling up to 15
+  minutes) while Hearth cannot answer; Settings
   then shows Update available with Install, which opens Hearth's
   short-lived install link and iOS asks to confirm. The updater is on
   only in builds made with `HEARTH_UPDATER=YES` (the release lane's

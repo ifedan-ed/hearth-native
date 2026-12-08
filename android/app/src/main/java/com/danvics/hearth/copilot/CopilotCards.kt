@@ -546,11 +546,33 @@ private fun Field(p: CopilotProposal, f: CopilotField, onLink: (String) -> Unit)
         when {
             f.markdown -> MdBlocks(remember(f.value) { copilotMarkdown(f.value) }, MdActions(onCite = {}, onLink = onLink))
             f.label == "Changes" && p.tool in listOf("edit_file", "edit_space_page") -> Diff(f.value)
-            f.label == "Drawing" && p.tool == "write_svg" -> {
-                val page = remember(f.value) { svgPage(f.value) }
-                IsolatedPage(page, Modifier.fillMaxWidth().aspectRatio(4f / 3f).clip(RoundedCornerShape(12.dp)), picture = true)
-            }
+            f.picture -> Drawing(f.value, f.label)
             else -> Text(f.value, style = MaterialTheme.typography.bodyMedium)
+        }
+    }
+}
+
+/** A drawing on a proposal (an SVG Hearth cleaned: write_svg's, or one
+ *  create_file writes): the picture in the isolated web view, never its
+ *  text; a tap shows it larger. */
+@Composable
+private fun Drawing(svg: String, label: String) {
+    val page = remember(svg) { svgPage(svg) }
+    var big by remember { mutableStateOf(false) }
+    Box(
+        Modifier.fillMaxWidth().aspectRatio(4f / 3f).clip(RoundedCornerShape(12.dp)).clickable { big = true }
+            .semantics { contentDescription = label }.testTag("copilot-drawing"),
+    ) {
+        IsolatedPage(page, Modifier.fillMaxSize(), picture = true)
+    }
+    if (big) {
+        Dialog(onDismissRequest = { big = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+            Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                Column(Modifier.statusBarsPadding()) {
+                    HearthTopBar(label, onBack = { big = false })
+                    IsolatedPage(page, Modifier.fillMaxSize().padding(16.dp).testTag("copilot-drawing-full"), picture = true)
+                }
+            }
         }
     }
 }

@@ -93,14 +93,32 @@ extension FilesModel {
     /// listed that folder. Nil, with a notice, when there is no such file.
     public func linkedFile(_ path: String) async -> FileEntry? {
         do {
-            if let entry = try core.fileEntry(path: path) { return entry }
-            _ = try await core.refreshFolder(path: (path as NSString).deletingLastPathComponent)
-            if let entry = try core.fileEntry(path: path) { return entry }
+            if let entry = try await row(at: path) { return entry }
             notice = "File not found"
         } catch {
             tell(error)
         }
         return nil
+    }
+
+    /// The file a link into Files names (`/files/all/<path>`), when it
+    /// names a file: Hearth links a file it made or found there (a Copilot
+    /// card's Open, a source), and its web opens such a link's file over
+    /// its folder rather than listing it as a folder ("That is not a
+    /// folder"). Nil for a folder, the top, or a path not found or not
+    /// read: the folder's own screen then shows it, or why not.
+    public func fileAtLink(_ path: String) async -> FileEntry? {
+        guard path != "/", let found = try? await row(at: path), !found.isDir else { return nil }
+        return found
+    }
+
+    /// The row at `path` on the device, read from Hearth with its folder
+    /// first when the device never listed that folder; nil when there is
+    /// none.
+    private func row(at path: String) async throws -> FileEntry? {
+        if let entry = try core.fileEntry(path: path) { return entry }
+        _ = try await core.refreshFolder(path: (path as NSString).deletingLastPathComponent)
+        return try core.fileEntry(path: path)
     }
 
     /// Makes a folder `name` in `dir`.

@@ -223,3 +223,55 @@ async fn an_install_link_must_be_itms_services() {
     let m = open(&m, &s, &key, &running()).unwrap();
     assert_eq!(updates(&server, key).install_link(&m).await, Err(Error::Link));
 }
+
+/// A manifest as [`open`] gives it, for the schedule's tests.
+fn offer() -> Manifest {
+    let (pair, key) = keys(1);
+    let (m, s) = signed(&pair, &manifest(b"apk", |_| {}));
+    open(&m, &s, &key, &running()).unwrap()
+}
+
+fn status(status: u16) -> Error {
+    Error::Api(ApiError::Api { status, code: "x".into(), message: "x".into() })
+}
+
+#[test]
+fn only_hearths_answer_counts_for_the_day() {
+    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+    let mut s = Schedule::default();
+    assert!(s.due(t0));
+    // Hearth restarting (503), then unreachable: no answer, still due,
+    // tried again after 15 s, then 30 s.
+    s.take(t0, Err(status(503)));
+    assert!(s.due(t0));
+    assert_eq!(s.retry_in(), Some(RETRY_FIRST));
+    s.take(t0, Err(Error::Api(ApiError::Offline)));
+    assert_eq!(s.retry_in(), Some(RETRY_FIRST * 2));
+    // The answer: the offer stands for a day, no retry.
+    s.take(t0, Ok(Some(offer())));
+    assert_eq!(s.offered().map(|m| m.build), Some(10));
+    assert_eq!(s.retry_in(), None);
+    assert!(!s.due(t0 + CHECK_EVERY - Duration::from_secs(1)));
+    assert!(s.due(t0 + CHECK_EVERY));
+    // A miss later keeps the offer it had.
+    s.take(t0 + CHECK_EVERY, Err(status(502)));
+    assert_eq!(s.offered().map(|m| m.build), Some(10));
+    // A refusal (a bad signature, a 404, a 403) is an answer: none, for a day.
+    for refusal in [Error::Signature, status(403)] {
+        s.take(t0, Err(refusal));
+        assert_eq!((s.offered(), s.retry_in(), s.due(t0)), (None, None, false));
+    }
+}
+
+#[test]
+fn the_retry_wait_doubles_up_to_its_ceiling() {
+    let mut s = Schedule::default();
+    let waits: Vec<u64> = (0..10)
+        .map(|_| {
+            s.take(SystemTime::UNIX_EPOCH, Err(status(503)));
+            s.retry_in().unwrap().as_secs()
+        })
+        .collect();
+    assert_eq!(waits, vec![15, 30, 60, 120, 240, 480, 900, 900, 900, 900]);
+    assert!(!unanswered(&status(404)) && unanswered(&status(429)) && unanswered(&status(408)));
+}

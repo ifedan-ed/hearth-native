@@ -27,6 +27,9 @@ public final class UpdateModel {
 
     @ObservationIgnored private let updater: any UpdaterProtocol
     @ObservationIgnored private let open: @MainActor (URL) async -> Bool
+    /// The check waiting to try again after Hearth gave no answer (one at
+    /// a time; a check from elsewhere replaces it).
+    @ObservationIgnored private var retry: Task<Void, Never>?
 
     /// `open` hands a link to the system (SwiftUI's openURL) and answers
     /// whether something took it.
@@ -36,13 +39,30 @@ public final class UpdateModel {
     }
 
     /// The build on offer, if any: at start and whenever the app comes to
-    /// the front (the core asks Hearth at most once a day). Quiet, as the
-    /// core is; an install being opened is left alone.
+    /// the front (the core asks Hearth once a day after it answered, and
+    /// at every check while it has not). Quiet, as the core is; an install
+    /// being opened is left alone. When Hearth gave no answer (offline, or
+    /// restarting), the check tries again by itself after the core's wait,
+    /// so the offer is not lost until the next start.
     public func check() async {
+        retry?.cancel()
+        retry = nil
         if case .opening = state { return }
         let offered = await updater.check()
+        if let ms = updater.retryInMs() { retryAfter(ms) }
         if case .opening = state { return }
         state = offered.map(State.available) ?? .none
+    }
+
+    /// Checks again after `ms` milliseconds, unless another check comes
+    /// first.
+    private func retryAfter(_ ms: UInt64) {
+        retry = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(ms))
+            guard !Task.isCancelled, let self else { return }
+            self.retry = nil
+            await self.check()
+        }
     }
 
     /// Opens Hearth's install link for the build on offer.

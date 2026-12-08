@@ -208,8 +208,14 @@ silently.
 - Ed25519 through ring, which rustls already links: no second crypto
   library in the apps.
 - Asked at start and then at most once a day (each start of the app's
-  screen makes one Updater, which keeps its last answer for a day); the
-  apps call it whenever they come to the front.
+  screen makes one Updater, which keeps Hearth's last answer for a day);
+  the apps call it whenever they come to the front. Only an answer counts
+  (an offer, none, or a refused offer): a check that found Hearth
+  unreachable or unable to answer (a 5xx, 408, 429) is asked again at the
+  next call, and the apps try again by themselves after the core's wait
+  (15 s, doubling up to 15 minutes). 2026-12-08: a check made while
+  Hearth restarted (503) had counted as the day's answer, and an iPhone
+  was not offered the new build.
 - Android: the core downloads, the app hands the checked APK to
   PackageInstaller (a session, REQUEST_INSTALL_PACKAGES, user action
   required). The system's confirmation always shows and Android installs

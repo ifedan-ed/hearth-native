@@ -2,13 +2,16 @@ package com.danvics.hearth.updates
 
 import com.danvics.hearth.MainRule
 import com.danvics.hearth.StandIn
+import com.danvics.hearth.core.Update
 import com.danvics.hearth.core.Updater
+import com.danvics.hearth.core.UpdaterInterface
 import com.danvics.hearth.testCore
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -81,6 +84,57 @@ class UpdateModelTest {
             assertTrue(installed.isEmpty())
             assertFalse(File(tmp.root, "updates").listFiles().orEmpty().any())
         }
+    }
+
+    /** Hearth restarting (503) at the check: no update yet, and the next
+     *  check (the app back in front, or the retry) offers it. */
+    @Test
+    fun hearthUnableToAnswerIsAskedAgain() = runBlocking {
+        StandIn().use { s ->
+            s.offer("unavailable", 10)
+            val core = testCore(s.origin, tmp.root)
+            core.signIn("demo", "demo")
+            val updater = Updater(core, s.releaseKey(), "com.danvics.hearth")
+            val m = UpdateModel(updater, { installed += it }, File(tmp.root, "updates").path)
+            withTimeout(10_000) { m.check().join() }
+            assertEquals(UpdateState.None, m.update.value)
+            assertEquals(15_000uL, updater.retryInMs())
+            s.offer("good", 10)
+            withTimeout(10_000) { m.check().join() }
+            assertTrue(m.update.value is UpdateState.Available)
+            assertNull(updater.retryInMs())
+        }
+    }
+
+    /** An updater in memory: what it offers, and the core's wait after a
+     *  check that got no answer. */
+    private class FakeUpdater : UpdaterInterface {
+        @Volatile var offered: Update? = null
+        @Volatile var retry: ULong? = null
+        @Volatile var checks = 0
+        override suspend fun check(): Update? {
+            checks++
+            return offered
+        }
+        override suspend fun download(dir: String): String = error("not used")
+        override suspend fun installLink(): String = error("not on Android")
+        override fun retryInMs(): ULong? = retry
+    }
+
+    /** No answer: the model checks again by itself after the core's wait,
+     *  without a new start or a return to the front; once answered, no
+     *  more tries. */
+    @Test
+    fun noAnswerIsCheckedAgainByItself() = runBlocking {
+        val fake = FakeUpdater().apply { retry = 50uL }
+        val m = UpdateModel(fake, { installed += it }, File(tmp.root, "updates").path)
+        withTimeout(10_000) { m.check().join() }
+        assertEquals(UpdateState.None, m.update.value)
+        fake.offered = Update("9.9.9", 10uL, 1uL)
+        fake.retry = null
+        withTimeout(10_000) { m.update.first { it is UpdateState.Available } }
+        kotlinx.coroutines.delay(200)
+        assertEquals(2, fake.checks)
     }
 
     @Test

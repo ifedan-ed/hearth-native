@@ -149,4 +149,25 @@ class CopilotModelTest {
             assertTrue(marked("a <<b>> c").toString() == "a b c")
         }
     }
+
+    /** A chat whose read failed (Hearth restarting) shows nothing; a tap
+     *  on it again reads it again (it was a dead end: the chat counted as
+     *  open). */
+    @Test
+    fun aChatWhoseReadFailedIsReadAgainOnATap() = runBlocking {
+        StandIn().use { s ->
+            val core = testCore(s.origin, tmp.root)
+            core.signIn("demo", "demo")
+            val m = onMain { CopilotModel(core.copilot()) }
+            until { onMain { m.chats.size } == 3 }
+            s.post("/standin/copilot", """{"unavailable":1}""")
+            onMain { m.open(994) }
+            // The failed read: still the chat open, and nothing shown.
+            delay(1_000)
+            assertEquals(994L, onMain { m.chat })
+            assertTrue(onMain { m.turns.isEmpty() })
+            onMain { m.open(994) }
+            until { onMain { m.turns.isNotEmpty() } }
+        }
+    }
 }

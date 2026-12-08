@@ -21,7 +21,8 @@
 //! "infographic"), a proposal when it asks to mail, Markdown words with a
 //! citation, then done. `POST /standin/copilot` `{"delay_ms": N}` sets the
 //! pause between events (25 ms at first) for a test that stops an answer
-//! midway.
+//! midway; `{"unavailable": N}` has the next N reads of a chat answer 503
+//! (Hearth restarting), for the apps' read of a chat again.
 
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap};
@@ -42,6 +43,8 @@ pub(crate) const PAGE: &str = include_str!("../../copilot/tests/fixtures/page.ht
 /// next source). HearthKit's tests read the same file.
 const LONG_ANSWER: &str = include_str!("../../copilot/tests/fixtures/long-answer.md");
 const PAGE_KEY: &str = "pgFixturePageKey000001";
+/// Where the SVG a confirmed create_file proposal writes goes.
+const SKETCH_PATH: &str = "/Documents/Sketch.svg";
 /// A figure in its light version (the dark one swaps the colours).
 const FIGURE: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 200" width="320" height="200"><rect width="320" height="200" fill="#ffffff"/><rect x="40" y="90" width="50" height="90" fill="#3b82f6"/><rect x="130" y="50" width="50" height="130" fill="#3b82f6"/><rect x="220" y="120" width="50" height="60" fill="#3b82f6"/><text x="160" y="30" font-size="18" text-anchor="middle" fill="#111111">Visits</text></svg>"##;
 /// A slide of the stand-in's presentation (its number put in for N).
@@ -160,12 +163,17 @@ pub(crate) struct Copilot {
     settings: Value,
     /// The pause between streamed events, milliseconds.
     pub(crate) delay_ms: u64,
+    /// Reads of a chat still to answer 503.
+    pub(crate) unavailable: u64,
     /// Each chat's answer being written: set to stop it.
     stops: HashMap<i64, Arc<AtomicBool>>,
     /// Attachments made, by id.
     attachments: HashMap<i64, Value>,
     /// Things made: key to (title, saved file id).
     made: HashMap<String, (String, i64)>,
+    /// Files a confirmed proposal wrote (path, bytes), for the server to
+    /// put in its tree (main.rs) as Hearth's files.Service would.
+    pub(crate) written: Vec<(String, Vec<u8>)>,
 }
 
 impl Default for Copilot {
@@ -213,9 +221,11 @@ impl Copilot {
                 "mail": true, "files": true, "calendar": true, "notes": true
             }),
             delay_ms: 25,
+            unavailable: 0,
             stops: HashMap::new(),
             attachments: HashMap::new(),
             made: HashMap::new(),
+            written: Vec::new(),
         }
     }
 
@@ -238,6 +248,10 @@ impl Copilot {
         let num = |s: &str| s.parse::<i64>().unwrap_or(0);
         Some(match (m, parts.as_slice()) {
             ("GET", ["copilot", "chats"]) => (200, self.list(query)),
+            ("GET", ["copilot", "chats", _]) if self.unavailable > 0 => {
+                self.unavailable -= 1;
+                (503, json!({"status": 503, "code": "unavailable", "message": "Hearth is restarting"}))
+            }
             ("GET", ["copilot", "chats", id]) => match self.chats.get(&num(id)) {
                 Some(c) => (200, window(c, query)),
                 None => not_found(),
@@ -653,13 +667,23 @@ impl Copilot {
         if let Some(c) = self.chats.get_mut(&chat) {
             c.sources.push(source);
         }
-        // Asked to mail: a proposal waits for the person, and the turn
-        // pauses there (Hearth's "waiting").
-        if lower.contains("mail") {
-            let action = self.id();
-            let a = json!({"id": action, "tool": "send_mail", "summary": "Send a mail to Sam", "state": "pending",
+        // Asked to mail, or for an SVG: a proposal waits for the person,
+        // and the turn pauses there (Hearth's "waiting"). The SVG is
+        // create_file's card, its drawing a picture field.
+        let proposal = if lower.contains("svg") {
+            Some(json!({"tool": "create_file", "summary": "Create the file Sketch.svg", "state": "pending",
+                "fields": [{"label": "Folder", "value": "/Documents"}, {"label": "Name", "value": "Sketch.svg"},
+                    {"label": "Drawing", "value": FIGURE, "picture": true}]}))
+        } else if lower.contains("mail") {
+            Some(json!({"tool": "send_mail", "summary": "Send a mail to Sam", "state": "pending",
                 "fields": [{"label": "To", "value": "sam@example.com"}, {"label": "Subject", "value": "Harbour Lights"},
-                    {"label": "Message", "value": "The **plan** is ready.", "markdown": true}]});
+                    {"label": "Message", "value": "The **plan** is ready.", "markdown": true}]}))
+        } else {
+            None
+        };
+        if let Some(mut a) = proposal {
+            let action = self.id();
+            a["id"] = json!(action);
             events.push(json!({"type": "action", "action": a}));
             items.push(json!({"kind": "action", "id": action.to_string(), "run": run, "action": a}));
             events.push(json!({"type": "done", "run": run_info(run, message, "waiting"), "firstMs": 300}));
@@ -695,12 +719,28 @@ impl Copilot {
         let (run, prompt) = (r.id, r.prompt);
         let mut a =
             r.items.iter().find(|i| i["action"]["id"] == action).map(|i| i["action"].clone()).unwrap_or_default();
+        let svg = a["tool"] == "create_file";
         a["state"] = json!(if yes { "done" } else { "declined" });
-        a["result"] = json!(if yes { "Sent" } else { "Declined" });
+        a["result"] = json!(match (yes, svg) {
+            (true, true) => "created Sketch.svg",
+            (true, false) => "Sent",
+            (false, _) => "Declined",
+        });
+        // Done, the file is written and the card's Open leads to it, as
+        // Hearth links a file it made (/files/all/<path>).
+        if yes && svg {
+            a["link"] = json!(format!("/files/all{}", SKETCH_PATH.replace(' ', "%20")));
+            self.written.push((SKETCH_PATH.to_string(), FIGURE.as_bytes().to_vec()));
+        }
         for i in r.items.iter_mut().filter(|i| i["action"]["id"] == action) {
             i["action"] = a.clone();
         }
-        let said = if yes { "The mail to Sam is sent." } else { "Nothing was sent." };
+        let said = match (yes, svg) {
+            (true, true) => "Sketch.svg is saved in Documents.",
+            (true, false) => "The mail to Sam is sent.",
+            (false, true) => "Nothing was written.",
+            (false, false) => "Nothing was sent.",
+        };
         let mut events = vec![
             json!({"type": "run", "run": run_info(run, prompt, "running")}),
             json!({"type": "action", "action": a}),

@@ -423,14 +423,23 @@ struct FilesStack: View {
             }
         }
         // A link to a folder opens it here, with the folders above it; a
-        // search asked for from outside (Search Hearth) shows its results
-        // over the top, the phrase in the field.
+        // link to a file (a Copilot card's Open, as Hearth's web reads
+        // it) opens the file over its folder; a search asked for from
+        // outside (Search Hearth) shows its results over the top, the
+        // phrase in the field.
         .onChange(of: app.route, initial: true) {
             guard root == "/" else { return }
             switch app.route {
             case .folder(let path)?:
-                stackPath.wrappedValue = LinkRoute.chain(path)
                 app.routeOpened()
+                Task {
+                    guard let file = await files.fileAtLink(path) else {
+                        stackPath.wrappedValue = LinkRoute.chain(path)
+                        return
+                    }
+                    stackPath.wrappedValue = LinkRoute.chain(file.parent)
+                    await openEntry(file, files: files, presenter: presenter, app: app)
+                }
             case .search(let phrase)?:
                 stackPath.wrappedValue = []
                 app.routeOpened()
