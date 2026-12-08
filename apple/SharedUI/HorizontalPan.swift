@@ -14,12 +14,6 @@ import UIKit
 struct HorizontalPan: UIGestureRecognizerRepresentable {
     let changed: (CGFloat) -> Void
     let ended: (CGFloat) -> Void
-    /// Recognised beside the other gestures on the way (the scroll view's
-    /// pan, a context menu's press) rather than after them: Talk's reply
-    /// swipe on a bubble inside the chat's scroll view never began without
-    /// it (Maintainer, 2026-12-08: "you can't swipe to reply"). A row of a
-    /// list leaves it off, so its swipe still takes the touches for itself.
-    var simultaneous = false
 
     func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
         let pan = UIPanGestureRecognizer()
@@ -27,7 +21,7 @@ struct HorizontalPan: UIGestureRecognizerRepresentable {
         return pan
     }
 
-    func makeCoordinator(converter: CoordinateSpaceConverter) -> Starts { Starts(simultaneous: simultaneous) }
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Starts { Starts() }
 
     func handleUIGestureRecognizerAction(_ pan: UIPanGestureRecognizer, context: Context) {
         let x = pan.translation(in: pan.view).x
@@ -41,17 +35,6 @@ struct HorizontalPan: UIGestureRecognizerRepresentable {
     /// Lets the pan begin only sideways.
     @MainActor
     final class Starts: NSObject, UIGestureRecognizerDelegate {
-        let simultaneous: Bool
-
-        init(simultaneous: Bool) {
-            self.simultaneous = simultaneous
-        }
-
-        func gestureRecognizer(_ recognizer: UIGestureRecognizer,
-                               shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
-            simultaneous
-        }
-
         func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
             guard let pan = recognizer as? UIPanGestureRecognizer else { return false }
             let v = pan.velocity(in: pan.view)
