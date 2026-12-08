@@ -577,7 +577,7 @@ impl Transfers {
                 let sent = Arc::new(AtomicU64::new(0));
                 under_way.insert(n, sent.clone());
                 let (req, file, (off, len)) =
-                    (api.uploads_chunk_request(&t.upload_id, n), PathBuf::from(&t.local), chunk_range(t.size, n));
+                    (api.uploads_chunk_request(&t.upload_id, n, None), PathBuf::from(&t.local), chunk_range(t.size, n));
                 let api = api.clone();
                 sends.spawn(async move {
                     let a = api.send_file_counted(&req, &file, off as u64, len as u64, &sent).await;
@@ -965,7 +965,7 @@ impl Transfers {
                 let (off, len) = chunk_range(t.size, n);
                 let f = files.join(format!("{step}.part"));
                 copy_range(Path::new(&t.local), &f, off as u64, len as u64)?;
-                (api.uploads_chunk_request(&t.upload_id, n), Some(f.clone()), None, f)
+                (api.uploads_chunk_request(&t.upload_id, n, None), Some(f.clone()), None, f)
             }
             Part::Range(n) => {
                 let (off, len) = chunk_range(t.size, n);
