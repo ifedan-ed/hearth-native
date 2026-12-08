@@ -129,7 +129,8 @@ class CopilotFlowTest {
             if (phone) Device.readShell("input keyevent 4")
 
             // A source chip shows its sheet (number, kind, title, place);
-            // its Open opens the file in Files.
+            // its Open opens the file in its viewer over Files (another
+            // app for a text file), then the app is brought back.
             compose.waitUntil(WAIT) { shown("copilot-source") }
             // The chips follow the answer, below the screen's end.
             compose.onNodeWithTag("copilot-turns").performScrollToNode(hasTestTag("copilot-source"))
@@ -138,6 +139,8 @@ class CopilotFlowTest {
             check(shown("copilot-field")) { "the source opened at once" }
             Device.shot("copilot-source-sheet")
             compose.onNodeWithTag("copilot-source-open").performClick()
+            copilotLeft()
+            Device.backToApp(it)
             compose.waitUntil(WAIT) { !shown("copilot-field") }
             Device.shot("copilot-source-opened")
 
@@ -425,7 +428,7 @@ class CopilotFlowTest {
             compose.onNodeWithTag("copilot-turns").performScrollToNode(hasTestTag("copilot-proposal-open"))
             Device.shot("copilot-drawing-done")
             compose.onNodeWithTag("copilot-proposal-open").press()
-            compose.waitUntil(WAIT) { !shown("copilot-field") }
+            copilotLeft()
             // The file went to its viewer (another app, when the device
             // has one for it); back in the app, Files is at its folder.
             Thread.sleep(3_000)
@@ -436,6 +439,11 @@ class CopilotFlowTest {
             Device.shot("copilot-drawing-its-folder")
         }
     }
+
+    /** Waits until the Copilot has closed over Files: its field gone, or
+     *  the whole app behind the viewer a file opened in (no hierarchy to
+     *  look at then). */
+    private fun copilotLeft() = compose.waitUntil(WAIT) { runCatching { !shown("copilot-field") }.getOrDefault(true) }
 
     /** A tap by the node's own click action: a control below the screen's
      *  edge (under the field or the keyboard) is pressed all the same, as
