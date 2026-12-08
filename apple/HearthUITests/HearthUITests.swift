@@ -600,10 +600,13 @@ final class HearthUITests: XCTestCase {
                        "the drawing's code is on the card")
         shot("drawing", "01-card")
         tap("copilot.proposal.drawing")
-        let close = app.buttons["Close"].firstMatch
-        XCTAssertTrue(close.waitForExistence(timeout: 10), "the drawing did not open larger")
+        // The sheet's own Close (the Copilot's screen has one too).
+        wait("copilot.proposal.drawing.close")
+        Thread.sleep(forTimeInterval: 1)
         shot("drawing", "02-larger")
-        close.tap()
+        tap("copilot.proposal.drawing.close")
+        XCTAssertTrue(element("copilot.proposal.drawing.close").waitForNonExistence(timeout: 10), "the larger drawing stayed")
+        find("copilot.confirm")
         tap("copilot.confirm")
         find("copilot.proposal.open")
         shot("drawing", "03-done")

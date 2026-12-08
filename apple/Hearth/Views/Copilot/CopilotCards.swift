@@ -572,9 +572,10 @@ private struct ProposalDrawing: View {
                     .navigationBarTitleDisplayMode(.inline)
                     #endif
                     .toolbar {
-                        ToolbarItem(placement: .cancellationAction) { Button("Close") { big = false } }
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Close") { big = false }.accessibilityIdentifier("copilot.proposal.drawing.close")
+                        }
                     }
-                    .accessibilityIdentifier("copilot.proposal.drawing.full")
             }
             #if os(macOS)
             .frame(minWidth: 640, minHeight: 480)
