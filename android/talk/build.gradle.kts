@@ -102,7 +102,10 @@ android {
 
     testOptions {
         unitTests.all {
+            // The chat's tests read links through the core (the host's
+            // library, as Hearth's tests).
             it.systemProperty("jna.library.path", hostLibDir.path)
+            it.dependsOn(":shared:coreHost")
             // The sample pictures, for the models' tests.
             it.systemProperty("talk.samples", rootDir.resolve("../design/talk-samples").path)
         }
@@ -127,6 +130,7 @@ dependencies {
     // A web link in a message opens in a browser tab over Talk.
     implementation(libs.androidx.browser)
 
+    testImplementation(libs.jna)
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
 
