@@ -91,41 +91,47 @@ struct CopilotScreen: View {
     let link: (String) -> Void
     @Environment(\.horizontalSizeClass) private var size
     @State private var listing = false
-    @State private var aloud: CopilotAloud?
+    /// Read aloud, for the screen's life (made with it: an empty view has
+    /// nothing a task could start from).
+    @State private var aloud: CopilotAloud
+
+    init(model: CopilotModel, core: any HearthProtocol, link: @escaping (String) -> Void) {
+        self.model = model
+        self.core = core
+        self.link = link
+        _aloud = State(initialValue: CopilotAloud(core: model.core, player: AudioFilePlayer()) { [model] words in
+            model.failed(words)
+        })
+    }
 
     var body: some View {
         Group {
-            if let aloud {
-                if size == .compact {
-                    NavigationStack {
-                        ChatView(model: model, aloud: aloud, core: core, wide: false, list: { listing = true }, link: link)
-                            .navigationDestination(isPresented: $listing) {
-                                ChatList(model: model, core: core) { id in
-                                    listing = false
-                                    if id != 0 { Task { await model.open(id) } }
-                                }
+            if size == .compact {
+                NavigationStack {
+                    ChatView(model: model, aloud: aloud, core: core, wide: false, list: { listing = true }, link: link)
+                        .navigationDestination(isPresented: $listing) {
+                            ChatList(model: model, core: core) { id in
+                                listing = false
+                                if id != 0 { Task { await model.open(id) } }
                             }
-                    }
-                } else {
-                    NavigationSplitView {
-                        ChatList(model: model, core: core) { id in if id != 0 { Task { await model.open(id) } } }
-                            .toolbar { closeItem }
-                    } detail: {
-                        NavigationStack {
-                            ChatView(model: model, aloud: aloud, core: core, wide: true, list: nil, link: link)
                         }
+                }
+            } else {
+                NavigationSplitView {
+                    ChatList(model: model, core: core) { id in if id != 0 { Task { await model.open(id) } } }
+                        .toolbar { closeItem }
+                } detail: {
+                    NavigationStack {
+                        ChatView(model: model, aloud: aloud, core: core, wide: true, list: nil, link: link)
                     }
                 }
             }
         }
         .task {
-            if aloud == nil {
-                aloud = CopilotAloud(core: model.core, player: AudioFilePlayer()) { [model] words in model.failed(words) }
-            }
             if model.chat == nil { model.newChat() }
             await model.refresh()
         }
-        .onDisappear { aloud?.stop() }
+        .onDisappear { aloud.stop() }
     }
 
     private var closeItem: some ToolbarContent {
