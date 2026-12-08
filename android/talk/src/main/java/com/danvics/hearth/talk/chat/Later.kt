@@ -31,6 +31,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -58,7 +59,6 @@ import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.time.format.TextStyle
-import java.util.Locale
 
 /*
  * Send later (the web's later-ui.tsx): a long press on Send offers a few
@@ -107,17 +107,18 @@ fun laterWhen(atMs: Long, zone: ZoneId): String =
 @Composable
 fun SendLaterMenu(zone: ZoneId, scheduled: Int, onPick: (Long) -> Unit, onCustom: () -> Unit, onList: () -> Unit) {
     val c = talkColours
+    val locale = LocalConfiguration.current.locales[0]
     val now = remember { System.currentTimeMillis() }
     Column(Modifier.fillMaxWidth().padding(bottom = 16.dp).testTag("later-menu")) {
         Text(stringResource(R.string.send_later), style = MaterialTheme.typography.titleMedium, color = c.text,
             modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
         for (p in presets(now, zone)) {
-            val time = clock.format(Instant.ofEpochMilli(p.atMs).atZone(zone))
+            val time = clock.withLocale(locale).format(Instant.ofEpochMilli(p.atMs).atZone(zone))
             val label = when (p) {
                 is Preset.Today -> stringResource(R.string.later_today, time)
                 is Preset.Tomorrow -> stringResource(R.string.later_tomorrow, time)
                 is Preset.Monday -> stringResource(R.string.later_weekday,
-                    DayOfWeek.MONDAY.getDisplayName(TextStyle.FULL, Locale.getDefault()), time)
+                    DayOfWeek.MONDAY.getDisplayName(TextStyle.FULL, locale), time)
             }
             MenuRow(R.drawable.ic_clock, label, "later-preset") { onPick(p.atMs) }
         }
