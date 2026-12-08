@@ -350,7 +350,8 @@ class CopilotFlowTest {
             compose.onNodeWithTag("copilot-turns").performScrollToNode(hasTestTag("copilot-slide"))
             compose.waitUntil(WAIT) { shown("copilot-save-to-files") }
             Device.shot("copilot-parity-slides")
-            compose.onNodeWithTag("copilot-slide-next").performClick()
+            compose.onNodeWithTag("copilot-slide-next").press()
+            compose.waitUntil(WAIT) { compose.onAllNodes(hasText("2 / 3")).fetchSemanticsNodes().isNotEmpty() }
             Device.shot("copilot-parity-slide-2")
             compose.onNodeWithTag("copilot-turns").performScrollToNode(hasTestTag("copilot-picture"))
             Device.shot("copilot-parity-figure")
