@@ -259,13 +259,15 @@ fun ChatScreen(
         }
         ModalBottomSheet(onDismissRequest = { laterList = false }, containerColor = c.low) { ScheduledList(laterModel, ui.zone) }
     }
+    // What Send later came to, said once.
     val laterContext = LocalContext.current
-    LaunchedEffect(ui.laterNote) {
-        val note = ui.laterNote ?: return@LaunchedEffect
-        val said = when (note) {
-            is LaterNote.Scheduled -> laterContext.getString(R.string.scheduled_for, laterWhen(note.atMs, ui.zone))
-            is LaterNote.Failed -> laterContext.getString(R.string.not_scheduled, note.message)
-        }
+    val laterSaid = when (val note = ui.laterNote) {
+        is LaterNote.Scheduled -> stringResource(R.string.scheduled_for, laterWhen(note.atMs, ui.zone))
+        is LaterNote.Failed -> stringResource(R.string.not_scheduled, note.message)
+        null -> null
+    }
+    LaunchedEffect(laterSaid) {
+        val said = laterSaid ?: return@LaunchedEffect
         android.widget.Toast.makeText(laterContext, said, android.widget.Toast.LENGTH_SHORT).show()
         model.laterNoted()
     }
