@@ -693,3 +693,63 @@ async fn details_mute_media_find_and_draft() {
     assert_eq!(talk.draft_reply(ben, first).await.unwrap(), "Sounds good, see you then.");
     assert_eq!(talk.messages(ben, None, 50).unwrap().len(), before);
 }
+
+/// Messages to send later: sealed by the device and kept by Hearth with
+/// their time, opened again to list them, changed (words and time), sent
+/// at once, deleted; one whose keys moved on (someone taken out of the
+/// group) sealed again by the device in the new keys.
+#[tokio::test(flavor = "multi_thread")]
+async fn messages_sent_later() {
+    let s = standin();
+    let dir = tempfile::tempdir().unwrap();
+    let h = hearth(&s.1, dir.path(), Arc::new(Mem::default()));
+    let SignInStep::SignedIn { .. } = h.sign_in("demo".into(), "demo".into()).await.unwrap() else { panic!() };
+    let talk = h.clone().talk(Arc::new(Told::default())).unwrap();
+    assert_eq!(talk.open().await.unwrap(), TalkKeyState::Ready);
+    let ben = talk.rooms().unwrap().into_iter().find(|r| r.name == "Ben Okafor").unwrap().id;
+    talk.sync_room(ben).await.unwrap();
+    let hour = 3_600_000;
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64;
+
+    let first = talk.schedule(ben, "Happy birthday!".into(), now + 24 * hour, 0).await.unwrap();
+    let second = talk.schedule(ben, "Bring the cake".into(), now + 2 * hour, 0).await.unwrap();
+    assert_eq!(talk.room(ben).unwrap().unwrap().scheduled, 2);
+    let list = talk.scheduled(ben).await.unwrap();
+    assert_eq!(list.iter().map(|l| l.text.as_str()).collect::<Vec<_>>(), ["Bring the cake", "Happy birthday!"]);
+
+    // New words and a new time; nothing sent yet.
+    talk.edit_later(ben, first.id, Some("Happy birthday, Ben!".into()), Some(now + hour)).await.unwrap();
+    let list = talk.scheduled(ben).await.unwrap();
+    assert_eq!(list[0].text, "Happy birthday, Ben!");
+    assert!((list[0].at_ms - (now + hour)).abs() < 1000, "{list:?}");
+    assert!(!talk.messages(ben, None, 50).unwrap().iter().any(|m| text(m) == "Happy birthday, Ben!"));
+
+    // Sent at once: in the chat, numbered, from the same sealed message.
+    talk.send_later_now(ben, first.id).await.unwrap();
+    talk.sync_room(ben).await.unwrap();
+    assert!(talk.messages(ben, None, 50).unwrap().iter().any(|m| text(m) == "Happy birthday, Ben!" && m.seq > 0));
+    talk.delete_later(ben, second.id).await.unwrap();
+    assert!(talk.scheduled(ben).await.unwrap().is_empty());
+    talk.sync_rooms().await.unwrap();
+    assert_eq!(talk.room(ben).unwrap().unwrap().scheduled, 0);
+
+    // The keys move on: sealed again by itself, then sent in the new keys.
+    let group = talk.create_group("Trip".into(), vec![4, 5], false).await.unwrap();
+    talk.send_text(group, "Hello all".into(), None).unwrap();
+    until("the first message numbered", || talk.messages(group, None, 50).unwrap().iter().all(|m| m.seq > 0)).await;
+    let later = talk.schedule(group, "Leaving at six".into(), now + hour, 0).await.unwrap();
+    talk.remove_member(group, 5).await.unwrap();
+    for _ in 0..100 {
+        talk.sync_rooms().await.unwrap();
+        if !talk.scheduled(group).await.unwrap()[0].stale {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    let list = talk.scheduled(group).await.unwrap();
+    assert!(!list[0].stale, "sealed again: {list:?}");
+    assert_eq!(list[0].text, "Leaving at six");
+    talk.send_later_now(group, later.id).await.unwrap();
+    talk.sync_room(group).await.unwrap();
+    assert!(talk.messages(group, None, 50).unwrap().iter().any(|m| text(m) == "Leaving at six" && m.seq > 0));
+}

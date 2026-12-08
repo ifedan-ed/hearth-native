@@ -153,6 +153,22 @@ pub(crate) struct Talk {
     /// sent to the VoIP ones (`POST /standin/talk/push`).
     push_tokens: Vec<(String, String)>,
     pushes: Vec<Value>,
+    /// Messages to send later, as Hearth's talk_scheduled keeps them.
+    scheduled: Vec<Sched>,
+    next_scheduled: i64,
+}
+
+/// A message to send later: the sealed bytes as the device sealed them,
+/// the time, and whether the room's keys moved on since (stale).
+struct Sched {
+    id: i64,
+    user: i64,
+    room: i64,
+    at: String,
+    body: Vec<u8>,
+    reference: i64,
+    generation: u32,
+    stale: bool,
 }
 
 /// The seeded history's times: fixed, a minute apart from 2026-12-01
@@ -241,6 +257,8 @@ impl Talk {
             streams: Vec::new(),
             push_tokens: Vec::new(),
             pushes: Vec::new(),
+            scheduled: Vec::new(),
+            next_scheduled: 1,
         };
         let direct = t.add_room("direct", "", vec![DEMO, BEN], BEN);
         t.say(direct, BEN, kind::MESSAGE, 0, json!({"v": 1, "text": "Hi! Are you coming on Saturday?"}));
@@ -445,7 +463,9 @@ impl Talk {
             "peerRead": peer.map(|p| r.reads.get(&p).copied().unwrap_or(0)),
             "picture": r.picture, "open": {}, "call": r.call, "role": if r.owner == user { "owner" } else { "member" },
             "copilot": r.standard, "standard": r.standard, "muted": r.muted.contains(&user),
-            "scheduled": 0, "scheduledStale": 0, "threadUnread": 0, "waiting": false,
+            "scheduled": self.scheduled.iter().filter(|s| s.user == user && s.room == r.id).count(),
+            "scheduledStale": self.scheduled.iter().filter(|s| s.user == user && s.room == r.id && s.stale).count(),
+            "threadUnread": 0, "waiting": false,
         })
     }
 
@@ -603,6 +623,42 @@ impl Talk {
                 ok(json!({"messages": messages, "more": more, "signers": signers}))
             }
             (Method::Post, ["rooms", room, "messages"]) => self.send(user, room.parse().ok()?, &body),
+            (Method::Post, ["rooms", room, "scheduled"]) => self.schedule(user, room.parse().ok()?, None, &body),
+            (Method::Put, ["rooms", room, "scheduled", id]) => {
+                self.schedule(user, room.parse().ok()?, Some(id.parse().ok()?), &body)
+            }
+            (Method::Get, ["rooms", room, "scheduled"]) => {
+                let room: i64 = room.parse().ok()?;
+                let mut mine: Vec<&Sched> =
+                    self.scheduled.iter().filter(|s| s.user == user && s.room == room).collect();
+                mine.sort_by(|a, b| a.at.cmp(&b.at));
+                let list: Vec<Value> = mine.iter().map(|s| Self::sched_json(s)).collect();
+                ok(json!({"scheduled": list, "signers": [self.signer(user)]}))
+            }
+            (Method::Post, ["rooms", room, "scheduled", id, "send"]) => {
+                let (room, id): (i64, i64) = (room.parse().ok()?, id.parse().ok()?);
+                let i = self.scheduled.iter().position(|s| s.id == id && s.user == user && s.room == room)?;
+                if self.scheduled[i].stale {
+                    return Some((
+                        409,
+                        json!({"status": 409, "code": "talk_stale_keys", "message": "The keys moved on"}),
+                        None,
+                    ));
+                }
+                let s = self.scheduled.remove(i);
+                self.publish(&[user], json!({"t": "scheduled", "room": room}));
+                self.send(user, room, &json!({"body": B64.encode(&s.body)}))
+            }
+            (Method::Delete, ["rooms", room, "scheduled", id]) => {
+                let (room, id): (i64, i64) = (room.parse().ok()?, id.parse().ok()?);
+                let before = self.scheduled.len();
+                self.scheduled.retain(|s| !(s.id == id && s.user == user && s.room == room));
+                if self.scheduled.len() == before {
+                    return None;
+                }
+                self.publish(&[user], json!({"t": "scheduled", "room": room}));
+                Some((204, Value::Null, None))
+            }
             (Method::Put, ["rooms", room, "mute"]) => {
                 let r = self.room(room.parse().ok()?)?;
                 if body["on"].as_bool().unwrap_or(false) {
@@ -773,6 +829,13 @@ impl Talk {
                     ));
                 }
                 r.members.retain(|m| *m != who);
+                // The keys move on: a message kept to send later in the
+                // old ones waits to be sealed again; a leaver's goes.
+                for s in self.scheduled.iter_mut().filter(|s| s.room == room) {
+                    s.stale = true;
+                }
+                self.scheduled.retain(|s| s.room != room || s.user != who);
+                let r = self.room(room)?;
                 let mut told = r.members.clone();
                 told.push(who);
                 self.rooms.retain(|r| r.id != room || !r.members.is_empty());
@@ -1130,6 +1193,81 @@ impl Talk {
             }
             _ => None,
         }
+    }
+}
+
+impl Talk {
+    /// talk-schedule (id None) and talk-schedule-edit: the sealed message
+    /// checked as a send's header is (its own, this room, a written
+    /// message), a new generation taken with it, kept with its time.
+    fn schedule(
+        &mut self,
+        user: i64,
+        room: i64,
+        id: Option<i64>,
+        body: &Value,
+    ) -> Option<(u16, Value, Option<Vec<u8>>)> {
+        let bad = |m: &str| Some((422, json!({"status": 422, "code": "talk_bad_message", "message": m}), None));
+        let standard = self.room(room)?.standard;
+        let sealed = match body["body"].as_str() {
+            Some(b) => {
+                let bytes = B64.decode(b).ok()?;
+                let head = if standard {
+                    plain_parse(&bytes).map(|(k, r, s, reference, _, _)| (k, r, s, reference, 0u32))
+                } else {
+                    talk::parse_message(&bytes)
+                        .ok()
+                        .map(|(h, _, _)| (h.kind, h.room as i64, h.sender as i64, h.reference as i64, h.generation))
+                };
+                let Some((k, r, s, reference, g)) = head else { return bad("Not a message") };
+                if k != kind::MESSAGE || r != room || s != user {
+                    return bad("Not yours");
+                }
+                Some((bytes, reference, g))
+            }
+            None => None,
+        };
+        if let Some(g) = body.get("generation").filter(|g| g.is_object()) {
+            self.take_generation(user, room, g)?;
+        }
+        let at = body["at"].as_str().map(str::to_string);
+        let s = match id {
+            None => {
+                let (bytes, reference, generation) = sealed.clone()?;
+                let id = self.next_scheduled;
+                self.next_scheduled += 1;
+                self.scheduled.push(Sched {
+                    id,
+                    user,
+                    room,
+                    at: at.unwrap_or_else(|| real_text(0)),
+                    body: bytes,
+                    reference,
+                    generation,
+                    stale: false,
+                });
+                self.scheduled.last()?
+            }
+            Some(id) => {
+                let s = self.scheduled.iter_mut().find(|s| s.id == id && s.user == user && s.room == room)?;
+                if let Some((bytes, reference, generation)) = sealed {
+                    (s.body, s.reference, s.generation, s.stale) = (bytes, reference, generation, false);
+                }
+                if let Some(at) = at {
+                    s.at = at;
+                }
+                &*s
+            }
+        };
+        let v = Self::sched_json(s);
+        self.publish(&[user], json!({"t": "scheduled", "room": room}));
+        Some((200, v, None))
+    }
+
+    fn sched_json(s: &Sched) -> Value {
+        json!({"id": s.id, "at": s.at, "stale": s.stale,
+               "message": {"room": s.room, "seq": 0, "sender": s.user, "kind": kind::MESSAGE, "ref": s.reference,
+                           "gen": s.generation, "at": s.at, "body": B64.encode(&s.body)}})
     }
 }
 

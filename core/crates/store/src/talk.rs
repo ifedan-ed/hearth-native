@@ -54,6 +54,10 @@ pub struct TalkRoomRow {
     pub standard: bool,
     /// The Copilot is in the room (its switch, as Hearth lists it).
     pub copilot: bool,
+    /// The person's messages to send later in the room.
+    pub scheduled: i64,
+    /// One of them waits to be sealed again (the keys moved on).
+    pub scheduled_stale: bool,
 }
 
 /// One member of a room.
@@ -154,7 +158,7 @@ pub struct TalkOutboxRow {
 }
 
 const ROOM_COLS: &str = "id, kind, name, gen, rotate, favourite, muted, unread, read_seq, last_seq, last_at, peer, \
-    peer_read, picture, members, call, joinable, standard, copilot";
+    peer_read, picture, members, call, joinable, standard, copilot, scheduled, scheduled_stale";
 
 fn room_of(r: &rusqlite::Row<'_>) -> rusqlite::Result<TalkRoomRow> {
     Ok(TalkRoomRow {
@@ -177,6 +181,8 @@ fn room_of(r: &rusqlite::Row<'_>) -> rusqlite::Result<TalkRoomRow> {
         joinable: r.get(16)?,
         standard: r.get(17)?,
         copilot: r.get(18)?,
+        scheduled: r.get(19)?,
+        scheduled_stale: r.get(20)?,
     })
 }
 
@@ -225,14 +231,15 @@ impl Store {
         {
             let mut up = tx.prepare_cached(
                 "INSERT INTO talk_rooms (id, kind, name, gen, rotate, favourite, unread, read_seq, last_seq, last_at, \
-                 peer, peer_read, picture, members, call, joinable, standard, muted, copilot) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19) \
+                 peer, peer_read, picture, members, call, joinable, standard, muted, copilot, scheduled, scheduled_stale) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21) \
                  ON CONFLICT (id) DO UPDATE SET kind = excluded.kind, name = excluded.name, gen = excluded.gen, \
                  rotate = excluded.rotate, favourite = excluded.favourite, unread = excluded.unread, \
                  read_seq = excluded.read_seq, last_seq = excluded.last_seq, last_at = excluded.last_at, \
                  peer = excluded.peer, peer_read = excluded.peer_read, picture = excluded.picture, \
                  members = excluded.members, call = excluded.call, joinable = excluded.joinable, \
-                 standard = excluded.standard, muted = excluded.muted, copilot = excluded.copilot",
+                 standard = excluded.standard, muted = excluded.muted, copilot = excluded.copilot, \
+                 scheduled = excluded.scheduled, scheduled_stale = excluded.scheduled_stale",
             )?;
             let mut seen = tx.prepare_cached("INSERT OR IGNORE INTO talk_seen (id) VALUES (?1)")?;
             for r in rooms {
@@ -255,7 +262,9 @@ impl Store {
                     r.joinable,
                     r.standard,
                     r.muted,
-                    r.copilot
+                    r.copilot,
+                    r.scheduled,
+                    r.scheduled_stale
                 ])?;
                 seen.execute([r.id])?;
             }
@@ -273,14 +282,15 @@ impl Store {
     pub fn put_talk_room(&self, r: &TalkRoomRow) -> Result<(), Error> {
         self.conn().execute(
             "INSERT INTO talk_rooms (id, kind, name, gen, rotate, favourite, unread, read_seq, last_seq, last_at, \
-             peer, peer_read, picture, members, call, joinable, standard, muted, copilot) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19) \
+             peer, peer_read, picture, members, call, joinable, standard, muted, copilot, scheduled, scheduled_stale) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21) \
              ON CONFLICT (id) DO UPDATE SET kind = excluded.kind, name = excluded.name, gen = excluded.gen, \
              rotate = excluded.rotate, favourite = excluded.favourite, unread = excluded.unread, \
              read_seq = excluded.read_seq, last_seq = excluded.last_seq, last_at = excluded.last_at, \
              peer = excluded.peer, peer_read = excluded.peer_read, picture = excluded.picture, \
              members = excluded.members, call = excluded.call, joinable = excluded.joinable, \
-             standard = excluded.standard, muted = excluded.muted, copilot = excluded.copilot",
+             standard = excluded.standard, muted = excluded.muted, copilot = excluded.copilot, \
+                 scheduled = excluded.scheduled, scheduled_stale = excluded.scheduled_stale",
             params![
                 r.id,
                 r.kind,
@@ -300,7 +310,9 @@ impl Store {
                 r.joinable,
                 r.standard,
                 r.muted,
-                r.copilot
+                r.copilot,
+                r.scheduled,
+                r.scheduled_stale
             ],
         )?;
         Ok(())

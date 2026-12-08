@@ -255,7 +255,9 @@ impl Talk {
                 self.observer.call_changed(c.room, c.id, active);
                 self.observer.rooms_changed();
             }
-            "room" | "keys" => self.spawn_sync(),
+            // A message to send later kept, changed, sent or gone stale:
+            // the counts again (and a stale one sealed again).
+            "room" | "keys" | "scheduled" => self.spawn_sync(),
             // The chat's pins changed (pinned, unpinned, a pinned message
             // deleted): the list again.
             "pins" => {

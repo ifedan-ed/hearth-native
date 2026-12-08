@@ -116,6 +116,8 @@ pub struct Room {
     /// The Copilot is in the room: in a Standard room, a message's menu
     /// offers its draft of a reply (as the web's).
     pub copilot: bool,
+    /// The person's messages to send later in the room.
+    pub scheduled: u32,
 }
 
 /// A quoted message.
@@ -276,6 +278,7 @@ impl Talk {
             members: r.members.max(0) as u32,
             standard: r.standard,
             copilot: r.copilot,
+            scheduled: r.scheduled.max(0) as u32,
         })
     }
 

@@ -47,6 +47,7 @@ pub mod payload;
 pub mod pins;
 pub mod plain;
 pub mod push;
+pub mod scheduled;
 pub mod send;
 pub mod sync;
 pub mod threads;
@@ -59,6 +60,7 @@ pub use keys::{KeyState, forget_secrets};
 pub use meeting::{Meeting, MeetingCall, MeetingJoin, MeetingView, Waiter};
 pub use payload::{Body, Kind, Media, PollOption};
 pub use pins::Pinned;
+pub use scheduled::Later;
 pub use view::{Message, Person, Preview, Quote, Reaction, Room, RoomCall, RoomKind, Status};
 
 #[cfg(test)]
@@ -154,6 +156,9 @@ pub struct Talk {
     /// event's read of the list was still on its way: gone from the list
     /// until the next read).
     pub(crate) listing: tokio::sync::Mutex<()>,
+    /// One pass of sealing again the messages to send later whose keys
+    /// moved on (scheduled.rs) at a time.
+    pub(crate) resealing: tokio::sync::Mutex<()>,
     /// Messages read for a list but kept out of the store (a media page's):
     /// by (room, client), so their files open.
     pub(crate) held: Mutex<HashMap<(i64, String), hearth_core_store::TalkMessageRow>>,
@@ -191,6 +196,7 @@ impl Talk {
             live: Mutex::new(events::Live::default()),
             flushing: tokio::sync::Mutex::new(()),
             listing: tokio::sync::Mutex::new(()),
+            resealing: tokio::sync::Mutex::new(()),
             held: Mutex::new(HashMap::new()),
         });
         // What this device kept opens without Hearth: the list draws at once.

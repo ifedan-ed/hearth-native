@@ -150,6 +150,12 @@ talk-pin
 talk-unpin
 talk-thread
 talk-thread-read
+# Messages to send later (crates/talk scheduled.rs).
+talk-schedule
+talk-scheduled
+talk-schedule-edit
+talk-schedule-now
+talk-schedule-delete
 # Sealed files in a chat (attachments) and comics
 talk-put-attachment stream
 talk-attachment stream

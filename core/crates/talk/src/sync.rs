@@ -18,7 +18,13 @@ impl Talk {
         // last is the one asked for last.
         let _one = self.listing.lock().await;
         let list = self.api.talk_rooms(Some(self.keys_to()?)).await?;
-        self.take_list(list).await
+        self.take_list(list).await?;
+        drop(_one);
+        // A message to send later whose keys moved on is sealed again now.
+        if self.store.talk_rooms()?.iter().any(|r| r.scheduled_stale) {
+            self.reseal_stale().await?;
+        }
+        Ok(())
     }
 
     /// Takes a talk-rooms answer: keys first (so the rooms' last messages
@@ -175,6 +181,8 @@ fn room_row(r: &types::TalkRoomView) -> TalkRoomRow {
             || r.open.team.is_some_and(|t| t > 0),
         standard: r.standard,
         copilot: r.copilot,
+        scheduled: r.scheduled,
+        scheduled_stale: r.scheduled_stale > 0,
     }
 }
 

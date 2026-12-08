@@ -233,6 +233,9 @@ pub struct TalkRoom {
     /// The Copilot is in the room (a Standard room's messages then offer
     /// its draft of a reply).
     pub copilot: bool,
+    /// The person's messages to send later in the room (the send menu
+    /// then offers them).
+    pub scheduled: u32,
 }
 
 impl From<core_talk::Room> for TalkRoom {
@@ -265,6 +268,7 @@ impl From<core_talk::Room> for TalkRoom {
             members: r.members,
             standard: r.standard,
             copilot: r.copilot,
+            scheduled: r.scheduled,
         }
     }
 }
@@ -527,6 +531,27 @@ impl From<core_talk::Message> for TalkMessage {
             thread_unread: m.thread_unread,
             pinned: m.pinned,
         }
+    }
+}
+
+/// One of the person's messages to send later.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct TalkLater {
+    /// Hearth's id for it.
+    pub id: i64,
+    /// When it goes, Unix ms.
+    pub at_ms: i64,
+    /// Waiting to be sealed again (the keys moved on; done by itself).
+    pub stale: bool,
+    /// Its words.
+    pub text: String,
+    /// The thread it replies in (its root's seq), 0 for the chat.
+    pub thread: i64,
+}
+
+impl From<core_talk::Later> for TalkLater {
+    fn from(l: core_talk::Later) -> Self {
+        TalkLater { id: l.id, at_ms: l.at_ms, stale: l.stale, text: l.text, thread: l.thread }
     }
 }
 
@@ -1006,6 +1031,38 @@ impl Talk {
     /// Mutes a room for the person (Hearth keeps it: every device) or not.
     pub async fn set_muted(&self, room_id: i64, on: bool) -> Result<(), CoreError> {
         self.check(self.inner.set_muted(room_id, on).await)
+    }
+
+    /// Seals words now and has Hearth send them at `at_ms` (Unix ms);
+    /// `thread`: the thread's root seq, 0 for the chat.
+    pub async fn schedule(&self, room_id: i64, text: String, at_ms: i64, thread: i64) -> Result<TalkLater, CoreError> {
+        Ok(self.check(self.inner.schedule(room_id, &text, at_ms, thread).await)?.into())
+    }
+
+    /// The person's messages to send later in a chat, soonest first.
+    pub async fn scheduled(&self, room_id: i64) -> Result<Vec<TalkLater>, CoreError> {
+        Ok(self.check(self.inner.scheduled(room_id).await)?.into_iter().map(Into::into).collect())
+    }
+
+    /// Gives one new words (sealed again) or a new time, or both.
+    pub async fn edit_later(
+        &self,
+        room_id: i64,
+        id: i64,
+        text: Option<String>,
+        at_ms: Option<i64>,
+    ) -> Result<(), CoreError> {
+        self.check(self.inner.edit_later(room_id, id, text, at_ms).await)
+    }
+
+    /// Sends one at once.
+    pub async fn send_later_now(&self, room_id: i64, id: i64) -> Result<(), CoreError> {
+        self.check(self.inner.send_later_now(room_id, id).await)
+    }
+
+    /// Deletes one.
+    pub async fn delete_later(&self, room_id: i64, id: i64) -> Result<(), CoreError> {
+        self.check(self.inner.delete_later(room_id, id).await)
     }
 
     /// The chat's members, from Hearth.
