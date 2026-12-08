@@ -279,7 +279,7 @@ class FilesModel(
             WebKind.Pdf -> opening.tryEmit(Opening.Pdf(e))
             WebKind.Book -> opening.tryEmit(Opening.Book(e))
             WebKind.Office, WebKind.Typst -> WebKind.path(e)?.let { opening.tryEmit(Opening.Web(it, e.name)) }
-            null -> fetch(e) { Opening.View(e, it) }
+            null -> if (Opening.isSvg(e)) fetch(e) { Opening.Svg(e, it) } else fetch(e) { Opening.View(e, it) }
         }
     }
 

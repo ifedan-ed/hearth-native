@@ -24,6 +24,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -401,12 +402,15 @@ class CopilotFlowTest {
     /**
      * An SVG the Copilot writes as a file: its card shows the drawing,
      * never its code, a tap shows it larger; confirmed, Open opens the
-     * file over its folder in Files (Android's viewer for it), never the
-     * file as a folder ("That is not a folder", build 24).
+     * file over its folder in Files, never the file as a folder ("That is
+     * not a folder", build 24), in the app's own picture viewer (Android's
+     * photo viewer drew a broken picture, build 25): zoomed by a double
+     * tap, Share and Download there. From its row in Files it opens there
+     * too.
      */
     @Test
     fun aDrawingShownAndOpenOpensTheFile() {
-        Device.launch().use { scenario ->
+        Device.launch().use {
             compose.until("login")
             compose.password("demo", "demo")
             compose.until("home")
@@ -429,14 +433,29 @@ class CopilotFlowTest {
             Device.shot("copilot-drawing-done")
             compose.onNodeWithTag("copilot-proposal-open").press()
             copilotLeft()
-            // The file went to its viewer (another app, when the device
-            // has one for it); back in the app, Files is at its folder.
-            Thread.sleep(3_000)
-            Device.screencap("copilot-drawing-opened")
-            Device.backToApp(scenario)
+            // The drawing in the app's own viewer, never another app's.
+            compose.until("svg-viewer-picture")
+            compose.until("svg-viewer-share")
+            compose.until("svg-viewer-download")
+            Thread.sleep(1_500)
+            Device.shot("copilot-drawing-viewer")
+            compose.onNodeWithTag("svg-viewer-picture").performTouchInput { doubleClick(center) }
+            Thread.sleep(1_500)
+            Device.shot("copilot-drawing-viewer-zoomed")
+            compose.onNodeWithTag("svg-viewer-close").performClick()
+            compose.waitUntil(WAIT) { !shown("svg-viewer") }
+            // Behind it, Files at its folder.
             compose.row("Sketch.svg")
             check(compose.onAllNodes(hasText("That is not a folder")).fetchSemanticsNodes().isEmpty()) { "Open treated the file as a folder" }
             Device.shot("copilot-drawing-its-folder")
+            // From its row: the same viewer; Back closes it.
+            compose.onNodeWithTag("row:Sketch.svg").performClick()
+            compose.until("svg-viewer-picture")
+            Thread.sleep(1_500)
+            Device.shot("files-svg-viewer")
+            Device.readShell("input keyevent KEYCODE_BACK")
+            compose.waitUntil(WAIT) { !shown("svg-viewer") }
+            compose.row("Sketch.svg")
         }
     }
 
