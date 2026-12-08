@@ -217,7 +217,7 @@ public final class FakeTalk: TalkService, @unchecked Sendable {
         lock.withLock {
             var list = added[roomId] ?? (chats[roomId]?.peer.map { [$0] } ?? [])
             for id in userIds where !list.contains(where: { $0.userId == id }) {
-                if let p = Self.people.first(where: { $0.userId == id }) { list.append(p) }
+                if let p = Samples.people.first(where: { $0.userId == id }) { list.append(p) }
             }
             added[roomId] = list
             chats[roomId] = chats[roomId]?.with(members: UInt32(list.count + 1))

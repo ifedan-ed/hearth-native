@@ -427,7 +427,7 @@ struct DetailsTests {
         await d.setAbout(name: "Book club", description: "")
         #expect(d.chat?.name == "Book club")
         let before = d.members.count
-        let newcomer = FakeTalk.people.first { p in !d.members.contains { $0.userId == p.userId } }!
+        let newcomer = Samples.people.first { p in !d.members.contains { $0.userId == p.userId } }!
         await d.add(newcomer)
         #expect(d.members.count == before + 1)
         await d.remove(d.members.first { $0.userId == newcomer.userId }!)
