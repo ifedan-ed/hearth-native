@@ -60,23 +60,54 @@ pub struct Run {
     seen: Mutex<u64>,
 }
 
-/// What a turn is.
-pub enum Ask {
-    /// A question after the last answer this device shows (`seen`: that
-    /// answer's run; 0: none yet). Hearth puts it after the newest answer
-    /// at or below `seen`, so a question from a device that was behind
-    /// (another device asked meanwhile) goes on the chat, never beside
-    /// it; the settled chat read afterwards shows both.
-    Send {
-        /// The question.
-        text: String,
-        /// The model to answer with (empty: the person's).
-        model: String,
-        /// Attachments' ids.
-        attachments: Vec<i64>,
+/// Where a question goes in its chat.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Place {
+    /// After the last answer this device shows (`seen`: that answer's run;
+    /// 0: none yet). Hearth puts it after the newest answer at or below
+    /// `seen`, so a question from a device that was behind (another device
+    /// asked meanwhile) goes on the chat, never beside it; the settled
+    /// chat read afterwards shows both.
+    End {
         /// The last answer's run shown.
         seen: i64,
     },
+    /// After this answer, though later turns follow it (Branch from here):
+    /// a new branch from that point.
+    After {
+        /// The answer's run.
+        run: i64,
+    },
+    /// A new version of this question (Edit), answered anew; the earlier
+    /// version and what followed it stay a version away.
+    Edit {
+        /// The question's message id.
+        message: i64,
+    },
+}
+
+/// A question as the person sends it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Question {
+    /// Its words.
+    pub text: String,
+    /// The model to answer with (empty: the person's).
+    pub model: String,
+    /// Attachments' ids.
+    pub attachments: Vec<i64>,
+    /// Whether the image model may make pictures for it (the composer's
+    /// switch); none: the person's setting.
+    pub pictures: Option<bool>,
+    /// A new chat's folder (0: none); a chat that exists keeps its own.
+    pub folder: i64,
+    /// Where it goes.
+    pub place: Place,
+}
+
+/// What a turn is.
+pub enum Ask {
+    /// A question.
+    Send(Question),
     /// The question of turn `cut` answered again.
     Again {
         /// Its message id.
@@ -119,18 +150,28 @@ impl Copilot {
     ) -> Result<Arc<Run>, Error> {
         let chat = thread.id;
         let (stream, live) = match ask {
-            Ask::Send { text, model, attachments, seen } => {
+            Ask::Send(q) => {
                 let key: String = (0..16).map(|_| format!("{:x}", rand::random::<u8>() & 15)).collect();
+                let positive = |n: i64| Some(n).filter(|n| *n > 0);
+                let (seen, after, edit) = match q.place {
+                    Place::End { seen } => (positive(seen), None, None),
+                    Place::After { run } => (None, positive(run), None),
+                    Place::Edit { message } => (None, None, positive(message)),
+                };
                 let body = hearth_core_api::types::CopilotSendInputBody {
                     chat,
-                    text: text.clone(),
+                    text: q.text.clone(),
                     key: Some(key),
-                    model: Some(model).filter(|m| !m.is_empty()),
-                    attachments: Some(attachments).filter(|a| !a.is_empty()),
-                    seen: Some(seen).filter(|a| *a > 0),
+                    model: Some(q.model).filter(|m| !m.is_empty()),
+                    attachments: Some(q.attachments).filter(|a| !a.is_empty()),
+                    pictures: q.pictures,
+                    folder: if chat == 0 { positive(q.folder) } else { None },
+                    seen,
+                    after,
+                    edit,
                     ..Default::default()
                 };
-                (api.copilot_send(&body).await?, turn::start_live(cut, &text, None))
+                (api.copilot_send(&body).await?, turn::start_live(cut, &q.text, None))
             }
             Ask::Again { message, model } => {
                 let t = thread.turns.get(cut).ok_or_else(|| Error::Internal("no such turn".into()))?;

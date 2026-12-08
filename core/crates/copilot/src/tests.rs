@@ -4,7 +4,7 @@
 //! cache; and the citation order on Hearth's own cases.
 
 use super::*;
-use crate::run::{Ask, Snapshot};
+use crate::run::{Ask, Place, Question, Snapshot};
 use crate::view::{Part, ResultKind, StepIcon, SummaryRow, turn_view};
 use hearth_core_api::AppId;
 use hearth_core_api::types::TurnEvent;
@@ -59,8 +59,13 @@ async fn drain(run: &Run) -> Vec<Snapshot> {
     out
 }
 
+/// A plain question going to `place`.
+fn question(text: &str, place: Place) -> Question {
+    Question { text: text.into(), model: String::new(), attachments: vec![], pictures: None, folder: 0, place }
+}
+
 fn send(text: &str) -> Ask {
-    Ask::Send { text: text.into(), model: String::new(), attachments: vec![], seen: 0 }
+    Ask::Send(question(text, Place::End { seen: 0 }))
 }
 
 #[test]
@@ -327,8 +332,7 @@ async fn a_question_names_the_answer_seen_not_where_it_goes() {
     let thread = Thread { id: 994, ..turn::from_chat(&serde_json::from_value(fixture("chat-files.json")).unwrap()) };
     assert_eq!(run::seen(&thread), 1021);
     assert_eq!(run::seen(&Thread::default()), 0);
-    let ask =
-        Ask::Send { text: "And then?".into(), model: String::new(), attachments: vec![], seen: run::seen(&thread) };
+    let ask = Ask::Send(question("And then?", Place::End { seen: run::seen(&thread) }));
     let r = cp.start(&api, &thread, thread.turns.len(), ask).await.unwrap();
     drain(&r).await;
     let sent: Vec<serde_json::Value> = server

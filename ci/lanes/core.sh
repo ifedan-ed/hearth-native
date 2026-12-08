@@ -33,6 +33,14 @@ if [ "${HN_LOCK:-}" = 1 ]; then
   cp Cargo.lock "$out/Cargo.lock"
 fi
 [ -d ../.engine/pdfcraft/crates ] || { echo "no PDF engine at .engine/pdfcraft: run ci/pdf-engine.sh unpack" >&2; exit 1; }
+# HN_FMT=write: format the core and hand its Rust sources back in
+# $HN_OUT/fmt.tar (unpack it over core/ on a machine with no cargo), then
+# go on with the checks.
+if [ "${HN_FMT:-}" = write ]; then
+  step formatting written
+  cargo fmt --all
+  find crates -name '*.rs' -print0 | tar -cf "$out/fmt.tar" --null -T -
+fi
 step formatting
 cargo fmt --all --check
 step clippy

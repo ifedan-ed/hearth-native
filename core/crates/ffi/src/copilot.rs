@@ -1,13 +1,19 @@
 //! The Copilot part of the interface: the chats and a chat's turns (from
-//! the device first), a turn as it streams ([`CopilotRun`]), the person's
-//! Show steps and the models, files attached from Files, the results'
-//! bytes. Records only; the logic is hearth-core-copilot's.
+//! the device first) with their history (folders, projects, search,
+//! rename, pin, move, archive, share), a turn as it streams
+//! ([`CopilotRun`]: a question, an edit, a branch, an answer again, gone
+//! on with, a proposal decided), the versions shown, the person's Copilot
+//! settings and the models, files attached from Files or the device, what
+//! the Copilot made (cards, saving, downloads), an answer saved or read
+//! aloud. Records only; the logic is hearth-core-copilot's.
 
 use super::{CoreError, Hearth};
 use hearth_core_api::Client;
 use hearth_core_copilot::markdown::{Block, BlockKind, Span};
-use hearth_core_copilot::run::{Ask, Snapshot};
-use hearth_core_copilot::view::{self, Part, ResultKind, StepIcon, SummaryRow};
+use hearth_core_copilot::chats::{Change, Show};
+use hearth_core_copilot::made::{MadeKind, Saved};
+use hearth_core_copilot::run::{Ask, Place, Question, Snapshot};
+use hearth_core_copilot::view::{self, Part, Position, ResultKind, StepIcon, SummaryRow};
 use hearth_core_copilot::{self as core_copilot, Thread};
 use std::sync::{Arc, Weak};
 
@@ -32,6 +38,81 @@ pub struct CopilotChat {
     pub pinned: bool,
     /// Last changed, Unix milliseconds.
     pub updated_ms: i64,
+    /// The chat folder it is in (0: none).
+    pub folder: i64,
+    /// Its shared link's token (empty: not shared).
+    pub share: String,
+}
+
+fn chat_out(r: hearth_core_store::CopilotChatRow) -> CopilotChat {
+    CopilotChat { id: r.id, title: r.title, pinned: r.pinned, updated_ms: r.updated, folder: r.folder, share: r.share }
+}
+
+/// A chat a search found.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct CopilotFound {
+    /// The chat.
+    pub chat: CopilotChat,
+    /// The words around what matched, the match marked `<<like this>>`
+    /// (empty: the title matched).
+    pub snippet: String,
+}
+
+/// A chat folder; a project when it has instructions or files.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct CopilotFolder {
+    /// Hearth's id.
+    pub id: i64,
+    /// Its name.
+    pub name: String,
+    /// The project's instructions (empty: none).
+    pub instructions: String,
+    /// The project's files.
+    pub files: Vec<CopilotProjectFile>,
+}
+
+/// A file a project names.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct CopilotProjectFile {
+    /// Its id in Files.
+    pub id: i64,
+    /// Its name.
+    pub name: String,
+    /// Its path in Files.
+    pub path: String,
+}
+
+fn folders_out(f: Vec<hearth_core_copilot::chats::Folder>) -> Vec<CopilotFolder> {
+    f.into_iter()
+        .map(|f| CopilotFolder {
+            id: f.id,
+            name: f.name,
+            instructions: f.instructions,
+            files: f.files.into_iter().map(|(id, name, path)| CopilotProjectFile { id, name, path }).collect(),
+        })
+        .collect()
+}
+
+/// A change to a chat (none: as it is).
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct CopilotChatChange {
+    /// A new title.
+    pub title: Option<String>,
+    /// Pinned or not.
+    pub pinned: Option<bool>,
+    /// The folder to put it in (0: out of any folder).
+    pub folder: Option<i64>,
+    /// Archived or not.
+    pub archived: Option<bool>,
+}
+
+/// A chat someone shared by link, read only.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct CopilotShared {
+    /// Its turns.
+    pub thread: CopilotThread,
+    /// Whose it is.
+    pub owner: String,
 }
 
 /// How a chat shows an answer's steps (Settings' Show steps; Hearth's
@@ -99,6 +180,135 @@ impl From<core_copilot::Prefs> for CopilotPrefs {
     }
 }
 
+/// The person's whole Copilot settings (Settings > Copilot), as Hearth
+/// keeps them; the web's settings page shows the same.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct CopilotSetup {
+    /// The Copilot is on for the person.
+    pub available: bool,
+    /// The model answering by default (`instance`: the organisation's).
+    pub model: String,
+    /// The organisation's model.
+    pub default_model: String,
+    /// The models one may choose.
+    pub models: Vec<String>,
+    /// The image model may make pictures.
+    pub make_pictures: bool,
+    /// The image model (`instance`: the organisation's).
+    pub image_model: String,
+    /// The organisation's image model (empty: none offered).
+    pub default_image_model: String,
+    /// The image models one may choose.
+    pub image_models: Vec<String>,
+    /// Web search on for the person.
+    pub web_search: bool,
+    /// The organisation turned web search on.
+    pub web_search_possible: bool,
+    /// Show steps.
+    pub steps: CopilotSteps,
+    /// Instructions given in every chat.
+    pub instructions: String,
+    /// The Copilot remembers things between chats.
+    pub memory_on: bool,
+    /// What it remembers.
+    pub memory: String,
+    /// The read-aloud model (`reader`: the person's Reader voice).
+    pub voice_model: String,
+    /// The voice.
+    pub voice: String,
+    /// The Copilot may use Mail.
+    pub mail: bool,
+    /// It may use Files.
+    pub files: bool,
+    /// It may use Calendar, contacts and tasks.
+    pub calendar: bool,
+    /// It may use Notes.
+    pub notes: bool,
+    /// It drafts replies to new mail.
+    pub draft_replies: bool,
+}
+
+fn setup_out(s: hearth_core_api::types::CopilotSettings) -> CopilotSetup {
+    CopilotSetup {
+        available: s.available,
+        model: s.model,
+        default_model: s.default_model,
+        models: s.models,
+        make_pictures: s.make_pictures,
+        image_model: s.image_model,
+        default_image_model: s.default_image_model,
+        image_models: s.image_models,
+        web_search: s.web_search,
+        web_search_possible: s.web_search_possible,
+        steps: CopilotSteps::of(&s.steps),
+        instructions: s.instructions,
+        memory_on: s.memory_on,
+        memory: s.memory,
+        voice_model: s.voice_model,
+        voice: s.voice,
+        mail: s.mail,
+        files: s.files,
+        calendar: s.calendar,
+        notes: s.notes,
+        draft_replies: s.draft_replies,
+    }
+}
+
+/// A change to the settings (none: as it is); each applies from the next
+/// question.
+#[derive(Debug, Clone, PartialEq, Default, uniffi::Record)]
+pub struct CopilotSetupChange {
+    /// The model (`instance`: the organisation's).
+    pub model: Option<String>,
+    /// Make pictures.
+    pub make_pictures: Option<bool>,
+    /// The image model (`instance`: the organisation's).
+    pub image_model: Option<String>,
+    /// Web search.
+    pub web_search: Option<bool>,
+    /// Show steps.
+    pub steps: Option<CopilotSteps>,
+    /// Instructions.
+    pub instructions: Option<String>,
+    /// Use memory.
+    pub memory_on: Option<bool>,
+    /// What it remembers (empty: forget everything).
+    pub memory: Option<String>,
+    /// The read-aloud model (`reader`: the person's Reader voice).
+    pub voice_model: Option<String>,
+    /// The voice.
+    pub voice: Option<String>,
+    /// May use Mail.
+    pub mail: Option<bool>,
+    /// May use Files.
+    pub files: Option<bool>,
+    /// May use Calendar, contacts and tasks.
+    pub calendar: Option<bool>,
+    /// May use Notes.
+    pub notes: Option<bool>,
+    /// Draft replies to new mail.
+    pub draft_replies: Option<bool>,
+}
+
+/// A read-aloud model with its voices (the Reader's, Hearth's
+/// `/reader/models`).
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct CopilotVoiceModel {
+    /// Its name.
+    pub name: String,
+    /// Its voices.
+    pub voices: Vec<CopilotVoice>,
+}
+
+/// A voice.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct CopilotVoice {
+    /// Hearth's id.
+    pub id: String,
+    /// Its name as shown.
+    pub label: String,
+}
+
 /// A file attached to the next question.
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct CopilotAttachment {
@@ -110,15 +320,84 @@ pub struct CopilotAttachment {
     pub kind: String,
 }
 
-/// A presentation's, report's or infographic's state.
+/// A presentation's, report's or infographic's state, as the card shows
+/// it.
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct CopilotMade {
     /// Its title.
     pub title: String,
     /// `building`, `done` or `failed`.
     pub status: String,
+    /// The card's one line of state.
+    pub line: String,
     /// The file it was saved as (0: not saved).
     pub saved: i64,
+    /// The person's own (Save and the theme only then).
+    pub mine: bool,
+    /// The slides (sources last) or sections.
+    pub parts: Vec<CopilotMadePart>,
+    /// A presentation's theme now.
+    pub theme: String,
+    /// The themes it may switch to.
+    pub themes: Vec<CopilotTheme>,
+    /// An infographic's width (its picture's shape).
+    pub width: f64,
+    /// An infographic's height.
+    pub height: f64,
+}
+
+/// A slide or a section.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct CopilotMadePart {
+    /// Its title.
+    pub title: String,
+    /// Written.
+    pub ready: bool,
+    /// A slide's version (names its picture).
+    pub version: String,
+    /// A section's first words or what it holds.
+    pub detail: String,
+}
+
+/// A presentation theme.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct CopilotTheme {
+    /// Hearth's id.
+    pub id: String,
+    /// Its name.
+    pub name: String,
+}
+
+fn made_out(m: hearth_core_copilot::made::Made) -> CopilotMade {
+    CopilotMade {
+        title: m.title,
+        status: m.status,
+        line: m.line,
+        saved: m.saved,
+        mine: m.mine,
+        parts: m
+            .parts
+            .into_iter()
+            .map(|p| CopilotMadePart { title: p.title, ready: p.ready, version: p.version, detail: p.detail })
+            .collect(),
+        theme: m.theme,
+        themes: m.themes.into_iter().map(|t| CopilotTheme { id: t.id, name: t.name }).collect(),
+        width: m.width,
+        height: m.height,
+    }
+}
+
+/// A file saved to Files.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct CopilotSaved {
+    /// Its id in Files.
+    pub id: i64,
+    /// Its path.
+    pub path: String,
+}
+
+fn saved_out(s: Saved) -> CopilotSaved {
+    CopilotSaved { id: s.id, path: s.path }
 }
 
 /// A source an answer cites.
@@ -240,6 +519,13 @@ fn block_out(b: Block) -> MdBlock {
     }
 }
 
+/// An answer's Markdown as the pieces Read aloud says, in order (no code,
+/// no citation numbers; cut at sentence ends).
+#[uniffi::export]
+pub fn copilot_speech_pieces(markdown: String) -> Vec<String> {
+    core_copilot::speech::pieces(&core_copilot::speech::speakable(&markdown))
+}
+
 /// The Markdown of `text` as blocks (no citations): for text the apps
 /// show that is not an answer (a proposal's Markdown field).
 #[uniffi::export]
@@ -356,6 +642,8 @@ pub struct CopilotField {
     pub label: String,
     /// Its value.
     pub value: String,
+    /// A document's Markdown, drawn formatted at the card's width.
+    pub markdown: bool,
 }
 
 /// A proposal waiting for the person.
@@ -363,6 +651,10 @@ pub struct CopilotField {
 pub struct CopilotProposal {
     /// Hearth's id.
     pub id: i64,
+    /// The tool proposing it (`edit_file`, `edit_space_page`: its
+    /// "Changes" field is a unified diff; `write_svg`: its "Drawing" an
+    /// SVG picture).
+    pub tool: String,
     /// What will be done.
     pub summary: String,
     /// `pending`, `done`, `declined`, `failed`.
@@ -449,14 +741,37 @@ fn part_out(p: Part) -> CopilotPart {
         Part::Action(a) => CopilotPart::Proposal {
             proposal: CopilotProposal {
                 id: a.id,
+                tool: a.tool,
                 summary: a.summary,
                 state: a.state,
-                fields: a.fields.into_iter().map(|(label, value)| CopilotField { label, value }).collect(),
+                fields: a
+                    .fields
+                    .into_iter()
+                    .map(|f| CopilotField { label: f.label, value: f.value, markdown: f.markdown })
+                    .collect(),
                 result: a.result,
                 link: a.link,
             },
         },
     }
+}
+
+/// Where a question's version or an answer is among its siblings ("2 /
+/// 3"), and the ids the arrows go to (0: none that way).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+pub struct CopilotPosition {
+    /// From 1.
+    pub at: u32,
+    /// How many.
+    pub of: u32,
+    /// The previous one's id (0: none).
+    pub prev: i64,
+    /// The next one's id (0: none).
+    pub next: i64,
+}
+
+fn position_out(p: Position) -> CopilotPosition {
+    CopilotPosition { at: p.at, of: p.of, prev: p.prev, next: p.next }
 }
 
 /// A turn as drawn.
@@ -466,8 +781,22 @@ pub struct CopilotTurn {
     pub key: i64,
     /// The question.
     pub question: String,
-    /// The names of the files attached to it.
-    pub attachments: Vec<String>,
+    /// The files attached to it.
+    pub attachments: Vec<CopilotAttachment>,
+    /// The question's versions (edits), when it has more than one; the
+    /// arrows go to a message id.
+    pub versions: Option<CopilotPosition>,
+    /// The question's answers, when it has more than one; the arrows go to
+    /// a run.
+    pub answers: Option<CopilotPosition>,
+    /// The model that answered (empty: not yet named).
+    pub model: String,
+    /// When its first word came, milliseconds (0: not known).
+    pub first_ms: i64,
+    /// The answer was stopped.
+    pub stopped: bool,
+    /// Why the answer failed, in Hearth's words (empty: it did not).
+    pub failed: String,
     /// What is drawn under it, in order.
     pub parts: Vec<CopilotPart>,
     /// While written and no words show at its end: the live line.
@@ -488,7 +817,17 @@ fn turn_out(v: view::TurnView) -> CopilotTurn {
     CopilotTurn {
         key: v.key,
         question: v.question,
-        attachments: v.attachments,
+        attachments: v
+            .attachments
+            .into_iter()
+            .map(|a| CopilotAttachment { id: a.id, name: a.name, kind: a.kind })
+            .collect(),
+        versions: v.versions.map(position_out),
+        answers: v.answers.map(position_out),
+        model: v.model,
+        first_ms: v.first_ms,
+        stopped: v.stopped,
+        failed: v.failed,
         parts: v.parts.into_iter().map(part_out).collect(),
         working: v.working,
         summary: v.summary.into_iter().map(row_out).collect(),
@@ -553,6 +892,28 @@ fn update_out(s: Snapshot) -> CopilotUpdate {
         finished: s.finished,
         thread: s.settled.as_ref().map(thread_out),
     }
+}
+
+/// A question as the composer sends it.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct CopilotQuestion {
+    /// Its words.
+    pub text: String,
+    /// The model (empty: the person's).
+    pub model: String,
+    /// Attachments' ids.
+    pub attachments: Vec<i64>,
+    /// The image model may make pictures for it (none: the person's
+    /// setting).
+    pub pictures: Option<bool>,
+    /// A new chat's folder (0: none).
+    pub folder: i64,
+    /// Edit: the turn (its key) whose question this is a new version of
+    /// (0: none).
+    pub edit: i64,
+    /// Branch from here: the turn (its key) whose answer this follows (0:
+    /// the chat's end).
+    pub after: i64,
 }
 
 /// A turn being written.
@@ -648,7 +1009,7 @@ impl Copilot {
             .inner
             .chats(limit as i64, offset as i64)?
             .into_iter()
-            .map(|r| CopilotChat { id: r.id, title: r.title, pinned: r.pinned, updated_ms: r.updated })
+            .map(chat_out)
             .collect())
     }
 
@@ -735,29 +1096,275 @@ impl Copilot {
         Ok(self.check(r)?.to_string_lossy().into_owned())
     }
 
-    /// A presentation's, report's or infographic's state.
+    /// A presentation's, report's or infographic's state (`kind`:
+    /// `presentation`, `report`, `infographic`).
     pub async fn made(&self, kind: String, key: String) -> Result<CopilotMade, CoreError> {
-        let r = self.inner.made(&self.api, &kind, &key).await;
-        let m = self.check(r)?;
-        Ok(CopilotMade { title: m.title, status: m.status, saved: m.saved })
+        let k = MadeKind::of(&kind)?;
+        let r = self.inner.made(&self.api, k, &key).await;
+        Ok(made_out(self.check(r)?))
     }
 
-    /// Sends a question in chat `chat` (0: a new chat) after its last
-    /// turn (Hearth's newest, if another device asked meanwhile). A
+    /// Saves a presentation, report or infographic to Files.
+    pub async fn save_made(&self, kind: String, key: String) -> Result<CopilotSaved, CoreError> {
+        let k = MadeKind::of(&kind)?;
+        let r = self.inner.save_made(&self.api, k, &key).await;
+        Ok(saved_out(self.check(r)?))
+    }
+
+    /// Switches a presentation to another theme.
+    pub async fn retheme(&self, key: String, theme: String) -> Result<CopilotMade, CoreError> {
+        let r = self.inner.retheme(&self.api, &key, &theme).await;
+        Ok(made_out(self.check(r)?))
+    }
+
+    /// A presentation's slide `n` (from 1) as an SVG file on the device.
+    pub async fn slide(&self, key: String, n: u32, version: String) -> Result<String, CoreError> {
+        let r = self.inner.slide(&self.api, &key, n, &version).await;
+        Ok(self.check(r)?.to_string_lossy().into_owned())
+    }
+
+    /// An infographic's poster as an SVG file on the device.
+    pub async fn poster(&self, key: String) -> Result<String, CoreError> {
+        let r = self.inner.poster(&self.api, &key).await;
+        Ok(self.check(r)?.to_string_lossy().into_owned())
+    }
+
+    /// A made thing's download (.pptx, .docx, the poster) as a file on the
+    /// device named after `title`, for the share sheet.
+    pub async fn made_file(&self, kind: String, key: String, title: String) -> Result<String, CoreError> {
+        let k = MadeKind::of(&kind)?;
+        let r = self.inner.made_file(&self.api, k, &key, &title).await;
+        Ok(self.check(r)?.to_string_lossy().into_owned())
+    }
+
+    /// A picture's full file on the device named after `title`, for the
+    /// share sheet.
+    pub async fn picture_file(&self, key: String, title: String) -> Result<String, CoreError> {
+        let r = self.inner.picture_file(&self.api, &key, &title).await;
+        Ok(self.check(r)?.to_string_lossy().into_owned())
+    }
+
+    /// Saves a picture the Copilot made to Files.
+    pub async fn save_picture(&self, key: String) -> Result<CopilotSaved, CoreError> {
+        let r = self.inner.save_picture(&self.api, &key).await;
+        Ok(saved_out(self.check(r)?))
+    }
+
+    /// Saves a page the Copilot made to Files.
+    pub async fn save_page(&self, key: String) -> Result<CopilotSaved, CoreError> {
+        let r = self.inner.save_page(&self.api, &key).await;
+        Ok(saved_out(self.check(r)?))
+    }
+
+    /// Uploads a file of the device (`path`; a photo, a document) to
+    /// attach to the next question, kept in Files' "Copilot uploads".
+    pub async fn upload(&self, path: String, name: String, mime: String) -> Result<CopilotAttachment, CoreError> {
+        let r = self.inner.upload(&self.api, std::path::Path::new(&path), &name, &mime).await;
+        let a = self.check(r)?;
+        Ok(CopilotAttachment { id: a.id, name: a.name, kind: a.kind })
+    }
+
+    /// An attached picture's preview (longest side `side` pixels) as a
+    /// file on the device.
+    pub async fn preview(&self, attachment: i64, side: u32) -> Result<String, CoreError> {
+        let r = self.inner.preview(&self.api, attachment, side).await;
+        Ok(self.check(r)?.to_string_lossy().into_owned())
+    }
+
+    /// Saves an answer (its run) with its sources to the top of Files as
+    /// `md`, `pdf`, `docx`, `pptx` or `xlsx`.
+    pub async fn save_answer(&self, chat: i64, run: i64, format: String) -> Result<CopilotSaved, CoreError> {
+        let r = self.inner.save_answer(&self.api, chat, run, &format).await;
+        Ok(saved_out(self.check(r)?))
+    }
+
+    /// A piece of an answer spoken in the person's voice: an audio file on
+    /// the device.
+    pub async fn speech(&self, text: String) -> Result<String, CoreError> {
+        let r = self.inner.speech(&self.api, &text).await;
+        Ok(self.check(r)?.to_string_lossy().into_owned())
+    }
+
+    /// An answer's text with its numbered sources under it, for Copy (the
+    /// web's: "Sources" then "[n] title, where <address>").
+    pub fn answer_copy(&self, text: String, cited: Vec<CopilotSource>) -> String {
+        let origin = self.api.origin();
+        let refs: Vec<String> = cited
+            .iter()
+            .map(|s| {
+                let at = if s.link.is_empty() {
+                    String::new()
+                } else if s.link.starts_with('/') {
+                    format!(" <{origin}{}>", s.link)
+                } else {
+                    format!(" <{}>", s.link)
+                };
+                let detail = if s.detail.is_empty() { String::new() } else { format!(", {}", s.detail) };
+                format!("[{}] {}{detail}{at}", s.n, s.title)
+            })
+            .collect();
+        if refs.is_empty() { text } else { format!("{text}\n\nSources\n{}", refs.join("\n")) }
+    }
+
+    /// The person's whole settings, from Hearth.
+    pub async fn setup(&self) -> Result<CopilotSetup, CoreError> {
+        let r = self.api.me_copilot().await.map_err(core_copilot::Error::from);
+        Ok(setup_out(self.check(r)?))
+    }
+
+    /// Changes the settings; the composer's model and Show steps follow.
+    pub async fn set_setup(&self, change: CopilotSetupChange) -> Result<CopilotSetup, CoreError> {
+        let body = hearth_core_api::types::CopilotChange {
+            model: change.model,
+            make_pictures: change.make_pictures,
+            image_model: change.image_model,
+            web_search: change.web_search,
+            steps: change.steps.map(|s| s.hearth().to_string()),
+            instructions: change.instructions,
+            memory_on: change.memory_on,
+            memory: change.memory,
+            voice_model: change.voice_model,
+            voice: change.voice,
+            mail: change.mail,
+            files: change.files,
+            calendar: change.calendar,
+            notes: change.notes,
+            draft_replies: change.draft_replies,
+        };
+        let r = self.api.me_copilot_set(&body).await.map_err(core_copilot::Error::from);
+        let s = self.check(r)?;
+        // The kept settings (the composer's) follow.
+        let r = self.inner.refresh_prefs(&self.api).await;
+        self.check(r)?;
+        Ok(setup_out(s))
+    }
+
+    /// The read-aloud models and their voices.
+    pub async fn voices(&self) -> Result<Vec<CopilotVoiceModel>, CoreError> {
+        let r = self.api.reader_models().await.map_err(core_copilot::Error::from);
+        Ok(self
+            .check(r)?
+            .models
+            .into_iter()
+            .map(|m| CopilotVoiceModel {
+                name: m.name,
+                voices: m.voices.into_iter().map(|v| CopilotVoice { id: v.id, label: v.label }).collect(),
+            })
+            .collect())
+    }
+
+    /// Renames, pins, moves or archives a chat.
+    pub async fn change(&self, id: i64, change: CopilotChatChange) -> Result<CopilotChat, CoreError> {
+        let c = Change { title: change.title, pinned: change.pinned, folder: change.folder, archived: change.archived };
+        let r = self.inner.change(&self.api, id, c).await;
+        Ok(chat_out(self.check(r)?))
+    }
+
+    /// Shares a chat by link or stops sharing it; the chat carries the
+    /// link's token (the link is `<Hearth>/copilot/shared/<token>`).
+    pub async fn share(&self, id: i64, on: bool) -> Result<CopilotChat, CoreError> {
+        let r = self.inner.share(&self.api, id, on).await;
+        Ok(chat_out(self.check(r)?))
+    }
+
+    /// The address of a shared chat's link.
+    pub fn share_link(&self, token: String) -> String {
+        self.api.site_url(&format!("/copilot/shared/{token}"))
+    }
+
+    /// Searches the person's chats (the archive's when `archived`); empty
+    /// words list the archive.
+    pub async fn search(&self, words: String, archived: bool) -> Result<Vec<CopilotFound>, CoreError> {
+        let r = self.inner.search(&self.api, &words, archived).await;
+        Ok(self.check(r)?.into_iter().map(|f| CopilotFound { chat: chat_out(f.chat), snippet: f.snippet }).collect())
+    }
+
+    /// The chat folders as last read.
+    pub fn folders(&self) -> Result<Vec<CopilotFolder>, CoreError> {
+        Ok(folders_out(self.inner.folders()?))
+    }
+
+    /// The folders from Hearth, kept.
+    pub async fn refresh_folders(&self) -> Result<Vec<CopilotFolder>, CoreError> {
+        let r = self.inner.refresh_folders(&self.api).await;
+        Ok(folders_out(self.check(r)?))
+    }
+
+    /// Makes a folder.
+    pub async fn add_folder(&self, name: String) -> Result<Vec<CopilotFolder>, CoreError> {
+        let r = self.inner.add_folder(&self.api, &name).await;
+        Ok(folders_out(self.check(r)?))
+    }
+
+    /// Renames a folder.
+    pub async fn rename_folder(&self, id: i64, name: String) -> Result<Vec<CopilotFolder>, CoreError> {
+        let r = self.inner.rename_folder(&self.api, id, &name).await;
+        Ok(folders_out(self.check(r)?))
+    }
+
+    /// Deletes a folder; its chats stay.
+    pub async fn remove_folder(&self, id: i64) -> Result<Vec<CopilotFolder>, CoreError> {
+        let r = self.inner.remove_folder(&self.api, id).await;
+        Ok(folders_out(self.check(r)?))
+    }
+
+    /// Makes a folder a project or changes one (instructions, files of
+    /// Files by id).
+    pub async fn set_project(
+        &self,
+        id: i64,
+        instructions: String,
+        files: Vec<i64>,
+    ) -> Result<Vec<CopilotFolder>, CoreError> {
+        let r = self.inner.set_project(&self.api, id, &instructions, files).await;
+        Ok(folders_out(self.check(r)?))
+    }
+
+    /// Shows another version of a question (`message`) or another answer
+    /// (`run`; one of the two): the chat as Hearth shows it then.
+    pub async fn show(&self, chat: i64, message: i64, run: i64) -> Result<CopilotThread, CoreError> {
+        let to = if message > 0 { Show::Version(message) } else { Show::Answer(run) };
+        let r = self.inner.show(&self.api, chat, to).await;
+        Ok(thread_out(&self.check(r)?))
+    }
+
+    /// A chat someone shared by link (its token), read only.
+    pub async fn shared(&self, token: String) -> Result<CopilotShared, CoreError> {
+        let r = self.inner.shared(&self.api, &token).await;
+        let (t, owner) = self.check(r)?;
+        Ok(CopilotShared { thread: thread_out(&t), owner })
+    }
+
+    /// Sends a question in chat `chat` (0: a new chat, in `q.folder` when
+    /// it names one): at its end (after Hearth's newest answer, if another
+    /// device asked meanwhile), after turn `q.after`'s answer (Branch from
+    /// here), or as a new version of turn `q.edit`'s question (Edit). A
     /// refusal (the chat is busy, the Copilot is off) is the error, and
     /// the words go back to the field.
-    pub async fn send(
-        &self,
-        chat: i64,
-        text: String,
-        model: String,
-        attachments: Vec<i64>,
-    ) -> Result<Arc<CopilotRun>, CoreError> {
+    pub async fn send(&self, chat: i64, q: CopilotQuestion) -> Result<Arc<CopilotRun>, CoreError> {
         let t = if chat == 0 { Thread::default() } else { self.inner.thread(chat)?.unwrap_or_default() };
         let t = Thread { id: chat, ..t };
-        let seen = hearth_core_copilot::run::seen(&t);
-        let cut = t.turns.len();
-        self.start(&t, cut, Ask::Send { text, model, attachments, seen }).await
+        let at = |key: i64| {
+            t.turns.iter().position(|x| x.key == key).ok_or_else(|| CoreError::Internal { message: "no such turn".into() })
+        };
+        let (cut, place) = if q.edit != 0 {
+            (at(q.edit)?, Place::Edit { message: q.edit })
+        } else if q.after != 0 {
+            let i = at(q.after)?;
+            let run = t.turns[i].run().map(|r| r.id).ok_or_else(|| CoreError::Internal { message: "no run".into() })?;
+            (i + 1, Place::After { run })
+        } else {
+            (t.turns.len(), Place::End { seen: hearth_core_copilot::run::seen(&t) })
+        };
+        let question = Question {
+            text: q.text,
+            model: q.model,
+            attachments: q.attachments,
+            pictures: q.pictures,
+            folder: q.folder,
+            place,
+        };
+        self.start(&t, cut, Ask::Send(question)).await
     }
 
     /// A watch for turns made on the person's other devices (its stream

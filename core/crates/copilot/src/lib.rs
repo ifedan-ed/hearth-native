@@ -17,10 +17,13 @@
 //!   - turns made on the person's other devices heard of on Hearth's live
 //!     event stream (watch), so the chat open is read again.
 
+pub mod chats;
 pub mod citeorder;
+pub mod made;
 pub mod markdown;
 pub mod ready;
 pub mod run;
+pub mod speech;
 pub mod turn;
 pub mod view;
 pub mod watch;
@@ -74,17 +77,6 @@ pub struct Prefs {
 /// The device's setting holding [`Prefs`] (the store's settings table).
 const PREFS: &str = "copilot.prefs";
 
-/// A presentation, report or infographic as Hearth builds it.
-#[derive(Debug, Clone, PartialEq, Default)]
-pub struct Made {
-    /// Its title.
-    pub title: String,
-    /// `building`, `done` or `failed`.
-    pub status: String,
-    /// The file it was saved as (0: not saved).
-    pub saved: i64,
-}
-
 /// The account's Copilot on the device.
 pub struct Copilot {
     store: Arc<Store>,
@@ -128,7 +120,7 @@ impl Copilot {
         Ok(serde_json::from_str(&body).ok())
     }
 
-    fn keep(&self, t: &Thread) -> Result<(), Error> {
+    pub(crate) fn keep(&self, t: &Thread) -> Result<(), Error> {
         let body = serde_json::to_string(t).map_err(|e| Error::Internal(format!("thread: {e}")))?;
         Ok(self.store.copilot_put_thread(t.id, &body)?)
     }
@@ -212,6 +204,48 @@ impl Copilot {
         Ok(api.copilot_unattach(id).await?)
     }
 
+    /// Uploads a file of the device (a photo, a document) to attach to the
+    /// next question; Hearth keeps it in the person's "Copilot uploads"
+    /// folder. `mime` is the file's type as the system knows it (empty:
+    /// unknown).
+    pub async fn upload(
+        &self,
+        api: &Client,
+        file: &std::path::Path,
+        name: &str,
+        mime: &str,
+    ) -> Result<types::ChatAttachment, Error> {
+        let len = std::fs::metadata(file).map_err(|e| Error::Internal(format!("{}: {e}", file.display())))?.len();
+        let mut req = api.copilot_upload_request(Some(name));
+        let mime = if mime.is_empty() { "application/octet-stream" } else { mime };
+        req.headers.push(("Content-Type".into(), mime.to_string()));
+        let a = api.send_file(&req, file, 0, len).await?;
+        if let Some(e) = a.refusal() {
+            return Err(e.into());
+        }
+        Ok(a.decode("attachment")?)
+    }
+
+    /// An attached picture's small preview on the device (its longest side
+    /// `side` pixels), fetched once.
+    pub async fn preview(&self, api: &Client, attachment: i64, side: u32) -> Result<PathBuf, Error> {
+        let side = side.clamp(16, 1024);
+        let path = self.file(&format!("previews/{attachment}-{side}"))?;
+        if !path.exists() {
+            self.fetch(api, &api.copilot_attachment_preview_request(attachment, Some(side as i64), None), &path)
+                .await?;
+        }
+        Ok(path)
+    }
+
+    /// Saves an answer (run `run` of chat `chat`) with its sources to the
+    /// top of Files as `format`: `md`, `pdf`, `docx`, `pptx` or `xlsx`.
+    pub async fn save_answer(&self, api: &Client, chat: i64, run: i64, format: &str) -> Result<made::Saved, Error> {
+        let body = types::SaveAs { format: format.to_string(), ..Default::default() };
+        let s = api.copilot_answer_save(chat, run, &body).await?;
+        Ok(made::Saved { id: s.id, path: s.path })
+    }
+
     /// A page's HTML (make_page, edit_page), from the device when kept:
     /// a page's key names one version for good, so it is fetched once.
     pub async fn page(&self, api: &Client, key: &str) -> Result<String, Error> {
@@ -233,23 +267,8 @@ impl Copilot {
         Ok(path)
     }
 
-    /// A presentation's, report's or infographic's state on Hearth.
-    pub async fn made(&self, api: &Client, kind: &str, key: &str) -> Result<Made, Error> {
-        let v = match kind {
-            "presentation" => api.copilot_presentation(key).await?,
-            "report" => api.copilot_report(key).await?,
-            "infographic" => api.copilot_infographic(key).await?,
-            other => return Err(Error::Internal(format!("not a made thing: {other}"))),
-        };
-        Ok(Made {
-            title: v["title"].as_str().unwrap_or("").to_string(),
-            status: v["status"].as_str().unwrap_or("").to_string(),
-            saved: v["saved"].as_i64().unwrap_or(0),
-        })
-    }
-
     /// A file in the Copilot's folder, its folder made.
-    fn file(&self, name: &str) -> Result<PathBuf, Error> {
+    pub(crate) fn file(&self, name: &str) -> Result<PathBuf, Error> {
         let p = self.dir.join(name);
         if let Some(d) = p.parent() {
             std::fs::create_dir_all(d).map_err(|e| Error::Internal(format!("{}: {e}", d.display())))?;
@@ -259,7 +278,7 @@ impl Copilot {
 
     /// Fetches into `path` through a file beside it, so a cut download is
     /// never taken for the whole.
-    async fn fetch(
+    pub(crate) async fn fetch(
         &self,
         api: &Client,
         req: &hearth_core_api::RawRequest,
@@ -291,7 +310,7 @@ impl Copilot {
 
 /// A key as a file name (keys are letters, digits, `-` and `_` already;
 /// anything else is dropped so a key can never leave the folder).
-fn safe(key: &str) -> String {
+pub(crate) fn safe(key: &str) -> String {
     key.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_').collect()
 }
 
@@ -320,6 +339,8 @@ fn info_of(c: &types::Chat) -> types::ChatInfo {
         archived: c.archived,
         created_at: c.created_at.clone(),
         updated_at: c.updated_at.clone(),
+        folder: c.folder,
+        share: c.share.clone(),
         ..Default::default()
     }
 }
@@ -332,6 +353,8 @@ pub(crate) fn row_of(c: &types::ChatInfo) -> CopilotChatRow {
         pinned: c.pinned,
         created: millis(&c.created_at),
         updated: millis(&c.updated_at),
+        folder: c.folder.unwrap_or(0),
+        share: c.share.clone().unwrap_or_default(),
     }
 }
 
