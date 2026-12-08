@@ -113,6 +113,11 @@ pub struct Room {
     /// A Standard room (the server can read it), not an Encrypted one;
     /// fixed when the room was made.
     pub standard: bool,
+    /// The Copilot is in the room: in a Standard room, a message's menu
+    /// offers its draft of a reply (as the web's).
+    pub copilot: bool,
+    /// The person's messages to send later in the room.
+    pub scheduled: u32,
 }
 
 /// A quoted message.
@@ -174,6 +179,12 @@ pub struct Message {
     pub edited: bool,
     /// The person may delete it for everyone (their own, numbered).
     pub can_delete_for_everyone: bool,
+    /// A thread's root: its replies (0: no thread).
+    pub replies: u32,
+    /// The thread's replies the person has not read.
+    pub thread_unread: u32,
+    /// Pinned in the chat (for everyone in it).
+    pub pinned: bool,
 }
 
 impl Talk {
@@ -266,6 +277,8 @@ impl Talk {
             }),
             members: r.members.max(0) as u32,
             standard: r.standard,
+            copilot: r.copilot,
+            scheduled: r.scheduled.max(0) as u32,
         })
     }
 
@@ -305,25 +318,17 @@ impl Talk {
     fn page(&self, room: i64, before_seq: Option<i64>, limit: u32, ctx: &PageContext) -> Result<Vec<Message>> {
         let mut rows = self.store.talk_lines(room, before_seq, limit)?;
         rows.reverse();
-        let refs = self.store.talk_refs(room, &rows.iter().map(|m| m.seq).collect::<Vec<_>>())?;
-        let mut folds: HashMap<i64, Fold> = HashMap::new();
-        for x in &refs {
-            let o = self.open_row(x);
-            folds.entry(x.reference).or_default().take(x, o.payload.as_ref());
-        }
-        let mut out: Vec<Message> = rows
-            .iter()
-            .map(|m| {
-                let o = self.open_row(m);
-                self.numbered_view(m, o.payload.as_ref(), folds.get(&m.seq), ctx)
-            })
-            .collect();
+        let mut out = self.rows_view(room, &rows, ctx)?;
         if before_seq.is_none() {
-            let waiting = self.store.talk_outbox(Some(room))?;
+            // The chat's own sends; a thread's replies wait in the thread.
+            let waiting: Vec<_> = self
+                .store
+                .talk_outbox(Some(room))?
+                .into_iter()
+                .filter(|o| o.kind == kind::MESSAGE as i64 && o.reference == 0)
+                .collect();
             let skip = waiting.len().saturating_sub(limit as usize);
-            out.extend(
-                waiting.iter().skip(skip).filter(|o| o.kind == kind::MESSAGE as i64).map(|o| self.waiting_view(o, ctx)),
-            );
+            out.extend(waiting.iter().skip(skip).map(|o| self.waiting_view(o, ctx)));
             if out.len() > limit as usize {
                 out.drain(..out.len() - limit as usize);
             }
@@ -337,22 +342,65 @@ impl Talk {
             let ctx = self.page_context(room)?;
             return Ok(Some(self.waiting_view(&o, &ctx)));
         }
-        let Some(m) = self.store.talk_message_by_client(room, key)? else { return Ok(None) };
-        Ok(self.messages(room, Some(m.seq + 1), 1)?.into_iter().next())
+        let found = match self.store.talk_message_by_client(room, key)? {
+            Some(m) => Some(m),
+            // A pinned message or a media list's, older than the pages held.
+            None => self
+                .store
+                .talk_pins(room)?
+                .into_iter()
+                .map(|p| p.message)
+                .find(|m| m.client == key)
+                .or_else(|| self.held(room, key)),
+        };
+        let Some(m) = found else { return Ok(None) };
+        let ctx = self.page_context(room)?;
+        Ok(self.rows_view(room, &[m], &ctx)?.into_iter().next())
+    }
+
+    /// Numbered rows as the chat shows them, each with what names it
+    /// (edits, deletions, reactions) folded in.
+    pub(crate) fn rows_view(&self, room: i64, rows: &[TalkMessageRow], ctx: &PageContext) -> Result<Vec<Message>> {
+        let refs = self.store.talk_refs(room, &rows.iter().map(|m| m.seq).collect::<Vec<_>>())?;
+        let mut folds: HashMap<i64, Fold> = HashMap::new();
+        for x in &refs {
+            let o = self.open_row(x);
+            folds.entry(x.reference).or_default().take(x, o.payload.as_ref());
+        }
+        Ok(rows
+            .iter()
+            .map(|m| {
+                let o = self.open_row(m);
+                self.numbered_view(m, o.payload.as_ref(), folds.get(&m.seq), ctx)
+            })
+            .collect())
     }
 
     /// What every message of a page needs: names and read points.
-    fn page_context(&self, room: i64) -> Result<PageContext> {
+    pub(crate) fn page_context(&self, room: i64) -> Result<PageContext> {
         let r = self.store.talk_room(room)?.unwrap_or_default();
         let names = self.people_map()?.into_iter().map(|(k, v)| (k, v.name)).collect();
-        self.read_context(&r, names)
+        let mut ctx = self.read_context(&r, names)?;
+        ctx.threads = self
+            .store
+            .talk_threads(room)?
+            .into_iter()
+            .map(|t| (t.root, (t.replies.max(0) as u32, t.unread.max(0) as u32)))
+            .collect();
+        ctx.pinned = self.store.talk_pins(room)?.into_iter().map(|p| p.message.seq).collect();
+        Ok(ctx)
     }
 
     /// A page's context from the room and names already read. A group's
     /// read points are read only for a group.
     fn read_context(&self, r: &TalkRoomRow, names: HashMap<i64, String>) -> Result<PageContext> {
         if r.kind == "direct" {
-            return Ok(PageContext { names, read_to: r.peer_read });
+            return Ok(PageContext {
+                names,
+                read_to: r.peer_read,
+                threads: HashMap::new(),
+                pinned: Default::default(),
+            });
         }
         let others: Vec<i64> = self
             .store
@@ -363,7 +411,12 @@ impl Talk {
             .collect();
         // A group's read point is the lowest of the others' (read by
         // everyone). Unknown members: none read.
-        Ok(PageContext { names, read_to: others.iter().copied().min().unwrap_or(0) })
+        Ok(PageContext {
+            names,
+            read_to: others.iter().copied().min().unwrap_or(0),
+            threads: HashMap::new(),
+            pinned: Default::default(),
+        })
     }
 
     fn numbered_view(
@@ -414,10 +467,13 @@ impl Talk {
             body,
             status,
             edited,
+            replies: ctx.threads.get(&m.seq).map(|t| t.0).unwrap_or(0),
+            thread_unread: ctx.threads.get(&m.seq).map(|t| t.1).unwrap_or(0),
+            pinned: ctx.pinned.contains(&m.seq),
         }
     }
 
-    fn waiting_view(&self, o: &TalkOutboxRow, ctx: &PageContext) -> Message {
+    pub(crate) fn waiting_view(&self, o: &TalkOutboxRow, ctx: &PageContext) -> Message {
         let p: Option<Payload> = self.open_local(&o.draft).ok().and_then(|d| serde_json::from_slice(&d).ok());
         Message {
             key: o.client.clone(),
@@ -443,6 +499,9 @@ impl Talk {
             },
             edited: false,
             can_delete_for_everyone: false,
+            replies: 0,
+            thread_unread: 0,
+            pinned: false,
         }
     }
 }
@@ -491,9 +550,14 @@ fn count_votes(options: &mut [crate::payload::PollOption], reactions: &[Reaction
 }
 
 /// Names and read points for one page.
-struct PageContext {
-    names: HashMap<i64, String>,
+pub(crate) struct PageContext {
+    pub(crate) names: HashMap<i64, String>,
     read_to: i64,
+    /// Threads by their root: (replies, unread). Empty for the chat list's
+    /// one line, which shows neither threads nor pins.
+    pub(crate) threads: HashMap<i64, (u32, u32)>,
+    /// The seqs pinned in the chat.
+    pub(crate) pinned: std::collections::HashSet<i64>,
 }
 
 /// What names one message, folded in seq order (oldest first): the

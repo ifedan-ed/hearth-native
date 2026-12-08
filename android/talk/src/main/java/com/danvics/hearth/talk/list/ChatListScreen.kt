@@ -3,6 +3,7 @@ package com.danvics.hearth.talk.list
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.AnchoredDraggableState
 import androidx.compose.foundation.gestures.DraggableAnchors
 import androidx.compose.foundation.gestures.Orientation
@@ -37,7 +38,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -57,6 +60,7 @@ import com.danvics.hearth.talk.model.Kind
 import com.danvics.hearth.talk.model.Room
 import com.danvics.hearth.talk.model.RoomKind
 import com.danvics.hearth.talk.model.Status
+import com.danvics.hearth.talk.chat.SheetRow
 import com.danvics.hearth.talk.ui.Avatar
 import com.danvics.hearth.talk.ui.Badge
 import com.danvics.hearth.talk.ui.Ticks
@@ -69,7 +73,9 @@ import kotlin.math.roundToInt
  * The chat list (docs/design.md, Hearth Talk; the B mockups): the search
  * field with the account's photo, the large title, the pinned chats as a
  * row of photos, then every other chat. A row swipes towards the end for
- * Read and towards the start for Pin and Mute.
+ * Read and towards the start for Pin and Mute; held (a row or a pinned
+ * photo), it opens the chat's sheet: Pin, Mute, Read and, for a group,
+ * Leave.
  */
 @Composable
 fun ChatListScreen(
@@ -83,6 +89,8 @@ fun ChatListScreen(
     contentPadding: PaddingValues,
 ) {
     val ui by model.ui.collectAsState()
+    var holding by remember { mutableStateOf<Room?>(null) }
+    var leaving by remember { mutableStateOf<Room?>(null) }
     Box(Modifier.fillMaxSize().background(talkColours.page)) {
         LazyColumn(
             Modifier.fillMaxSize().testTag("chat-list"),
@@ -100,7 +108,7 @@ fun ChatListScreen(
                 }
             }
             if (!ui.searching && ui.pinned.isNotEmpty()) {
-                item(key = "pinned") { PinnedRow(ui.pinned, pictures, onOpen) }
+                item(key = "pinned") { PinnedRow(ui.pinned, pictures, onOpen) { holding = it } }
             }
             if (ui.rows.isEmpty() && ui.pinned.isEmpty()) {
                 item(key = "empty") {
@@ -113,8 +121,54 @@ fun ChatListScreen(
             }
             items(ui.rows, key = { it.room.id }) { row ->
                 SwipeRow(row.room, model) {
-                    RoomRowView(row, pictures, selected == row.room.id) { onOpen(row.room) }
+                    RoomRowView(row, pictures, selected == row.room.id, onHold = { holding = row.room }) { onOpen(row.room) }
                 }
+            }
+        }
+    }
+    holding?.let { room ->
+        RoomSheet(
+            room,
+            onDismiss = { holding = null },
+            onPin = { model.togglePin(room); holding = null },
+            onMute = { model.toggleMute(room); holding = null },
+            onRead = { model.markRead(room); holding = null },
+            onLeave = { leaving = room; holding = null },
+        )
+    }
+    leaving?.let { room ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { leaving = null },
+            title = { Text(stringResource(R.string.leave_group, room.name)) },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = { model.leave(room); leaving = null }, modifier = Modifier.testTag("leave-confirm")) {
+                    Text(stringResource(R.string.leave), color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = { leaving = null }) { Text(stringResource(R.string.cancel)) }
+            },
+        )
+    }
+}
+
+/** A held chat's sheet: Pin or Unpin, Mute or Unmute, Read (when unread),
+ *  and Leave for a group. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun RoomSheet(room: Room, onDismiss: () -> Unit, onPin: () -> Unit, onMute: () -> Unit, onRead: () -> Unit, onLeave: () -> Unit) {
+    val c = talkColours
+    androidx.compose.material3.ModalBottomSheet(onDismissRequest = onDismiss, containerColor = c.low) {
+        Column(Modifier.fillMaxWidth().padding(bottom = 16.dp).testTag("room-actions")) {
+            Text(
+                room.name, style = MaterialTheme.typography.titleMedium, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            )
+            SheetRow(if (room.pinned) R.drawable.ic_pin_off else R.drawable.ic_pin, if (room.pinned) R.string.unpin else R.string.pin, "room-pin", onClick = onPin)
+            SheetRow(if (room.muted) R.drawable.ic_unmute else R.drawable.ic_mute, if (room.muted) R.string.unmute else R.string.mute, "room-mute", onClick = onMute)
+            if (room.unread > 0) SheetRow(R.drawable.ic_mark_read, R.string.mark_read, "room-read", onClick = onRead)
+            if (room.kind == com.danvics.hearth.talk.model.RoomKind.Group) {
+                SheetRow(R.drawable.ic_logout, R.string.leave, "room-leave", danger = true, onClick = onLeave)
             }
         }
     }
@@ -159,7 +213,8 @@ private fun SearchField(query: String, onQuery: (String) -> Unit, accountName: S
 /** The pinned chats: large photos with the first name under each and the
  *  unread count on the photo's shoulder. */
 @Composable
-private fun PinnedRow(rows: List<RoomRow>, pictures: Pictures, onOpen: (Room) -> Unit) {
+@OptIn(ExperimentalFoundationApi::class)
+private fun PinnedRow(rows: List<RoomRow>, pictures: Pictures, onOpen: (Room) -> Unit, onHold: (Room) -> Unit) {
     val c = talkColours
     val spread = rows.size <= 3
     LazyRow(
@@ -178,7 +233,7 @@ private fun PinnedRow(rows: List<RoomRow>, pictures: Pictures, onOpen: (Room) ->
                 Box(Modifier.size(100.dp, 84.dp)) {
                     Avatar(
                         r.name, 84.dp, pictureKey(r), { pictures.of(r) },
-                        Modifier.align(Alignment.Center).clip(CircleShape).clickable { onOpen(r) },
+                        Modifier.align(Alignment.Center).clip(CircleShape).combinedClickable(onClick = { onOpen(r) }, onLongClick = { onHold(r) }),
                     )
                     if (r.unread > 0) {
                         Badge(
@@ -200,13 +255,14 @@ private fun PinnedRow(rows: List<RoomRow>, pictures: Pictures, onOpen: (Room) ->
 
 /** One chat's row: photo, name, time, the last message, unread or muted. */
 @Composable
-private fun RoomRowView(row: RoomRow, pictures: Pictures, selected: Boolean, onClick: () -> Unit) {
+@OptIn(ExperimentalFoundationApi::class)
+private fun RoomRowView(row: RoomRow, pictures: Pictures, selected: Boolean, onHold: () -> Unit, onClick: () -> Unit) {
     val c = talkColours
     val r = row.room
     Row(
         Modifier.fillMaxWidth().heightIn(min = 82.dp)
             .background(if (selected) c.indicator else c.page)
-            .clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 10.dp).testTag("row:${r.name}"),
+            .combinedClickable(onClick = onClick, onLongClick = onHold).padding(horizontal = 20.dp, vertical = 10.dp).testTag("row:${r.name}"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Avatar(r.name, 56.dp, pictureKey(r), { pictures.of(r) })

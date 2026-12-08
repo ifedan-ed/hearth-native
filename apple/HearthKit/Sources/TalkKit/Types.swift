@@ -130,10 +130,16 @@ public struct Chat: Sendable, Equatable, Identifiable {
     /// A Standard room (Hearth can read it), not an Encrypted one: marked
     /// with an open lock in the list and the header. Fixed once made.
     public let standard: Bool
+    /// The Copilot is in the chat: a Standard chat's messages then offer
+    /// its draft of a reply.
+    public let copilot: Bool
+    /// The person's messages to send later in the chat.
+    public let scheduled: UInt32
 
     public init(id: Int64, kind: ChatKind, name: String, picture: Int64, peer: Person? = nil, last: Preview?,
                 lastAtMs: Int64, unread: UInt32 = 0, pinned: Bool = false, muted: Bool = false, typing: [String] = [],
-                online: Bool = false, call: CallInfo? = nil, members: UInt32 = 2, standard: Bool = false) {
+                online: Bool = false, call: CallInfo? = nil, members: UInt32 = 2, standard: Bool = false, copilot: Bool = false,
+                scheduled: UInt32 = 0) {
         self.id = id
         self.kind = kind
         self.name = name
@@ -149,16 +155,39 @@ public struct Chat: Sendable, Equatable, Identifiable {
         self.call = call
         self.members = members
         self.standard = standard
+        self.copilot = copilot
+        self.scheduled = scheduled
     }
 
     /// The same chat with some fields changed (the sample service's and
     /// the tests' edits).
     public func with(pinned: Bool? = nil, muted: Bool? = nil, unread: UInt32? = nil, typing: [String]? = nil,
-                     last: Preview?? = nil, lastAtMs: Int64? = nil) -> Chat {
-        Chat(id: id, kind: kind, name: name, picture: picture, peer: peer, last: last ?? self.last,
+                     last: Preview?? = nil, lastAtMs: Int64? = nil, name: String? = nil, picture: Int64? = nil,
+                     members: UInt32? = nil, scheduled: UInt32? = nil) -> Chat {
+        Chat(id: id, kind: kind, name: name ?? self.name, picture: picture ?? self.picture, peer: peer, last: last ?? self.last,
              lastAtMs: lastAtMs ?? self.lastAtMs, unread: unread ?? self.unread, pinned: pinned ?? self.pinned,
-             muted: muted ?? self.muted, typing: typing ?? self.typing, online: online, call: call, members: members,
-             standard: standard)
+             muted: muted ?? self.muted, typing: typing ?? self.typing, online: online, call: call, members: members ?? self.members,
+             standard: standard, copilot: copilot, scheduled: scheduled ?? self.scheduled)
+    }
+}
+
+/// One of the person's messages to send later: Hearth sends it at `atMs`
+/// (sealed by this device when written). `stale`: the chat's keys moved
+/// on, and the core seals it again by itself. `thread`: the thread's root
+/// seq it replies in, 0 for the chat.
+public struct LaterMessage: Sendable, Equatable, Identifiable {
+    public let id: Int64
+    public let atMs: Int64
+    public let stale: Bool
+    public let text: String
+    public let thread: Int64
+
+    public init(id: Int64, atMs: Int64, stale: Bool = false, text: String, thread: Int64 = 0) {
+        self.id = id
+        self.atMs = atMs
+        self.stale = stale
+        self.text = text
+        self.thread = thread
     }
 }
 
@@ -234,6 +263,15 @@ public enum MessageBody: Sendable, Equatable {
         }
     }
 
+    /// Something people answer in a thread (not a call's line, a notice or
+    /// a deleted message).
+    public var threadable: Bool {
+        switch self {
+        case .call, .notice, .deleted, .unreadable: false
+        default: true
+        }
+    }
+
     /// Shown on its own, with no bubble (stickers, GIFs, comics).
     public var standsAlone: Bool {
         switch self {
@@ -295,12 +333,18 @@ public struct ChatMessage: Sendable, Equatable, Identifiable {
     public let status: MessageStatus
     public let edited: Bool
     public let canDeleteForEveryone: Bool
+    /// A thread's root: its replies (0: none) and those not read.
+    public let replies: UInt32
+    public let threadUnread: UInt32
+    /// Pinned in the chat, for everyone in it.
+    public let pinned: Bool
 
     public var id: String { key }
 
     public init(key: String, seq: Int64, roomId: Int64, senderId: Int64, senderName: String, own: Bool, bot: Bool = false,
                 guest: Bool = false, refused: Bool = false, sentAtMs: Int64, body: MessageBody, replyTo: Quote? = nil, reactions: [Reaction] = [],
-                status: MessageStatus = .sent, edited: Bool = false, canDeleteForEveryone: Bool = false) {
+                status: MessageStatus = .sent, edited: Bool = false, canDeleteForEveryone: Bool = false,
+                replies: UInt32 = 0, threadUnread: UInt32 = 0, pinned: Bool = false) {
         self.key = key
         self.seq = seq
         self.roomId = roomId
@@ -317,16 +361,20 @@ public struct ChatMessage: Sendable, Equatable, Identifiable {
         self.status = status
         self.edited = edited
         self.canDeleteForEveryone = canDeleteForEveryone
+        self.replies = replies
+        self.threadUnread = threadUnread
+        self.pinned = pinned
     }
 
     /// The same message with other reactions, status or body (the sample
     /// service's edits).
     public func with(reactions: [Reaction]? = nil, status: MessageStatus? = nil, body: MessageBody? = nil,
-                     seq: Int64? = nil) -> ChatMessage {
+                     seq: Int64? = nil, edited: Bool? = nil, replies: UInt32? = nil, pinned: Bool? = nil) -> ChatMessage {
         ChatMessage(key: key, seq: seq ?? self.seq, roomId: roomId, senderId: senderId, senderName: senderName, own: own,
                     bot: bot, guest: guest, refused: refused, sentAtMs: sentAtMs, body: body ?? self.body, replyTo: replyTo,
-                    reactions: reactions ?? self.reactions, status: status ?? self.status, edited: edited,
-                    canDeleteForEveryone: canDeleteForEveryone)
+                    reactions: reactions ?? self.reactions, status: status ?? self.status, edited: edited ?? self.edited,
+                    canDeleteForEveryone: canDeleteForEveryone, replies: replies ?? self.replies, threadUnread: threadUnread,
+                    pinned: pinned ?? self.pinned)
     }
 
     /// One line of what the message says, for a quote or a preview.
@@ -426,4 +474,46 @@ public struct IncomingCall: Sendable, Equatable {
         self.callerName = callerName
         self.video = video
     }
+}
+
+/// A message pinned in a chat, as its pinned bar shows it.
+public struct PinnedMessage: Sendable, Equatable, Identifiable {
+    public let message: ChatMessage
+    /// Who pinned it.
+    public let pinnedBy: String
+    public let pinnedAtMs: Int64
+
+    public var id: String { message.key }
+
+    public init(message: ChatMessage, pinnedBy: String, pinnedAtMs: Int64) {
+        self.message = message
+        self.pinnedBy = pinnedBy
+        self.pinnedAtMs = pinnedAtMs
+    }
+}
+
+/// A member of a chat, as its details list them.
+public struct ChatMember: Sendable, Equatable, Identifiable {
+    public let userId: Int64
+    public let name: String
+    public let username: String
+    /// The chat's owner (may take people out).
+    public let owner: Bool
+    /// Waiting for the chat's keys from a member's device.
+    public let pending: Bool
+
+    public var id: Int64 { userId }
+
+    public init(userId: Int64, name: String, username: String, owner: Bool, pending: Bool = false) {
+        self.userId = userId
+        self.name = name
+        self.username = username
+        self.owner = owner
+        self.pending = pending
+    }
+}
+
+/// Which of a chat's media its details list.
+public enum ChatMediaKind: Sendable, Equatable, CaseIterable {
+    case media, file, voice
 }

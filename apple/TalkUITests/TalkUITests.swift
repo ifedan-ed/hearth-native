@@ -105,6 +105,147 @@ final class TalkUITests: XCTestCase {
         shot("attach", "01-attach")
     }
 
+    /// Touch and hold and swipe, as Maintainer asked for them (2026-12-08:
+    /// "you can't swipe to reply", "You can't touch-hold a chat to delete,
+    /// add to pin etc."): a message pulled sideways starts a reply; held,
+    /// its menu pins it into the chat's bar, opens its thread (a reply
+    /// written there counts under it), starts selecting; one's own
+    /// message held offers Edit; a chat held in the list offers Pin, Mute
+    /// and Read.
+    func testHoldAndSwipe() throws {
+        openAda()
+        lowerKeyboard()
+        // One's own newest message (a8, always on the screen), pulled
+        // towards the middle (left, for one's own): a reply.
+        let a8 = element("message.a8")
+        XCTAssertTrue(a8.waitForExistence(timeout: 10), "message.a8 did not appear")
+        let start = inView(a8)
+        start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: -140, dy: 0)))
+        wait("composer.reply.cancel")
+        shot("hold", "01-swiped-reply")
+        press("composer.reply.cancel")
+        lowerKeyboard()
+
+        // Held: the whole menu, then Pin and the chat's pinned bar.
+        inView(element("message.a8")).press(forDuration: 1.2)
+        // The menu's first actions; at the largest text sizes the rest
+        // are further down its scrolling list (found where they are used).
+        for name in ["Reply", "Reply in thread"] {
+            XCTAssertTrue(app.buttons[name].firstMatch.waitForExistence(timeout: 5), "\(name) is not in the menu")
+        }
+        shot("hold", "02-menu")
+        menuButton("Pin").tap()
+        wait("chat.pinned")
+        shot("hold", "03-pinned")
+
+        // Reply in thread: the thread over the chat, a reply, its count.
+        inView(element("message.a8")).press(forDuration: 1.2)
+        app.buttons["Reply in thread"].firstMatch.tap()
+        wait("thread.field")
+        press("thread.field")
+        element("thread.field").typeText("About six")
+        press("thread.send")
+        let reply = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "About six")).firstMatch
+        XCTAssertTrue(reply.waitForExistence(timeout: 5), "the reply is in the thread")
+        shot("hold", "04-thread")
+        press("thread.done")
+        wait("thread.a8")
+        shot("hold", "05-thread-count")
+
+        // Select: chosen, counted, cancelled.
+        lowerKeyboard()
+        inView(element("message.a8")).press(forDuration: 1.2)
+        menuButton("Select").tap()
+        wait("selection.count")
+        shot("hold", "06-selecting")
+        press("selection.cancel")
+        XCTAssertTrue(element("selection.count").waitForNonExistence(timeout: 5), "Cancel ends selecting")
+
+        // Edit puts the message's words in the field.
+        inView(element("message.a8")).press(forDuration: 1.2)
+        menuButton("Edit").tap()
+        wait("composer.edit.cancel")
+        shot("hold", "07-editing")
+        press("composer.edit.cancel")
+
+        // A chat held in the list.
+        lowerKeyboard()
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        let grace = element("chat.Grace Bello")
+        XCTAssertTrue(grace.waitForExistence(timeout: 10), "the list did not come back")
+        grace.press(forDuration: 1.2)
+        XCTAssertTrue(app.buttons["Pin"].firstMatch.waitForExistence(timeout: 5), "Pin is not in the chat's menu")
+        XCTAssertTrue(app.buttons["Mute"].firstMatch.exists, "Mute is not in the chat's menu")
+        shot("hold", "08-chat-menu")
+        app.buttons["Pin"].firstMatch.tap()
+        wait("pinned.Grace")
+    }
+
+    /// A chat's details (Mute, the members, the media) and Find in chat.
+    func testDetailsAndFind() throws {
+        openAda()
+        lowerKeyboard()
+        press("chat.find")
+        wait("find.field")
+        element("find.field").typeText("cool box")
+        wait("find.found.a7")
+        shot("details", "01-find")
+        press("find.done")
+        XCTAssertTrue(element("find.field").waitForNonExistence(timeout: 5), "Done closes Find")
+        press("chat.title")
+        wait("details.mute")
+        shot("details", "02-details")
+        element("details.mute").tap()
+        wait("details.mediaKind")
+        shot("details", "03-media")
+        press("details.done")
+    }
+
+    /// Send later: Send held, a time from its menu, the chat's scheduled
+    /// messages from its details, one changed and then sent at once.
+    func testSendLater() throws {
+        openAda()
+        press("composer.field")
+        element("composer.field").typeText("Happy birthday!")
+        element("composer.send").press(forDuration: 1.2)
+        let preset = app.buttons["later.preset"].firstMatch
+        XCTAssertTrue(preset.waitForExistence(timeout: 5), "Send later's times")
+        shot("later", "01-menu")
+        preset.tap()
+        wait("later.scheduled")
+        shot("later", "02-scheduled")
+        press("chat.title")
+        wait("details.scheduled")
+        press("details.scheduled")
+        wait("later.item")
+        shot("later", "03-list")
+        press("later.item")
+        wait("later.text")
+        // The words cleared from their end (Select All's menu is not
+        // offered at every text size), then new ones typed.
+        let text = element("later.text")
+        text.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.95)).tap()
+        text.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 30))
+        text.typeText("Happy birthday, Ada!")
+        shot("later", "04-edit")
+        press("later.save")
+        XCTAssertTrue(app.staticTexts["Happy birthday, Ada!"].waitForExistence(timeout: 5), "the words changed")
+        press("later.item")
+        press("later.now")
+        XCTAssertTrue(app.staticTexts["No scheduled messages"].waitForExistence(timeout: 5), "sent, gone from the list")
+    }
+
+    /// A context menu's action, scrolled to when the menu is longer than
+    /// the screen (the largest text sizes).
+    private func menuButton(_ name: String) -> XCUIElement {
+        let b = app.buttons[name].firstMatch
+        for _ in 0..<4 where !(b.exists && b.isHittable) {
+            app.collectionViews.firstMatch.swipeUp()
+        }
+        XCTAssertTrue(b.waitForExistence(timeout: 5), "\(name) is not in the menu")
+        return b
+    }
+
     /// A reply begun from the long press's menu and cancelled, three
     /// times, the keyboard raised in between where it does not rise by
     /// itself: the quote comes and goes and the app keeps answering. At

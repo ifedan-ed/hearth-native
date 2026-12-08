@@ -70,6 +70,16 @@ pub(crate) struct TalkEvent {
     /// Standard room) rather than a person; `user` is then 0.
     #[serde(default)]
     pub(crate) bot: Option<String>,
+    /// With a reply in a thread: the thread's count; with a reply's
+    /// deletion, the count without it (`root` names the thread).
+    #[serde(default)]
+    pub(crate) replies: i64,
+    /// With a reply: who is in its thread (its unread counts for them).
+    #[serde(default)]
+    pub(crate) following: Vec<i64>,
+    /// With a reply's deletion, and `thread_read`: the thread's root.
+    #[serde(default)]
+    pub(crate) root: i64,
 }
 
 /// The typing line's name for the Copilot answering in a Standard room
@@ -155,6 +165,20 @@ impl Talk {
                     // A call's key is taken out as the notice opens.
                     self.open_row(&row);
                 }
+                if row.kind == hearth_crypt::talk::kind::MESSAGE as i64 && row.reference > 0 && ev.replies > 0 {
+                    // A reply: its thread's count, and one more unread for
+                    // someone else's reply in a thread the person is in.
+                    let theirs = row.sender != self.me && ev.following.contains(&self.me);
+                    self.thread_moved(row.room, row.reference, ev.replies, theirs)?;
+                }
+                if row.kind == hearth_crypt::talk::kind::DELETE as i64 {
+                    if ev.root > 0 {
+                        self.thread_moved(row.room, ev.root, ev.replies, false)?;
+                    }
+                    // Hearth takes the pin too and says so; the bar loses
+                    // it at once here.
+                    self.store.delete_talk_pin(row.room, row.reference)?;
+                }
                 self.stop_typing(row.room, row.sender);
                 if !known {
                     self.spawn_sync();
@@ -231,7 +255,25 @@ impl Talk {
                 self.observer.call_changed(c.room, c.id, active);
                 self.observer.rooms_changed();
             }
-            "room" | "keys" => self.spawn_sync(),
+            // A message to send later kept, changed, sent or gone stale:
+            // the counts again (and a stale one sealed again).
+            "room" | "keys" | "scheduled" => self.spawn_sync(),
+            // The chat's pins changed (pinned, unpinned, a pinned message
+            // deleted): the list again.
+            "pins" => {
+                let me = self.clone();
+                let room = ev.room;
+                self.rt.spawn(async move {
+                    let _ = me.sync_pins(room).await;
+                });
+            }
+            // The person read a thread on another device.
+            "thread_read" if ev.root > 0 => {
+                if let Some(t) = self.store.talk_threads(ev.room)?.into_iter().find(|t| t.root == ev.root) {
+                    self.store.put_talk_threads(ev.room, &[hearth_core_store::TalkThreadRow { unread: 0, ..t }])?;
+                    self.observer.room_changed(ev.room);
+                }
+            }
             _ => {}
         }
         Ok(())

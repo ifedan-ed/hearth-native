@@ -16,6 +16,8 @@ enum TalkStartup {
     /// What the app runs on once started.
     struct Ready {
         let app: TalkAppModel
+        /// The core, for a meeting's link on this server (MeetingLink).
+        let core: Hearth
         /// The server the core was made with.
         let origin: URL
         let calls: CallCenter
@@ -65,7 +67,7 @@ enum TalkStartup {
                 Task { push.handle(payload: payload) }
             }
             #endif
-            return .ready(Ready(app: app, origin: origin, calls: calls, photos: samples ? SamplePhotos() : LibraryPhotos(),
+            return .ready(Ready(app: app, core: core, origin: origin, calls: calls, photos: samples ? SamplePhotos() : LibraryPhotos(),
                                 push: push))
         } catch LaunchSettings.Failure.noServer {
             return .server

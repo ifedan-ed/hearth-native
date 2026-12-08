@@ -16,8 +16,12 @@
 //!   opened from it;
 //! - [`events`]: Hearth's live stream into the store, the app told per
 //!   room;
+//! - [`pins`]: messages pinned for everyone in a chat;
+//! - [`threads`]: a message's thread of replies;
 //! - [`calls`]: a call's key sealed into the room, LiveKit's token from
 //!   Hearth;
+//! - [`meeting`]: a meeting by its link, joined as oneself or as a guest
+//!   under a name, through its lobby;
 //! - [`push`]: the app's VoIP token for calls that ring a closed app,
 //!   and Hearth's call pushes read back;
 //! - [`voice`]: the web's WebM voice messages repackaged for Apple's
@@ -34,20 +38,29 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 pub mod calls;
+pub mod details;
 pub mod events;
 pub mod keys;
 pub mod media;
+pub mod meeting;
 pub mod payload;
+pub mod pins;
 pub mod plain;
 pub mod push;
+pub mod scheduled;
 pub mod send;
 pub mod sync;
+pub mod threads;
 pub mod view;
 pub mod voice;
 
 pub use calls::{CallInvite, CallJoin};
+pub use details::{MediaKind, Member};
 pub use keys::{KeyState, forget_secrets};
+pub use meeting::{Meeting, MeetingCall, MeetingJoin, MeetingView, Waiter};
 pub use payload::{Body, Kind, Media, PollOption};
+pub use pins::Pinned;
+pub use scheduled::Later;
 pub use view::{Message, Person, Preview, Quote, Reaction, Room, RoomCall, RoomKind, Status};
 
 #[cfg(test)]
@@ -143,6 +156,12 @@ pub struct Talk {
     /// event's read of the list was still on its way: gone from the list
     /// until the next read).
     pub(crate) listing: tokio::sync::Mutex<()>,
+    /// One pass of sealing again the messages to send later whose keys
+    /// moved on (scheduled.rs) at a time.
+    pub(crate) resealing: tokio::sync::Mutex<()>,
+    /// Messages read for a list but kept out of the store (a media page's):
+    /// by (room, client), so their files open.
+    pub(crate) held: Mutex<HashMap<(i64, String), hearth_core_store::TalkMessageRow>>,
 }
 
 impl Talk {
@@ -177,6 +196,8 @@ impl Talk {
             live: Mutex::new(events::Live::default()),
             flushing: tokio::sync::Mutex::new(()),
             listing: tokio::sync::Mutex::new(()),
+            resealing: tokio::sync::Mutex::new(()),
+            held: Mutex::new(HashMap::new()),
         });
         // What this device kept opens without Hearth: the list draws at once.
         talk.open_kept()?;
@@ -194,6 +215,19 @@ impl Talk {
 
     pub(crate) fn lock_opened(&self) -> std::sync::MutexGuard<'_, HashMap<(i64, i64), Arc<Opened>>> {
         self.opened.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Keeps rows read for a list (not the store's) so their files open.
+    pub(crate) fn hold(&self, rows: &[hearth_core_store::TalkMessageRow]) {
+        let mut held = self.held.lock().unwrap_or_else(|e| e.into_inner());
+        for r in rows {
+            held.insert((r.room, r.client.clone()), r.clone());
+        }
+    }
+
+    /// A row kept by [`Talk::hold`].
+    pub(crate) fn held(&self, room: i64, client: &str) -> Option<hearth_core_store::TalkMessageRow> {
+        self.held.lock().unwrap_or_else(|e| e.into_inner()).get(&(room, client.to_string())).cloned()
     }
 
     pub(crate) fn lock_live(&self) -> std::sync::MutexGuard<'_, events::Live> {

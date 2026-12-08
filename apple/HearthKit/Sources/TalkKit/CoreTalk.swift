@@ -77,9 +77,68 @@ public final class CoreTalk: TalkService, @unchecked Sendable {
         Task { [talk] in try? await talk.typing(roomId: roomId) }
     }
     public func setPinned(roomId: Int64, on: Bool) async throws { try await talk.setPinned(roomId: roomId, on: on) }
-    public func setMuted(roomId: Int64, on: Bool) throws { try talk.setMuted(roomId: roomId, on: on) }
+    public func setMuted(roomId: Int64, on: Bool) async throws { try await talk.setMuted(roomId: roomId, on: on) }
+
+    // MARK: A chat's details and tools
+
+    public func me() -> Int64 { talk.me() }
+    public func members(roomId: Int64) async throws -> [ChatMember] {
+        try await talk.members(roomId: roomId).map { ChatMember(userId: $0.userId, name: $0.name, username: $0.username, owner: $0.owner, pending: $0.pending) }
+    }
+    public func addMembers(roomId: Int64, userIds: [Int64]) async throws { try await talk.addMembers(roomId: roomId, userIds: userIds) }
+    public func removeMember(roomId: Int64, userId: Int64) async throws { try await talk.removeMember(roomId: roomId, userId: userId) }
+    public func setAbout(roomId: Int64, name: String, description: String) async throws {
+        try await talk.setAbout(roomId: roomId, name: name, description: description)
+    }
+    public func setPicture(roomId: Int64, path: String?, mime: String) async throws {
+        try await talk.setPicture(roomId: roomId, path: path, mime: mime)
+    }
+    public func media(roomId: Int64, kind: ChatMediaKind, beforeSeq: Int64?) async throws -> [ChatMessage] {
+        let k: TalkMediaKind = switch kind {
+        case .media: .media
+        case .file: .file
+        case .voice: .voice
+        }
+        return try await talk.media(roomId: roomId, kind: k, beforeSeq: beforeSeq).map(Self.message)
+    }
+    public func find(roomId: Int64, query: String) throws -> [ChatMessage] { try talk.find(roomId: roomId, query: query).map(Self.message) }
+    public func draftReply(roomId: Int64, key: String) async throws -> String { try await talk.draftReply(roomId: roomId, key: key) }
+    public func timeZone() async throws -> String { try await talk.timeZone() }
+    public func schedule(roomId: Int64, text: String, atMs: Int64, thread: Int64) async throws -> LaterMessage {
+        Self.later(try await talk.schedule(roomId: roomId, text: text, atMs: atMs, thread: thread))
+    }
+    public func scheduled(roomId: Int64) async throws -> [LaterMessage] { try await talk.scheduled(roomId: roomId).map(Self.later) }
+    public func editLater(roomId: Int64, id: Int64, text: String?, atMs: Int64?) async throws {
+        try await talk.editLater(roomId: roomId, id: id, text: text, atMs: atMs)
+    }
+    public func sendLaterNow(roomId: Int64, id: Int64) async throws { try await talk.sendLaterNow(roomId: roomId, id: id) }
+    public func deleteLater(roomId: Int64, id: Int64) async throws { try await talk.deleteLater(roomId: roomId, id: id) }
+    private static func later(_ l: TalkLater) -> LaterMessage {
+        LaterMessage(id: l.id, atMs: l.atMs, stale: l.stale, text: l.text, thread: l.thread)
+    }
     public func attachment(roomId: Int64, key: String) async throws -> URL {
         URL(fileURLWithPath: try await talk.attachment(roomId: roomId, key: key))
+    }
+    public func leave(roomId: Int64) async throws { try await talk.leave(roomId: roomId) }
+
+    // MARK: Pins and threads
+
+    public func pins(roomId: Int64) throws -> [PinnedMessage] {
+        try talk.pins(roomId: roomId).map { PinnedMessage(message: Self.message($0.message), pinnedBy: $0.pinnedBy, pinnedAtMs: $0.pinnedAtMs) }
+    }
+    public func syncPins(roomId: Int64) async throws { try await talk.syncPins(roomId: roomId) }
+    public func setMessagePinned(roomId: Int64, key: String, on: Bool) async throws {
+        try await talk.setMessagePinned(roomId: roomId, key: key, on: on)
+    }
+    public func thread(roomId: Int64, rootKey: String) throws -> [ChatMessage] {
+        try talk.thread(roomId: roomId, rootKey: rootKey).map(Self.message)
+    }
+    public func syncThread(roomId: Int64, rootKey: String) async throws { try await talk.syncThread(roomId: roomId, rootKey: rootKey) }
+    public func markThreadRead(roomId: Int64, rootKey: String) async throws {
+        try await talk.markThreadRead(roomId: roomId, rootKey: rootKey)
+    }
+    public func sendThreadReply(roomId: Int64, rootKey: String, text: String) throws -> ChatMessage {
+        Self.message(try talk.sendThreadReply(roomId: roomId, rootKey: rootKey, text: text))
     }
 
     // MARK: People and calls
@@ -174,7 +233,8 @@ public final class CoreTalk: TalkService, @unchecked Sendable {
         let call = r.call.map { CallInfo(id: $0.id, video: $0.video, startedBy: $0.startedBy, joined: $0.joined, active: true) }
         return Chat(id: r.id, kind: roomKind, name: r.name, picture: r.picture, peer: r.peer.map(person), last: last,
                     lastAtMs: r.lastAtMs, unread: r.unread, pinned: r.pinned, muted: r.muted, typing: r.typing,
-                    online: r.online, call: call, members: r.members, standard: r.standard)
+                    online: r.online, call: call, members: r.members, standard: r.standard, copilot: r.copilot,
+                    scheduled: r.scheduled)
     }
 
     static func media(_ m: TalkMedia) -> Media {
@@ -207,7 +267,8 @@ public final class CoreTalk: TalkService, @unchecked Sendable {
                     bot: m.bot, guest: m.guest, refused: m.refused, sentAtMs: m.sentAtMs, body: body(m.body),
                     replyTo: m.replyTo.map { Quote(seq: $0.seq, senderName: $0.senderName, text: $0.text) },
                     reactions: m.reactions.map { Reaction(emoji: $0.emoji, count: $0.count, mine: $0.mine) },
-                    status: status(m.status), edited: m.edited, canDeleteForEveryone: m.canDeleteForEveryone)
+                    status: status(m.status), edited: m.edited, canDeleteForEveryone: m.canDeleteForEveryone,
+                    replies: m.replies, threadUnread: m.threadUnread, pinned: m.pinned)
     }
 
     static func ticket(_ j: CallJoin) -> CallTicket {

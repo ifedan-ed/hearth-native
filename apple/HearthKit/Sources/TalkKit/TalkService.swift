@@ -64,9 +64,56 @@ public protocol TalkService: AnyObject, Sendable {
     /// One is typing (Hearth is told; the core throttles).
     func typing(roomId: Int64)
     func setPinned(roomId: Int64, on: Bool) async throws
-    func setMuted(roomId: Int64, on: Bool) throws
+    /// Mutes the chat for the person; Hearth keeps it (every device).
+    func setMuted(roomId: Int64, on: Bool) async throws
     /// An attachment's bytes as a file on the device.
     func attachment(roomId: Int64, key: String) async throws -> URL
+    /// Leaves a group (a direct chat or Note to self cannot be left).
+    func leave(roomId: Int64) async throws
+
+    // MARK: A chat's details and tools
+
+    /// The signed-in person's user id.
+    func me() -> Int64
+    func members(roomId: Int64) async throws -> [ChatMember]
+    func addMembers(roomId: Int64, userIds: [Int64]) async throws
+    func removeMember(roomId: Int64, userId: Int64) async throws
+    func setAbout(roomId: Int64, name: String, description: String) async throws
+    /// A group's picture from a file (JPEG or PNG), or nil to remove it.
+    func setPicture(roomId: Int64, path: String?, mime: String) async throws
+    /// A page of the chat's photos, files or voice messages, newest first.
+    func media(roomId: Int64, kind: ChatMediaKind, beforeSeq: Int64?) async throws -> [ChatMessage]
+    /// The messages held on the device whose words contain `query`.
+    func find(roomId: Int64, query: String) throws -> [ChatMessage]
+    /// The Copilot's draft of a reply to a message; nothing is sent.
+    func draftReply(roomId: Int64, key: String) async throws -> String
+
+    // MARK: Messages to send later (sealed now, sent by Hearth at the time)
+
+    /// The person's time zone from Hearth's Settings ("" for none).
+    func timeZone() async throws -> String
+    func schedule(roomId: Int64, text: String, atMs: Int64, thread: Int64) async throws -> LaterMessage
+    /// The chat's messages to send later, soonest first.
+    func scheduled(roomId: Int64) async throws -> [LaterMessage]
+    /// New words, a new time, or both.
+    func editLater(roomId: Int64, id: Int64, text: String?, atMs: Int64?) async throws
+    func sendLaterNow(roomId: Int64, id: Int64) async throws
+    func deleteLater(roomId: Int64, id: Int64) async throws
+
+    // MARK: Pins (messages pinned for everyone in the chat)
+
+    /// The chat's pins from the device, the newest pin first.
+    func pins(roomId: Int64) throws -> [PinnedMessage]
+    func syncPins(roomId: Int64) async throws
+    func setMessagePinned(roomId: Int64, key: String, on: Bool) async throws
+
+    // MARK: Threads (a message's replies)
+
+    /// The root first, then its replies, sends still waiting last.
+    func thread(roomId: Int64, rootKey: String) throws -> [ChatMessage]
+    func syncThread(roomId: Int64, rootKey: String) async throws
+    func markThreadRead(roomId: Int64, rootKey: String) async throws
+    func sendThreadReply(roomId: Int64, rootKey: String, text: String) throws -> ChatMessage
 
     // MARK: People
 

@@ -495,3 +495,262 @@ async fn each_sign_in_is_its_own_session() {
     first.sign_out().await;
     assert!(matches!(child.refresh_account().await, Err(CoreError::SignedOut)));
 }
+
+/// Pinned messages, threads and leaving a group, as the apps' message
+/// menu and chat list use them: a pin shown at once and kept as Hearth
+/// lists it, the pinned bar's message opened, a deletion taking its pin;
+/// a reply in a thread shown in the thread and never among the chat's
+/// lines, the root's count; Leave taking the group from the list.
+#[tokio::test(flavor = "multi_thread")]
+async fn pins_threads_and_leaving() {
+    let s = standin();
+    let dir = tempfile::tempdir().unwrap();
+    let h = hearth(&s.1, dir.path(), Arc::new(Mem::default()));
+    let SignInStep::SignedIn { .. } = h.sign_in("demo".into(), "demo".into()).await.unwrap() else { panic!() };
+    let told = Arc::new(Told::default());
+    let talk = h.clone().talk(told.clone()).unwrap();
+    assert_eq!(talk.open().await.unwrap(), TalkKeyState::Ready);
+    talk.start();
+    let room = talk.rooms().unwrap().into_iter().find(|r| r.name == "Ben Okafor").unwrap().id;
+    talk.sync_room(room).await.unwrap();
+    let page = talk.messages(room, None, 50).unwrap();
+    let first = page[0].clone();
+
+    // Pinned for everyone: the message says so, the bar shows it.
+    talk.set_message_pinned(room, first.key.clone(), true).await.unwrap();
+    let pins = talk.pins(room).unwrap();
+    assert_eq!(pins.len(), 1);
+    assert_eq!(text(&pins[0].message), "Hi! Are you coming on Saturday?");
+    assert_eq!(pins[0].pinned_by, "Demo Person");
+    assert!(talk.messages(room, None, 50).unwrap()[0].pinned);
+    // A device that never held the message still opens it from the list.
+    let dir2 = tempfile::tempdir().unwrap();
+    let h2 = hearth(&s.1, dir2.path(), Arc::new(Mem::default()));
+    let SignInStep::SignedIn { .. } = h2.sign_in("demo".into(), "demo".into()).await.unwrap() else { panic!() };
+    let other = h2.clone().talk(Arc::new(Told::default())).unwrap();
+    assert_eq!(other.open().await.unwrap(), TalkKeyState::Ready);
+    other.sync_pins(room).await.unwrap();
+    assert_eq!(text(&other.pins(room).unwrap()[0].message), "Hi! Are you coming on Saturday?");
+    talk.set_message_pinned(room, first.key.clone(), false).await.unwrap();
+    assert!(talk.pins(room).unwrap().is_empty());
+    assert!(!talk.messages(room, None, 50).unwrap()[0].pinned);
+
+    // One's own message pinned, then deleted for everyone: its pin goes.
+    let mine = page.iter().find(|m| m.own).unwrap().clone();
+    talk.set_message_pinned(room, mine.key.clone(), true).await.unwrap();
+    talk.delete(room, mine.key.clone(), true).unwrap();
+    until("the deleted message's pin gone", || talk.pins(room).unwrap().is_empty()).await;
+
+    // A thread: the reply shows in it, not in the chat; the root counts it.
+    let reply = talk.send_thread_reply(room, first.key.clone(), "About Saturday".into()).unwrap();
+    assert_eq!(reply.status, TalkStatus::Sending);
+    let thread = talk.thread(room, first.key.clone()).unwrap();
+    assert_eq!(thread.iter().map(text).collect::<Vec<_>>(), ["Hi! Are you coming on Saturday?", "About Saturday"]);
+    until("the reply numbered", || {
+        talk.thread(room, first.key.clone()).unwrap().last().is_some_and(|m| m.status != TalkStatus::Sending)
+    })
+    .await;
+    until("the root's count", || talk.messages(room, None, 50).unwrap()[0].replies == 1).await;
+    assert!(!talk.messages(room, None, 50).unwrap().iter().any(|m| text(m) == "About Saturday"));
+    // Another device reads the thread from Hearth.
+    other.sync_room(room).await.unwrap();
+    assert_eq!(other.messages(room, None, 50).unwrap()[0].replies, 1);
+    other.sync_thread(room, first.key.clone()).await.unwrap();
+    assert_eq!(other.thread(room, first.key.clone()).unwrap().len(), 2);
+    other.mark_thread_read(room, first.key.clone()).await.unwrap();
+
+    // Leaving: a direct chat cannot be left; a group goes from the list.
+    assert!(talk.leave(room).await.is_err());
+    let group = talk.rooms().unwrap().into_iter().find(|r| r.name == "Weekend trip").unwrap().id;
+    talk.leave(group).await.unwrap();
+    assert!(talk.rooms().unwrap().iter().all(|r| r.id != group));
+}
+
+/// A meeting by its link: the token read from the link; demo signed in
+/// comes straight in and organises; a guest types a name, waits in the
+/// lobby (the knock), sees the organiser let them in, and joins; a guest
+/// turned away is told so.
+#[tokio::test(flavor = "multi_thread")]
+async fn meeting_by_its_link() {
+    let s = standin();
+    let token = meeting_token(format!("{}/meet/StandinMeetingToken_01", s.1)).unwrap();
+    assert_eq!(token, "StandinMeetingToken_01");
+    assert_eq!(meeting_token(format!("{}/talk/r/2", s.1)), None);
+
+    // Demo, signed in: the organiser, in at once.
+    let dir = tempfile::tempdir().unwrap();
+    let h = hearth(&s.1, dir.path(), Arc::new(Mem::default()));
+    let SignInStep::SignedIn { .. } = h.sign_in("demo".into(), "demo".into()).await.unwrap() else { panic!() };
+    let mine = h.meeting(token.clone(), None);
+    let info = mine.info().await.unwrap();
+    assert_eq!(info.title, "Weekly planning");
+    assert!(info.organising && info.admits && info.lobby.is_empty(), "{info:?}");
+    let MeetingCallState::Joined { url, .. } = mine.call(true).await.unwrap() else { panic!("demo waits") };
+    assert_eq!(url, "wss://livekit.standin");
+
+    // A guest on a phone signed in nowhere: a name, then the lobby.
+    let gdir = tempfile::tempdir().unwrap();
+    let g = hearth(&s.1, gdir.path(), Arc::new(Mem::default()));
+    let guest = g.meeting(token.clone(), None);
+    assert_eq!(guest.info().await.unwrap().lobby, "ask");
+    let info = guest.join_as_guest("Ada Visitor".into()).await.unwrap();
+    assert_eq!(info.me, "Ada Visitor");
+    assert!(guest.guest_token().is_some());
+    assert_eq!(guest.call(false).await.unwrap(), MeetingCallState::Waiting);
+    assert_eq!(guest.info().await.unwrap().lobby, "waiting");
+    // The organiser sees them waiting and lets them in.
+    let waiting = mine.info().await.unwrap().waiting;
+    assert_eq!(waiting.iter().map(|w| w.name.as_str()).collect::<Vec<_>>(), ["Ada Visitor"]);
+    mine.decide(vec![waiting[0].who], true).await.unwrap();
+    let MeetingCallState::Joined { call_id, .. } = guest.call(false).await.unwrap() else { panic!("not let in") };
+    assert_eq!(mine.info().await.unwrap().in_call, 2);
+    guest.leave(call_id).await.unwrap();
+
+    // Turned away: told so at the next knock.
+    let other = g.meeting(token.clone(), None);
+    other.join_as_guest("Bo".into()).await.unwrap();
+    assert_eq!(other.call(false).await.unwrap(), MeetingCallState::Waiting);
+    mine.decide(Vec::new(), false).await.unwrap();
+    assert_eq!(other.call(false).await.unwrap(), MeetingCallState::TurnedAway);
+
+    // Ended by the organiser: the link says so.
+    mine.end().await.unwrap();
+    assert!(guest.info().await.is_err());
+}
+
+/// A chat's details as the apps' details screen uses them, and the rest of
+/// the web's chat tools: mute kept by Hearth (another device sees it);
+/// members, adding Cara to a group and taking her out, its name, its
+/// picture; the photos sent in a chat listed and opened from the list;
+/// finding words among the messages held; the Copilot's draft of a reply.
+#[tokio::test(flavor = "multi_thread")]
+async fn details_mute_media_find_and_draft() {
+    let s = standin();
+    let dir = tempfile::tempdir().unwrap();
+    let h = hearth(&s.1, dir.path(), Arc::new(Mem::default()));
+    let SignInStep::SignedIn { .. } = h.sign_in("demo".into(), "demo".into()).await.unwrap() else { panic!() };
+    let talk = h.clone().talk(Arc::new(Told::default())).unwrap();
+    assert_eq!(talk.open().await.unwrap(), TalkKeyState::Ready);
+    let ben = talk.rooms().unwrap().into_iter().find(|r| r.name == "Ben Okafor").unwrap().id;
+    talk.sync_room(ben).await.unwrap();
+
+    // Mute: kept by Hearth, so another device of demo's has it too.
+    talk.set_muted(ben, true).await.unwrap();
+    assert!(talk.room(ben).unwrap().unwrap().muted);
+    let dir2 = tempfile::tempdir().unwrap();
+    let h2 = hearth(&s.1, dir2.path(), Arc::new(Mem::default()));
+    let SignInStep::SignedIn { .. } = h2.sign_in("demo".into(), "demo".into()).await.unwrap() else { panic!() };
+    let other = h2.clone().talk(Arc::new(Told::default())).unwrap();
+    assert_eq!(other.open().await.unwrap(), TalkKeyState::Ready);
+    assert!(other.room(ben).unwrap().unwrap().muted, "mute follows the person");
+    talk.set_muted(ben, false).await.unwrap();
+    talk.sync_rooms().await.unwrap();
+    assert!(!talk.room(ben).unwrap().unwrap().muted);
+
+    // A group of demo's own: Ben in it, Cara added then taken out.
+    let group = talk.create_group("Book club".into(), vec![4], true).await.unwrap();
+    let names = |m: Vec<TalkMember>| m.into_iter().map(|m| m.name).collect::<Vec<_>>();
+    let members = talk.members(group).await.unwrap();
+    assert!(members.iter().any(|m| m.user_id == 1 && m.owner), "{members:?}");
+    talk.add_members(group, vec![5]).await.unwrap();
+    assert!(names(talk.members(group).await.unwrap()).contains(&"Cara Diaz".to_string()));
+    talk.remove_member(group, 5).await.unwrap();
+    assert!(!names(talk.members(group).await.unwrap()).contains(&"Cara Diaz".to_string()));
+    talk.set_about(group, "Reading club".into(), "".into()).await.unwrap();
+    assert_eq!(talk.room(group).unwrap().unwrap().name, "Reading club");
+    let pic = dir.path().join("group.png");
+    std::fs::write(&pic, [0x89, b'P', b'N', b'G']).unwrap();
+    talk.set_picture(group, Some(pic.display().to_string()), "image/png".into()).await.unwrap();
+    assert!(talk.room(group).unwrap().unwrap().picture > 0);
+    talk.set_picture(group, None, "".into()).await.unwrap();
+    assert_eq!(talk.room(group).unwrap().unwrap().picture, 0);
+
+    // A photo sent to Ben: in the chat's media, and its file opens from
+    // the list on a device that never held the chat's pages.
+    let photo = dir.path().join("photo.jpg");
+    let bytes: Vec<u8> = (0..50_000u32).map(|i| (i % 251) as u8).collect();
+    std::fs::write(&photo, &bytes).unwrap();
+    let sent = talk
+        .send_file(ben, photo.display().to_string(), "image/jpeg".into(), "photo.jpg".into(), 640, 480, "".into(), None)
+        .unwrap();
+    until("the photo numbered", || {
+        talk.messages(ben, None, 50).unwrap().iter().any(|x| x.key == sent.key && x.seq > 0)
+    })
+    .await;
+    let media = other.media(ben, TalkMediaKind::Media, None).await.unwrap();
+    assert_eq!(media.len(), 1, "{media:?}");
+    assert_eq!(std::fs::read(other.attachment(ben, media[0].key.clone()).await.unwrap()).unwrap(), bytes);
+    assert!(other.media(ben, TalkMediaKind::File, None).await.unwrap().is_empty());
+
+    // Finding words among the messages held, any case.
+    let found = talk.find(ben, "SATURDAY".into()).unwrap();
+    assert_eq!(found.iter().map(text).collect::<Vec<_>>(), ["Hi! Are you coming on Saturday?"]);
+    assert!(talk.find(ben, "nowhere at all".into()).unwrap().is_empty());
+
+    // The Copilot's draft of a reply: the words, nothing sent.
+    let before = talk.messages(ben, None, 50).unwrap().len();
+    let first = talk.messages(ben, None, 50).unwrap()[0].key.clone();
+    assert_eq!(talk.draft_reply(ben, first).await.unwrap(), "Sounds good, see you then.");
+    assert_eq!(talk.messages(ben, None, 50).unwrap().len(), before);
+}
+
+/// Messages to send later: sealed by the device and kept by Hearth with
+/// their time, opened again to list them, changed (words and time), sent
+/// at once, deleted; one whose keys moved on (someone taken out of the
+/// group) sealed again by the device in the new keys.
+#[tokio::test(flavor = "multi_thread")]
+async fn messages_sent_later() {
+    let s = standin();
+    let dir = tempfile::tempdir().unwrap();
+    let h = hearth(&s.1, dir.path(), Arc::new(Mem::default()));
+    let SignInStep::SignedIn { .. } = h.sign_in("demo".into(), "demo".into()).await.unwrap() else { panic!() };
+    let talk = h.clone().talk(Arc::new(Told::default())).unwrap();
+    assert_eq!(talk.open().await.unwrap(), TalkKeyState::Ready);
+    let ben = talk.rooms().unwrap().into_iter().find(|r| r.name == "Ben Okafor").unwrap().id;
+    talk.sync_room(ben).await.unwrap();
+    let hour = 3_600_000;
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64;
+
+    assert_eq!(talk.time_zone().await.unwrap(), "Africa/Lagos", "Settings' time zone");
+    let first = talk.schedule(ben, "Happy birthday!".into(), now + 24 * hour, 0).await.unwrap();
+    let second = talk.schedule(ben, "Bring the cake".into(), now + 2 * hour, 0).await.unwrap();
+    assert_eq!(talk.room(ben).unwrap().unwrap().scheduled, 2);
+    let list = talk.scheduled(ben).await.unwrap();
+    assert_eq!(list.iter().map(|l| l.text.as_str()).collect::<Vec<_>>(), ["Bring the cake", "Happy birthday!"]);
+
+    // New words and a new time; nothing sent yet.
+    talk.edit_later(ben, first.id, Some("Happy birthday, Ben!".into()), Some(now + hour)).await.unwrap();
+    let list = talk.scheduled(ben).await.unwrap();
+    assert_eq!(list[0].text, "Happy birthday, Ben!");
+    assert!((list[0].at_ms - (now + hour)).abs() < 1000, "{list:?}");
+    assert!(!talk.messages(ben, None, 50).unwrap().iter().any(|m| text(m) == "Happy birthday, Ben!"));
+
+    // Sent at once: in the chat, numbered, from the same sealed message.
+    talk.send_later_now(ben, first.id).await.unwrap();
+    talk.sync_room(ben).await.unwrap();
+    assert!(talk.messages(ben, None, 50).unwrap().iter().any(|m| text(m) == "Happy birthday, Ben!" && m.seq > 0));
+    talk.delete_later(ben, second.id).await.unwrap();
+    assert!(talk.scheduled(ben).await.unwrap().is_empty());
+    talk.sync_rooms().await.unwrap();
+    assert_eq!(talk.room(ben).unwrap().unwrap().scheduled, 0);
+
+    // The keys move on: sealed again by itself, then sent in the new keys.
+    let group = talk.create_group("Trip".into(), vec![4, 5], false).await.unwrap();
+    talk.send_text(group, "Hello all".into(), None).unwrap();
+    until("the first message numbered", || talk.messages(group, None, 50).unwrap().iter().all(|m| m.seq > 0)).await;
+    let later = talk.schedule(group, "Leaving at six".into(), now + hour, 0).await.unwrap();
+    talk.remove_member(group, 5).await.unwrap();
+    for _ in 0..100 {
+        talk.sync_rooms().await.unwrap();
+        if !talk.scheduled(group).await.unwrap()[0].stale {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    let list = talk.scheduled(group).await.unwrap();
+    assert!(!list[0].stale, "sealed again: {list:?}");
+    assert_eq!(list[0].text, "Leaving at six");
+    talk.send_later_now(group, later.id).await.unwrap();
+    talk.sync_room(group).await.unwrap();
+    assert!(talk.messages(group, None, 50).unwrap().iter().any(|m| text(m) == "Leaving at six" && m.seq > 0));
+}

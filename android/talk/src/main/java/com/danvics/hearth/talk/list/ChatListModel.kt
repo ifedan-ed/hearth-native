@@ -58,9 +58,16 @@ class ChatListModel(private val talk: TalkService, private val times: Times) : V
         viewModelScope.launch { talk.setPinned(room.id, !room.pinned) }
     }
 
-    fun toggleMute(room: Room) = talk.setMuted(room.id, !room.muted)
+    fun toggleMute(room: Room) {
+        viewModelScope.launch { runCatching { talk.setMuted(room.id, !room.muted) } }
+    }
 
     fun markRead(room: Room) = talk.markRead(room.id)
+
+    /** Leaves a group; the list loses it once Hearth's list comes back. */
+    fun leave(room: Room) {
+        viewModelScope.launch { runCatching { talk.leave(room.id) } }
+    }
 
     /** Reads the store again (the core said something changed). */
     fun reload() {

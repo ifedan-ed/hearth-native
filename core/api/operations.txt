@@ -134,6 +134,29 @@ talk-read
 talk-typing
 talk-presence
 talk-favourite
+talk-mute
+# Leaving a group (one's own member row), pinned messages, threads;
+# a chat's details: adding people, its name, picture and media; the
+# Copilot's draft of a reply (streamed)
+talk-add-members
+talk-about
+talk-put-picture stream
+talk-delete-picture
+talk-media-page
+talk-copilot-draft sse
+talk-remove-member
+talk-pins
+talk-pin
+talk-unpin
+talk-thread
+talk-thread-read
+# Messages to send later (crates/talk scheduled.rs).
+talk-schedule
+talk-scheduled
+talk-schedule-edit
+talk-schedule-now
+talk-schedule-delete
+me-timezone
 # Sealed files in a chat (attachments) and comics
 talk-put-attachment stream
 talk-attachment stream
@@ -145,6 +168,16 @@ talk-call-start
 talk-call-join
 talk-call-key
 talk-call-decline
+# Meetings by their link (/meet/<token>): the meeting, a guest's name,
+# its call (the lobby answers 409 while waiting), leaving, and for the
+# organiser and the event's Hearth people the lobby and the door
+talk-meeting
+talk-meeting-guest
+talk-meeting-call
+talk-meeting-leave
+talk-meeting-lobby
+talk-meeting-door
+talk-meeting-end
 # The live event stream (server-sent events), read by the core
 events stream
 # Calls ringing a closed Talk app: its VoIP token (PushKit on Apple, its

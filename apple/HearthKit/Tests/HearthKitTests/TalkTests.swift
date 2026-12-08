@@ -58,7 +58,7 @@ struct ChatListModelTests {
         let grace = list.rows[0].chat
         await list.togglePinned(grace)
         #expect(list.pinned.map(\.shortName).contains("Grace"))
-        list.toggleMuted(grace)
+        await list.toggleMuted(grace)
         #expect(try! talk.room(id: grace.id)!.muted)
         #expect(talk.unreadTotal() == 3 + 0)  // Design is muted; Grace now too
         await list.markRead(list.pinned[0].chat)
@@ -122,6 +122,72 @@ struct ChatModelTests {
         #expect(message("a8").body == .deleted)
         chat.delete(message("a7"), forEveryone: false)
         #expect(!chat.items.contains { $0.id == "a7" })
+    }
+
+    /// Touch and hold's actions beyond the old menu (Maintainer, 2026-12-08):
+    /// Edit puts one's own words in the field and sends them as the
+    /// message's new words; someone else's never.
+    @Test func editingChangesOnesOwnWordsOnly() {
+        let talk = samples()
+        let chat = ChatModel(talk: talk, roomId: 5, time: talkTime, now: { talkNow })
+        chat.draft = "Running late"
+        chat.send()
+        talk.settle(roomId: 5)
+        chat.reload()
+        guard case .message(let mine) = chat.items.last else { Issue.record("no message"); return }
+        chat.edit(mine.message)
+        #expect(chat.editing?.key == mine.message.key && chat.draft == "Running late")
+        chat.draft = "Running ten minutes late"
+        chat.send()
+        guard case .message(let after) = chat.items.last else { return }
+        #expect(after.message.body == .text("Running ten minutes late") && after.message.edited && chat.editing == nil)
+        guard case .message(let theirs) = chat.items.first(where: { if case .message(let m) = $0 { !m.message.own } else { false } }) else { return }
+        chat.edit(theirs.message)
+        #expect(chat.editing == nil)
+    }
+
+    @Test func pinsShowInTheBarAndTurnRound() async {
+        let chat = ChatModel(talk: samples(), roomId: 5, time: talkTime, now: { talkNow })
+        let messages = chat.items.compactMap { if case .message(let m) = $0 { m.message } else { nil } }
+        await chat.pin(messages[0], true)
+        await chat.pin(messages[1], true)
+        #expect(chat.pins.map(\.message.key) == [messages[1].key, messages[0].key])
+        #expect(chat.items.contains { if case .message(let m) = $0 { m.message.key == messages[0].key && m.message.pinned } else { false } })
+        chat.nextPin()
+        #expect(chat.pinShown == 1)
+        chat.nextPin()
+        #expect(chat.pinShown == 0)
+        await chat.pin(messages[1], false)
+        #expect(chat.pins.map(\.message.key) == [messages[0].key])
+    }
+
+    @Test func selectingCopiesAndDeletesTheChosen() {
+        let chat = ChatModel(talk: samples(), roomId: 5, time: talkTime, now: { talkNow })
+        let texts = chat.items.compactMap { if case .message(let m) = $0, case .text = m.message.body { m.message } else { nil } }
+        chat.startSelecting(texts[0])
+        chat.toggleSelected(texts[1])
+        #expect(chat.selected == [texts[0].key, texts[1].key])
+        #expect(chat.selectedText.split(separator: "\n").count == 2)
+        chat.toggleSelected(texts[0])
+        chat.toggleSelected(texts[1])
+        #expect(chat.selected == nil)
+        chat.startSelecting(texts[0])
+        chat.deleteSelected(forEveryone: false)
+        #expect(chat.selected == nil && !chat.items.contains { $0.id == texts[0].key })
+    }
+
+    @Test func aThreadsRepliesStayInTheThreadAndCount() {
+        let talk = samples()
+        let chat = ChatModel(talk: talk, roomId: 5, time: talkTime, now: { talkNow })
+        guard case .message(let root) = chat.items.first(where: { if case .message = $0 { true } else { false } }) else { return }
+        let thread = ThreadModel(talk: talk, roomId: 5, rootKey: root.message.key, time: talkTime, now: { talkNow })
+        thread.draft = "About that"
+        thread.send()
+        let inThread = thread.items.compactMap { if case .message(let m) = $0 { m.message } else { nil } }
+        #expect(inThread.map(\.summary) == [root.message.summary, "About that"])
+        chat.reload()
+        #expect(chat.items.contains { if case .message(let m) = $0 { m.message.key == root.message.key && m.message.replies == 1 } else { false } })
+        #expect(!chat.items.contains { if case .message(let m) = $0 { m.message.summary == "About that" } else { false } })
     }
 
     @Test func forwardingCopiesToTheChatsChosen() async throws {
@@ -343,5 +409,69 @@ struct TalkFormattingTests {
         #expect(talkTime.dayLabel(ms(1), now: talkNow) == "Yesterday")
         #expect(talkTime.dayLabel(ms(3), now: talkNow) == "Monday")
         #expect(talkTime.dayLabel(ms(30), now: talkNow) == "3 November")
+    }
+}
+
+/// A chat's details, Find in chat and the Copilot's draft over the sample
+/// chats (FakeTalk).
+@MainActor
+struct DetailsTests {
+    @Test func mutingRenamingAndMembersChangeTheChat() async {
+        let talk = samples()
+        let group = try! talk.rooms().first { $0.kind == .group }!
+        let d = DetailsModel(talk: talk, roomId: group.id)
+        await d.load()
+        #expect(d.owning)
+        await d.setMuted(true)
+        #expect(d.chat?.muted == true)
+        await d.setAbout(name: "Book club", description: "")
+        #expect(d.chat?.name == "Book club")
+        let before = d.members.count
+        let newcomer = Samples.people.first { p in !d.members.contains { $0.userId == p.userId } }!
+        await d.add(newcomer)
+        #expect(d.members.count == before + 1)
+        await d.remove(d.members.first { $0.userId == newcomer.userId }!)
+        #expect(d.members.count == before)
+    }
+
+    @Test func sendLaterTimes() {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "Africa/Lagos")!
+        func d(_ day: Int, _ h: Int, _ m: Int = 0) -> Date { cal.date(from: DateComponents(year: 2026, month: 12, day: day, hour: h, minute: m))! }
+        // Tuesday 10:00: today 18:00, tomorrow 9:00, Monday 9:00.
+        #expect(LaterPreset.presets(now: d(8, 10), calendar: cal) == [.today(d(8, 18)), .tomorrow(d(9, 9)), .monday(d(14, 9))])
+        // After 17:00 no later today; on a Sunday tomorrow is Monday, once.
+        #expect(LaterPreset.presets(now: d(8, 17, 30), calendar: cal).count == 2)
+        #expect(LaterPreset.presets(now: d(13, 20), calendar: cal) == [.tomorrow(d(14, 9))])
+    }
+
+    @Test func scheduledChangedAndSent() async {
+        let talk = samples()
+        let chat = ChatModel(talk: talk, roomId: 5, time: talkTime, now: { talkNow })
+        chat.draft = "Happy birthday!"
+        await chat.schedule(at: Date.now.addingTimeInterval(3600))
+        #expect(chat.draft.isEmpty && chat.scheduledFor != nil)
+        #expect(try! talk.room(id: 5)?.scheduled == 1)
+        let list = LaterModel(talk: talk, roomId: 5)
+        await list.load()
+        let l = list.items!.first!
+        #expect(l.text == "Happy birthday!")
+        await list.edit(l.id, text: "Happy birthday, Ada!", at: nil)
+        #expect(list.items?.first?.text == "Happy birthday, Ada!")
+        await list.sendNow(l.id)
+        #expect(list.items?.isEmpty == true)
+        #expect(try! talk.messages(roomId: 5, beforeSeq: nil, limit: 100).contains { if case .text("Happy birthday, Ada!") = $0.body { true } else { false } })
+    }
+
+    @Test func findingAndDrafting() async {
+        let talk = samples()
+        let chat = ChatModel(talk: talk, roomId: 5, time: talkTime, now: { talkNow })
+        chat.finding = "SUNSET"
+        #expect(chat.found.map(\.key) == ["a3"])
+        chat.finding = nil
+        #expect(chat.found.isEmpty)
+        guard case .message(let theirs) = chat.items.first(where: { if case .message(let m) = $0 { !m.message.own } else { false } }) else { return }
+        await chat.draft(theirs.message)
+        #expect(chat.draft == "Sounds good, see you then." && chat.replyingTo?.key == theirs.message.key)
     }
 }

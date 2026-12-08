@@ -6,6 +6,8 @@
 // Settings (Gradle properties, -P):
 //   hearth.abis  the device ABIs, comma-separated (as ../app)
 
+import java.net.URI
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -16,8 +18,8 @@ plugins {
 evaluationDependsOn(":app")
 val hearthOrigin = project(":app").extra["hearthOrigin"] as String
 // The version; talkBuild only goes up (an installed build must stay below).
-val talkVersion = "0.1.1"
-val talkBuild = 7
+val talkVersion = "0.2.0"
+val talkBuild = 8
 
 evaluationDependsOn(":shared")
 val hostLibDir: File = project(":shared").extra["coreHostLibDir"] as File
@@ -42,6 +44,9 @@ android {
             this, (project(":app").extra["pushValues"] as (String) -> List<String>)("com.danvics.hearth.talk"),
         )
         buildConfigField("String", "HEARTH_PUBLIC_ORIGIN", "\"https://${project(":app").extra["hearthPublicHost"]}\"")
+        // The hosts whose meeting links Talk opens (App Links, the manifest).
+        manifestPlaceholders["hearthHost"] = URI(hearthOrigin).host
+        manifestPlaceholders["hearthPublicHost"] = project(":app").extra["hearthPublicHost"] as String
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters += deviceAbis }
     }

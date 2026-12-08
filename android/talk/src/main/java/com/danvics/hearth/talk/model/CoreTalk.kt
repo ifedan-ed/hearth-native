@@ -10,10 +10,12 @@ import com.danvics.hearth.core.TalkInterface
 import com.danvics.hearth.core.TalkKeyState
 import com.danvics.hearth.core.TalkKind
 import com.danvics.hearth.core.TalkMedia
+import com.danvics.hearth.core.TalkMediaKind
 import com.danvics.hearth.core.TalkMessage
 import com.danvics.hearth.core.TalkObserver
 import com.danvics.hearth.core.TalkPerson
 import com.danvics.hearth.core.TalkPreview
+import com.danvics.hearth.core.TalkLater
 import com.danvics.hearth.core.TalkRoom
 import com.danvics.hearth.core.TalkRoomKind
 import com.danvics.hearth.core.TalkStatus
@@ -99,6 +101,17 @@ class CoreTalk private constructor(private val talk: TalkInterface, private val 
     override suspend fun forward(roomId: Long, key: String, to: List<Long>) = talk.forward(roomId, key, to)
     override suspend fun attachment(roomId: Long, key: String) = talk.attachment(roomId, key)
 
+    override fun pins(roomId: Long) = read("pins", emptyList()) {
+        talk.pins(roomId).map { Pinned(it.message.app(), it.pinnedBy, it.pinnedAtMs) }
+    }
+    override suspend fun syncPins(roomId: Long) = talk.syncPins(roomId)
+    override suspend fun setMessagePinned(roomId: Long, key: String, on: Boolean) = talk.setMessagePinned(roomId, key, on)
+
+    override fun thread(roomId: Long, rootKey: String) = read("thread", emptyList()) { talk.thread(roomId, rootKey).map { it.app() } }
+    override suspend fun syncThread(roomId: Long, rootKey: String) = talk.syncThread(roomId, rootKey)
+    override suspend fun markThreadRead(roomId: Long, rootKey: String) = talk.markThreadRead(roomId, rootKey)
+    override fun sendThreadReply(roomId: Long, rootKey: String, text: String) = talk.sendThreadReply(roomId, rootKey, text).app()
+
     override fun markRead(roomId: Long) {
         scope.launch { runCatching { talk.markRead(roomId) }.onFailure { Log.w(TAG, "markRead", it) } }
     }
@@ -106,7 +119,26 @@ class CoreTalk private constructor(private val talk: TalkInterface, private val 
         scope.launch { runCatching { talk.typing(roomId) } }
     }
     override suspend fun setPinned(roomId: Long, on: Boolean) = talk.setPinned(roomId, on)
-    override fun setMuted(roomId: Long, on: Boolean) = talk.setMuted(roomId, on)
+    override suspend fun setMuted(roomId: Long, on: Boolean) = talk.setMuted(roomId, on)
+
+    override fun me() = talk.me()
+    override suspend fun members(roomId: Long) = talk.members(roomId).map { Member(it.userId, it.name, it.username, it.owner, it.pending, it.guest) }
+    override suspend fun addMembers(roomId: Long, userIds: List<Long>) = talk.addMembers(roomId, userIds)
+    override suspend fun removeMember(roomId: Long, userId: Long) = talk.removeMember(roomId, userId)
+    override suspend fun setAbout(roomId: Long, name: String, description: String) = talk.setAbout(roomId, name, description)
+    override suspend fun setPicture(roomId: Long, path: String?, mime: String) = talk.setPicture(roomId, path, mime)
+    override suspend fun media(roomId: Long, kind: MediaKind, beforeSeq: Long?) = talk.media(
+        roomId, when (kind) { MediaKind.Media -> TalkMediaKind.MEDIA; MediaKind.File -> TalkMediaKind.FILE; MediaKind.Voice -> TalkMediaKind.VOICE }, beforeSeq,
+    ).map { it.app() }
+    override fun find(roomId: Long, query: String) = read("find", emptyList()) { talk.find(roomId, query).map { it.app() } }
+    override suspend fun draftReply(roomId: Long, key: String) = talk.draftReply(roomId, key)
+    override suspend fun schedule(roomId: Long, text: String, atMs: Long, thread: Long) = talk.schedule(roomId, text, atMs, thread).app()
+    override suspend fun timeZone() = talk.timeZone()
+    override suspend fun scheduled(roomId: Long) = talk.scheduled(roomId).map { it.app() }
+    override suspend fun editLater(roomId: Long, id: Long, text: String?, atMs: Long?) = talk.editLater(roomId, id, text, atMs)
+    override suspend fun sendLaterNow(roomId: Long, id: Long) = talk.sendLaterNow(roomId, id)
+    override suspend fun deleteLater(roomId: Long, id: Long) = talk.deleteLater(roomId, id)
+    override suspend fun leave(roomId: Long) = talk.leave(roomId)
 
     override suspend fun people(query: String) = talk.people(query).map { it.app() }
     override suspend fun openDirect(userId: Long, standard: Boolean) = talk.openDirect(userId, standard)
@@ -163,8 +195,10 @@ private fun TalkPreview.app() = Preview(senderName, own, kind.app(), text, durat
 private fun TalkRoom.app() = Room(
     id, when (kind) { TalkRoomKind.DIRECT -> RoomKind.Direct; TalkRoomKind.GROUP -> RoomKind.Group; TalkRoomKind.OWN -> RoomKind.Own },
     name, picture, peer?.app(), last?.app(), lastAtMs, unread.toInt(), pinned, muted, typing, online, call?.app(), members.toInt(),
-    standard,
+    standard, copilot, scheduled.toInt(),
 )
+
+private fun TalkLater.app() = Later(id, atMs, stale, text, thread)
 
 private fun TalkMedia.app() = Media(mime, name, size, width.toInt(), height.toInt())
 
@@ -190,6 +224,7 @@ private fun TalkMessage.app() = Message(
     replyTo?.let { Quote(it.seq, it.senderName, it.text) },
     reactions.map { Reaction(it.emoji, it.count.toInt(), it.mine) },
     status.app(), edited, canDeleteForEveryone, guest, refused,
+    replies.toInt(), threadUnread.toInt(), pinned,
 )
 
 private fun com.danvics.hearth.core.CallJoin.app() = CallJoin(callId, roomId, url, token, key, keyIndex.toInt(), video)
