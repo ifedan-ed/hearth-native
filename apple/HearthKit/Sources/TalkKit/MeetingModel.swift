@@ -158,7 +158,7 @@ public final class MeetingModel {
     }
 
     /// Asks again after a while, once (each answer decides the next).
-    private func poll(_ again: @escaping @MainActor (MeetingModel) async -> Void) {
+    private func poll(_ again: @escaping @Sendable @MainActor (MeetingModel) async -> Void) {
         polling?.cancel()
         polling = Task { [weak self, every] in
             try? await Task.sleep(for: every)

@@ -112,7 +112,7 @@ public final class ChatModel {
             pins = try talk.pins(roomId: roomId)
             if pinShown >= pins.count { pinShown = 0 }
             // An open thread's root follows its changes (its count).
-            if let open = thread, let now = messages.first(where: { $0.key == open.key }) { thread = now }
+            if let open = thread, let fresh = messages.first(where: { $0.key == open.key }) { thread = fresh }
         } catch {
             self.error = CoreErrors.message(error)
         }

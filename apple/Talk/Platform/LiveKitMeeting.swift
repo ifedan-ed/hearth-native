@@ -26,7 +26,7 @@ final class LiveKitMeeting: MeetingMedia, CallStage {
     @ObservationIgnored private lazy var listener = Listener(owner: self)
 
     /// The web's topic and bounds.
-    private static let topic = "hearth.chat"
+    nonisolated private static let topic = "hearth.chat"
     private static let maxText = 2000
     private static let keep = 300
 
