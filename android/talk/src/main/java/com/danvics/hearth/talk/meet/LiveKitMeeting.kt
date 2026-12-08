@@ -147,7 +147,8 @@ class LiveKitMeeting(context: Context) : MeetingMedia {
         if (t.isEmpty()) return false
         val id = UUID.randomUUID().toString()
         val packet = JSONObject().put("t", "m").put("id", id).put("text", t).toString().toByteArray()
-        val sent = runCatching { room.localParticipant.publishData(packet, DataPublishReliability.RELIABLE, TOPIC) }.isSuccess
+        // publishData answers a Result of its own: a refusal is not thrown.
+        val sent = runCatching { room.localParticipant.publishData(packet, DataPublishReliability.RELIABLE, TOPIC).getOrThrow() }.isSuccess
         if (!sent) return false
         val me = room.localParticipant
         keep(listOf(ChatLine(id, me.identity?.value.orEmpty(), me.name.orEmpty(), t, System.currentTimeMillis(), true)), fresh = true)

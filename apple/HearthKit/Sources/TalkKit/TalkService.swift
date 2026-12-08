@@ -67,6 +67,23 @@ public protocol TalkService: AnyObject, Sendable {
     func setMuted(roomId: Int64, on: Bool) throws
     /// An attachment's bytes as a file on the device.
     func attachment(roomId: Int64, key: String) async throws -> URL
+    /// Leaves a group (a direct chat or Note to self cannot be left).
+    func leave(roomId: Int64) async throws
+
+    // MARK: Pins (messages pinned for everyone in the chat)
+
+    /// The chat's pins from the device, the newest pin first.
+    func pins(roomId: Int64) throws -> [PinnedMessage]
+    func syncPins(roomId: Int64) async throws
+    func setMessagePinned(roomId: Int64, key: String, on: Bool) async throws
+
+    // MARK: Threads (a message's replies)
+
+    /// The root first, then its replies, sends still waiting last.
+    func thread(roomId: Int64, rootKey: String) throws -> [ChatMessage]
+    func syncThread(roomId: Int64, rootKey: String) async throws
+    func markThreadRead(roomId: Int64, rootKey: String) async throws
+    func sendThreadReply(roomId: Int64, rootKey: String, text: String) throws -> ChatMessage
 
     // MARK: People
 

@@ -25,6 +25,10 @@ public final class FakeTalk: TalkService, @unchecked Sendable {
     private var chats: [Int64: Chat]
     private var log: [Int64: [ChatMessage]]
     private var pictures: [Int64: String]
+    /// Pinned messages per room: their keys and when, newest last.
+    private var pinned: [Int64: [(key: String, at: Int64)]] = [:]
+    /// Thread replies by their root's key.
+    private var replies: [String: [ChatMessage]] = [:]
     private var nextKey = 1000
 
     /// The sample chats as of `now` (their times are set from it, so the
@@ -136,7 +140,7 @@ public final class FakeTalk: TalkService, @unchecked Sendable {
     }
 
     public func edit(roomId: Int64, key: String, text: String) throws {
-        change(roomId, key) { $0.with(body: .text(text)) }
+        change(roomId, key) { $0.with(body: .text(text), edited: true) }
     }
 
     public func react(roomId: Int64, key: String, emoji: String) throws {
@@ -192,6 +196,57 @@ public final class FakeTalk: TalkService, @unchecked Sendable {
     public func setMuted(roomId: Int64, on: Bool) throws {
         lock.withLock { chats[roomId] = chats[roomId]?.with(muted: on) }
         events.yield(.roomsChanged)
+    }
+
+    public func leave(roomId: Int64) async throws {
+        try lock.withLock {
+            guard chats[roomId]?.kind == .group else { throw FakeTalkError.unsupported }
+            chats[roomId] = nil
+            log[roomId] = nil
+        }
+        events.yield(.roomsChanged)
+    }
+
+    public func pins(roomId: Int64) throws -> [PinnedMessage] {
+        lock.withLock {
+            (pinned[roomId] ?? []).reversed().compactMap { p in
+                log[roomId]?.first { $0.key == p.key && $0.body != .deleted }
+                    .map { PinnedMessage(message: $0, pinnedBy: Self.me.name, pinnedAtMs: p.at) }
+            }
+        }
+    }
+
+    public func syncPins(roomId: Int64) async throws {}
+
+    public func setMessagePinned(roomId: Int64, key: String, on: Bool) async throws {
+        lock.withLock {
+            pinned[roomId, default: []].removeAll { $0.key == key }
+            if on { pinned[roomId, default: []].append((key, ChatTime.ms(Date()))) }
+        }
+        change(roomId, key) { $0.with(pinned: on) }
+    }
+
+    public func thread(roomId: Int64, rootKey: String) throws -> [ChatMessage] {
+        lock.withLock {
+            guard let root = log[roomId]?.first(where: { $0.key == rootKey }) else { return [] }
+            return [root] + (replies[rootKey] ?? [])
+        }
+    }
+
+    public func syncThread(roomId: Int64, rootKey: String) async throws {}
+    public func markThreadRead(roomId: Int64, rootKey: String) async throws {}
+
+    public func sendThreadReply(roomId: Int64, rootKey: String, text: String) throws -> ChatMessage {
+        let (reply, count): (ChatMessage, Int) = lock.withLock {
+            nextKey += 1
+            let m = ChatMessage(key: "local-\(nextKey)", seq: Int64(nextKey), roomId: roomId, senderId: Self.me.userId,
+                                senderName: Self.me.name, own: true, sentAtMs: ChatTime.ms(Date()), body: .text(text),
+                                canDeleteForEveryone: true)
+            replies[rootKey, default: []].append(m)
+            return (m, replies[rootKey]!.count)
+        }
+        change(roomId, rootKey) { $0.with(replies: UInt32(count)) }
+        return reply
     }
 
     public func attachment(roomId: Int64, key: String) async throws -> URL {

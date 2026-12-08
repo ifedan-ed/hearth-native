@@ -124,6 +124,72 @@ struct ChatModelTests {
         #expect(!chat.items.contains { $0.id == "a7" })
     }
 
+    /// Touch and hold's actions beyond the old menu (Maintainer, 2026-12-08):
+    /// Edit puts one's own words in the field and sends them as the
+    /// message's new words; someone else's never.
+    @Test func editingChangesOnesOwnWordsOnly() {
+        let talk = samples()
+        let chat = ChatModel(talk: talk, roomId: 5, time: talkTime, now: { talkNow })
+        chat.draft = "Running late"
+        chat.send()
+        talk.settle(roomId: 5)
+        chat.reload()
+        guard case .message(let mine) = chat.items.last else { Issue.record("no message"); return }
+        chat.edit(mine.message)
+        #expect(chat.editing?.key == mine.message.key && chat.draft == "Running late")
+        chat.draft = "Running ten minutes late"
+        chat.send()
+        guard case .message(let after) = chat.items.last else { return }
+        #expect(after.message.body == .text("Running ten minutes late") && after.message.edited && chat.editing == nil)
+        guard case .message(let theirs) = chat.items.first(where: { if case .message(let m) = $0 { !m.message.own } else { false } }) else { return }
+        chat.edit(theirs.message)
+        #expect(chat.editing == nil)
+    }
+
+    @Test func pinsShowInTheBarAndTurnRound() async {
+        let chat = ChatModel(talk: samples(), roomId: 5, time: talkTime, now: { talkNow })
+        let messages = chat.items.compactMap { if case .message(let m) = $0 { m.message } else { nil } }
+        await chat.pin(messages[0], true)
+        await chat.pin(messages[1], true)
+        #expect(chat.pins.map(\.message.key) == [messages[1].key, messages[0].key])
+        #expect(chat.items.contains { if case .message(let m) = $0 { m.message.key == messages[0].key && m.message.pinned } else { false } })
+        chat.nextPin()
+        #expect(chat.pinShown == 1)
+        chat.nextPin()
+        #expect(chat.pinShown == 0)
+        await chat.pin(messages[1], false)
+        #expect(chat.pins.map(\.message.key) == [messages[0].key])
+    }
+
+    @Test func selectingCopiesAndDeletesTheChosen() {
+        let chat = ChatModel(talk: samples(), roomId: 5, time: talkTime, now: { talkNow })
+        let texts = chat.items.compactMap { if case .message(let m) = $0, case .text = m.message.body { m.message } else { nil } }
+        chat.startSelecting(texts[0])
+        chat.toggleSelected(texts[1])
+        #expect(chat.selected == [texts[0].key, texts[1].key])
+        #expect(chat.selectedText.split(separator: "\n").count == 2)
+        chat.toggleSelected(texts[0])
+        chat.toggleSelected(texts[1])
+        #expect(chat.selected == nil)
+        chat.startSelecting(texts[0])
+        chat.deleteSelected(forEveryone: false)
+        #expect(chat.selected == nil && !chat.items.contains { $0.id == texts[0].key })
+    }
+
+    @Test func aThreadsRepliesStayInTheThreadAndCount() {
+        let talk = samples()
+        let chat = ChatModel(talk: talk, roomId: 5, time: talkTime, now: { talkNow })
+        guard case .message(let root) = chat.items.first(where: { if case .message = $0 { true } else { false } }) else { return }
+        let thread = ThreadModel(talk: talk, roomId: 5, rootKey: root.message.key, time: talkTime, now: { talkNow })
+        thread.draft = "About that"
+        thread.send()
+        let inThread = thread.items.compactMap { if case .message(let m) = $0 { m.message } else { nil } }
+        #expect(inThread.map(\.summary) == [root.message.summary, "About that"])
+        chat.reload()
+        #expect(chat.items.contains { if case .message(let m) = $0 { m.message.key == root.message.key && m.message.replies == 1 } else { false } })
+        #expect(!chat.items.contains { if case .message(let m) = $0 { m.message.summary == "About that" } else { false } })
+    }
+
     @Test func forwardingCopiesToTheChatsChosen() async throws {
         let talk = samples()
         let chat = ChatModel(talk: talk, roomId: 5, time: talkTime, now: { talkNow })

@@ -32,6 +32,7 @@ mod updates;
 pub use copilot::*;
 pub use dav::*;
 pub use files::*;
+pub use meeting::*;
 pub use notes::*;
 pub use office::*;
 pub use pdf::*;

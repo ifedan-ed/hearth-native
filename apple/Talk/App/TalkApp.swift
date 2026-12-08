@@ -6,6 +6,7 @@
 // and is taken only as the reply to a request Talk has just made while
 // signed out (HandoffWait): a link never changes the server.
 
+import HearthCore
 import HearthKit
 import SwiftUI
 import TalkKit
@@ -18,6 +19,8 @@ struct TalkApp: App {
     @State private var handoffCode: String?
     /// The handoff request Talk has open, if any (memory only).
     @State private var handoffWait = HandoffWait()
+    /// A meeting opened from its link, over whatever is on the screen.
+    @State private var meeting: MeetingLink?
     @Environment(\.scenePhase) private var phase
     @Environment(\.openURL) private var openURL
 
@@ -59,7 +62,18 @@ struct TalkApp: App {
             // kept (the app starts again over it when it is another), then
             // its code signs Talk in. Signed in, or with no request of
             // Talk's own waiting, a link does nothing.
+            .fullScreenCover(item: $meeting) { link in
+                MeetingView(model: link.model, stage: link.media) { meeting = nil }
+            }
             .onOpenURL { url in
+                // A meeting's link (https://<Hearth>/meet/<token>): joined
+                // here, as oneself on Talk's own server, else as a guest.
+                if url.scheme == "https" || url.scheme == "http" {
+                    var mine: (core: Hearth, origin: URL)?
+                    if case .ready(let ready) = startup, ready.app.session.account != nil { mine = (ready.core, ready.origin) }
+                    if let link = MeetingLink.open(url, signedIn: mine) { meeting = link }
+                    return
+                }
                 let signedIn: Bool
                 switch startup {
                 case .ready(let ready): signedIn = ready.app.session.account != nil

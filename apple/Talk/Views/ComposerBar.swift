@@ -25,6 +25,7 @@ struct ComposerBar: View {
 
     var body: some View {
         VStack(spacing: 8) {
+            if let editing = chat.editing { editBar(editing) }
             if let reply = chat.replyingTo { replyBar(reply) }
             HStack(alignment: .bottom, spacing: 10) {
                 Button(action: attach) {
@@ -138,6 +139,26 @@ struct ComposerBar: View {
                     chat.sendVoice(path: note.url.path, durationMs: note.durationMs, waveform: note.waveform)
                 }
             }
+    }
+
+    /// Editing one's own message: what it said, and Cancel.
+    private func editBar(_ message: ChatMessage) -> some View {
+        HStack(spacing: 10) {
+            HearthIcon(name: "ic_edit", size: 18).foregroundStyle(Color(colours.accent))
+            VStack(alignment: .leading, spacing: 1) {
+                Text("Edit message").font(.subheadline.weight(.semibold)).foregroundStyle(Color(colours.accent))
+                Text(message.summary).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+            }
+            Spacer()
+            Button { chat.cancelEdit() } label: { HearthIcon(name: "ic_close", size: 18).frame(width: 32, height: 32).contentShape(Rectangle()) }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Cancel edit")
+                .accessibilityIdentifier("composer.edit.cancel")
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .glass(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .accessibilityIdentifier("composer.edit")
     }
 
     private func replyBar(_ message: ChatMessage) -> some View {

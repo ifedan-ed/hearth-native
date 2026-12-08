@@ -95,6 +95,11 @@ public final class ChatListModel {
         await run { try await self.talk.markRead(roomId: chat.id) }
     }
 
+    /// Leaves a group (touch and hold's Leave); the list loses it.
+    public func leave(_ chat: Chat) async {
+        await run { try await self.talk.leave(roomId: chat.id) }
+    }
+
     /// The list's More menu: every chat read.
     public func markAllRead() async {
         let unread = (pinned + rows).filter { $0.chat.unread > 0 }.map(\.id)

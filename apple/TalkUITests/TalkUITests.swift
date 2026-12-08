@@ -105,6 +105,82 @@ final class TalkUITests: XCTestCase {
         shot("attach", "01-attach")
     }
 
+    /// Touch and hold and swipe, as Maintainer asked for them (2026-12-08:
+    /// "you can't swipe to reply", "You can't touch-hold a chat to delete,
+    /// add to pin etc."): a message pulled sideways starts a reply; held,
+    /// its menu pins it into the chat's bar, opens its thread (a reply
+    /// written there counts under it), starts selecting; one's own
+    /// message held offers Edit; a chat held in the list offers Pin, Mute
+    /// and Read.
+    func testHoldAndSwipe() throws {
+        openAda()
+        lowerKeyboard()
+        // Pulled to the side (Ada's, towards the middle): a reply.
+        let a4 = element("message.a4")
+        XCTAssertTrue(a4.waitForExistence(timeout: 10), "message.a4 did not appear")
+        let start = inView(a4)
+        start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 140, dy: 0)))
+        wait("composer.reply.cancel")
+        shot("hold", "01-swiped-reply")
+        press("composer.reply.cancel")
+        lowerKeyboard()
+
+        // Held: Pin, and the chat's pinned bar.
+        inView(element("message.a4")).press(forDuration: 1.2)
+        for name in ["Reply", "Reply in thread", "Copy", "Pin", "Forward", "Select"] {
+            XCTAssertTrue(app.buttons[name].firstMatch.waitForExistence(timeout: 5), "\(name) is not in the menu")
+        }
+        shot("hold", "02-menu")
+        app.buttons["Pin"].firstMatch.tap()
+        wait("chat.pinned")
+        shot("hold", "03-pinned")
+
+        // Reply in thread: the thread over the chat, a reply, its count.
+        inView(element("message.a4")).press(forDuration: 1.2)
+        app.buttons["Reply in thread"].firstMatch.tap()
+        wait("thread.field")
+        press("thread.field")
+        element("thread.field").typeText("About the boat")
+        press("thread.send")
+        XCTAssertTrue(app.staticTexts["About the boat"].waitForExistence(timeout: 5), "the reply is in the thread")
+        shot("hold", "04-thread")
+        press("thread.done")
+        wait("thread.a4")
+        shot("hold", "05-thread-count")
+
+        // Select: chosen, counted, cancelled.
+        inView(element("message.a4")).press(forDuration: 1.2)
+        app.buttons["Select"].firstMatch.tap()
+        wait("selection.count")
+        shot("hold", "06-selecting")
+        press("selection.cancel")
+        XCTAssertTrue(element("selection.count").waitForNonExistence(timeout: 5), "Cancel ends selecting")
+
+        // One's own message: Edit puts its words in the field.
+        compose("Fix me")
+        press("composer.send")
+        lowerKeyboard()
+        let mine = app.staticTexts["Fix me"].firstMatch
+        XCTAssertTrue(mine.waitForExistence(timeout: 5), "the message was not sent")
+        Thread.sleep(forTimeInterval: 1.0)
+        inView(mine).press(forDuration: 1.2)
+        app.buttons["Edit"].firstMatch.tap()
+        wait("composer.edit")
+        shot("hold", "07-editing")
+        press("composer.edit.cancel")
+
+        // A chat held in the list.
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        let grace = element("chat.Grace Bello")
+        XCTAssertTrue(grace.waitForExistence(timeout: 10), "the list did not come back")
+        grace.press(forDuration: 1.2)
+        XCTAssertTrue(app.buttons["Pin"].firstMatch.waitForExistence(timeout: 5), "Pin is not in the chat's menu")
+        XCTAssertTrue(app.buttons["Mute"].firstMatch.exists, "Mute is not in the chat's menu")
+        shot("hold", "08-chat-menu")
+        app.buttons["Pin"].firstMatch.tap()
+        wait("pinned.Grace")
+    }
+
     /// A reply begun from the long press's menu and cancelled, three
     /// times, the keyboard raised in between where it does not rise by
     /// itself: the quote comes and goes and the app keeps answering. At

@@ -81,6 +81,27 @@ public final class CoreTalk: TalkService, @unchecked Sendable {
     public func attachment(roomId: Int64, key: String) async throws -> URL {
         URL(fileURLWithPath: try await talk.attachment(roomId: roomId, key: key))
     }
+    public func leave(roomId: Int64) async throws { try await talk.leave(roomId: roomId) }
+
+    // MARK: Pins and threads
+
+    public func pins(roomId: Int64) throws -> [PinnedMessage] {
+        try talk.pins(roomId: roomId).map { PinnedMessage(message: Self.message($0.message), pinnedBy: $0.pinnedBy, pinnedAtMs: $0.pinnedAtMs) }
+    }
+    public func syncPins(roomId: Int64) async throws { try await talk.syncPins(roomId: roomId) }
+    public func setMessagePinned(roomId: Int64, key: String, on: Bool) async throws {
+        try await talk.setMessagePinned(roomId: roomId, key: key, on: on)
+    }
+    public func thread(roomId: Int64, rootKey: String) throws -> [ChatMessage] {
+        try talk.thread(roomId: roomId, rootKey: rootKey).map(Self.message)
+    }
+    public func syncThread(roomId: Int64, rootKey: String) async throws { try await talk.syncThread(roomId: roomId, rootKey: rootKey) }
+    public func markThreadRead(roomId: Int64, rootKey: String) async throws {
+        try await talk.markThreadRead(roomId: roomId, rootKey: rootKey)
+    }
+    public func sendThreadReply(roomId: Int64, rootKey: String, text: String) throws -> ChatMessage {
+        Self.message(try talk.sendThreadReply(roomId: roomId, rootKey: rootKey, text: text))
+    }
 
     // MARK: People and calls
 
@@ -207,7 +228,8 @@ public final class CoreTalk: TalkService, @unchecked Sendable {
                     bot: m.bot, guest: m.guest, refused: m.refused, sentAtMs: m.sentAtMs, body: body(m.body),
                     replyTo: m.replyTo.map { Quote(seq: $0.seq, senderName: $0.senderName, text: $0.text) },
                     reactions: m.reactions.map { Reaction(emoji: $0.emoji, count: $0.count, mine: $0.mine) },
-                    status: status(m.status), edited: m.edited, canDeleteForEveryone: m.canDeleteForEveryone)
+                    status: status(m.status), edited: m.edited, canDeleteForEveryone: m.canDeleteForEveryone,
+                    replies: m.replies, threadUnread: m.threadUnread, pinned: m.pinned)
     }
 
     static func ticket(_ j: CallJoin) -> CallTicket {
