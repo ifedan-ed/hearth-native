@@ -93,7 +93,7 @@ extension FilesModel {
     /// listed that folder. Nil, with a notice, when there is no such file.
     public func linkedFile(_ path: String) async -> FileEntry? {
         do {
-            if let entry = try await entry(at: path) { return entry }
+            if let entry = try await row(at: path) { return entry }
             notice = "File not found"
         } catch {
             tell(error)
@@ -108,14 +108,14 @@ extension FilesModel {
     /// folder"). Nil for a folder, the top, or a path not found or not
     /// read: the folder's own screen then shows it, or why not.
     public func fileAtLink(_ path: String) async -> FileEntry? {
-        guard path != "/", let entry = try? await entry(at: path), !entry.isDir else { return nil }
-        return entry
+        guard path != "/", let found = try? await row(at: path), !found.isDir else { return nil }
+        return found
     }
 
     /// The row at `path` on the device, read from Hearth with its folder
     /// first when the device never listed that folder; nil when there is
     /// none.
-    private func entry(at path: String) async throws -> FileEntry? {
+    private func row(at path: String) async throws -> FileEntry? {
         if let entry = try core.fileEntry(path: path) { return entry }
         _ = try await core.refreshFolder(path: (path as NSString).deletingLastPathComponent)
         return try core.fileEntry(path: path)
