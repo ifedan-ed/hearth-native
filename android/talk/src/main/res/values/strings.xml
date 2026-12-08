@@ -78,6 +78,21 @@
         <item quantity="other">%1$d replies</item>
     </plurals>
     <string name="leave">Leave</string>
+    <string name="chat_details">Chat details</string>
+    <string name="name">Name</string>
+    <string name="description">Description</string>
+    <string name="save">Save</string>
+    <string name="change_picture">Change picture</string>
+    <string name="remove_picture">Remove picture</string>
+    <string name="members_title">Members</string>
+    <string name="add_people">Add people</string>
+    <string name="remove">Remove</string>
+    <string name="owner">Owner</string>
+    <string name="photos_videos">Photos and videos</string>
+    <string name="voice_messages">Voice messages</string>
+    <string name="none">None</string>
+    <string name="find_in_chat">Find in chat</string>
+    <string name="draft_reply">Draft reply</string>
     <string name="leave_group">Leave %1$s?</string>
 
     <!-- Meetings -->

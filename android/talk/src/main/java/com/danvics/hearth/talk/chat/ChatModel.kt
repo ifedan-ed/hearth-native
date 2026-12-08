@@ -64,6 +64,12 @@ data class ChatUi(
     val pinShown: Int = 0,
     val selected: Set<String>? = null,
     val thread: Message? = null,
+    /** Find in chat: the words looked for (null: not finding) and the
+     *  messages held that have them, newest first. */
+    val finding: String? = null,
+    val found: List<Message> = emptyList(),
+    /** The chat's details are open over it. */
+    val details: Boolean = false,
 )
 
 /**
@@ -181,6 +187,22 @@ class ChatModel(
         val chosen = selectedMessages()
         state.update { it.copy(selected = null) }
         viewModelScope.launch { for (m in chosen) runCatching { talk.forward(roomId, m.key, to) } }
+    }
+
+    /** Find in chat: [query] looked for among the messages held; null
+     *  closes it. */
+    fun find(query: String?) = state.update {
+        it.copy(finding = query, found = if (query.isNullOrBlank()) emptyList() else talk.find(roomId, query))
+    }
+
+    fun showDetails(on: Boolean) = state.update { it.copy(details = on) }
+
+    /** The Copilot's draft of a reply to [m] in the field, to change and
+     *  send (nothing is sent). */
+    fun draft(m: Message) {
+        viewModelScope.launch {
+            runCatching { talk.draftReply(roomId, m.key) }.onSuccess { text -> state.update { it.copy(draft = text, replyTo = m, editing = null) } }
+        }
     }
 
     /** Opens [m]'s thread over the chat; null closes it. */

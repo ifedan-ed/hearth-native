@@ -202,7 +202,9 @@ fun ChatScreen(
                     onForward = { forwardingSelected = true },
                     onDelete = { model.deleteSelected(forEveryone = model.selectedMessages().all { it.canDeleteForEveryone }) },
                 )
-            } else Header(ui, pictures, showBack, onBack, onCall)
+            } else if (ui.finding != null) {
+                FindBar(ui.finding, model::find)
+            } else Header(ui, pictures, showBack, onBack, onCall, onDetails = { model.showDetails(true) }, onFind = { model.find("") })
             if (ui.pins.isNotEmpty()) {
                 PinnedBar(ui.pins, ui.pinShown) {
                     ui.pins.getOrNull(ui.pinShown)?.let { p -> jumpTo(p.message) }
@@ -218,6 +220,16 @@ fun ChatScreen(
             })
         }
         ui.viewing?.let { Viewer(it, actions) { model.view(null) } }
+        if (ui.finding != null && ui.found.isNotEmpty()) {
+            FoundList(ui.found) { m -> model.find(null); jumpTo(m) }
+        }
+        if (ui.details) {
+            val detailsModel: DetailsModel = androidx.lifecycle.viewmodel.compose.viewModel(key = "details-${model.roomId}") {
+                DetailsModel(model.talkService, model.roomId)
+            }
+            DetailsScreen(detailsModel, pictures, onView = { m -> model.showDetails(false); model.view(m) }, onLeft = { model.showDetails(false); onBack() },
+                onClose = { model.showDetails(false) })
+        }
         ui.thread?.let { root ->
             val threadModel: ThreadModel = androidx.lifecycle.viewmodel.compose.viewModel(key = "thread-${model.roomId}-${root.key}") {
                 ThreadModel(model.talkService, times, model.roomId, root.key)
@@ -240,6 +252,9 @@ fun ChatScreen(
                 onPin = { model.pin(m, !m.pinned); acting = null },
                 onForward = { forwarding = m; acting = null },
                 onSelect = { model.startSelect(m); acting = null },
+                onDraft = if (ui.room?.standard == true && ui.room?.copilot == true && !m.own && m.body is Body.Text) {
+                    { model.draft(m); acting = null }
+                } else null,
                 onDelete = { everyone -> model.delete(m, everyone); acting = null },
             )
         }
@@ -252,6 +267,44 @@ fun ChatScreen(
     if (forwardingSelected) {
         ModalBottomSheet(onDismissRequest = { forwardingSelected = false }, containerColor = c.low) {
             ForwardSheet(rooms(), pictures) { to -> model.forwardSelected(listOf(to.id)); forwardingSelected = false }
+        }
+    }
+}
+
+/** Find in chat: the field (Escape, or Close, ends it). */
+@Composable
+private fun FindBar(query: String, onQuery: (String?) -> Unit) {
+    val c = talkColours
+    BackHandler { onQuery(null) }
+    Column(Modifier.fillMaxWidth().background(c.header).testTag("find-bar")) {
+        Spacer(Modifier.windowInsetsTopHeight(WindowInsets.statusBars))
+        Row(Modifier.fillMaxWidth().height(72.dp).padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(painterResource(R.drawable.ic_search), null, tint = c.muted)
+            Box(Modifier.weight(1f).padding(start = 12.dp), contentAlignment = Alignment.CenterStart) {
+                if (query.isEmpty()) Text(stringResource(R.string.find_in_chat), fontSize = 17.sp, color = c.muted)
+                BasicTextField(
+                    query, { onQuery(it) }, singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = c.text, fontSize = 17.sp), cursorBrush = SolidColor(c.accent),
+                    modifier = Modifier.fillMaxWidth().testTag("find-field"),
+                )
+            }
+            IconButton(onClick = { onQuery(null) }, modifier = Modifier.testTag("find-close")) {
+                Icon(painterResource(R.drawable.ic_close), stringResource(R.string.close), tint = c.text)
+            }
+        }
+    }
+}
+
+/** Find in chat's matches, newest first; a tap goes to the message. */
+@Composable
+private fun FoundList(found: List<Message>, onPick: (Message) -> Unit) {
+    val c = talkColours
+    LazyColumn(Modifier.fillMaxWidth().padding(top = 96.dp + statusBarHeight()).heightIn(max = 360.dp).background(c.low).testTag("found")) {
+        items(found, key = { it.key }) { m ->
+            Column(Modifier.fillMaxWidth().clickable { onPick(m) }.padding(horizontal = 16.dp, vertical = 10.dp).testTag("found:${m.key}")) {
+                Text(m.senderName, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = c.accent, maxLines = 1)
+                Text(pinnedLine(m), fontSize = 15.sp, color = c.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
         }
     }
 }
@@ -357,7 +410,7 @@ private fun navBarHeight() = with(androidx.compose.ui.platform.LocalDensity.curr
 
 /** The chat's header over the column: back, photo, name and presence, video, call. */
 @Composable
-private fun Header(ui: ChatUi, pictures: Pictures, showBack: Boolean, onBack: () -> Unit, onCall: (Boolean) -> Unit) {
+private fun Header(ui: ChatUi, pictures: Pictures, showBack: Boolean, onBack: () -> Unit, onCall: (Boolean) -> Unit, onDetails: () -> Unit, onFind: () -> Unit) {
     val c = talkColours
     val room = ui.room ?: return
     // Solid at the top, then a short fade, so the column slips under the
@@ -371,6 +424,8 @@ private fun Header(ui: ChatUi, pictures: Pictures, showBack: Boolean, onBack: ()
                         Icon(painterResource(R.drawable.ic_arrow_back), stringResource(com.danvics.hearth.shared.R.string.back), tint = c.text)
                     }
                 } else Spacer(Modifier.width(12.dp))
+                // The photo and name open the chat's details.
+                Row(Modifier.weight(1f).clickable(onClick = onDetails).testTag("header-details"), verticalAlignment = Alignment.CenterVertically) {
                 Avatar(room.name, 44.dp, pictureKey(room), { pictures.of(room) })
                 Column(Modifier.weight(1f).padding(start = 14.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -386,6 +441,10 @@ private fun Header(ui: ChatUi, pictures: Pictures, showBack: Boolean, onBack: ()
                     presenceText(ui.presence)?.let {
                         Text(it, fontSize = 13.5.sp, fontWeight = FontWeight.Medium, color = c.accent, maxLines = 1, modifier = Modifier.testTag("presence"))
                     }
+                }
+                }
+                IconButton(onClick = onFind, modifier = Modifier.testTag("find")) {
+                    Icon(painterResource(R.drawable.ic_search), stringResource(R.string.find_in_chat), tint = c.text)
                 }
                 IconButton(onClick = { onCall(true) }, modifier = Modifier.testTag("video-call")) {
                     Icon(painterResource(R.drawable.ic_video), stringResource(R.string.video_call), tint = c.text)
@@ -517,6 +576,7 @@ private fun Composer(
 private fun ActionsSheet(
     m: Message, inThread: Boolean, onReact: (String) -> Unit, onReply: () -> Unit, onThread: () -> Unit, onCopy: () -> Unit,
     onEdit: () -> Unit, onPin: () -> Unit, onForward: () -> Unit, onSelect: () -> Unit, onDelete: (Boolean) -> Unit,
+    onDraft: (() -> Unit)? = null,
 ) {
     val c = talkColours
     Column(Modifier.fillMaxWidth().padding(bottom = 16.dp).testTag("actions")) {
@@ -535,6 +595,7 @@ private fun ActionsSheet(
         if (!inThread && numbered && m.body !is Body.Notice && m.body !is Body.Call) {
             SheetRow(R.drawable.ic_thread, R.string.reply_in_thread, "action-thread", onClick = onThread)
         }
+        if (!inThread && onDraft != null) SheetRow(R.drawable.ic_compose, R.string.draft_reply, "action-draft", onClick = onDraft)
         if (m.body is Body.Text) SheetRow(R.drawable.ic_copy, R.string.copy, "action-copy", onClick = onCopy)
         if (!inThread && numbered && m.own && m.body is Body.Text) SheetRow(R.drawable.ic_edit, R.string.edit, "action-edit", onClick = onEdit)
         if (!inThread && numbered) {

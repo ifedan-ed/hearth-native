@@ -74,6 +74,9 @@ data class Room(
     val call: Call?,
     val members: Int,
     val standard: Boolean = false,
+    /** The Copilot is in the chat (a Standard chat's messages then offer
+     *  its draft of a reply). */
+    val copilot: Boolean = false,
 )
 
 /** An attachment's description; the bytes come from TalkService.attachment. */
@@ -142,6 +145,12 @@ data class Message(
     /** Pinned in the chat, for everyone in it. */
     val pinned: Boolean = false,
 )
+
+/** A member of a chat, as its details list them. */
+data class Member(val userId: Long, val name: String, val username: String, val owner: Boolean, val pending: Boolean, val guest: Boolean)
+
+/** Which of a chat's media its details list. */
+enum class MediaKind { Media, File, Voice }
 
 /** A message pinned in a chat, as its pinned bar shows it. */
 data class Pinned(val message: Message, val pinnedBy: String, val pinnedAtMs: Long)

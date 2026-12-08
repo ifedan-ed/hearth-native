@@ -809,6 +809,11 @@ impl Hearth {
 
 #[uniffi::export(async_runtime = "tokio")]
 impl Talk {
+    /// The signed-in person's user id (whose own a chat's members show).
+    pub fn me(&self) -> i64 {
+        self.inner.me()
+    }
+
     /// Where the keys stand.
     pub fn key_state(&self) -> TalkKeyState {
         self.inner.key_state().into()

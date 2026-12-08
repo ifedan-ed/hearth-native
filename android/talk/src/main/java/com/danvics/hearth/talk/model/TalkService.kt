@@ -66,6 +66,22 @@ interface TalkService {
     suspend fun syncPins(roomId: Long)
     suspend fun setMessagePinned(roomId: Long, key: String, on: Boolean)
 
+    // A chat's details and tools.
+    /** The signed-in person's user id. */
+    fun me(): Long
+    suspend fun members(roomId: Long): List<Member>
+    suspend fun addMembers(roomId: Long, userIds: List<Long>)
+    suspend fun removeMember(roomId: Long, userId: Long)
+    suspend fun setAbout(roomId: Long, name: String, description: String)
+    /** A group's picture from a file on the device; null removes it. */
+    suspend fun setPicture(roomId: Long, path: String?, mime: String)
+    /** A page of the chat's photos, files or voice messages, newest first. */
+    suspend fun media(roomId: Long, kind: MediaKind, beforeSeq: Long?): List<Message>
+    /** The messages held on the device whose words contain [query]. */
+    fun find(roomId: Long, query: String): List<Message>
+    /** The Copilot's draft of a reply to a message; nothing is sent. */
+    suspend fun draftReply(roomId: Long, key: String): String
+
     // Threads: a message's replies.
     /** The root first, then its replies, sends still waiting last. */
     fun thread(roomId: Long, rootKey: String): List<Message>
@@ -78,7 +94,8 @@ interface TalkService {
     fun markRead(roomId: Long)
     fun typing(roomId: Long)
     suspend fun setPinned(roomId: Long, on: Boolean)
-    fun setMuted(roomId: Long, on: Boolean)
+    /** Mutes the chat for the person; Hearth keeps it (every device). */
+    suspend fun setMuted(roomId: Long, on: Boolean)
     /** Leaves a group (a direct chat or Note to self cannot be left). */
     suspend fun leave(roomId: Long)
 

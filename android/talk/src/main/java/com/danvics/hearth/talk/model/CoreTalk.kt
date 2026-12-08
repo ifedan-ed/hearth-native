@@ -10,6 +10,7 @@ import com.danvics.hearth.core.TalkInterface
 import com.danvics.hearth.core.TalkKeyState
 import com.danvics.hearth.core.TalkKind
 import com.danvics.hearth.core.TalkMedia
+import com.danvics.hearth.core.TalkMediaKind
 import com.danvics.hearth.core.TalkMessage
 import com.danvics.hearth.core.TalkObserver
 import com.danvics.hearth.core.TalkPerson
@@ -117,7 +118,19 @@ class CoreTalk private constructor(private val talk: TalkInterface, private val 
         scope.launch { runCatching { talk.typing(roomId) } }
     }
     override suspend fun setPinned(roomId: Long, on: Boolean) = talk.setPinned(roomId, on)
-    override fun setMuted(roomId: Long, on: Boolean) = talk.setMuted(roomId, on)
+    override suspend fun setMuted(roomId: Long, on: Boolean) = talk.setMuted(roomId, on)
+
+    override fun me() = talk.me()
+    override suspend fun members(roomId: Long) = talk.members(roomId).map { Member(it.userId, it.name, it.username, it.owner, it.pending, it.guest) }
+    override suspend fun addMembers(roomId: Long, userIds: List<Long>) = talk.addMembers(roomId, userIds)
+    override suspend fun removeMember(roomId: Long, userId: Long) = talk.removeMember(roomId, userId)
+    override suspend fun setAbout(roomId: Long, name: String, description: String) = talk.setAbout(roomId, name, description)
+    override suspend fun setPicture(roomId: Long, path: String?, mime: String) = talk.setPicture(roomId, path, mime)
+    override suspend fun media(roomId: Long, kind: MediaKind, beforeSeq: Long?) = talk.media(
+        roomId, when (kind) { MediaKind.Media -> TalkMediaKind.MEDIA; MediaKind.File -> TalkMediaKind.FILE; MediaKind.Voice -> TalkMediaKind.VOICE }, beforeSeq,
+    ).map { it.app() }
+    override fun find(roomId: Long, query: String) = read("find", emptyList()) { talk.find(roomId, query).map { it.app() } }
+    override suspend fun draftReply(roomId: Long, key: String) = talk.draftReply(roomId, key)
     override suspend fun leave(roomId: Long) = talk.leave(roomId)
 
     override suspend fun people(query: String) = talk.people(query).map { it.app() }
@@ -175,7 +188,7 @@ private fun TalkPreview.app() = Preview(senderName, own, kind.app(), text, durat
 private fun TalkRoom.app() = Room(
     id, when (kind) { TalkRoomKind.DIRECT -> RoomKind.Direct; TalkRoomKind.GROUP -> RoomKind.Group; TalkRoomKind.OWN -> RoomKind.Own },
     name, picture, peer?.app(), last?.app(), lastAtMs, unread.toInt(), pinned, muted, typing, online, call?.app(), members.toInt(),
-    standard,
+    standard, copilot,
 )
 
 private fun TalkMedia.app() = Media(mime, name, size, width.toInt(), height.toInt())
