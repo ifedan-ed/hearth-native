@@ -17,7 +17,7 @@ use crate::citeorder::renumber;
 use crate::markdown::{self, Block};
 use crate::ready::ready;
 use crate::turn::Turn;
-use hearth_core_api::types::{ChatItem, ChatSource, ToolStep};
+use hearth_core_api::types::{ChatAttachment, ChatItem, ChatSource, ToolStep};
 
 /// The tools whose finished step is a result card in the chat (the web's
 /// views/index.ts), by the card it is.
@@ -76,17 +76,32 @@ pub struct ResultCard {
     pub detail: String,
 }
 
+/// A proposal's field as the card shows it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ActionField {
+    /// Its label ("To", "Changes", "Drawing").
+    pub label: String,
+    /// Its value as it will be used.
+    pub value: String,
+    /// The value is a document's Markdown, drawn formatted at the card's
+    /// width.
+    pub markdown: bool,
+}
+
 /// A proposal waiting for the person (send this mail, add this event).
 #[derive(Debug, Clone, PartialEq)]
 pub struct ActionCard {
     /// Hearth's id of the proposal.
     pub id: i64,
+    /// The tool that proposes it (`edit_file`'s "Changes" is a diff,
+    /// `write_svg`'s "Drawing" a picture; the web's views/index.ts).
+    pub tool: String,
     /// What will be done, in a line.
     pub summary: String,
     /// `pending`, `done`, `declined`, `failed`.
     pub state: String,
-    /// Its fields: label and value.
-    pub fields: Vec<(String, String)>,
+    /// Its fields, in order.
+    pub fields: Vec<ActionField>,
     /// What came of it, once decided.
     pub result: String,
     /// Where what it made is (a Hearth link), once done.
@@ -181,6 +196,36 @@ pub enum Part {
     Action(ActionCard),
 }
 
+/// Where a turn's shown version (or answer) is among its siblings: "2 of
+/// 3", and the ids the arrows go to (0: none that way). Hearth's ids: a
+/// question's message for versions, a run for answers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Position {
+    /// From 1.
+    pub at: u32,
+    /// How many there are.
+    pub of: u32,
+    /// The one before (0: none).
+    pub prev: i64,
+    /// The one after (0: none).
+    pub next: i64,
+}
+
+/// Where `id` is among `ids`; none when there is only one (nothing to
+/// move between) or it is not among them.
+pub fn position(ids: &[i64], id: i64) -> Option<Position> {
+    if ids.len() < 2 {
+        return None;
+    }
+    let i = ids.iter().position(|x| *x == id)?;
+    Some(Position {
+        at: i as u32 + 1,
+        of: ids.len() as u32,
+        prev: if i > 0 { ids[i - 1] } else { 0 },
+        next: ids.get(i + 1).copied().unwrap_or(0),
+    })
+}
+
 /// A turn as drawn.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TurnView {
@@ -188,8 +233,23 @@ pub struct TurnView {
     pub key: i64,
     /// The question.
     pub question: String,
-    /// The names of the files attached to it.
-    pub attachments: Vec<String>,
+    /// The files attached to it.
+    pub attachments: Vec<ChatAttachment>,
+    /// Where the question is among its versions (edits), when it has more
+    /// than one.
+    pub versions: Option<Position>,
+    /// Where the answer shown is among the question's answers, when it has
+    /// more than one.
+    pub answers: Option<Position>,
+    /// The model that answered (empty: not named yet).
+    pub model: String,
+    /// When the first word came, milliseconds after the question (0: not
+    /// known).
+    pub first_ms: i64,
+    /// The answer was stopped.
+    pub stopped: bool,
+    /// Why the answer failed, in Hearth's words (empty: it did not).
+    pub failed: String,
     /// What is drawn under it.
     pub parts: Vec<Part>,
     /// While the answer is written and no words show at its end: the live
@@ -366,9 +426,18 @@ pub fn turn_view(t: &Turn, sources: &[ChatSource], live: bool, error: &str) -> T
             end_run(&mut run, &mut parts);
             parts.push(Part::Action(ActionCard {
                 id: a.id,
+                tool: a.tool.clone(),
                 summary: a.summary.clone(),
                 state: a.state.clone(),
-                fields: a.fields.iter().map(|f| (f.label.clone(), f.value.clone())).collect(),
+                fields: a
+                    .fields
+                    .iter()
+                    .map(|f| ActionField {
+                        label: f.label.clone(),
+                        value: f.value.clone(),
+                        markdown: f.markdown.unwrap_or(false),
+                    })
+                    .collect(),
                 result: a.result.clone().unwrap_or_default(),
                 link: a.link.clone().unwrap_or_default(),
             }));
@@ -386,10 +455,21 @@ pub fn turn_view(t: &Turn, sources: &[ChatSource], live: bool, error: &str) -> T
     }
     let r = t.run();
     let state = r.map(|r| r.state.as_str()).unwrap_or("");
+    let meta = t.meta.as_ref();
     TurnView {
         key: t.key,
         question: t.question.text.clone().unwrap_or_default(),
-        attachments: t.attachments().iter().map(|a| a.name.clone()).collect(),
+        attachments: t.attachments().to_vec(),
+        versions: meta.and_then(|m| position(&m.versions, m.message)),
+        answers: meta.and_then(|m| position(&m.runs.iter().map(|r| r.id).collect::<Vec<_>>(), m.run)),
+        model: r.map(|r| r.model.clone()).unwrap_or_default(),
+        first_ms: r.and_then(|r| r.first_ms).unwrap_or(0),
+        stopped: !live && state == "stopped",
+        failed: if !live && state == "failed" {
+            r.and_then(|r| r.error.clone()).unwrap_or_default()
+        } else {
+            String::new()
+        },
         parts,
         working,
         summary,

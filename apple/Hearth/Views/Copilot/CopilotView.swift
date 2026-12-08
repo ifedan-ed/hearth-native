@@ -2,11 +2,15 @@
 // one at a time (the chat first; its bar's Chats button shows the list);
 // iPad and the Mac show the list beside the chat. It opens from the
 // button that leads the bars of Home, Files, Notes and the Library
-// (section 0), over the shell.
+// (section 0), over the shell. A turn is CopilotTurn.swift, the history
+// CopilotHistory.swift, the cards CopilotCards.swift.
 
+import AVFoundation
 import HearthCore
 import HearthKit
+import PhotosUI
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Whether the Copilot is shown over the shell, and whether the account
 /// has it (its button shows then). Shared: toolbar items are drawn by the
@@ -45,11 +49,14 @@ struct CopilotToolbarButton: ToolbarContent {
 /// iPad and the Mac.
 struct CopilotPresentation: ViewModifier {
     @Environment(AppModel.self) private var app
+    @Environment(\.scenePhase) private var phase
 
     func body(content: Content) -> some View {
         @Bindable var presence = CopilotPresence.shared
         content
             .onChange(of: app.copilot != nil, initial: true) { presence.available = app.copilot != nil }
+            // Leaving the app: a deletion still offered for Undo is done.
+            .onChange(of: phase) { if phase == .background, let c = app.copilot { Task { await c.deletePending() } } }
             #if os(iOS)
             .fullScreenCover(isPresented: $presence.shown) { screen }
             #else
@@ -84,41 +91,47 @@ struct CopilotScreen: View {
     let link: (String) -> Void
     @Environment(\.horizontalSizeClass) private var size
     @State private var listing = false
-    @State private var attaching = false
+    /// Read aloud, for the screen's life (made with it: an empty view has
+    /// nothing a task could start from).
+    @State private var aloud: CopilotAloud
+
+    init(model: CopilotModel, core: any HearthProtocol, link: @escaping (String) -> Void) {
+        self.model = model
+        self.core = core
+        self.link = link
+        _aloud = State(initialValue: CopilotAloud(core: model.core, player: AudioFilePlayer()) { [model] words in
+            model.failed(words)
+        })
+    }
 
     var body: some View {
         Group {
             if size == .compact {
                 NavigationStack {
-                    ChatView(model: model, wide: false, list: { listing = true }, link: link, attach: { attaching = true })
+                    ChatView(model: model, aloud: aloud, core: core, wide: false, list: { listing = true }, link: link)
                         .navigationDestination(isPresented: $listing) {
-                            ChatList(model: model) { id in
+                            ChatList(model: model, core: core) { id in
                                 listing = false
-                                Task { await model.open(id) }
+                                if id != 0 { Task { await model.open(id) } }
                             }
                         }
                 }
             } else {
                 NavigationSplitView {
-                    ChatList(model: model) { id in Task { await model.open(id) } }
+                    ChatList(model: model, core: core) { id in if id != 0 { Task { await model.open(id) } } }
                         .toolbar { closeItem }
                 } detail: {
                     NavigationStack {
-                        ChatView(model: model, wide: true, list: nil, link: link, attach: { attaching = true })
+                        ChatView(model: model, aloud: aloud, core: core, wide: true, list: nil, link: link)
                     }
                 }
-            }
-        }
-        .sheet(isPresented: $attaching) {
-            AttachPicker(core: core) { id in
-                attaching = false
-                Task { await model.attach(id) }
             }
         }
         .task {
             if model.chat == nil { model.newChat() }
             await model.refresh()
         }
+        .onDisappear { aloud.stop() }
     }
 
     private var closeItem: some ToolbarContent {
@@ -128,57 +141,14 @@ struct CopilotScreen: View {
     }
 }
 
-/// The chats, pinned first then newest, read from the device at once.
-private struct ChatList: View {
-    let model: CopilotModel
-    let open: (Int64) -> Void
-    @State private var deleting: CopilotChat?
-
-    var body: some View {
-        List {
-            ForEach(model.chats, id: \.id) { c in
-                Button { open(c.id) } label: {
-                    HStack {
-                        if c.pinned { Image("ic_pin").resizable().frame(width: 16, height: 16) }
-                        Text(c.title.isEmpty ? "New chat" : c.title).lineLimit(1)
-                    }
-                }
-                .buttonStyle(.plain)
-                .swipeActions {
-                    Button(role: .destructive) { deleting = c } label: { Label { Text("Delete") } icon: { Image("ic_delete") } }
-                }
-                .contextMenu {
-                    Button(role: .destructive) { deleting = c } label: { Label { Text("Delete") } icon: { Image("ic_delete") } }
-                }
-                .accessibilityIdentifier("copilot.chat.\(c.title)")
-            }
-        }
-        .overlay { if model.chats.isEmpty { Text("No chats").foregroundStyle(.secondary) } }
-        .navigationTitle("Chats")
-        .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                Button { model.newChat(); open(0) } label: { Label { Text("New chat") } icon: { Image("ic_compose") } }
-                    .accessibilityIdentifier("copilot.new")
-            }
-        }
-        .accessibilityIdentifier("copilot.chats")
-        .alert("Delete \(deleting?.title ?? "")?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } })) {
-            Button("Delete", role: .destructive) {
-                if let c = deleting { Task { await model.delete(c.id) } }
-            }
-            Button("Cancel", role: .cancel) {}
-        }
-        .onAppear { model.reload() }
-    }
-}
-
 /// The chat open: its turns, the answer drawn as it streams, the field.
 private struct ChatView: View {
     let model: CopilotModel
+    let aloud: CopilotAloud
+    let core: any HearthProtocol
     let wide: Bool
     let list: (() -> Void)?
     let link: (String) -> Void
-    let attach: () -> Void
 
     /// Where the chat is scrolled: at its end from the first draw.
     @State private var position = ScrollPosition(edge: .bottom)
@@ -193,6 +163,10 @@ private struct ChatView: View {
     @State private var moving = false
     /// Words came below while the chat did not follow: Jump to latest shows.
     @State private var newBelow = false
+    /// The keyboard shortcuts' list is shown.
+    @State private var shortcuts = false
+    /// The field has the focus (Shift+Esc gives it).
+    @FocusState private var typing: Bool
 
     var body: some View {
         ScrollView {
@@ -201,7 +175,7 @@ private struct ChatView: View {
                     Button("More") { Task { await model.older() } }.frame(maxWidth: .infinity)
                 }
                 ForEach(model.turns, id: \.key) { t in
-                    TurnView(model: model, turn: t, isLast: t.key == model.turns.last?.key, link: link)
+                    TurnView(model: model, aloud: aloud, turn: t, isLast: t.key == model.turns.last?.key, link: link)
                 }
             }
             .frame(maxWidth: 760)
@@ -256,9 +230,11 @@ private struct ChatView: View {
                     .buttonStyle(.glass)
                     .accessibilityIdentifier("copilot.jump")
                 }
-                Composer(model: model, attach: attach)
+                if let b = model.banner { Banner(banner: b, model: model, link: link) }
+                Composer(model: model, core: core, typing: $typing)
             }
         }
+        .background { ShortcutKeys(model: model, typing: $typing, shortcuts: $shortcuts) }
         .navigationTitle(model.title.isEmpty ? "Copilot" : model.title)
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
@@ -275,6 +251,12 @@ private struct ChatView: View {
                         .accessibilityIdentifier("copilot.list")
                 }
             }
+            if wide {
+                ToolbarItem(placement: .primaryAction) {
+                    Button { shortcuts = true } label: { Label { Text("Keyboard shortcuts") } icon: { Image("ic_keyboard") } }
+                        .accessibilityIdentifier("copilot.shortcuts")
+                }
+            }
             ToolbarItem(placement: .primaryAction) {
                 Button { model.newChat() } label: { Label { Text("New chat") } icon: { Image("ic_compose") } }
                     .accessibilityIdentifier("copilot.newChat")
@@ -288,280 +270,64 @@ private struct ChatView: View {
                 .frame(minWidth: 460, minHeight: 420)
                 #endif
         }
+        .sheet(isPresented: $shortcuts) { ShortcutsList() }
         .alert(model.notice ?? "", isPresented: Binding(get: { model.notice != nil }, set: { if !$0 { model.noticeSeen() } })) {
             Button("OK") { model.noticeSeen() }
         }
     }
 }
 
-/// One turn: the question, then its answer's parts as Show steps says.
-private struct TurnView: View {
+/// What was just done (Saved, Deleted), with Show or Undo, for a moment.
+private struct Banner: View {
+    let banner: CopilotBanner
     let model: CopilotModel
-    let turn: CopilotTurn
-    let isLast: Bool
     let link: (String) -> Void
-    @Environment(\.colours) private var colours
-    /// A citation tapped: its source in a small sheet, with Open.
-    @State private var source: CopilotSource?
 
     var body: some View {
-        let steps = model.prefs.steps
-        VStack(alignment: .leading, spacing: 12) {
-            question
-            if turn.live, let working = turn.working {
-                switch steps {
-                case .hidden: if !answered { Dots() }
-                case .summary: WorkingLine(label: working) { model.summary = turn.key }
-                case .listed: EmptyView()
+        HStack {
+            Text(banner.text).font(.subheadline).lineLimit(2)
+            Spacer()
+            if let l = banner.link {
+                Button("Show") {
+                    model.bannerSeen()
+                    link(l)
                 }
+                .accessibilityIdentifier("copilot.banner.show")
             }
-            ForEach(Array(turn.parts.enumerated()), id: \.offset) { _, p in part(p, steps) }
-            if !turn.error.isEmpty {
-                Text(turn.error).font(.subheadline).foregroundStyle(Color(colours.danger))
-                    .accessibilityIdentifier("copilot.error")
+            if let id = banner.undo {
+                Button("Undo") { model.undoDelete(id) }.accessibilityIdentifier("copilot.banner.undo")
             }
-            if !turn.live { actions(steps) }
         }
-        // A container, so the live line, the answer and the actions keep
-        // their own identifiers (without it "copilot.turn" covered the
-        // live line's "copilot.working", and VoiceOver and the UI tests
-        // could not tell it apart).
+        .padding(.horizontal, 16).padding(.vertical, 10)
+        .background(.regularMaterial, in: Capsule())
+        .frame(maxWidth: 760)
+        .padding(.horizontal, 12)
         .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("copilot.turn")
-        .sheet(item: $source) { s in
-            SourceSheet(source: s) { link(s.link) }
-        }
-    }
-
-    private var answered: Bool {
-        turn.parts.contains { if case .answer = $0 { true } else { false } }
-    }
-
-    private var question: some View {
-        VStack(alignment: .trailing, spacing: 6) {
-            questionText
-                .padding(.horizontal, 16).padding(.vertical, 10)
-                .background(Color(colours.fill), in: RoundedRectangle(cornerRadius: 20))
-            ForEach(turn.attachments, id: \.self) { name in
-                Label { Text(name).lineLimit(1) } icon: { Image("ic_attach") }.font(.caption)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .trailing)
-    }
-
-    /// The question's words, selectable in place (iPhone and iPad: the
-    /// system's handles; the Mac: SwiftUI's selection).
-    @ViewBuilder private var questionText: some View {
-        #if os(iOS)
-        SelectableQuestion(text: turn.question)
-        #else
-        Text(turn.question).textSelection(.enabled)
-        #endif
-    }
-
-    @ViewBuilder private func part(_ p: CopilotPart, _ steps: CopilotSteps) -> some View {
-        switch p {
-        case .activity(_, let rows):
-            if steps == .listed { ListedSteps(rows: rows) { model.summary = turn.key } }
-        case .answer(_, let blocks, let cited, _):
-            // Selectable text once the turn is done; while it streams,
-            // SwiftUI's text, which takes each new word without redoing
-            // the whole answer's layout.
-            MdBlocksView(blocks: blocks, actions: MdActions(cite: { n in
-                source = cited.first(where: { Int($0.n) == n })
-            }, link: link), selectable: !turn.live)
-            // A container, so the answer's links and tables keep their
-            // own identities under "copilot.answer" (on its own the
-            // identifier was stamped on every block of the answer).
-            .accessibilityElement(children: .contain)
-            .accessibilityIdentifier("copilot.answer")
-            if !cited.isEmpty { Sources(cited: cited) { source = $0 } }
-        case .card(let card):
-            ResultCardView(card: card, model: model, link: link)
-        case .proposal(let proposal):
-            ProposalCardView(proposal: proposal, enabled: !model.writing) { yes in
-                model.decide(turn.key, action: proposal.id, yes: yes)
-            }
-        }
-    }
-
-    /// The answer's actions, once it is done.
-    private func actions(_ steps: CopilotSteps) -> some View {
-        HStack(spacing: 4) {
-            let text = turn.parts.compactMap { p -> String? in if case .answer(_, _, _, let t) = p { t } else { nil } }.joined(separator: "\n\n")
-            if !text.isEmpty {
-                Button { copy(text) } label: { Label { Text("Copy") } icon: { Image("ic_copy") } }
-                    .labelStyle(.iconOnly)
-            }
-            if isLast, !model.writing {
-                Button { model.again(turn.key) } label: { Label { Text("Answer again") } icon: { Image("ic_again") } }
-                    .labelStyle(.iconOnly)
-                    .accessibilityIdentifier("copilot.again")
-            }
-            if steps != .hidden, !turn.summary.isEmpty {
-                Button("Summary") { model.summary = turn.key }.accessibilityIdentifier("copilot.summary.open")
-            }
-            if turn.unfinished, isLast, !model.writing {
-                Button("Continue") { model.goOn(turn.key) }.accessibilityIdentifier("copilot.goOn")
-            }
-        }
-        .buttonStyle(.borderless)
-        .foregroundStyle(Color(colours.muted))
-    }
-
-    private func copy(_ text: String) {
-        #if os(iOS)
-        UIPasteboard.general.string = text
-        #else
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(text, forType: .string)
-        #endif
+        .accessibilityIdentifier("copilot.banner")
     }
 }
 
-/// Show steps: Listed. The steps and thoughts in place.
-private struct ListedSteps: View {
-    let rows: [CopilotSummaryRow]
-    let open: () -> Void
-    @Environment(\.colours) private var colours
-
-    var body: some View {
-        Button(action: open) {
-            VStack(alignment: .leading, spacing: 6) {
-                ForEach(Array(rows.enumerated()), id: \.offset) { _, r in
-                    HStack(spacing: 10) {
-                        Circle().fill(Color(colours.muted)).frame(width: 5, height: 5)
-                        Text(words(r)).font(.subheadline).lineLimit(1)
-                    }
-                }
-            }
-            .foregroundStyle(Color(colours.muted))
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("copilot.steps")
-    }
-
-    private func words(_ r: CopilotSummaryRow) -> String {
-        switch r {
-        case .step(_, let title, _, _): title
-        case .thought(let first, _): first
-        case .thinking: "Thinking…"
-        }
-    }
-}
-
-/// The sources an answer cites, as chips in the order cited; a tap shows
-/// the source (SourceSheet), as a citation's number does.
-private struct Sources: View {
-    let cited: [CopilotSource]
-    let show: (CopilotSource) -> Void
-    @Environment(\.colours) private var colours
-
-    var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
-                ForEach(cited, id: \.n) { s in
-                    Button { show(s) } label: {
-                        HStack(spacing: 6) {
-                            Image(s.kind == "web" ? "ic_globe" : "ic_file").resizable().frame(width: 14, height: 14)
-                            Text("\(s.n)  \(s.title)").font(.footnote).lineLimit(1)
-                        }
-                        .padding(.horizontal, 10).padding(.vertical, 6)
-                        .background(Color(colours.fill), in: Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("copilot.source")
-                }
-            }
-        }
-    }
-}
-
-/// A source is shown by its number (one per source in an answer).
-extension CopilotSource: @retroactive Identifiable {
-    public var id: UInt32 { n }
-}
-
-/// A cited source, before it opens (Maintainer, 2026-12-07, as the web's
-/// card: a tap on a citation no longer opens at once): its number and
-/// kind, its title, where it is, and Open.
-private struct SourceSheet: View {
-    let source: CopilotSource
-    let open: () -> Void
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Label {
-                Text("\(source.n)  \(Self.kindName(source.kind))").font(.subheadline).foregroundStyle(.secondary)
-            } icon: {
-                Image(source.kind == "web" ? "ic_globe" : "ic_file")
-            }
-            Text(source.title).font(.headline)
-                .accessibilityIdentifier("copilot.source.title")
-            if !source.detail.isEmpty {
-                Text(source.detail).font(.subheadline).foregroundStyle(.secondary)
-            }
-            Button {
-                dismiss()
-                open()
-            } label: {
-                Text("Open").frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.borderedProminent)
-            .disabled(source.link.isEmpty)
-            .accessibilityIdentifier("copilot.source.open")
-        }
-        .padding(20)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .presentationDetents([.medium, .large])
-        // A container, so the title and Open keep their own identifiers.
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("copilot.source.sheet")
-    }
-
-    /// The source's kind in a word, as the web's list names it.
-    static func kindName(_ kind: String) -> String {
-        switch kind {
-        case "file": "File"
-        case "folder": "Folder"
-        case "mail": "Mail"
-        case "event": "Event"
-        case "contact": "Contact"
-        case "task": "Task"
-        case "page": "Space page"
-        case "item": "Row"
-        case "board", "card": "Board"
-        case "web": "Web"
-        case "paper": "Paper"
-        default: "Source"
-        }
-    }
-}
-
-/// The field: files attached, Attach, the model, Send (Stop while it writes).
+/// The field: what the next question carries (files, a branch, a queued
+/// question), Attach (Files, photos, the device's files), the model,
+/// Make pictures, Send (Stop while it writes).
 private struct Composer: View {
     let model: CopilotModel
-    let attach: () -> Void
+    let core: any HearthProtocol
+    @FocusState.Binding var typing: Bool
     @State private var text = ""
-    /// The field's focus: let go on Send, so the keyboard goes and the
-    /// answer has the screen to stream on.
-    @FocusState private var typing: Bool
+    @State private var picking = false
+    @State private var importing = false
+    @State private var photos: [PhotosPickerItem] = []
+    @State private var choosingPhotos = false
     @Environment(\.colours) private var colours
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            if !model.attached.isEmpty {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack {
-                        ForEach(model.attached, id: \.id) { a in
-                            Button { Task { await model.unattach(a) } } label: {
-                                Label { Text(a.name).lineLimit(1) } icon: { Image("ic_close") }.font(.footnote)
-                            }
-                            .buttonStyle(.bordered)
-                        }
-                    }
-                }
+            chips
+            if model.blind {
+                Text("\(model.effectiveModel) does not see pictures").font(.footnote)
+                    .foregroundStyle(Color(colours.danger))
+                    .accessibilityIdentifier("copilot.blind")
             }
             TextField("Ask Copilot", text: $text, axis: .vertical)
                 .lineLimit(1...6)
@@ -569,38 +335,49 @@ private struct Composer: View {
                 .padding(.horizontal, 8)
                 .focused($typing)
                 .accessibilityIdentifier("copilot.field")
+                // A keyboard's Return sends, Shift+Return is a new line;
+                // the phone's own keyboard makes new lines (the web's).
+                .onKeyPress(.return, phases: .down) { press in
+                    if press.modifiers.contains(.shift) { return .ignored }
+                    send()
+                    return .handled
+                }
+                // The Up arrow in an empty field edits the last question.
+                .onKeyPress(.upArrow) {
+                    guard text.isEmpty else { return .ignored }
+                    model.editLast()
+                    return .handled
+                }
             HStack {
-                Button(action: attach) { Label { Text("Attach") } icon: { Image("ic_attach") } }
-                    .labelStyle(.iconOnly)
-                    .accessibilityIdentifier("copilot.attach")
-                if model.prefs.models.count > 1 {
-                    Menu {
-                        ForEach(model.prefs.models, id: \.name) { m in
-                            Toggle(m.name, isOn: Binding(get: { model.effectiveModel == m.name }, set: { if $0 { model.model = m.name } }))
-                        }
-                    } label: {
-                        Text(model.effectiveModel.isEmpty ? "Model" : model.effectiveModel).lineLimit(1)
+                attach
+                if model.prefs.models.count > 1 { models }
+                if model.prefs.images {
+                    Toggle(isOn: Binding(get: { model.pictures ?? model.prefs.pictures }, set: { model.pictures = $0 })) {
+                        Label { Text("Make pictures") } icon: { Image("ic_image") }
                     }
-                    .fixedSize()
-                    .accessibilityIdentifier("copilot.model")
+                    .toggleStyle(.button)
+                    .labelStyle(.iconOnly)
+                    .accessibilityIdentifier("copilot.pictures")
                 }
                 Spacer()
                 if model.writing {
+                    if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, model.queued == nil {
+                        Button(action: send) { Label { Text("Send") } icon: { Image("ic_send") } }
+                            .labelStyle(.iconOnly)
+                            .accessibilityIdentifier("copilot.queue")
+                    }
                     Button { Task { await model.stop() } } label: { Label { Text("Stop") } icon: { Image("ic_stop_filled") } }
                         .labelStyle(.iconOnly)
                         .buttonStyle(.borderedProminent)
                         .buttonBorderShape(.circle)
                         .accessibilityIdentifier("copilot.stop")
                 } else {
-                    Button {
-                        model.send(text)
-                        text = ""
-                        typing = false
-                    } label: { Label { Text("Send") } icon: { Image("ic_send") } }
+                    Button(action: send) { Label { Text("Send") } icon: { Image("ic_send") } }
                         .labelStyle(.iconOnly)
                         .buttonStyle(.borderedProminent)
                         .buttonBorderShape(.circle)
-                        .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || model.blind
+                            || !model.uploading.isEmpty)
                         .accessibilityIdentifier("copilot.send")
                 }
             }
@@ -613,26 +390,220 @@ private struct Composer: View {
         .padding(.bottom, 8)
         .frame(maxWidth: .infinity)
         .background(Color(colours.page))
-        // Words Hearth refused come back to the field.
+        // Words Hearth refused (or a question taken out of the queue) come
+        // back to the field.
         .onChange(of: model.returned) {
             if let r = model.returned {
                 if text.isEmpty { text = r }
                 model.returned = nil
             }
         }
+        .sheet(isPresented: $picking) {
+            FilesPicker(core: core) { f in
+                picking = false
+                Task { await model.attach(f.id) }
+            }
+        }
+        .fileImporter(isPresented: $importing, allowedContentTypes: [.item], allowsMultipleSelection: true) { r in
+            guard case .success(let urls) = r else { return }
+            for u in urls { Task { await upload(u) } }
+        }
+        .photosPicker(isPresented: $choosingPhotos, selection: $photos, maxSelectionCount: 10, matching: .images)
+        .onChange(of: photos) {
+            let items = photos
+            photos = []
+            for (i, item) in items.enumerated() { Task { await upload(item, i) } }
+        }
+    }
+
+    private func send() {
+        let t = text
+        guard !t.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        model.send(t)
+        text = ""
+        typing = false
+    }
+
+    /// The files, the branch point and the queued question above the field.
+    @ViewBuilder private var chips: some View {
+        if model.branching != nil {
+            chip("Branch from here", icon: "ic_branch", id: "copilot.branching") { model.branch(from: nil) }
+        }
+        if let q = model.queued {
+            chip(q, icon: "ic_clock", id: "copilot.queued") { model.unqueue() }
+        }
+        if !model.attached.isEmpty || !model.uploading.isEmpty {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack {
+                    ForEach(model.attached, id: \.id) { a in
+                        Button { Task { await model.unattach(a) } } label: {
+                            Label { Text(a.name).lineLimit(1) } icon: { Image("ic_close") }.font(.footnote)
+                        }
+                        .buttonStyle(.bordered)
+                        .accessibilityIdentifier("copilot.attached.\(a.name)")
+                    }
+                    ForEach(model.uploading, id: \.self) { name in
+                        HStack(spacing: 6) {
+                            ProgressView().controlSize(.small)
+                            Text(name).lineLimit(1).font(.footnote)
+                        }
+                        .padding(.horizontal, 10).padding(.vertical, 6)
+                    }
+                }
+            }
+        }
+    }
+
+    private func chip(_ words: String, icon: String, id: String, close: @escaping () -> Void) -> some View {
+        HStack(spacing: 6) {
+            Image(icon).resizable().frame(width: 16, height: 16)
+            Text(words).font(.footnote).lineLimit(1)
+            Button(action: close) { Label { Text("Remove") } icon: { Image("ic_close") } }
+                .labelStyle(.iconOnly)
+                .accessibilityIdentifier("\(id).remove")
+        }
+        .padding(.horizontal, 10).padding(.vertical, 6)
+        .background(.quaternary, in: Capsule())
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier(id)
+    }
+
+    private var attach: some View {
+        Menu {
+            Button { picking = true } label: { Label { Text("Files") } icon: { Image("ic_app_files") } }
+                .accessibilityIdentifier("copilot.attach.files")
+            Button { choosingPhotos = true } label: { Label { Text("Photos") } icon: { Image("ic_image") } }
+                .accessibilityIdentifier("copilot.attach.photos")
+            Button { importing = true } label: { Label { Text("Device") } icon: { Image("ic_upload") } }
+                .accessibilityIdentifier("copilot.attach.device")
+        } label: {
+            Label { Text("Attach") } icon: { Image("ic_attach") }
+        }
+        .labelStyle(.iconOnly)
+        .accessibilityIdentifier("copilot.attach")
+    }
+
+    private var models: some View {
+        Menu {
+            ForEach(model.prefs.models, id: \.name) { m in
+                Toggle(isOn: Binding(get: { model.effectiveModel == m.name }, set: { if $0 { model.model = m.name } })) {
+                    if m.vision { Label { Text(m.name) } icon: { Image("ic_eye") } } else { Text(m.name) }
+                }
+            }
+        } label: {
+            Text(model.effectiveModel.isEmpty ? "Model" : model.effectiveModel).lineLimit(1)
+        }
+        .fixedSize()
+        .accessibilityIdentifier("copilot.model")
+    }
+
+    /// A file of the device, copied (its access ends with the picker's)
+    /// and uploaded.
+    private func upload(_ url: URL) async {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        let copy = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        do { try FileManager.default.copyItem(at: url, to: copy) } catch { return }
+        let mime = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? ""
+        await model.upload(copy, name: url.lastPathComponent, mime: mime)
+    }
+
+    /// A photo, written to a file as the library gives it, and uploaded.
+    private func upload(_ item: PhotosPickerItem, _ n: Int) async {
+        guard let data = try? await item.loadTransferable(type: Data.self) else { return }
+        let type = item.supportedContentTypes.first ?? .jpeg
+        let ext = type.preferredFilenameExtension ?? "jpg"
+        let copy = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        do { try data.write(to: copy) } catch { return }
+        let stamp = Date.now.formatted(.iso8601.year().month().day().dateSeparator(.dash))
+        await model.upload(copy, name: "Photo \(stamp)\(n > 0 ? " \(n + 1)" : "").\(ext)", mime: type.preferredMIMEType ?? "")
     }
 }
 
-/// Attach: a file of Files, chosen by going through the folders (the
-/// device's copy at once, Hearth's listing behind).
-private struct AttachPicker: View {
+/// The keyboard's shortcuts (the web's keys.ts), on a hardware keyboard:
+/// Esc stops the answer, Shift+Esc goes to the field, Option+N a new
+/// chat, Option+R answers the last question again, Option+C copies the
+/// last answer, Command+/ lists them. Buttons the eye never sees: the
+/// system takes their shortcuts and lists them under Command.
+private struct ShortcutKeys: View {
+    let model: CopilotModel
+    @FocusState.Binding var typing: Bool
+    @Binding var shortcuts: Bool
+
+    var body: some View {
+        VStack {
+            Button("Stop") { Task { await model.stop() } }
+                .keyboardShortcut(.escape, modifiers: [])
+                .disabled(!model.writing)
+            Button("Go to the field") { typing = true }
+                .keyboardShortcut(.escape, modifiers: .shift)
+            Button("New chat") { model.newChat() }
+                .keyboardShortcut("n", modifiers: .option)
+            Button("Answer again") { if let t = model.turns.last, !model.writing { model.again(t.key) } }
+                .keyboardShortcut("r", modifiers: .option)
+            Button("Copy answer") { copyLast() }
+                .keyboardShortcut("c", modifiers: .option)
+            Button("Keyboard shortcuts") { shortcuts = true }
+                .keyboardShortcut("/", modifiers: .command)
+        }
+        .opacity(0)
+        .frame(width: 0, height: 0)
+        .accessibilityHidden(true)
+    }
+
+    private func copyLast() {
+        guard let t = model.turns.last else { return }
+        var texts: [String] = []
+        var cited: [CopilotSource] = []
+        for p in t.parts {
+            if case .answer(_, _, let c, let text) = p {
+                texts.append(text)
+                cited += c
+            }
+        }
+        guard !texts.isEmpty else { return }
+        Clipboard.copy(model.copyText(texts.joined(separator: "\n\n"), cited: cited))
+    }
+}
+
+/// The shortcuts listed (the web's Shortcuts.tsx).
+private struct ShortcutsList: View {
+    @Environment(\.dismiss) private var dismiss
+    private let keys: [(String, String)] = [
+        ("Return", "Send"), ("Shift+Return", "New line"), ("Esc", "Stop the answer"),
+        ("Up arrow in an empty field", "Edit the last question"), ("Shift+Esc", "Go to the field"),
+        ("Option+N", "New chat"), ("Option+R", "Answer again"), ("Option+C", "Copy the last answer"),
+        ("Command+/", "List the shortcuts"),
+    ]
+
+    var body: some View {
+        NavigationStack {
+            List {
+                ForEach(Array(keys.enumerated()), id: \.offset) { _, k in
+                    LabeledContent(k.1) { Text(k.0).font(.body.monospaced()) }
+                }
+            }
+            .navigationTitle("Keyboard shortcuts")
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+        }
+        .accessibilityIdentifier("copilot.shortcuts.list")
+        #if os(macOS)
+        .frame(minWidth: 420, minHeight: 420)
+        #endif
+    }
+}
+
+/// A file of Files, chosen by going through the folders (the device's
+/// copy at once, Hearth's listing behind): what is attached or a
+/// project's file.
+struct FilesPicker: View {
     let core: any HearthProtocol
-    let pick: (Int64) -> Void
+    let pick: (FileEntry) -> Void
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
-            AttachFolder(core: core, path: "/", pick: pick)
+            FilesPickerFolder(core: core, path: "/", pick: pick)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 }
@@ -643,20 +614,20 @@ private struct AttachPicker: View {
     }
 }
 
-private struct AttachFolder: View {
+private struct FilesPickerFolder: View {
     let core: any HearthProtocol
     let path: String
-    let pick: (Int64) -> Void
+    let pick: (FileEntry) -> Void
     @State private var rows: [FileEntry] = []
 
     var body: some View {
         List(rows, id: \.path) { f in
             if f.isDir {
                 NavigationLink {
-                    AttachFolder(core: core, path: f.path, pick: pick)
+                    FilesPickerFolder(core: core, path: f.path, pick: pick)
                 } label: { Label { Text(f.name) } icon: { Image("ic_folder") } }
             } else {
-                Button { pick(f.id) } label: { Label { Text(f.name).lineLimit(1) } icon: { Image("ic_file") } }
+                Button { pick(f) } label: { Label { Text(f.name).lineLimit(1) } icon: { Image("ic_file") } }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("copilot.attach.\(f.name)")
             }
@@ -674,16 +645,31 @@ private struct AttachFolder: View {
     }
 }
 
-/// Settings' Show steps: Summary, Listed, Hidden.
-struct ShowStepsPicker: View {
-    let model: CopilotModel
+/// Plays an answer's spoken pieces (Read aloud) through AVAudioPlayer;
+/// tells when one has played to its end.
+@MainActor
+final class AudioFilePlayer: NSObject, AnswerPlayer, AVAudioPlayerDelegate {
+    var finished: (@MainActor () -> Void)?
+    private var player: AVAudioPlayer?
 
-    var body: some View {
-        Picker("Show steps", selection: Binding(get: { model.prefs.steps }, set: { s in Task { await model.setSteps(s) } })) {
-            Text("Summary").tag(CopilotSteps.summary)
-            Text("Listed").tag(CopilotSteps.listed)
-            Text("Hidden").tag(CopilotSteps.hidden)
-        }
-        .accessibilityIdentifier("copilot.showSteps")
+    func play(_ file: URL) throws {
+        player?.stop()
+        #if os(iOS)
+        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio)
+        try? AVAudioSession.sharedInstance().setActive(true)
+        #endif
+        let p = try AVAudioPlayer(contentsOf: file)
+        p.delegate = self
+        player = p
+        p.play()
+    }
+
+    func stop() {
+        player?.stop()
+        player = nil
+    }
+
+    nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
+        Task { @MainActor in self.finished?() }
     }
 }

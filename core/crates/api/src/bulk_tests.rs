@@ -133,7 +133,7 @@ async fn files_bytes_go_over_http1_and_calls_stay_on_http2() {
     let _ = c.me().await;
     // A chunk of an upload, a whole download and one range: on the bulk client.
     let chunk = temp_file("chunk.bin", 3 << 20);
-    let put = c.send_file(&c.uploads_chunk_request("u1", 1), &chunk, 0, 3 << 20).await.unwrap();
+    let put = c.send_file(&c.uploads_chunk_request("u1", 1, None), &chunk, 0, 3 << 20).await.unwrap();
     assert_eq!(put.status, 204);
     let whole = chunk.with_file_name("whole.bin");
     let get = c.fetch_to(&c.files_download_request(Some("/a.bin"), None, None, None), &whole).await.unwrap();
@@ -230,12 +230,14 @@ async fn measure_the_bulk_transports_far_away() {
             let chunk = 10 << 20;
             let src = temp_file("up.bin", chunk);
             // Warm: the connections made (TLS, the protocol) before timing.
-            let _ = c.send_file(&c.uploads_chunk_request("w", 1), &src, 0, 1).await.unwrap();
+            let _ = c.send_file(&c.uploads_chunk_request("w", 1, None), &src, 0, 1).await.unwrap();
             // Four chunks up at once (the core's CHUNKS_AT_ONCE).
             let t = std::time::Instant::now();
             let ups = (1..=4).map(|n| {
                 let (c, src) = (c.clone(), src.clone());
-                tokio::spawn(async move { c.send_file(&c.uploads_chunk_request("m", n), &src, 0, chunk as u64).await })
+                tokio::spawn(
+                    async move { c.send_file(&c.uploads_chunk_request("m", n, None), &src, 0, chunk as u64).await },
+                )
             });
             for u in ups.collect::<Vec<_>>() {
                 assert_eq!(u.await.unwrap().unwrap().status, 204);

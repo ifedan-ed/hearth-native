@@ -4,7 +4,7 @@
 //! cache; and the citation order on Hearth's own cases.
 
 use super::*;
-use crate::run::{Ask, Snapshot};
+use crate::run::{Ask, Place, Question, Snapshot};
 use crate::view::{Part, ResultKind, StepIcon, SummaryRow, turn_view};
 use hearth_core_api::AppId;
 use hearth_core_api::types::TurnEvent;
@@ -59,8 +59,13 @@ async fn drain(run: &Run) -> Vec<Snapshot> {
     out
 }
 
+/// A plain question going to `place`.
+fn question(text: &str, place: Place) -> Question {
+    Question { text: text.into(), model: String::new(), attachments: vec![], pictures: None, folder: 0, place }
+}
+
 fn send(text: &str) -> Ask {
-    Ask::Send { text: text.into(), model: String::new(), attachments: vec![], seen: 0 }
+    Ask::Send(question(text, Place::End { seen: 0 }))
 }
 
 #[test]
@@ -327,8 +332,7 @@ async fn a_question_names_the_answer_seen_not_where_it_goes() {
     let thread = Thread { id: 994, ..turn::from_chat(&serde_json::from_value(fixture("chat-files.json")).unwrap()) };
     assert_eq!(run::seen(&thread), 1021);
     assert_eq!(run::seen(&Thread::default()), 0);
-    let ask =
-        Ask::Send { text: "And then?".into(), model: String::new(), attachments: vec![], seen: run::seen(&thread) };
+    let ask = Ask::Send(question("And then?", Place::End { seen: run::seen(&thread) }));
     let r = cp.start(&api, &thread, thread.turns.len(), ask).await.unwrap();
     drain(&r).await;
     let sent: Vec<serde_json::Value> = server
@@ -371,4 +375,52 @@ async fn a_watch_hears_turns_made_elsewhere_and_catches_up_after_a_drop() {
     // missed (0), then hears the next.
     assert_eq!(w.changed().await.unwrap(), 0);
     assert_eq!(w.changed().await.unwrap(), 7);
+}
+
+#[test]
+fn a_turn_says_where_its_version_and_answer_are_among_theirs() {
+    use crate::view::position;
+    assert_eq!(position(&[7], 7), None);
+    let p = position(&[3, 5, 9], 5).unwrap();
+    assert_eq!((p.at, p.of, p.prev, p.next), (2, 3, 3, 9));
+    let p = position(&[3, 5], 3).unwrap();
+    assert_eq!((p.at, p.prev, p.next), (1, 0, 5));
+    assert_eq!(position(&[3, 5], 4), None);
+    // From a chat: one version, one answer: no arrows; the model named.
+    let t = turn::from_chat(&serde_json::from_value(fixture("chat-files.json")).unwrap());
+    let v = turn_view(&t.turns[0], &t.sources, false, "");
+    assert!(v.versions.is_none() && v.answers.is_none());
+    assert_eq!(v.model, "standard");
+    assert_eq!(v.first_ms, 616);
+    assert!(!v.stopped && v.failed.is_empty());
+}
+
+#[tokio::test]
+async fn an_edit_and_a_branch_name_their_place_and_go_where_they_belong() {
+    // An edit names the question it is a version of and replaces that
+    // turn on screen; a branch names the answer it follows and goes after
+    // it; neither names the answer seen.
+    let server = MockServer::start().await;
+    stream(&server, "/api/v1/copilot/send", FILES_SSE).await;
+    chat(&server, 994, fixture("chat-files.json")).await;
+    let (cp, api, _dir) = setup(&server);
+    let thread = Thread { id: 994, ..turn::from_chat(&serde_json::from_value(fixture("chat-files.json")).unwrap()) };
+    let edit = cp.start(&api, &thread, 0, Ask::Send(question("Again", Place::Edit { message: 3595 }))).await.unwrap();
+    assert_eq!(edit.now().live.cut, 0);
+    drain(&edit).await;
+    let after = cp.start(&api, &thread, 1, Ask::Send(question("Then", Place::After { run: 1021 }))).await.unwrap();
+    assert_eq!(after.now().live.cut, 1);
+    drain(&after).await;
+    let sent: Vec<serde_json::Value> = server
+        .received_requests()
+        .await
+        .unwrap()
+        .iter()
+        .filter(|q| q.method.as_str() == "POST")
+        .map(|q| serde_json::from_slice(&q.body).unwrap())
+        .collect();
+    assert_eq!(sent[0]["edit"], 3595);
+    assert!(sent[0].get("seen").is_none() && sent[0].get("after").is_none());
+    assert_eq!(sent[1]["after"], 1021);
+    assert!(sent[1].get("seen").is_none() && sent[1].get("edit").is_none());
 }

@@ -494,7 +494,7 @@ impl Transfers {
             Part::Start => {
                 let up_id = format!("hn-{}-{:016x}", t.id, rand::random::<u64>());
                 let body = types::UploadStartBody { id: up_id, path: t.remote.clone(), size: t.size };
-                api.uploads_start(&body).await.map(|u| RawAnswer {
+                api.uploads_start(None, &body).await.map(|u| RawAnswer {
                     status: 201,
                     body: serde_json::to_vec(&u).unwrap_or_default(),
                     ..Default::default()
@@ -577,7 +577,7 @@ impl Transfers {
                 let sent = Arc::new(AtomicU64::new(0));
                 under_way.insert(n, sent.clone());
                 let (req, file, (off, len)) =
-                    (api.uploads_chunk_request(&t.upload_id, n), PathBuf::from(&t.local), chunk_range(t.size, n));
+                    (api.uploads_chunk_request(&t.upload_id, n, None), PathBuf::from(&t.local), chunk_range(t.size, n));
                 let api = api.clone();
                 sends.spawn(async move {
                     let a = api.send_file_counted(&req, &file, off as u64, len as u64, &sent).await;
@@ -959,13 +959,13 @@ impl Transfers {
                 let up_id = format!("hn-{}-{:016x}", t.id, rand::random::<u64>());
                 let body = types::UploadStartBody { id: up_id, path: t.remote.clone(), size: t.size };
                 let f = write_json(serde_json::to_value(&body).map_err(|e| Error::Local(e.to_string()))?)?;
-                (with_json(api.uploads_start_request()), Some(f.clone()), None, f)
+                (with_json(api.uploads_start_request(None)), Some(f.clone()), None, f)
             }
             Part::Chunk(n) => {
                 let (off, len) = chunk_range(t.size, n);
                 let f = files.join(format!("{step}.part"));
                 copy_range(Path::new(&t.local), &f, off as u64, len as u64)?;
-                (api.uploads_chunk_request(&t.upload_id, n), Some(f.clone()), None, f)
+                (api.uploads_chunk_request(&t.upload_id, n, None), Some(f.clone()), None, f)
             }
             Part::Range(n) => {
                 let (off, len) = chunk_range(t.size, n);

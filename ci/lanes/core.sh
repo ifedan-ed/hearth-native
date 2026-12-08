@@ -33,6 +33,19 @@ if [ "${HN_LOCK:-}" = 1 ]; then
   cp Cargo.lock "$out/Cargo.lock"
 fi
 [ -d ../.engine/pdfcraft/crates ] || { echo "no PDF engine at .engine/pdfcraft: run ci/pdf-engine.sh unpack" >&2; exit 1; }
+# HN_FMT=write: format the core and hand the Rust sources formatting
+# changed back in $HN_OUT/fmt.tar (unpack it over core/ on a machine with
+# no cargo; fmt.list names them), then go on with the checks. Only those:
+# unpacked over a checkout edited meanwhile, an unchanged file must not
+# take back the edits.
+if [ "${HN_FMT:-}" = write ]; then
+  step formatting written
+  sums() { find crates -name '*.rs' -exec md5sum {} + | sort -k2; }
+  before=$(sums)
+  cargo fmt --all
+  diff <(echo "$before") <(sums) | sed -n 's/^> [0-9a-f]*  //p' > "$out/fmt.list" || true
+  tar -cf "$out/fmt.tar" -T "$out/fmt.list"
+fi
 step formatting
 cargo fmt --all --check
 step clippy

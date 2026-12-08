@@ -177,9 +177,40 @@ copilot-attach
 copilot-unattach
 copilot-page stream
 copilot-picture stream
-copilot-presentation raw
-copilot-report raw
-copilot-infographic raw
+copilot-presentation
+copilot-report
+copilot-infographic
+# The history: a chat renamed, pinned, moved, archived, shared; the
+# folders and projects; a shared chat read; the version or answer shown
+copilot-chat-change
+copilot-chat-share
+copilot-shared
+copilot-chat-branch
+copilot-folders
+copilot-folder-create
+copilot-folder-change
+copilot-folder-delete
+copilot-folder-project
+# A device's file attached; an attached picture's preview
+copilot-upload stream
+copilot-attachment-preview stream
+# An answer saved to Files or read aloud (and the voices to choose from)
+copilot-answer-save
+copilot-speech stream
+reader-models
+# What the Copilot made: saved to Files, a presentation's theme, its
+# slides, a poster, the files behind Download
+copilot-presentation-save
+copilot-report-save
+copilot-infographic-save
+copilot-picture-save
+copilot-page-save
+copilot-presentation-theme
+copilot-presentation-slide stream
+copilot-infographic-picture stream
+copilot-presentation-file stream
+copilot-report-file stream
+copilot-infographic-file stream
 # Tasks (crates/tasks): the task lists and their sections, the tasks,
 # the Inbox and default list, a task made (also from a quick-add line,
 # read by Hearth as it is typed), changed, completed, moved and deleted

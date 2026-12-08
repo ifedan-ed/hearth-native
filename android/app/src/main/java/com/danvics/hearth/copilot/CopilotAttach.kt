@@ -35,12 +35,12 @@ import kotlinx.coroutines.withContext
 import com.danvics.hearth.shared.R as SharedR
 
 /**
- * Attach: a file of Files, chosen by going through the folders (the
- * device's copy at once, Hearth's listing behind). A tap on a file picks
- * it ([onPick] gets its id).
+ * A file of Files, chosen by going through the folders (the device's copy
+ * at once, Hearth's listing behind): what is attached, or a project's
+ * file. A tap on a file picks it ([onPick] gets it).
  */
 @Composable
-fun AttachPicker(core: HearthInterface, onPick: (Long) -> Unit, onDismiss: () -> Unit) {
+fun AttachPicker(core: HearthInterface, onPick: (FileEntry) -> Unit, onDismiss: () -> Unit) {
     val stack = remember { mutableStateListOf("/") }
     val here = stack.last()
     var rows by remember { mutableStateOf(entries(core, here)) }
@@ -77,7 +77,7 @@ fun AttachPicker(core: HearthInterface, onPick: (Long) -> Unit, onDismiss: () ->
                         headlineContent = { Text(f.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         leadingContent = { Icon(painterResource(if (f.isDir) R.drawable.ic_folder else R.drawable.ic_file), null) },
                         modifier = Modifier.clickable {
-                            if (f.isDir) stack.add(f.path) else onPick(f.id)
+                            if (f.isDir) stack.add(f.path) else onPick(f)
                         }.testTag("attach:${f.name}"),
                     )
                 }

@@ -72,7 +72,9 @@
 //!   - the app handoff: a signed-in app's `POST /auth/app-handoff` code
 //!     signs Hearth Talk in through `/auth/app-handoff/exchange`, a session
 //!     of its own that acts as its parent's and ends with it;
-//!   - the Copilot (copilot.rs): chats, a chat's windows, a scripted
+//!   - the Copilot (copilot.rs): chats kept as a tree of versions and
+//!     answers, the history (folders, search, archive, sharing), a chat's
+//!     windows, what it made (pictures, slides, files), speech, a scripted
 //!     answer streamed as Hearth streams one (steps, a failed one, a
 //!     source, a page, Markdown with a citation), stop, Show steps, models,
 //!     attachments and a page's HTML; `POST /standin/copilot`
@@ -683,6 +685,16 @@ impl State {
         if signed_in {
             let query: HashMap<String, String> =
                 url.query_pairs().map(|(k, v)| (k.into_owned(), v.into_owned())).collect();
+            if let Some((status, kind, bytes)) = self.copilot.bytes(m.as_str(), url.path(), &query) {
+                let len = bytes.len();
+                return Response::new(
+                    status.into(),
+                    vec![Header::from_bytes("Content-Type", kind).unwrap()],
+                    Box::new(std::io::Cursor::new(bytes)) as Box<dyn std::io::Read + Send>,
+                    Some(len),
+                    None,
+                );
+            }
             if let Some((status, v)) = self.copilot.route(m.as_str(), url.path(), &query, &body) {
                 return json_answer(status, &v);
             }

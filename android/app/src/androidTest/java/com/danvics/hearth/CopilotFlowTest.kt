@@ -6,6 +6,9 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.longClick
@@ -14,6 +17,9 @@ import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.performTextClearance
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
@@ -273,6 +279,126 @@ class CopilotFlowTest {
             Device.web("POST", "/standin/copilot", """{"delay_ms":25}""")
         }
     }
+
+    /**
+     * What the web's Copilot does besides asking, on the stand-in's chats
+     * (kept as a tree of versions, as Hearth keeps them): a question
+     * edited, its versions' arrows; an answer given again, its answers'
+     * arrows; Branch from here and its chip; an answer saved as PDF (the
+     * snackbar's Show); a presentation's slides and a figure; a proposal
+     * confirmed; the history's folder, move, pin, search and archive.
+     * Every step is kept as a screenshot.
+     */
+    @Test
+    fun editBranchCardsAndHistory() {
+        Device.launch().use {
+            compose.until("login")
+            compose.password("demo", "demo")
+            compose.until("home")
+            compose.until("copilot")
+            compose.onNodeWithTag("copilot").performClick()
+            ask("One")
+            ask("Two")
+            // Edit the second question: a version beside it, with arrows.
+            compose.onAllNodes(hasTestTag("copilot-edit")).onLast().press()
+            compose.until("copilot-edit-field")
+            compose.onNodeWithTag("copilot-edit-field").performTextReplacement("Two, again")
+            compose.waitUntil(WAIT) { compose.onAllNodes(hasText("Two, again", substring = true)).fetchSemanticsNodes().isNotEmpty() }
+            Device.shot("copilot-parity-editing")
+            // Send lies under the field, below the keyboard: the keyboard
+            // goes, and the chat brings it into view.
+            Device.readShell("input keyevent 4")
+            compose.onNodeWithTag("copilot-turns").performScrollToNode(hasTestTag("copilot-edit-send"))
+            compose.onNodeWithTag("copilot-edit-send").press()
+            compose.waitUntil(60_000) { shown("copilot-version") && !shown("copilot-stop") }
+            Device.shot("copilot-parity-versions")
+            compose.onNodeWithTag("copilot-version-previous").press()
+            compose.waitUntil(WAIT) { compose.onAllNodes(hasText("Two")).fetchSemanticsNodes().isNotEmpty() }
+            Device.shot("copilot-parity-version-back")
+
+            // Answer the last question again: two answers, with arrows.
+            compose.onNodeWithTag("copilot-turns").performScrollToNode(hasTestTag("copilot-again"))
+            compose.onAllNodes(hasTestTag("copilot-again")).onLast().press()
+            compose.waitUntil(60_000) { shown("copilot-answers") && !shown("copilot-stop") }
+            Device.shot("copilot-parity-answers")
+
+            // Branch from the first answer: its chip over the field.
+            // The first turn (item 1, after the older turns' row): at the
+            // largest text the list holds only the turns near the screen.
+            compose.onNodeWithTag("copilot-turns").performScrollToIndex(1)
+            compose.onAllNodes(hasTestTag("copilot-more")).onFirst().press()
+            compose.until("copilot-branch")
+            Device.shot("copilot-parity-more")
+            compose.onNodeWithTag("copilot-branch").performClick()
+            compose.until("copilot-branching")
+            Device.shot("copilot-parity-branching")
+            ask("Other")
+            check(!shown("copilot-branching")) { "the branch chip stayed after the question" }
+
+            // Saved as a PDF: the snackbar says where, with Show.
+            compose.onNodeWithTag("copilot-turns").performScrollToNode(hasTestTag("copilot-more"))
+            compose.onAllNodes(hasTestTag("copilot-more")).onLast().press()
+            compose.until("copilot-save-as")
+            compose.onNodeWithTag("copilot-save-as").performClick()
+            compose.until("copilot-save:pdf")
+            compose.onNodeWithTag("copilot-save:pdf").performClick()
+            compose.waitUntil(WAIT) { compose.onAllNodes(hasText("Saved Answer.pdf")).fetchSemanticsNodes().isNotEmpty() }
+            Device.shot("copilot-parity-saved")
+
+            // A presentation and a figure: the slides and the picture.
+            ask("Make a presentation with a chart")
+            compose.onNodeWithTag("copilot-turns").performScrollToNode(hasTestTag("copilot-slide"))
+            compose.waitUntil(WAIT) { shown("copilot-save-to-files") }
+            Device.shot("copilot-parity-slides")
+            compose.onNodeWithTag("copilot-slide-next").press()
+            compose.waitUntil(WAIT) { compose.onAllNodes(hasText("2 / 3")).fetchSemanticsNodes().isNotEmpty() }
+            Device.shot("copilot-parity-slide-2")
+            compose.onNodeWithTag("copilot-turns").performScrollToNode(hasTestTag("copilot-picture"))
+            Device.shot("copilot-parity-figure")
+
+            // A proposal: confirmed, the turn goes on to its words.
+            ask("Mail Sam the plan")
+            compose.onNodeWithTag("copilot-turns").performScrollToNode(hasTestTag("copilot-confirm"))
+            Device.shot("copilot-parity-proposal")
+            compose.onNodeWithTag("copilot-confirm").performClick()
+            compose.waitUntil(60_000) { compose.onAllNodes(hasText("The mail to Sam is sent.", substring = true)).fetchSemanticsNodes().isNotEmpty() }
+            Device.shot("copilot-parity-confirmed")
+
+            // The history: a folder, the chat moved into it and pinned,
+            // found by its words, then archived.
+            val phone = shown("copilot-list")
+            if (phone) compose.onNodeWithTag("copilot-list").performClick()
+            compose.until("copilot-chats")
+            compose.onNodeWithTag("copilot-folder-new").performClick()
+            compose.until("copilot-name")
+            compose.onNodeWithTag("copilot-name").performTextInput("Garden")
+            compose.onNodeWithTag("copilot-name-save").performClick()
+            compose.until("copilot-folder:Garden")
+            compose.onNodeWithTag("copilot-chat-menu:One").performClick()
+            compose.until("copilot-chat-move")
+            Device.shot("copilot-parity-chat-menu")
+            compose.onNodeWithTag("copilot-chat-move").performClick()
+            compose.until("copilot-move-to:Garden")
+            compose.onNodeWithTag("copilot-move-to:Garden").performClick()
+            compose.onNodeWithTag("copilot-folder:Garden").performClick()
+            compose.until("copilot-chat:One")
+            Device.shot("copilot-parity-folder")
+            compose.onNodeWithTag("copilot-search").performTextInput("mail")
+            compose.waitUntil(WAIT) { compose.onAllNodes(hasText("Found")).fetchSemanticsNodes().isNotEmpty() }
+            Device.shot("copilot-parity-search")
+            compose.onNodeWithTag("copilot-search").performTextClearance()
+            compose.until("copilot-archive")
+            compose.onNodeWithTag("copilot-chats").performScrollToNode(hasTestTag("copilot-archive"))
+            compose.onNodeWithTag("copilot-archive").performClick()
+            compose.waitUntil(WAIT) { compose.onAllNodes(hasText("Nothing archived")).fetchSemanticsNodes().isNotEmpty() }
+            Device.shot("copilot-parity-archive")
+        }
+    }
+
+    /** A tap by the node's own click action: a control below the screen's
+     *  edge (under the field or the keyboard) is pressed all the same, as
+     *  a touch at its place would miss it. */
+    private fun SemanticsNodeInteraction.press() = performSemanticsAction(SemanticsActions.OnClick)
 
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
     private var lastCopied = ""
