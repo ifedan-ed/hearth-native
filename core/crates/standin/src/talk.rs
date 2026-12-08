@@ -670,14 +670,17 @@ impl Talk {
                         let p = plain_parse(&m.body).map(|(.., p)| p).or_else(|| {
                             ben.ring.open(&m.body).ok().and_then(|(_, p)| serde_json::from_slice::<Value>(&p).ok())
                         });
-                        // Hearth files them by the payload's part: a picture
-                        // (pic), a file, a voice message.
-                        let part = match want.as_str() {
-                            "media" => "pic",
-                            "voice" => "voice",
-                            _ => "file",
-                        };
-                        p.is_some_and(|p| p.get(part).is_some_and(|v| !v.is_null()))
+                        // As Hearth files them: a picture (pic, or a file of
+                        // an image or video type), a voice message, any
+                        // other file.
+                        let Some(p) = p else { return false };
+                        let mime = p["file"]["mime"].as_str().unwrap_or("");
+                        let visual = mime.starts_with("image/") || mime.starts_with("video/");
+                        match want.as_str() {
+                            "media" => !p["pic"].is_null() || visual,
+                            "voice" => !p["voice"].is_null(),
+                            _ => !p["file"].is_null() && !visual,
+                        }
                     })
                     .collect();
                 let senders: HashSet<i64> = page.iter().map(|m| m.sender).filter(|s| *s > 0).collect();
