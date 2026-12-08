@@ -221,10 +221,11 @@ final class TalkUITests: XCTestCase {
         shot("later", "03-list")
         press("later.item")
         wait("later.text")
+        // The words cleared from their end (Select All's menu is not
+        // offered at every text size), then new ones typed.
         let text = element("later.text")
-        text.tap()
-        text.press(forDuration: 1.0)
-        if app.menuItems["Select All"].waitForExistence(timeout: 2) { app.menuItems["Select All"].tap() }
+        text.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.95)).tap()
+        text.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 30))
         text.typeText("Happy birthday, Ada!")
         shot("later", "04-edit")
         press("later.save")

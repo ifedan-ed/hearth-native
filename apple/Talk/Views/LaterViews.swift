@@ -62,6 +62,8 @@ struct ScheduledSheet: View {
                                 Text(Self.when(l.atMs, zone)).font(.footnote).foregroundStyle(.secondary)
                             }
                         }
+                        // Words and time as text, not in the button's tint.
+                        .tint(.primary)
                         .accessibilityIdentifier("later.item")
                         .swipeActions {
                             Button("Delete", role: .destructive) { Task { await model.delete(l.id) } }
