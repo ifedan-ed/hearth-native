@@ -617,3 +617,79 @@ async fn meeting_by_its_link() {
     mine.end().await.unwrap();
     assert!(guest.info().await.is_err());
 }
+
+/// A chat's details as the apps' details screen uses them, and the rest of
+/// the web's chat tools: mute kept by Hearth (another device sees it);
+/// members, adding Cara to a group and taking her out, its name, its
+/// picture; the photos sent in a chat listed and opened from the list;
+/// finding words among the messages held; the Copilot's draft of a reply.
+#[tokio::test(flavor = "multi_thread")]
+async fn details_mute_media_find_and_draft() {
+    let s = standin();
+    let dir = tempfile::tempdir().unwrap();
+    let h = hearth(&s.1, dir.path(), Arc::new(Mem::default()));
+    let SignInStep::SignedIn { .. } = h.sign_in("demo".into(), "demo".into()).await.unwrap() else { panic!() };
+    let talk = h.clone().talk(Arc::new(Told::default())).unwrap();
+    assert_eq!(talk.open().await.unwrap(), TalkKeyState::Ready);
+    let ben = talk.rooms().unwrap().into_iter().find(|r| r.name == "Ben Okafor").unwrap().id;
+    talk.sync_room(ben).await.unwrap();
+
+    // Mute: kept by Hearth, so another device of demo's has it too.
+    talk.set_muted(ben, true).await.unwrap();
+    assert!(talk.room(ben).unwrap().unwrap().muted);
+    let dir2 = tempfile::tempdir().unwrap();
+    let h2 = hearth(&s.1, dir2.path(), Arc::new(Mem::default()));
+    let SignInStep::SignedIn { .. } = h2.sign_in("demo".into(), "demo".into()).await.unwrap() else { panic!() };
+    let other = h2.clone().talk(Arc::new(Told::default())).unwrap();
+    assert_eq!(other.open().await.unwrap(), TalkKeyState::Ready);
+    assert!(other.room(ben).unwrap().unwrap().muted, "mute follows the person");
+    talk.set_muted(ben, false).await.unwrap();
+    talk.sync_rooms().await.unwrap();
+    assert!(!talk.room(ben).unwrap().unwrap().muted);
+
+    // A group of demo's own: Ben in it, Cara added then taken out.
+    let group = talk.create_group("Book club".into(), vec![4], true).await.unwrap();
+    let names = |m: Vec<TalkMember>| m.into_iter().map(|m| m.name).collect::<Vec<_>>();
+    let members = talk.members(group).await.unwrap();
+    assert!(members.iter().any(|m| m.user_id == 1 && m.owner), "{members:?}");
+    talk.add_members(group, vec![5]).await.unwrap();
+    assert!(names(talk.members(group).await.unwrap()).contains(&"Cara Diaz".to_string()));
+    talk.remove_member(group, 5).await.unwrap();
+    assert!(!names(talk.members(group).await.unwrap()).contains(&"Cara Diaz".to_string()));
+    talk.set_about(group, "Reading club".into(), "".into()).await.unwrap();
+    assert_eq!(talk.room(group).unwrap().unwrap().name, "Reading club");
+    let pic = dir.path().join("group.png");
+    std::fs::write(&pic, [0x89, b'P', b'N', b'G']).unwrap();
+    talk.set_picture(group, Some(pic.display().to_string()), "image/png".into()).await.unwrap();
+    assert!(talk.room(group).unwrap().unwrap().picture > 0);
+    talk.set_picture(group, None, "".into()).await.unwrap();
+    assert_eq!(talk.room(group).unwrap().unwrap().picture, 0);
+
+    // A photo sent to Ben: in the chat's media, and its file opens from
+    // the list on a device that never held the chat's pages.
+    let photo = dir.path().join("photo.jpg");
+    let bytes: Vec<u8> = (0..50_000u32).map(|i| (i % 251) as u8).collect();
+    std::fs::write(&photo, &bytes).unwrap();
+    let sent = talk
+        .send_file(ben, photo.display().to_string(), "image/jpeg".into(), "photo.jpg".into(), 640, 480, "".into(), None)
+        .unwrap();
+    until("the photo numbered", || {
+        talk.messages(ben, None, 50).unwrap().iter().any(|x| x.key == sent.key && x.seq > 0)
+    })
+    .await;
+    let media = other.media(ben, TalkMediaKind::Media, None).await.unwrap();
+    assert_eq!(media.len(), 1, "{media:?}");
+    assert_eq!(std::fs::read(other.attachment(ben, media[0].key.clone()).await.unwrap()).unwrap(), bytes);
+    assert!(other.media(ben, TalkMediaKind::File, None).await.unwrap().is_empty());
+
+    // Finding words among the messages held, any case.
+    let found = talk.find(ben, "SATURDAY".into()).unwrap();
+    assert_eq!(found.iter().map(text).collect::<Vec<_>>(), ["Hi! Are you coming on Saturday?"]);
+    assert!(talk.find(ben, "nowhere at all".into()).unwrap().is_empty());
+
+    // The Copilot's draft of a reply: the words, nothing sent.
+    let before = talk.messages(ben, None, 50).unwrap().len();
+    let first = talk.messages(ben, None, 50).unwrap()[0].key.clone();
+    assert_eq!(talk.draft_reply(ben, first).await.unwrap(), "Sounds good, see you then.");
+    assert_eq!(talk.messages(ben, None, 50).unwrap().len(), before);
+}

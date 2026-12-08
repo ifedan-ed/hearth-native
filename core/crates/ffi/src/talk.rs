@@ -526,6 +526,47 @@ impl From<core_talk::Message> for TalkMessage {
     }
 }
 
+/// A member of a chat.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct TalkMember {
+    /// Hearth's user id.
+    pub user_id: i64,
+    /// The name to show.
+    pub name: String,
+    /// The username.
+    pub username: String,
+    /// The chat's owner.
+    pub owner: bool,
+    /// Waiting for the chat's keys.
+    pub pending: bool,
+    /// A guest account.
+    pub guest: bool,
+}
+
+impl From<core_talk::Member> for TalkMember {
+    fn from(m: core_talk::Member) -> Self {
+        TalkMember {
+            user_id: m.user_id,
+            name: m.name,
+            username: m.username,
+            owner: m.owner,
+            pending: m.pending,
+            guest: m.guest,
+        }
+    }
+}
+
+/// Which of a chat's media to list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum TalkMediaKind {
+    /// Photos and videos.
+    Media,
+    /// Files.
+    File,
+    /// Voice messages.
+    Voice,
+}
+
 /// A pinned message, as the chat's pinned bar shows it.
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct TalkPinned {
@@ -953,9 +994,61 @@ impl Talk {
         self.check(self.inner.set_pinned(room_id, on).await)
     }
 
-    /// Mutes a room on this device or not.
-    pub fn set_muted(&self, room_id: i64, on: bool) -> Result<(), CoreError> {
-        self.check(self.inner.set_muted(room_id, on))
+    /// Mutes a room for the person (Hearth keeps it: every device) or not.
+    pub async fn set_muted(&self, room_id: i64, on: bool) -> Result<(), CoreError> {
+        self.check(self.inner.set_muted(room_id, on).await)
+    }
+
+    /// The chat's members, from Hearth.
+    pub async fn members(&self, room_id: i64) -> Result<Vec<TalkMember>, CoreError> {
+        Ok(self.check(self.inner.members(room_id).await)?.into_iter().map(Into::into).collect())
+    }
+
+    /// Adds people to a group (those with keys get its history's keys).
+    pub async fn add_members(&self, room_id: i64, user_ids: Vec<i64>) -> Result<(), CoreError> {
+        self.check(self.inner.add_members(room_id, &user_ids).await)
+    }
+
+    /// Takes someone out of a group (its owner).
+    pub async fn remove_member(&self, room_id: i64, user_id: i64) -> Result<(), CoreError> {
+        self.check(self.inner.remove_member(room_id, user_id).await)
+    }
+
+    /// A group's name and description.
+    pub async fn set_about(&self, room_id: i64, name: String, description: String) -> Result<(), CoreError> {
+        self.check(self.inner.set_about(room_id, &name, &description).await)
+    }
+
+    /// A group's picture from a file (JPEG or PNG; `mime` says which), or
+    /// None to remove it.
+    pub async fn set_picture(&self, room_id: i64, path: Option<String>, mime: String) -> Result<(), CoreError> {
+        self.check(self.inner.set_picture(room_id, path.as_deref(), &mime).await)
+    }
+
+    /// A page of the chat's photos and videos, files or voice messages,
+    /// newest first; their files open with `attachment`.
+    pub async fn media(
+        &self,
+        room_id: i64,
+        kind: TalkMediaKind,
+        before_seq: Option<i64>,
+    ) -> Result<Vec<TalkMessage>, CoreError> {
+        let kind = match kind {
+            TalkMediaKind::Media => core_talk::MediaKind::Media,
+            TalkMediaKind::File => core_talk::MediaKind::File,
+            TalkMediaKind::Voice => core_talk::MediaKind::Voice,
+        };
+        Ok(self.check(self.inner.media(room_id, kind, before_seq).await)?.into_iter().map(Into::into).collect())
+    }
+
+    /// The messages held on the device whose words contain `query`.
+    pub fn find(&self, room_id: i64, query: String) -> Result<Vec<TalkMessage>, CoreError> {
+        Ok(self.check(self.inner.find(room_id, &query))?.into_iter().map(Into::into).collect())
+    }
+
+    /// The Copilot's draft of a reply to a message (nothing is sent).
+    pub async fn draft_reply(&self, room_id: i64, key: String) -> Result<String, CoreError> {
+        self.check(self.inner.draft_reply(room_id, &key).await)
     }
 
     /// Leaves a group (not a direct chat or Note to self).

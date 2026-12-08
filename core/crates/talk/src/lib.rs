@@ -38,6 +38,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 pub mod calls;
+pub mod details;
 pub mod events;
 pub mod keys;
 pub mod media;
@@ -53,6 +54,7 @@ pub mod view;
 pub mod voice;
 
 pub use calls::{CallInvite, CallJoin};
+pub use details::{MediaKind, Member};
 pub use keys::{KeyState, forget_secrets};
 pub use meeting::{Meeting, MeetingCall, MeetingJoin, MeetingView, Waiter};
 pub use payload::{Body, Kind, Media, PollOption};
@@ -152,6 +154,9 @@ pub struct Talk {
     /// event's read of the list was still on its way: gone from the list
     /// until the next read).
     pub(crate) listing: tokio::sync::Mutex<()>,
+    /// Messages read for a list but kept out of the store (a media page's):
+    /// by (room, client), so their files open.
+    pub(crate) held: Mutex<HashMap<(i64, String), hearth_core_store::TalkMessageRow>>,
 }
 
 impl Talk {
@@ -186,6 +191,7 @@ impl Talk {
             live: Mutex::new(events::Live::default()),
             flushing: tokio::sync::Mutex::new(()),
             listing: tokio::sync::Mutex::new(()),
+            held: Mutex::new(HashMap::new()),
         });
         // What this device kept opens without Hearth: the list draws at once.
         talk.open_kept()?;
@@ -203,6 +209,19 @@ impl Talk {
 
     pub(crate) fn lock_opened(&self) -> std::sync::MutexGuard<'_, HashMap<(i64, i64), Arc<Opened>>> {
         self.opened.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Keeps rows read for a list (not the store's) so their files open.
+    pub(crate) fn hold(&self, rows: &[hearth_core_store::TalkMessageRow]) {
+        let mut held = self.held.lock().unwrap_or_else(|e| e.into_inner());
+        for r in rows {
+            held.insert((r.room, r.client.clone()), r.clone());
+        }
+    }
+
+    /// A row kept by [`Talk::hold`].
+    pub(crate) fn held(&self, room: i64, client: &str) -> Option<hearth_core_store::TalkMessageRow> {
+        self.held.lock().unwrap_or_else(|e| e.into_inner()).get(&(room, client.to_string())).cloned()
     }
 
     pub(crate) fn lock_live(&self) -> std::sync::MutexGuard<'_, events::Live> {

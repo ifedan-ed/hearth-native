@@ -372,10 +372,16 @@ impl Talk {
         self.sync_rooms().await
     }
 
-    /// Mutes a room on this device or not.
-    pub fn set_muted(&self, room: i64, on: bool) -> Result<()> {
+    /// Mutes a room for the person or not: shown at once, kept by Hearth
+    /// so it follows them to every device (and a refusal puts it back).
+    pub async fn set_muted(&self, room: i64, on: bool) -> Result<()> {
         self.store.set_talk_muted(room, on)?;
         self.observer.rooms_changed();
+        if let Err(e) = self.api.talk_mute(room, &types::TalkFavouriteInputBody { on }).await {
+            self.store.set_talk_muted(room, !on)?;
+            self.observer.rooms_changed();
+            return Err(e.into());
+        }
         Ok(())
     }
 

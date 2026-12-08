@@ -26,7 +26,7 @@ pub struct TalkRoomRow {
     pub rotate: bool,
     /// Pinned (Hearth's favourite).
     pub favourite: bool,
-    /// Muted on this device.
+    /// Muted by the person (Hearth keeps it: every device of theirs).
     pub muted: bool,
     /// Written messages not read.
     pub unread: i64,
@@ -222,14 +222,14 @@ impl Store {
         {
             let mut up = tx.prepare_cached(
                 "INSERT INTO talk_rooms (id, kind, name, gen, rotate, favourite, unread, read_seq, last_seq, last_at, \
-                 peer, peer_read, picture, members, call, joinable, standard) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17) \
+                 peer, peer_read, picture, members, call, joinable, standard, muted) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18) \
                  ON CONFLICT (id) DO UPDATE SET kind = excluded.kind, name = excluded.name, gen = excluded.gen, \
                  rotate = excluded.rotate, favourite = excluded.favourite, unread = excluded.unread, \
                  read_seq = excluded.read_seq, last_seq = excluded.last_seq, last_at = excluded.last_at, \
                  peer = excluded.peer, peer_read = excluded.peer_read, picture = excluded.picture, \
                  members = excluded.members, call = excluded.call, joinable = excluded.joinable, \
-                 standard = excluded.standard",
+                 standard = excluded.standard, muted = excluded.muted",
             )?;
             let mut seen = tx.prepare_cached("INSERT OR IGNORE INTO talk_seen (id) VALUES (?1)")?;
             for r in rooms {
@@ -250,7 +250,8 @@ impl Store {
                     r.members,
                     r.call,
                     r.joinable,
-                    r.standard
+                    r.standard,
+                    r.muted
                 ])?;
                 seen.execute([r.id])?;
             }
@@ -264,18 +265,18 @@ impl Store {
     }
 
     /// Writes one room as Hearth now has it (an event's room, a sync of
-    /// one), keeping muted.
+    /// one), its mute included (Hearth keeps it per person).
     pub fn put_talk_room(&self, r: &TalkRoomRow) -> Result<(), Error> {
         self.conn().execute(
             "INSERT INTO talk_rooms (id, kind, name, gen, rotate, favourite, unread, read_seq, last_seq, last_at, \
-             peer, peer_read, picture, members, call, joinable, standard) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17) \
+             peer, peer_read, picture, members, call, joinable, standard, muted) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18) \
              ON CONFLICT (id) DO UPDATE SET kind = excluded.kind, name = excluded.name, gen = excluded.gen, \
              rotate = excluded.rotate, favourite = excluded.favourite, unread = excluded.unread, \
              read_seq = excluded.read_seq, last_seq = excluded.last_seq, last_at = excluded.last_at, \
              peer = excluded.peer, peer_read = excluded.peer_read, picture = excluded.picture, \
              members = excluded.members, call = excluded.call, joinable = excluded.joinable, \
-             standard = excluded.standard",
+             standard = excluded.standard, muted = excluded.muted",
             params![
                 r.id,
                 r.kind,
@@ -293,7 +294,8 @@ impl Store {
                 r.members,
                 r.call,
                 r.joinable,
-                r.standard
+                r.standard,
+                r.muted
             ],
         )?;
         Ok(())

@@ -160,7 +160,7 @@ fn room_row(r: &types::TalkRoomView) -> TalkRoomRow {
         generation: r.r#gen,
         rotate: r.rotate,
         favourite: r.favourite,
-        muted: false,
+        muted: r.muted,
         unread: r.unread,
         read_seq: r.read_seq,
         last_seq: r.last_seq,

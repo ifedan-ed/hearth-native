@@ -335,7 +335,18 @@ impl Talk {
             let ctx = self.page_context(room)?;
             return Ok(Some(self.waiting_view(&o, &ctx)));
         }
-        let Some(m) = self.store.talk_message_by_client(room, key)? else { return Ok(None) };
+        let found = match self.store.talk_message_by_client(room, key)? {
+            Some(m) => Some(m),
+            // A pinned message or a media list's, older than the pages held.
+            None => self
+                .store
+                .talk_pins(room)?
+                .into_iter()
+                .map(|p| p.message)
+                .find(|m| m.client == key)
+                .or_else(|| self.held(room, key)),
+        };
+        let Some(m) = found else { return Ok(None) };
         let ctx = self.page_context(room)?;
         Ok(self.rows_view(room, &[m], &ctx)?.into_iter().next())
     }

@@ -134,7 +134,16 @@ talk-read
 talk-typing
 talk-presence
 talk-favourite
-# Leaving a group (one's own member row), pinned messages, threads
+talk-mute
+# Leaving a group (one's own member row), pinned messages, threads;
+# a chat's details: adding people, its name, picture and media; the
+# Copilot's draft of a reply (streamed)
+talk-add-members
+talk-about
+talk-put-picture stream
+talk-delete-picture
+talk-media-page
+talk-copilot-draft sse
 talk-remove-member
 talk-pins
 talk-pin
