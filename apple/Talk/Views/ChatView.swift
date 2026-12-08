@@ -336,6 +336,9 @@ struct MediaViewer: View {
 struct PinnedBar: View {
     let chat: ChatModel
     @Environment(\.colours) private var colours
+    /// How far the title's photo and capsule reach below the bar, growing
+    /// with the text size.
+    @ScaledMetric(relativeTo: .footnote) private var titleOverhang: CGFloat = 52
 
     var body: some View {
         if let pin = chat.pins[safe: chat.pinShown] {
@@ -361,7 +364,9 @@ struct PinnedBar: View {
             .buttonStyle(.plain)
             .glass(RoundedRectangle(cornerRadius: 18))
             .padding(.horizontal, 12)
-            .padding(.top, 4)
+            // Clear of the photo and the name's capsule, which hang below
+            // the bar's own height (ChatTitle).
+            .padding(.top, titleOverhang)
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("chat.pinned")
         }
