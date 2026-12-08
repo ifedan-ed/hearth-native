@@ -60,6 +60,9 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -424,8 +427,17 @@ private fun Header(ui: ChatUi, pictures: Pictures, showBack: Boolean, onBack: ()
                         Icon(painterResource(R.drawable.ic_arrow_back), stringResource(com.danvics.hearth.shared.R.string.back), tint = c.text)
                     }
                 } else Spacer(Modifier.width(12.dp))
-                // The photo and name open the chat's details.
-                Row(Modifier.weight(1f).clickable(onClick = onDetails).testTag("header-details"), verticalAlignment = Alignment.CenterVertically) {
+                // The photo and name open the chat's details: a tap, and the
+                // same action for accessibility, without merging the name's
+                // and presence's own semantics into one node (clickable would).
+                val detailsLabel = stringResource(R.string.chat_details)
+                Row(
+                    Modifier.weight(1f)
+                        .pointerInput(onDetails) { detectTapGestures { onDetails() } }
+                        .semantics { onClick(detailsLabel) { onDetails(); true } }
+                        .testTag("header-details"),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                 Avatar(room.name, 44.dp, pictureKey(room), { pictures.of(room) })
                 Column(Modifier.weight(1f).padding(start = 14.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
