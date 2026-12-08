@@ -854,11 +854,7 @@ final class HearthUITests: XCTestCase {
         if search.waitForExistence(timeout: 5) {
             // The bar's search field takes the keyboard once it opens.
             search.tap()
-            // The bar's field opens on the first tap; the open field takes
-            // the keyboard on the next.
-            if !app.keyboards.firstMatch.waitForExistence(timeout: 3) { app.searchFields.firstMatch.tap() }
-            XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "the search field took no keyboard")
-            app.searchFields.firstMatch.typeText("mail")
+            search.typeText("mail")
             XCTAssertTrue(app.staticTexts["Found"].waitForExistence(timeout: 10) || app.otherElements["Found"].exists, "no search results")
             shot("parity", "15-search")
             app.buttons["Cancel"].firstMatch.tap()

@@ -74,7 +74,12 @@ struct ChatList: View {
             }
         }
         .overlay { if model.chats.isEmpty, found == nil, model.folders.isEmpty { Text("No chats").foregroundStyle(.secondary) } }
+        // Over the list, as the web's history has it.
+        #if os(iOS)
+        .searchable(text: $words, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search chats")
+        #else
         .searchable(text: $words, prompt: "Search chats")
+        #endif
         .task(id: "\(words)|\(archive)") {
             let w = words.trimmingCharacters(in: .whitespaces)
             guard !w.isEmpty || archive else {
