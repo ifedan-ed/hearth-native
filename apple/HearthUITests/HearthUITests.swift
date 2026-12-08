@@ -849,8 +849,10 @@ final class HearthUITests: XCTestCase {
         shot("parity", "14-folder")
         let search = app.searchFields.firstMatch
         if search.waitForExistence(timeout: 5) {
-            search.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-            search.typeText("mail")
+            // The bar's search field takes the keyboard once it opens.
+            search.tap()
+            _ = poll(seconds: 3) { (search.value(forKey: "hasKeyboardFocus") as? Bool) == true }
+            app.typeText("mail")
             XCTAssertTrue(app.staticTexts["Found"].waitForExistence(timeout: 10) || app.otherElements["Found"].exists, "no search results")
             shot("parity", "15-search")
             app.buttons["Cancel"].firstMatch.tap()

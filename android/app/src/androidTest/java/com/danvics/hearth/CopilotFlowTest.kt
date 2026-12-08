@@ -302,6 +302,10 @@ class CopilotFlowTest {
             compose.onNodeWithTag("copilot-edit-field").performTextReplacement("Two, again")
             compose.waitUntil(WAIT) { compose.onAllNodes(hasText("Two, again", substring = true)).fetchSemanticsNodes().isNotEmpty() }
             Device.shot("copilot-parity-editing")
+            // Send lies under the field, below the keyboard: the keyboard
+            // goes, and the chat brings it into view.
+            Device.readShell("input keyevent 4")
+            compose.onNodeWithTag("copilot-turns").performScrollToNode(hasTestTag("copilot-edit-send"))
             compose.onNodeWithTag("copilot-edit-send").performClick()
             compose.waitUntil(60_000) { shown("copilot-version") && !shown("copilot-stop") }
             Device.shot("copilot-parity-versions")

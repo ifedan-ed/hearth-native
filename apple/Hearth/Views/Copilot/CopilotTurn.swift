@@ -92,11 +92,11 @@ struct TurnView: View {
                         .accessibilityIdentifier("copilot.versions")
                 }
                 Button { Clipboard.copy(turn.question) } label: {
-                    Label { Text("Copy question") } icon: { Image("ic_copy") }
+                    Label { Text("Copy question") } icon: { ToolIcon("ic_copy") }
                 }
                 .accessibilityIdentifier("copilot.copyQuestion")
                 if !turn.live, !model.writing, turn.key > 0 {
-                    Button { model.editing = turn.key } label: { Label { Text("Edit") } icon: { Image("ic_edit") } }
+                    Button { model.editing = turn.key } label: { Label { Text("Edit") } icon: { ToolIcon("ic_edit") } }
                         .accessibilityIdentifier("copilot.edit")
                 }
             }
@@ -233,14 +233,14 @@ struct Arrows: View {
     var body: some View {
         HStack(spacing: 2) {
             Button { go(position.prev) } label: {
-                Label { Text("Previous \(label.lowercased())") } icon: { Image("ic_chevron_left") }
+                Label { Text("Previous \(label.lowercased())") } icon: { ToolIcon("ic_chevron_left") }
             }
             .disabled(position.prev == 0)
             .accessibilityIdentifier("copilot.\(label.lowercased()).previous")
             Text("\(position.at) / \(position.of)").font(.footnote.monospacedDigit())
                 .accessibilityHidden(true)
             Button { go(position.next) } label: {
-                Label { Text("Next \(label.lowercased())") } icon: { Image("ic_chevron_right") }
+                Label { Text("Next \(label.lowercased())") } icon: { ToolIcon("ic_chevron_right") }
             }
             .disabled(position.next == 0)
             .accessibilityIdentifier("copilot.\(label.lowercased()).next")
@@ -331,20 +331,20 @@ private struct AnswerTools: View {
                 if !large, let p = turn.answers { answerArrows(p, idle) }
                 if !a.text.isEmpty {
                     Button { Clipboard.copy(model.copyText(a.text, cited: a.cited)) } label: {
-                        Label { Text("Copy answer") } icon: { Image("ic_copy") }
+                        Label { Text("Copy answer") } icon: { ToolIcon("ic_copy") }
                     }
                     .labelStyle(.iconOnly)
                     .accessibilityIdentifier("copilot.copy")
                     Button { aloud.toggle(id: a.id, text: a.text) } label: {
                         Label { Text(aloud.reading == a.id ? "Stop reading" : "Read aloud") } icon: {
-                            Image(aloud.reading == a.id ? "ic_stop" : "ic_read_aloud")
+                            ToolIcon(aloud.reading == a.id ? "ic_stop" : "ic_read_aloud")
                         }
                     }
                     .labelStyle(.iconOnly)
                     .accessibilityIdentifier("copilot.aloud")
                 }
                 if idle, turn.key > 0 {
-                    Button { model.again(turn.key) } label: { Label { Text("Answer again") } icon: { Image("ic_again") } }
+                    Button { model.again(turn.key) } label: { Label { Text("Answer again") } icon: { ToolIcon("ic_again") } }
                         .labelStyle(.iconOnly)
                         .accessibilityIdentifier("copilot.again")
                 }
@@ -390,7 +390,7 @@ private struct AnswerTools: View {
                 Button("Summary") { model.summary = turn.key }
             }
         } label: {
-            Label { Text("More") } icon: { Image("ic_more_horizontal") }
+            Label { Text("More") } icon: { ToolIcon("ic_more_horizontal") }
         }
         .labelStyle(.iconOnly)
         .accessibilityIdentifier("copilot.more")
@@ -552,4 +552,19 @@ func platformPicture(_ image: PlatformImage) -> Image {
     #else
     Image(nsImage: image)
     #endif
+}
+
+/// A turn's tool icon at a size that follows the text size (an asset's
+/// own 24 points stayed small beside the largest text).
+struct ToolIcon: View {
+    let name: String
+    @ScaledMetric(relativeTo: .body) private var side: CGFloat = 20
+
+    init(_ name: String) {
+        self.name = name
+    }
+
+    var body: some View {
+        Image(name).resizable().scaledToFit().frame(width: side, height: side)
+    }
 }
