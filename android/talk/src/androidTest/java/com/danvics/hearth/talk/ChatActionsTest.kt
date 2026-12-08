@@ -1,0 +1,105 @@
+package com.danvics.hearth.talk
+
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextClearance
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeRight
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * Touch and hold, as Maintainer asked for it (2026-12-08: "You can't
+ * touch-hold a chat to delete, add to pin etc."), over the sample chats:
+ * a chat held in the list (Pin, Mute, Read, Leave); a message held
+ * (Reply, Reply in thread, React, Copy, Edit, Pin, Forward, Select,
+ * Delete), pinned into the chat's bar, edited, answered in a thread, chosen
+ * with others; and pulled to reply. A screenshot of each.
+ */
+@OptIn(ExperimentalTestApi::class)
+@RunWith(AndroidJUnit4::class)
+class ChatActionsTest {
+    @get:Rule val compose = createEmptyComposeRule()
+
+    @Test
+    fun holdAChatAndItsMessages() {
+        Shots.samples().use { Shots.guard("holdAChatAndItsMessages") {
+            compose.until("row:Grace Bello")
+            // A chat held in the list: its sheet; Pin moves it up.
+            compose.onNodeWithTag("row:Grace Bello").performTouchInput { longClick() }
+            compose.until("room-actions")
+            Shots.shot("list-held")
+            compose.onNodeWithTag("room-pin").performClick()
+            compose.until("pinned:Grace Bello")
+
+            // A message held: every action.
+            compose.onNodeWithTag("pinned:Ada Okafor").performClick()
+            compose.until("messages")
+            compose.onNodeWithTag("field").performTextInput("Pin me")
+            Shots.send(compose)
+            compose.waitUntilAtLeastOneExists(hasText("Pin me"), 5_000)
+            compose.untilStill("messages")
+            compose.onNode(hasText("Pin me")).performTouchInput { longClick() }
+            compose.until("action-pin")
+            for (tag in listOf("action-reply", "action-thread", "action-copy", "action-edit", "action-forward", "action-select", "action-delete-all")) {
+                compose.until(tag)
+            }
+            Shots.shot("chat-held")
+            compose.onNodeWithTag("action-pin").performClick()
+            compose.until("pinned-bar")
+            compose.waitUntilAtLeastOneExists(hasTestTag("pinned-text") and hasText("Pin me"), 5_000)
+            Shots.shot("chat-pinned")
+
+            // Edit: the words in the field, sent as the message's new words.
+            compose.onNode(hasText("Pin me") and !hasTestTag("pinned-text")).performTouchInput { longClick() }
+            compose.until("action-edit")
+            compose.onNodeWithTag("action-edit").performClick()
+            compose.until("edit-bar")
+            Shots.shot("chat-editing")
+            compose.onNodeWithTag("field").performTextClearance()
+            compose.onNodeWithTag("field").performTextInput("Pinned words")
+            Shots.send(compose)
+            compose.waitUntilDoesNotExist(hasTestTag("edit-bar"), 5_000)
+            compose.waitUntilAtLeastOneExists(hasTestTag("pinned-text") and hasText("Pinned words"), 5_000)
+
+            // Reply in thread: the thread over the chat, the root's count.
+            compose.untilStill("messages")
+            compose.onNode(hasText("Pinned words") and !hasTestTag("pinned-text")).performTouchInput { longClick() }
+            compose.until("action-thread")
+            compose.onNodeWithTag("action-thread").performClick()
+            compose.until("thread")
+            compose.onNodeWithTag("thread-field").performTextInput("In a thread")
+            compose.onNodeWithTag("thread-send").performClick()
+            compose.waitUntilAtLeastOneExists(hasText("In a thread"), 5_000)
+            Shots.shot("thread")
+            compose.onNodeWithTag("thread-back").performClick()
+            compose.waitUntilAtLeastOneExists(hasText("1 reply"), 5_000)
+            Shots.shot("chat-thread-count")
+
+            // Select: chosen, then closed.
+            compose.untilStill("messages")
+            compose.onNode(hasText("Pinned words") and !hasTestTag("pinned-text")).performTouchInput { longClick() }
+            compose.until("action-select")
+            compose.onNodeWithTag("action-select").performClick()
+            compose.until("selection")
+            compose.waitUntilAtLeastOneExists(hasTestTag("selection-count") and hasText("1 selected"), 5_000)
+            Shots.shot("chat-selecting")
+            compose.onNodeWithTag("selection-close").performClick()
+            compose.waitUntilDoesNotExist(hasTestTag("selection"), 5_000)
+
+            // Pulled to the side: a reply to it.
+            compose.untilStill("messages")
+            compose.onNode(hasText("Pinned words") and !hasTestTag("pinned-text")).performTouchInput { swipeRight() }
+            compose.until("reply-bar")
+            Shots.shot("chat-swiped-reply")
+        } }
+    }
+}

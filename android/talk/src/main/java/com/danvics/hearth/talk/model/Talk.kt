@@ -136,7 +136,15 @@ data class Message(
     val canDeleteForEveryone: Boolean,
     val guest: Boolean = false,
     val refused: Boolean = false,
+    /** A thread's root: its replies (0: none) and those not read. */
+    val replies: Int = 0,
+    val threadUnread: Int = 0,
+    /** Pinned in the chat, for everyone in it. */
+    val pinned: Boolean = false,
 )
+
+/** A message pinned in a chat, as its pinned bar shows it. */
+data class Pinned(val message: Message, val pinnedBy: String, val pinnedAtMs: Long)
 
 /** What joining a call needs: LiveKit's address and token, and the call's
  *  end-to-end key (the raw 32 bytes, given to LiveKit as the shared key). */

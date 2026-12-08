@@ -124,6 +124,7 @@ fun ChatScreen(
     // A note playing stops when the chat goes.
     androidx.compose.runtime.DisposableEffect(Unit) { onDispose { player.stop() } }
 
+    var forwardingSelected by remember { mutableStateOf(false) }
     val actions = remember(model) {
         BubbleActions(
             onLongPress = { acting = it },
@@ -133,6 +134,8 @@ fun ChatScreen(
             onRetry = model::retry,
             onReact = model::react,
             picture = { m -> runCatching { model.attachment(m) }.getOrNull() },
+            onThread = model::openThread,
+            onToggle = model::toggleSelect,
         )
     }
     val list = rememberLazyListState()
@@ -163,13 +166,20 @@ fun ChatScreen(
     }
 
     BackHandler(enabled = ui.viewing != null) { model.view(null) }
+    BackHandler(enabled = ui.selected != null && ui.viewing == null) { model.endSelect() }
+    BackHandler(enabled = ui.editing != null && ui.selected == null && ui.viewing == null) { model.cancelEdit() }
+    // The pinned bar's message, scrolled to when it is among those loaded.
+    val jumpTo: (Message) -> Unit = { m ->
+        val i = ui.items.asReversed().indexOfFirst { it.id == m.key }
+        if (i >= 0) scope.launch { list.animateScrollToItem(i) }
+    }
     Box(Modifier.fillMaxSize().background(c.ground).testTag("chat")) {
         val reversed = remember(ui.items) { ui.items.asReversed() }
         LazyColumn(
             Modifier.fillMaxSize().imePadding().testTag("messages"),
             state = list,
             reverseLayout = true,
-            contentPadding = PaddingValues(top = 120.dp + statusBarHeight(), bottom = 104.dp + navBarHeight()),
+            contentPadding = PaddingValues(top = 120.dp + (if (ui.pins.isNotEmpty()) 56.dp else 0.dp) + statusBarHeight(), bottom = 104.dp + navBarHeight()),
         ) {
             items(reversed, key = { it.id }, contentType = { it::class }) { item ->
                 when (item) {
@@ -177,18 +187,43 @@ fun ChatScreen(
                         dayText(item.day), fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = c.dayText, letterSpacing = 0.1.sp,
                         textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 4.dp),
                     )
-                    is ChatItem.Bubble -> BubbleItem(item, playing, actions, times::clock)
+                    is ChatItem.Bubble -> BubbleItem(item, playing, actions, times::clock, selected = ui.selected?.let { item.id in it })
                 }
             }
         }
-        Header(ui, pictures, showBack, onBack, onCall)
+        Column(Modifier.fillMaxWidth()) {
+            val selected = ui.selected
+            if (selected != null) {
+                @Suppress("DEPRECATION") val clipboard = LocalClipboardManager.current
+                SelectionBar(
+                    count = selected.size,
+                    onClose = model::endSelect,
+                    onCopy = { clipboard.setText(AnnotatedString(model.selectedText())); model.endSelect() },
+                    onForward = { forwardingSelected = true },
+                    onDelete = { model.deleteSelected(forEveryone = model.selectedMessages().all { it.canDeleteForEveryone }) },
+                )
+            } else Header(ui, pictures, showBack, onBack, onCall)
+            if (ui.pins.isNotEmpty()) {
+                PinnedBar(ui.pins, ui.pinShown, times) {
+                    ui.pins.getOrNull(ui.pinShown)?.let { p -> jumpTo(p.message) }
+                    model.nextPin()
+                }
+            }
+        }
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().imePadding()) {
+            ui.editing?.let { EditBar(it, model::cancelEdit) }
             ui.replyTo?.let { ReplyBar(it) { model.replyTo(null) } }
             Composer(ui.draft, model::setDraft, model::send, onAttach, onCamera, recorder, onVoice = { n ->
                 model.sendVoice(n.file.path, n.durationMs, n.waveform)
             })
         }
         ui.viewing?.let { Viewer(it, actions) { model.view(null) } }
+        ui.thread?.let { root ->
+            val threadModel: ThreadModel = androidx.lifecycle.viewmodel.compose.viewModel(key = "thread-${model.roomId}-${root.key}") {
+                ThreadModel(model.talkService, times, model.roomId, root.key)
+            }
+            ThreadScreen(threadModel, ui.room?.name.orEmpty(), actions, times) { model.openThread(null) }
+        }
     }
 
     acting?.let { m ->
@@ -196,10 +231,15 @@ fun ChatScreen(
         ModalBottomSheet(onDismissRequest = { acting = null }, containerColor = c.low) {
             ActionsSheet(
                 m,
+                inThread = ui.thread != null,
                 onReact = { e -> model.react(m, e); acting = null },
-                onReply = { model.replyTo(m); acting = null },
+                onReply = { if (ui.thread == null) model.replyTo(m); acting = null },
+                onThread = { model.openThread(m); acting = null },
                 onCopy = { (m.body as? Body.Text)?.let { clipboard.setText(AnnotatedString(it.text)) }; acting = null },
+                onEdit = { model.edit(m); acting = null },
+                onPin = { model.pin(m, !m.pinned); acting = null },
                 onForward = { forwarding = m; acting = null },
+                onSelect = { model.startSelect(m); acting = null },
                 onDelete = { everyone -> model.delete(m, everyone); acting = null },
             )
         }
@@ -207,6 +247,96 @@ fun ChatScreen(
     forwarding?.let { m ->
         ModalBottomSheet(onDismissRequest = { forwarding = null }, containerColor = c.low) {
             ForwardSheet(rooms(), pictures) { to -> model.forward(m, listOf(to.id)); forwarding = null }
+        }
+    }
+    if (forwardingSelected) {
+        ModalBottomSheet(onDismissRequest = { forwardingSelected = false }, containerColor = c.low) {
+            ForwardSheet(rooms(), pictures) { to -> model.forwardSelected(listOf(to.id)); forwardingSelected = false }
+        }
+    }
+}
+
+/** Selecting: close, how many are chosen, and what to do with them. */
+@Composable
+private fun SelectionBar(count: Int, onClose: () -> Unit, onCopy: () -> Unit, onForward: () -> Unit, onDelete: () -> Unit) {
+    val c = talkColours
+    Column(Modifier.fillMaxWidth().background(c.header).testTag("selection")) {
+        Spacer(Modifier.windowInsetsTopHeight(WindowInsets.statusBars))
+        Row(Modifier.fillMaxWidth().height(72.dp).padding(start = 4.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onClose, modifier = Modifier.testTag("selection-close")) {
+                Icon(painterResource(R.drawable.ic_close), stringResource(R.string.cancel), tint = c.text)
+            }
+            Text(
+                stringResource(R.string.selected, count), fontSize = 18.sp, fontWeight = FontWeight.Medium, color = c.text,
+                modifier = Modifier.weight(1f).padding(start = 8.dp).testTag("selection-count"),
+            )
+            IconButton(onClick = onCopy, modifier = Modifier.testTag("selection-copy")) {
+                Icon(painterResource(R.drawable.ic_copy), stringResource(R.string.copy), tint = c.text)
+            }
+            IconButton(onClick = onForward, modifier = Modifier.testTag("selection-forward")) {
+                Icon(painterResource(R.drawable.ic_forward), stringResource(R.string.forward), tint = c.text)
+            }
+            IconButton(onClick = onDelete, modifier = Modifier.testTag("selection-delete")) {
+                Icon(painterResource(R.drawable.ic_delete), stringResource(R.string.delete), tint = MaterialTheme.colorScheme.error)
+            }
+        }
+    }
+}
+
+/** The chat's pinned messages: the one shown, "Pinned n of m" when there
+ *  are several; a tap goes to it and on to the next. */
+@Composable
+private fun PinnedBar(pins: List<com.danvics.hearth.talk.model.Pinned>, shown: Int, times: Times, onTap: () -> Unit) {
+    val c = talkColours
+    val p = pins.getOrNull(shown) ?: return
+    Row(
+        Modifier.fillMaxWidth().height(56.dp).background(c.header).clickable(onClick = onTap).padding(horizontal = 16.dp).testTag("pinned-bar"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.width(3.dp).height(36.dp).background(c.accent, RoundedCornerShape(3.dp)))
+        Icon(painterResource(R.drawable.ic_pin), null, Modifier.padding(start = 10.dp).size(18.dp), tint = c.accent)
+        Column(Modifier.weight(1f).padding(start = 10.dp)) {
+            Text(
+                if (pins.size > 1) stringResource(R.string.pinned_of, shown + 1, pins.size) else stringResource(R.string.pinned),
+                fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = c.accent, maxLines = 1,
+            )
+            Text(
+                pinnedLine(p.message), fontSize = 14.sp, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.testTag("pinned-text"),
+            )
+        }
+    }
+}
+
+/** A pinned message's one line. */
+@Composable
+private fun pinnedLine(m: Message): String = when (val b = m.body) {
+    is Body.Text -> b.text
+    is Body.Photo -> b.caption.ifEmpty { stringResource(R.string.photo) }
+    is Body.Video -> b.caption.ifEmpty { stringResource(R.string.video) }
+    is Body.File -> b.media.name
+    is Body.Voice -> stringResource(R.string.voice_message)
+    is Body.Sticker -> stringResource(R.string.sticker)
+    is Body.Gif -> b.title.ifEmpty { stringResource(R.string.gif) }
+    else -> stringResource(R.string.message)
+}
+
+/** Editing one's own message: what it said, above the bar, with Cancel. */
+@Composable
+private fun EditBar(m: Message, onCancel: () -> Unit) {
+    val c = talkColours
+    Row(
+        Modifier.padding(horizontal = 12.dp).padding(bottom = 6.dp).fillMaxWidth().shadow(2.dp, RoundedCornerShape(20.dp))
+            .background(c.high, RoundedCornerShape(20.dp)).padding(start = 12.dp, top = 8.dp, bottom = 8.dp).testTag("edit-bar"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(painterResource(R.drawable.ic_edit), null, Modifier.size(20.dp), tint = c.accent)
+        Column(Modifier.weight(1f).padding(start = 10.dp)) {
+            Text(stringResource(R.string.editing), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = c.accent, maxLines = 1)
+            Text((m.body as? Body.Text)?.text.orEmpty(), fontSize = 14.sp, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        IconButton(onClick = onCancel, modifier = Modifier.testTag("edit-cancel")) {
+            Icon(painterResource(R.drawable.ic_close), stringResource(R.string.cancel_edit), tint = c.muted)
         }
     }
 }
@@ -370,10 +500,15 @@ private fun Composer(
     }
 }
 
-/** A long press's sheet: the quick reactions, then Reply, Copy, Forward, Delete. */
+/**
+ * A long press's sheet: the quick reactions, then Reply, Reply in thread,
+ * Copy, Edit (one's own words), Pin or Unpin, Forward, Select, and the
+ * deletions. A message still sending has only what needs no number.
+ */
 @Composable
 private fun ActionsSheet(
-    m: Message, onReact: (String) -> Unit, onReply: () -> Unit, onCopy: () -> Unit, onForward: () -> Unit, onDelete: (Boolean) -> Unit,
+    m: Message, inThread: Boolean, onReact: (String) -> Unit, onReply: () -> Unit, onThread: () -> Unit, onCopy: () -> Unit,
+    onEdit: () -> Unit, onPin: () -> Unit, onForward: () -> Unit, onSelect: () -> Unit, onDelete: (Boolean) -> Unit,
 ) {
     val c = talkColours
     Column(Modifier.fillMaxWidth().padding(bottom = 16.dp).testTag("actions")) {
@@ -387,9 +522,18 @@ private fun ActionsSheet(
             }
         }
         Spacer(Modifier.height(8.dp))
-        SheetRow(R.drawable.ic_reply, R.string.reply, "action-reply", onClick = onReply)
+        val numbered = m.seq > 0 && m.body !is Body.Deleted
+        if (!inThread) SheetRow(R.drawable.ic_reply, R.string.reply, "action-reply", onClick = onReply)
+        if (!inThread && numbered && m.body !is Body.Notice && m.body !is Body.Call) {
+            SheetRow(R.drawable.ic_thread, R.string.reply_in_thread, "action-thread", onClick = onThread)
+        }
         if (m.body is Body.Text) SheetRow(R.drawable.ic_copy, R.string.copy, "action-copy", onClick = onCopy)
+        if (!inThread && numbered && m.own && m.body is Body.Text) SheetRow(R.drawable.ic_edit, R.string.edit, "action-edit", onClick = onEdit)
+        if (!inThread && numbered) {
+            SheetRow(if (m.pinned) R.drawable.ic_pin_off else R.drawable.ic_pin, if (m.pinned) R.string.unpin else R.string.pin, "action-pin", onClick = onPin)
+        }
         SheetRow(R.drawable.ic_forward, R.string.forward, "action-forward", onClick = onForward)
+        if (!inThread) SheetRow(R.drawable.ic_select, R.string.select, "action-select", onClick = onSelect)
         SheetRow(R.drawable.ic_delete, R.string.delete_for_me, "action-delete", danger = true) { onDelete(false) }
         if (m.canDeleteForEveryone && m.body !is Body.Deleted) {
             SheetRow(R.drawable.ic_delete, R.string.delete_for_everyone, "action-delete-all", danger = true) { onDelete(true) }

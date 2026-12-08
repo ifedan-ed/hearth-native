@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.danvics.hearth.talk.model.Body
 import com.danvics.hearth.talk.model.Day
 import com.danvics.hearth.talk.model.Message
+import com.danvics.hearth.talk.model.Pinned
 import com.danvics.hearth.talk.model.Room
 import com.danvics.hearth.talk.model.TalkEvent
 import com.danvics.hearth.talk.model.TalkService
@@ -42,16 +43,27 @@ sealed interface Presence {
     data class Members(val count: Int) : Presence
 }
 
-/** The chat's state. [replyTo] is quoted above the field; [viewing] is a
- *  photo, sticker or GIF open full screen. */
+/**
+ * The chat's state. [replyTo] is quoted above the field; [editing] is one's
+ * own message whose words the field holds; [viewing] is a photo, sticker
+ * or GIF open full screen. [pins] are the chat's pinned messages, newest
+ * first, and [pinShown] the one its bar shows. [selected] is the messages
+ * chosen while selecting (null: not selecting). [thread] is the root whose
+ * thread is open over the chat.
+ */
 data class ChatUi(
     val room: Room? = null,
     val items: List<ChatItem> = emptyList(),
     val presence: Presence = Presence.None,
     val draft: String = "",
     val replyTo: Message? = null,
+    val editing: Message? = null,
     val viewing: Message? = null,
     val olderToLoad: Boolean = true,
+    val pins: List<Pinned> = emptyList(),
+    val pinShown: Int = 0,
+    val selected: Set<String>? = null,
+    val thread: Message? = null,
 )
 
 /**
@@ -69,6 +81,9 @@ class ChatModel(
     private val state = MutableStateFlow(ChatUi())
     val ui: StateFlow<ChatUi> = state.asStateFlow()
 
+    /** The service, for the chat's thread (its own model, over the chat). */
+    val talkService: TalkService get() = talk
+
     /** How many of the newest messages are shown; grows a page at a time. */
     private var window = PAGE
 
@@ -85,6 +100,7 @@ class ChatModel(
             }
         }
         viewModelScope.launch { runCatching { talk.syncRoom(roomId) } }
+        viewModelScope.launch { runCatching { talk.syncPins(roomId) } }
     }
 
     fun setDraft(text: String) {
@@ -93,15 +109,82 @@ class ChatModel(
         if (text.length > was.length) talk.typing(roomId)
     }
 
-    /** Sends the field's text (quoting [ChatUi.replyTo]). */
+    /** Sends the field's text (quoting [ChatUi.replyTo]), or, while
+     *  editing, gives the message its new words. */
     fun send() {
         val s = state.value
         val text = s.draft.trim()
         if (text.isEmpty()) return
-        talk.sendText(roomId, text, s.replyTo?.key)
-        state.update { it.copy(draft = "", replyTo = null) }
+        val editing = s.editing
+        if (editing != null) {
+            if (text != (editing.body as? Body.Text)?.text) talk.edit(roomId, editing.key, text)
+        } else {
+            talk.sendText(roomId, text, s.replyTo?.key)
+        }
+        state.update { it.copy(draft = "", replyTo = null, editing = null) }
         reload()
     }
+
+    /** Puts one's own message's words in the field to change them. */
+    fun edit(m: Message) {
+        val text = (m.body as? Body.Text)?.text ?: return
+        if (!m.own || m.seq == 0L) return
+        state.update { it.copy(editing = m, replyTo = null, draft = text) }
+    }
+
+    fun cancelEdit() = state.update { it.copy(editing = null, draft = "") }
+
+    /** Pins a message for everyone in the chat, or unpins it. */
+    fun pin(m: Message, on: Boolean) {
+        viewModelScope.launch { runCatching { talk.setMessagePinned(roomId, m.key, on) } }
+    }
+
+    /** The pinned bar was tapped: the next pin (it wraps round). */
+    fun nextPin() = state.update { if (it.pins.isEmpty()) it else it.copy(pinShown = (it.pinShown + 1) % it.pins.size) }
+
+    /** Starts selecting with [m] chosen. */
+    fun startSelect(m: Message) = state.update { it.copy(selected = setOf(m.key)) }
+
+    /** Chooses or unchooses [m]; the last one unchosen ends selecting. */
+    fun toggleSelect(m: Message) = state.update {
+        val now = it.selected ?: return@update it
+        val next = if (m.key in now) now - m.key else now + m.key
+        it.copy(selected = next.ifEmpty { null })
+    }
+
+    fun endSelect() = state.update { it.copy(selected = null) }
+
+    /** The chosen messages, in the chat's order. */
+    fun selectedMessages(): List<Message> {
+        val keys = state.value.selected ?: return emptyList()
+        return state.value.items.mapNotNull { (it as? ChatItem.Bubble)?.message }.filter { it.key in keys }
+    }
+
+    /** The chosen messages' words, one per line, with their writers in a group. */
+    fun selectedText(): String {
+        val group = state.value.room?.kind == com.danvics.hearth.talk.model.RoomKind.Group
+        return selectedMessages().mapNotNull { m ->
+            val t = (m.body as? Body.Text)?.text ?: return@mapNotNull null
+            if (group && !m.own) "${m.senderName}: $t" else t
+        }.joinToString("\n")
+    }
+
+    /** Deletes the chosen messages: for everyone where each may be (one's
+     *  own), else for me. */
+    fun deleteSelected(forEveryone: Boolean) {
+        for (m in selectedMessages()) talk.delete(roomId, m.key, forEveryone && m.canDeleteForEveryone)
+        state.update { it.copy(selected = null) }
+        reload()
+    }
+
+    fun forwardSelected(to: List<Long>) {
+        val chosen = selectedMessages()
+        state.update { it.copy(selected = null) }
+        viewModelScope.launch { for (m in chosen) runCatching { talk.forward(roomId, m.key, to) } }
+    }
+
+    /** Opens [m]'s thread over the chat; null closes it. */
+    fun openThread(m: Message?) = state.update { it.copy(thread = m) }
 
     /** Sends a file already on the device (a photo, a camera shot, a picked file). */
     fun sendFile(file: PickedFile) {
@@ -116,7 +199,7 @@ class ChatModel(
         reload()
     }
 
-    fun replyTo(m: Message?) = state.update { it.copy(replyTo = m) }
+    fun replyTo(m: Message?) = state.update { if (it.editing != null && m != null) it.copy(replyTo = m, editing = null, draft = "") else it.copy(replyTo = m) }
 
     fun react(m: Message, emoji: String) {
         talk.react(roomId, m.key, emoji)
@@ -160,10 +243,15 @@ class ChatModel(
     private fun reload() {
         val room = talk.room(roomId)
         val messages = talk.messages(roomId, null, window)
+        val pins = talk.pins(roomId)
         state.update {
             it.copy(
                 room = room,
                 items = fold(messages, times),
+                pins = pins,
+                pinShown = if (it.pinShown < pins.size) it.pinShown else 0,
+                // An open thread's root follows its changes (its count).
+                thread = it.thread?.let { t -> messages.firstOrNull { m -> m.key == t.key } ?: t },
                 presence = if (it.presence is Presence.Typing && room?.typing?.isNotEmpty() == true) it.presence else presence(room, room?.typing.orEmpty()),
             )
         }

@@ -99,6 +99,17 @@ class CoreTalk private constructor(private val talk: TalkInterface, private val 
     override suspend fun forward(roomId: Long, key: String, to: List<Long>) = talk.forward(roomId, key, to)
     override suspend fun attachment(roomId: Long, key: String) = talk.attachment(roomId, key)
 
+    override fun pins(roomId: Long) = read("pins", emptyList()) {
+        talk.pins(roomId).map { Pinned(it.message.app(), it.pinnedBy, it.pinnedAtMs) }
+    }
+    override suspend fun syncPins(roomId: Long) = talk.syncPins(roomId)
+    override suspend fun setMessagePinned(roomId: Long, key: String, on: Boolean) = talk.setMessagePinned(roomId, key, on)
+
+    override fun thread(roomId: Long, rootKey: String) = read("thread", emptyList()) { talk.thread(roomId, rootKey).map { it.app() } }
+    override suspend fun syncThread(roomId: Long, rootKey: String) = talk.syncThread(roomId, rootKey)
+    override suspend fun markThreadRead(roomId: Long, rootKey: String) = talk.markThreadRead(roomId, rootKey)
+    override fun sendThreadReply(roomId: Long, rootKey: String, text: String) = talk.sendThreadReply(roomId, rootKey, text).app()
+
     override fun markRead(roomId: Long) {
         scope.launch { runCatching { talk.markRead(roomId) }.onFailure { Log.w(TAG, "markRead", it) } }
     }
@@ -107,6 +118,7 @@ class CoreTalk private constructor(private val talk: TalkInterface, private val 
     }
     override suspend fun setPinned(roomId: Long, on: Boolean) = talk.setPinned(roomId, on)
     override fun setMuted(roomId: Long, on: Boolean) = talk.setMuted(roomId, on)
+    override suspend fun leave(roomId: Long) = talk.leave(roomId)
 
     override suspend fun people(query: String) = talk.people(query).map { it.app() }
     override suspend fun openDirect(userId: Long, standard: Boolean) = talk.openDirect(userId, standard)
@@ -190,6 +202,7 @@ private fun TalkMessage.app() = Message(
     replyTo?.let { Quote(it.seq, it.senderName, it.text) },
     reactions.map { Reaction(it.emoji, it.count.toInt(), it.mine) },
     status.app(), edited, canDeleteForEveryone, guest, refused,
+    replies.toInt(), threadUnread.toInt(), pinned,
 )
 
 private fun com.danvics.hearth.core.CallJoin.app() = CallJoin(callId, roomId, url, token, key, keyIndex.toInt(), video)

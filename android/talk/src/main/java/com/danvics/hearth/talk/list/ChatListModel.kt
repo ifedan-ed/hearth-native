@@ -62,6 +62,11 @@ class ChatListModel(private val talk: TalkService, private val times: Times) : V
 
     fun markRead(room: Room) = talk.markRead(room.id)
 
+    /** Leaves a group; the list loses it once Hearth's list comes back. */
+    fun leave(room: Room) {
+        viewModelScope.launch { runCatching { talk.leave(room.id) } }
+    }
+
     /** Reads the store again (the core said something changed). */
     fun reload() {
         state.value = fold(state.value.query)

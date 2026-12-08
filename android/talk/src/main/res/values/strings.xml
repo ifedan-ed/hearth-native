@@ -62,6 +62,43 @@
     <string name="unlock">Unlock</string>
     <string name="unlock_failed">Could not unlock</string>
     <string name="talk_unavailable">Talk is not available</string>
+    <string name="reply_in_thread">Reply in thread</string>
+    <string name="edit">Edit</string>
+    <string name="editing">Edit message</string>
+    <string name="cancel_edit">Cancel edit</string>
+    <string name="select">Select</string>
+    <string name="selected">%1$d selected</string>
+    <string name="selected_one">Selected</string>
+    <string name="cancel">Cancel</string>
+    <string name="pinned">Pinned</string>
+    <string name="pinned_of">Pinned %1$d of %2$d</string>
+    <string name="thread">Thread</string>
+    <plurals name="replies">
+        <item quantity="one">%1$d reply</item>
+        <item quantity="other">%1$d replies</item>
+    </plurals>
+    <string name="leave">Leave</string>
+    <string name="leave_group">Leave %1$s?</string>
+
+    <!-- Meetings -->
+    <string name="meeting">Meeting</string>
+    <string name="your_name">Your name</string>
+    <string name="continue_">Continue</string>
+    <string name="join_video">Join with video</string>
+    <string name="join_audio">Join with audio only</string>
+    <string name="lobby_waiting">Waiting to be let in</string>
+    <string name="lobby_refused">You were not let into this meeting</string>
+    <string name="meeting_ended">This meeting has ended</string>
+    <string name="meeting_not_found">This meeting is not there</string>
+    <string name="waiting_to_join">Waiting to join</string>
+    <string name="admit">Admit</string>
+    <string name="admit_all">Admit all</string>
+    <string name="deny">Deny</string>
+    <string name="let_in_directly">Let people in directly</string>
+    <string name="end_meeting">End meeting</string>
+    <string name="end_for_everyone">End for everyone</string>
+    <string name="chat">Chat</string>
+    <string name="in_call">%1$d in the call</string>
 
     <!-- Attach -->
     <string name="photo_library">Photo library</string>

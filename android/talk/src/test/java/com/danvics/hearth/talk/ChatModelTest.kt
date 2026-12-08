@@ -92,4 +92,75 @@ class ChatModelTest {
         assertTrue("10,000 messages folded in $ms10k ms (budget 100)", ms10k < 100)
         assertEquals(10_000, folded.count { it is ChatItem.Bubble })
     }
+
+    @Test fun editing_changes_ones_own_words() {
+        val m = ChatModel(Samples.talk(), Samples.times, ada)
+        m.setDraft("Running late")
+        m.send()
+        val mine = bubbles(m).last().message
+        m.edit(mine)
+        assertEquals("Running late", m.ui.value.draft)
+        m.setDraft("Running ten minutes late")
+        m.send()
+        val after = bubbles(m).first { it.message.key == mine.key }.message
+        assertEquals(Body.Text("Running ten minutes late"), after.body)
+        assertTrue(after.edited)
+        assertNull(m.ui.value.editing)
+        // Someone else's message is never edited.
+        val theirs = bubbles(m).first { !it.message.own && it.message.body is Body.Text }.message
+        m.edit(theirs)
+        assertNull(m.ui.value.editing)
+    }
+
+    @Test fun pins_show_in_the_bar_and_go_on_unpin() {
+        val m = ChatModel(Samples.talk(), Samples.times, ada)
+        val first = bubbles(m).first { it.message.body is Body.Text }.message
+        val photo = bubbles(m).first { it.message.body is Body.Photo }.message
+        m.pin(first, true)
+        m.pin(photo, true)
+        assertEquals(2, m.ui.value.pins.size)
+        assertTrue(bubbles(m).first { it.message.key == first.key }.message.pinned)
+        assertEquals(0, m.ui.value.pinShown)
+        m.nextPin()
+        assertEquals(1, m.ui.value.pinShown)
+        m.nextPin()
+        assertEquals(0, m.ui.value.pinShown)
+        m.pin(first, false)
+        assertEquals(listOf(photo.key), m.ui.value.pins.map { it.message.key })
+    }
+
+    @Test fun selecting_copies_and_deletes_the_chosen() {
+        val m = ChatModel(Samples.talk(), Samples.times, ada)
+        val texts = bubbles(m).map { it.message }.filter { it.body is Body.Text }
+        m.startSelect(texts[0])
+        m.toggleSelect(texts[1])
+        assertEquals(setOf(texts[0].key, texts[1].key), m.ui.value.selected)
+        assertEquals(2, m.selectedText().lines().size)
+        m.toggleSelect(texts[1])
+        m.toggleSelect(texts[0])
+        assertNull("the last one unchosen ends selecting", m.ui.value.selected)
+        m.startSelect(texts[0])
+        val before = bubbles(m).size
+        m.deleteSelected(forEveryone = false)
+        assertNull(m.ui.value.selected)
+        assertEquals(before - 1, bubbles(m).size)
+    }
+
+    @Test fun a_thread_opens_over_the_chat_and_counts_its_replies() {
+        val talk = Samples.talk()
+        val m = ChatModel(talk, Samples.times, ada)
+        val root = bubbles(m).first { it.message.body is Body.Text }.message
+        m.openThread(root)
+        val t = com.danvics.hearth.talk.chat.ThreadModel(talk, Samples.times, ada, root.key)
+        t.setDraft("About that")
+        t.send()
+        val thread = t.ui.value.items.filterIsInstance<ChatItem.Bubble>().map { it.message }
+        assertEquals(root.key, thread.first().key)
+        assertEquals(Body.Text("About that"), thread.last().body)
+        assertEquals(2, thread.size)
+        assertEquals(1, bubbles(m).first { it.message.key == root.key }.message.replies)
+        assertEquals(root.key, m.ui.value.thread?.key)
+        m.openThread(null)
+        assertNull(m.ui.value.thread)
+    }
 }

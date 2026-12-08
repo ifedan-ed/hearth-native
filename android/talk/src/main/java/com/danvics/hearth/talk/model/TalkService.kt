@@ -60,12 +60,27 @@ interface TalkService {
     /** The attachment's bytes as a plain file on the device. */
     suspend fun attachment(roomId: Long, key: String): String
 
+    // Pins: messages pinned for everyone in the chat.
+    /** The chat's pins from the device, the newest pin first. */
+    fun pins(roomId: Long): List<Pinned>
+    suspend fun syncPins(roomId: Long)
+    suspend fun setMessagePinned(roomId: Long, key: String, on: Boolean)
+
+    // Threads: a message's replies.
+    /** The root first, then its replies, sends still waiting last. */
+    fun thread(roomId: Long, rootKey: String): List<Message>
+    suspend fun syncThread(roomId: Long, rootKey: String)
+    suspend fun markThreadRead(roomId: Long, rootKey: String)
+    fun sendThreadReply(roomId: Long, rootKey: String, text: String): Message
+
     // Marks.
     /** Marks the chat read up to its newest message. */
     fun markRead(roomId: Long)
     fun typing(roomId: Long)
     suspend fun setPinned(roomId: Long, on: Boolean)
     fun setMuted(roomId: Long, on: Boolean)
+    /** Leaves a group (a direct chat or Note to self cannot be left). */
+    suspend fun leave(roomId: Long)
 
     // People.
     suspend fun people(query: String): List<Person>

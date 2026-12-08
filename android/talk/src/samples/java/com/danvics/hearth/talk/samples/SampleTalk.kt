@@ -8,6 +8,7 @@ import com.danvics.hearth.talk.model.Kind
 import com.danvics.hearth.talk.model.Media
 import com.danvics.hearth.talk.model.Message
 import com.danvics.hearth.talk.model.PasskeyRequest
+import com.danvics.hearth.talk.model.Pinned
 import com.danvics.hearth.talk.model.Person
 import com.danvics.hearth.talk.model.Preview
 import com.danvics.hearth.talk.model.Quote
@@ -55,6 +56,10 @@ class SampleTalk(
     private val pictures = HashMap<Long, String>()
     /** Each message's file: a sample's name, or a path sent from the device. */
     private val attachments = HashMap<String, String>()
+    /** Pinned messages per room: (key, when pinned). */
+    private val pinned = HashMap<Long, MutableList<Pair<String, Long>>>()
+    /** Thread replies per root's key. */
+    private val replies = HashMap<String, MutableList<Message>>()
     private var nextKey = 1
     private var nextSeq = 1000L
 
@@ -135,6 +140,40 @@ class SampleTalk(
         for (r in to) add(r, m.body, null)
     }
 
+    override fun pins(roomId: Long): List<Pinned> =
+        pinned[roomId].orEmpty().mapNotNull { (key, at) ->
+            messages[roomId]?.firstOrNull { it.key == key && it.body != Body.Deleted }?.let { Pinned(it, me.name, at) }
+        }.sortedByDescending { it.pinnedAtMs }
+
+    override suspend fun syncPins(roomId: Long) = Unit
+
+    override suspend fun setMessagePinned(roomId: Long, key: String, on: Boolean) {
+        val list = pinned.getOrPut(roomId) { mutableListOf() }
+        list.removeAll { it.first == key }
+        if (on) list += key to System.currentTimeMillis()
+        change(roomId, key) { it.copy(pinned = on) }
+    }
+
+    override fun thread(roomId: Long, rootKey: String): List<Message> {
+        val root = messages[roomId]?.firstOrNull { it.key == rootKey } ?: return emptyList()
+        return listOf(root) + replies[rootKey].orEmpty()
+    }
+
+    override suspend fun syncThread(roomId: Long, rootKey: String) = Unit
+    override suspend fun markThreadRead(roomId: Long, rootKey: String) = change(roomId, rootKey) { it.copy(threadUnread = 0) }
+
+    override fun sendThreadReply(roomId: Long, rootKey: String, text: String): Message {
+        val m = Message(
+            key = "local-${nextKey++}", seq = ++nextSeq, roomId = roomId, senderId = ME, senderName = me.name,
+            own = true, bot = false, sentAtMs = System.currentTimeMillis(), body = Body.Text(text), replyTo = null,
+            reactions = emptyList(), status = Status.Sent, edited = false, canDeleteForEveryone = true,
+        )
+        val list = replies.getOrPut(rootKey) { mutableListOf() }
+        list += m
+        change(roomId, rootKey) { it.copy(replies = list.size) }
+        return m
+    }
+
     override suspend fun attachment(roomId: Long, key: String): String {
         val m = messages[roomId]?.firstOrNull { it.key == key } ?: error("no message $key")
         return attachments[m.key]?.let { if (it.startsWith("/")) it else files(it) } ?: error("no attachment for $key")
@@ -144,6 +183,12 @@ class SampleTalk(
     override fun typing(roomId: Long) = Unit
     override suspend fun setPinned(roomId: Long, on: Boolean) = update(roomId) { it.copy(pinned = on) }
     override fun setMuted(roomId: Long, on: Boolean) = update(roomId) { it.copy(muted = on) }
+    override suspend fun leave(roomId: Long) {
+        if (rooms[roomId]?.kind != RoomKind.Group) error("Only a group can be left")
+        rooms.remove(roomId)
+        messages.remove(roomId)
+        flow.tryEmit(TalkEvent.RoomsChanged)
+    }
 
     override suspend fun people(query: String): List<Person> =
         PEOPLE.filter { it.name.contains(query.trim(), ignoreCase = true) }

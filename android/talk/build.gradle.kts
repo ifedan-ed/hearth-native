@@ -42,6 +42,9 @@ android {
             this, (project(":app").extra["pushValues"] as (String) -> List<String>)("com.danvics.hearth.talk"),
         )
         buildConfigField("String", "HEARTH_PUBLIC_ORIGIN", "\"https://${project(":app").extra["hearthPublicHost"]}\"")
+        // The hosts whose meeting links Talk opens (App Links, the manifest).
+        manifestPlaceholders["hearthHost"] = java.net.URI(hearthOrigin).host
+        manifestPlaceholders["hearthPublicHost"] = project(":app").extra["hearthPublicHost"] as String
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters += deviceAbis }
     }
