@@ -321,3 +321,6 @@ private struct ProjectEditor: View {
         #endif
     }
 }
+
+/// A folder is shown by its id (the project's sheet).
+extension CopilotFolder: @retroactive Identifiable {}
