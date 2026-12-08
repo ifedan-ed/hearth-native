@@ -92,7 +92,7 @@ import com.danvics.hearth.copilot.AttachPicker
 import com.danvics.hearth.copilot.CopilotButton
 import com.danvics.hearth.copilot.CopilotModel
 import com.danvics.hearth.copilot.CopilotPlace
-import com.danvics.hearth.copilot.ShowStepsRow
+import com.danvics.hearth.copilot.CopilotSettings
 import com.danvics.hearth.links.LinkRouter
 import com.danvics.hearth.ui.LocalLeadButton
 import androidx.compose.runtime.CompositionLocalProvider
@@ -381,7 +381,7 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
         null
     }
     // Attach's picker, open for the Copilot's field.
-    var attachTo by remember { mutableStateOf<((Long) -> Unit)?>(null) }
+    var attachTo by remember { mutableStateOf<((com.danvics.hearth.core.FileEntry) -> Unit)?>(null) }
     // Tasks, native: its model for the session, when the account has Tasks.
     // The phone's bar stays Home, Files, Notes, Library (Maintainer,
     // 2026-12-03): Tasks opens from Home on phones and from the sidebar on
@@ -758,7 +758,7 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
                 update = { updates?.let { UpdateRow(it) } },
                 report = { com.danvics.hearth.settings.ReportRow(reporter, (app as HearthApplication).deviceName()) },
                 offline = { com.danvics.hearth.settings.OfflineSection(services.hearth) { com.danvics.hearth.transfers.Work.transfers(app) } },
-                copilot = if (copilot != null) ({ ShowStepsRow(copilot) }) else null,
+                copilot = if (copilot != null) ({ CopilotSettings(copilot) { m -> scope.launch { snackbar.showSnackbar(m) } } }) else null,
                 reader = if (library != null) ({ com.danvics.hearth.aloud.ReaderSettings(services.hearth) }) else null,
             ) { ContactsCalendarRow(accounts) { open(Places.CONTACTS_CALENDAR) } }
             Places.NOTES -> if (notes != null) {
@@ -921,7 +921,7 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
         )
     }
     attachTo?.let { pick ->
-        AttachPicker(services.hearth, onPick = { id -> pick(id); attachTo = null }, onDismiss = { attachTo = null })
+        AttachPicker(services.hearth, onPick = { f -> pick(f); attachTo = null }, onDismiss = { attachTo = null })
     }
     scanned?.let { (scan, into) ->
         com.danvics.hearth.files.ScanSaveDialog(files, scan, into, onDone = { scanned = null })

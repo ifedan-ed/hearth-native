@@ -94,4 +94,59 @@ class CopilotModelTest {
             assertEquals(null, onMain { m.chat })
         }
     }
+
+    /** Edit, answer again, the arrows, a branch, the queue; the history's
+     *  folder, move, pin, search and archive, as the web does them. */
+    @Test
+    fun versionsBranchesQueueAndHistory() = runBlocking {
+        StandIn().use { s ->
+            val core = testCore(s.origin, tmp.root)
+            core.signIn("demo", "demo")
+            val m = onMain { CopilotModel(core.copilot()) }
+            until { onMain { m.chats.size } == 3 }
+            onMain { m.newChat() }
+            onMain { m.send("One") }
+            // Asked while One is answered: it waits, then goes.
+            onMain { m.send("Two") }
+            assertEquals("Two", onMain { m.queued })
+            until { onMain { m.turns.size == 2 && !m.writing && m.queued == null } }
+            val first = onMain { m.turns[0].key }
+            val second = onMain { m.turns[1].key }
+
+            onMain { m.edit(second, "Two, again") }
+            until { onMain { !m.writing && m.turns.last().question == "Two, again" } }
+            val v = onMain { m.turns[1].versions }!!
+            assertEquals(2u, v.of)
+            assertEquals(second, v.prev)
+            onMain { m.show(message = v.prev) }
+            until { onMain { m.turns[1].question } == "Two" }
+
+            onMain { m.again(first, "small") }
+            until { onMain { !m.writing && m.turns.size == 1 } }
+            val a = onMain { m.turns[0].answers }!!
+            assertEquals(2u, a.of)
+            onMain { m.show(run = a.prev) }
+            until { onMain { m.turns.size } == 2 }
+
+            onMain { m.branchFrom(first) }
+            onMain { m.send("Other") }
+            assertEquals(null, onMain { m.branching })
+            until { onMain { !m.writing && m.turns.last().question == "Other" } }
+            assertEquals(3u, onMain { m.turns[1].versions?.of })
+
+            val chat = onMain { m.chat }!!
+            onMain { m.addFolder("Garden") }
+            until { onMain { m.folders.any { it.name == "Garden" } } }
+            val garden = onMain { m.folders.first { it.name == "Garden" }.id }
+            onMain { m.move(chat, garden) }
+            until { onMain { m.chatsIn(garden).map { it.id } } == listOf(chat) }
+            onMain { m.pin(chat, true) }
+            until { onMain { m.pinned.any { it.id == chat } } }
+            assertEquals(chat, m.search("other", false).first().chat.id)
+            onMain { m.archive(chat, true) }
+            until { onMain { m.chats.none { it.id == chat } } }
+            assertEquals(chat, m.search("", true).first().chat.id)
+            assertTrue(marked("a <<b>> c").toString() == "a b c")
+        }
+    }
 }

@@ -730,6 +730,135 @@ final class HearthUITests: XCTestCase {
         #endif
     }
 
+    /// What the web's Copilot does besides asking, on the stand-in's chats
+    /// (kept as a tree of versions, as Hearth keeps them): a question
+    /// edited and its versions' arrows; an answer given again and its
+    /// answers' arrows; Branch from here and its chip; an answer saved as
+    /// PDF; a presentation's slides and a figure; a proposal confirmed;
+    /// the history's folder, a chat moved there, the search and the
+    /// archive. Each step is kept as a screenshot.
+    func testCopilotParity() throws {
+        try requireStandin()
+        continueAfterFailure = true
+        executionTimeAllowance = 600
+        launch(reset: true)
+        signIn("demo", "demo")
+        wait("home")
+        _ = standinCall("POST", "/standin/copilot", #"{"delay_ms":5}"#)
+        tap("copilot.open")
+        ask("One")
+        ask("Two")
+
+        // Edit the second question: a version beside it, with arrows.
+        let edits = app.descendants(matching: .any).matching(identifier: "copilot.edit")
+        XCTAssertTrue(edits.element(boundBy: 1).waitForExistence(timeout: 10), "no Edit on the second question")
+        edits.element(boundBy: 1).tap()
+        wait("copilot.edit.field")
+        let edit = element("copilot.edit.field")
+        edit.tap()
+        edit.typeText(", again")
+        shot("parity", "01-editing")
+        tap("copilot.edit.send")
+        wait("copilot.version.previous", timeout: 60)
+        XCTAssertTrue(poll(seconds: 60) { !self.element("copilot.stop").exists }, "the edited question was not answered")
+        shot("parity", "02-versions")
+        tap("copilot.version.previous")
+        let two = NSPredicate(format: "label == 'Two' OR value == 'Two'")
+        XCTAssertTrue(poll(seconds: 10) {
+            self.app.staticTexts.matching(two).firstMatch.exists || self.app.textViews.matching(two).firstMatch.exists
+        }, "the arrow did not show the first version")
+        shot("parity", "03-version-back")
+
+        // The last question answered again: two answers, with arrows.
+        let agains = app.descendants(matching: .any).matching(identifier: "copilot.again")
+        let again = agains.element(boundBy: agains.count - 1)
+        scrollTo(again)
+        again.tap()
+        wait("copilot.answer.previous", timeout: 60)
+        XCTAssertTrue(poll(seconds: 60) { !self.element("copilot.stop").exists }, "the answer again did not finish")
+        shot("parity", "04-answers")
+
+        // Branch from the first answer: its chip over the field.
+        let mores = app.descendants(matching: .any).matching(identifier: "copilot.more")
+        let firstMore = mores.element(boundBy: 0)
+        scrollTo(firstMore)
+        firstMore.tap()
+        wait("copilot.branch")
+        shot("parity", "05-more")
+        tap("copilot.branch")
+        wait("copilot.branching")
+        shot("parity", "06-branching")
+        ask("Other")
+        XCTAssertFalse(element("copilot.branching").exists, "the branch chip stayed after the question")
+
+        // Saved as PDF: the banner says where, with Show.
+        let lastMore = mores.element(boundBy: mores.count - 1)
+        scrollTo(lastMore)
+        lastMore.tap()
+        let saveAs = app.buttons["Save as"].firstMatch
+        XCTAssertTrue(saveAs.waitForExistence(timeout: 10), "no Save as")
+        saveAs.tap()
+        let pdf = app.buttons["PDF"].firstMatch
+        XCTAssertTrue(pdf.waitForExistence(timeout: 10), "no PDF")
+        pdf.tap()
+        wait("copilot.banner")
+        shot("parity", "07-saved")
+
+        // A presentation and a figure.
+        ask("Make a presentation with a chart")
+        find("copilot.slide")
+        shot("parity", "08-slides")
+        tap("copilot.slide.next")
+        shot("parity", "09-slide-2")
+        find("copilot.picture")
+        shot("parity", "10-figure")
+
+        // A proposal confirmed: the turn goes on to its words.
+        ask("Mail Sam the plan")
+        find("copilot.confirm")
+        shot("parity", "11-proposal")
+        tap("copilot.confirm")
+        XCTAssertTrue(poll(seconds: 60) { !self.element("copilot.confirm").exists && !self.element("copilot.stop").exists },
+                      "the proposal was not confirmed")
+        shot("parity", "12-confirmed")
+
+        // The history: a folder, the chat moved into it, the search, the
+        // archive.
+        if element("copilot.list").waitForExistence(timeout: 3) { tap("copilot.list") }
+        wait("copilot.chats")
+        tap("copilot.folder.new")
+        let name = app.textFields["Name"].firstMatch
+        XCTAssertTrue(name.waitForExistence(timeout: 10), "no name field")
+        name.typeText("Garden")
+        app.buttons["Save"].firstMatch.tap()
+        wait("copilot.folder.Garden")
+        let row = element("copilot.chat.One")
+        XCTAssertTrue(row.waitForExistence(timeout: 10), "the chat is not listed")
+        row.press(forDuration: 1.2)
+        let move = app.buttons["Move to folder"].firstMatch
+        XCTAssertTrue(move.waitForExistence(timeout: 10), "no Move to folder")
+        shot("parity", "13-chat-menu")
+        move.tap()
+        let garden = app.buttons["Garden"].firstMatch
+        XCTAssertTrue(garden.waitForExistence(timeout: 10), "Garden is not offered")
+        garden.tap()
+        tap("copilot.folder.Garden")
+        shot("parity", "14-folder")
+        let search = app.searchFields.firstMatch
+        if search.waitForExistence(timeout: 5) {
+            search.tap()
+            search.typeText("mail")
+            XCTAssertTrue(app.staticTexts["Found"].waitForExistence(timeout: 10) || app.otherElements["Found"].exists, "no search results")
+            shot("parity", "15-search")
+            app.buttons["Cancel"].firstMatch.tap()
+        }
+        find("copilot.archive")
+        tap("copilot.archive")
+        XCTAssertTrue(app.staticTexts["Nothing archived"].waitForExistence(timeout: 10), "the archive did not open")
+        shot("parity", "16-archive")
+        _ = standinCall("POST", "/standin/copilot", #"{"delay_ms":25}"#)
+    }
+
     /// The first text of the long answer as the app holds it: what is
     /// copied of it is the start of this (HearthKit's MdLayoutTests hold
     /// the layout to the same characters).
