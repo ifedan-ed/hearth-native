@@ -235,7 +235,9 @@ async fn measure_the_bulk_transports_far_away() {
             let t = std::time::Instant::now();
             let ups = (1..=4).map(|n| {
                 let (c, src) = (c.clone(), src.clone());
-                tokio::spawn(async move { c.send_file(&c.uploads_chunk_request("m", n, None), &src, 0, chunk as u64).await })
+                tokio::spawn(
+                    async move { c.send_file(&c.uploads_chunk_request("m", n, None), &src, 0, chunk as u64).await },
+                )
             });
             for u in ups.collect::<Vec<_>>() {
                 assert_eq!(u.await.unwrap().unwrap().status, 204);
