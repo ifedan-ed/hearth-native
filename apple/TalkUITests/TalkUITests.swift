@@ -130,11 +130,11 @@ final class TalkUITests: XCTestCase {
         inView(element("message.a8")).press(forDuration: 1.2)
         // The menu's first actions; at the largest text sizes the rest
         // are further down its scrolling list (found where they are used).
-        for name in ["Reply", "Reply in thread", "Copy", "Edit", "Pin"] {
+        for name in ["Reply", "Reply in thread"] {
             XCTAssertTrue(app.buttons[name].firstMatch.waitForExistence(timeout: 5), "\(name) is not in the menu")
         }
         shot("hold", "02-menu")
-        app.buttons["Pin"].firstMatch.tap()
+        menuButton("Pin").tap()
         wait("chat.pinned")
         shot("hold", "03-pinned")
 
@@ -163,7 +163,7 @@ final class TalkUITests: XCTestCase {
 
         // Edit puts the message's words in the field.
         inView(element("message.a8")).press(forDuration: 1.2)
-        app.buttons["Edit"].firstMatch.tap()
+        menuButton("Edit").tap()
         wait("composer.edit.cancel")
         shot("hold", "07-editing")
         press("composer.edit.cancel")
