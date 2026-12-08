@@ -192,7 +192,7 @@ final class TalkUITests: XCTestCase {
         shot("details", "01-find")
         press("find.done")
         XCTAssertTrue(element("find.field").waitForNonExistence(timeout: 5), "Done closes Find")
-        press("chat.details")
+        press("chat.title")
         wait("details.mute")
         shot("details", "02-details")
         element("details.mute").tap()

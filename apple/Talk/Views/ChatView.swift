@@ -238,18 +238,22 @@ struct ChatView: View {
         } else {
             ToolbarItem(placement: .principal) {
                 // The photo and name open the chat's details.
+                // ChatTitle names itself (chat.title): an identifier here
+                // would hide it.
                 Button { showingDetails = true } label: { ChatTitle(chat: chat) }
                     .buttonStyle(.plain)
-                    .accessibilityIdentifier("chat.details")
             }
             .sharedBackgroundVisibility(.hidden)
+            // Find beside Back, so the title stays in the middle.
+            ToolbarItem(placement: .topBarLeading) {
+                Button { chat.finding = "" } label: { Label("Find in chat", image: "ic_search") }
+                    .accessibilityIdentifier("chat.find")
+            }
             ToolbarItemGroup(placement: .topBarTrailing) {
                 Button { call(video: true) } label: { Label("Video call", image: "ic_video") }
                     .accessibilityIdentifier("chat.video")
                 Button { call(video: false) } label: { Label("Call", image: "ic_call") }
                     .accessibilityIdentifier("chat.call")
-                Button { chat.finding = "" } label: { Label("Find in chat", image: "ic_search") }
-                    .accessibilityIdentifier("chat.find")
             }
         }
     }
@@ -498,6 +502,5 @@ struct FindBar: View {
             }
         }
         .onAppear { focused = true }
-        .accessibilityIdentifier("find.bar")
     }
 }
