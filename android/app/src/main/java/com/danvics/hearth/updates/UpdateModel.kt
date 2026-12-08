@@ -6,6 +6,7 @@ import com.danvics.hearth.core.CoreException
 import com.danvics.hearth.core.Update
 import com.danvics.hearth.core.UpdaterInterface
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -41,8 +42,8 @@ fun interface Installer {
 /**
  * The in-app updater's screen state (docs/decisions.md, "In-app
  * updates"): the core checks Hearth's signed manifest ([check], at start
- * and when the app comes back; the core asks Hearth at most once a day)
- * and, on [install], downloads the build and checks its size and SHA-256
+ * and when the app comes back; the core asks Hearth once a day after it
+ * answered, and again after its wait while it has not) and, on [install], downloads the build and checks its size and SHA-256
  * before [installer] sees it. Nothing installs without the system's own
  * confirmation. Google Play's build has no model (Distribution).
  */
@@ -57,17 +58,28 @@ class UpdateModel(
      *  jobs, so a tap on Update never waits for (or is lost to) a check. */
     private var checking: Job? = null
     private var installing: Job? = null
+    /** The check waiting to try again after Hearth gave no answer. */
+    private var retry: Job? = null
 
     /** The current state. */
     val update: StateFlow<UpdateState> = state.asStateFlow()
 
     /** Asks the core for the build on offer; quiet, as the core is. Its
-     *  answer never replaces a download or an installation under way. The
-     *  job that does it (or the one already under way). */
+     *  answer never replaces a download or an installation under way. When
+     *  Hearth gave no answer (offline, or restarting), it checks again by
+     *  itself after the core's wait, so the offer is not lost until the
+     *  next start. The job that does it (or the one already under way). */
     fun check(): Job {
         checking?.takeIf { it.isActive }?.let { return it }
+        retry?.cancel()
         return viewModelScope.launch {
             val offered = updater.check()
+            updater.retryInMs()?.let { ms ->
+                retry = viewModelScope.launch {
+                    delay(ms.toLong())
+                    check()
+                }
+            }
             if (state.value is UpdateState.Downloading || state.value is UpdateState.Installing) return@launch
             state.value = offered?.let(UpdateState::Available) ?: UpdateState.None
         }.also { checking = it }

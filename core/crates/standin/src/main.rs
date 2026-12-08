@@ -586,6 +586,9 @@ impl State {
             if let Some(ms) = v["delay_ms"].as_u64() {
                 self.copilot.delay_ms = ms;
             }
+            if let Some(n) = v["unavailable"].as_u64() {
+                self.copilot.unavailable = n;
+            }
             return json_answer(204, &Value::Null);
         }
         if *m == Method::Post && url.path() == "/standin/wipe" {

@@ -190,9 +190,12 @@ class CopilotModel(
         }
     }
 
-    /** Opens chat [id]: its turns from the device at once, Hearth's behind. */
+    /** Opens chat [id]: its turns from the device at once, Hearth's behind.
+     *  The chat already open is left as it is, unless it shows nothing (its
+     *  read failed: Hearth restarting, offline): then it is read again, so
+     *  a tap on it is never a dead end. */
     fun open(id: Long) {
-        if (chat == id) return
+        if (chat == id && (turns.isNotEmpty() || writing)) return
         watch()
         following++
         writing = false

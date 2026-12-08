@@ -132,8 +132,11 @@ public final class CopilotModel {
     }
 
     /// Opens chat `id`: its turns from the device at once, Hearth's behind.
+    /// The chat already open is left as it is, unless it shows nothing (its
+    /// read failed: Hearth restarting, offline): then it is read again, so
+    /// a tap on it is never a dead end.
     public func open(_ id: Int64) async {
-        guard chat != id else { return }
+        if chat == id, !turns.isEmpty || writing { return }
         stopFollowing()
         watch()
         chat = id

@@ -267,7 +267,8 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
     }
     // The in-app updater (none in Google Play's build: Distribution), one
     // per start of the screen: Hearth is asked at start and whenever the
-    // app comes back (the core asks at most once a day); an installation
+    // app comes back (the core asks once a day after Hearth answered, and
+    // the model tries again by itself while it has not); an installation
     // the system ended without installing is offered again.
     val updates: UpdateModel? = if (Distribution.current.updater) {
         viewModel(key = "updates-${s.epoch}") {

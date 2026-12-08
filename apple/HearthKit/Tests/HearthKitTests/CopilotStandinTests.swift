@@ -127,6 +127,29 @@ struct CopilotStandinTests {
         return (app, try #require(app.copilot), run)
     }
 
+    /// A chat whose read failed (Hearth restarting) shows nothing and
+    /// says why; a tap on it again reads it again (it was a dead end: the
+    /// chat counted as open).
+    @Test func aChatWhoseReadFailedIsReadAgainOnATap() async throws {
+        let (_, copilot, run) = try await signedIn()
+        defer { run.cancel() }
+        await copilot.refresh()
+        let id = try #require(copilot.chats.first?.id)
+        var down = URLRequest(url: URL(string: standin! + "/standin/copilot")!)
+        down.httpMethod = "POST"
+        down.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        down.httpBody = Data(#"{"unavailable":1}"#.utf8)
+        _ = try await URLSession.shared.data(for: down)
+        await copilot.open(id)
+        #expect(copilot.chat == id)
+        #expect(copilot.turns.isEmpty)
+        #expect(copilot.notice != nil)
+        copilot.noticeSeen()
+        await copilot.open(id)
+        #expect(!copilot.turns.isEmpty)
+        #expect(copilot.notice == nil)
+    }
+
     /// Edit, answer again, the arrows between versions and answers, a
     /// branch from an earlier answer, a question queued while one is
     /// answered: as the web does them.

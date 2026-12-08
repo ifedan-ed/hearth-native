@@ -15,7 +15,15 @@ final class FakeUpdater: UpdaterProtocol, @unchecked Sendable {
     // Test-only: set from the main actor before a call.
     var offered: Update?
     var link: Result<String, CoreError> = .success("itms-services://?action=download-manifest&url=x")
-    func check() async -> Update? { offered }
+    /// The core's wait after a check that got no answer (nil: answered).
+    var retry: UInt64?
+    /// How many checks reached the updater.
+    var checks = 0
+    func check() async -> Update? {
+        checks += 1
+        return offered
+    }
+    func retryInMs() -> UInt64? { retry }
     func download(dir: String) async throws -> String { throw CoreError.Internal(message: "not on iOS") }
     func installLink() async throws -> String { try link.get() }
 }
@@ -40,6 +48,25 @@ struct UpdateModelTests {
         let model = UpdateModel(updater: FakeUpdater()) { _ in true }
         await model.check()
         #expect(model.state == .none)
+    }
+
+    /// Hearth gave no answer (restarting): the model checks again by
+    /// itself after the core's wait, and the offer comes without a new
+    /// start or a return to the front.
+    @Test func noAnswerIsCheckedAgainByItself() async throws {
+        let fake = FakeUpdater()
+        fake.retry = 50
+        let model = UpdateModel(updater: fake) { _ in true }
+        await model.check()
+        #expect(model.state == .none)
+        fake.offered = update
+        fake.retry = nil
+        for _ in 0..<100 where model.state == .none { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(model.state == .available(update))
+        #expect(fake.checks == 2)
+        // Answered: no more tries by itself.
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(fake.checks == 2)
     }
 
     @Test func aLinkThatCannotBeMadeOrOpenedFails() async {
@@ -85,6 +112,22 @@ struct UpdateStandinTests {
         #expect(model.state == .available(Update(version: "9.9.9", build: 10, size: 18)))
         await model.install()
         #expect(opened.first?.scheme == "itms-services")
+        _ = try await standinControl("POST", "/standin/release", body: #"{"case":"none"}"#)
+    }
+
+    /// Hearth restarting (503) at the check: no update yet, then the next
+    /// check (the retry, or the app back in front) offers it.
+    @Test func hearthUnableToAnswerIsAskedAgain() async throws {
+        _ = try await standinControl("POST", "/standin/release", body: #"{"case":"unavailable","build":10}"#)
+        let updater = try await updater()
+        let model = UpdateModel(updater: updater) { _ in true }
+        await model.check()
+        #expect(model.state == .none)
+        #expect(updater.retryInMs() == 15_000)
+        _ = try await standinControl("POST", "/standin/release", body: #"{"case":"good","build":10}"#)
+        await model.check()
+        #expect(model.state == .available(Update(version: "9.9.9", build: 10, size: 18)))
+        #expect(updater.retryInMs() == nil)
         _ = try await standinControl("POST", "/standin/release", body: #"{"case":"none"}"#)
     }
 

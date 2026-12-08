@@ -21,7 +21,8 @@
 //! "infographic"), a proposal when it asks to mail, Markdown words with a
 //! citation, then done. `POST /standin/copilot` `{"delay_ms": N}` sets the
 //! pause between events (25 ms at first) for a test that stops an answer
-//! midway.
+//! midway; `{"unavailable": N}` has the next N reads of a chat answer 503
+//! (Hearth restarting), for the apps' read of a chat again.
 
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap};
@@ -160,6 +161,8 @@ pub(crate) struct Copilot {
     settings: Value,
     /// The pause between streamed events, milliseconds.
     pub(crate) delay_ms: u64,
+    /// Reads of a chat still to answer 503.
+    pub(crate) unavailable: u64,
     /// Each chat's answer being written: set to stop it.
     stops: HashMap<i64, Arc<AtomicBool>>,
     /// Attachments made, by id.
@@ -213,6 +216,7 @@ impl Copilot {
                 "mail": true, "files": true, "calendar": true, "notes": true
             }),
             delay_ms: 25,
+            unavailable: 0,
             stops: HashMap::new(),
             attachments: HashMap::new(),
             made: HashMap::new(),
@@ -238,6 +242,10 @@ impl Copilot {
         let num = |s: &str| s.parse::<i64>().unwrap_or(0);
         Some(match (m, parts.as_slice()) {
             ("GET", ["copilot", "chats"]) => (200, self.list(query)),
+            ("GET", ["copilot", "chats", _]) if self.unavailable > 0 => {
+                self.unavailable -= 1;
+                (503, json!({"status": 503, "code": "unavailable", "message": "Hearth is restarting"}))
+            }
             ("GET", ["copilot", "chats", id]) => match self.chats.get(&num(id)) {
                 Some(c) => (200, window(c, query)),
                 None => not_found(),

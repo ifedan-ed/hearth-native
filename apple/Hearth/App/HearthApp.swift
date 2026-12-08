@@ -46,8 +46,9 @@ struct HearthApp: App {
                     // Test builds: a PDF opened at start (its budgets).
                     .task { await PdfBudget.openIfAsked(app) }
                     // The updater asks at start, at a sign-in and whenever
-                    // the app comes to the front (the core asks Hearth at
-                    // most once a day); only signed in, as Hearth answers.
+                    // the app comes to the front (the core asks Hearth once
+                    // a day after it answered; the model tries again by
+                    // itself while it has not); only signed in.
                     .task(id: UpdateMoment(active: phase == .active, account: app.account?.userId)) {
                         if phase == .active, app.account != nil { await app.updates?.check() }
                     }

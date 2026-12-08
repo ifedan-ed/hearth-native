@@ -26,6 +26,7 @@ use base64::engine::general_purpose::STANDARD as BASE64;
 use hearth_core_api::{Client, Error as ApiError, types};
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
 
 /// The one manifest layout this core reads (the manifest's `schema`).
 pub const SCHEMA: u32 = 1;
@@ -288,6 +289,84 @@ impl Updates {
             return Err(Error::Link);
         }
         Ok(out.url)
+    }
+}
+
+/// How long Hearth's answer about the newest build stands before Hearth
+/// is asked again while the app keeps running.
+pub const CHECK_EVERY: Duration = Duration::from_secs(24 * 60 * 60);
+/// The wait before asking again when Hearth gave no answer; it doubles
+/// with each miss in a row, up to [`RETRY_AT_MOST`].
+pub const RETRY_FIRST: Duration = Duration::from_secs(15);
+/// The longest wait between two tries while Hearth gives no answer.
+pub const RETRY_AT_MOST: Duration = Duration::from_secs(15 * 60);
+
+/// Whether a failed check got no answer from Hearth (it could not be
+/// reached, or could not answer just then: a 5xx while it restarts, a
+/// timeout, too many requests). Such a check is tried again soon; any
+/// other outcome is Hearth's answer and stands for [`CHECK_EVERY`].
+pub fn unanswered(e: &Error) -> bool {
+    match e {
+        Error::Api(ApiError::Offline) => true,
+        Error::Api(ApiError::Api { status, .. }) => *status >= 500 || matches!(status, 408 | 429),
+        _ => false,
+    }
+}
+
+/// When to ask Hearth for the newest build, and what it last offered.
+///
+/// Why: a check that found Hearth restarting (a 503) used to count as
+/// the day's answer, so the update was not offered again until the app
+/// was started anew (an iPhone stayed on an old build while a new one
+/// was out). Only an answer counts now: a miss keeps the last answer and
+/// asks again at the next call, and [`Schedule::retry_in`] says how long
+/// an app that stays in front waits before trying by itself.
+#[derive(Debug, Default)]
+pub struct Schedule {
+    /// When Hearth last answered (wall time: a phone's monotonic clock
+    /// stops while it sleeps, and a day is a day to the person).
+    answered_at: Option<SystemTime>,
+    /// The build on offer at that answer, checked.
+    offered: Option<Manifest>,
+    /// Checks in a row that got no answer.
+    misses: u32,
+}
+
+impl Schedule {
+    /// Whether Hearth should be asked now: never answered, or its answer
+    /// is older than [`CHECK_EVERY`] (or from the future: a clock moved).
+    pub fn due(&self, now: SystemTime) -> bool {
+        self.answered_at.is_none_or(|at| !now.duration_since(at).is_ok_and(|age| age < CHECK_EVERY))
+    }
+
+    /// The build on offer, as last answered.
+    pub fn offered(&self) -> Option<&Manifest> {
+        self.offered.as_ref()
+    }
+
+    /// Takes a check's outcome: Hearth's answer (an offer, none, or a
+    /// refused offer, which is none) replaces the last one; a check that
+    /// got no answer leaves it and counts a miss.
+    pub fn take(&mut self, now: SystemTime, outcome: Result<Option<Manifest>, Error>) {
+        match outcome {
+            Err(e) if unanswered(&e) => self.misses = self.misses.saturating_add(1),
+            answer => {
+                self.answered_at = Some(now);
+                self.offered = answer.ok().flatten();
+                self.misses = 0;
+            }
+        }
+    }
+
+    /// After a miss, how long to wait before trying again by itself:
+    /// [`RETRY_FIRST`], doubled with each further miss, at most
+    /// [`RETRY_AT_MOST`]. None once Hearth has answered.
+    pub fn retry_in(&self) -> Option<Duration> {
+        if self.misses == 0 {
+            return None;
+        }
+        let doubled = RETRY_FIRST.saturating_mul(1u32 << (self.misses - 1).min(16));
+        Some(doubled.min(RETRY_AT_MOST))
     }
 }
 

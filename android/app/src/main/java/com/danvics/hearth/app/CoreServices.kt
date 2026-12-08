@@ -13,7 +13,7 @@ import com.danvics.hearth.platform.TasksEvents
  *  the Hearth it talks to.
  *  [updater] makes an in-app updater trusting a release key: one per start
  *  of the app's screen (its model's), which asks Hearth at that start and
- *  then at most once a day. */
+ *  then once a day after it answered (again soon while it has not). */
 class CoreServices(
     val hearth: HearthInterface,
     val events: CoreEvents,
