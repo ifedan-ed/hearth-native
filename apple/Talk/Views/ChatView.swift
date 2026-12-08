@@ -495,7 +495,10 @@ struct FindBar: View {
                         }
                     }
                 }
+                // As tall as its matches, up to 320 points, then it scrolls.
+                .scrollBounceBehavior(.basedOnSize)
                 .frame(maxHeight: 320)
+                .fixedSize(horizontal: false, vertical: true)
                 .glass(RoundedRectangle(cornerRadius: 18))
                 .padding(.horizontal, 12)
                 .padding(.top, 6)
