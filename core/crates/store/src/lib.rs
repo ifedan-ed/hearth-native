@@ -54,7 +54,7 @@ pub use notes::{NoteBody, NoteBook, NoteListed, NoteOut, NotePageRow, NoteScope,
 pub use pending::{Pending, PendingOp};
 pub use reader::{ReaderItem, ReaderPlace, ReaderShelf};
 pub use sort::{Sort, SortKey};
-pub use talk::{TalkMemberRow, TalkMessageRow, TalkOutboxRow, TalkPersonRow, TalkRoomRow};
+pub use talk::{TalkMemberRow, TalkMessageRow, TalkOutboxRow, TalkPersonRow, TalkPinRow, TalkRoomRow, TalkThreadRow};
 pub use tasks::{TaskListRow, TaskOut, TaskRecord, TaskSettingsRow};
 pub use transfers::{NewTransfer, Step, Transfer, TransferKind, TransferState};
 
@@ -71,6 +71,9 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0009_reader.sql"),
     include_str!("../migrations/0010_talk_standard.sql"),
     include_str!("../migrations/0011_copilot_folders.sql"),
+    include_str!("../migrations/0012_talk_pins_threads.sql"),
+    include_str!("../migrations/0013_talk_copilot.sql"),
+    include_str!("../migrations/0014_talk_scheduled.sql"),
 ];
 
 /// A store error: SQLite's, said plainly.

@@ -1,13 +1,17 @@
 package com.danvics.hearth.talk.samples
 
 import com.danvics.hearth.talk.model.Body
+import com.danvics.hearth.talk.model.Later
 import com.danvics.hearth.talk.model.Call
 import com.danvics.hearth.talk.model.CallJoin
 import com.danvics.hearth.talk.model.KeyState
 import com.danvics.hearth.talk.model.Kind
 import com.danvics.hearth.talk.model.Media
+import com.danvics.hearth.talk.model.MediaKind
+import com.danvics.hearth.talk.model.Member
 import com.danvics.hearth.talk.model.Message
 import com.danvics.hearth.talk.model.PasskeyRequest
+import com.danvics.hearth.talk.model.Pinned
 import com.danvics.hearth.talk.model.Person
 import com.danvics.hearth.talk.model.Preview
 import com.danvics.hearth.talk.model.Quote
@@ -55,6 +59,12 @@ class SampleTalk(
     private val pictures = HashMap<Long, String>()
     /** Each message's file: a sample's name, or a path sent from the device. */
     private val attachments = HashMap<String, String>()
+    /** Pinned messages per room: (key, when pinned). */
+    private val pinned = HashMap<Long, MutableList<Pair<String, Long>>>()
+    /** Members added to a sample chat (beyond its peer). */
+    private val extraMembers = HashMap<Long, MutableList<Person>>()
+    /** Thread replies per root's key. */
+    private val replies = HashMap<String, MutableList<Message>>()
     private var nextKey = 1
     private var nextSeq = 1000L
 
@@ -135,6 +145,40 @@ class SampleTalk(
         for (r in to) add(r, m.body, null)
     }
 
+    override fun pins(roomId: Long): List<Pinned> =
+        pinned[roomId].orEmpty().mapNotNull { (key, at) ->
+            messages[roomId]?.firstOrNull { it.key == key && it.body != Body.Deleted }?.let { Pinned(it, me.name, at) }
+        }.sortedByDescending { it.pinnedAtMs }
+
+    override suspend fun syncPins(roomId: Long) = Unit
+
+    override suspend fun setMessagePinned(roomId: Long, key: String, on: Boolean) {
+        val list = pinned.getOrPut(roomId) { mutableListOf() }
+        list.removeAll { it.first == key }
+        if (on) list += key to System.currentTimeMillis()
+        change(roomId, key) { it.copy(pinned = on) }
+    }
+
+    override fun thread(roomId: Long, rootKey: String): List<Message> {
+        val root = messages[roomId]?.firstOrNull { it.key == rootKey } ?: return emptyList()
+        return listOf(root) + replies[rootKey].orEmpty()
+    }
+
+    override suspend fun syncThread(roomId: Long, rootKey: String) = Unit
+    override suspend fun markThreadRead(roomId: Long, rootKey: String) = change(roomId, rootKey) { it.copy(threadUnread = 0) }
+
+    override fun sendThreadReply(roomId: Long, rootKey: String, text: String): Message {
+        val m = Message(
+            key = "local-${nextKey++}", seq = ++nextSeq, roomId = roomId, senderId = ME, senderName = me.name,
+            own = true, bot = false, sentAtMs = System.currentTimeMillis(), body = Body.Text(text), replyTo = null,
+            reactions = emptyList(), status = Status.Sent, edited = false, canDeleteForEveryone = true,
+        )
+        val list = replies.getOrPut(rootKey) { mutableListOf() }
+        list += m
+        change(roomId, rootKey) { it.copy(replies = list.size) }
+        return m
+    }
+
     override suspend fun attachment(roomId: Long, key: String): String {
         val m = messages[roomId]?.firstOrNull { it.key == key } ?: error("no message $key")
         return attachments[m.key]?.let { if (it.startsWith("/")) it else files(it) } ?: error("no attachment for $key")
@@ -143,7 +187,55 @@ class SampleTalk(
     override fun markRead(roomId: Long) = update(roomId) { it.copy(unread = 0) }
     override fun typing(roomId: Long) = Unit
     override suspend fun setPinned(roomId: Long, on: Boolean) = update(roomId) { it.copy(pinned = on) }
-    override fun setMuted(roomId: Long, on: Boolean) = update(roomId) { it.copy(muted = on) }
+    override suspend fun setMuted(roomId: Long, on: Boolean) = update(roomId) { it.copy(muted = on) }
+
+    override fun me() = ME
+    override suspend fun members(roomId: Long): List<Member> {
+        val r = rooms[roomId] ?: return emptyList()
+        val others = extraMembers[roomId] ?: (listOfNotNull(r.peer) + if (r.kind == RoomKind.Group) PEOPLE.take(3) else emptyList()).distinctBy { it.userId }.toMutableList().also { extraMembers[roomId] = it }
+        return listOf(Member(ME, me.name, me.username, owner = true, pending = false, guest = false)) +
+            others.map { Member(it.userId, it.name, it.username, owner = false, pending = false, guest = false) }
+    }
+
+    override suspend fun addMembers(roomId: Long, userIds: List<Long>) {
+        val list = extraMembers.getOrPut(roomId) { mutableListOf() }
+        for (id in userIds) PEOPLE.firstOrNull { it.userId == id }?.let { p -> if (list.none { it.userId == id }) list += p }
+        update(roomId) { it.copy(members = list.size + 1) }
+    }
+
+    override suspend fun removeMember(roomId: Long, userId: Long) {
+        extraMembers[roomId]?.removeAll { it.userId == userId }
+        update(roomId) { it.copy(members = (extraMembers[roomId]?.size ?: 0) + 1) }
+    }
+
+    override suspend fun setAbout(roomId: Long, name: String, description: String) = update(roomId) { it.copy(name = name) }
+    override suspend fun setPicture(roomId: Long, path: String?, mime: String) {
+        if (path == null) pictures.remove(roomId)
+        update(roomId) { it.copy(picture = if (path == null) 0 else it.picture + 1) }
+    }
+
+    override suspend fun media(roomId: Long, kind: MediaKind, beforeSeq: Long?): List<Message> =
+        messages[roomId].orEmpty().filter { m ->
+            when (kind) {
+                MediaKind.Media -> m.body is Body.Photo || m.body is Body.Video
+                MediaKind.File -> m.body is Body.File
+                MediaKind.Voice -> m.body is Body.Voice
+            }
+        }.asReversed()
+
+    override fun find(roomId: Long, query: String): List<Message> {
+        val q = query.trim()
+        if (q.isEmpty()) return emptyList()
+        return messages[roomId].orEmpty().filter { (it.body as? Body.Text)?.text?.contains(q, ignoreCase = true) == true }.asReversed()
+    }
+
+    override suspend fun draftReply(roomId: Long, key: String) = "Sounds good, see you then."
+    override suspend fun leave(roomId: Long) {
+        if (rooms[roomId]?.kind != RoomKind.Group) error("Only a group can be left")
+        rooms.remove(roomId)
+        messages.remove(roomId)
+        flow.tryEmit(TalkEvent.RoomsChanged)
+    }
 
     override suspend fun people(query: String): List<Person> =
         PEOPLE.filter { it.name.contains(query.trim(), ignoreCase = true) }
@@ -208,6 +300,42 @@ class SampleTalk(
         if (i < 0) return
         list[i] = how(list[i])
         refreshPreview(roomId)
+    }
+
+    // Messages to send later, kept here as Hearth would keep them.
+    private val later = mutableListOf<Pair<Long, Later>>()
+    private var nextLater = 1L
+
+    private fun laterCount(roomId: Long) = update(roomId) { r -> r.copy(scheduled = later.count { it.first == roomId }) }
+
+    override suspend fun schedule(roomId: Long, text: String, atMs: Long, thread: Long): Later {
+        val l = Later(nextLater++, atMs, false, text, thread)
+        later += roomId to l
+        laterCount(roomId)
+        return l
+    }
+
+    override suspend fun timeZone() = ""
+
+    override suspend fun scheduled(roomId: Long) = later.filter { it.first == roomId }.map { it.second }.sortedBy { it.atMs }
+
+    override suspend fun editLater(roomId: Long, id: Long, text: String?, atMs: Long?) {
+        val i = later.indexOfFirst { it.first == roomId && it.second.id == id }.takeIf { it >= 0 } ?: error("That message is gone")
+        val l = later[i].second
+        later[i] = roomId to l.copy(text = text ?: l.text, atMs = atMs ?: l.atMs)
+        laterCount(roomId)
+    }
+
+    override suspend fun sendLaterNow(roomId: Long, id: Long) {
+        val l = later.firstOrNull { it.first == roomId && it.second.id == id }?.second ?: error("That message is gone")
+        later.removeAll { it.second.id == id }
+        sendText(roomId, l.text, null)
+        laterCount(roomId)
+    }
+
+    override suspend fun deleteLater(roomId: Long, id: Long) {
+        later.removeAll { it.first == roomId && it.second.id == id }
+        laterCount(roomId)
     }
 
     private fun update(roomId: Long, how: (Room) -> Room) {

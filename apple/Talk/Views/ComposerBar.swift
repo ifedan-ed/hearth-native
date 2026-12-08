@@ -25,6 +25,7 @@ struct ComposerBar: View {
 
     var body: some View {
         VStack(spacing: 8) {
+            if let editing = chat.editing { editBar(editing) }
             if let reply = chat.replyingTo { replyBar(reply) }
             HStack(alignment: .bottom, spacing: 10) {
                 Button(action: attach) {
@@ -90,6 +91,34 @@ struct ComposerBar: View {
 
     // MARK: Send or record
 
+    /// Send later: a few times, a custom one, the chat's scheduled messages.
+    @ViewBuilder private var laterMenu: some View {
+        Section("Send later") {
+            ForEach(Array(LaterPreset.presets(now: .now, calendar: chat.laterCalendar).enumerated()), id: \.offset) { _, p in
+                Button { Task { await chat.schedule(at: p.date) } } label: {
+                    Label(Self.label(p, zone: chat.zone), image: "ic_clock")
+                }
+                .accessibilityIdentifier("later.preset")
+            }
+            Button { chat.laterSheet = .custom } label: { Label("Custom time", image: "ic_calendar") }
+                .accessibilityIdentifier("later.custom")
+        }
+        if let n = chat.chat?.scheduled, n > 0 {
+            Button { chat.laterSheet = .list } label: { Label("Scheduled messages (\(n))", image: "ic_clock") }
+                .accessibilityIdentifier("later.list")
+        }
+    }
+
+    /// A menu time in the person's zone.
+    private static func label(_ p: LaterPreset, zone: TimeZone) -> String {
+        let time = p.date.formatted(Date.FormatStyle(date: .omitted, time: .shortened, timeZone: zone))
+        switch p {
+        case .today: return "Later today, \(time)"
+        case .tomorrow: return "Tomorrow, \(time)"
+        case .monday: return "\(p.date.formatted(Date.FormatStyle(timeZone: zone).weekday(.wide))), \(time)"
+        }
+    }
+
     @ViewBuilder private var action: some View {
         if chat.canSend {
             Button { chat.send() } label: {
@@ -101,6 +130,8 @@ struct ComposerBar: View {
             .buttonStyle(.plain)
             .accessibilityLabel("Send")
             .accessibilityIdentifier("composer.send")
+            // Touch and hold: Send later.
+            .contextMenu { if chat.editing == nil { laterMenu } }
         } else {
             HearthIcon(name: recorder.recording ? "ic_mic_on" : "ic_mic", size: 22)
                 .foregroundStyle(recorder.recording ? Color.white : Color.primary)
@@ -138,6 +169,25 @@ struct ComposerBar: View {
                     chat.sendVoice(path: note.url.path, durationMs: note.durationMs, waveform: note.waveform)
                 }
             }
+    }
+
+    /// Editing one's own message: what it said, and Cancel.
+    private func editBar(_ message: ChatMessage) -> some View {
+        HStack(spacing: 10) {
+            HearthIcon(name: "ic_edit", size: 18).foregroundStyle(Color(colours.accent))
+            VStack(alignment: .leading, spacing: 1) {
+                Text("Edit message").font(.subheadline.weight(.semibold)).foregroundStyle(Color(colours.accent))
+                Text(message.summary).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+            }
+            Spacer()
+            Button { chat.cancelEdit() } label: { HearthIcon(name: "ic_close", size: 18).frame(width: 32, height: 32).contentShape(Rectangle()) }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Cancel edit")
+                .accessibilityIdentifier("composer.edit.cancel")
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .glass(RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
 
     private func replyBar(_ message: ChatMessage) -> some View {

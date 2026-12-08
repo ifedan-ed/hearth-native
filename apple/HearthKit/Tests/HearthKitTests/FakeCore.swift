@@ -95,6 +95,8 @@ final class FakeCore: HearthProtocol, @unchecked Sendable {
     // Talk and the app handoff are the Talk app's (its own fakes); the
     // Hearth app's models never call them here.
     func talk(observer: TalkObserver) throws -> Talk { throw CoreError.SignedOut }
+    // A meeting by its link is the Talk app's; MeetingTests stand in for its object.
+    func meeting(token: String, guest: String?) -> TalkMeeting { fatalError("a fake has no meeting") }
     func appHandoff(client: String) async throws -> String {
         calls.append("handoff \(client)")
         return "code"

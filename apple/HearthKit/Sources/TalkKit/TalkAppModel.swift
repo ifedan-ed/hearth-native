@@ -94,6 +94,12 @@ public final class TalkAppModel {
         return model
     }
 
+    /// A thread of a chat, opened over it.
+    public func thread(roomId: Int64, rootKey: String) -> ThreadModel? {
+        guard let talk else { return nil }
+        return ThreadModel(talk: talk, roomId: roomId, rootKey: rootKey)
+    }
+
     /// The open chat was closed.
     public func closed(chat roomId: Int64) {
         if chat?.roomId == roomId { chat = nil }

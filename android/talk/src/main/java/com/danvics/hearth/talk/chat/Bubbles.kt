@@ -3,6 +3,7 @@ package com.danvics.hearth.talk.chat
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -43,6 +44,7 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontWeight
@@ -83,6 +85,10 @@ class BubbleActions(
     val onReact: (Message, String) -> Unit,
     /** The file of a message's picture (a photo, a sticker). */
     val picture: suspend (Message) -> String?,
+    /** A root's thread chip: open its thread. */
+    val onThread: (Message) -> Unit = {},
+    /** While selecting, a tap chooses or unchooses. */
+    val onToggle: (Message) -> Unit = {},
 )
 
 /**
@@ -96,20 +102,35 @@ class BubbleActions(
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun BubbleItem(item: ChatItem.Bubble, playing: Pair<String, Float>?, actions: BubbleActions, times: (Long) -> java.time.LocalTime) {
+fun BubbleItem(
+    item: ChatItem.Bubble,
+    playing: Pair<String, Float>?,
+    actions: BubbleActions,
+    times: (Long) -> java.time.LocalTime,
+    /** While selecting: whether this one is chosen (null: not selecting). */
+    selected: Boolean? = null,
+) {
     val m = item.message
     val c = talkColours
     val pullPx = with(LocalDensity.current) { ReplyPull.toPx() }
     var pull by remember { mutableFloatStateOf(0f) }
     val top = if (item.first) 12.dp else 3.dp
+    // Selecting: the whole line is the target, its mark at the start, and
+    // the bubble's own gestures (pull to reply, hold) rest.
+    val selecting = selected != null
     Column(
-        Modifier.fillMaxWidth().padding(top = top).padding(horizontal = 16.dp)
-            .pointerInput(m.key) {
-                detectHorizontalDragGestures(
-                    onDragEnd = { if (pull >= pullPx) actions.onReply(m); pull = 0f },
-                    onDragCancel = { pull = 0f },
-                ) { _, dx -> pull = (pull + dx).coerceIn(0f, pullPx * 1.3f) }
-            }
+        Modifier.fillMaxWidth()
+            .then(if (selecting) Modifier.background(if (selected == true) c.soft else Color.Transparent).clickable { actions.onToggle(m) } else Modifier)
+            .padding(top = top).padding(horizontal = 16.dp)
+            .then(
+                if (selecting) Modifier
+                else Modifier.pointerInput(m.key) {
+                    detectHorizontalDragGestures(
+                        onDragEnd = { if (pull >= pullPx) actions.onReply(m); pull = 0f },
+                        onDragCancel = { pull = 0f },
+                    ) { _, dx -> pull = (pull + dx).coerceIn(0f, pullPx * 1.3f) }
+                },
+            )
             .offset { IntOffset(pull.roundToInt(), 0) }
             .testTag("msg:${m.key}"),
         horizontalAlignment = if (m.own) Alignment.End else Alignment.Start,
@@ -118,8 +139,16 @@ fun BubbleItem(item: ChatItem.Bubble, playing: Pair<String, Float>?, actions: Bu
         if (item.first && !m.own && m.senderId <= 0 && m.senderName.isNotEmpty()) {
             com.danvics.hearth.talk.ui.WriterLine(m, Modifier.padding(start = 14.dp, bottom = 3.dp))
         }
+        if (selecting) {
+            Icon(
+                painterResource(if (selected == true) R.drawable.ic_selected else R.drawable.ic_unselected),
+                stringResource(if (selected == true) R.string.selected_one else R.string.select),
+                Modifier.align(Alignment.Start).padding(bottom = 2.dp).size(22.dp).testTag("select:${m.key}"),
+                tint = if (selected == true) c.accent else c.outline,
+            )
+        }
         val time = clockText(times(m.sentAtMs))
-        val click = Modifier.combinedClickable(
+        val click = if (selecting) Modifier.clickable { actions.onToggle(m) } else Modifier.combinedClickable(
             onClick = { if (m.body is Body.Photo || m.body is Body.Sticker || m.body is Body.Gif || m.body is Body.Xkcd) actions.onView(m) else if (m.status is Status.Failed) actions.onRetry(m) },
             onLongClick = { actions.onLongPress(m) },
         )
@@ -138,6 +167,29 @@ fun BubbleItem(item: ChatItem.Bubble, playing: Pair<String, Float>?, actions: Bu
             else -> TextBubble(item, textOf(b), time, actions, click, quoted = item.quoted, cornersAbove = false)
         }
         if (m.reactions.isNotEmpty()) Reactions(m, c)
+        if (m.replies > 0) ThreadChip(m) { actions.onThread(m) }
+    }
+}
+
+/** Under a root: how many replies its thread has (and unread), opening it. */
+@Composable
+private fun ThreadChip(m: Message, onOpen: () -> Unit) {
+    val c = talkColours
+    Row(
+        Modifier.padding(top = 4.dp).clip(RoundedCornerShape(14.dp)).clickable(onClick = onOpen)
+            .padding(horizontal = 8.dp, vertical = 4.dp).testTag("thread:${m.key}"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(painterResource(R.drawable.ic_thread), null, Modifier.size(16.dp), tint = c.accent)
+        Spacer(Modifier.width(6.dp))
+        Text(
+            pluralStringResource(R.plurals.replies, m.replies, m.replies),
+            fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = c.accent,
+        )
+        if (m.threadUnread > 0) {
+            Spacer(Modifier.width(6.dp))
+            Box(Modifier.size(8.dp).clip(CircleShape).background(c.accent))
+        }
     }
 }
 

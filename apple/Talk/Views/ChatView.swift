@@ -20,6 +20,12 @@ struct ChatView: View {
     @State private var shown: ChatMessage?
     @State private var forwarding: ChatMessage?
     @State private var deleting: ChatMessage?
+    @State private var forwardingSelected = false
+    @State private var showingDetails = false
+    /// Details' Scheduled messages: the list opens once details closed.
+    @State private var listAfterDetails = false
+    @Environment(\.dismiss) private var close
+    @State private var deletingSelected = false
 
     var body: some View {
         column
@@ -32,8 +38,51 @@ struct ChatView: View {
                     .ignoresSafeArea(edges: .top)
                     .allowsHitTesting(false)
             }
+            .safeAreaInset(edge: .top, spacing: 0) {
+                VStack(spacing: 0) {
+                    if chat.finding != nil {
+                        FindBar(chat: chat)
+                    } else if !chat.pins.isEmpty {
+                        PinnedBar(chat: chat)
+                    }
+                }
+            }
+            .sheet(isPresented: $showingDetails, onDismiss: {
+                if listAfterDetails { listAfterDetails = false; chat.laterSheet = .list }
+            }) {
+                if let talk = app.talk {
+                    DetailsView(model: DetailsModel(talk: talk, roomId: chat.roomId), left: { close() },
+                                scheduled: { listAfterDetails = true; showingDetails = false })
+                }
+            }
+            .sheet(item: Bindable(chat).laterSheet) { sheet in
+                switch sheet {
+                case .custom: LaterTimeSheet(zone: chat.zone) { at in Task { await chat.schedule(at: at) } }
+                case .list:
+                    if let talk = app.talk { ScheduledSheet(model: LaterModel(talk: talk, roomId: chat.roomId), zone: chat.zone) }
+                }
+            }
+            // "Scheduled for ..." for a moment after Send later.
+            .overlay(alignment: .top) {
+                if let at = chat.scheduledFor {
+                    Text("Scheduled for \(at.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened, timeZone: chat.zone)))")
+                        .font(.subheadline)
+                        .padding(.horizontal, 14).padding(.vertical, 8)
+                        .glassEffect(.regular, in: Capsule())
+                        .padding(.top, 8)
+                        .accessibilityIdentifier("later.scheduled")
+                        .task(id: at) {
+                            try? await Task.sleep(for: .seconds(3))
+                            chat.scheduledFor = nil
+                        }
+                }
+            }
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                ComposerBar(chat: chat, attach: { attaching = true }, camera: { camera = true })
+                if chat.selected != nil {
+                    SelectionBar(chat: chat, forward: { forwardingSelected = true }, delete: { deletingSelected = true })
+                } else {
+                    ComposerBar(chat: chat, attach: { attaching = true }, camera: { camera = true })
+                }
             }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { toolbar }
@@ -58,6 +107,24 @@ struct ChatView: View {
                     forwarding = nil
                     Task { await chat.forward(message, to: rooms) }
                 }
+            }
+            .sheet(isPresented: $forwardingSelected) {
+                ForwardSheet { rooms in
+                    forwardingSelected = false
+                    Task { await chat.forwardSelected(to: rooms) }
+                }
+            }
+            .sheet(item: Bindable(chat).thread) { root in
+                if let model = app.thread(roomId: chat.roomId, rootKey: root.key) {
+                    ThreadView(model: model, chatName: chat.chat?.name ?? "")
+                        .presentationDragIndicator(.visible)
+                }
+            }
+            .confirmationDialog("Delete", isPresented: $deletingSelected) {
+                if chat.selectedMessages.allSatisfy(\.canDeleteForEveryone) {
+                    Button("Delete for everyone", role: .destructive) { chat.deleteSelected(forEveryone: true) }
+                }
+                Button("Delete for me", role: .destructive) { chat.deleteSelected(forEveryone: false) }
             }
             .confirmationDialog("Delete", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
                                 presenting: deleting) { message in
@@ -110,12 +177,32 @@ struct ChatView: View {
                 .padding(.top, 18)
                 .padding(.bottom, 4)
         case .message(let m):
-            SwipeToReply(own: m.message.own) { chat.reply(to: m.message) } content: {
-                MessageView(item: m, roomId: chat.roomId, quoted: quoted(m.message), openMedia: { shown = $0 },
-                            react: { chat.react(m.message, $0) })
+            if let selected = chat.selected {
+                // Selecting: the whole line chooses, its mark at the start.
+                HStack(spacing: 10) {
+                    HearthIcon(name: selected.contains(m.message.key) ? "ic_selected" : "ic_unselected", size: 22)
+                        .foregroundStyle(selected.contains(m.message.key) ? Color(colours.accent) : .secondary)
+                    MessageView(item: m, roomId: chat.roomId, quoted: quoted(m.message), openMedia: { _ in }, react: { _ in })
+                        .allowsHitTesting(false)
+                }
+                .padding(.top, m.startsRun ? 12 : 3)
+                .contentShape(Rectangle())
+                .onTapGesture { chat.toggleSelected(m.message) }
+                .accessibilityElement(children: .combine)
+                .accessibilityAddTraits(selected.contains(m.message.key) ? [.isButton, .isSelected] : .isButton)
+                .accessibilityIdentifier("select.\(m.message.key)")
+            } else {
+                VStack(alignment: m.message.own ? .trailing : .leading, spacing: 4) {
+                    SwipeToReply(own: m.message.own) { chat.reply(to: m.message) } content: {
+                        MessageView(item: m, roomId: chat.roomId, quoted: quoted(m.message), openMedia: { shown = $0 },
+                                    react: { chat.react(m.message, $0) })
+                    }
+                    .contextMenu { menu(m.message) }
+                    if m.message.replies > 0 { ThreadChip(message: m.message) { chat.thread = m.message } }
+                }
+                .frame(maxWidth: .infinity, alignment: m.message.own ? .trailing : .leading)
+                .padding(.top, m.startsRun ? 12 : 3)
             }
-            .padding(.top, m.startsRun ? 12 : 3)
-            .contextMenu { menu(m.message) }
         }
     }
 
@@ -128,8 +215,11 @@ struct ChatView: View {
         return nil
     }
 
-    /// A long press: react (a row of emoji), reply, copy, forward, delete.
+    /// Touch and hold: react (a row of emoji), Reply, Reply in thread,
+    /// Copy, Edit (one's own words), Pin or Unpin, Forward, Select, Delete.
+    /// A message still sending has only what needs no number.
     @ViewBuilder private func menu(_ message: ChatMessage) -> some View {
+        let numbered = message.seq > 0 && message.body != .deleted
         ControlGroup {
             ForEach(ChatModel.quickReactions, id: \.self) { emoji in
                 Button(emoji) { chat.react(message, emoji) }
@@ -137,10 +227,25 @@ struct ChatView: View {
         }
         .controlGroupStyle(.palette)
         Button { chat.reply(to: message) } label: { Label("Reply", image: "ic_reply") }
+        if numbered && message.body.threadable {
+            Button { chat.thread = message } label: { Label("Reply in thread", image: "ic_thread") }
+        }
+        if numbered, !message.own, case .text = message.body, chat.chat?.standard == true, chat.chat?.copilot == true {
+            Button { Task { await chat.draft(message) } } label: { Label("Draft reply", image: "ic_compose") }
+        }
         if let text = message.body.copyText {
             Button { UIPasteboard.general.string = text } label: { Label("Copy", image: "ic_copy") }
         }
+        if numbered && message.own, case .text = message.body {
+            Button { chat.edit(message) } label: { Label("Edit", image: "ic_edit") }
+        }
+        if numbered {
+            Button { Task { await chat.pin(message, !message.pinned) } } label: {
+                Label(message.pinned ? "Unpin" : "Pin", image: message.pinned ? "ic_pin_off" : "ic_pin")
+            }
+        }
         Button { forwarding = message } label: { Label("Forward", image: "ic_forward") }
+        Button { chat.startSelecting(message) } label: { Label("Select", image: "ic_select") }
         if case .failed = message.status {
             Button { chat.retry(message) } label: { Label("Send again", image: "ic_send") }
         }
@@ -150,15 +255,33 @@ struct ChatView: View {
     // MARK: The top
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
-        ToolbarItem(placement: .principal) {
-            ChatTitle(chat: chat)
-        }
-        .sharedBackgroundVisibility(.hidden)
-        ToolbarItemGroup(placement: .topBarTrailing) {
-            Button { call(video: true) } label: { Label("Video call", image: "ic_video") }
-                .accessibilityIdentifier("chat.video")
-            Button { call(video: false) } label: { Label("Call", image: "ic_call") }
-                .accessibilityIdentifier("chat.call")
+        if let selected = chat.selected {
+            ToolbarItem(placement: .principal) {
+                Text("\(selected.count) selected").font(.headline).accessibilityIdentifier("selection.count")
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                Button("Cancel") { chat.endSelecting() }.accessibilityIdentifier("selection.cancel")
+            }
+        } else {
+            ToolbarItem(placement: .principal) {
+                // The photo and name open the chat's details.
+                // ChatTitle names itself (chat.title): an identifier here
+                // would hide it.
+                Button { showingDetails = true } label: { ChatTitle(chat: chat) }
+                    .buttonStyle(.plain)
+            }
+            .sharedBackgroundVisibility(.hidden)
+            // Find beside Back, so the title stays in the middle.
+            ToolbarItem(placement: .topBarLeading) {
+                Button { chat.finding = "" } label: { Label("Find in chat", image: "ic_search") }
+                    .accessibilityIdentifier("chat.find")
+            }
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                Button { call(video: true) } label: { Label("Video call", image: "ic_video") }
+                    .accessibilityIdentifier("chat.video")
+                Button { call(video: false) } label: { Label("Call", image: "ic_call") }
+                    .accessibilityIdentifier("chat.call")
+            }
         }
     }
 
@@ -223,7 +346,7 @@ struct SwipeToReply<Content: View>: View {
                     .opacity(Double(min(1, offset.magnitude / threshold)))
             }
             .sensoryFeedback(.impact(weight: .light), trigger: abs(offset) >= threshold)
-            .gesture(HorizontalPan(changed: follow, ended: ended))
+            .gesture(HorizontalPan(changed: follow, ended: ended, simultaneous: true))
     }
 
     /// Own bubbles move left, others' right; never the other way.
@@ -256,5 +379,158 @@ struct MediaViewer: View {
         .accessibilityIdentifier("media.viewer")
         .accessibilityAddTraits(.isButton)
         .accessibilityLabel("Close")
+    }
+}
+
+/// The chat's pinned messages under its top: the one shown ("Pinned", or
+/// "Pinned 2 of 3" when there are several) and its first line; a tap shows
+/// the next.
+struct PinnedBar: View {
+    let chat: ChatModel
+    @Environment(\.colours) private var colours
+    /// How far the title's photo and capsule reach below the bar. Fixed:
+    /// the title's text barely grows (a scaled gap left the bar mid-screen
+    /// at the largest size, EAS 6be379a2).
+    private let titleOverhang: CGFloat = 52
+
+    var body: some View {
+        if let pin = chat.pins[safe: chat.pinShown] {
+            Button { chat.nextPin() } label: {
+                HStack(spacing: 10) {
+                    RoundedRectangle(cornerRadius: 2).fill(Color(colours.accent)).frame(width: 3, height: 34)
+                    HearthIcon(name: "ic_pin", size: 18).foregroundStyle(Color(colours.accent))
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(chat.pins.count > 1 ? "Pinned \(chat.pinShown + 1) of \(chat.pins.count)" : "Pinned")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(Color(colours.accent))
+                        Text(pin.message.summary)
+                            .font(.subheadline)
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .glass(RoundedRectangle(cornerRadius: 18))
+            .padding(.horizontal, 12)
+            // Clear of the photo and the name's capsule, which hang below
+            // the bar's own height (ChatTitle).
+            .padding(.top, titleOverhang)
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("chat.pinned")
+        }
+    }
+}
+
+/// Selecting: Copy, Forward and Delete for the messages chosen.
+struct SelectionBar: View {
+    let chat: ChatModel
+    let forward: () -> Void
+    let delete: () -> Void
+    @Environment(\.colours) private var colours
+
+    var body: some View {
+        HStack {
+            Button { UIPasteboard.general.string = chat.selectedText; chat.endSelecting() } label: { Label("Copy", image: "ic_copy") }
+                .accessibilityIdentifier("selection.copy")
+            Spacer()
+            Button(action: forward) { Label("Forward", image: "ic_forward") }
+                .accessibilityIdentifier("selection.forward")
+            Spacer()
+            Button(role: .destructive, action: delete) { Label("Delete", image: "ic_delete") }
+                .foregroundStyle(Color(colours.danger))
+                .accessibilityIdentifier("selection.delete")
+        }
+        .labelStyle(.titleAndIcon)
+        .padding(.horizontal, 24)
+        .padding(.vertical, 14)
+        .glass(Capsule())
+        .padding(.horizontal, 16)
+        .padding(.bottom, 8)
+    }
+}
+
+/// Under a thread's root: its replies (and a dot while some are unread).
+struct ThreadChip: View {
+    let message: ChatMessage
+    let open: () -> Void
+    @Environment(\.colours) private var colours
+
+    var body: some View {
+        Button(action: open) {
+            HStack(spacing: 6) {
+                HearthIcon(name: "ic_thread", size: 16)
+                Text(message.replies == 1 ? "1 reply" : "\(message.replies) replies").font(.footnote.weight(.semibold))
+                if message.threadUnread > 0 { Circle().frame(width: 7, height: 7) }
+            }
+            .foregroundStyle(Color(colours.accent))
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("thread.\(message.key)")
+    }
+}
+
+extension Array {
+    /// The element at `i`, or nil past either end.
+    subscript(safe i: Int) -> Element? { indices.contains(i) ? self[i] : nil }
+}
+
+/// Find in chat: the field, and the messages held that have its words;
+/// a tap closes it (the chat's own column is where the message is).
+struct FindBar: View {
+    @Bindable var chat: ChatModel
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 10) {
+                HearthIcon(name: "ic_search", size: 18).foregroundStyle(.secondary)
+                TextField("Find in chat", text: Binding(get: { chat.finding ?? "" }, set: { chat.finding = $0 }))
+                    .focused($focused)
+                    .submitLabel(.search)
+                    .accessibilityIdentifier("find.field")
+                Button("Done") { chat.finding = nil }.accessibilityIdentifier("find.done")
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .glass(Capsule())
+            .padding(.horizontal, 12)
+            .padding(.top, 52)
+            if !chat.found.isEmpty {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(chat.found) { m in
+                            Button { chat.finding = nil } label: {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(m.senderName).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                                    Text(m.summary).lineLimit(2)
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.horizontal, 16)
+                                .padding(.vertical, 8)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("find.found.\(m.key)")
+                        }
+                    }
+                }
+                // As tall as its matches, up to 320 points, then it scrolls.
+                .scrollBounceBehavior(.basedOnSize)
+                .frame(maxHeight: 320)
+                .fixedSize(horizontal: false, vertical: true)
+                .glass(RoundedRectangle(cornerRadius: 18))
+                .padding(.horizontal, 12)
+                .padding(.top, 6)
+            }
+        }
+        .onAppear { focused = true }
     }
 }

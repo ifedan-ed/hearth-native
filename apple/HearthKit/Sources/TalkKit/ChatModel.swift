@@ -50,6 +50,22 @@ public final class ChatModel {
     }
     /// The message being answered (the quote over the field).
     public private(set) var replyingTo: ChatMessage?
+    /// One's own message whose words the field holds to change them.
+    public private(set) var editing: ChatMessage?
+    /// The chat's pinned messages, the newest pin first, and the one the
+    /// pinned bar shows.
+    public private(set) var pins: [PinnedMessage] = []
+    public private(set) var pinShown = 0
+    /// The messages chosen while selecting (nil: not selecting).
+    public private(set) var selected: Set<String>?
+    /// The root whose thread is open over the chat.
+    public var thread: ChatMessage?
+    /// Find in chat: the words looked for (nil: not finding).
+    public var finding: String? {
+        didSet { found = (finding?.isEmpty == false) ? ((try? talk.find(roomId: roomId, query: finding!)) ?? []) : [] }
+    }
+    /// The messages held that have them, newest first.
+    public private(set) var found: [ChatMessage] = []
     /// More messages before the first shown may be on Hearth.
     public private(set) var hasOlder = true
     /// The last action's error, in the core's words.
@@ -97,7 +113,12 @@ public final class ChatModel {
         do {
             chat = try talk.room(id: roomId)
             if let typing = chat?.typing, typingNames.isEmpty { typingNames = typing }
-            items = Self.items(try talk.messages(roomId: roomId, beforeSeq: nil, limit: limit), time: time, now: now())
+            let messages = try talk.messages(roomId: roomId, beforeSeq: nil, limit: limit)
+            items = Self.items(messages, time: time, now: now())
+            pins = try talk.pins(roomId: roomId)
+            if pinShown >= pins.count { pinShown = 0 }
+            // An open thread's root follows its changes (its count).
+            if let open = thread, let fresh = messages.first(where: { $0.key == open.key }) { thread = fresh }
         } catch {
             self.error = CoreErrors.message(error)
         }
@@ -105,9 +126,11 @@ public final class ChatModel {
 
     /// The chat was opened: read up to its newest, then fetched from Hearth.
     public func opened() async {
+        if let name = try? await talk.timeZone(), !name.isEmpty, let z = TimeZone(identifier: name) { zone = z }
         do {
             try await talk.markRead(roomId: roomId)
             try await talk.syncRoom(roomId: roomId)
+            try await talk.syncPins(roomId: roomId)
         } catch {
             self.error = CoreErrors.message(error)
         }
@@ -142,12 +165,143 @@ public final class ChatModel {
     public func send() {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
+        if let editing {
+            attempt {
+                if case .text(let was) = editing.body, was == text {} else {
+                    try talk.edit(roomId: roomId, key: editing.key, text: text)
+                }
+                draft = ""
+                self.editing = nil
+            }
+            return
+        }
         let reply = replyingTo?.key
         attempt {
             _ = try talk.sendText(roomId: roomId, text: text, replyTo: reply)
             draft = ""
             replyingTo = nil
         }
+    }
+
+    /// Send later's sheet open over the chat (a custom time, the list).
+    public var laterSheet: LaterSheet?
+    /// When the last message scheduled goes (said once, then cleared).
+    public var scheduledFor: Date?
+    /// Send later's time zone: the person's (Hearth's Settings, as the
+    /// web's), the device's until it is known or when none is set.
+    public private(set) var zone: TimeZone = .current
+    /// A calendar in ``zone``, for Send later's times.
+    public var laterCalendar: Calendar {
+        var c = Calendar.current
+        c.timeZone = zone
+        return c
+    }
+
+    /// Has Hearth send the draft at `at` (sealed now, by the core); the
+    /// field empties at once and takes the words back on a refusal.
+    public func schedule(at: Date) async {
+        let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, editing == nil else { return }
+        draft = ""
+        replyingTo = nil
+        do {
+            let l = try await talk.schedule(roomId: roomId, text: text, atMs: Int64(at.timeIntervalSince1970 * 1000), thread: 0)
+            scheduledFor = Date(timeIntervalSince1970: Double(l.atMs) / 1000)
+            chat = try? talk.room(id: roomId)
+        } catch {
+            draft = text
+            self.error = CoreErrors.message(error)
+        }
+    }
+
+    /// The Copilot's draft of a reply to `message` in the field, to change
+    /// and send (nothing is sent).
+    public func draft(_ message: ChatMessage) async {
+        do {
+            let text = try await talk.draftReply(roomId: roomId, key: message.key)
+            editing = nil
+            replyingTo = message
+            draft = text
+        } catch {
+            self.error = CoreErrors.message(error)
+        }
+    }
+
+    // MARK: Editing, pins, selecting, threads
+
+    /// Puts one's own message's words in the field to change them.
+    public func edit(_ message: ChatMessage) {
+        guard message.own, message.seq > 0, case .text(let text) = message.body else { return }
+        replyingTo = nil
+        editing = message
+        draft = text
+    }
+
+    public func cancelEdit() {
+        editing = nil
+        draft = ""
+    }
+
+    /// Pins a message for everyone in the chat, or unpins it.
+    public func pin(_ message: ChatMessage, _ on: Bool) async {
+        do {
+            try await talk.setMessagePinned(roomId: roomId, key: message.key, on: on)
+        } catch {
+            self.error = CoreErrors.message(error)
+        }
+        reload()
+    }
+
+    /// The pinned bar was tapped: the next pin (it wraps round).
+    public func nextPin() {
+        guard !pins.isEmpty else { return }
+        pinShown = (pinShown + 1) % pins.count
+    }
+
+    /// Starts selecting with `message` chosen.
+    public func startSelecting(_ message: ChatMessage) {
+        selected = [message.key]
+    }
+
+    /// Chooses or unchooses; the last one unchosen ends selecting.
+    public func toggleSelected(_ message: ChatMessage) {
+        guard var now = selected else { return }
+        if now.contains(message.key) { now.remove(message.key) } else { now.insert(message.key) }
+        selected = now.isEmpty ? nil : now
+    }
+
+    public func endSelecting() {
+        selected = nil
+    }
+
+    /// The chosen messages, in the chat's order.
+    public var selectedMessages: [ChatMessage] {
+        guard let keys = selected else { return [] }
+        return items.compactMap { if case .message(let m) = $0, keys.contains(m.message.key) { m.message } else { nil } }
+    }
+
+    /// The chosen messages' words, one per line (with their writers in a group).
+    public var selectedText: String {
+        let group = chat?.kind == .group
+        return selectedMessages.compactMap { m -> String? in
+            guard case .text(let t) = m.body else { return nil }
+            return group && !m.own ? "\(m.senderName): \(t)" : t
+        }.joined(separator: "\n")
+    }
+
+    /// Deletes the chosen: for everyone where each may be, else for me.
+    public func deleteSelected(forEveryone: Bool) {
+        let chosen = selectedMessages
+        selected = nil
+        attempt {
+            for m in chosen { try talk.delete(roomId: roomId, key: m.key, forEveryone: forEveryone && m.canDeleteForEveryone) }
+        }
+    }
+
+    public func forwardSelected(to rooms: [Int64]) async {
+        let chosen = selectedMessages
+        selected = nil
+        for m in chosen { await forward(m, to: rooms) }
     }
 
     /// Sends a photo, a video or a file picked or taken.
@@ -167,6 +321,10 @@ public final class ChatModel {
 
     /// A swipe on a bubble, or Reply in its menu.
     public func reply(to message: ChatMessage) {
+        if editing != nil {
+            editing = nil
+            draft = ""
+        }
         replyingTo = message
     }
 

@@ -74,7 +74,18 @@ data class Room(
     val call: Call?,
     val members: Int,
     val standard: Boolean = false,
+    /** The Copilot is in the chat (a Standard chat's messages then offer
+     *  its draft of a reply). */
+    val copilot: Boolean = false,
+    /** The person's messages to send later in the chat. */
+    val scheduled: Int = 0,
 )
+
+/** One of the person's messages to send later: Hearth sends it at [atMs]
+ *  (sealed by this device when written). [stale]: the chat's keys moved
+ *  on, and the core seals it again by itself. [thread]: the thread's root
+ *  seq it replies in, 0 for the chat. */
+data class Later(val id: Long, val atMs: Long, val stale: Boolean, val text: String, val thread: Long = 0)
 
 /** An attachment's description; the bytes come from TalkService.attachment. */
 data class Media(val mime: String, val name: String, val size: Long, val width: Int, val height: Int)
@@ -136,7 +147,21 @@ data class Message(
     val canDeleteForEveryone: Boolean,
     val guest: Boolean = false,
     val refused: Boolean = false,
+    /** A thread's root: its replies (0: none) and those not read. */
+    val replies: Int = 0,
+    val threadUnread: Int = 0,
+    /** Pinned in the chat, for everyone in it. */
+    val pinned: Boolean = false,
 )
+
+/** A member of a chat, as its details list them. */
+data class Member(val userId: Long, val name: String, val username: String, val owner: Boolean, val pending: Boolean, val guest: Boolean)
+
+/** Which of a chat's media its details list. */
+enum class MediaKind { Media, File, Voice }
+
+/** A message pinned in a chat, as its pinned bar shows it. */
+data class Pinned(val message: Message, val pinnedBy: String, val pinnedAtMs: Long)
 
 /** What joining a call needs: LiveKit's address and token, and the call's
  *  end-to-end key (the raw 32 bytes, given to LiveKit as the shared key). */

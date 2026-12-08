@@ -26,6 +26,17 @@ use std::sync::Arc;
 /// again (as the web's).
 const TYPING_EVERY_MS: i64 = 3000;
 
+/// A message sealed for a room (seal_for): its bytes, the next key
+/// generation when it was made for it (Hearth keeps it with the message),
+/// and what after_generation needs.
+pub(crate) struct Sealed {
+    pub body: Vec<u8>,
+    pub generation: Option<types::TalkNewGeneration>,
+    pub g: i64,
+    next: bool,
+    joinable: bool,
+}
+
 /// What posting one send came to.
 enum Posted {
     /// Numbered by Hearth.
@@ -189,56 +200,69 @@ impl Talk {
         payload: &Payload,
         media: &str,
     ) -> Result<(i64, i64, Vec<u8>, i64)> {
+        let mut s = self.seal_for(room, kind, reference, client, payload).await?;
+        let sent = self
+            .api
+            .talk_send(
+                room,
+                &types::TalkSendInputBody {
+                    body: b64(&s.body),
+                    generation: s.generation.take(),
+                    media: (!media.is_empty()).then(|| media.to_string()),
+                },
+            )
+            .await?;
+        self.after_generation(room, &s).await?;
+        Ok((sent.seq, crate::ms(&sent.at), s.body, s.g))
+    }
+
+    /// Seals a payload for a room now: in its current generation, or the
+    /// next one (made here, handed to Hearth with the message) when the
+    /// room has none or someone left; in a Standard room unsealed. Shared
+    /// by a send and a message to send later (scheduled.rs).
+    pub(crate) async fn seal_for(
+        &self,
+        room: i64,
+        kind: u8,
+        reference: i64,
+        client: [u8; 16],
+        payload: &Payload,
+    ) -> Result<Sealed> {
         let r = self.store.talk_room(room)?.ok_or(Error::Missing("the chat"))?;
         let json = serde_json::to_vec(payload).map_err(|_| Error::Crypto)?;
         if r.standard {
             let body = crate::plain::build(kind, room, self.me, reference, client, &json)?;
-            let sent = self
-                .api
-                .talk_send(
-                    room,
-                    &types::TalkSendInputBody {
-                        body: b64(&body),
-                        generation: None,
-                        media: (!media.is_empty()).then(|| media.to_string()),
-                    },
-                )
-                .await?;
-            return Ok((sent.seq, crate::ms(&sent.at), body, 0));
+            return Ok(Sealed { body, generation: None, g: 0, next: false, joinable: false });
         }
         let next = r.generation < 1 || r.rotate;
         let g = if next { r.generation + 1 } else { r.generation };
         let generation = if next { Some(self.make_generation(room, g).await?) } else { None };
         let body =
             self.with_ring(|ring| Ok(ring.seal(kind, room as u64, g as u32, reference as u64, client, &json)?))?;
-        let sent = self
-            .api
-            .talk_send(
-                room,
-                &types::TalkSendInputBody {
-                    body: b64(&body),
-                    generation,
-                    media: (!media.is_empty()).then(|| media.to_string()),
-                },
-            )
-            .await?;
-        if next {
-            self.store.set_talk_gen(room, g)?;
-            // An open conversation keeps a sealed copy of each generation
-            // for people who join by themselves (as the web's putCopies).
-            if r.joinable
-                && let Ok(key) = self.with_ring(|ring| Ok(ring.export_room_key(room as u64, g as u32)?))
-            {
-                let _ = self
-                    .api
-                    .talk_copies(
-                        room,
-                        &types::TalkCopiesInputBody { keys: vec![types::TalkGenKey { r#gen: g, key: b64(&*key) }] },
-                    )
-                    .await;
-            }
+        Ok(Sealed { body, generation, g, next, joinable: r.joinable })
+    }
+
+    /// Once Hearth took a message sealed in a generation this device just
+    /// made: the room is in it now, and an open conversation keeps a
+    /// sealed copy of it for people who join by themselves (as the web's
+    /// putCopies).
+    pub(crate) async fn after_generation(&self, room: i64, s: &Sealed) -> Result<()> {
+        if !s.next {
+            return Ok(());
         }
-        Ok((sent.seq, crate::ms(&sent.at), body, g))
+        self.store.set_talk_gen(room, s.g)?;
+        if s.joinable
+            && let Ok(key) = self.with_ring(|ring| Ok(ring.export_room_key(room as u64, s.g as u32)?))
+        {
+            let _ = self
+                .api
+                .talk_copies(
+                    room,
+                    &types::TalkCopiesInputBody { keys: vec![types::TalkGenKey { r#gen: s.g, key: b64(&*key) }] },
+                )
+                .await;
+        }
+        Ok(())
     }
 
     /// A room's next key generation, wrapped for every member with keys
@@ -365,10 +389,23 @@ impl Talk {
         Ok(())
     }
 
-    /// Mutes a room on this device or not.
-    pub fn set_muted(&self, room: i64, on: bool) -> Result<()> {
+    /// Leaves a group (Hearth refuses a direct chat or Note to self): the
+    /// room goes from the list once Hearth's list comes back without it.
+    pub async fn leave(&self, room: i64) -> Result<()> {
+        self.api.talk_remove_member(room, self.me).await?;
+        self.sync_rooms().await
+    }
+
+    /// Mutes a room for the person or not: shown at once, kept by Hearth
+    /// so it follows them to every device (and a refusal puts it back).
+    pub async fn set_muted(&self, room: i64, on: bool) -> Result<()> {
         self.store.set_talk_muted(room, on)?;
         self.observer.rooms_changed();
+        if let Err(e) = self.api.talk_mute(room, &types::TalkFavouriteInputBody { on }).await {
+            self.store.set_talk_muted(room, !on)?;
+            self.observer.rooms_changed();
+            return Err(e.into());
+        }
         Ok(())
     }
 

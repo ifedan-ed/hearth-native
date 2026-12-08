@@ -1,7 +1,8 @@
 // The chat list (direction B): the large title "Chats", the pinned chats
 // as a row of large round photos, then the other chats as roomy rows with
 // no dividers. Swipes: pin (towards the end), mute and read (towards the
-// start). The search is the tab bar's own search tab (SearchView).
+// start); touch and hold: Pin, Mute, Read, Leave. The search is the tab
+// bar's own search tab (SearchView).
 
 import HearthKit
 import SwiftUI
@@ -12,11 +13,13 @@ struct ChatListView: View {
     /// The chat chosen (pushed on iPhone, the detail on iPad).
     @Binding var selection: Int64?
     @Environment(\.colours) private var colours
+    /// The group whose Leave waits to be confirmed.
+    @State private var leaving: Chat?
 
     var body: some View {
         List(selection: $selection) {
             if !list.pinned.isEmpty {
-                PinnedRow(rows: list.pinned) { selection = $0 }
+                PinnedRow(rows: list.pinned, list: list, leaving: $leaving) { selection = $0 }
                     .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 12, trailing: 16))
                     .listRowSeparator(.hidden)
                     .listRowBackground(Color.clear)
@@ -34,7 +37,7 @@ struct ChatListView: View {
                         .tint(Color(colours.accent))
                     }
                     .swipeActions(edge: .trailing) {
-                        Button { list.toggleMuted(row.chat) } label: {
+                        Button { Task { await list.toggleMuted(row.chat) } } label: {
                             Label(row.chat.muted ? "Unmute" : "Mute", image: row.chat.muted ? "ic_unmute" : "ic_mute")
                         }
                         .tint(.gray)
@@ -47,7 +50,13 @@ struct ChatListView: View {
                     // container would name each of its parts instead).
                     .accessibilityElement(children: .combine)
                     .accessibilityIdentifier("chat.\(row.chat.name)")
+                    .contextMenu { ChatMenu(chat: row.chat, list: list, leaving: $leaving) }
             }
+        }
+        .confirmationDialog(leaving.map { "Leave \($0.name)?" } ?? "", isPresented: Binding(get: { leaving != nil }, set: { if !$0 { leaving = nil } }),
+                            titleVisibility: .visible, presenting: leaving) { chat in
+            Button("Leave", role: .destructive) { Task { await list.leave(chat) } }
+                .accessibilityIdentifier("chat.leave.confirm")
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
@@ -73,6 +82,8 @@ struct ChatListView: View {
 /// scrolls sideways.
 struct PinnedRow: View {
     let rows: [ChatRow]
+    let list: ChatListModel
+    @Binding var leaving: Chat?
     let open: (Int64) -> Void
     @ScaledMetric(relativeTo: .body) private var scaled: CGFloat = 84
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -112,6 +123,7 @@ struct PinnedRow: View {
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("pinned.\(row.shortName)")
+            .contextMenu { ChatMenu(chat: row.chat, list: list, leaving: $leaving) }
         }
     }
 }
@@ -236,6 +248,31 @@ struct RowLineView: View {
         case .photo, .video: "ic_image"
         case .call: "ic_call"
         default: nil
+        }
+    }
+}
+
+/// Touch and hold on a chat (Maintainer, 2026-12-08: "You can't touch-hold a
+/// chat to delete, add to pin etc."): Pin or Unpin, Mute or Unmute, Read
+/// when unread, and Leave for a group (a direct chat or Note to self
+/// cannot be left: Hearth keeps them).
+struct ChatMenu: View {
+    let chat: Chat
+    let list: ChatListModel
+    @Binding var leaving: Chat?
+
+    var body: some View {
+        Button { Task { await list.togglePinned(chat) } } label: {
+            Label(chat.pinned ? "Unpin" : "Pin", image: chat.pinned ? "ic_pin_off" : "ic_pin")
+        }
+        Button { Task { await list.toggleMuted(chat) } } label: {
+            Label(chat.muted ? "Unmute" : "Mute", image: chat.muted ? "ic_unmute" : "ic_mute")
+        }
+        if chat.unread > 0 {
+            Button { Task { await list.markRead(chat) } } label: { Label("Read", image: "ic_mark_read") }
+        }
+        if chat.kind == .group {
+            Button(role: .destructive) { leaving = chat } label: { Label("Leave", image: "ic_logout") }
         }
     }
 }

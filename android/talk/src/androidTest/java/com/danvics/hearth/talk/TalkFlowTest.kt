@@ -1,6 +1,8 @@
 package com.danvics.hearth.talk
 
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
@@ -75,7 +77,15 @@ class TalkFlowTest {
             compose.untilStill("messages")
             compose.onNodeWithTag("messages").performScrollToNode(hasTestTag("picture:ada-103"))
             compose.untilStill("picture:ada-103")
-            compose.onNodeWithTag("picture:ada-103").performClick()
+            // At the largest text the photo can sit partly under the chat's
+            // header (whose photo and name open the details): tapped in the
+            // middle of its part below the header.
+            val header = compose.onNodeWithTag("header-details").fetchSemanticsNode().boundsInRoot
+            val photo = compose.onNodeWithTag("picture:ada-103").fetchSemanticsNode().boundsInRoot
+            val top = maxOf(photo.top, header.bottom)
+            compose.onNodeWithTag("picture:ada-103").performTouchInput {
+                click(Offset(width / 2f, (top + photo.bottom) / 2f - photo.top))
+            }
             compose.until("viewer")
             Shots.shot("chat-photo")
             compose.onNodeWithTag("viewer").performClick()
