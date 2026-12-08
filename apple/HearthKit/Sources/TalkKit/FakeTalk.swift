@@ -27,6 +27,8 @@ public final class FakeTalk: TalkService, @unchecked Sendable {
     private var pictures: [Int64: String]
     /// Pinned messages per room: their keys and when, newest last.
     private var pinned: [Int64: [(key: String, at: Int64)]] = [:]
+    /// People added to a sample chat (beyond its peer).
+    private var added: [Int64: [Person]] = [:]
     /// Thread replies by their root's key.
     private var replies: [String: [ChatMessage]] = [:]
     private var nextKey = 1000
@@ -193,10 +195,72 @@ public final class FakeTalk: TalkService, @unchecked Sendable {
         events.yield(.roomsChanged)
     }
 
-    public func setMuted(roomId: Int64, on: Bool) throws {
+    public func setMuted(roomId: Int64, on: Bool) async throws {
         lock.withLock { chats[roomId] = chats[roomId]?.with(muted: on) }
         events.yield(.roomsChanged)
     }
+
+    // MARK: A chat's details and tools
+
+    public func me() -> Int64 { Self.me.userId }
+
+    public func members(roomId: Int64) async throws -> [ChatMember] {
+        lock.withLock {
+            guard let chat = chats[roomId] else { return [] }
+            let others = added[roomId] ?? (chat.peer.map { [$0] } ?? [])
+            return [ChatMember(userId: Self.me.userId, name: Self.me.name, username: Self.me.username, owner: true)]
+                + others.map { ChatMember(userId: $0.userId, name: $0.name, username: $0.username, owner: false) }
+        }
+    }
+
+    public func addMembers(roomId: Int64, userIds: [Int64]) async throws {
+        lock.withLock {
+            var list = added[roomId] ?? (chats[roomId]?.peer.map { [$0] } ?? [])
+            for id in userIds where !list.contains(where: { $0.userId == id }) {
+                if let p = Self.people.first(where: { $0.userId == id }) { list.append(p) }
+            }
+            added[roomId] = list
+            chats[roomId] = chats[roomId]?.with(members: UInt32(list.count + 1))
+        }
+        events.yield(.roomsChanged)
+    }
+
+    public func removeMember(roomId: Int64, userId: Int64) async throws {
+        lock.withLock {
+            added[roomId]?.removeAll { $0.userId == userId }
+            chats[roomId] = chats[roomId]?.with(members: UInt32((added[roomId]?.count ?? 0) + 1))
+        }
+        events.yield(.roomsChanged)
+    }
+
+    public func setAbout(roomId: Int64, name: String, description: String) async throws {
+        lock.withLock { chats[roomId] = chats[roomId]?.with(name: name) }
+        events.yield(.roomsChanged)
+    }
+
+    public func setPicture(roomId: Int64, path: String?, mime: String) async throws {
+        lock.withLock { chats[roomId] = chats[roomId].map { $0.with(picture: path == nil ? 0 : $0.picture + 1) } }
+        events.yield(.roomsChanged)
+    }
+
+    public func media(roomId: Int64, kind: ChatMediaKind, beforeSeq: Int64?) async throws -> [ChatMessage] {
+        lock.withLock {
+            (log[roomId] ?? []).filter { m in
+                switch (kind, m.body) {
+                case (.media, .photo), (.media, .video), (.file, .file), (.voice, .voice): true
+                default: false
+                }
+            }.reversed()
+        }
+    }
+
+    public func find(roomId: Int64, query: String) throws -> [ChatMessage] {
+        let q = query.trimmingCharacters(in: .whitespaces)
+        guard !q.isEmpty else { return [] }
+        return lock.withLock { (log[roomId] ?? []).filter { $0.body.copyText?.localizedCaseInsensitiveContains(q) == true }.reversed() }
+    }
+
+    public func draftReply(roomId: Int64, key: String) async throws -> String { "Sounds good, see you then." }
 
     public func leave(roomId: Int64) async throws {
         try lock.withLock {

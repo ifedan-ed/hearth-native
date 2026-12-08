@@ -58,7 +58,7 @@ struct ChatListModelTests {
         let grace = list.rows[0].chat
         await list.togglePinned(grace)
         #expect(list.pinned.map(\.shortName).contains("Grace"))
-        list.toggleMuted(grace)
+        await list.toggleMuted(grace)
         #expect(try! talk.room(id: grace.id)!.muted)
         #expect(talk.unreadTotal() == 3 + 0)  // Design is muted; Grace now too
         await list.markRead(list.pinned[0].chat)
@@ -409,5 +409,40 @@ struct TalkFormattingTests {
         #expect(talkTime.dayLabel(ms(1), now: talkNow) == "Yesterday")
         #expect(talkTime.dayLabel(ms(3), now: talkNow) == "Monday")
         #expect(talkTime.dayLabel(ms(30), now: talkNow) == "3 November")
+    }
+}
+
+/// A chat's details, Find in chat and the Copilot's draft over the sample
+/// chats (FakeTalk).
+@MainActor
+struct DetailsTests {
+    @Test func mutingRenamingAndMembersChangeTheChat() async {
+        let talk = samples()
+        let group = try! talk.rooms().first { $0.kind == .group }!
+        let d = DetailsModel(talk: talk, roomId: group.id)
+        await d.load()
+        #expect(d.owning)
+        await d.setMuted(true)
+        #expect(d.chat?.muted == true)
+        await d.setAbout(name: "Book club", description: "")
+        #expect(d.chat?.name == "Book club")
+        let before = d.members.count
+        let newcomer = FakeTalk.people.first { p in !d.members.contains { $0.userId == p.userId } }!
+        await d.add(newcomer)
+        #expect(d.members.count == before + 1)
+        await d.remove(d.members.first { $0.userId == newcomer.userId }!)
+        #expect(d.members.count == before)
+    }
+
+    @Test func findingAndDrafting() async {
+        let talk = samples()
+        let chat = ChatModel(talk: talk, roomId: 5, time: talkTime, now: { talkNow })
+        chat.finding = "SUNSET"
+        #expect(chat.found.map(\.key) == ["a3"])
+        chat.finding = nil
+        #expect(chat.found.isEmpty)
+        guard case .message(let theirs) = chat.items.first(where: { if case .message(let m) = $0 { !m.message.own } else { false } }) else { return }
+        await chat.draft(theirs.message)
+        #expect(chat.draft == "Sounds good, see you then." && chat.replyingTo?.key == theirs.message.key)
     }
 }

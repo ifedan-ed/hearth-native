@@ -37,7 +37,7 @@ struct ChatListView: View {
                         .tint(Color(colours.accent))
                     }
                     .swipeActions(edge: .trailing) {
-                        Button { list.toggleMuted(row.chat) } label: {
+                        Button { Task { await list.toggleMuted(row.chat) } } label: {
                             Label(row.chat.muted ? "Unmute" : "Mute", image: row.chat.muted ? "ic_unmute" : "ic_mute")
                         }
                         .tint(.gray)
@@ -265,7 +265,7 @@ struct ChatMenu: View {
         Button { Task { await list.togglePinned(chat) } } label: {
             Label(chat.pinned ? "Unpin" : "Pin", image: chat.pinned ? "ic_pin_off" : "ic_pin")
         }
-        Button { list.toggleMuted(chat) } label: {
+        Button { Task { await list.toggleMuted(chat) } } label: {
             Label(chat.muted ? "Unmute" : "Mute", image: chat.muted ? "ic_unmute" : "ic_mute")
         }
         if chat.unread > 0 {

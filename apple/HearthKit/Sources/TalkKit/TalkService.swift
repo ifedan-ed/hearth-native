@@ -64,11 +64,29 @@ public protocol TalkService: AnyObject, Sendable {
     /// One is typing (Hearth is told; the core throttles).
     func typing(roomId: Int64)
     func setPinned(roomId: Int64, on: Bool) async throws
-    func setMuted(roomId: Int64, on: Bool) throws
+    /// Mutes the chat for the person; Hearth keeps it (every device).
+    func setMuted(roomId: Int64, on: Bool) async throws
     /// An attachment's bytes as a file on the device.
     func attachment(roomId: Int64, key: String) async throws -> URL
     /// Leaves a group (a direct chat or Note to self cannot be left).
     func leave(roomId: Int64) async throws
+
+    // MARK: A chat's details and tools
+
+    /// The signed-in person's user id.
+    func me() -> Int64
+    func members(roomId: Int64) async throws -> [ChatMember]
+    func addMembers(roomId: Int64, userIds: [Int64]) async throws
+    func removeMember(roomId: Int64, userId: Int64) async throws
+    func setAbout(roomId: Int64, name: String, description: String) async throws
+    /// A group's picture from a file (JPEG or PNG), or nil to remove it.
+    func setPicture(roomId: Int64, path: String?, mime: String) async throws
+    /// A page of the chat's photos, files or voice messages, newest first.
+    func media(roomId: Int64, kind: ChatMediaKind, beforeSeq: Int64?) async throws -> [ChatMessage]
+    /// The messages held on the device whose words contain `query`.
+    func find(roomId: Int64, query: String) throws -> [ChatMessage]
+    /// The Copilot's draft of a reply to a message; nothing is sent.
+    func draftReply(roomId: Int64, key: String) async throws -> String
 
     // MARK: Pins (messages pinned for everyone in the chat)
 

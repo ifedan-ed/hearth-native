@@ -130,10 +130,13 @@ public struct Chat: Sendable, Equatable, Identifiable {
     /// A Standard room (Hearth can read it), not an Encrypted one: marked
     /// with an open lock in the list and the header. Fixed once made.
     public let standard: Bool
+    /// The Copilot is in the chat: a Standard chat's messages then offer
+    /// its draft of a reply.
+    public let copilot: Bool
 
     public init(id: Int64, kind: ChatKind, name: String, picture: Int64, peer: Person? = nil, last: Preview?,
                 lastAtMs: Int64, unread: UInt32 = 0, pinned: Bool = false, muted: Bool = false, typing: [String] = [],
-                online: Bool = false, call: CallInfo? = nil, members: UInt32 = 2, standard: Bool = false) {
+                online: Bool = false, call: CallInfo? = nil, members: UInt32 = 2, standard: Bool = false, copilot: Bool = false) {
         self.id = id
         self.kind = kind
         self.name = name
@@ -149,16 +152,18 @@ public struct Chat: Sendable, Equatable, Identifiable {
         self.call = call
         self.members = members
         self.standard = standard
+        self.copilot = copilot
     }
 
     /// The same chat with some fields changed (the sample service's and
     /// the tests' edits).
     public func with(pinned: Bool? = nil, muted: Bool? = nil, unread: UInt32? = nil, typing: [String]? = nil,
-                     last: Preview?? = nil, lastAtMs: Int64? = nil) -> Chat {
-        Chat(id: id, kind: kind, name: name, picture: picture, peer: peer, last: last ?? self.last,
+                     last: Preview?? = nil, lastAtMs: Int64? = nil, name: String? = nil, picture: Int64? = nil,
+                     members: UInt32? = nil) -> Chat {
+        Chat(id: id, kind: kind, name: name ?? self.name, picture: picture ?? self.picture, peer: peer, last: last ?? self.last,
              lastAtMs: lastAtMs ?? self.lastAtMs, unread: unread ?? self.unread, pinned: pinned ?? self.pinned,
-             muted: muted ?? self.muted, typing: typing ?? self.typing, online: online, call: call, members: members,
-             standard: standard)
+             muted: muted ?? self.muted, typing: typing ?? self.typing, online: online, call: call, members: members ?? self.members,
+             standard: standard, copilot: copilot)
     }
 }
 
@@ -461,4 +466,30 @@ public struct PinnedMessage: Sendable, Equatable, Identifiable {
         self.pinnedBy = pinnedBy
         self.pinnedAtMs = pinnedAtMs
     }
+}
+
+/// A member of a chat, as its details list them.
+public struct ChatMember: Sendable, Equatable, Identifiable {
+    public let userId: Int64
+    public let name: String
+    public let username: String
+    /// The chat's owner (may take people out).
+    public let owner: Bool
+    /// Waiting for the chat's keys from a member's device.
+    public let pending: Bool
+
+    public var id: Int64 { userId }
+
+    public init(userId: Int64, name: String, username: String, owner: Bool, pending: Bool = false) {
+        self.userId = userId
+        self.name = name
+        self.username = username
+        self.owner = owner
+        self.pending = pending
+    }
+}
+
+/// Which of a chat's media its details list.
+public enum ChatMediaKind: Sendable, Equatable, CaseIterable {
+    case media, file, voice
 }

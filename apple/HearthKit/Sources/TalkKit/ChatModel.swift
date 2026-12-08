@@ -60,6 +60,12 @@ public final class ChatModel {
     public private(set) var selected: Set<String>?
     /// The root whose thread is open over the chat.
     public var thread: ChatMessage?
+    /// Find in chat: the words looked for (nil: not finding).
+    public var finding: String? {
+        didSet { found = (finding?.isEmpty == false) ? ((try? talk.find(roomId: roomId, query: finding!)) ?? []) : [] }
+    }
+    /// The messages held that have them, newest first.
+    public private(set) var found: [ChatMessage] = []
     /// More messages before the first shown may be on Hearth.
     public private(set) var hasOlder = true
     /// The last action's error, in the core's words.
@@ -173,6 +179,19 @@ public final class ChatModel {
             _ = try talk.sendText(roomId: roomId, text: text, replyTo: reply)
             draft = ""
             replyingTo = nil
+        }
+    }
+
+    /// The Copilot's draft of a reply to `message` in the field, to change
+    /// and send (nothing is sent).
+    public func draft(_ message: ChatMessage) async {
+        do {
+            let text = try await talk.draftReply(roomId: roomId, key: message.key)
+            editing = nil
+            replyingTo = message
+            draft = text
+        } catch {
+            self.error = CoreErrors.message(error)
         }
     }
 

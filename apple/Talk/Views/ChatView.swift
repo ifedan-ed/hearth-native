@@ -21,6 +21,8 @@ struct ChatView: View {
     @State private var forwarding: ChatMessage?
     @State private var deleting: ChatMessage?
     @State private var forwardingSelected = false
+    @State private var showingDetails = false
+    @Environment(\.dismiss) private var close
     @State private var deletingSelected = false
 
     var body: some View {
@@ -35,7 +37,18 @@ struct ChatView: View {
                     .allowsHitTesting(false)
             }
             .safeAreaInset(edge: .top, spacing: 0) {
-                if !chat.pins.isEmpty { PinnedBar(chat: chat) }
+                VStack(spacing: 0) {
+                    if chat.finding != nil {
+                        FindBar(chat: chat)
+                    } else if !chat.pins.isEmpty {
+                        PinnedBar(chat: chat)
+                    }
+                }
+            }
+            .sheet(isPresented: $showingDetails) {
+                if let talk = app.talk {
+                    DetailsView(model: DetailsModel(talk: talk, roomId: chat.roomId)) { close() }
+                }
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 if chat.selected != nil {
@@ -190,6 +203,9 @@ struct ChatView: View {
         if numbered && message.body.threadable {
             Button { chat.thread = message } label: { Label("Reply in thread", image: "ic_thread") }
         }
+        if numbered, !message.own, case .text = message.body, chat.chat?.standard == true, chat.chat?.copilot == true {
+            Button { Task { await chat.draft(message) } } label: { Label("Draft reply", image: "ic_compose") }
+        }
         if let text = message.body.copyText {
             Button { UIPasteboard.general.string = text } label: { Label("Copy", image: "ic_copy") }
         }
@@ -221,7 +237,10 @@ struct ChatView: View {
             }
         } else {
             ToolbarItem(placement: .principal) {
-                ChatTitle(chat: chat)
+                // The photo and name open the chat's details.
+                Button { showingDetails = true } label: { ChatTitle(chat: chat) }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("chat.details")
             }
             .sharedBackgroundVisibility(.hidden)
             ToolbarItemGroup(placement: .topBarTrailing) {
@@ -229,6 +248,8 @@ struct ChatView: View {
                     .accessibilityIdentifier("chat.video")
                 Button { call(video: false) } label: { Label("Call", image: "ic_call") }
                     .accessibilityIdentifier("chat.call")
+                Button { chat.finding = "" } label: { Label("Find in chat", image: "ic_search") }
+                    .accessibilityIdentifier("chat.find")
             }
         }
     }
@@ -428,4 +449,55 @@ struct ThreadChip: View {
 extension Array {
     /// The element at `i`, or nil past either end.
     subscript(safe i: Int) -> Element? { indices.contains(i) ? self[i] : nil }
+}
+
+/// Find in chat: the field, and the messages held that have its words;
+/// a tap closes it (the chat's own column is where the message is).
+struct FindBar: View {
+    @Bindable var chat: ChatModel
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 10) {
+                HearthIcon(name: "ic_search", size: 18).foregroundStyle(.secondary)
+                TextField("Find in chat", text: Binding(get: { chat.finding ?? "" }, set: { chat.finding = $0 }))
+                    .focused($focused)
+                    .submitLabel(.search)
+                    .accessibilityIdentifier("find.field")
+                Button("Done") { chat.finding = nil }.accessibilityIdentifier("find.done")
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .glass(Capsule())
+            .padding(.horizontal, 12)
+            .padding(.top, 52)
+            if !chat.found.isEmpty {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(chat.found) { m in
+                            Button { chat.finding = nil } label: {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(m.senderName).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                                    Text(m.summary).lineLimit(2)
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.horizontal, 16)
+                                .padding(.vertical, 8)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("find.found.\(m.key)")
+                        }
+                    }
+                }
+                .frame(maxHeight: 320)
+                .glass(RoundedRectangle(cornerRadius: 18))
+                .padding(.horizontal, 12)
+                .padding(.top, 6)
+            }
+        }
+        .onAppear { focused = true }
+        .accessibilityIdentifier("find.bar")
+    }
 }
