@@ -494,7 +494,7 @@ fun IsolatedPage(html: String, modifier: Modifier, picture: Boolean = false, zoo
                             override fun onDoubleTap(e: android.view.MotionEvent): Boolean {
                                 @Suppress("DEPRECATION")
                                 val zoomed = view.scale > view.resources.displayMetrics.density * 1.05f
-                                view.zoomBy(if (zoomed) 0.01f else 3f)
+                                view.zoomBy(if (zoomed) 0.02f else 3f)
                                 return true
                             }
                         },
@@ -629,14 +629,16 @@ private fun Diff(text: String) {
 }
 
 /** A page holding an SVG as a picture to look at closely (an <img>: none
- *  of its scripts run): as wide as the screen at first, zoomed by pinch
- *  or double tap up to eight times. */
+ *  of its scripts run): whole and in the middle of the screen at first
+ *  (a zoom goes into the screen's middle, so into the picture), zoomed
+ *  by pinch or double tap up to eight times. Only for a viewer whose
+ *  size is known as it loads (full screen), unlike a card's. */
 internal fun svgZoomPage(svg: String): String {
     val b64 = android.util.Base64.encodeToString(svg.toByteArray(), android.util.Base64.NO_WRAP)
     return "<!doctype html><html><head><meta name=\"viewport\" content=\"width=device-width,initial-scale=1," +
         "minimum-scale=1,maximum-scale=8,user-scalable=yes\">" +
-        "<style>html,body{margin:0;padding:0;background:transparent}" +
-        "body{display:flex;align-items:center;justify-content:center;min-height:100%}" +
-        "img{display:block;width:100%;height:auto}</style></head>" +
+        "<style>html,body{margin:0;padding:0;height:100%;background:transparent}" +
+        "body{display:flex;align-items:center;justify-content:center}" +
+        "img{display:block;width:100%;height:auto;max-height:100%;object-fit:contain}</style></head>" +
         "<body><img alt=\"\" src=\"data:image/svg+xml;base64,$b64\"></body></html>"
 }
