@@ -38,7 +38,6 @@ struct CopilotStandinTests {
         // Hearth's chats arrive behind the device's (empty) first read.
         await copilot.refresh()
         #expect(copilot.chats.count >= 3)
-        let before = copilot.chats.count
         #expect(seen.value.contains { if case .copilotList = $0 { true } else { false } })
 
         // A question in a new chat: the line follows the steps, the answer
@@ -87,7 +86,7 @@ struct CopilotStandinTests {
         // The page: a string, fetched with the session.
         let html = await copilot.page(try #require(pageKey))
         #expect(html?.contains("<") == true)
-        try await eventually { copilot.chats.count == before + 1 }
+        try await eventually { copilot.chats.contains { $0.id == chat } }
         #expect(seen.value.contains { if case .copilotUpdate = $0 { true } else { false } })
 
         // Answer again replaces the turn.
@@ -101,17 +100,19 @@ struct CopilotStandinTests {
         await copilot.setSteps(.summary)
 
         // Deleted: out of the list at once, Undo brings it back; deleted
-        // again, it goes from Hearth when the app leaves.
+        // again, it goes from Hearth when the app leaves. (By the chat's
+        // id: the other tests of this suite add chats to the same
+        // stand-in meanwhile.)
         copilot.delete(chat)
         #expect(copilot.chat == nil)
-        #expect(copilot.chats.count == before)
+        #expect(!copilot.chats.contains { $0.id == chat })
         #expect(copilot.banner?.undo == chat)
         copilot.undoDelete(chat)
-        #expect(copilot.chats.count == before + 1)
+        #expect(copilot.chats.contains { $0.id == chat })
         copilot.delete(chat)
         await copilot.deletePending()
         await copilot.refresh()
-        #expect(copilot.chats.count == before)
+        #expect(!copilot.chats.contains { $0.id == chat })
     }
 
     /// Signed in as demo, the Copilot model there.
