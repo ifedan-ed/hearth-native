@@ -289,6 +289,19 @@ private struct AnswerTools: View {
     let isLast: Bool
     let steps: CopilotSteps
     @Environment(\.colours) private var colours
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    private func answerArrows(_ p: CopilotPosition, _ idle: Bool) -> some View {
+        Arrows(label: "Answer", position: p) { run in Task { await model.show(run: run) } }
+            .disabled(!idle)
+            .accessibilityIdentifier("copilot.answers")
+    }
+
+    private var summaryButton: some View {
+        Button("Summary") { model.summary = turn.key }
+            .fixedSize()
+            .accessibilityIdentifier("copilot.summary.open")
+    }
 
     /// The answer's words, and its sources (Copy, Read aloud).
     private var answer: (id: String, text: String, cited: [CopilotSource]) {
@@ -308,13 +321,14 @@ private struct AnswerTools: View {
     var body: some View {
         let a = answer
         let idle = !model.writing
+        // At the accessibility text sizes the arrows and Summary take rows
+        // of their own: in one row the icons shrank and Summary broke.
+        let large = typeSize.isAccessibilitySize
+        let summary = steps != .hidden && !turn.summary.isEmpty
         VStack(alignment: .leading, spacing: 2) {
+            if large, let p = turn.answers { answerArrows(p, idle) }
             HStack(spacing: 4) {
-                if let p = turn.answers {
-                    Arrows(label: "Answer", position: p) { run in Task { await model.show(run: run) } }
-                        .disabled(!idle)
-                        .accessibilityIdentifier("copilot.answers")
-                }
+                if !large, let p = turn.answers { answerArrows(p, idle) }
                 if !a.text.isEmpty {
                     Button { Clipboard.copy(model.copyText(a.text, cited: a.cited)) } label: {
                         Label { Text("Copy answer") } icon: { Image("ic_copy") }
@@ -334,11 +348,10 @@ private struct AnswerTools: View {
                         .labelStyle(.iconOnly)
                         .accessibilityIdentifier("copilot.again")
                 }
-                if steps != .hidden, !turn.summary.isEmpty {
-                    Button("Summary") { model.summary = turn.key }.accessibilityIdentifier("copilot.summary.open")
-                }
+                if summary, !large { summaryButton }
                 more(a.text)
             }
+            if summary, large { summaryButton }
             if !turn.model.isEmpty {
                 Text(turn.model).font(.caption).foregroundStyle(Color(colours.muted))
                     .accessibilityIdentifier("copilot.modelUsed")

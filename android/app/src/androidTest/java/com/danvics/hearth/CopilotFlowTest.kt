@@ -16,6 +16,7 @@ import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performTextClearance
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
@@ -298,8 +299,8 @@ class CopilotFlowTest {
             // Edit the second question: a version beside it, with arrows.
             compose.onAllNodes(hasTestTag("copilot-edit")).onLast().performClick()
             compose.until("copilot-edit-field")
-            compose.onNodeWithTag("copilot-edit-field").performTextClearance()
-            compose.onNodeWithTag("copilot-edit-field").performTextInput("Two, again")
+            compose.onNodeWithTag("copilot-edit-field").performTextReplacement("Two, again")
+            compose.waitUntil(WAIT) { compose.onAllNodes(hasText("Two, again", substring = true)).fetchSemanticsNodes().isNotEmpty() }
             Device.shot("copilot-parity-editing")
             compose.onNodeWithTag("copilot-edit-send").performClick()
             compose.waitUntil(60_000) { shown("copilot-version") && !shown("copilot-stop") }

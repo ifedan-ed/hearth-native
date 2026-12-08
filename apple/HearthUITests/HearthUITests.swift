@@ -779,6 +779,9 @@ final class HearthUITests: XCTestCase {
         shot("parity", "04-answers")
 
         // Branch from the first answer: its chip over the field.
+        // The first turn's More: the chat at its top (a lazy list holds
+        // only the turns near the screen).
+        for _ in 0..<12 { app.swipeDown() }
         let mores = app.descendants(matching: .any).matching(identifier: "copilot.more")
         let firstMore = mores.element(boundBy: 0)
         scrollTo(firstMore)
@@ -846,7 +849,7 @@ final class HearthUITests: XCTestCase {
         shot("parity", "14-folder")
         let search = app.searchFields.firstMatch
         if search.waitForExistence(timeout: 5) {
-            search.tap()
+            search.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
             search.typeText("mail")
             XCTAssertTrue(app.staticTexts["Found"].waitForExistence(timeout: 10) || app.otherElements["Found"].exists, "no search results")
             shot("parity", "15-search")

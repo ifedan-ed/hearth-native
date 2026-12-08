@@ -174,7 +174,8 @@ struct PictureFile: View {
 
     var body: some View {
         if Self.isSvg(path) {
-            IsolatedWeb(html: Self.page(path), picture: true)
+            // A web view of its own per file: it never loads anew.
+            IsolatedWeb(html: Self.page(path), picture: true).id(path)
         } else if let image = PlatformImage(contentsOfFile: path) {
             platformPicture(image).resizable().scaledToFit()
         } else {
