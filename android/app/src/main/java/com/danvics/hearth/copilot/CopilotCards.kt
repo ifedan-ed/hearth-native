@@ -212,12 +212,14 @@ internal fun PictureFile(path: String, modifier: Modifier, description: String) 
 }
 
 /** A page holding an SVG as a picture (an <img>: none of its scripts
- *  run), as large as the frame. */
+ *  run), as wide as the frame, its height by its own shape (the frame
+ *  has that shape; a height of 100vh drew nothing, the web view's
+ *  height being unknown as it loads). */
 private fun svgPage(svg: String): String {
     val b64 = android.util.Base64.encodeToString(svg.toByteArray(), android.util.Base64.NO_WRAP)
     return "<!doctype html><html><head><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">" +
         "<style>html,body{margin:0;padding:0;background:transparent;overflow:hidden}" +
-        "img{display:block;width:100%;height:100vh;object-fit:contain}</style></head>" +
+        "img{display:block;width:100%;height:auto}</style></head>" +
         "<body><img alt=\"\" src=\"data:image/svg+xml;base64,$b64\"></body></html>"
 }
 
