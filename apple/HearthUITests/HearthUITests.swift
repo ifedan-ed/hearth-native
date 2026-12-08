@@ -618,7 +618,8 @@ final class HearthUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["That is not a folder"].exists, "Open treated the file as a folder")
         #if os(iOS)
         closePreview(signedInAgain: false)
-        wait("file.Sketch.svg")
+        // Below the fold at the largest text.
+        find("file.Sketch.svg")
         shot("drawing", "05-its-folder")
         #endif
     }
