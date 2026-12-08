@@ -149,7 +149,10 @@ class DetailsModel(private val talk: TalkService, val roomId: Long) : ViewModel(
 }
 
 @Composable
-fun DetailsScreen(model: DetailsModel, pictures: Pictures, onView: (Message) -> Unit, onLeft: () -> Unit, onClose: () -> Unit) {
+fun DetailsScreen(
+    model: DetailsModel, pictures: Pictures, onView: (Message) -> Unit, onLeft: () -> Unit, onClose: () -> Unit,
+    onScheduled: () -> Unit = {},
+) {
     val ui by model.ui.collectAsState()
     val c = talkColours
     val room = ui.room ?: return
@@ -188,6 +191,16 @@ fun DetailsScreen(model: DetailsModel, pictures: Pictures, onView: (Message) -> 
             Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(R.string.mute), color = c.text, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
                 Switch(room.muted, model::setMuted, modifier = Modifier.testTag("details-mute"))
+            }
+        }
+        // The person's messages to send later here, when there are any.
+        if (room.scheduled > 0) item {
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(onClick = onScheduled).padding(horizontal = 16.dp).testTag("details-scheduled"),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(stringResource(R.string.scheduled_messages), color = c.text, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                Text(room.scheduled.toString(), color = c.muted)
             }
         }
         if (room.kind == RoomKind.Group) item { About(room, model) }

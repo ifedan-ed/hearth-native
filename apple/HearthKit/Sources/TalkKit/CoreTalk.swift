@@ -103,6 +103,19 @@ public final class CoreTalk: TalkService, @unchecked Sendable {
     }
     public func find(roomId: Int64, query: String) throws -> [ChatMessage] { try talk.find(roomId: roomId, query: query).map(Self.message) }
     public func draftReply(roomId: Int64, key: String) async throws -> String { try await talk.draftReply(roomId: roomId, key: key) }
+    public func timeZone() async throws -> String { try await talk.timeZone() }
+    public func schedule(roomId: Int64, text: String, atMs: Int64, thread: Int64) async throws -> LaterMessage {
+        Self.later(try await talk.schedule(roomId: roomId, text: text, atMs: atMs, thread: thread))
+    }
+    public func scheduled(roomId: Int64) async throws -> [LaterMessage] { try await talk.scheduled(roomId: roomId).map(Self.later) }
+    public func editLater(roomId: Int64, id: Int64, text: String?, atMs: Int64?) async throws {
+        try await talk.editLater(roomId: roomId, id: id, text: text, atMs: atMs)
+    }
+    public func sendLaterNow(roomId: Int64, id: Int64) async throws { try await talk.sendLaterNow(roomId: roomId, id: id) }
+    public func deleteLater(roomId: Int64, id: Int64) async throws { try await talk.deleteLater(roomId: roomId, id: id) }
+    private static func later(_ l: TalkLater) -> LaterMessage {
+        LaterMessage(id: l.id, atMs: l.atMs, stale: l.stale, text: l.text, thread: l.thread)
+    }
     public func attachment(roomId: Int64, key: String) async throws -> URL {
         URL(fileURLWithPath: try await talk.attachment(roomId: roomId, key: key))
     }
@@ -220,7 +233,8 @@ public final class CoreTalk: TalkService, @unchecked Sendable {
         let call = r.call.map { CallInfo(id: $0.id, video: $0.video, startedBy: $0.startedBy, joined: $0.joined, active: true) }
         return Chat(id: r.id, kind: roomKind, name: r.name, picture: r.picture, peer: r.peer.map(person), last: last,
                     lastAtMs: r.lastAtMs, unread: r.unread, pinned: r.pinned, muted: r.muted, typing: r.typing,
-                    online: r.online, call: call, members: r.members, standard: r.standard, copilot: r.copilot)
+                    online: r.online, call: call, members: r.members, standard: r.standard, copilot: r.copilot,
+                    scheduled: r.scheduled)
     }
 
     static func media(_ m: TalkMedia) -> Media {

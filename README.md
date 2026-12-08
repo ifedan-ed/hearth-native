@@ -496,7 +496,11 @@ docs/design.md (Hearth Talk) has the look.
   is in, others' messages offer Draft reply (the Copilot's words in the
   field; nothing is sent). One bar: attach, the field with the camera,
   and the microphone (hold to record a voice note, AAC) that becomes Send.
-  The bar rides on the keyboard.
+  Hold Send to send later: later today, tomorrow, next Monday or a time of
+  one's own, in the time zone set in Hearth's Settings (the device's when
+  none is set); the chat's scheduled messages (from that menu or the
+  chat's details) can be changed, sent now or deleted. The bar rides on
+  the keyboard.
 - Attach: Camera, Photo library (the system's photo picker, so the app
   holds no permission to the phone's photos) and Files (the system's
   picker, where Hearth is one of the places).
@@ -848,7 +852,8 @@ and sign-in screens. The apps share no group: Talk's settings and data
   device); the photo and name in a chat open its details (Mute, a group's
   name and picture, members with Add people and Remove, the media lists,
   Leave); Find in chat in the header; Draft reply in a Standard chat the
-  Copilot is in; Read all; search (the tab bar's
+  Copilot is in; Send later from Send's touch-and-hold menu and the
+  chat's scheduled messages; Read all; search (the tab bar's
   search); New chat with someone on the Hearth and New group, each with
   the kind (Encrypted, or Standard, which Hearth can read: an open lock
   beside its name in the list and the header).

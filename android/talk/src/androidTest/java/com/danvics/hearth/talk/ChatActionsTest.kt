@@ -5,12 +5,14 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeRight
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Rule
@@ -129,6 +131,38 @@ class ChatActionsTest {
             Shots.shot("chat-details-media")
             compose.onNodeWithTag("details-back").performClick()
             compose.waitUntilDoesNotExist(hasTestTag("details"), 5_000)
+        } }
+    }
+    /** Send later: held Send, a time, the chat's scheduled messages
+     *  (changed, then sent at once). */
+    @Test
+    fun sendLater() {
+        Shots.samples().use { Shots.guard("sendLater") {
+            compose.until("pinned:Ada Okafor")
+            compose.onNodeWithTag("pinned:Ada Okafor").performClick()
+            compose.until("messages")
+            compose.onNodeWithTag("field").performTextInput("Happy birthday!")
+            compose.onNodeWithTag("send").performTouchInput { longClick() }
+            compose.until("later-menu")
+            Shots.shot("chat-send-later")
+            compose.onAllNodesWithTag("later-preset")[0].performClick()
+            compose.waitUntilDoesNotExist(hasTestTag("later-menu"), 5_000)
+            // The chat's details list it; changed, then sent now.
+            compose.onNodeWithTag("header-details").performClick()
+            compose.until("details-scheduled")
+            compose.onNodeWithTag("details-scheduled").performClick()
+            compose.until("later:Happy birthday!")
+            Shots.shot("chat-scheduled")
+            compose.onNodeWithTag("later-edit").performClick()
+            compose.until("later-text")
+            compose.onNodeWithTag("later-text").performTextClearance()
+            compose.onNodeWithTag("later-text").performTextInput("Happy birthday, Ada!")
+            compose.onNodeWithTag("later-save").performClick()
+            compose.until("later:Happy birthday, Ada!")
+            compose.onNodeWithTag("later-now").performClick()
+            compose.waitUntilDoesNotExist(hasTestTag("later:Happy birthday, Ada!"), 5_000)
+            compose.onNodeWithTag("later-list-sheet").performTouchInput { swipeDown() }
+            compose.waitUntilAtLeastOneExists(hasText("Happy birthday, Ada!"), 5_000)
         } }
     }
 }

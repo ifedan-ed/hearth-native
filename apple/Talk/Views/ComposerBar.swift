@@ -91,6 +91,34 @@ struct ComposerBar: View {
 
     // MARK: Send or record
 
+    /// Send later: a few times, a custom one, the chat's scheduled messages.
+    @ViewBuilder private var laterMenu: some View {
+        Section("Send later") {
+            ForEach(Array(LaterPreset.presets(now: .now, calendar: chat.laterCalendar).enumerated()), id: \.offset) { _, p in
+                Button { Task { await chat.schedule(at: p.date) } } label: {
+                    Label(Self.label(p, zone: chat.zone), image: "ic_clock")
+                }
+                .accessibilityIdentifier("later.preset")
+            }
+            Button { chat.laterSheet = .custom } label: { Label("Custom time", image: "ic_calendar") }
+                .accessibilityIdentifier("later.custom")
+        }
+        if let n = chat.chat?.scheduled, n > 0 {
+            Button { chat.laterSheet = .list } label: { Label("Scheduled messages (\(n))", image: "ic_clock") }
+                .accessibilityIdentifier("later.list")
+        }
+    }
+
+    /// A menu time in the person's zone.
+    private static func label(_ p: LaterPreset, zone: TimeZone) -> String {
+        let time = p.date.formatted(Date.FormatStyle(date: .omitted, time: .shortened, timeZone: zone))
+        switch p {
+        case .today: return "Later today, \(time)"
+        case .tomorrow: return "Tomorrow, \(time)"
+        case .monday: return "\(p.date.formatted(Date.FormatStyle(timeZone: zone).weekday(.wide))), \(time)"
+        }
+    }
+
     @ViewBuilder private var action: some View {
         if chat.canSend {
             Button { chat.send() } label: {
@@ -102,6 +130,8 @@ struct ComposerBar: View {
             .buttonStyle(.plain)
             .accessibilityLabel("Send")
             .accessibilityIdentifier("composer.send")
+            // Touch and hold: Send later.
+            .contextMenu { if chat.editing == nil { laterMenu } }
         } else {
             HearthIcon(name: recorder.recording ? "ic_mic_on" : "ic_mic", size: 22)
                 .foregroundStyle(recorder.recording ? Color.white : Color.primary)

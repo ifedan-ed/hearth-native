@@ -133,10 +133,13 @@ public struct Chat: Sendable, Equatable, Identifiable {
     /// The Copilot is in the chat: a Standard chat's messages then offer
     /// its draft of a reply.
     public let copilot: Bool
+    /// The person's messages to send later in the chat.
+    public let scheduled: UInt32
 
     public init(id: Int64, kind: ChatKind, name: String, picture: Int64, peer: Person? = nil, last: Preview?,
                 lastAtMs: Int64, unread: UInt32 = 0, pinned: Bool = false, muted: Bool = false, typing: [String] = [],
-                online: Bool = false, call: CallInfo? = nil, members: UInt32 = 2, standard: Bool = false, copilot: Bool = false) {
+                online: Bool = false, call: CallInfo? = nil, members: UInt32 = 2, standard: Bool = false, copilot: Bool = false,
+                scheduled: UInt32 = 0) {
         self.id = id
         self.kind = kind
         self.name = name
@@ -153,17 +156,38 @@ public struct Chat: Sendable, Equatable, Identifiable {
         self.members = members
         self.standard = standard
         self.copilot = copilot
+        self.scheduled = scheduled
     }
 
     /// The same chat with some fields changed (the sample service's and
     /// the tests' edits).
     public func with(pinned: Bool? = nil, muted: Bool? = nil, unread: UInt32? = nil, typing: [String]? = nil,
                      last: Preview?? = nil, lastAtMs: Int64? = nil, name: String? = nil, picture: Int64? = nil,
-                     members: UInt32? = nil) -> Chat {
+                     members: UInt32? = nil, scheduled: UInt32? = nil) -> Chat {
         Chat(id: id, kind: kind, name: name ?? self.name, picture: picture ?? self.picture, peer: peer, last: last ?? self.last,
              lastAtMs: lastAtMs ?? self.lastAtMs, unread: unread ?? self.unread, pinned: pinned ?? self.pinned,
              muted: muted ?? self.muted, typing: typing ?? self.typing, online: online, call: call, members: members ?? self.members,
-             standard: standard, copilot: copilot)
+             standard: standard, copilot: copilot, scheduled: scheduled ?? self.scheduled)
+    }
+}
+
+/// One of the person's messages to send later: Hearth sends it at `atMs`
+/// (sealed by this device when written). `stale`: the chat's keys moved
+/// on, and the core seals it again by itself. `thread`: the thread's root
+/// seq it replies in, 0 for the chat.
+public struct LaterMessage: Sendable, Equatable, Identifiable {
+    public let id: Int64
+    public let atMs: Int64
+    public let stale: Bool
+    public let text: String
+    public let thread: Int64
+
+    public init(id: Int64, atMs: Int64, stale: Bool = false, text: String, thread: Int64 = 0) {
+        self.id = id
+        self.atMs = atMs
+        self.stale = stale
+        self.text = text
+        self.thread = thread
     }
 }
 

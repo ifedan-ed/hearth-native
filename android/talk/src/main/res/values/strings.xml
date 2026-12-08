@@ -152,4 +152,20 @@
     <string name="create">Create</string>
     <string name="bot">Bot</string>
     <string name="guest">Guest</string>
+    <!-- Send later -->
+    <string name="send_later">Send later</string>
+    <string name="later_today">Later today, %1$s</string>
+    <string name="later_tomorrow">Tomorrow, %1$s</string>
+    <string name="later_weekday">%1$s, %2$s</string>
+    <string name="custom_time">Custom time</string>
+    <string name="scheduled_messages">Scheduled messages</string>
+    <string name="scheduled_messages_n">Scheduled messages (%1$d)</string>
+    <string name="no_scheduled">No scheduled messages</string>
+    <string name="send_now">Send now</string>
+    <string name="change_time">Change time</string>
+    <string name="next">Next</string>
+    <string name="schedule">Schedule</string>
+    <string name="later_choose_coming">Choose a time to come</string>
+    <string name="scheduled_for">Scheduled for %1$s</string>
+    <string name="not_scheduled">Not scheduled: %1$s</string>
 </resources>

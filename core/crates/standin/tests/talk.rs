@@ -711,6 +711,7 @@ async fn messages_sent_later() {
     let hour = 3_600_000;
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64;
 
+    assert_eq!(talk.time_zone().await.unwrap(), "Africa/Lagos", "Settings' time zone");
     let first = talk.schedule(ben, "Happy birthday!".into(), now + 24 * hour, 0).await.unwrap();
     let second = talk.schedule(ben, "Bring the cake".into(), now + 2 * hour, 0).await.unwrap();
     assert_eq!(talk.room(ben).unwrap().unwrap().scheduled, 2);

@@ -434,6 +434,35 @@ struct DetailsTests {
         #expect(d.members.count == before)
     }
 
+    @Test func sendLaterTimes() {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "Africa/Lagos")!
+        func d(_ day: Int, _ h: Int, _ m: Int = 0) -> Date { cal.date(from: DateComponents(year: 2026, month: 12, day: day, hour: h, minute: m))! }
+        // Tuesday 10:00: today 18:00, tomorrow 9:00, Monday 9:00.
+        #expect(LaterPreset.presets(now: d(8, 10), calendar: cal) == [.today(d(8, 18)), .tomorrow(d(9, 9)), .monday(d(14, 9))])
+        // After 17:00 no later today; on a Sunday tomorrow is Monday, once.
+        #expect(LaterPreset.presets(now: d(8, 17, 30), calendar: cal).count == 2)
+        #expect(LaterPreset.presets(now: d(13, 20), calendar: cal) == [.tomorrow(d(14, 9))])
+    }
+
+    @Test func scheduledChangedAndSent() async {
+        let talk = samples()
+        let chat = ChatModel(talk: talk, roomId: 5, time: talkTime, now: { talkNow })
+        chat.draft = "Happy birthday!"
+        await chat.schedule(at: Date.now.addingTimeInterval(3600))
+        #expect(chat.draft.isEmpty && chat.scheduledFor != nil)
+        #expect(try! talk.room(id: 5)?.scheduled == 1)
+        let list = LaterModel(talk: talk, roomId: 5)
+        await list.load()
+        let l = list.items!.first!
+        #expect(l.text == "Happy birthday!")
+        await list.edit(l.id, text: "Happy birthday, Ada!", at: nil)
+        #expect(list.items?.first?.text == "Happy birthday, Ada!")
+        await list.sendNow(l.id)
+        #expect(list.items?.isEmpty == true)
+        #expect(try! talk.messages(roomId: 5, beforeSeq: nil, limit: 100).contains { if case .text("Happy birthday, Ada!") = $0.body { true } else { false } })
+    }
+
     @Test func findingAndDrafting() async {
         let talk = samples()
         let chat = ChatModel(talk: talk, roomId: 5, time: talkTime, now: { talkNow })

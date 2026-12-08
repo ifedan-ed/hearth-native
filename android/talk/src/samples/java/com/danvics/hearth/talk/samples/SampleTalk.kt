@@ -1,6 +1,7 @@
 package com.danvics.hearth.talk.samples
 
 import com.danvics.hearth.talk.model.Body
+import com.danvics.hearth.talk.model.Later
 import com.danvics.hearth.talk.model.Call
 import com.danvics.hearth.talk.model.CallJoin
 import com.danvics.hearth.talk.model.KeyState
@@ -299,6 +300,42 @@ class SampleTalk(
         if (i < 0) return
         list[i] = how(list[i])
         refreshPreview(roomId)
+    }
+
+    // Messages to send later, kept here as Hearth would keep them.
+    private val later = mutableListOf<Pair<Long, Later>>()
+    private var nextLater = 1L
+
+    private fun laterCount(roomId: Long) = update(roomId) { r -> r.copy(scheduled = later.count { it.first == roomId }) }
+
+    override suspend fun schedule(roomId: Long, text: String, atMs: Long, thread: Long): Later {
+        val l = Later(nextLater++, atMs, false, text, thread)
+        later += roomId to l
+        laterCount(roomId)
+        return l
+    }
+
+    override suspend fun timeZone() = ""
+
+    override suspend fun scheduled(roomId: Long) = later.filter { it.first == roomId }.map { it.second }.sortedBy { it.atMs }
+
+    override suspend fun editLater(roomId: Long, id: Long, text: String?, atMs: Long?) {
+        val i = later.indexOfFirst { it.first == roomId && it.second.id == id }.takeIf { it >= 0 } ?: error("That message is gone")
+        val l = later[i].second
+        later[i] = roomId to l.copy(text = text ?: l.text, atMs = atMs ?: l.atMs)
+        laterCount(roomId)
+    }
+
+    override suspend fun sendLaterNow(roomId: Long, id: Long) {
+        val l = later.firstOrNull { it.first == roomId && it.second.id == id }?.second ?: error("That message is gone")
+        later.removeAll { it.second.id == id }
+        sendText(roomId, l.text, null)
+        laterCount(roomId)
+    }
+
+    override suspend fun deleteLater(roomId: Long, id: Long) {
+        later.removeAll { it.first == roomId && it.second.id == id }
+        laterCount(roomId)
     }
 
     private fun update(roomId: Long, how: (Room) -> Room) {

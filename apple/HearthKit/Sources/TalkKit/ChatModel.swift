@@ -126,6 +126,7 @@ public final class ChatModel {
 
     /// The chat was opened: read up to its newest, then fetched from Hearth.
     public func opened() async {
+        if let name = try? await talk.timeZone(), !name.isEmpty, let z = TimeZone(identifier: name) { zone = z }
         do {
             try await talk.markRead(roomId: roomId)
             try await talk.syncRoom(roomId: roomId)
@@ -179,6 +180,37 @@ public final class ChatModel {
             _ = try talk.sendText(roomId: roomId, text: text, replyTo: reply)
             draft = ""
             replyingTo = nil
+        }
+    }
+
+    /// Send later's sheet open over the chat (a custom time, the list).
+    public var laterSheet: LaterSheet?
+    /// When the last message scheduled goes (said once, then cleared).
+    public var scheduledFor: Date?
+    /// Send later's time zone: the person's (Hearth's Settings, as the
+    /// web's), the device's until it is known or when none is set.
+    public private(set) var zone: TimeZone = .current
+    /// A calendar in ``zone``, for Send later's times.
+    public var laterCalendar: Calendar {
+        var c = Calendar.current
+        c.timeZone = zone
+        return c
+    }
+
+    /// Has Hearth send the draft at `at` (sealed now, by the core); the
+    /// field empties at once and takes the words back on a refusal.
+    public func schedule(at: Date) async {
+        let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, editing == nil else { return }
+        draft = ""
+        replyingTo = nil
+        do {
+            let l = try await talk.schedule(roomId: roomId, text: text, atMs: Int64(at.timeIntervalSince1970 * 1000), thread: 0)
+            scheduledFor = Date(timeIntervalSince1970: Double(l.atMs) / 1000)
+            chat = try? talk.room(id: roomId)
+        } catch {
+            draft = text
+            self.error = CoreErrors.message(error)
         }
     }
 

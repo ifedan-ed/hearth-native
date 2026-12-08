@@ -893,6 +893,8 @@ impl State {
                 }
                 (204, Value::Null)
             }
+            // The person's time zone (Settings): Send later's times.
+            (Method::Get, "/api/v1/me/timezone") if signed_in => (200, json!({"timeZone": "Africa/Lagos"})),
             (Method::Get, "/api/v1/apps/native") => {
                 (200, json!({"api": 1, "minBuild": {"ios": 0, "macos": 0, "android": 0}}))
             }

@@ -201,6 +201,39 @@ final class TalkUITests: XCTestCase {
         press("details.done")
     }
 
+    /// Send later: Send held, a time from its menu, the chat's scheduled
+    /// messages from its details, one changed and then sent at once.
+    func testSendLater() throws {
+        openAda()
+        press("composer.field")
+        element("composer.field").typeText("Happy birthday!")
+        element("composer.send").press(forDuration: 1.2)
+        let preset = app.buttons["later.preset"].firstMatch
+        XCTAssertTrue(preset.waitForExistence(timeout: 5), "Send later's times")
+        shot("later", "01-menu")
+        preset.tap()
+        wait("later.scheduled")
+        shot("later", "02-scheduled")
+        press("chat.title")
+        wait("details.scheduled")
+        press("details.scheduled")
+        wait("later.item")
+        shot("later", "03-list")
+        press("later.item")
+        wait("later.text")
+        let text = element("later.text")
+        text.tap()
+        text.press(forDuration: 1.0)
+        if app.menuItems["Select All"].waitForExistence(timeout: 2) { app.menuItems["Select All"].tap() }
+        text.typeText("Happy birthday, Ada!")
+        shot("later", "04-edit")
+        press("later.save")
+        XCTAssertTrue(app.staticTexts["Happy birthday, Ada!"].waitForExistence(timeout: 5), "the words changed")
+        press("later.item")
+        press("later.now")
+        XCTAssertTrue(app.staticTexts["No scheduled messages"].waitForExistence(timeout: 5), "sent, gone from the list")
+    }
+
     /// A context menu's action, scrolled to when the menu is longer than
     /// the screen (the largest text sizes).
     private func menuButton(_ name: String) -> XCUIElement {

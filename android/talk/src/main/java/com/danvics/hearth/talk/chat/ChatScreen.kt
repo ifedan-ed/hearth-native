@@ -7,6 +7,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
@@ -123,6 +124,9 @@ fun ChatScreen(
     val recorder = remember { VoiceRecorder(context) }
     val playing by player.playing.collectAsState()
     var acting by remember { mutableStateOf<Message?>(null) }
+    var laterMenu by remember { mutableStateOf(false) }
+    var laterCustom by remember { mutableStateOf(false) }
+    var laterList by remember { mutableStateOf(false) }
     var forwarding by remember { mutableStateOf<Message?>(null) }
     // A note playing stops when the chat goes.
     androidx.compose.runtime.DisposableEffect(Unit) { onDispose { player.stop() } }
@@ -220,7 +224,7 @@ fun ChatScreen(
             ui.replyTo?.let { ReplyBar(it) { model.replyTo(null) } }
             Composer(ui.draft, model::setDraft, model::send, onAttach, onCamera, recorder, onVoice = { n ->
                 model.sendVoice(n.file.path, n.durationMs, n.waveform)
-            })
+            }, onSendLater = if (ui.editing == null) ({ laterMenu = true }) else null)
         }
         ui.viewing?.let { Viewer(it, actions) { model.view(null) } }
         if (ui.finding != null && ui.found.isNotEmpty()) {
@@ -231,7 +235,7 @@ fun ChatScreen(
                 DetailsModel(model.talkService, model.roomId)
             }
             DetailsScreen(detailsModel, pictures, onView = { m -> model.showDetails(false); model.view(m) }, onLeft = { model.showDetails(false); onBack() },
-                onClose = { model.showDetails(false) })
+                onClose = { model.showDetails(false) }, onScheduled = { model.showDetails(false); laterList = true })
         }
         ui.thread?.let { root ->
             val threadModel: ThreadModel = androidx.lifecycle.viewmodel.compose.viewModel(key = "thread-${model.roomId}-${root.key}") {
@@ -239,6 +243,31 @@ fun ChatScreen(
             }
             ThreadScreen(threadModel, ui.room?.name.orEmpty(), actions, times) { model.openThread(null) }
         }
+    }
+
+    // Send later: the menu, a custom time, the chat's scheduled messages.
+    if (laterMenu) {
+        ModalBottomSheet(onDismissRequest = { laterMenu = false }, containerColor = c.low) {
+            SendLaterMenu(ui.zone, ui.room?.scheduled ?: 0, onPick = { at -> laterMenu = false; model.schedule(at) },
+                onCustom = { laterMenu = false; laterCustom = true }, onList = { laterMenu = false; laterList = true })
+        }
+    }
+    if (laterCustom) LaterTimeDialog(ui.zone, null, onPick = { at -> laterCustom = false; model.schedule(at) }, onDismiss = { laterCustom = false })
+    if (laterList) {
+        val laterModel: LaterModel = androidx.lifecycle.viewmodel.compose.viewModel(key = "later-${model.roomId}") {
+            LaterModel(model.talkService, model.roomId)
+        }
+        ModalBottomSheet(onDismissRequest = { laterList = false }, containerColor = c.low) { ScheduledList(laterModel, ui.zone) }
+    }
+    val laterContext = LocalContext.current
+    LaunchedEffect(ui.laterNote) {
+        val note = ui.laterNote ?: return@LaunchedEffect
+        val said = when (note) {
+            is LaterNote.Scheduled -> laterContext.getString(R.string.scheduled_for, laterWhen(note.atMs, ui.zone))
+            is LaterNote.Failed -> laterContext.getString(R.string.not_scheduled, note.message)
+        }
+        android.widget.Toast.makeText(laterContext, said, android.widget.Toast.LENGTH_SHORT).show()
+        model.laterNoted()
     }
 
     acting?.let { m ->
@@ -510,6 +539,7 @@ private fun ReplyBar(m: Message, onCancel: () -> Unit) {
 private fun Composer(
     draft: String, onDraft: (String) -> Unit, onSend: () -> Unit, onAttach: () -> Unit, onCamera: () -> Unit,
     recorder: VoiceRecorder, onVoice: (com.danvics.hearth.talk.platform.VoiceNote) -> Unit,
+    onSendLater: (() -> Unit)? = null,
 ) {
     val c = talkColours
     val context = LocalContext.current
@@ -549,7 +579,9 @@ private fun Composer(
             Modifier.padding(start = 4.dp).size(44.dp).clip(CircleShape).background(if (recording) MaterialTheme.colorScheme.error else c.accentFill)
                 .testTag(if (sending) "send" else "mic")
                 .then(
-                    if (sending) Modifier.clickable(onClick = onSend)
+                    // A long press on Send offers Send later.
+                    if (sending) Modifier.combinedClickable(onClick = onSend, onLongClick = onSendLater,
+                        onLongClickLabel = onSendLater?.let { stringResource(R.string.send_later) })
                     else Modifier.pointerInput(Unit) {
                         awaitEachGesture {
                             awaitFirstDown()

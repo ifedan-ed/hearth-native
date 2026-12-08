@@ -29,6 +29,9 @@ public final class FakeTalk: TalkService, @unchecked Sendable {
     private var pinned: [Int64: [(key: String, at: Int64)]] = [:]
     /// People added to a sample chat (beyond its peer).
     private var added: [Int64: [Person]] = [:]
+    /// Messages to send later per room.
+    private var later: [Int64: [LaterMessage]] = [:]
+    private var nextLater: Int64 = 0
     /// Thread replies by their root's key.
     private var replies: [String: [ChatMessage]] = [:]
     private var nextKey = 1000
@@ -261,6 +264,52 @@ public final class FakeTalk: TalkService, @unchecked Sendable {
     }
 
     public func draftReply(roomId: Int64, key: String) async throws -> String { "Sounds good, see you then." }
+
+    // Messages to send later, kept here as Hearth would keep them.
+    public func timeZone() async throws -> String { "" }
+    public func schedule(roomId: Int64, text: String, atMs: Int64, thread: Int64) async throws -> LaterMessage {
+        let l = lock.withLock { () -> LaterMessage in
+            nextLater += 1
+            let l = LaterMessage(id: nextLater, atMs: atMs, text: text, thread: thread)
+            later[roomId, default: []].append(l)
+            return l
+        }
+        laterCount(roomId)
+        return l
+    }
+
+    public func scheduled(roomId: Int64) async throws -> [LaterMessage] {
+        lock.withLock { (later[roomId] ?? []).sorted { $0.atMs < $1.atMs } }
+    }
+
+    public func editLater(roomId: Int64, id: Int64, text: String?, atMs: Int64?) async throws {
+        try lock.withLock {
+            guard let i = later[roomId]?.firstIndex(where: { $0.id == id }), let l = later[roomId]?[i] else { throw FakeTalkError.unsupported }
+            later[roomId]?[i] = LaterMessage(id: l.id, atMs: atMs ?? l.atMs, text: text ?? l.text, thread: l.thread)
+        }
+        laterCount(roomId)
+    }
+
+    public func sendLaterNow(roomId: Int64, id: Int64) async throws {
+        let l = try lock.withLock { () -> LaterMessage in
+            guard let l = later[roomId]?.first(where: { $0.id == id }) else { throw FakeTalkError.unsupported }
+            later[roomId]?.removeAll { $0.id == id }
+            return l
+        }
+        _ = try sendText(roomId: roomId, text: l.text, replyTo: nil)
+        laterCount(roomId)
+    }
+
+    public func deleteLater(roomId: Int64, id: Int64) async throws {
+        lock.withLock { later[roomId]?.removeAll { $0.id == id } }
+        laterCount(roomId)
+    }
+
+    private func laterCount(_ roomId: Int64) {
+        lock.withLock { chats[roomId] = chats[roomId]?.with(scheduled: UInt32(later[roomId]?.count ?? 0)) }
+        events.yield(.roomsChanged)
+        events.yield(.roomChanged(roomId))
+    }
 
     public func leave(roomId: Int64) async throws {
         try lock.withLock {

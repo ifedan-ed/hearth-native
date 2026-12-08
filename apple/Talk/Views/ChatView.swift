@@ -22,6 +22,8 @@ struct ChatView: View {
     @State private var deleting: ChatMessage?
     @State private var forwardingSelected = false
     @State private var showingDetails = false
+    /// Details' Scheduled messages: the list opens once details closed.
+    @State private var listAfterDetails = false
     @Environment(\.dismiss) private var close
     @State private var deletingSelected = false
 
@@ -45,9 +47,34 @@ struct ChatView: View {
                     }
                 }
             }
-            .sheet(isPresented: $showingDetails) {
+            .sheet(isPresented: $showingDetails, onDismiss: {
+                if listAfterDetails { listAfterDetails = false; chat.laterSheet = .list }
+            }) {
                 if let talk = app.talk {
-                    DetailsView(model: DetailsModel(talk: talk, roomId: chat.roomId)) { close() }
+                    DetailsView(model: DetailsModel(talk: talk, roomId: chat.roomId), left: { close() },
+                                scheduled: { listAfterDetails = true; showingDetails = false })
+                }
+            }
+            .sheet(item: Bindable(chat).laterSheet) { sheet in
+                switch sheet {
+                case .custom: LaterTimeSheet(zone: chat.zone) { at in Task { await chat.schedule(at: at) } }
+                case .list:
+                    if let talk = app.talk { ScheduledSheet(model: LaterModel(talk: talk, roomId: chat.roomId), zone: chat.zone) }
+                }
+            }
+            // "Scheduled for ..." for a moment after Send later.
+            .overlay(alignment: .top) {
+                if let at = chat.scheduledFor {
+                    Text("Scheduled for \(at.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened, timeZone: chat.zone)))")
+                        .font(.subheadline)
+                        .padding(.horizontal, 14).padding(.vertical, 8)
+                        .glassEffect(.regular, in: Capsule())
+                        .padding(.top, 8)
+                        .accessibilityIdentifier("later.scheduled")
+                        .task(id: at) {
+                            try? await Task.sleep(for: .seconds(3))
+                            chat.scheduledFor = nil
+                        }
                 }
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {

@@ -15,6 +15,7 @@ import com.danvics.hearth.core.TalkMessage
 import com.danvics.hearth.core.TalkObserver
 import com.danvics.hearth.core.TalkPerson
 import com.danvics.hearth.core.TalkPreview
+import com.danvics.hearth.core.TalkLater
 import com.danvics.hearth.core.TalkRoom
 import com.danvics.hearth.core.TalkRoomKind
 import com.danvics.hearth.core.TalkStatus
@@ -131,6 +132,12 @@ class CoreTalk private constructor(private val talk: TalkInterface, private val 
     ).map { it.app() }
     override fun find(roomId: Long, query: String) = read("find", emptyList()) { talk.find(roomId, query).map { it.app() } }
     override suspend fun draftReply(roomId: Long, key: String) = talk.draftReply(roomId, key)
+    override suspend fun schedule(roomId: Long, text: String, atMs: Long, thread: Long) = talk.schedule(roomId, text, atMs, thread).app()
+    override suspend fun timeZone() = talk.timeZone()
+    override suspend fun scheduled(roomId: Long) = talk.scheduled(roomId).map { it.app() }
+    override suspend fun editLater(roomId: Long, id: Long, text: String?, atMs: Long?) = talk.editLater(roomId, id, text, atMs)
+    override suspend fun sendLaterNow(roomId: Long, id: Long) = talk.sendLaterNow(roomId, id)
+    override suspend fun deleteLater(roomId: Long, id: Long) = talk.deleteLater(roomId, id)
     override suspend fun leave(roomId: Long) = talk.leave(roomId)
 
     override suspend fun people(query: String) = talk.people(query).map { it.app() }
@@ -188,8 +195,10 @@ private fun TalkPreview.app() = Preview(senderName, own, kind.app(), text, durat
 private fun TalkRoom.app() = Room(
     id, when (kind) { TalkRoomKind.DIRECT -> RoomKind.Direct; TalkRoomKind.GROUP -> RoomKind.Group; TalkRoomKind.OWN -> RoomKind.Own },
     name, picture, peer?.app(), last?.app(), lastAtMs, unread.toInt(), pinned, muted, typing, online, call?.app(), members.toInt(),
-    standard, copilot,
+    standard, copilot, scheduled.toInt(),
 )
+
+private fun TalkLater.app() = Later(id, atMs, stale, text, thread)
 
 private fun TalkMedia.app() = Media(mime, name, size, width.toInt(), height.toInt())
 

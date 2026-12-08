@@ -88,6 +88,18 @@ public protocol TalkService: AnyObject, Sendable {
     /// The Copilot's draft of a reply to a message; nothing is sent.
     func draftReply(roomId: Int64, key: String) async throws -> String
 
+    // MARK: Messages to send later (sealed now, sent by Hearth at the time)
+
+    /// The person's time zone from Hearth's Settings ("" for none).
+    func timeZone() async throws -> String
+    func schedule(roomId: Int64, text: String, atMs: Int64, thread: Int64) async throws -> LaterMessage
+    /// The chat's messages to send later, soonest first.
+    func scheduled(roomId: Int64) async throws -> [LaterMessage]
+    /// New words, a new time, or both.
+    func editLater(roomId: Int64, id: Int64, text: String?, atMs: Int64?) async throws
+    func sendLaterNow(roomId: Int64, id: Int64) async throws
+    func deleteLater(roomId: Int64, id: Int64) async throws
+
     // MARK: Pins (messages pinned for everyone in the chat)
 
     /// The chat's pins from the device, the newest pin first.

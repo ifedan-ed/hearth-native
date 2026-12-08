@@ -1039,6 +1039,12 @@ impl Talk {
         Ok(self.check(self.inner.schedule(room_id, &text, at_ms, thread).await)?.into())
     }
 
+    /// The person's time zone from Hearth's Settings (IANA name; "" for
+    /// none: the device's is used).
+    pub async fn time_zone(&self) -> Result<String, CoreError> {
+        self.check(self.inner.time_zone().await)
+    }
+
     /// The person's messages to send later in a chat, soonest first.
     pub async fn scheduled(&self, room_id: i64) -> Result<Vec<TalkLater>, CoreError> {
         Ok(self.check(self.inner.scheduled(room_id).await)?.into_iter().map(Into::into).collect())

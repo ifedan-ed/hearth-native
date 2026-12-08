@@ -70,7 +70,18 @@ data class ChatUi(
     val found: List<Message> = emptyList(),
     /** The chat's details are open over it. */
     val details: Boolean = false,
+    /** What Send later came to, said once: when it goes, or why not. */
+    val laterNote: LaterNote? = null,
+    /** Send later's time zone: the person's (Hearth's Settings, as the
+     *  web's), the device's until it is known or when none is set. */
+    val zone: java.time.ZoneId = java.time.ZoneId.systemDefault(),
 )
+
+/** Send later's outcome, for the screen to say. */
+sealed interface LaterNote {
+    data class Scheduled(val atMs: Long) : LaterNote
+    data class Failed(val message: String) : LaterNote
+}
 
 /**
  * One chat: its last messages from the store at once (budget: 50 in
@@ -107,6 +118,11 @@ class ChatModel(
         }
         viewModelScope.launch { runCatching { talk.syncRoom(roomId) } }
         viewModelScope.launch { runCatching { talk.syncPins(roomId) } }
+        viewModelScope.launch {
+            val name = runCatching { talk.timeZone() }.getOrNull().orEmpty()
+            val zone = name.takeIf { it.isNotBlank() }?.let { runCatching { java.time.ZoneId.of(it) }.getOrNull() }
+            if (zone != null) state.update { it.copy(zone = zone) }
+        }
     }
 
     fun setDraft(text: String) {
@@ -130,6 +146,22 @@ class ChatModel(
         state.update { it.copy(draft = "", replyTo = null, editing = null) }
         reload()
     }
+
+    /** Has Hearth send the field's words at [atMs] (sealed now, by the
+     *  core); the field empties at once, and takes the words back on a
+     *  refusal. */
+    fun schedule(atMs: Long) {
+        val text = state.value.draft.trim()
+        if (text.isEmpty() || state.value.editing != null) return
+        state.update { it.copy(draft = "", replyTo = null) }
+        viewModelScope.launch {
+            runCatching { talk.schedule(roomId, text, atMs) }
+                .onSuccess { l -> state.update { it.copy(laterNote = LaterNote.Scheduled(l.atMs)) } }
+                .onFailure { e -> state.update { it.copy(draft = text, laterNote = LaterNote.Failed(e.message.orEmpty())) } }
+        }
+    }
+
+    fun laterNoted() = state.update { it.copy(laterNote = null) }
 
     /** Puts one's own message's words in the field to change them. */
     fun edit(m: Message) {

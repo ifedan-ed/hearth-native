@@ -13,6 +13,8 @@ struct DetailsView: View {
     @State var model: DetailsModel
     /// The group was left: the chat closes too.
     let left: () -> Void
+    /// Scheduled messages chosen: the chat opens its list.
+    var scheduled: () -> Void = {}
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colours) private var colours
     @State private var name = ""
@@ -41,6 +43,13 @@ struct DetailsView: View {
                     Section {
                         Toggle("Mute", isOn: Binding(get: { chat.muted }, set: { on in Task { await model.setMuted(on) } }))
                             .accessibilityIdentifier("details.mute")
+                        if chat.scheduled > 0 {
+                            Button(action: scheduled) {
+                                LabeledContent("Scheduled messages", value: "\(chat.scheduled)")
+                            }
+                            .foregroundStyle(.primary)
+                            .accessibilityIdentifier("details.scheduled")
+                        }
                         if chat.kind == .group {
                             HStack {
                                 TextField("Name", text: $name).accessibilityIdentifier("details.nameField")

@@ -82,6 +82,16 @@ interface TalkService {
     /** The Copilot's draft of a reply to a message; nothing is sent. */
     suspend fun draftReply(roomId: Long, key: String): String
 
+    // Messages to send later: sealed now, sent by Hearth at the time.
+    /** The person's time zone from Hearth's Settings ("" for none). */
+    suspend fun timeZone(): String
+    suspend fun schedule(roomId: Long, text: String, atMs: Long, thread: Long = 0): Later
+    suspend fun scheduled(roomId: Long): List<Later>
+    /** New words, a new time, or both. */
+    suspend fun editLater(roomId: Long, id: Long, text: String?, atMs: Long?)
+    suspend fun sendLaterNow(roomId: Long, id: Long)
+    suspend fun deleteLater(roomId: Long, id: Long)
+
     // Threads: a message's replies.
     /** The root first, then its replies, sends still waiting last. */
     fun thread(roomId: Long, rootKey: String): List<Message>

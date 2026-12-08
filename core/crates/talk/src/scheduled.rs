@@ -66,6 +66,14 @@ impl Talk {
         Ok(Later { id: got.id, at_ms: crate::ms(&got.at), stale: false, text: text.to_string(), thread })
     }
 
+    /// The person's time zone as Hearth's Settings keep it (an IANA name;
+    /// "" when none is set, and the device's zone is used). Send later's
+    /// times are worked out in it, as the web's are, so "tomorrow at 9:00"
+    /// is the same moment on every device.
+    pub async fn time_zone(&self) -> Result<String> {
+        Ok(self.api.me_timezone().await?.time_zone)
+    }
+
     /// The person's messages to send later in a room, soonest first.
     pub async fn scheduled(&self, room: i64) -> Result<Vec<Later>> {
         Ok(self.held_later(room).await?.into_iter().map(|h| h.later).collect())

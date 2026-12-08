@@ -77,7 +77,15 @@ data class Room(
     /** The Copilot is in the chat (a Standard chat's messages then offer
      *  its draft of a reply). */
     val copilot: Boolean = false,
+    /** The person's messages to send later in the chat. */
+    val scheduled: Int = 0,
 )
+
+/** One of the person's messages to send later: Hearth sends it at [atMs]
+ *  (sealed by this device when written). [stale]: the chat's keys moved
+ *  on, and the core seals it again by itself. [thread]: the thread's root
+ *  seq it replies in, 0 for the chat. */
+data class Later(val id: Long, val atMs: Long, val stale: Boolean, val text: String, val thread: Long = 0)
 
 /** An attachment's description; the bytes come from TalkService.attachment. */
 data class Media(val mime: String, val name: String, val size: Long, val width: Int, val height: Int)
