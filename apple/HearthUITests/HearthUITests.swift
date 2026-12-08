@@ -583,6 +583,47 @@ final class HearthUITests: XCTestCase {
         _ = standinCall("POST", "/standin/copilot", #"{"delay_ms":25}"#)
     }
 
+    /// An SVG the Copilot writes as a file: its card shows the drawing,
+    /// never its code, a tap shows it larger; confirmed, Open opens the
+    /// file over its folder in Files, never the file as a folder ("That
+    /// is not a folder", build 24).
+    func testCopilotDrawingOpens() throws {
+        try requireStandin()
+        continueAfterFailure = true
+        launch(reset: true)
+        signIn("demo", "demo")
+        wait("home")
+        tap("copilot.open")
+        ask("Draw an svg of the plan")
+        find("copilot.proposal.drawing")
+        XCTAssertFalse(app.staticTexts.containing(NSPredicate(format: "label CONTAINS '<svg'")).firstMatch.exists,
+                       "the drawing's code is on the card")
+        shot("drawing", "01-card")
+        tap("copilot.proposal.drawing")
+        // The sheet's own Close (the Copilot's screen has one too).
+        wait("copilot.proposal.drawing.close")
+        Thread.sleep(forTimeInterval: 1)
+        shot("drawing", "02-larger")
+        tap("copilot.proposal.drawing.close")
+        XCTAssertTrue(element("copilot.proposal.drawing.close").waitForNonExistence(timeout: 10), "the larger drawing stayed")
+        find("copilot.confirm")
+        tap("copilot.confirm")
+        find("copilot.proposal.open")
+        shot("drawing", "03-done")
+        tap("copilot.proposal.open")
+        // Files, at Documents, with the file opened over it.
+        XCTAssertTrue(element("copilot.field").waitForNonExistence(timeout: 10), "the Copilot stayed over Files")
+        Thread.sleep(forTimeInterval: 3)
+        shot("drawing", "04-opened", query: false)
+        XCTAssertFalse(app.staticTexts["That is not a folder"].exists, "Open treated the file as a folder")
+        #if os(iOS)
+        closePreview(signedInAgain: false)
+        // Below the fold at the largest text.
+        find("file.Sketch.svg")
+        shot("drawing", "05-its-folder")
+        #endif
+    }
+
     /// A finished answer selected in place as in any iOS text, on the
     /// stand-in's long answer (core/crates/copilot/tests/fixtures/
     /// long-answer.md): a long press selects a word, a press and a drag

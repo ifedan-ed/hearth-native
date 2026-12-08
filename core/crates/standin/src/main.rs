@@ -267,6 +267,10 @@ fn handle(shared: &Mutex<State>, mut req: Request) {
             let ask: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
             match state.copilot.script(url.path(), &ask) {
                 Some(Ok(script)) => {
+                    // What a confirmed proposal wrote becomes a file.
+                    for (path, bytes) in std::mem::take(&mut state.copilot.written) {
+                        state.tree.put(&path, bytes);
+                    }
                     let delay = state.copilot.delay_ms;
                     drop(state);
                     stream_script(req, &script, delay, |sent| {

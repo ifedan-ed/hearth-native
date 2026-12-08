@@ -129,8 +129,11 @@ private struct PictureBody: View {
             Group {
                 if let path { PictureFile(path: path) } else { Color.clear }
             }
+            // An SVG's web view takes no touch: the press is the button's.
+            .allowsHitTesting(false)
             .aspectRatio(ratio, contentMode: .fit)
             .clipShape(RoundedRectangle(cornerRadius: 12))
+            .contentShape(RoundedRectangle(cornerRadius: 12))
         }
         .buttonStyle(.plain)
         .accessibilityLabel(card.title)
@@ -535,18 +538,61 @@ struct ProposalCardView: View {
                 MdBlocksView(blocks: copilotMarkdown(text: f.value), actions: MdActions(cite: { _ in }, link: link))
             } else if f.label == "Changes", ["edit_file", "edit_space_page"].contains(proposal.tool) {
                 Diff(text: f.value)
-            } else if f.label == "Drawing", proposal.tool == "write_svg" {
-                IsolatedWeb(html: drawing(f.value), picture: true)
-                    .aspectRatio(4 / 3, contentMode: .fit)
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
-                    .accessibilityLabel("The drawing")
+            } else if f.picture {
+                ProposalDrawing(svg: f.value, label: f.label)
             } else {
                 Text(f.value).font(.subheadline).textSelection(.enabled)
             }
         }
     }
+}
 
-    private func drawing(_ svg: String) -> String {
+/// A drawing on a proposal (an SVG Hearth cleaned: write_svg's, or one
+/// create_file writes): the picture in the isolated web view, never its
+/// text; a tap shows it larger.
+private struct ProposalDrawing: View {
+    let svg: String
+    let label: String
+    @State private var big = false
+
+    var body: some View {
+        let page = Self.page(svg)
+        Button { big = true } label: {
+            // The web view takes no touch: the press is the button's (a
+            // UIKit view under the label kept the tap from it).
+            IsolatedWeb(html: page, picture: true)
+                .allowsHitTesting(false)
+                .aspectRatio(4 / 3, contentMode: .fit)
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+                .contentShape(RoundedRectangle(cornerRadius: 12))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+        .accessibilityIdentifier("copilot.proposal.drawing")
+        .sheet(isPresented: $big) {
+            NavigationStack {
+                IsolatedWeb(html: page, picture: true)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .padding()
+                    .navigationTitle(label)
+                    #if os(iOS)
+                    .navigationBarTitleDisplayMode(.inline)
+                    #endif
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Close") { big = false }.accessibilityIdentifier("copilot.proposal.drawing.close")
+                        }
+                    }
+            }
+            #if os(macOS)
+            .frame(minWidth: 640, minHeight: 480)
+            #endif
+        }
+    }
+
+    /// A page holding the drawing as a picture (an <img>: none of its
+    /// scripts run), fitted to the frame.
+    static func page(_ svg: String) -> String {
         let b64 = Data(svg.utf8).base64EncodedString()
         return """
             <!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">\

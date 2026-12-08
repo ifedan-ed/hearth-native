@@ -650,6 +650,9 @@ pub struct CopilotField {
     pub value: String,
     /// A document's Markdown, drawn formatted at the card's width.
     pub markdown: bool,
+    /// An SVG drawing Hearth cleaned, drawn as a picture (the isolated
+    /// web view), never as text.
+    pub picture: bool,
 }
 
 /// A proposal waiting for the person.
@@ -753,7 +756,7 @@ fn part_out(p: Part) -> CopilotPart {
                 fields: a
                     .fields
                     .into_iter()
-                    .map(|f| CopilotField { label: f.label, value: f.value, markdown: f.markdown })
+                    .map(|f| CopilotField { label: f.label, value: f.value, markdown: f.markdown, picture: f.picture })
                     .collect(),
                 result: a.result,
                 link: a.link,
