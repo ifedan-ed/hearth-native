@@ -143,7 +143,8 @@ pub fn presentation(v: &PresentationView) -> Made {
         version: s.and_then(|s| s.version.clone()).unwrap_or_default(),
         detail: String::new(),
     };
-    let mut parts: Vec<MadePart> = v.outline.iter().enumerate().map(|(i, l)| slide(&l.title, v.slides.get(i))).collect();
+    let mut parts: Vec<MadePart> =
+        v.outline.iter().enumerate().map(|(i, l)| slide(&l.title, v.slides.get(i))).collect();
     if v.slides.len() > v.outline.len() {
         parts.push(slide("Sources", v.slides.last()));
     }
@@ -372,4 +373,78 @@ pub fn file_name(name: &str) -> String {
     let n: String = name.chars().map(|c| if c == '/' || c == '\\' || c.is_control() { '-' } else { c }).collect();
     let n = n.trim().trim_start_matches('.').to_string();
     if n.is_empty() { "Copilot".into() } else { n }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn deck(status: &str, outline: usize, slides: Vec<types::SlideState>) -> PresentationView {
+        PresentationView {
+            status: status.into(),
+            title: "Harbour".into(),
+            outline: (0..outline)
+                .map(|i| types::OutlineLine { kind: "bullets".into(), title: format!("Slide {i}") })
+                .collect(),
+            slides,
+            mine: true,
+            ..Default::default()
+        }
+    }
+
+    fn slide(ready: bool) -> types::SlideState {
+        types::SlideState { ready, version: Some("v1".into()), ..Default::default() }
+    }
+
+    #[test]
+    fn a_presentation_says_how_far_it_is_as_the_web_does() {
+        assert_eq!(presentation(&deck("building", 0, vec![])).line, "Planning");
+        let mut pending = slide(false);
+        pending.picture = Some("pending".into());
+        let m = presentation(&deck("building", 3, vec![slide(true), pending]));
+        assert_eq!(m.line, "1 of 3 written · 1 picture being made");
+        assert_eq!(m.parts.len(), 3);
+        assert!(m.parts[0].ready && !m.parts[2].ready);
+        // Done, one shortened, with a sources slide after the outline.
+        let mut cut = slide(true);
+        cut.trimmed = Some(true);
+        let mut sources = slide(true);
+        sources.sources = Some(true);
+        let m = presentation(&deck("done", 2, vec![slide(true), cut, sources]));
+        assert_eq!(m.line, "3 slides · 1 shortened to fit");
+        assert_eq!(m.parts.last().unwrap().title, "Sources");
+        let mut failed = deck("failed", 0, vec![]);
+        failed.error = Some("Out of time".into());
+        assert_eq!(presentation(&failed).line, "Out of time");
+    }
+
+    #[test]
+    fn a_report_and_an_infographic_say_how_far_they_are() {
+        let section = |ready: bool, tables: i64| types::ReportSection {
+            heading: "Costs".into(),
+            ready,
+            tables: Some(tables),
+            lead: Some("What it costs.".into()),
+            ..Default::default()
+        };
+        let r = ReportView { status: "building".into(), sections: vec![section(true, 2), section(false, 0)], ..Default::default() };
+        let m = report(&r);
+        assert_eq!(m.line, "1 of 2 written");
+        assert_eq!(m.parts[0].detail, "What it costs. · 2 tables");
+        assert_eq!(m.parts[1].detail, "Being written");
+        let i = InfographicView { status: "building".into(), sections: vec!["a".into(), "b".into()], written: 2, ..Default::default() };
+        assert_eq!(infographic(&i).line, "Laying out");
+        let i = InfographicView { status: "done".into(), sections: vec!["a".into()], trimmed: Some(2), ..i };
+        assert_eq!(infographic(&i).line, "1 section · 2 left out to fit");
+    }
+
+    #[test]
+    fn a_download_is_named_safely_and_a_picture_by_its_bytes() {
+        assert_eq!(file_name("../Plans/2026"), "-Plans-2026");
+        assert_eq!(file_name("  "), "Copilot");
+        assert_eq!(picture_ext(b"\x89PNG\r\n"), "png");
+        assert_eq!(picture_ext(&[0xff, 0xd8, 0xff, 0xe0]), "jpg");
+        assert_eq!(picture_ext(b"RIFF\0\0\0\0WEBPVP8 "), "webp");
+        assert_eq!(picture_ext(b"<svg xmlns"), "svg");
+    }
 }

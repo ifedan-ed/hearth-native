@@ -9,9 +9,9 @@
 
 use super::{CoreError, Hearth};
 use hearth_core_api::Client;
-use hearth_core_copilot::markdown::{Block, BlockKind, Span};
 use hearth_core_copilot::chats::{Change, Show};
 use hearth_core_copilot::made::{MadeKind, Saved};
+use hearth_core_copilot::markdown::{Block, BlockKind, Span};
 use hearth_core_copilot::run::{Ask, Place, Question, Snapshot};
 use hearth_core_copilot::view::{self, Part, Position, ResultKind, StepIcon, SummaryRow};
 use hearth_core_copilot::{self as core_copilot, Thread};
@@ -1005,12 +1005,7 @@ impl Hearth {
 impl Copilot {
     /// A page of the chats from the device, pinned first, then newest.
     pub fn chats(&self, limit: u32, offset: u32) -> Result<Vec<CopilotChat>, CoreError> {
-        Ok(self
-            .inner
-            .chats(limit as i64, offset as i64)?
-            .into_iter()
-            .map(chat_out)
-            .collect())
+        Ok(self.inner.chats(limit as i64, offset as i64)?.into_iter().map(chat_out).collect())
     }
 
     /// How many chats are kept.
@@ -1345,7 +1340,10 @@ impl Copilot {
         let t = if chat == 0 { Thread::default() } else { self.inner.thread(chat)?.unwrap_or_default() };
         let t = Thread { id: chat, ..t };
         let at = |key: i64| {
-            t.turns.iter().position(|x| x.key == key).ok_or_else(|| CoreError::Internal { message: "no such turn".into() })
+            t.turns
+                .iter()
+                .position(|x| x.key == key)
+                .ok_or_else(|| CoreError::Internal { message: "no such turn".into() })
         };
         let (cut, place) = if q.edit != 0 {
             (at(q.edit)?, Place::Edit { message: q.edit })

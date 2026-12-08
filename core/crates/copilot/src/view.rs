@@ -465,7 +465,11 @@ pub fn turn_view(t: &Turn, sources: &[ChatSource], live: bool, error: &str) -> T
         model: r.map(|r| r.model.clone()).unwrap_or_default(),
         first_ms: r.and_then(|r| r.first_ms).unwrap_or(0),
         stopped: !live && state == "stopped",
-        failed: if !live && state == "failed" { r.and_then(|r| r.error.clone()).unwrap_or_default() } else { String::new() },
+        failed: if !live && state == "failed" {
+            r.and_then(|r| r.error.clone()).unwrap_or_default()
+        } else {
+            String::new()
+        },
         parts,
         working,
         summary,

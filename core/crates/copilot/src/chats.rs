@@ -110,8 +110,9 @@ impl Copilot {
     /// archive's instead when `archived`), from Hearth.
     pub async fn search(&self, api: &Client, words: &str, archived: bool) -> Result<Vec<Found>, Error> {
         let q = words.trim();
-        let list =
-            api.copilot_chats(Some(q).filter(|q| !q.is_empty()), None, None, Some(archived), None, Some(LISTED)).await?;
+        let list = api
+            .copilot_chats(Some(q).filter(|q| !q.is_empty()), None, None, Some(archived), None, Some(LISTED))
+            .await?;
         Ok(list
             .chats
             .iter()

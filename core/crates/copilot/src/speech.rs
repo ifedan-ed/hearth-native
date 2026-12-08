@@ -25,9 +25,12 @@ pub fn speakable(md: &str) -> String {
     for b in markdown::blocks(md, u32::MAX) {
         let line = match b.kind {
             BlockKind::Code(_) | BlockKind::Rule => continue,
-            BlockKind::Table => {
-                b.rows.iter().map(|r| r.iter().map(|c| words(c)).collect::<Vec<_>>().join(" ")).collect::<Vec<_>>().join("\n")
-            }
+            BlockKind::Table => b
+                .rows
+                .iter()
+                .map(|r| r.iter().map(|c| words(c)).collect::<Vec<_>>().join(" "))
+                .collect::<Vec<_>>()
+                .join("\n"),
             _ => words(&b.spans),
         };
         let line = squeeze(&line);
@@ -40,7 +43,11 @@ pub fn speakable(md: &str) -> String {
 
 /// Runs of spaces and tabs as one space, each line trimmed.
 fn squeeze(s: &str) -> String {
-    s.lines().map(|l| l.split_whitespace().collect::<Vec<_>>().join(" ")).filter(|l| !l.is_empty()).collect::<Vec<_>>().join("\n")
+    s.lines()
+        .map(|l| l.split_whitespace().collect::<Vec<_>>().join(" "))
+        .filter(|l| !l.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// Text cut at sentence ends (a sentence too long at a space) into pieces

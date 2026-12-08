@@ -409,7 +409,12 @@ impl Client {
     /// Sends a raw request with `body` as its JSON body and writes a 2xx
     /// answer's bytes to `dest`, as [`Client::fetch_to`]: for a call whose
     /// question is JSON and whose answer is a file (speech's audio).
-    pub async fn fetch_json_to(&self, req: &RawRequest, body: &serde_json::Value, dest: &Path) -> Result<RawAnswer, Error> {
+    pub async fn fetch_json_to(
+        &self,
+        req: &RawRequest,
+        body: &serde_json::Value,
+        dest: &Path,
+    ) -> Result<RawAnswer, Error> {
         let b = self.bulk_builder(req)?.json(body);
         self.fetch_built(b, dest, &|_| {}).await
     }
