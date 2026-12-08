@@ -41,6 +41,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -204,7 +205,8 @@ internal fun PictureFile(path: String, modifier: Modifier, description: String) 
     }
     Box(modifier.semantics { contentDescription = description }) {
         when (val d = drawn) {
-            is String -> IsolatedPage(d, Modifier.fillMaxSize(), picture = true)
+            // A web view of its own per file: it never loads anew.
+            is String -> key(path) { IsolatedPage(d, Modifier.fillMaxSize(), picture = true) }
             is ImageBitmap -> Image(d, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
             else -> Unit
         }
