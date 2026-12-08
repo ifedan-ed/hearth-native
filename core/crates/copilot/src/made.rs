@@ -427,12 +427,21 @@ mod tests {
             lead: Some("What it costs.".into()),
             ..Default::default()
         };
-        let r = ReportView { status: "building".into(), sections: vec![section(true, 2), section(false, 0)], ..Default::default() };
+        let r = ReportView {
+            status: "building".into(),
+            sections: vec![section(true, 2), section(false, 0)],
+            ..Default::default()
+        };
         let m = report(&r);
         assert_eq!(m.line, "1 of 2 written");
         assert_eq!(m.parts[0].detail, "What it costs. · 2 tables");
         assert_eq!(m.parts[1].detail, "Being written");
-        let i = InfographicView { status: "building".into(), sections: vec!["a".into(), "b".into()], written: 2, ..Default::default() };
+        let i = InfographicView {
+            status: "building".into(),
+            sections: vec!["a".into(), "b".into()],
+            written: 2,
+            ..Default::default()
+        };
         assert_eq!(infographic(&i).line, "Laying out");
         let i = InfographicView { status: "done".into(), sections: vec!["a".into()], trimmed: Some(2), ..i };
         assert_eq!(infographic(&i).line, "1 section · 2 left out to fit");

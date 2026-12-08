@@ -1,7 +1,11 @@
 // The Copilot's state for the session (plan section 7): the chats (from
-// the device at once, Hearth's list behind), the chat open with its turns,
-// the turn being written as it streams, what the next question carries
-// (the model, files attached) and the person's Show steps.
+// the device at once, Hearth's list behind) with their folders, the chat
+// open with its turns, the turn being written as it streams, what the
+// next question carries (the model, pictures, files attached, where it
+// goes: the end, after an earlier answer, a new version of a question)
+// and the person's Show steps. The history (CopilotModel+History), what
+// the Copilot made and saving (CopilotModel+Results) and read aloud
+// (CopilotAloud) are in their own files.
 //
 // A turn streams through the core (CopilotRun.next): each call hands over
 // everything that arrived since the last, so the turn is drawn once per
@@ -23,32 +27,54 @@ public final class CopilotModel {
     public static let listed: UInt32 = 200
 
     /// Before the device has the settings: off, Summary, no models.
-    public static let noPrefs = CopilotPrefs(available: false, steps: .summary, mine: "", models: [])
+    public static let noPrefs = CopilotPrefs(
+        available: false, steps: .summary, mine: "", models: [], images: false, pictures: false)
 
-    /// The chats, pinned first, then newest.
-    public private(set) var chats: [CopilotChat] = []
+    /// The chats, pinned first, then newest (a chat being deleted, while
+    /// it can be undone, left out).
+    public internal(set) var chats: [CopilotChat] = []
+    /// The chat folders, in Hearth's order.
+    public internal(set) var folders: [CopilotFolder] = []
     /// The person's settings and the models offered.
-    public private(set) var prefs: CopilotPrefs
+    public internal(set) var prefs: CopilotPrefs
     /// The chat open: its id (0: a new chat, not sent yet), nil: none.
-    public private(set) var chat: Int64?
+    public internal(set) var chat: Int64?
     /// Its title.
-    public private(set) var title = ""
+    public internal(set) var title = ""
     /// Its turns, oldest first; the one being written is the last.
-    public private(set) var turns: [CopilotTurn] = []
+    public internal(set) var turns: [CopilotTurn] = []
     /// Older turns are on Hearth.
-    public private(set) var more = false
+    public internal(set) var more = false
     /// An answer is being written from this device.
-    public private(set) var writing = false
+    public internal(set) var writing = false
     /// The model the next question goes to (empty: the person's).
     public var model = ""
+    /// Whether the image model may make pictures for the next question
+    /// (nil: the person's setting).
+    public var pictures: Bool?
     /// Files attached to the next question.
-    public private(set) var attached: [CopilotAttachment] = []
+    public internal(set) var attached: [CopilotAttachment] = []
+    /// Files being uploaded to attach, by name.
+    public internal(set) var uploading: [String] = []
+    /// Branch from here: the turn (its key) whose answer the next
+    /// question follows; nil: the chat's end.
+    public internal(set) var branching: Int64?
+    /// A question written while an answer is being written, sent when it
+    /// ends (the web's queue); the cross takes it back.
+    public internal(set) var queued: String?
+    /// A new chat's folder (0: none), for New chat in a folder's menu.
+    public internal(set) var folder: Int64 = 0
     /// The turn whose Summary is open (its key), or nil.
     public var summary: Int64?
+    /// The turn whose question is being edited in place (its key), or nil.
+    public var editing: Int64?
     /// Hearth could not be reached at the last refresh.
-    public private(set) var offline = false
+    public internal(set) var offline = false
     /// A refusal or failure in Hearth's words, shown once.
-    public private(set) var notice: String?
+    public internal(set) var notice: String?
+    /// What was just done, shown for a moment (Saved, Deleted), with its
+    /// action (Show, Undo).
+    public internal(set) var banner: CopilotBanner?
     /// The words of a question Hearth refused, given back to the field.
     public var returned: String?
 
@@ -61,29 +87,42 @@ public final class CopilotModel {
     @ObservationIgnored private var followed = 0
     /// The watch for turns made elsewhere, while a chat is open.
     @ObservationIgnored private var watching: Task<Void, Never>?
+    /// Chats deleted while Undo is offered: their deletion's task.
+    @ObservationIgnored var deleting: [Int64: Task<Void, Never>] = [:]
+    /// The banner's own clock: a newer banner replaces it.
+    @ObservationIgnored var bannerShown = 0
 
     public init(core: any CopilotProtocol, budgets: Budgets? = nil) {
         self.core = core
         self.budgets = budgets
         prefs = (try? core.prefs()) ?? Self.noPrefs
+        folders = (try? core.folders()) ?? []
         reload()
     }
 
     /// The model answering when none is chosen.
     public var effectiveModel: String { model.isEmpty ? prefs.mine : model }
 
+    /// A picture is attached and the chosen model cannot see pictures (the
+    /// composer says so, and does not send).
+    public var blind: Bool {
+        attached.contains { $0.kind == "picture" } && !(prefs.models.first { $0.name == effectiveModel }?.vision ?? true)
+    }
+
     /// Reads the chats from the device.
     public func reload() {
         let began = ContinuousClock.now
-        chats = (try? core.chats(limit: Self.listed, offset: 0)) ?? chats
+        let kept = (try? core.chats(limit: Self.listed, offset: 0)) ?? chats
+        chats = kept.filter { deleting[$0.id] == nil }
         budgets?.copilotListed(chats: chats.count, in: ContinuousClock.now - began)
     }
 
-    /// Hearth's chats and settings brought to the device.
+    /// Hearth's chats, folders and settings brought to the device.
     public func refresh() async {
         do {
             if try await core.refreshChats() { reload() }
             prefs = try await core.refreshPrefs()
+            folders = try await core.refreshFolders()
             offline = false
         } catch CoreError.Offline {
             offline = true
@@ -98,8 +137,7 @@ public final class CopilotModel {
         stopFollowing()
         watch()
         chat = id
-        summary = nil
-        attached = []
+        resetComposer()
         let kept = try? core.thread(id: id)
         title = kept?.title ?? chats.first { $0.id == id }?.title ?? ""
         show(kept)
@@ -113,15 +151,27 @@ public final class CopilotModel {
         }
     }
 
-    /// A new chat, empty until its first question.
-    public func newChat() {
+    /// A new chat, empty until its first question (in `folder`: a
+    /// project's instructions and files are told from its first question).
+    public func newChat(in folder: Int64 = 0) {
         stopFollowing()
         chat = 0
         title = ""
         turns = []
         more = false
+        resetComposer()
+        self.folder = folder
+    }
+
+    /// What belongs to the chat left behind: its Summary, attachments,
+    /// branch point, queued question.
+    private func resetComposer() {
         summary = nil
+        editing = nil
         attached = []
+        branching = nil
+        queued = nil
+        folder = 0
     }
 
     /// Back to the list (phones).
@@ -153,7 +203,7 @@ public final class CopilotModel {
         }
     }
 
-    private func show(_ t: CopilotThread?) {
+    func show(_ t: CopilotThread?) {
         turns = t?.turns ?? []
         more = t?.more ?? false
         if let t, !t.title.isEmpty { title = t.title }
@@ -165,29 +215,70 @@ public final class CopilotModel {
         do { show(try await core.older(id: id)) } catch { say(error) }
     }
 
-    /// Sends `text` in the chat open (a new chat when none is). The words
-    /// come back to the field (`returned`) when Hearth refuses them.
+    /// Sends `text` in the chat open (a new chat when none is): at the
+    /// chat's end, or after the answer Branch from here marked. While an
+    /// answer is being written it waits in the queue and goes when that
+    /// ends. The words come back to the field (`returned`) when Hearth
+    /// refuses them.
     public func send(_ text: String) {
         let q = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !q.isEmpty, !writing else { return }
+        guard !q.isEmpty, !blind else { return }
+        if writing {
+            if queued == nil { queued = q }
+            return
+        }
         if chat == nil { newChat() }
         watch()
         let id = chat ?? 0
         let files = attached
         attached = []
-        let model = self.model
+        let question = CopilotQuestion(
+            text: q, model: model, attachments: files.map(\.id), pictures: pictures,
+            folder: folder, edit: 0, after: branching ?? 0)
+        branching = nil
         start { [core] in
-            try await core.send(chat: id, text: q, model: model, attachments: files.map(\.id))
+            try await core.send(chat: id, q: question)
         } refused: { [weak self] in
             self?.attached = files
             self?.returned = q
         }
     }
 
-    /// Answers turn `key`'s question again.
-    public func again(_ key: Int64) {
+    /// Takes the queued question back (its words to the field).
+    public func unqueue() {
+        guard let q = queued else { return }
+        queued = nil
+        returned = q
+    }
+
+    /// Sends `text` as a new version of turn `key`'s question; the earlier
+    /// version stays a version away (the arrows under the question).
+    public func edit(_ key: Int64, _ text: String) {
+        let q = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let id = chat, id != 0, !q.isEmpty, !writing else { return }
+        let question = CopilotQuestion(
+            text: q, model: model, attachments: [], pictures: pictures, folder: 0, edit: key, after: 0)
+        editing = nil
+        start { [core] in try await core.send(chat: id, q: question) }
+    }
+
+    /// Edits the last question in place (the Up arrow in an empty field).
+    public func editLast() {
+        guard !writing, let t = turns.last, t.key > 0 else { return }
+        editing = t.key
+    }
+
+    /// The next question follows turn `key`'s answer (Branch from here);
+    /// nil: back to the chat's end.
+    public func branch(from key: Int64?) {
+        branching = key
+    }
+
+    /// Answers turn `key`'s question again, with `model` (nil: the
+    /// composer's; Answer with another model names one).
+    public func again(_ key: Int64, model other: String? = nil) {
         guard let id = chat else { return }
-        let model = self.model
+        let model = other ?? self.model
         start { [core] in try await core.again(chat: id, key: key, model: model) }
     }
 
@@ -203,13 +294,21 @@ public final class CopilotModel {
         start { [core] in try await core.decide(chat: id, key: key, action: action, yes: yes) }
     }
 
+    /// Shows another version of a question (`message`) or another answer
+    /// (`run`): Hearth keeps the choice, and the turns below follow it.
+    public func show(message: Int64 = 0, run: Int64 = 0) async {
+        guard let id = chat, id != 0, !writing, message != 0 || run != 0 else { return }
+        do { show(try await core.show(chat: id, message: message, run: run)) } catch { say(error) }
+    }
+
     /// Stops the answer being written; Hearth keeps what was written.
     public func stop() async {
         guard let id = chat, id != 0 else { return }
         do { try await core.stop(id: id) } catch { say(error) }
     }
 
-    /// Starts a turn and follows it to its end.
+    /// Starts a turn and follows it to its end; then the queued question
+    /// goes.
     private func start(_ open: @escaping @Sendable () async throws -> CopilotRun, refused: @escaping @MainActor () -> Void = {}) {
         guard !writing else { return }
         writing = true
@@ -232,7 +331,12 @@ public final class CopilotModel {
                 guard let self, self.followed == me else { return }
                 self.take(u)
             }
-            if let self, self.followed == me { self.writing = false }
+            guard let self, self.followed == me else { return }
+            self.writing = false
+            if let q = self.queued {
+                self.queued = nil
+                self.send(q)
+            }
         }
     }
 
@@ -247,6 +351,7 @@ public final class CopilotModel {
         let began = ContinuousClock.now
         if chat == 0, u.chat != 0 {
             chat = u.chat
+            folder = 0
             reload()
         }
         if !u.title.isEmpty { title = u.title }
@@ -261,59 +366,66 @@ public final class CopilotModel {
         onTaken()
     }
 
-    /// Attaches a file of Files (its id) to the next question.
-    public func attach(_ file: Int64) async {
-        do { attached.append(try await core.attach(file: file)) } catch { say(error) }
-    }
-
-    /// Takes an attachment off.
-    public func unattach(_ a: CopilotAttachment) async {
-        attached.removeAll { $0.id == a.id }
-        do { try await core.unattach(id: a.id) } catch { say(error) }
-    }
-
-    /// Deletes chat `id`.
-    public func delete(_ id: Int64) async {
-        chats.removeAll { $0.id == id }
-        if chat == id { close() }
-        do { try await core.delete(id: id) } catch {
-            say(error)
-            reload()
-        }
-    }
-
     /// Settings' Show steps.
     public func setSteps(_ s: CopilotSteps) async {
         prefs.steps = s
         do { prefs = try await core.setSteps(steps: s) } catch { say(error) }
     }
 
-    /// A page's HTML (the result card's page), fetched with the session.
-    public func page(_ key: String) async -> String? {
-        do { return try await core.page(key: key) } catch {
-            say(error)
-            return nil
-        }
+    /// The settings and models as the core keeps them (after Settings
+    /// changed them).
+    public func reloadPrefs() {
+        prefs = (try? core.prefs()) ?? prefs
     }
 
-    /// A picture's file on the device.
-    public func picture(_ key: String, dark: Bool) async -> String? {
-        try? await core.picture(key: key, dark: dark)
-    }
-
-    /// A presentation's, report's or infographic's state.
-    public func made(_ kind: String, _ key: String) async -> CopilotMade? {
-        try? await core.made(kind: kind, key: key)
+    /// An answer's text with its numbered sources, for Copy.
+    public func copyText(_ text: String, cited: [CopilotSource]) -> String {
+        core.answerCopy(text: text, cited: cited)
     }
 
     /// The notice was shown.
     public func noticeSeen() { notice = nil }
 
-    private func say(_ error: any Error) {
+    /// Shows a failure in its own words (read aloud's).
+    public func failed(_ words: String) { notice = words }
+
+    /// Shows `banner` for a few seconds (a newer one replaces it).
+    func tell(_ banner: CopilotBanner) {
+        self.banner = banner
+        bannerShown += 1
+        let me = bannerShown
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(banner.undo == nil ? 4 : 7))
+            if let self, self.bannerShown == me { self.banner = nil }
+        }
+    }
+
+    /// The banner was acted on or dismissed.
+    public func bannerSeen() { banner = nil }
+
+    func say(_ error: any Error) {
         if case .Offline? = error as? CoreError {
             offline = true
             return
         }
         notice = CoreErrors.message(error)
+    }
+}
+
+/// What was just done, for a moment: its words, and what its button does
+/// (a Hearth link to show what was saved, or a chat whose deletion it
+/// undoes).
+public struct CopilotBanner: Equatable, Sendable {
+    /// The words ("Saved Answer.pdf").
+    public let text: String
+    /// Show: a Hearth link (`/files/all/<path>`).
+    public let link: String?
+    /// Undo: the chat being deleted.
+    public let undo: Int64?
+
+    public init(text: String, link: String? = nil, undo: Int64? = nil) {
+        self.text = text
+        self.link = link
+        self.undo = undo
     }
 }

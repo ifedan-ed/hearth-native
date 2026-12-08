@@ -72,7 +72,14 @@ struct SettingsView: View {
                     .accessibilityIdentifier("settings.offline.remove")
             }
             if let copilot = app.copilot {
-                Section("Copilot") { ShowStepsPicker(model: copilot) }
+                Section {
+                    NavigationLink {
+                        CopilotSettingsView(chat: copilot)
+                    } label: {
+                        Label { Text("Copilot") } icon: { Image("ic_copilot") }
+                    }
+                    .accessibilityIdentifier("settings.copilot")
+                }
             }
             #if os(iOS)
             ReaderSettingsSection(core: app.core)

@@ -100,9 +100,118 @@ struct CopilotStandinTests {
         #expect(copilot.prefs.steps == .listed)
         await copilot.setSteps(.summary)
 
-        // Deleted.
-        await copilot.delete(chat)
+        // Deleted: out of the list at once, Undo brings it back; deleted
+        // again, it goes from Hearth when the app leaves.
+        copilot.delete(chat)
         #expect(copilot.chat == nil)
         #expect(copilot.chats.count == before)
+        #expect(copilot.banner?.undo == chat)
+        copilot.undoDelete(chat)
+        #expect(copilot.chats.count == before + 1)
+        copilot.delete(chat)
+        await copilot.deletePending()
+        await copilot.refresh()
+        #expect(copilot.chats.count == before)
+    }
+
+    /// Signed in as demo, the Copilot model there.
+    private func signedIn() async throws -> (AppModel, CopilotModel, Task<Void, Never>) {
+        let events = CoreEvents()
+        let (core, _) = try makeCore(MemorySecrets(), events: events)
+        let app = AppModel(core: core, events: events.stream, budgets: budgets(), links: links, store: MemoryStore())
+        let run = Task { await app.run() }
+        app.signIn.login = "demo"
+        app.signIn.password = "demo"
+        await app.signIn.submitCredentials()
+        return (app, try #require(app.copilot), run)
+    }
+
+    /// Edit, answer again, the arrows between versions and answers, a
+    /// branch from an earlier answer, a question queued while one is
+    /// answered: as the web does them.
+    @Test func versionsBranchesAndTheQueue() async throws {
+        let (_, copilot, run) = try await signedIn()
+        defer { run.cancel() }
+        copilot.newChat()
+        copilot.send("One")
+        // Asked while One is answered: it waits, then goes.
+        copilot.send("Two")
+        #expect(copilot.queued == "Two")
+        try await eventually { copilot.turns.count == 2 && !copilot.writing && copilot.queued == nil }
+        let first = copilot.turns[0].key
+        let second = copilot.turns[1].key
+
+        copilot.edit(second, "Two, again")
+        try await eventually { !copilot.writing && copilot.turns.last?.question == "Two, again" }
+        let v = try #require(copilot.turns[1].versions)
+        #expect(v.at == 2 && v.of == 2 && v.prev == second)
+        await copilot.show(message: v.prev)
+        #expect(copilot.turns[1].question == "Two")
+
+        copilot.again(first, model: "small")
+        try await eventually { !copilot.writing && copilot.turns.count == 1 }
+        let a = try #require(copilot.turns[0].answers)
+        #expect(a.of == 2)
+        await copilot.show(run: a.prev)
+        #expect(copilot.turns.count == 2)
+
+        copilot.branch(from: first)
+        #expect(copilot.branching == first)
+        copilot.send("Other")
+        #expect(copilot.branching == nil)
+        try await eventually { !copilot.writing && copilot.turns.last?.question == "Other" }
+        #expect(copilot.turns.count == 2)
+        #expect(copilot.turns[1].versions?.of == 3)
+    }
+
+    /// The history: rename, pin, a folder that is a project, move, share,
+    /// search, archive; an answer saved; a proposal confirmed.
+    @Test func historyFoldersSharingAndSaving() async throws {
+        let (_, copilot, run) = try await signedIn()
+        defer { run.cancel() }
+        copilot.newChat()
+        copilot.send("Where are the harbour plans?")
+        try await eventually { !copilot.writing && (copilot.chat ?? 0) > 0 }
+        let chat = try #require(copilot.chat)
+        await copilot.rename(chat, to: "Plans")
+        #expect(copilot.title == "Plans")
+        await copilot.pin(chat, true)
+        #expect(copilot.pinned.contains { $0.id == chat })
+        await copilot.addFolder("Garden")
+        let garden = try #require(copilot.folders.first { $0.name == "Garden" })
+        #expect(await copilot.setProject(garden.id, instructions: "Use metric units", files: []))
+        #expect(copilot.folders.first?.instructions == "Use metric units")
+        await copilot.move(chat, to: garden.id)
+        #expect(copilot.chats(in: garden.id).map(\.id) == [chat])
+        let link = try #require(await copilot.share(chat))
+        #expect(link.contains("/copilot/shared/"))
+        let found = await copilot.search("harbour")
+        #expect(found.first?.chat.id == chat)
+        #expect(CopilotSnippet.runs("Where are the <<harbour>> plans?").map(\.marked) == [false, true, false])
+
+        let turn = try #require(copilot.turns.last)
+        let saved = await copilot.saveAnswer(run: turn.run, format: "docx")
+        #expect(saved?.path.hasSuffix(".docx") == true)
+        #expect(copilot.banner?.link?.hasPrefix("/files/all/") == true)
+
+        copilot.send("Mail Sam the plan")
+        try await eventually { !copilot.writing }
+        let last = try #require(copilot.turns.last)
+        var proposal: CopilotProposal?
+        for p in last.parts { if case .proposal(let x) = p { proposal = x } }
+        let p = try #require(proposal)
+        #expect(p.state == "pending")
+        copilot.decide(last.key, action: p.id, yes: true)
+        try await eventually { !copilot.writing }
+        var state = ""
+        for part in copilot.turns.last?.parts ?? [] { if case .proposal(let x) = part { state = x.state } }
+        #expect(state == "done")
+
+        await copilot.archive(chat, true)
+        #expect(copilot.chat == nil)
+        #expect(!copilot.chats.contains { $0.id == chat })
+        #expect(await copilot.search("", archived: true).first?.chat.id == chat)
+        await copilot.removeFolder(garden.id)
+        #expect(copilot.folders.isEmpty)
     }
 }

@@ -326,22 +326,23 @@ impl Copilot {
                 }
                 (204, Value::Null)
             }
-            ("PUT", ["copilot", "folders", id, "project"]) => match self.folders.iter_mut().find(|f| f["id"] == num(id))
-            {
-                Some(f) => {
-                    f["instructions"] = body["instructions"].clone();
-                    let files: Vec<Value> = body["files"]
-                        .as_array()
-                        .into_iter()
-                        .flatten()
-                        .filter_map(Value::as_i64)
-                        .map(|i| json!({"id": i, "name": format!("file {i}"), "path": format!("/file {i}")}))
-                        .collect();
-                    f["files"] = json!(files);
-                    (200, f.clone())
+            ("PUT", ["copilot", "folders", id, "project"]) => {
+                match self.folders.iter_mut().find(|f| f["id"] == num(id)) {
+                    Some(f) => {
+                        f["instructions"] = body["instructions"].clone();
+                        let files: Vec<Value> = body["files"]
+                            .as_array()
+                            .into_iter()
+                            .flatten()
+                            .filter_map(Value::as_i64)
+                            .map(|i| json!({"id": i, "name": format!("file {i}"), "path": format!("/file {i}")}))
+                            .collect();
+                        f["files"] = json!(files);
+                        (200, f.clone())
+                    }
+                    None => not_found(),
                 }
-                None => not_found(),
-            },
+            }
             ("GET", ["me", "copilot"]) => (200, self.settings.clone()),
             ("PUT", ["me", "copilot"]) => {
                 if let Some(o) = body.as_object() {

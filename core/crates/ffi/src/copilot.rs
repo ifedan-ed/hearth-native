@@ -167,6 +167,10 @@ pub struct CopilotPrefs {
     pub mine: String,
     /// The models offered.
     pub models: Vec<CopilotModelChoice>,
+    /// An image model is offered (the composer's Make pictures switch).
+    pub images: bool,
+    /// The person's Make pictures setting (the switch's start).
+    pub pictures: bool,
 }
 
 impl From<core_copilot::Prefs> for CopilotPrefs {
@@ -176,6 +180,8 @@ impl From<core_copilot::Prefs> for CopilotPrefs {
             steps: CopilotSteps::of(&p.steps),
             mine: p.mine,
             models: p.models.into_iter().map(|(name, vision)| CopilotModelChoice { name, vision }).collect(),
+            images: p.images,
+            pictures: p.pictures,
         }
     }
 }

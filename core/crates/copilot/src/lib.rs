@@ -72,6 +72,12 @@ pub struct Prefs {
     pub mine: String,
     /// The models a question may go to, with whether each sees pictures.
     pub models: Vec<(String, bool)>,
+    /// An image model is offered (the composer's Make pictures switch).
+    #[serde(default)]
+    pub images: bool,
+    /// The person's Make pictures setting.
+    #[serde(default)]
+    pub pictures: bool,
 }
 
 /// The device's setting holding [`Prefs`] (the store's settings table).
@@ -366,7 +372,14 @@ fn prefs_of(s: &types::CopilotSettings, m: &types::CopilotModelsOutputBody) -> P
     } else {
         m.info.iter().map(|i| (i.name.clone(), i.vision)).collect()
     };
-    Prefs { available: s.available, steps: s.steps.clone(), mine, models }
+    Prefs {
+        available: s.available,
+        steps: s.steps.clone(),
+        mine,
+        models,
+        images: !s.default_image_model.is_empty(),
+        pictures: s.make_pictures,
+    }
 }
 
 /// RFC 3339 to Unix milliseconds; 0 for a time Hearth did not send.

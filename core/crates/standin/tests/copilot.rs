@@ -174,7 +174,10 @@ async fn the_history_folders_sharing_search_and_an_answer_saved_and_read() {
     let t = settled(cp.send(0, question("Where are the harbour plans?")).await.unwrap()).await;
     let chat = t.id;
     let none = CopilotChatChange { title: None, pinned: None, folder: None, archived: None };
-    let c = cp.change(chat, CopilotChatChange { title: Some("Plans".into()), pinned: Some(true), ..none.clone() }).await.unwrap();
+    let c = cp
+        .change(chat, CopilotChatChange { title: Some("Plans".into()), pinned: Some(true), ..none.clone() })
+        .await
+        .unwrap();
     assert_eq!((c.title.as_str(), c.pinned), ("Plans", true));
     let folders = cp.add_folder("Garden".into()).await.unwrap();
     let garden = folders.iter().find(|f| f.name == "Garden").unwrap().id;

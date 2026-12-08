@@ -1,0 +1,134 @@
+// What the Copilot made and what is saved from a chat: a page's HTML, a
+// picture's file, a presentation's, report's or infographic's state, its
+// slides and poster, the files behind Download (for the share sheet), and
+// saving to Files (a made thing, a picture, a page, an answer as
+// Markdown, PDF, Word, PowerPoint or Excel). Attachments from Files and
+// from the device (a photo, a document), and an attached picture's
+// preview.
+
+import Foundation
+import HearthCore
+
+extension CopilotModel {
+    /// Hearth's link to a place in Files (`/files/all/<path>`, each name
+    /// escaped), which the app opens natively.
+    public static func filesLink(_ path: String) -> String {
+        "/files/all" + path.split(separator: "/", omittingEmptySubsequences: false).map {
+            String($0).addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(CharacterSet(charactersIn: "/"))) ?? String($0)
+        }.joined(separator: "/")
+    }
+
+    /// A page's HTML (the result card's page), fetched with the session.
+    public func page(_ key: String) async -> String? {
+        do { return try await core.page(key: key) } catch {
+            say(error)
+            return nil
+        }
+    }
+
+    /// A picture's file on the device (a figure's dark version on dark).
+    public func picture(_ key: String, dark: Bool) async -> String? {
+        try? await core.picture(key: key, dark: dark)
+    }
+
+    /// A presentation's, report's or infographic's state.
+    public func made(_ kind: String, _ key: String) async -> CopilotMade? {
+        try? await core.made(kind: kind, key: key)
+    }
+
+    /// A slide's picture (SVG) on the device.
+    public func slide(_ key: String, _ n: UInt32, version: String) async -> String? {
+        try? await core.slide(key: key, n: n, version: version)
+    }
+
+    /// An infographic's poster (SVG) on the device.
+    public func poster(_ key: String) async -> String? {
+        try? await core.poster(key: key)
+    }
+
+    /// Switches a presentation to another theme.
+    public func retheme(_ key: String, _ theme: String) async -> CopilotMade? {
+        do { return try await core.retheme(key: key, theme: theme) } catch {
+            say(error)
+            return nil
+        }
+    }
+
+    /// A made thing's file (the .pptx, .docx, poster), for the share sheet.
+    public func madeFile(_ kind: String, _ key: String, title: String) async -> URL? {
+        do { return URL(fileURLWithPath: try await core.madeFile(kind: kind, key: key, title: title)) } catch {
+            say(error)
+            return nil
+        }
+    }
+
+    /// A picture's whole file, for the share sheet.
+    public func pictureFile(_ key: String, title: String) async -> URL? {
+        do { return URL(fileURLWithPath: try await core.pictureFile(key: key, title: title)) } catch {
+            say(error)
+            return nil
+        }
+    }
+
+    /// Saves a made thing to Files; says where, with Show.
+    public func saveMade(_ kind: String, _ key: String) async -> CopilotSaved? {
+        await saving { try await self.core.saveMade(kind: kind, key: key) }
+    }
+
+    /// Saves a picture to Files.
+    public func savePicture(_ key: String) async -> CopilotSaved? {
+        await saving { try await self.core.savePicture(key: key) }
+    }
+
+    /// Saves a page to Files.
+    public func savePage(_ key: String) async -> CopilotSaved? {
+        await saving { try await self.core.savePage(key: key) }
+    }
+
+    /// Saves an answer (its run) with its sources to Files as `format`
+    /// (`md`, `pdf`, `docx`, `pptx`, `xlsx`).
+    public func saveAnswer(run: Int64, format: String) async -> CopilotSaved? {
+        guard let id = chat, id != 0 else { return nil }
+        return await saving { try await self.core.saveAnswer(chat: id, run: run, format: format) }
+    }
+
+    private func saving(_ save: () async throws -> CopilotSaved) async -> CopilotSaved? {
+        do {
+            let s = try await save()
+            let name = s.path.split(separator: "/").last.map(String.init) ?? s.path
+            tell(CopilotBanner(text: "Saved \(name)", link: Self.filesLink(s.path)))
+            return s
+        } catch {
+            say(error)
+            return nil
+        }
+    }
+
+    /// Attaches a file of Files (its id) to the next question.
+    public func attach(_ file: Int64) async {
+        do { attached.append(try await core.attach(file: file)) } catch { say(error) }
+    }
+
+    /// Uploads a file of the device (a photo, a document; a copy the app
+    /// made, removed once sent) to attach to the next question; Hearth
+    /// keeps it in "Copilot uploads".
+    public func upload(_ file: URL, name: String, mime: String) async {
+        uploading.append(name)
+        defer {
+            if let i = uploading.firstIndex(of: name) { uploading.remove(at: i) }
+            try? FileManager.default.removeItem(at: file)
+        }
+        do { attached.append(try await core.upload(path: file.path, name: name, mime: mime)) } catch { say(error) }
+    }
+
+    /// Takes an attachment off.
+    public func unattach(_ a: CopilotAttachment) async {
+        attached.removeAll { $0.id == a.id }
+        do { try await core.unattach(id: a.id) } catch { say(error) }
+    }
+
+    /// An attached picture's small preview on the device.
+    public func preview(_ attachment: Int64, side: UInt32 = 256) async -> String? {
+        try? await core.preview(attachment: attachment, side: side)
+    }
+}
