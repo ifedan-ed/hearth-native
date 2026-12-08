@@ -204,7 +204,7 @@ fun ChatScreen(
                 )
             } else Header(ui, pictures, showBack, onBack, onCall)
             if (ui.pins.isNotEmpty()) {
-                PinnedBar(ui.pins, ui.pinShown, times) {
+                PinnedBar(ui.pins, ui.pinShown) {
                     ui.pins.getOrNull(ui.pinShown)?.let { p -> jumpTo(p.message) }
                     model.nextPin()
                 }
@@ -286,7 +286,7 @@ private fun SelectionBar(count: Int, onClose: () -> Unit, onCopy: () -> Unit, on
 /** The chat's pinned messages: the one shown, "Pinned n of m" when there
  *  are several; a tap goes to it and on to the next. */
 @Composable
-private fun PinnedBar(pins: List<com.danvics.hearth.talk.model.Pinned>, shown: Int, times: Times, onTap: () -> Unit) {
+private fun PinnedBar(pins: List<com.danvics.hearth.talk.model.Pinned>, shown: Int, onTap: () -> Unit) {
     val c = talkColours
     val p = pins.getOrNull(shown) ?: return
     Row(
