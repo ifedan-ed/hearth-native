@@ -115,6 +115,7 @@ mod copilot;
 mod dav;
 mod files;
 mod keep;
+mod meet;
 mod notes;
 mod office;
 mod png;
@@ -471,6 +472,8 @@ struct State {
     bell: Option<Vec<Value>>,
     /// Talk: people with keys, rooms, sealed messages, streams.
     talk: talk::Talk,
+    /// The Talk meeting reached by its link (meet.rs).
+    meet: meet::Meetings,
     /// Hearth Talk signed in by the Hearth app (the app handoff).
     handoffs: Handoffs,
     /// The Copilot: chats, settings, the scripted answer.
@@ -558,6 +561,7 @@ impl State {
             self.wiped = false;
             self.down = false;
             self.talk = talk::Talk::seeded();
+            self.meet = meet::Meetings::default();
             self.copilot = copilot::Copilot::seeded();
             self.bell = None;
             self.sessions.extend(web_session());
@@ -645,6 +649,18 @@ impl State {
             && let Some((status, v)) = self.talk.control(url.path(), &body)
         {
             return json_answer(status, &v);
+        }
+        if url.path() == "/standin/talk/meeting" {
+            let (status, v) = self.meet.control(&body);
+            return json_answer(status, &v);
+        }
+        // A meeting by its link: demo signed in, or a visitor (a guest's
+        // token in X-Talk-Guest), as Hearth's public meeting routes.
+        if url.path().starts_with("/api/v1/talk/meet/") {
+            let guest = headers.iter().find(|(k, _)| k == "x-talk-guest").map(|(_, v)| v.as_str());
+            if let Some((status, v)) = self.meet.route(m, url.path(), bearer == "s-demo" && signed_in, guest, &body) {
+                return json_answer(status, &v);
+            }
         }
         if bearer == "s-demo" && signed_in && url.path().starts_with("/api/v1/talk/") {
             return match self.talk.route(m, url, talk::DEMO, &raw) {

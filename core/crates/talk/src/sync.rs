@@ -6,7 +6,7 @@
 use crate::keys::KEYS_TO;
 use crate::{Result, Talk, ms, unb64};
 use hearth_core_api::types;
-use hearth_core_store::{TalkMemberRow, TalkMessageRow, TalkPersonRow, TalkRoomRow};
+use hearth_core_store::{TalkMemberRow, TalkMessageRow, TalkPersonRow, TalkRoomRow, TalkThreadRow};
 
 /// A chat's page size from Hearth (as the web's).
 pub const PAGE: u32 = 50;
@@ -130,9 +130,25 @@ impl Talk {
     pub(crate) fn take_page(&self, room: i64, page: types::TalkPage) -> Result<()> {
         self.take_signers(&page.signers)?;
         self.store.put_talk_messages(&page.messages.iter().map(row_of).collect::<Vec<_>>())?;
+        self.store.put_talk_threads(room, &threads_of(&page.messages))?;
         self.observer.room_changed(room);
         Ok(())
     }
+}
+
+/// The threads a page's written messages carry: each root's count and
+/// unread, and replies 0 for a written message with none (its last reply
+/// deleted meanwhile), which takes a kept count away.
+fn threads_of(messages: &[types::TalkMessage]) -> Vec<TalkThreadRow> {
+    messages
+        .iter()
+        .filter(|m| m.kind == hearth_crypt::talk::kind::MESSAGE as i64 && m.r#ref.unwrap_or(0) == 0)
+        .map(|m| TalkThreadRow {
+            root: m.seq,
+            replies: m.thread.as_ref().map(|t| t.replies).unwrap_or(0),
+            unread: m.thread.as_ref().map(|t| t.unread).unwrap_or(0),
+        })
+        .collect()
 }
 
 /// A room as the store keeps it.

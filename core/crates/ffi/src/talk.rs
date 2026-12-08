@@ -488,6 +488,12 @@ pub struct TalkMessage {
     pub edited: bool,
     /// May be deleted for everyone.
     pub can_delete_for_everyone: bool,
+    /// A thread's root: its replies (0: no thread).
+    pub replies: u32,
+    /// The thread's replies not read.
+    pub thread_unread: u32,
+    /// Pinned in the chat, for everyone in it.
+    pub pinned: bool,
 }
 
 impl From<core_talk::Message> for TalkMessage {
@@ -513,7 +519,27 @@ impl From<core_talk::Message> for TalkMessage {
             status: m.status.into(),
             edited: m.edited,
             can_delete_for_everyone: m.can_delete_for_everyone,
+            replies: m.replies,
+            thread_unread: m.thread_unread,
+            pinned: m.pinned,
         }
+    }
+}
+
+/// A pinned message, as the chat's pinned bar shows it.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct TalkPinned {
+    /// The message (its edits folded in).
+    pub message: TalkMessage,
+    /// Who pinned it.
+    pub pinned_by: String,
+    /// When, Unix ms.
+    pub pinned_at_ms: i64,
+}
+
+impl From<core_talk::Pinned> for TalkPinned {
+    fn from(p: core_talk::Pinned) -> Self {
+        TalkPinned { message: p.message.into(), pinned_by: p.pinned_by, pinned_at_ms: p.pinned_at_ms }
     }
 }
 
@@ -930,6 +956,46 @@ impl Talk {
     /// Mutes a room on this device or not.
     pub fn set_muted(&self, room_id: i64, on: bool) -> Result<(), CoreError> {
         self.check(self.inner.set_muted(room_id, on))
+    }
+
+    /// Leaves a group (not a direct chat or Note to self).
+    pub async fn leave(&self, room_id: i64) -> Result<(), CoreError> {
+        self.check(self.inner.leave(room_id).await)
+    }
+
+    /// A chat's pinned messages from the device, the newest pin first.
+    pub fn pins(&self, room_id: i64) -> Result<Vec<TalkPinned>, CoreError> {
+        Ok(self.check(self.inner.pins(room_id))?.into_iter().map(Into::into).collect())
+    }
+
+    /// Reads a chat's pins from Hearth (room_changed follows).
+    pub async fn sync_pins(&self, room_id: i64) -> Result<(), CoreError> {
+        self.check(self.inner.sync_pins(room_id).await)
+    }
+
+    /// Pins a message for everyone in the chat, or unpins it.
+    pub async fn set_message_pinned(&self, room_id: i64, key: String, on: bool) -> Result<(), CoreError> {
+        self.check(self.inner.set_message_pinned(room_id, &key, on).await)
+    }
+
+    /// A thread from the device: its root, the replies, sends waiting.
+    pub fn thread(&self, room_id: i64, root_key: String) -> Result<Vec<TalkMessage>, CoreError> {
+        Ok(self.check(self.inner.thread(room_id, &root_key))?.into_iter().map(Into::into).collect())
+    }
+
+    /// Reads a thread from Hearth (room_changed follows).
+    pub async fn sync_thread(&self, room_id: i64, root_key: String) -> Result<(), CoreError> {
+        self.check(self.inner.sync_thread(room_id, &root_key).await)
+    }
+
+    /// Marks a thread read.
+    pub async fn mark_thread_read(&self, room_id: i64, root_key: String) -> Result<(), CoreError> {
+        self.check(self.inner.mark_thread_read(room_id, &root_key).await)
+    }
+
+    /// Replies in a thread, shown at once.
+    pub fn send_thread_reply(&self, room_id: i64, root_key: String, text: String) -> Result<TalkMessage, CoreError> {
+        Ok(self.check(self.inner.send_thread_reply(room_id, &root_key, &text))?.into())
     }
 
     /// Away (the app in the background) or back.

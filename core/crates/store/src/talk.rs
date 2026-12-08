@@ -103,6 +103,29 @@ pub struct TalkMessageRow {
     pub hidden: bool,
 }
 
+/// A pinned message of a room: who pinned it and when, and the message
+/// as Hearth stores it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TalkPinRow {
+    /// Who pinned it.
+    pub pinned_by: i64,
+    /// When, Unix ms.
+    pub pinned_at: i64,
+    /// The message.
+    pub message: TalkMessageRow,
+}
+
+/// A thread's count as Hearth last said it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TalkThreadRow {
+    /// The root's seq.
+    pub root: i64,
+    /// Its replies.
+    pub replies: i64,
+    /// Those the person has not read.
+    pub unread: i64,
+}
+
 /// A send not yet numbered by Hearth.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TalkOutboxRow {
@@ -232,7 +255,7 @@ impl Store {
                 seen.execute([r.id])?;
             }
         }
-        for table in ["talk_messages", "talk_members", "talk_outbox"] {
+        for table in ["talk_messages", "talk_members", "talk_outbox", "talk_pins", "talk_threads"] {
             tx.execute(&format!("DELETE FROM {table} WHERE room NOT IN (SELECT id FROM talk_seen)"), [])?;
         }
         tx.execute("DELETE FROM talk_rooms WHERE id NOT IN (SELECT id FROM talk_seen)", [])?;
@@ -517,6 +540,124 @@ impl Store {
         )?)
     }
 
+    /// A thread's root and its written replies, oldest first (deleted for
+    /// me left out).
+    pub fn talk_thread_lines(&self, room: i64, root: i64) -> Result<Vec<TalkMessageRow>, Error> {
+        let conn = self.conn();
+        let mut st = conn.prepare_cached(&format!(
+            "SELECT {MSG_COLS} FROM talk_messages WHERE room = ?1 AND seq = ?2 AND hidden = 0 \
+             UNION ALL SELECT {MSG_COLS} FROM talk_messages INDEXED BY talk_messages_replies \
+             WHERE room = ?1 AND kind = 1 AND ref > 0 AND ref = ?2 AND hidden = 0 ORDER BY seq"
+        ))?;
+        let rows = st.query_map([room, root], message_of)?.collect::<Result<_, _>>()?;
+        Ok(rows)
+    }
+
+    // ------------------------------------------------------------ threads
+
+    /// Keeps threads' counts (a page's roots, a thread read, a reply's
+    /// event); replies 0 removes the thread.
+    pub fn put_talk_threads(&self, room: i64, threads: &[TalkThreadRow]) -> Result<(), Error> {
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        {
+            let mut up = tx.prepare_cached(
+                "INSERT INTO talk_threads (room, root, replies, unread) VALUES (?1, ?2, ?3, ?4) \
+                 ON CONFLICT (room, root) DO UPDATE SET replies = excluded.replies, unread = excluded.unread",
+            )?;
+            let mut gone = tx.prepare_cached("DELETE FROM talk_threads WHERE room = ?1 AND root = ?2")?;
+            for t in threads {
+                if t.replies > 0 {
+                    up.execute(params![room, t.root, t.replies, t.unread.clamp(0, t.replies)])?;
+                } else {
+                    gone.execute(params![room, t.root])?;
+                }
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// A room's threads by their root.
+    pub fn talk_threads(&self, room: i64) -> Result<Vec<TalkThreadRow>, Error> {
+        let conn = self.conn();
+        let mut st = conn.prepare_cached("SELECT root, replies, unread FROM talk_threads WHERE room = ?1")?;
+        let rows = st
+            .query_map([room], |r| Ok(TalkThreadRow { root: r.get(0)?, replies: r.get(1)?, unread: r.get(2)? }))?
+            .collect::<Result<_, _>>()?;
+        Ok(rows)
+    }
+
+    // ------------------------------------------------------------ pins
+
+    /// Replaces a room's pins with Hearth's list.
+    pub fn put_talk_pins(&self, room: i64, pins: &[TalkPinRow]) -> Result<(), Error> {
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        tx.execute("DELETE FROM talk_pins WHERE room = ?1", [room])?;
+        {
+            let mut st = tx.prepare_cached(
+                "INSERT OR REPLACE INTO talk_pins (room, seq, pinned_by, pinned_at, sender, kind, ref, gen, at, client, body) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+            )?;
+            for p in pins {
+                let m = &p.message;
+                st.execute(params![
+                    room,
+                    m.seq,
+                    p.pinned_by,
+                    p.pinned_at,
+                    m.sender,
+                    m.kind,
+                    m.reference,
+                    m.generation,
+                    m.at,
+                    m.client,
+                    m.body
+                ])?;
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Takes one pin away at once (an unpin on this device, or a deletion
+    /// seen before Hearth's list).
+    pub fn delete_talk_pin(&self, room: i64, seq: i64) -> Result<(), Error> {
+        self.conn().execute("DELETE FROM talk_pins WHERE room = ?1 AND seq = ?2", [room, seq])?;
+        Ok(())
+    }
+
+    /// A room's pins, the newest pin first.
+    pub fn talk_pins(&self, room: i64) -> Result<Vec<TalkPinRow>, Error> {
+        let conn = self.conn();
+        let mut st = conn.prepare_cached(
+            "SELECT pinned_by, pinned_at, room, seq, sender, kind, ref, gen, at, client, body FROM talk_pins \
+             WHERE room = ?1 ORDER BY pinned_at DESC, seq DESC",
+        )?;
+        let rows = st
+            .query_map([room], |r| {
+                Ok(TalkPinRow {
+                    pinned_by: r.get(0)?,
+                    pinned_at: r.get(1)?,
+                    message: TalkMessageRow {
+                        room: r.get(2)?,
+                        seq: r.get(3)?,
+                        sender: r.get(4)?,
+                        kind: r.get(5)?,
+                        reference: r.get(6)?,
+                        generation: r.get(7)?,
+                        at: r.get(8)?,
+                        client: r.get(9)?,
+                        body: r.get(10)?,
+                        hidden: false,
+                    },
+                })
+            })?
+            .collect::<Result<_, _>>()?;
+        Ok(rows)
+    }
+
     /// Deleted for me on this device.
     pub fn hide_talk_message(&self, room: i64, seq: i64) -> Result<(), Error> {
         self.conn().execute("UPDATE talk_messages SET hidden = 1 WHERE room = ?1 AND seq = ?2", [room, seq])?;
@@ -614,7 +755,7 @@ impl Store {
         self.conn().execute_batch(
             "DELETE FROM talk_rooms; DELETE FROM talk_members; DELETE FROM talk_people; DELETE FROM talk_messages; \
              DELETE FROM talk_room_keys; DELETE FROM talk_signers; DELETE FROM talk_outbox; \
-             DELETE FROM settings WHERE name LIKE 'talk.%';",
+             DELETE FROM talk_pins; DELETE FROM talk_threads; DELETE FROM settings WHERE name LIKE 'talk.%';",
         )?;
         Ok(())
     }

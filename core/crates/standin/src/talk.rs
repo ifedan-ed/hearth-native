@@ -90,6 +90,8 @@ struct Room {
     attachments: HashMap<i64, Vec<u8>>,
     /// A Standard room: messages unsealed, no generations.
     standard: bool,
+    /// Pinned messages, the newest pin last: (seq, who pinned, when).
+    pins: Vec<(i64, i64, String)>,
 }
 
 /// A Standard room's message starts with this (Hearth's plain.go).
@@ -282,6 +284,7 @@ impl Talk {
             call: None,
             attachments: HashMap::new(),
             standard: false,
+            pins: Vec::new(),
         });
         let g = self.person_mut(creator).ring.new_generation(id as u64, 1).expect("generation");
         let mut wraps = HashMap::new();
@@ -325,6 +328,41 @@ impl Talk {
         let m = Msg { seq: r.messages.len() as i64 + 1, sender: who, kind: k, reference, generation, at, body, client };
         r.messages.push(m.clone());
         m
+    }
+
+    /// A root's replies not deleted.
+    fn replies(r: &Room, root: i64) -> i64 {
+        let deleted = |seq: i64| r.messages.iter().any(|d| d.kind == kind::DELETE && d.reference == seq);
+        r.messages.iter().filter(|m| m.kind == kind::MESSAGE && m.reference == root && !deleted(m.seq)).count() as i64
+    }
+
+    /// A send's event: a reply carries its thread's count and who is in
+    /// it, a deletion takes the message's pin (and says so).
+    fn publish_sent(&mut self, room: i64, m: &Msg, signer: Value) {
+        let r = self.rooms.iter().find(|r| r.id == room).expect("room");
+        let members = r.members.clone();
+        let mut ev = json!({"t": "message", "room": room, "message": Self::message_json(room, m), "signer": signer});
+        if m.kind == kind::MESSAGE && m.reference > 0 {
+            ev["replies"] = json!(Self::replies(r, m.reference));
+            ev["following"] = json!(members);
+        }
+        let mut unpinned = false;
+        if m.kind == kind::DELETE {
+            if let Some(reply) =
+                r.messages.iter().find(|x| x.seq == m.reference && x.kind == kind::MESSAGE && x.reference > 0)
+            {
+                ev["root"] = json!(reply.reference);
+                ev["replies"] = json!(Self::replies(r, reply.reference));
+            }
+            let r = self.room(room).expect("room");
+            let before = r.pins.len();
+            r.pins.retain(|(s, ..)| *s != m.reference);
+            unpinned = r.pins.len() != before;
+        }
+        self.publish(&members, ev);
+        if unpinned {
+            self.publish(&members, json!({"t": "pins", "room": room}));
+        }
     }
 
     fn message_json(room: i64, m: &Msg) -> Value {
@@ -497,6 +535,7 @@ impl Talk {
                     call: None,
                     attachments: HashMap::new(),
                     standard,
+                    pins: Vec::new(),
                 });
                 self.publish(&all, json!({"t": "room", "room": id}));
                 ok(json!({"id": id}))
@@ -531,13 +570,114 @@ impl Talk {
                 } else {
                     page.into_iter().rev().take(limit).collect()
                 };
-                let messages: Vec<Value> = page.iter().map(|m| Self::message_json(room, m)).collect();
+                // Replies are the thread's (Hearth's pages leave them out);
+                // each root carries its thread's count.
+                let messages: Vec<Value> = page
+                    .iter()
+                    .filter(|m| m.kind != kind::MESSAGE || m.reference == 0)
+                    .map(|m| {
+                        let mut v = Self::message_json(room, m);
+                        let replies = Self::replies(r, m.seq);
+                        if m.kind == kind::MESSAGE && replies > 0 {
+                            v["thread"] = json!({"replies": replies, "lastAt": m.at, "unread": 0});
+                        }
+                        v
+                    })
+                    .collect();
                 // Only members sign; the server (0) and guests (below 0) do not.
                 let senders: HashSet<i64> = page.iter().map(|m| m.sender).filter(|s| *s > 0).collect();
                 let signers: Vec<Value> = senders.iter().map(|s| self.signer(*s)).collect();
                 ok(json!({"messages": messages, "more": more, "signers": signers}))
             }
             (Method::Post, ["rooms", room, "messages"]) => self.send(user, room.parse().ok()?, &body),
+            (Method::Get, ["rooms", room, "pins"]) => {
+                let room: i64 = room.parse().ok()?;
+                let r = self.rooms.iter().find(|r| r.id == room)?;
+                let deleted = |seq: i64| r.messages.iter().any(|m| m.kind == kind::DELETE && m.reference == seq);
+                let pins: Vec<(Value, i64)> = r
+                    .pins
+                    .iter()
+                    .rev()
+                    .filter(|(seq, ..)| !deleted(*seq))
+                    .filter_map(|(seq, by, at)| {
+                        let m = r.messages.iter().find(|m| m.seq == *seq)?;
+                        Some((
+                            json!({"seq": seq, "by": by, "at": at, "message": Self::message_json(room, m)}),
+                            m.sender,
+                        ))
+                    })
+                    .collect();
+                let senders: HashSet<i64> = pins.iter().map(|(_, s)| *s).filter(|s| *s > 0).collect();
+                let signers: Vec<Value> = senders.iter().map(|s| self.signer(*s)).collect();
+                ok(json!({"pins": pins.into_iter().map(|(v, _)| v).collect::<Vec<_>>(), "signers": signers}))
+            }
+            (Method::Put, ["rooms", room, "pins", seq]) => {
+                let (room, seq): (i64, i64) = (room.parse().ok()?, seq.parse().ok()?);
+                let r = self.room(room)?;
+                if !r.messages.iter().any(|m| m.seq == seq && m.kind == kind::MESSAGE) {
+                    return Some((
+                        404,
+                        json!({"status": 404, "code": "talk_no_message", "message": "That message is not there"}),
+                        None,
+                    ));
+                }
+                if !r.pins.iter().any(|(s, ..)| *s == seq) {
+                    r.pins.push((seq, user, real_text(0)));
+                }
+                let members = r.members.clone();
+                self.publish(&members, json!({"t": "pins", "room": room}));
+                Some((204, Value::Null, None))
+            }
+            (Method::Delete, ["rooms", room, "pins", seq]) => {
+                let (room, seq): (i64, i64) = (room.parse().ok()?, seq.parse().ok()?);
+                let r = self.room(room)?;
+                r.pins.retain(|(s, ..)| *s != seq);
+                let members = r.members.clone();
+                self.publish(&members, json!({"t": "pins", "room": room}));
+                Some((204, Value::Null, None))
+            }
+            (Method::Get, ["rooms", room, "threads", root]) => {
+                let (room, root): (i64, i64) = (room.parse().ok()?, root.parse().ok()?);
+                let r = self.rooms.iter().find(|r| r.id == room)?;
+                let replies: HashSet<i64> = r
+                    .messages
+                    .iter()
+                    .filter(|m| m.kind == kind::MESSAGE && m.reference == root)
+                    .map(|m| m.seq)
+                    .collect();
+                let page: Vec<&Msg> = r
+                    .messages
+                    .iter()
+                    .filter(|m| m.seq == root || replies.contains(&m.seq) || replies.contains(&m.reference))
+                    .collect();
+                let senders: HashSet<i64> = page.iter().map(|m| m.sender).filter(|s| *s > 0).collect();
+                let signers: Vec<Value> = senders.iter().map(|s| self.signer(*s)).collect();
+                let messages: Vec<Value> = page.iter().map(|m| Self::message_json(room, m)).collect();
+                ok(json!({"messages": messages, "signers": signers, "more": false,
+                          "replies": Self::replies(r, root), "unread": 0, "in": true}))
+            }
+            (Method::Put, ["rooms", _room, "threads", _root, "read"]) => Some((204, Value::Null, None)),
+            (Method::Delete, ["rooms", room, "members", who]) => {
+                let (room, who): (i64, i64) = (room.parse().ok()?, who.parse().ok()?);
+                let r = self.room(room)?;
+                if r.kind != "group" || who != user {
+                    return Some((
+                        403,
+                        json!({"status": 403, "code": "talk_not_allowed", "message": "Only the chat's owner can do that"}),
+                        None,
+                    ));
+                }
+                r.members.retain(|m| *m != who);
+                let mut told = r.members.clone();
+                told.push(who);
+                self.rooms.retain(|r| r.id != room || !r.members.is_empty());
+                if let Some(r) = self.rooms.iter_mut().find(|r| r.id == room) {
+                    r.rotate = true;
+                }
+                // The one who left is no member: their list leaves it out.
+                self.publish(&told, json!({"t": "room", "room": room}));
+                Some((204, Value::Null, None))
+            }
             (Method::Put, ["rooms", room, "read"]) => {
                 let room: i64 = room.parse().ok()?;
                 let seq = body["seq"].as_i64().unwrap_or(0);
@@ -662,11 +802,9 @@ impl Talk {
         r.messages.push(m.clone());
         let members = r.members.clone();
         let signer = self.signer(user);
-        self.publish(
-            &members,
-            json!({"t": "message", "room": room, "message": Self::message_json(room, &m), "signer": signer}),
-        );
-        if m.kind == kind::MESSAGE && members.contains(&BEN) && user != BEN {
+        self.publish_sent(room, &m, signer);
+        // Ben answers in the chat, never in a thread.
+        if m.kind == kind::MESSAGE && m.reference == 0 && members.contains(&BEN) && user != BEN {
             self.ben_answers(room, &m);
         }
         ok_sent(&m, false)
@@ -704,13 +842,10 @@ impl Talk {
         r.messages.push(m.clone());
         let members = r.members.clone();
         let signer = self.signer(user);
-        self.publish(
-            &members,
-            json!({"t": "message", "room": room, "message": Self::message_json(room, &m), "signer": signer}),
-        );
+        self.publish_sent(room, &m, signer);
         if m.kind == kind::MESSAGE {
             let text = payload["text"].as_str().unwrap_or("").to_string();
-            if members.contains(&BEN) && user != BEN {
+            if m.reference == 0 && members.contains(&BEN) && user != BEN {
                 self.ben_answers(room, &m);
             }
             if text.to_lowercase().contains("@copilot") {

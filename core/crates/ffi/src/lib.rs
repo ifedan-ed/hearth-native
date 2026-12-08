@@ -20,6 +20,7 @@ use std::sync::{Arc, Mutex};
 mod copilot;
 mod dav;
 mod files;
+mod meeting;
 mod notes;
 mod office;
 mod pdf;

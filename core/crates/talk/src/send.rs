@@ -365,6 +365,13 @@ impl Talk {
         Ok(())
     }
 
+    /// Leaves a group (Hearth refuses a direct chat or Note to self): the
+    /// room goes from the list once Hearth's list comes back without it.
+    pub async fn leave(&self, room: i64) -> Result<()> {
+        self.api.talk_remove_member(room, self.me).await?;
+        self.sync_rooms().await
+    }
+
     /// Mutes a room on this device or not.
     pub fn set_muted(&self, room: i64, on: bool) -> Result<()> {
         self.store.set_talk_muted(room, on)?;

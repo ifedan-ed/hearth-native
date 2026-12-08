@@ -16,8 +16,12 @@
 //!   opened from it;
 //! - [`events`]: Hearth's live stream into the store, the app told per
 //!   room;
+//! - [`pins`]: messages pinned for everyone in a chat;
+//! - [`threads`]: a message's thread of replies;
 //! - [`calls`]: a call's key sealed into the room, LiveKit's token from
 //!   Hearth;
+//! - [`meeting`]: a meeting by its link, joined as oneself or as a guest
+//!   under a name, through its lobby;
 //! - [`push`]: the app's VoIP token for calls that ring a closed app,
 //!   and Hearth's call pushes read back;
 //! - [`voice`]: the web's WebM voice messages repackaged for Apple's
@@ -37,17 +41,22 @@ pub mod calls;
 pub mod events;
 pub mod keys;
 pub mod media;
+pub mod meeting;
 pub mod payload;
+pub mod pins;
 pub mod plain;
 pub mod push;
 pub mod send;
 pub mod sync;
+pub mod threads;
 pub mod view;
 pub mod voice;
 
 pub use calls::{CallInvite, CallJoin};
 pub use keys::{KeyState, forget_secrets};
+pub use meeting::{Meeting, MeetingCall, MeetingJoin, MeetingView, Waiter};
 pub use payload::{Body, Kind, Media, PollOption};
+pub use pins::Pinned;
 pub use view::{Message, Person, Preview, Quote, Reaction, Room, RoomCall, RoomKind, Status};
 
 #[cfg(test)]
