@@ -189,11 +189,12 @@ public final class AppModel {
     }
 
     /// Opens `entry` on the PDF screen (the one open stays when it is the same file).
-    public func openPdf(_ entry: FileEntry) {
+    public func openPdf(_ entry: FileEntry, reading: Bool = false) {
         if pdf?.entry.path == entry.path { return }
         pdf?.close()
         let began = ContinuousClock.now
         let m = PdfModel(core: core, entry: entry, cacheDir: FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0])
+        m.reading = reading
         m.opened = began
         m.budgets = budgets
         pdf = m

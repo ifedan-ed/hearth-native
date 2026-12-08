@@ -107,7 +107,16 @@ struct PdfScreen: View {
             reader.onFirstPage = { [model, reader, app] in
                 model.firstPageShown()
                 Task { await PdfBudget.turnIfAsked(reader, budgets: app.budgets) }
+                if model.reading { Task { await PdfReadingPlace.restore(model: model, reader: reader, core: app.core) } }
             }
+        }
+        // Opened to read: the page in view is Hearth's reading place (the
+        // web's reader continues there, and the other way round).
+        .onChange(of: reader.visiblePage) {
+            if model.reading { PdfReadingPlace.save(model: model, page: reader.visiblePage, core: app.core) }
+        }
+        .onDisappear {
+            if model.reading { Task { [core = app.core] in try? await core.readerSendPlaces() } }
         }
     }
 
@@ -139,7 +148,7 @@ struct PdfScreen: View {
         }
         switch model.tool {
         case .read, .fill:
-            if let f = model.fieldAt(page: page, at: at), model.mayEdit {
+            if let f = model.fieldAt(page: page, at: at), model.editable {
                 model.tool = .fill
                 model.goToField(f)
             }
@@ -180,7 +189,12 @@ struct PdfScreen: View {
                 Button { foot = foot == .search ? .none : .search } label: { Image("ic_search") }
                     .accessibilityLabel("Search")
                     .accessibilityIdentifier("pdf.search")
-                if model.mayEdit {
+                // Opened to read: the tools wait behind Edit.
+                if model.mayEdit && !model.editable {
+                    Button("Edit") { model.editing = true }
+                        .accessibilityIdentifier("pdf.edit")
+                }
+                if model.editable {
                     Button {
                         foot = foot == .annotate ? .none : .annotate
                         model.tool = foot == .annotate ? .pen : .read
@@ -214,7 +228,7 @@ struct PdfScreen: View {
             }
             Button { jumpAsked = true } label: { Label { Text("Go to page") } icon: { Image("ic_pdf_page_number") } }
                 .accessibilityIdentifier("pdf.menu.jump")
-            if model.mayEdit && !model.fieldOrder.isEmpty {
+            if model.editable && !model.fieldOrder.isEmpty {
                 Button {
                     foot = .none
                     model.tool = .fill
@@ -222,7 +236,7 @@ struct PdfScreen: View {
                 } label: { Label { Text("Fill in") } icon: { Image("ic_pdf_form") } }
                     .accessibilityIdentifier("pdf.menu.fill")
             }
-            if model.mayEdit {
+            if model.editable {
                 Button { sheet = .signature } label: { Label { Text("Sign") } icon: { Image("ic_signature") } }
                     .accessibilityIdentifier("pdf.menu.sign")
             }
@@ -338,5 +352,25 @@ extension PdfQuad {
         let xs = [topLeft.x, topRight.x, bottomLeft.x, bottomRight.x]
         let ys = [topLeft.y, topRight.y, bottomLeft.y, bottomRight.y]
         return PdfRect(x0: xs.min()!, y0: ys.min()!, x1: xs.max()!, y1: ys.max()!)
+    }
+}
+
+/// A PDF opened to read keeps Hearth's reading place, the one the web's
+/// reader (/reader/<id>) keeps: opened at it, and saved as the pages turn
+/// (on the device at once, to Hearth when the screen closes).
+@MainActor
+enum PdfReadingPlace {
+    /// Goes to Hearth's place for the file (the Library opened it, so
+    /// Hearth knows it as read).
+    static func restore(model: PdfModel, reader: PdfReader, core: any HearthProtocol) async {
+        guard let book = try? await core.readerOpen(fileId: model.entry.id),
+              case .pdf(let page, let at) = book.place, page >= 1, Int(page) <= model.sizes.count else { return }
+        let height = model.sizes[Int(page) - 1].height
+        reader.go(to: Int(page) - 1, top: at > 0 ? at * height : nil)
+    }
+
+    /// Saves `page` (from 0) as the place.
+    static func save(model: PdfModel, page: Int, core: any HearthProtocol) {
+        _ = try? core.readerSavePdfPlace(fileId: model.entry.id, page: Int64(page + 1), at: 0, pages: Int64(model.sizes.count))
     }
 }

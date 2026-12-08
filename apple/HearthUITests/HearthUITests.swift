@@ -1764,6 +1764,55 @@ final class HearthUITests: XCTestCase {
         app.terminate()
     }
 
+    /// A PDF opened from the Library reads (Maintainer, 2026-12-07): the
+    /// editing tools wait behind Edit, it opens at Hearth's reading place,
+    /// and the page turned to becomes that place (the web's reader goes on
+    /// from it).
+    func testLibraryPdfReads() throws {
+        try requireStandin()
+        #if os(macOS)
+        throw XCTSkip("the Mac opens the Library's PDFs the same way; the flow is the phone's")
+        #else
+        launch(reset: true)
+        signIn("demo", "demo")
+        wait("home")
+        toLibrary()
+        find("library.row.Field Guide")
+        tap("library.row.Field Guide")
+        wait("pdf.screen", timeout: 20)
+        wait("pdf.edit", timeout: 20)
+        XCTAssertFalse(element("pdf.annotate").exists, "Annotate while reading")
+        tap("pdf.more")
+        wait("pdf.menu.jump")
+        XCTAssertFalse(element("pdf.menu.sign").exists, "Sign while reading")
+        shot("pdf", "20-reading")
+        tap("pdf.menu.jump")
+        // The alert's field and button carry no identifiers on iOS 26: by
+        // the alert's own.
+        let alert = app.alerts.firstMatch
+        XCTAssertTrue(alert.waitForExistence(timeout: 10), "no Go to page")
+        alert.textFields.firstMatch.typeText("2")
+        alert.buttons["Go"].firstMatch.tap()
+        // The page turned to is Hearth's reading place once the screen closes.
+        Thread.sleep(forTimeInterval: 2)
+        tap("pdf.close")
+        XCTAssertTrue(poll(seconds: 15) {
+            let list = (try? JSONSerialization.jsonObject(with: self.standinCall("GET", "/api/v1/reader/library"))) as? [String: Any]
+            let items = list?["items"] as? [[String: Any]] ?? []
+            let guide = items.first { ($0["title"] as? String)?.contains("Field Guide") == true }
+            return ((guide?["percent"] as? Double) ?? 0) > 0
+        }, "the place did not reach Hearth")
+        // Edit offers the tools.
+        find("library.row.Field Guide")
+        tap("library.row.Field Guide")
+        wait("pdf.edit", timeout: 20)
+        tap("pdf.edit")
+        wait("pdf.annotate")
+        shot("pdf", "21-editing")
+        tap("pdf.close")
+        #endif
+    }
+
     /// The Library: the shelf from the stand-in (Continue reading, the
     /// kinds' picker, a shelf's chip, a file's menu, the shelves), then
     /// (iPhone and iPad) the book opened at its place, "She stood and

@@ -295,6 +295,7 @@
     <string name="pdf_annotate">Annotate</string>
     <string name="pdf_fill">Fill in</string>
     <string name="pdf_sign">Sign</string>
+    <string name="pdf_edit">Edit</string>
     <string name="pdf_pen">Pen</string>
     <string name="pdf_highlighter">Highlighter</string>
     <string name="pdf_text">Text</string>

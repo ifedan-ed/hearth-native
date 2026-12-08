@@ -80,7 +80,8 @@ struct ItemMenu: View {
             Button {
                 Task {
                     await library.add(entry)
-                    await openEntry(entry, files: files, presenter: presenter, app: app)
+                    // To read, as from the Library.
+                    app.openPdf(entry, reading: true)
                 }
             } label: { Label { Text("Read") } icon: { Image("ic_app_library") } }
                 .accessibilityIdentifier("action.read")

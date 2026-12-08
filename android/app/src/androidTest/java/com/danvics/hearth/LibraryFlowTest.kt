@@ -122,6 +122,49 @@ class LibraryFlowTest {
     /** The reader's bar (always shown, as the web's). */
     private fun bar() = compose.until("reader-contents")
 
+    /** A PDF opened from the Library reads (Maintainer, 2026-12-07): the
+     *  editing tools behind Edit, and the page turned to sent to Hearth as
+     *  the reading place (the web's reader goes on from it). */
+    @Test
+    fun aLibraryPdfOpensToRead() {
+        Device.launch().use {
+            compose.until("login")
+            compose.password("demo", "demo")
+            compose.until("home")
+            compose.goTo("nav:library")
+            compose.until("library")
+            compose.onNodeWithTag("kind:pdfs").performClick()
+            compose.until("book:Field Guide")
+            compose.onNodeWithTag("book:Field Guide").performClick()
+            // To read: the tools behind Edit.
+            compose.until("pdf-edit")
+            check(compose.onAllNodes(hasTestTag("pdf-annotate")).fetchSemanticsNodes().isEmpty()) { "Annotate while reading" }
+            compose.onNodeWithTag("pdf-more").performClick()
+            compose.until("pdf-menu-jump")
+            check(compose.onAllNodes(hasTestTag("pdf-menu-sign")).fetchSemanticsNodes().isEmpty()) { "Sign while reading" }
+            Device.shot("library-pdf-reading")
+            // Page 2: Hearth's reading place once the screen goes.
+            compose.onNodeWithTag("pdf-menu-jump").performClick()
+            compose.until("pdf-jump-field")
+            compose.onNodeWithTag("pdf-jump-field").performTextInput("2")
+            compose.onNodeWithTag("pdf-jump-go").performClick()
+            Thread.sleep(2_000)
+            compose.onNodeWithTag("pdf-back").performClick()
+            waitFor("place sent") {
+                val list = org.json.JSONObject(Device.web("GET", "/api/v1/reader/library").second).getJSONArray("items")
+                (0 until list.length()).map { list.getJSONObject(it) }.any { it.optString("title").contains("Field Guide") && it.optDouble("percent") > 0 }
+            }
+            // Edit offers the tools.
+            compose.until("book:Field Guide")
+            compose.onNodeWithTag("book:Field Guide").performClick()
+            compose.until("pdf-edit")
+            compose.onNodeWithTag("pdf-edit").performClick()
+            compose.until("pdf-annotate")
+            Device.shot("library-pdf-editing")
+            compose.onNodeWithTag("pdf-back").performClick()
+        }
+    }
+
     @Test
     fun shelfBookAndReadAloud() {
         Device.launch().use {
