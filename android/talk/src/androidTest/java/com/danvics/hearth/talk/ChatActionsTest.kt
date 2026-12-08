@@ -55,11 +55,11 @@ class ChatActionsTest {
             Shots.shot("chat-held")
             compose.onNodeWithTag("action-pin").performClick()
             compose.until("pinned-bar")
-            compose.waitUntilAtLeastOneExists(hasTestTag("pinned-text") and hasText("Pin me"), 5_000)
+            compose.waitUntilAtLeastOneExists(hasTestTag("pinned-bar") and hasText("Pin me", substring = true), 5_000)
             Shots.shot("chat-pinned")
 
             // Edit: the words in the field, sent as the message's new words.
-            compose.onNode(hasText("Pin me") and !hasTestTag("pinned-text")).performTouchInput { longClick() }
+            compose.onNode(hasText("Pin me") and !hasTestTag("pinned-bar")).performTouchInput { longClick() }
             compose.until("action-edit")
             compose.onNodeWithTag("action-edit").performClick()
             compose.until("edit-bar")
@@ -68,11 +68,11 @@ class ChatActionsTest {
             compose.onNodeWithTag("field").performTextInput("Pinned words")
             Shots.send(compose)
             compose.waitUntilDoesNotExist(hasTestTag("edit-bar"), 5_000)
-            compose.waitUntilAtLeastOneExists(hasTestTag("pinned-text") and hasText("Pinned words"), 5_000)
+            compose.waitUntilAtLeastOneExists(hasTestTag("pinned-bar") and hasText("Pinned words", substring = true), 5_000)
 
             // Reply in thread: the thread over the chat, the root's count.
             compose.untilStill("messages")
-            compose.onNode(hasText("Pinned words") and !hasTestTag("pinned-text")).performTouchInput { longClick() }
+            compose.onNode(hasText("Pinned words") and !hasTestTag("pinned-bar")).performTouchInput { longClick() }
             compose.until("action-thread")
             compose.onNodeWithTag("action-thread").performClick()
             compose.until("thread")
@@ -86,7 +86,7 @@ class ChatActionsTest {
 
             // Select: chosen, then closed.
             compose.untilStill("messages")
-            compose.onNode(hasText("Pinned words") and !hasTestTag("pinned-text")).performTouchInput { longClick() }
+            compose.onNode(hasText("Pinned words") and !hasTestTag("pinned-bar")).performTouchInput { longClick() }
             compose.until("action-select")
             compose.onNodeWithTag("action-select").performClick()
             compose.until("selection")
@@ -97,7 +97,7 @@ class ChatActionsTest {
 
             // Pulled to the side: a reply to it.
             compose.untilStill("messages")
-            compose.onNode(hasText("Pinned words") and !hasTestTag("pinned-text")).performTouchInput { swipeRight() }
+            compose.onNode(hasText("Pinned words") and !hasTestTag("pinned-bar")).performTouchInput { swipeRight() }
             compose.until("reply-bar")
             Shots.shot("chat-swiped-reply")
         } }
