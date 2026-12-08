@@ -128,7 +128,9 @@ final class TalkUITests: XCTestCase {
 
         // Held: the whole menu, then Pin and the chat's pinned bar.
         inView(element("message.a8")).press(forDuration: 1.2)
-        for name in ["Reply", "Reply in thread", "Copy", "Edit", "Pin", "Forward", "Select"] {
+        // The menu's first actions; at the largest text sizes the rest
+        // are further down its scrolling list (found where they are used).
+        for name in ["Reply", "Reply in thread", "Copy", "Edit", "Pin"] {
             XCTAssertTrue(app.buttons[name].firstMatch.waitForExistence(timeout: 5), "\(name) is not in the menu")
         }
         shot("hold", "02-menu")
@@ -143,7 +145,8 @@ final class TalkUITests: XCTestCase {
         press("thread.field")
         element("thread.field").typeText("About six")
         press("thread.send")
-        XCTAssertTrue(app.staticTexts["About six"].waitForExistence(timeout: 5), "the reply is in the thread")
+        let reply = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "About six")).firstMatch
+        XCTAssertTrue(reply.waitForExistence(timeout: 5), "the reply is in the thread")
         shot("hold", "04-thread")
         press("thread.done")
         wait("thread.a8")
@@ -152,7 +155,7 @@ final class TalkUITests: XCTestCase {
         // Select: chosen, counted, cancelled.
         lowerKeyboard()
         inView(element("message.a8")).press(forDuration: 1.2)
-        app.buttons["Select"].firstMatch.tap()
+        menuButton("Select").tap()
         wait("selection.count")
         shot("hold", "06-selecting")
         press("selection.cancel")
@@ -176,6 +179,17 @@ final class TalkUITests: XCTestCase {
         shot("hold", "08-chat-menu")
         app.buttons["Pin"].firstMatch.tap()
         wait("pinned.Grace")
+    }
+
+    /// A context menu's action, scrolled to when the menu is longer than
+    /// the screen (the largest text sizes).
+    private func menuButton(_ name: String) -> XCUIElement {
+        let b = app.buttons[name].firstMatch
+        for _ in 0..<4 where !(b.exists && b.isHittable) {
+            app.collectionViews.firstMatch.swipeUp()
+        }
+        XCTAssertTrue(b.waitForExistence(timeout: 5), "\(name) is not in the menu")
+        return b
     }
 
     /// A reply begun from the long press's menu and cancelled, three

@@ -277,20 +277,11 @@ struct ChatTitle: View {
 
 /// A bubble that follows a sideways drag towards the middle, and asks for
 /// a reply when let go past the threshold (with a tick of the haptics).
-///
-/// A SwiftUI drag recognised beside the chat's scroll view, locked to the
-/// direction it starts in: a UIKit pan here (HorizontalPan) never began
-/// inside the scroll view, so no swipe ever replied (Maintainer, 2026-12-08:
-/// "you can't swipe to reply"; the simulator's drag in testHoldAndSwipe
-/// did nothing either). A drag that starts up or down is left to the
-/// scroll view and moves nothing here.
 struct SwipeToReply<Content: View>: View {
     let own: Bool
     let reply: () -> Void
     @ViewBuilder let content: () -> Content
     @State private var offset: CGFloat = 0
-    /// The drag's direction, once it has moved: true sideways, false not.
-    @State private var sideways: Bool?
     private let threshold: CGFloat = 56
 
     var body: some View {
@@ -303,18 +294,7 @@ struct SwipeToReply<Content: View>: View {
                     .opacity(Double(min(1, offset.magnitude / threshold)))
             }
             .sensoryFeedback(.impact(weight: .light), trigger: abs(offset) >= threshold)
-            .simultaneousGesture(
-                DragGesture(minimumDistance: 12)
-                    .onChanged { drag in
-                        let t = drag.translation
-                        if sideways == nil { sideways = abs(t.width) > abs(t.height) * 1.5 }
-                        if sideways == true { follow(t.width) }
-                    }
-                    .onEnded { _ in
-                        if sideways == true { ended() }
-                        sideways = nil
-                    }
-            )
+            .gesture(HorizontalPan(changed: follow, ended: ended, simultaneous: true))
     }
 
     /// Own bubbles move left, others' right; never the other way.
@@ -323,7 +303,7 @@ struct SwipeToReply<Content: View>: View {
         offset = moved.magnitude > threshold ? (moved > 0 ? 1 : -1) * (threshold + (moved.magnitude - threshold) * 0.2) : moved
     }
 
-    private func ended() {
+    private func ended(_ x: CGFloat) {
         if offset.magnitude >= threshold { reply() }
         withAnimation(.spring(duration: 0.25)) { offset = 0 }
     }
