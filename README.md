@@ -34,7 +34,7 @@ changing PDFs with Hearth's own PDF engine.
 | hearth-core-tasks | Hearth's Tasks on the device: lists, sections and tasks kept in the store; the views (Today with Overdue, Upcoming by day, Important, All, a list by its sections, subtasks under their parents) and their counts worked out on the device; quick add with Hearth's reading of the line (dates, times, repeats, #list, /section, @label, p1 to p4), or the line as typed when offline for Hearth to read once sent; complete (a repeating task moves to its next day), change, move, delete and sections applied at once and sent in order through an outbox that survives the app stopping; a change refused by Hearth undone and said; Hearth's live events brought in while the app is in front |
 | hearth-core-reader | The Library and the reader on the device: the shelf (Continue reading, the person's shelves) and each opened book's state kept in the store and drawn from it first, then brought up to date; an EPUB chapter's text counted as the web counts it (UTF-16 offsets into the text of Hearth's clean HTML), so places and highlights are the same on the web and the apps; quotes (the words with what is around them) that carry a place between that text and the page Readium draws; places saved on the device at once and sent when Hearth answers; read aloud's pieces (the web's sentences, cut by Unicode's sentence rules) run chapter after chapter |
 | hearth-crypt | Hearth's own crypto crate (Talk's and end-to-end folders' formats), kept as an unchanged copy of Hearth's `crypt/core` at the commit in `core/crates/crypt/HEARTH_REV`: refreshed only with `tools/crypt/sync.sh`, checked with `ci/crypt-check.sh` |
-| hearth-core-talk | Hearth Talk on the device: the person's keys opened as the web opens them (a passkey's PRF output, or Hearth's sealed copy, or new keys) and kept in the platform's secret store; rooms, members, messages, reactions, read marks, typing and presence kept in the store with messages sealed as Hearth sends them (never their clear text) and room keys sealed under a device key; the chat list and pages opened and folded on reading; sends shown at once through an outbox that survives the app stopping and the network going, each sealed in the room's key generation (a new one made when due); files, photos, voice notes and comics sealed into the chat and opened from it (the web's older WebM voice notes repackaged as CAF for Apple's players, no decoding); Hearth's live event stream into the store; calls' keys sealed into the room and LiveKit's token from Hearth; Standard rooms (Hearth can read them): their messages (magic HRTC, byte for byte as Hearth writes them) read and sent unsealed with no keys, bots', the Copilot's and guests' messages shown under their names, polls with their votes counted from reactions; messages pinned for everyone in a chat (Hearth's list kept, each pinned message opened from it); threads (a root's count kept from pages and the stream, its replies read and sent under it); leaving a group; meetings by their link (the token read from it, the meeting, a guest's name, the lobby's knock, Admit, Deny, the door, End) |
+| hearth-core-talk | Hearth Talk on the device: the person's keys opened as the web opens them (a passkey's PRF output, or Hearth's sealed copy, or new keys) and kept in the platform's secret store; rooms, members, messages, reactions, read marks, typing and presence kept in the store with messages sealed as Hearth sends them (never their clear text) and room keys sealed under a device key; the chat list and pages opened and folded on reading; sends shown at once through an outbox that survives the app stopping and the network going, each sealed in the room's key generation (a new one made when due); files, photos, voice notes and comics sealed into the chat and opened from it (the web's older WebM voice notes repackaged as CAF for Apple's players, no decoding); Hearth's live event stream into the store; calls' keys sealed into the room and LiveKit's token from Hearth; Standard rooms (Hearth can read them): their messages (magic HRTC, byte for byte as Hearth writes them) read and sent unsealed with no keys, bots', the Copilot's and guests' messages shown under their names, polls with their votes counted from reactions; messages pinned for everyone in a chat (Hearth's list kept, each pinned message opened from it); threads (a root's count kept from pages and the stream, its replies read and sent under it); leaving a group; a chat's details (members, adding and taking out people, name, picture, its media from Hearth), mute kept by Hearth per person, finding words among the messages held, the Copilot's draft of a reply; meetings by their link (the token read from it, the meeting, a guest's name, the lobby's knock, Admit, Deny, the door, End) |
 | hearth-core-theme | The accent colours of an instance's primary colour, derived as the web derives them |
 | hearth-core-updates | Updates of a build installed from Hearth rather than a store: Hearth's manifest of the newest build, taken only when its Ed25519 signature verifies with the key built into the app, it names this platform and app, and its build is higher than the running one; the build's file kept only when its size and SHA-256 are the signed ones |
 | hearth-core-pdf | PDFs with Hearth's PDF engine (projects/hearth-pdfcraft at `core/crates/pdf/ENGINE_REV`, the commit Hearth's server and web run): page sizes, each page's text with its glyphs' boxes, selection, search over every page with hits handed out in page order as they are found, comments (highlight, underline, ink, note, shapes, text boxes) and form fields read, added, deleted or filled as the server's edits make them, undo and redo until a save, the outline with its places, saved as an incremental update. The apps draw the pages with the platform's renderer |
@@ -475,7 +475,10 @@ docs/design.md (Hearth Talk) has the look.
   sender, a voice note's length, ticks for one's own), time, unread count
   or muted mark; swipe towards the end for Read, towards the start for Pin
   and Mute; touch and hold a chat for Pin, Mute, Read and, for a group,
-  Leave. New chat searches Hearth's people, with the kind (Encrypted,
+  Leave. Mute is Hearth's (the person's, on every device). The chat's
+  photo and name open its details: Mute, a group's name and picture, the
+  members (Add people, Remove for the owner, Leave), and its photos and
+  videos, files and voice messages. New chat searches Hearth's people, with the kind (Encrypted,
   or Standard, which Hearth can read) and New group (Standard unless
   Encrypted is picked); a Standard room has an open lock beside its name.
 - Standard rooms: bots' and the Copilot's messages under their names with
@@ -488,7 +491,10 @@ docs/design.md (Hearth Talk) has the look.
   everyone in the chat), Forward, Select (several to copy, forward or
   delete together) or Delete. Pinned messages show in a bar under the
   top (a tap goes to the next); a thread opens over the chat, and a
-  root shows its replies' count. One bar: attach, the field with the camera,
+  root shows its replies' count. Find in chat (the header's search) lists
+  the messages held that have the words. In a Standard chat the Copilot
+  is in, others' messages offer Draft reply (the Copilot's words in the
+  field; nothing is sent). One bar: attach, the field with the camera,
   and the microphone (hold to record a voice note, AAC) that becomes Send.
   The bar rides on the keyboard.
 - Attach: Camera, Photo library (the system's photo picker, so the app
@@ -838,7 +844,11 @@ and sign-in screens. The apps share no group: Talk's settings and data
 - Chats: the pinned chats as large round photos, then the others with
   the last message, time, unread count, muted mark and one's own ticks;
   swipes to pin, mute and mark read; touch and hold a chat for Pin, Mute,
-  Read and, for a group, Leave; Read all; search (the tab bar's
+  Read and, for a group, Leave (mute is Hearth's: the person's, on every
+  device); the photo and name in a chat open its details (Mute, a group's
+  name and picture, members with Add people and Remove, the media lists,
+  Leave); Find in chat in the header; Draft reply in a Standard chat the
+  Copilot is in; Read all; search (the tab bar's
   search); New chat with someone on the Hearth and New group, each with
   the kind (Encrypted, or Standard, which Hearth can read: an open lock
   beside its name in the list and the header).
