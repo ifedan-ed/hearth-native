@@ -1,5 +1,6 @@
-//! The Copilot on the device (migration 0007): the chats as Hearth listed
-//! them and each opened chat's turns. hearth-core-copilot decides what
+//! The Copilot on the device (migrations 0007 and 0011): the chats as
+//! Hearth listed them (with their folder and shared link) and each opened
+//! chat's turns. hearth-core-copilot decides what
 //! goes in; this module only keeps it.
 
 use super::{Error, Store};
@@ -18,6 +19,10 @@ pub struct CopilotChatRow {
     pub created: i64,
     /// Last changed, Unix milliseconds.
     pub updated: i64,
+    /// The chat folder it is in (0: none).
+    pub folder: i64,
+    /// Its shared link's token (empty: not shared).
+    pub share: String,
 }
 
 impl Store {
@@ -25,18 +30,10 @@ impl Store {
     pub fn copilot_chats(&self, limit: i64, offset: i64) -> Result<Vec<CopilotChatRow>, Error> {
         let conn = self.conn();
         let mut st = conn.prepare_cached(
-            "SELECT id, title, pinned, created, updated FROM copilot_chats
+            "SELECT id, title, pinned, created, updated, folder, share FROM copilot_chats
              ORDER BY pinned DESC, updated DESC, id LIMIT ?1 OFFSET ?2",
         )?;
-        let rows = st.query_map(params![limit, offset], |r| {
-            Ok(CopilotChatRow {
-                id: r.get(0)?,
-                title: r.get(1)?,
-                pinned: r.get(2)?,
-                created: r.get(3)?,
-                updated: r.get(4)?,
-            })
-        })?;
+        let rows = st.query_map(params![limit, offset], row)?;
         Ok(rows.collect::<Result<_, _>>()?)
     }
 
@@ -58,10 +55,11 @@ impl Store {
         tx.execute("DELETE FROM copilot_chats", [])?;
         {
             let mut st = tx.prepare_cached(
-                "INSERT INTO copilot_chats (id, title, pinned, created, updated) VALUES (?1, ?2, ?3, ?4, ?5)",
+                "INSERT INTO copilot_chats (id, title, pinned, created, updated, folder, share)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
             )?;
             for r in rows {
-                st.execute(params![r.id, r.title, r.pinned, r.created, r.updated])?;
+                st.execute(params![r.id, r.title, r.pinned, r.created, r.updated, r.folder, r.share])?;
             }
         }
         tx.execute("DELETE FROM copilot_threads WHERE chat NOT IN (SELECT id FROM copilot_chats)", [])?;
@@ -73,10 +71,12 @@ impl Store {
     /// title, an answer that moved it to the top).
     pub fn copilot_put_chat(&self, r: &CopilotChatRow) -> Result<(), Error> {
         self.conn().execute(
-            "INSERT INTO copilot_chats (id, title, pinned, created, updated) VALUES (?1, ?2, ?3, ?4, ?5)
+            "INSERT INTO copilot_chats (id, title, pinned, created, updated, folder, share)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
              ON CONFLICT (id) DO UPDATE SET title = excluded.title, pinned = excluded.pinned,
-                 created = excluded.created, updated = excluded.updated",
-            params![r.id, r.title, r.pinned, r.created, r.updated],
+                 created = excluded.created, updated = excluded.updated, folder = excluded.folder,
+                 share = excluded.share",
+            params![r.id, r.title, r.pinned, r.created, r.updated, r.folder, r.share],
         )?;
         Ok(())
     }
@@ -109,18 +109,24 @@ impl Store {
 
 fn rows_of(conn: &rusqlite::Connection) -> Result<Vec<CopilotChatRow>, Error> {
     let mut st = conn.prepare_cached(
-        "SELECT id, title, pinned, created, updated FROM copilot_chats ORDER BY pinned DESC, updated DESC, id",
+        "SELECT id, title, pinned, created, updated, folder, share FROM copilot_chats
+         ORDER BY pinned DESC, updated DESC, id",
     )?;
-    let rows = st.query_map([], |r| {
-        Ok(CopilotChatRow {
-            id: r.get(0)?,
-            title: r.get(1)?,
-            pinned: r.get(2)?,
-            created: r.get(3)?,
-            updated: r.get(4)?,
-        })
-    })?;
+    let rows = st.query_map([], row)?;
     Ok(rows.collect::<Result<_, _>>()?)
+}
+
+/// A chat's row as selected (the columns in the table's order).
+fn row(r: &rusqlite::Row<'_>) -> rusqlite::Result<CopilotChatRow> {
+    Ok(CopilotChatRow {
+        id: r.get(0)?,
+        title: r.get(1)?,
+        pinned: r.get(2)?,
+        created: r.get(3)?,
+        updated: r.get(4)?,
+        folder: r.get(5)?,
+        share: r.get(6)?,
+    })
 }
 
 #[cfg(test)]
@@ -128,7 +134,7 @@ mod tests {
     use super::*;
 
     fn row(id: i64, pinned: bool, updated: i64) -> CopilotChatRow {
-        CopilotChatRow { id, title: format!("Chat {id}"), pinned, created: 1, updated }
+        CopilotChatRow { id, title: format!("Chat {id}"), pinned, created: 1, updated, folder: 0, share: String::new() }
     }
 
     #[test]
@@ -145,6 +151,10 @@ mod tests {
         assert!(s.copilot_replace_chats(&[row(2, true, 5), row(3, false, 30)]).unwrap());
         assert_eq!(s.copilot_thread(1).unwrap(), None);
         assert_eq!(s.copilot_thread(3).unwrap().as_deref(), Some("{}"));
+        // A chat's folder and shared link are kept with it.
+        let moved = CopilotChatRow { folder: 4, share: "tok".into(), ..row(3, false, 30) };
+        s.copilot_put_chat(&moved).unwrap();
+        assert_eq!(s.copilot_chats(10, 0).unwrap()[1], moved);
         s.copilot_remove_chat(3).unwrap();
         assert_eq!(s.copilot_chat_count().unwrap(), 1);
         assert_eq!(s.copilot_thread(3).unwrap(), None);
