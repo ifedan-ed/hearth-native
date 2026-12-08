@@ -164,7 +164,7 @@ final class TalkUITests: XCTestCase {
         // Edit puts the message's words in the field.
         inView(element("message.a8")).press(forDuration: 1.2)
         app.buttons["Edit"].firstMatch.tap()
-        wait("composer.edit")
+        wait("composer.edit.cancel")
         shot("hold", "07-editing")
         press("composer.edit.cancel")
 

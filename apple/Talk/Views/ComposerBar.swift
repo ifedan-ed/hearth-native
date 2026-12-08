@@ -158,7 +158,6 @@ struct ComposerBar: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
         .glass(RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .accessibilityIdentifier("composer.edit")
     }
 
     private func replyBar(_ message: ChatMessage) -> some View {
