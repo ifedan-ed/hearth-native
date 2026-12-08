@@ -195,7 +195,7 @@ final class TalkUITests: XCTestCase {
         press("chat.details")
         wait("details.mute")
         shot("details", "02-details")
-        element("details.mute").switches.firstMatch.tap()
+        element("details.mute").tap()
         wait("details.mediaKind")
         shot("details", "03-media")
         press("details.done")
