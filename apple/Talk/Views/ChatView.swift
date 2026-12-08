@@ -336,9 +336,10 @@ struct MediaViewer: View {
 struct PinnedBar: View {
     let chat: ChatModel
     @Environment(\.colours) private var colours
-    /// How far the title's photo and capsule reach below the bar, growing
-    /// with the text size.
-    @ScaledMetric(relativeTo: .footnote) private var titleOverhang: CGFloat = 52
+    /// How far the title's photo and capsule reach below the bar. Fixed:
+    /// the title's text barely grows (a scaled gap left the bar mid-screen
+    /// at the largest size, EAS 6be379a2).
+    private let titleOverhang: CGFloat = 52
 
     var body: some View {
         if let pin = chat.pins[safe: chat.pinShown] {
