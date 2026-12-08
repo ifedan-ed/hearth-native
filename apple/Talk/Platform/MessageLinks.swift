@@ -8,6 +8,7 @@
 import HearthKit
 import SafariServices
 import SwiftUI
+import TalkKit
 import UIKit
 
 /// A web address open in the browser inside Talk.

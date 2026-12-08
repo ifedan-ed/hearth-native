@@ -46,8 +46,13 @@ enum Kind {
 }
 
 /// How a link starts (compared without case), the longest first.
-const STARTS: [(&str, Kind); 5] =
-    [("https://", Kind::Web), ("http://", Kind::Web), ("mailto:", Kind::Mail), ("www.", Kind::Www), ("tel:", Kind::Phone)];
+const STARTS: [(&str, Kind); 5] = [
+    ("https://", Kind::Web),
+    ("http://", Kind::Web),
+    ("mailto:", Kind::Mail),
+    ("www.", Kind::Www),
+    ("tel:", Kind::Phone),
+];
 
 /// Punctuation that ends a sentence rather than an address.
 const TRAILING: &[char] = &['.', ',', ';', ':', '!', '?', '\'', '"'];
@@ -204,7 +209,13 @@ mod tests {
         assert_eq!(parts("See you at 6 then"), vec![Part { text: "See you at 6 then".into(), link: None }]);
         assert_eq!(parts(""), vec![]);
         // Underscores, dots and colons alone make no link.
-        for text in ["snake_case_name and __init__.py", "file.txt at 10:30", "a.b.c", "javascript:alert(1)", "ftp://old.example"] {
+        for text in [
+            "snake_case_name and __init__.py",
+            "file.txt at 10:30",
+            "a.b.c",
+            "javascript:alert(1)",
+            "ftp://old.example",
+        ] {
             assert!(links(text).is_empty(), "{text}");
             assert_eq!(parts(text).len(), 1);
         }
@@ -219,7 +230,10 @@ mod tests {
         assert_eq!(p[1].link.as_ref().unwrap().address, "https://example.com/guide_v2?page=2&sort=asc#top");
         assert_eq!(p[2].text, ", then call.");
         // Joined, the runs are the text again.
-        assert_eq!(p.iter().map(|p| p.text.as_str()).collect::<String>(), "Read https://example.com/guide_v2?page=2&sort=asc#top, then call.");
+        assert_eq!(
+            p.iter().map(|p| p.text.as_str()).collect::<String>(),
+            "Read https://example.com/guide_v2?page=2&sort=asc#top, then call."
+        );
     }
 
     #[test]
@@ -260,14 +274,21 @@ mod tests {
 
     #[test]
     fn several_links_and_words_that_only_look_like_one() {
-        let found = links("https://a.example/1 and http://b.example/2, xhttps://c.example my_https://d.example https://");
-        assert_eq!(found.iter().map(|l| l.1.as_str()).collect::<Vec<_>>(), ["https://a.example/1", "http://b.example/2"]);
+        let found =
+            links("https://a.example/1 and http://b.example/2, xhttps://c.example my_https://d.example https://");
+        assert_eq!(
+            found.iter().map(|l| l.1.as_str()).collect::<Vec<_>>(),
+            ["https://a.example/1", "http://b.example/2"]
+        );
         assert_eq!(one("日本語https://example.com/日本語。"), "https://example.com/日本語。");
     }
 
     #[test]
     fn a_long_link_is_shortened_in_its_middle() {
-        let long = format!("https://www.shop.example.com/track/click?utm_source=newsletter&id={}&end=LASTPART1234", "x".repeat(240));
+        let long = format!(
+            "https://www.shop.example.com/track/click?utm_source=newsletter&id={}&end=LASTPART1234",
+            "x".repeat(240)
+        );
         assert!(long.len() > 300);
         let p = parts(&long);
         assert_eq!(p.len(), 1);
