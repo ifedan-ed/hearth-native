@@ -13,7 +13,9 @@
 //!     citeorder), and what of an answer being written is ready (ready);
 //!   - the person's Copilot settings (Show steps) and the models offered;
 //!   - files attached from Files, and the results' bytes (a page's HTML,
-//!     a picture) kept in the account's folder.
+//!     a picture) kept in the account's folder;
+//!   - turns made on the person's other devices heard of on Hearth's live
+//!     event stream (watch), so the chat open is read again.
 
 pub mod citeorder;
 pub mod markdown;
@@ -21,15 +23,18 @@ pub mod ready;
 pub mod run;
 pub mod turn;
 pub mod view;
+pub mod watch;
 
 pub use run::{Run, Snapshot};
 pub use turn::{Thread, Turn};
+pub use watch::Watch;
 
 use hearth_core_api::{Client, Error as ApiError, types};
 use hearth_core_store::{CopilotChatRow, Store};
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 /// How many turns a chat opens with: enough to fill a tall screen, few
 /// enough that the newest screenful comes at once (the web's FIRST).
@@ -85,12 +90,15 @@ pub struct Copilot {
     store: Arc<Store>,
     /// The account's folder for the Copilot's files (pages, pictures).
     dir: PathBuf,
+    /// The runs this device streamed: their live events are its own, and
+    /// a watch passes over them (the turn was read when it settled).
+    mine: Mutex<HashSet<i64>>,
 }
 
 impl Copilot {
     /// The Copilot of the account whose store and folder these are.
     pub fn new(store: Arc<Store>, account_dir: PathBuf) -> Self {
-        Copilot { store, dir: account_dir.join("copilot") }
+        Copilot { store, dir: account_dir.join("copilot"), mine: Mutex::new(HashSet::new()) }
     }
 
     /// A page of the chats from the device, pinned first, then newest.
@@ -264,6 +272,16 @@ impl Copilot {
             return Err(e.into());
         }
         std::fs::rename(&part, path).map_err(|e| Error::Internal(format!("{}: {e}", path.display())))
+    }
+
+    /// Marks run `id` as this device's own (its stream named it).
+    pub(crate) fn own(&self, id: i64) {
+        self.mine.lock().unwrap_or_else(|e| e.into_inner()).insert(id);
+    }
+
+    /// Whether this device streamed run `id`.
+    pub(crate) fn is_own(&self, id: i64) -> bool {
+        self.mine.lock().unwrap_or_else(|e| e.into_inner()).contains(&id)
     }
 
     pub(crate) fn store(&self) -> &Arc<Store> {

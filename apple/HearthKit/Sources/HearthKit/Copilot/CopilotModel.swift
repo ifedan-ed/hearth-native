@@ -7,6 +7,10 @@
 // everything that arrived since the last, so the turn is drawn once per
 // update and never falls behind a fast model. When it ends, the chat as
 // Hearth keeps it replaces the streamed turn.
+//
+// While a chat is open, turns made on the person's other devices are
+// heard of on Hearth's live event stream (CopilotWatch) and the chat is
+// read again, so the next question is asked after them.
 
 import Foundation
 import HearthCore
@@ -55,6 +59,8 @@ public final class CopilotModel {
     /// The turn being followed; another start or chat ends it.
     @ObservationIgnored private var following: Task<Void, Never>?
     @ObservationIgnored private var followed = 0
+    /// The watch for turns made elsewhere, while a chat is open.
+    @ObservationIgnored private var watching: Task<Void, Never>?
 
     public init(core: any CopilotProtocol, budgets: Budgets? = nil) {
         self.core = core
@@ -90,6 +96,7 @@ public final class CopilotModel {
     public func open(_ id: Int64) async {
         guard chat != id else { return }
         stopFollowing()
+        watch()
         chat = id
         summary = nil
         attached = []
@@ -121,6 +128,29 @@ public final class CopilotModel {
     public func close() {
         chat = nil
         summary = nil
+        watching?.cancel()
+        watching = nil
+    }
+
+    /// Follows the live event stream while a chat is open: a turn made on
+    /// another device in the chat shown (or events missed while the stream
+    /// was down: 0) reads the chat again, unless this device is writing.
+    private func watch() {
+        guard watching == nil else { return }
+        let w = core.watch()
+        watching = Task { [weak self, core] in
+            while !Task.isCancelled {
+                do {
+                    let changed = try await w.changed()
+                    guard let self else { return }
+                    guard let id = self.chat, id != 0, changed == 0 || changed == id, !self.writing else { continue }
+                    let fresh = try await core.refreshThread(id: id)
+                    if self.chat == id, !self.writing { self.show(fresh) }
+                } catch {
+                    try? await Task.sleep(for: .seconds(5))
+                }
+            }
+        }
     }
 
     private func show(_ t: CopilotThread?) {
@@ -141,6 +171,7 @@ public final class CopilotModel {
         let q = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty, !writing else { return }
         if chat == nil { newChat() }
+        watch()
         let id = chat ?? 0
         let files = attached
         attached = []

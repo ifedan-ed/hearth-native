@@ -17,10 +17,16 @@ enum BookOpener {
     static func open(_ book: LibraryBook, app: AppModel) async {
         switch book.kind {
         case .epub: await openBook(fileId: book.fileId, title: book.title, app: app)
-        case .pdf: await PdfOpener.open(fileId: book.fileId, title: book.title, app: app)
+        case .pdf: await PdfOpener.open(fileId: book.fileId, title: book.title, folder: parent(of: book.path), app: app)
         // A kind of a newer Hearth's: this build has no reader for it.
         case .other: app.library?.notice = "Update Hearth"
         }
+    }
+
+    /// The folder a path is in ("/" for a file at the top).
+    private static func parent(of path: String) -> String {
+        let up = (path as NSString).deletingLastPathComponent
+        return up.isEmpty ? "/" : up
     }
 
     /// Opens an EPUB book (from the Library or Files).
@@ -38,9 +44,19 @@ enum BookOpener {
 /// Hearth's PDF app shows it, as a /pdf/<id> link does (AppModel.openScreen).
 @MainActor
 enum PdfOpener {
-    static func open(fileId: Int64, title: String, app: AppModel) async {
-        if let entry = (try? app.core.fileEntryById(id: fileId)) ?? nil {
-            app.openPdf(entry)
+    /// `folder`: the file's folder, read from Hearth when the device has
+    /// never listed it, so the PDF still opens here (a book opened from
+    /// the Library is often in a folder never opened in Files).
+    static func open(fileId: Int64, title: String, folder: String? = nil, app: AppModel) async {
+        var known = (try? app.core.fileEntryById(id: fileId)) ?? nil
+        if known == nil, let folder {
+            _ = try? await app.core.refreshFolder(path: folder)
+            known = (try? app.core.fileEntryById(id: fileId)) ?? nil
+        }
+        if let entry = known {
+            // To read, as the web's Library opens it: the editing tools
+            // behind Edit, at Hearth's reading place.
+            app.openPdf(entry, reading: true)
             return
         }
         if let kept = KeptOffice.current, await kept.open("/pdf/\(fileId)", title: title) { return }
