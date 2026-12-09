@@ -136,6 +136,9 @@ final class HearthUITests: XCTestCase {
             connectForSync()
         }
 
+        // The build's version and number are on the page.
+        reveal("settings.version")
+        XCTAssertTrue(shownText("settings.version").contains("("), "the version row: \(shownText("settings.version"))")
         // Report a problem: the person's words, then Send; the row says
         // Sent and Hearth has the words with the log.
         reveal("settings.problems.send")
@@ -160,6 +163,15 @@ final class HearthUITests: XCTestCase {
         tap("bell.open")
         wait("bell.item.3")
         shot("demo", "02-bell")
+        #if os(iOS)
+        // At the largest text the title has no room between Done and Mark
+        // all read: it sits under the bar's buttons, whole.
+        if env["HN_TEXT"] == "xxxl" {
+            let title = app.staticTexts["Notifications"].firstMatch
+            XCTAssertTrue(title.exists && title.frame.minY >= element("bell.done").frame.maxY - 1,
+                          "the bell's title shares the bar's line: \(title.frame) against \(element("bell.done").frame)")
+        }
+        #endif
         #if os(iOS)
         element("bell.item.3").swipeLeft()
         tap("bell.read.3")
@@ -397,6 +409,192 @@ final class HearthUITests: XCTestCase {
         shot("notes", "14-drawing-in-note")
         #endif
     }
+
+    /// A checklist started on an empty line (iPhone and iPad): after the
+    /// title and Return, the bar's Checklist makes the empty line an
+    /// item, and what is typed then, Return and all, are items, on
+    /// Hearth too.
+    func testNotesChecklistOnAnEmptyLine() throws {
+        try requireStandin()
+        #if os(iOS)
+        continueAfterFailure = true
+        launch(reset: true)
+        signIn("demo", "demo")
+        wait("home")
+        toNotes()
+        find("note.row.Groceries")
+        tap("notes.new")
+        wait("note.text")
+        Thread.sleep(forTimeInterval: 1)
+        app.typeText("Shopping\n")
+        tap("note.bar.checklist")
+        app.typeText("Milk\nEggs")
+        Thread.sleep(forTimeInterval: 1)
+        shot("notes-checklist", "01-typed")
+        XCTAssertTrue(poll(seconds: 30) {
+            let page = self.notePage("Shopping")
+            guard !page.isEmpty, let data = try? JSONSerialization.data(withJSONObject: page) else { return false }
+            return String(decoding: data, as: UTF8.self).components(separatedBy: "\"taskItem\"").count - 1 == 2
+        }, "Hearth's page is not a checklist of two items: \(notePage("Shopping"))")
+        #endif
+    }
+
+    /// Pasting into a note (iPhone and iPad), with the stand-in answering
+    /// for Hearth's paste reader: a note written in Markdown pasted into a
+    /// new note's title names the note and becomes its formatting (a
+    /// heading, bold, a nested list, a checklist, a numbered list, a
+    /// quote, code, a table); formatted HTML keeps its bold, its link and
+    /// its list; Paste and Match Style pastes the text as it is. Each is
+    /// pasted from the system's edit menu, as a person would, and the
+    /// stand-in is then asked what the page holds, as the web would read
+    /// it.
+    func testNotesPaste() throws {
+        try requireStandin()
+        #if os(macOS)
+        throw XCTSkip("pasted with the phone's and the tablet's edit menu")
+        #else
+        continueAfterFailure = true
+        launch(reset: true)
+        signIn("demo", "demo")
+        wait("home")
+        toNotes()
+        find("note.row.Groceries")
+
+        // Markdown, as a chat answer or a file writes it.
+        UIPasteboard.general.string = Self.pastedMarkdown
+        pasteIntoNewNote("Paste")
+        let text = element("note.text")
+        // (The table's words are its own view's, not the text's.)
+        XCTAssertTrue(poll(seconds: 20) { (text.value as? String ?? "").contains("Travel light.") }, "the Markdown was not pasted")
+        let shown = text.value as? String ?? ""
+        XCTAssertTrue(shown.hasPrefix("Trip plan\n"), "the first line is the title: \(shown.prefix(40))")
+        for sign in ["# ", "**", "- [", "```", "| ---", "> "] {
+            XCTAssertFalse(shown.contains(sign), "\(sign) is still shown as written")
+        }
+        shot("paste", "01-markdown-end")
+        text.swipeDown()
+        text.swipeDown()
+        Thread.sleep(forTimeInterval: 1)
+        shot("paste", "02-markdown")
+        XCTAssertTrue(poll(seconds: 30) {
+            let page = self.pageJSON("Trip plan")
+            return ["\"heading\"", "\"bold\"", "\"italic\"", "\"strike\"", "\"bulletList\"", "\"taskList\"", "\"orderedList\"",
+                    "\"blockquote\"", "\"codeBlock\"", "\"table\"", "\"tableHeader\""].allSatisfy(page.contains)
+        }, "Hearth's page lacks formatting: \(pageJSON("Trip plan"))")
+        leaveNote()
+
+        // Formatted HTML beside its plain text, as a browser copies it.
+        UIPasteboard.general.setItems([[
+            "public.html": Data(Self.pastedHTML.utf8),
+            "public.utf8-plain-text": "From the web\nBold words and a link\none",
+        ]])
+        pasteIntoNewNote("Paste")
+        XCTAssertTrue(poll(seconds: 20) { (text.value as? String ?? "").contains("Bold words and a link") }, "the HTML was not pasted")
+        Thread.sleep(forTimeInterval: 1)
+        shot("paste", "03-html")
+        XCTAssertTrue(poll(seconds: 30) {
+            let page = self.pageJSON("From the web")
+            return ["\"bold\"", "example.org", "\"bulletList\""].allSatisfy(page.contains)
+        }, "Hearth's page lacks the HTML's formatting: \(pageJSON("From the web"))")
+        leaveNote()
+
+        // Paste and Match Style: the text as it is.
+        UIPasteboard.general.string = "Plain note\n# not a heading\n- not an item"
+        pasteIntoNewNote("Paste and Match Style")
+        XCTAssertTrue(poll(seconds: 20) { (text.value as? String ?? "").contains("# not a heading\n- not an item") },
+                      "the text was not pasted as it is")
+        Thread.sleep(forTimeInterval: 1)
+        shot("paste", "04-plain")
+        XCTAssertTrue(poll(seconds: 30) { self.pageJSON("Plain note").contains("# not a heading") }, "Hearth's page lacks the plain text")
+        XCTAssertFalse(pageJSON("Plain note").contains("\"heading\""), "plain text became a heading")
+        #endif
+    }
+
+    #if os(iOS)
+    /// A note in Markdown, as a chat answer or a file writes it.
+    private static let pastedMarkdown = """
+    # Trip plan
+
+    Leave **early**; the tram is *slow* and the ~~bus~~ is gone.
+
+    ## Packing
+
+    - Passport
+    - Clothes
+      - Warm socks
+    - [x] Tickets
+    - [ ] Charger
+
+    1. Book the room
+    2. Tell the neighbours
+
+    > Travel light.
+
+    ```sh
+    ls ~/tickets
+    ```
+
+    | City | Nights |
+    | --- | --- |
+    | Lisbon | 3 |
+    | Porto | 2 |
+    """
+
+    /// What a browser puts on the pasteboard for a few formatted lines.
+    private static let pastedHTML = """
+    <meta charset="utf-8"><p>From the web</p><p><b>Bold words</b> and <a href="https://example.org/x">a link</a></p>\
+    <ul><li>one</li></ul>
+    """
+
+    /// A new note, and the pasteboard pasted into its empty title with
+    /// the edit menu's `item`.
+    private func pasteIntoNewNote(_ item: String) {
+        tap("notes.new")
+        wait("note.text")
+        Thread.sleep(forTimeInterval: 1)
+        let text = element("note.text")
+        let title = text.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.04))
+        title.tap()
+        title.press(forDuration: 1.2)
+        // At the largest text the bar shows Paste and an arrow (which has
+        // no name): the arrow, just after Paste, opens the menu as a list
+        // of buttons.
+        let paste = app.menuItems["Paste"].firstMatch
+        if !app.menuItems[item].firstMatch.waitForExistence(timeout: 3), paste.exists {
+            let frame = paste.frame
+            app.coordinate(withNormalizedOffset: .zero)
+                .withOffset(CGVector(dx: frame.maxX + frame.height / 2, dy: frame.midY)).tap()
+            let listed = app.buttons[item].firstMatch
+            guard listed.waitForExistence(timeout: 5) else {
+                shot("failed", "menu-list-\(item)")
+                XCTFail("the edit menu's list has no \(item): \(app.buttons.allElementsBoundByIndex.map(\.label))")
+                return
+            }
+            listed.tap()
+        } else {
+            guard menu(item) else { return }
+        }
+        // Pasted from the system's own menu, the system asks nothing; a
+        // simulator that asks all the same is answered.
+        let ask = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow Paste"]
+        if ask.waitForExistence(timeout: 2) { ask.tap() }
+    }
+
+    /// Back from the open note to the list (the list is beside it on a
+    /// tablet).
+    private func leaveNote() {
+        if element("note.done").exists { tap("note.done") }
+        if !split { app.navigationBars.buttons.element(boundBy: 0).tap() }
+        find("note.row.Groceries")
+    }
+
+    /// The server's page titled `title`, as JSON text (empty: none).
+    private func pageJSON(_ title: String) -> String {
+        let page = notePage(title)
+        guard !page.isEmpty, let data = try? JSONSerialization.data(withJSONObject: page) else { return "" }
+        return String(decoding: data, as: UTF8.self)
+    }
+    #endif
 
     /// Notes' list against Hearth (iPhone): idle, it asks Hearth nothing
     /// more; a folder opened again soon after is drawn from the device; a
@@ -1313,6 +1511,71 @@ final class HearthUITests: XCTestCase {
         shot("changes", "07-deleted")
     }
 
+    /// Copy and the trash: a copy made beside its original (the picker
+    /// opens in the item's folder, and Hearth names the copy); deleted, it
+    /// is in the Trash, comes back where it was, and deleted again is
+    /// deleted for good. Each on Hearth too.
+    func testCopyAndTrash() throws {
+        #if os(macOS)
+        throw XCTSkip("the phones' and iPad's flow")
+        #else
+        executionTimeAllowance = 300
+        try requireStandin()
+        launch(reset: true)
+        signIn("demo", "demo")
+        files()
+        tap("file.Documents")
+        wait("file.Contract.pdf")
+        openMenu("Contract.pdf")
+        choose("action.copy", "Copy")
+        // The picker opens in Documents, where the file is: its folders show.
+        wait("move.Letters")
+        shot("trash", "01-copy-picker")
+        tap("copy.here")
+        find("file.Contract copy.pdf")
+        shot("trash", "02-copied")
+        func onHearth(_ path: String) -> String { String(decoding: standinCall("GET", path), as: UTF8.self) }
+        XCTAssertTrue(onHearth("/api/v1/files/stat?path=/Documents/Contract%20copy.pdf").contains("Contract copy.pdf"),
+                      "the copy is not on Hearth")
+
+        func deleteTheCopy() {
+            openMenu("Contract copy.pdf")
+            choose("action.delete", "Delete")
+            choose("delete.confirm", "Delete")
+            XCTAssertTrue(element("file.Contract copy.pdf").waitForNonExistence(timeout: 10), "the copy was not deleted")
+        }
+        func toTheTrash() {
+            if !split { goBack(from: "Documents") }
+            goTo("trash")
+            wait("trash.row.Contract copy.pdf")
+        }
+        deleteTheCopy()
+        toTheTrash()
+        shot("trash", "03-trash")
+        tap("trash.menu.Contract copy.pdf")
+        shot("trash", "04-menu")
+        choose("trash.restore", "Restore")
+        XCTAssertTrue(element("trash.row.Contract copy.pdf").waitForNonExistence(timeout: 10), "restored, it is still in the trash")
+        XCTAssertTrue(poll { onHearth("/api/v1/files/stat?path=/Documents/Contract%20copy.pdf").contains("Contract copy.pdf") },
+                      "the restored file is not on Hearth")
+
+        // Back in its folder; deleted again, and this time for good.
+        goTo("myFiles")
+        files()
+        tap("file.Documents")
+        find("file.Contract copy.pdf")
+        deleteTheCopy()
+        toTheTrash()
+        tap("trash.menu.Contract copy.pdf")
+        choose("trash.delete", "Delete forever")
+        shot("trash", "05-delete-forever")
+        choose("trash.delete.confirm", "Delete forever")
+        XCTAssertTrue(element("trash.row.Contract copy.pdf").waitForNonExistence(timeout: 10), "deleted for good, it is still listed")
+        XCTAssertFalse(onHearth("/api/v1/trash").contains("Contract copy.pdf"), "it is still in Hearth's trash")
+        shot("trash", "06-gone")
+        #endif
+    }
+
     /// Quick capture and Scan (iPhone and iPad), the pickers and the
     /// document camera stood in (HEARTH_TEST_UPLOAD, HEARTH_TEST_SCAN):
     /// words and a picture captured into Quick Notes, offline; a link
@@ -1695,6 +1958,21 @@ final class HearthUITests: XCTestCase {
         // first (a touch at its place could land on a key instead).
         let found = element("sharing.found.Ada Lovelace")
         #if os(iOS)
+        // The person found is in sight while the keyboard is up: the field
+        // goes to the form's top when there is someone to show. (With a
+        // link above it, the list used to come up behind the keyboard; the
+        // live walk, typing as a person does, found nobody to tap.) At the
+        // default text size, where the row fits above the keys.
+        let keyboard = app.keyboards.firstMatch
+        // The system does not take Add people for a sign-in's name: no
+        // saved Passwords offered over the keyboard.
+        XCTAssertEqual(app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Passwords'")).count, 0,
+                       "the keyboard offers saved passwords over Add people")
+        if keyboard.exists, env["HN_TEXT"] ?? "default" == "default" {
+            XCTAssertTrue(poll(seconds: 5) { found.exists && found.frame.maxY <= keyboard.frame.minY },
+                          "the person found lies under the keyboard: \(found.frame) against \(keyboard.frame)")
+            shot("sharing", "02a-found-above-keyboard")
+        }
         // With the keyboard up, the form reports the row where it would be
         // without the keyboard's inset (under the keys at the largest text
         // sizes), so touches miss it. Return puts the keyboard away first.
@@ -2734,7 +3012,7 @@ final class HearthUITests: XCTestCase {
             return
         }
         let titles = ["myFiles": "My files", "recent": "Recent", "favourites": "Favourites", "sharedWithMe": "Shared with you",
-                      "sharedByMe": "Shared by you", "links": "Links", "offline": "Offline"]
+                      "sharedByMe": "Shared by you", "links": "Links", "offline": "Offline", "trash": "Trash"]
         tap("place.menu")
         choose("place.chip.\(place)", titles[place] ?? place)
     }

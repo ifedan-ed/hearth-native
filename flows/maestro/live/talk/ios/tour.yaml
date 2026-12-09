@@ -1,0 +1,44 @@
+# The tour: every screen opened and pictured, nothing changed. Run in
+# light, dark and at the largest text (MODE names the pictures).
+appId: com.danvics.hearth.talk
+---
+- runFlow: parts/start.yaml
+- waitForAnimationToEnd
+- takeScreenshot: ${MODE}-01-list
+- tapOn:
+    id: "chat.${NAME_B}"
+    index: 0
+- extendedWaitUntil:
+    visible:
+      id: "composer.field"
+    timeout: 30000
+- hideKeyboard
+- waitForAnimationToEnd
+- takeScreenshot: ${MODE}-02-chat
+- tapOn:
+    id: "composer.attach"
+- waitForAnimationToEnd
+- takeScreenshot: ${MODE}-03-attach
+- swipe:
+    direction: DOWN
+- tapOn:
+    id: "chat.title"
+- extendedWaitUntil:
+    visible:
+      id: "details.mute"
+    timeout: 15000
+- takeScreenshot: ${MODE}-04-details
+- tapOn:
+    id: "details.done"
+- runFlow: parts/start.yaml
+- tapOn:
+    id: "chats.new"
+- waitForAnimationToEnd
+- takeScreenshot: ${MODE}-05-new-chat
+- runFlow: parts/start.yaml
+- tapOn: "Calls"
+- waitForAnimationToEnd
+- takeScreenshot: ${MODE}-06-calls
+- tapOn: "Settings"
+- waitForAnimationToEnd
+- takeScreenshot: ${MODE}-07-settings

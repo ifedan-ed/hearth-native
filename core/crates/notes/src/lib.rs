@@ -10,6 +10,8 @@
 //!   - lines: those blocks in the editors' shape (runs with flags, cells);
 //!   - merge: three-way merge of lines, for edits made offline against a
 //!     page whose co-editing state Hearth started anew meanwhile;
+//!   - paste: the clipboard (Markdown text, HTML) read into lines, the
+//!     same on every platform;
 //!   - session: one open page (its edits, Hearth's relay, saving);
 //!   - sync: the notebooks and pages, lists, search, pages made, moved,
 //!     deleted and pinned, files of a page, the inbox; notebooks and
@@ -30,6 +32,7 @@ pub mod lines;
 pub mod link;
 pub mod list;
 pub mod merge;
+pub mod paste;
 pub mod session;
 pub mod sync;
 pub mod ycodec;

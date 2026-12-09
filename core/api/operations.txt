@@ -50,6 +50,12 @@ files-recent
 files-search
 favourite
 favourites
+# The trash: what was deleted, put back, deleted for good one by one or
+# all at once
+trash
+trash-restore
+trash-delete
+trash-empty
 # A file's bytes, sent by the core or the platform's background transfer
 files-download stream
 files-upload stream
@@ -115,6 +121,7 @@ notes-page-updates
 notes-page-join
 notes-page-leave
 notes-search
+notes-paste
 # Talk (crates/talk; docs/plans/talk-core.md). The person's keys: the
 # sealed copy, the passkeys' wraps, making the first keys, others' keys
 talk-unlock

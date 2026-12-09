@@ -1,0 +1,109 @@
+# Home: its sections, the search field, the bell (a notification made by
+# the other person arrives and is marked read), the Files app card, and
+# the ways to Tasks, the Copilot and Settings.
+appId: com.danvics.hearth
+---
+- runFlow: parts/start.yaml
+- assertVisible: "Recent"
+- takeScreenshot: 01-home
+
+# The bell: nothing yet.
+- tapOn:
+    id: "bell"
+- extendedWaitUntil:
+    visible: "Notifications"
+    timeout: 15000
+- takeScreenshot: 02-bell-empty
+- back
+
+# The other person shares a folder: Hearth tells this account.
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: notify
+      AS: B
+      FILE: "/Bell folder"
+      WANT: ${ID_A}
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: unread-at-least
+      WANT: "1"
+- runFlow: parts/start.yaml
+- tapOn:
+    id: "bell"
+- extendedWaitUntil:
+    visible: ".*Bell folder.*"
+    timeout: 30000
+- takeScreenshot: 03-bell-one
+- tapOn: "Mark all read"
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: unread-none
+- takeScreenshot: 04-bell-read
+- back
+
+# Search from Home opens Files' search.
+- tapOn:
+    id: "search-anything"
+- extendedWaitUntil:
+    visible:
+      id: "search-field"
+    timeout: 15000
+- takeScreenshot: 05-search-from-home
+- tapOn:
+    id: "search-close"
+
+# Tasks, the Copilot and Settings open and come back.
+- runFlow: parts/start.yaml
+- tapOn:
+    id: "home-tasks"
+- extendedWaitUntil:
+    visible:
+      id: "tasks"
+    timeout: 15000
+- takeScreenshot: 06-tasks-from-home
+- back
+- extendedWaitUntil:
+    visible:
+      id: "home"
+    timeout: 15000
+- tapOn:
+    id: "copilot"
+- extendedWaitUntil:
+    visible:
+      id: "copilot-field"
+    timeout: 20000
+- takeScreenshot: 07-copilot-from-home
+- back
+- extendedWaitUntil:
+    visible:
+      id: "home"
+    timeout: 15000
+- tapOn:
+    id: "account"
+- extendedWaitUntil:
+    visible:
+      id: "settings"
+    timeout: 15000
+- takeScreenshot: 08-settings-from-home
+- back
+- extendedWaitUntil:
+    visible:
+      id: "home"
+    timeout: 15000
+
+# See all goes to Files' Recent.
+- runFlow:
+    when:
+      visible:
+        id: "see-all"
+    commands:
+      - tapOn:
+          id: "see-all"
+      - extendedWaitUntil:
+          visible:
+            id: "places"
+          timeout: 15000
+      - takeScreenshot: 09-recent

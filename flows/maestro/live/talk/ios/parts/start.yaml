@@ -1,0 +1,9 @@
+# Every flow's first step: Talk started anew, signed in from 00-signin,
+# on its list of chats.
+appId: com.danvics.hearth.talk
+---
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: "chats.new"
+    timeout: 60000

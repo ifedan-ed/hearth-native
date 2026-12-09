@@ -1,0 +1,9 @@
+# Every flow's first step: the app started anew, signed in from 00-signin,
+# on Home.
+appId: com.danvics.hearth
+---
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: "home"
+    timeout: 60000

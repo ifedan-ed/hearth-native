@@ -11,6 +11,7 @@ import com.danvics.hearth.app.Timings
 import com.danvics.hearth.app.words
 import com.danvics.hearth.core.CoreException
 import com.danvics.hearth.core.FileEntry
+import com.danvics.hearth.core.TrashEntry
 import com.danvics.hearth.core.FileList
 import com.danvics.hearth.core.FileSort
 import com.danvics.hearth.core.HearthInterface
@@ -217,6 +218,7 @@ class FilesModel(
         when {
             place == Place.MyFiles -> refresh(current)
             place == Place.Offline -> readKept()
+            place == Place.Trash -> readTrash()
             else -> refreshList(place.list!!)
         }
     }
@@ -279,7 +281,11 @@ class FilesModel(
             WebKind.Pdf -> opening.tryEmit(Opening.Pdf(e))
             WebKind.Book -> opening.tryEmit(Opening.Book(e))
             WebKind.Office, WebKind.Typst -> WebKind.path(e)?.let { opening.tryEmit(Opening.Web(it, e.name)) }
-            null -> if (Opening.isSvg(e)) fetch(e) { Opening.Svg(e, it) } else fetch(e) { Opening.View(e, it) }
+            null -> when {
+                Opening.isSvg(e) -> fetch(e) { Opening.Svg(e, it) }
+                Opening.isText(e) -> fetch(e) { Opening.Text(e, it) }
+                else -> fetch(e) { Opening.View(e, it) }
+            }
         }
     }
 
@@ -329,14 +335,62 @@ class FilesModel(
 
     fun moveInto(e: FileEntry, dir: String) = act { core.moveInto(e.path, dir) }
 
+    /** Copies [e] into [dir] on Hearth (beside itself: "<name> copy"). */
+    fun copyInto(e: FileEntry, dir: String) = act { core.copyInto(e.path, dir) }
+
+    /** Hearth's trash as last read (the Trash place); null until the
+     *  first answer. Nothing of it is kept on the device. */
+    var trash by mutableStateOf<List<TrashEntry>?>(null)
+        private set
+
+    /** The trash is being read. */
+    var trashRefreshing by mutableStateOf(false)
+        private set
+
+    private fun readTrash() {
+        if (trashRefreshing) return
+        trashRefreshing = true
+        viewModelScope.launch {
+            call { withContext(Dispatchers.Default) { core.trashItems() } }?.let { trash = it }
+            trashRefreshing = false
+        }
+    }
+
+    /** One change to the trash, then the trash read again. */
+    private fun inTrash(change: suspend () -> Unit) {
+        viewModelScope.launch {
+            call { withContext(Dispatchers.Default) { change() } }
+            readTrash()
+        }
+    }
+
+    /** Puts [t] back where it was. */
+    fun restore(t: TrashEntry) = inTrash { core.trashRestore(t.id) }
+
+    /** Deletes [t] for good. */
+    fun deleteForever(t: TrashEntry) = inTrash { core.trashDelete(t.id) }
+
+    /** Deletes everything in the trash for good. */
+    fun emptyTrash() = inTrash { core.trashEmpty() }
+
     fun delete(e: FileEntry) = act {
         core.delete(e.path)
         if (selected?.path == e.path) selected = null
     }
 
-    fun favourite(e: FileEntry, on: Boolean) = act {
-        core.setFavourite(e.path, on)
-        if (selected?.path == e.path) selected = e.copy(favourite = on)
+    fun favourite(e: FileEntry, on: Boolean) {
+        viewModelScope.launch {
+            call { withContext(Dispatchers.Default) { core.setFavourite(e.path, on) } } ?: return@launch
+            if (selected?.path == e.path) selected = e.copy(favourite = on)
+            // Favourites (the place, and Home's list) shows it at once:
+            // the device's list is read again (one unmarked is gone from
+            // it), then Hearth's (one marked is in it). Unmarked from
+            // within Favourites, the row used to stay until the place was
+            // opened again.
+            lists[FileList.FAVOURITES]?.reload()
+            homeLists[FileList.FAVOURITES]?.reload()
+            refreshList(FileList.FAVOURITES)
+        }
     }
 
     /** Keeps [e] offline (or lets it go); the fetching runs in the background. */

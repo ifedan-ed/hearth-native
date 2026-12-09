@@ -1,0 +1,209 @@
+# The tour: every screen opened and pictured, nothing changed. Run in
+# light, dark and at the largest text (MODE names the pictures).
+appId: com.danvics.hearth
+---
+- runFlow: parts/start.yaml
+- waitForAnimationToEnd
+- takeScreenshot: ${MODE}-01-home
+- tapOn:
+    id: "bell"
+- waitForAnimationToEnd
+- takeScreenshot: ${MODE}-02-bell
+- back
+- tapOn:
+    id: "plus"
+- waitForAnimationToEnd
+- takeScreenshot: ${MODE}-03-new-sheet
+- back
+- tapOn:
+    id: "nav:files"
+- extendedWaitUntil:
+    visible:
+      id: "row:Walk"
+    timeout: 30000
+- takeScreenshot: ${MODE}-04-files
+- runFlow:
+    file: parts/find.yaml
+    env:
+      ID: "row:Walk"
+- tapOn:
+    id: "row:Walk"
+- extendedWaitUntil:
+    visible:
+      id: "row:Inner"
+    timeout: 30000
+- takeScreenshot: ${MODE}-05-folder
+- runFlow:
+    file: parts/find.yaml
+    env:
+      ID: "menu:Readme.txt"
+- tapOn:
+    id: "menu:Readme.txt"
+- waitForAnimationToEnd
+- takeScreenshot: ${MODE}-06-item-sheet
+- tapOn: "Details"
+- extendedWaitUntil:
+    visible:
+      id: "details"
+    timeout: 15000
+- takeScreenshot: ${MODE}-07-details
+- back
+- runFlow:
+    file: parts/find.yaml
+    env:
+      ID: "menu:Readme.txt"
+- tapOn:
+    id: "menu:Readme.txt"
+- tapOn: "Sharing"
+- extendedWaitUntil:
+    visible:
+      id: "sharing"
+    timeout: 20000
+- takeScreenshot: ${MODE}-08-sharing
+- tapOn:
+    id: "sharing-close"
+- runFlow:
+    file: parts/find.yaml
+    env:
+      ID: "row:Paper.pdf"
+- tapOn:
+    id: "row:Paper.pdf"
+- extendedWaitUntil:
+    visible:
+      id: "pdf-screen"
+    timeout: 60000
+- waitForAnimationToEnd
+- takeScreenshot: ${MODE}-09-pdf
+- back
+- extendedWaitUntil:
+    visible:
+      id: "folder-list"
+    timeout: 20000
+- tapOn:
+    id: "search"
+- tapOn:
+    id: "search-field"
+- inputText: "Paper"
+- extendedWaitUntil:
+    visible:
+      id: "row:Paper.pdf"
+    timeout: 30000
+- takeScreenshot: ${MODE}-10-search
+- tapOn:
+    id: "search-close"
+
+- runFlow: parts/start.yaml
+- tapOn:
+    id: "nav:notes"
+- extendedWaitUntil:
+    visible:
+      id: "notes-list"
+    timeout: 20000
+- waitForAnimationToEnd
+- takeScreenshot: ${MODE}-11-notes
+- runFlow:
+    when:
+      visible:
+        id: "note:Walk note"
+    commands:
+      - tapOn:
+          id: "note:Walk note"
+      - extendedWaitUntil:
+          visible:
+            id: "note-editor"
+          timeout: 20000
+      - takeScreenshot: ${MODE}-12-note
+      - tapOn:
+          id: "note-back"
+- tapOn:
+    id: "notes-folders"
+- extendedWaitUntil:
+    visible:
+      id: "notes-folders-list"
+    timeout: 15000
+- takeScreenshot: ${MODE}-13-notes-folders
+
+- runFlow: parts/start.yaml
+- tapOn:
+    id: "nav:library"
+- extendedWaitUntil:
+    visible:
+      id: "library"
+    timeout: 20000
+- waitForAnimationToEnd
+- takeScreenshot: ${MODE}-14-library
+
+- runFlow: parts/start.yaml
+- tapOn:
+    id: "home-tasks"
+- extendedWaitUntil:
+    visible:
+      id: "tasks"
+    timeout: 20000
+- takeScreenshot: ${MODE}-15-tasks
+- runFlow:
+    when:
+      visible:
+        id: "task:Walk task one"
+    commands:
+      - tapOn:
+          id: "task:Walk task one"
+      - waitForAnimationToEnd
+      - takeScreenshot: ${MODE}-16-task-sheet
+      - back
+- tapOn:
+    id: "task-views-open"
+- waitForAnimationToEnd
+- takeScreenshot: ${MODE}-17-task-views
+
+- runFlow: parts/start.yaml
+- tapOn:
+    id: "copilot"
+- extendedWaitUntil:
+    visible:
+      id: "copilot-field"
+    timeout: 20000
+- takeScreenshot: ${MODE}-18-copilot
+- tapOn: "Chats"
+- extendedWaitUntil:
+    visible:
+      id: "copilot-chats"
+    timeout: 20000
+- takeScreenshot: ${MODE}-19-copilot-history
+- runFlow:
+    when:
+      visible:
+        id: "copilot-chat:.*"
+    commands:
+      - tapOn:
+          id: "copilot-chat:.*"
+          index: 0
+      - extendedWaitUntil:
+          visible:
+            id: "copilot-answer"
+          timeout: 30000
+      - takeScreenshot: ${MODE}-20-copilot-chat
+
+- runFlow: parts/start.yaml
+- tapOn:
+    id: "account"
+- extendedWaitUntil:
+    visible:
+      id: "settings"
+    timeout: 15000
+- takeScreenshot: ${MODE}-21-settings
+- scrollUntilVisible:
+    element:
+      id: "copilot-settings"
+    direction: DOWN
+- takeScreenshot: ${MODE}-22-settings-copilot
+- scrollUntilVisible:
+    element:
+      id: "sign-out"
+    direction: DOWN
+- takeScreenshot: ${MODE}-23-settings-end
+- tapOn:
+    id: "contacts-calendar-row"
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: ${MODE}-24-contacts-calendar

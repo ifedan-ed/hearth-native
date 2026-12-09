@@ -263,6 +263,14 @@ impl Store {
             params![path, on, seq],
         )?;
         tx.execute("UPDATE list_rows SET favourite = ?2 WHERE path = ?1", params![path, on])?;
+        // Unmarked, it is no favourite at once: the Favourites list kept
+        // on the device loses its row here, not at the next reading from
+        // Hearth (it stayed listed in Favourites after being unmarked
+        // there). One marked is added when the list is read again: a row
+        // needs what only Hearth's list says.
+        if !on {
+            tx.execute("DELETE FROM list_rows WHERE list = 'favourites' AND path = ?1", params![path])?;
+        }
         tx.commit()?;
         Ok(n > 0)
     }

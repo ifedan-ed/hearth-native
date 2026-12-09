@@ -102,6 +102,11 @@ public final class AppModel {
             copilot = makeCopilot(kept)
             library = makeLibrary(kept)
             contactsSetup = ContactsSetupModel(core: core, store: store, userId: kept.userId)
+            // The bell too: the check of a kept session with Hearth
+            // (restore) reports no sign-in for the same account, so a
+            // bell made only in signedIn was missing from every start
+            // but the one right after signing in.
+            bell = makeBell()
             budgets.coldStartBegan()
         }
         session.onSignedIn = { [weak self] account, _ in self?.signedIn(account) }
@@ -306,6 +311,11 @@ public final class AppModel {
         return CopilotModel(core: c, budgets: budgets)
     }
 
+    /// The account's notifications, the unread count also the icon's badge.
+    private func makeBell() -> NotificationsModel {
+        NotificationsModel(core: core) { [weak self] count in await self?.setBadge(count) }
+    }
+
     /// Another account signed in (or the first): its places.
     private func signedIn(_ account: Account) {
         files = makeFiles()
@@ -315,7 +325,7 @@ public final class AppModel {
         library = makeLibrary(account)
         reading = nil
         contactsSetup = ContactsSetupModel(core: core, store: store, userId: account.userId)
-        bell = NotificationsModel(core: core) { [weak self] count in await self?.setBadge(count) }
+        bell = makeBell()
         sessionChanged(true)
         filesChanged()
         if case .webScreen(let path) = route {

@@ -69,7 +69,7 @@ class FilesModelsTest {
             assertTrue(onMain { m.foundHere.isEmpty() })
 
             // Opening: a PDF goes to the PDF screen, a sheet to Hearth
-            // Office, a text file is fetched for Android's viewer.
+            // Office, a text file is fetched for the app's text viewer.
             val pdf = core.fileEntry("/Reading list.pdf")!!
             val text = core.fileEntry("/Welcome.txt")!!
             val opened = mutableListOf<Opening>()
@@ -82,7 +82,7 @@ class FilesModelsTest {
             assertEquals(Opening.Pdf(pdf), opened[0])
             val sheet = core.fileEntry("/Budget 2026.xlsx")!!
             assertEquals(Opening.Web("/office/${sheet.id}", sheet.name), opened[1])
-            assertTrue(File((opened[2] as Opening.View).local).exists())
+            assertTrue(File((opened[2] as Opening.Text).local).exists())
 
             // Actions.
             val welcome = core.fileEntry("/Welcome.txt")!!
@@ -96,6 +96,29 @@ class FilesModelsTest {
             until { core.fileEntry("/Hello.txt") == null }
             onMain { m.delete(core.fileEntry("/Box")!!) }
             until { core.fileEntry("/Box") == null }
+
+            // A copy made on Hearth, beside its original under Hearth's
+            // name for it; deleted, it is in the Trash, comes back where
+            // it was, and deleted again is deleted for good.
+            val copy = "Budget 2026 copy.xlsx"
+            onMain { m.copyInto(core.fileEntry("/Budget 2026.xlsx")!!, "/") }
+            until { core.fileEntry("/$copy") != null }
+            onMain { m.delete(core.fileEntry("/$copy")!!) }
+            until { core.fileEntry("/$copy") == null }
+            onMain { m.show(Place.Trash) }
+            until { onMain { m.trash }?.any { it.name == copy } == true }
+            assertEquals("/$copy", onMain { m.trash!!.first { it.name == copy }.originalPath })
+            onMain { m.restore(m.trash!!.first { it.name == copy }) }
+            until { core.fileEntry("/$copy") != null && onMain { m.trash }?.none { it.name == copy } == true }
+            onMain { m.delete(core.fileEntry("/$copy")!!) }
+            until { core.fileEntry("/$copy") == null }
+            onMain { m.show(Place.Trash) }
+            until { onMain { m.trash }?.any { it.name == copy } == true }
+            onMain { m.deleteForever(m.trash!!.first { it.name == copy }) }
+            until { onMain { m.trash }?.none { it.name == copy } == true }
+            onMain { m.emptyTrash() }
+            until { onMain { m.trash }?.isEmpty() == true }
+            onMain { m.show(Place.MyFiles) }
 
             // Keep offline, and the Offline place lists it.
             val budget = core.fileEntry("/Budget 2026.xlsx")!!

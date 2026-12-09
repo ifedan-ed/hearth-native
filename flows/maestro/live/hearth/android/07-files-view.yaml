@@ -1,0 +1,68 @@
+# Files shown in the app itself: a text file and a Markdown file in the
+# text viewer (their words on the screen), a drawing in the picture
+# viewer; a picture goes to the phone's own viewer.
+appId: com.danvics.hearth
+---
+- runFlow: parts/walk-folder.yaml
+- runFlow:
+    file: parts/find.yaml
+    env:
+      ID: "row:Readme.txt"
+- tapOn:
+    id: "row:Readme.txt"
+- extendedWaitUntil:
+    visible: "The walk's text file."
+    timeout: 30000
+- assertVisible: "Second line."
+- takeScreenshot: 01-text
+- back
+- extendedWaitUntil:
+    visible:
+      id: "folder-list"
+    timeout: 15000
+- runFlow:
+    file: parts/find.yaml
+    env:
+      ID: "row:Outline.md"
+- tapOn:
+    id: "row:Outline.md"
+# Markdown drawn, not its marks: the heading and the list's words.
+- extendedWaitUntil:
+    visible: "Outline"
+    timeout: 30000
+- assertVisible: "first point"
+- assertNotVisible: "# Outline"
+- takeScreenshot: 02-markdown
+- back
+- extendedWaitUntil:
+    visible:
+      id: "folder-list"
+    timeout: 15000
+- runFlow:
+    file: parts/find.yaml
+    env:
+      ID: "row:Drawing.svg"
+- tapOn:
+    id: "row:Drawing.svg"
+- extendedWaitUntil:
+    visible: "Drawing.svg"
+    timeout: 30000
+- waitForAnimationToEnd:
+    timeout: 5000
+- assertNotVisible: "No app opens this"
+- takeScreenshot: 03-drawing
+- back
+- extendedWaitUntil:
+    visible:
+      id: "folder-list"
+    timeout: 15000
+- runFlow:
+    file: parts/find.yaml
+    env:
+      ID: "row:Picture.png"
+- tapOn:
+    id: "row:Picture.png"
+- waitForAnimationToEnd:
+    timeout: 15000
+- assertNotVisible: "No app opens this"
+- takeScreenshot: 04-picture

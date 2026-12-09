@@ -2,7 +2,7 @@
 # image: native
 # kvm: yes
 #
-# ci/lanes/android.sh [build|test|emulator|attached|release|play|play-start|live|store|readium|all] - the Android apps
+# ci/lanes/android.sh [build|test|emulator|attached|release|play|play-start|live|store|walk|readium|all] - the Android apps
 # (Hearth, android/app; Hearth Talk, android/talk; both over android/shared):
 #   build     the debug, benchmark and test APKs of both apps for the
 #             emulator (x86_64), and lint
@@ -36,6 +36,11 @@
 #             phone or tablet names it; GitHub's emulator runner)
 #   live      the debug build against a real Hearth with a temporary
 #             account (HN_LIVE_*; see live() below)
+#   walk      the live walk: the release builds of both apps on a phone,
+#             used as a person uses them by Maestro's flows
+#             (flows/maestro/live) against a real Hearth with two
+#             temporary accounts, each step checked on the screen and on
+#             Hearth (HN_LIVE_*; see walk() below)
 #   store     Google Play's listing screenshots of both apps against a
 #             real Hearth's review account (HN_LIVE_*; see store() below)
 #   all       (default) build, test, emulator, release, in that order
@@ -1908,6 +1913,171 @@ store_talk() {
   return 0
 }
 
+# --- The live walk (Maestro) --------------------------------------------------
+
+# Maestro, pinned (the release workflow's smoke flow uses the same), kept
+# in the lane's cache.
+maestro_version=2.13.0
+maestro_bin() {
+  local home=${XDG_CACHE_HOME:-$HOME/.cache}/hearth/maestro-$maestro_version
+  if [ ! -x "$home/bin/maestro" ]; then
+    mkdir -p "$home"
+    curl -fsSL -o "$home.zip" "https://github.com/mobile-dev-inc/Maestro/releases/download/cli-$maestro_version/maestro.zip"
+    unzip -q -o "$home.zip" -d "$home.tmp" && rm -f "$home.zip"
+    rm -rf "$home" && mv "$home.tmp/maestro" "$home" && rm -rf "$home.tmp"
+  fi
+  echo "$home/bin/maestro"
+}
+
+# walk_hash: what the walk's APKs are built from (the apps, the core, the
+# engine's pin), so APKs kept from an earlier run (HN_WALK_APKS) are used
+# only for the same sources.
+walk_hash() {
+  find android core -type f -not -path '*/build/*' -not -path 'core/target/*' -not -path '*/.gradle/*' -print0 |
+    sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1
+}
+
+# walk_apks: both apps as a release ships them (R8, no test seams, the
+# speed lane's switch off), for the emulator's x86_64 and signed with a
+# key made for the run (the release key never leaves Hearth's server).
+# The Server screen is typed like on any fresh install. Kept in
+# HN_WALK_APKS (default .work/walk-apks) with the hash of their sources:
+# a run that changes only the flows builds nothing.
+walk_apks() {
+  local keep=${HN_WALK_APKS:-$root/.work/walk-apks} hash
+  hash=$(walk_hash)
+  if [ -f "$keep/hash.txt" ] && [ "$(cat "$keep/hash.txt")" = "$hash" ] && [ -f "$keep/app.apk" ] && [ -f "$keep/talk.apk" ]; then
+    echo "walk: APKs of $hash kept from an earlier run"
+    return 0
+  fi
+  step "walk: release APKs for the emulator"
+  gradle_release x86_64 direct :app:assembleRelease :talk:assembleRelease
+  rm -rf "$keep" && mkdir -p "$keep"
+  keytool -genkeypair -keystore "$keep/run.jks" -storepass live-walk -keypass live-walk -alias run \
+    -keyalg RSA -keysize 2048 -validity 30 -dname CN=live-walk >/dev/null 2>&1
+  local m
+  for m in app talk; do
+    zipalign -f 4 "android/$m/build/outputs/apk/release/$m-release-unsigned.apk" "$keep/$m.apk"
+    apksigner sign --ks "$keep/run.jks" --ks-pass pass:live-walk --ks-key-alias run --key-pass pass:live-walk "$keep/$m.apk"
+  done
+  rm -f "$keep/run.jks" "$keep"/*.idsig
+  echo "$hash" > "$keep/hash.txt"
+  ls -l "$keep"
+}
+
+# walk_flow APP NAME FILE [MODE]: one flow, with the run's values (seed.py's
+# file) as its environment. Its screenshots go to walk/shots/<app>-<NAME>/,
+# Maestro's own record (the commands as run, its log) to walk/debug/<app>-<NAME>;
+# a flow that fails leaves the screen and what the screen holds
+# (walk/failed/<app>-<NAME>.png and .json) and the device's log.
+walk_flow() {
+  local app=$1 name=$2 file=$3 mode=${4:-light}
+  local dir=$out/walk maestro; maestro=$(maestro_bin)
+  local env=() line
+  while IFS= read -r line; do env+=(-e "$line"); done < "$dir/walk.env"
+  env+=(-e "MODE=$mode")
+  mkdir -p "$dir/shots/$app-$name" "$dir/debug" "$dir/failed"
+  adb logcat -c 2>/dev/null || true
+  # Screenshots are written where Maestro runs; the flow is named by its
+  # full path. Maestro's log holds what the flows type, the temporary
+  # accounts' passwords among it: those accounts end with the walk.
+  local rc=0
+  (cd "$dir/shots/$app-$name" && MAESTRO_CLI_NO_ANALYTICS=1 MAESTRO_CLI_ANALYSIS_NOTIFICATION_DISABLED=true \
+    "$maestro" test "${env[@]}" --debug-output "$dir/debug/$app-$name" --flatten-debug-output \
+    --format junit --output "$dir/debug/$app-$name.xml" "$root/$file") > "$dir/debug/$app-$name.txt" 2>&1 || rc=$?
+  tail -n 60 "$dir/debug/$app-$name.txt" | grep -v '^\s*$' | tail -n 25
+  # The flow's own pictures (Maestro keeps them in its record), in step order.
+  find "$dir/debug/$app-$name" -path '*takeScreenshot*' -name '*.png' -exec cp {} "$dir/shots/$app-$name/" \; 2>/dev/null || true
+  # What the screen held when the flow ended, passed or not.
+  "$maestro" hierarchy > "$dir/debug/$app-$name-end.json" 2>/dev/null || true
+  if [ $rc != 0 ]; then
+    failed+=("walk-$app-$name")
+    echo "walk: $app $name failed" >&2
+    adb exec-out screencap -p > "$dir/failed/$app-$name.png" 2>/dev/null || true
+    cp "$dir/debug/$app-$name-end.json" "$dir/failed/$app-$name.json" 2>/dev/null || true
+    adb logcat -d > "$dir/failed/$app-$name-logcat.txt" 2>/dev/null || true
+  fi
+  return 0
+}
+
+# walk: the installed release builds of Hearth and Hearth Talk used as a
+# person uses them, against a real Hearth (HN_LIVE_ORIGIN) with two
+# temporary accounts (HN_LIVE_USER, HN_LIVE_PASSWORD: the one the apps
+# sign in as; HN_LIVE_USER_B, HN_LIVE_PASSWORD_B: the other person), by
+# Maestro's flows in flows/maestro/live (the README's "The live walk" says what they
+# cover). Every step is checked on the screen and on Hearth itself
+# (flows/maestro/live/api.js). On a phone: every numbered flow of an app
+# in light, in order; then its tour (every screen, nothing changed) in
+# light, dark and at the largest text; then its sign-out.
+#   HN_WALK_APPS   "hearth talk" (default) or one of them
+#   HN_WALK_FLOWS  only the numbered flows whose names match this
+#                  extended regular expression (sign-in always runs)
+#   HN_WALK_MODES  the tour's modes (default "light dark large"; "none"
+#                  skips the tours)
+# Output: walk/shots/<app>-<flow>/*.png, walk/debug/, walk/failed/,
+# walk/results.txt (one line per flow).
+walk() {
+  : "${HN_LIVE_ORIGIN:?}" "${HN_LIVE_USER:?}" "${HN_LIVE_PASSWORD:?}" "${HN_LIVE_USER_B:?}" "${HN_LIVE_PASSWORD_B:?}"
+  local dir=$out/walk keep=${HN_WALK_APKS:-$root/.work/walk-apks}
+  rm -rf "$dir" && mkdir -p "$dir"
+  walk_apks
+  maestro_bin >/dev/null
+  step "walk: the accounts made ready"
+  # Whatever an earlier walk left goes first: each walk starts the same.
+  python3 flows/maestro/live/seed.py sweep
+  python3 flows/maestro/live/seed.py seed "$dir/walk.env"
+  adb start-server >/dev/null
+  boot walk pixel_7
+  mode light
+  # Files for the system's picker (Upload files, Upload photos).
+  printf 'Uploaded from the phone by the walk.\n' > "$dir/Phone note.txt"
+  python3 -B -c 'import sys; sys.path.insert(0, "flows/maestro/live"); import os; os.environ.setdefault("HN_LIVE_ORIGIN", "x"); import seed; open(sys.argv[1], "wb").write(seed.png(640, 480))' "$dir/Phone picture.png"
+  adb push "$dir/Phone note.txt" "/sdcard/Download/Phone note.txt" >/dev/null
+  adb push "$dir/Phone picture.png" "/sdcard/Pictures/Phone picture.png" >/dev/null
+  adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d "file:///sdcard/Pictures/Phone picture.png" >/dev/null 2>&1 || true
+  rm -f "$dir/Phone note.txt" "$dir/Phone picture.png"
+  local app flows f name m
+  for app in ${HN_WALK_APPS:-hearth talk}; do
+    flows=flows/maestro/live/$app/android
+    [ -d "$flows" ] || { echo "walk: no flows for $app on Android ($flows)" >&2; failed+=("walk-$app"); continue; }
+    case $app in
+      hearth) adb install -r "$keep/app.apk" >/dev/null ;;
+      talk) adb install -r "$keep/talk.apk" >/dev/null ;;
+    esac
+    for f in "$flows"/[0-9]*.yaml; do
+      name=$(basename "$f" .yaml)
+      case "$name" in
+        00-*) ;;
+        *) [ -z "${HN_WALK_FLOWS:-}" ] || echo "$name" | grep -Eq "$HN_WALK_FLOWS" || continue ;;
+      esac
+      step "walk: $app $name"
+      walk_flow "$app" "$name" "$f"
+    done
+    if [ "${HN_WALK_MODES:-light dark large}" != none ] && [ -f "$flows/tour.yaml" ]; then
+      for m in ${HN_WALK_MODES:-light dark large}; do
+        mode "$m"
+        step "walk: $app tour ($m)"
+        walk_flow "$app" "tour-$m" "$flows/tour.yaml" "$m"
+      done
+      mode light
+    fi
+    if [ -f "$flows/signout.yaml" ]; then
+      step "walk: $app sign-out"
+      walk_flow "$app" signout "$flows/signout.yaml"
+    fi
+  done
+  halt
+  # The run's values held both accounts' sessions and passwords.
+  rm -f "$dir/walk.env"
+  local n
+  for n in "$dir"/debug/*.xml; do
+    [ -f "$n" ] || continue
+    name=$(basename "$n" .xml)
+    case " ${failed[*]} " in *" walk-$name "*) echo "FAILED $name" ;; *) echo "passed $name" ;; esac
+  done | tee "$dir/results.txt"
+  if [ ${#failed[@]} -gt 0 ]; then echo "failed: ${failed[*]}" >&2; return 1; fi
+}
+
 case "${1:-all}" in
   build) build ;;
   test) unit ;;
@@ -1915,6 +2085,7 @@ case "${1:-all}" in
   attached) attached ;;
   live) live ;;
   store) store ;;
+  walk) walk ;;
   release) release ;;
   play) play ;;
   # Hearth's Readium in the local Maven repository alone, for a build that
@@ -1922,5 +2093,5 @@ case "${1:-all}" in
   readium) readium_fork ;;
   play-start) play_start ;;
   all) build; unit; emulator_; release ;;
-  *) echo "usage: ci/lanes/android.sh [build|test|emulator|attached|release|play|play-start|live|store|readium|all]" >&2; exit 2 ;;
+  *) echo "usage: ci/lanes/android.sh [build|test|emulator|attached|release|play|play-start|live|store|walk|readium|all]" >&2; exit 2 ;;
 esac

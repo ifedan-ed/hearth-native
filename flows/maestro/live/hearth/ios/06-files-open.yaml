@@ -1,0 +1,241 @@
+# Opening each kind of file from Files: text, Markdown, a picture and a
+# drawing in the preview; a PDF on the PDF screen; a book in the reader;
+# Office's three kinds in Hearth's editor; a new document made here.
+appId: com.danvics.hearth
+---
+- runFlow: parts/walk-folder.yaml
+- runFlow:
+    file: parts/find.yaml
+    env:
+      ID: "file.Readme.txt"
+- tapOn:
+    id: "file.Readme.txt"
+- extendedWaitUntil:
+    visible:
+      id: "QLOverlayDoneButtonAccessibilityIdentifier"
+    timeout: 30000
+- waitForAnimationToEnd
+- takeScreenshot: 01-text
+- tapOn:
+    id: "QLOverlayDoneButtonAccessibilityIdentifier"
+- runFlow:
+    file: parts/find.yaml
+    env:
+      ID: "file.Outline.md"
+- tapOn:
+    id: "file.Outline.md"
+- extendedWaitUntil:
+    visible:
+      id: "QLOverlayDoneButtonAccessibilityIdentifier"
+    timeout: 30000
+- waitForAnimationToEnd
+- takeScreenshot: 02-markdown
+- tapOn:
+    id: "QLOverlayDoneButtonAccessibilityIdentifier"
+- runFlow:
+    file: parts/find.yaml
+    env:
+      ID: "file.Picture.png"
+- tapOn:
+    id: "file.Picture.png"
+# A picture fills the screen; a touch brings the preview's bar back.
+- extendedWaitUntil:
+    visible:
+      id: "QLPreviewControllerView"
+    timeout: 30000
+- waitForAnimationToEnd
+- takeScreenshot: 03-picture
+- runFlow:
+    when:
+      notVisible:
+        id: "QLOverlayDoneButtonAccessibilityIdentifier"
+    commands:
+      - tapOn:
+          point: "50%,50%"
+- tapOn:
+    id: "QLOverlayDoneButtonAccessibilityIdentifier"
+- runFlow:
+    file: parts/find.yaml
+    env:
+      ID: "file.Drawing.svg"
+- tapOn:
+    id: "file.Drawing.svg"
+# A picture fills the screen; a touch brings the preview's bar back.
+- extendedWaitUntil:
+    visible:
+      id: "QLPreviewControllerView"
+    timeout: 30000
+- waitForAnimationToEnd
+- takeScreenshot: 04-drawing
+- runFlow:
+    when:
+      notVisible:
+        id: "QLOverlayDoneButtonAccessibilityIdentifier"
+    commands:
+      - tapOn:
+          point: "50%,50%"
+- tapOn:
+    id: "QLOverlayDoneButtonAccessibilityIdentifier"
+
+# The PDF.
+- runFlow:
+    file: parts/find.yaml
+    env:
+      ID: "file.Paper.pdf"
+- tapOn:
+    id: "file.Paper.pdf"
+- extendedWaitUntil:
+    visible:
+      id: "pdf.screen"
+    timeout: 60000
+- waitForAnimationToEnd
+- takeScreenshot: 05-pdf
+- tapOn:
+    id: "pdf.search"
+- inputText: "page two"
+- pressKey: Enter
+- waitForAnimationToEnd
+- takeScreenshot: 06-pdf-search
+- tapOn:
+    id: "pdf.search.close"
+- tapOn:
+    id: "pdf.more"
+- takeScreenshot: 07-pdf-menu
+- tapOn:
+    id: "pdf.menu.pages"
+- waitForAnimationToEnd
+- takeScreenshot: 08-pdf-pages
+- swipe:
+    direction: DOWN
+- tapOn:
+    id: "pdf.close"
+- extendedWaitUntil:
+    visible:
+      id: "files.list"
+    timeout: 20000
+
+# The book.
+- scrollUntilVisible:
+    element:
+      id: "file.Story.epub"
+    direction: DOWN
+- runFlow:
+    file: parts/find.yaml
+    env:
+      ID: "file.Story.epub"
+- tapOn:
+    id: "file.Story.epub"
+- extendedWaitUntil:
+    visible:
+      id: "reader.contents"
+    timeout: 90000
+- extendedWaitUntil:
+    visible: "the book has had its time"
+    timeout: 5000
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 09-book
+- tapOn:
+    id: "reader.close"
+- extendedWaitUntil:
+    visible:
+      id: "file.Story.epub"
+    timeout: 20000
+
+# Office: each until the editor has had its time to draw.
+- runFlow:
+    file: parts/find.yaml
+    env:
+      ID: "file.Report.docx"
+- tapOn:
+    id: "file.Report.docx"
+- extendedWaitUntil:
+    visible:
+      id: "web.done"
+    timeout: 60000
+- extendedWaitUntil:
+    visible: "the editor has had its time"
+    timeout: 30000
+    optional: true
+- takeScreenshot: 10-document
+- tapOn:
+    id: "web.done"
+- scrollUntilVisible:
+    element:
+      id: "file.Budget.xlsx"
+    direction: UP
+- runFlow:
+    file: parts/find.yaml
+    env:
+      ID: "file.Budget.xlsx"
+- tapOn:
+    id: "file.Budget.xlsx"
+- extendedWaitUntil:
+    visible:
+      id: "web.done"
+    timeout: 60000
+- extendedWaitUntil:
+    visible: "the editor has had its time"
+    timeout: 30000
+    optional: true
+- takeScreenshot: 11-spreadsheet
+- tapOn:
+    id: "web.done"
+- scrollUntilVisible:
+    element:
+      id: "file.Slides.pptx"
+    direction: DOWN
+- runFlow:
+    file: parts/find.yaml
+    env:
+      ID: "file.Slides.pptx"
+- tapOn:
+    id: "file.Slides.pptx"
+- extendedWaitUntil:
+    visible:
+      id: "web.done"
+    timeout: 60000
+- extendedWaitUntil:
+    visible: "the editor has had its time"
+    timeout: 30000
+    optional: true
+- takeScreenshot: 12-presentation
+- tapOn:
+    id: "web.done"
+
+# A new document made from the phone opens in the editor and is on Hearth.
+- tapOn:
+    id: "new.menu"
+- tapOn:
+    id: "new.office.document"
+- extendedWaitUntil:
+    visible:
+      id: "office.new.name"
+    timeout: 15000
+- takeScreenshot: 13-new-document
+- tapOn:
+    id: "office.new.name"
+- eraseText: 30
+- inputText: "Made on the phone"
+- tapOn:
+    id: "office.new.create"
+- extendedWaitUntil:
+    visible:
+      id: "web.done"
+    timeout: 60000
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: file-exists
+      FILE: "/Walk/Made on the phone.docx"
+- extendedWaitUntil:
+    visible: "the editor has had its time"
+    timeout: 30000
+    optional: true
+- takeScreenshot: 14-new-document-open
+- tapOn:
+    id: "web.done"
+- extendedWaitUntil:
+    visible:
+      id: "file.Made on the phone.docx"
+    timeout: 30000

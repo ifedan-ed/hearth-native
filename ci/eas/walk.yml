@@ -1,0 +1,55 @@
+# The live walk on an EAS macOS worker (ci/eas-run.sh puts this file at
+# .eas/build/walk.yml of the upload; eas.json's walk-iphone profile names
+# it): apple.yml's steps, and the built apps kept between builds by the
+# hash of the Apple sources and the core (ci/eas/walk-hash.txt), so a run
+# that changes only the flows builds nothing.
+build:
+  name: Live walk (iPhone)
+  steps:
+    - eas/checkout
+    - run:
+        name: Worker, Xcode, tools
+        command: ci/eas/job.sh setup
+    - run:
+        name: Hashes
+        id: hashes
+        outputs: [core, walk]
+        command: |
+          set-output core "$(cat ci/eas/core-hash.txt)"
+          set-output walk "$(shasum -a 256 ci/eas/walk-hash.txt | cut -d' ' -f1)"
+    # A miss or a cache error is only logged: the next steps build.
+    - eas/restore_cache:
+        name: Core from the cache
+        inputs:
+          key: apple-core-${ steps.hashes.core }
+          path: .work/apple-core
+    - eas/restore_cache:
+        name: Apps from the cache
+        inputs:
+          key: walk-apps-${ steps.hashes.walk }
+          path: .work/walk-apps
+    - run:
+        name: Core
+        command: ci/eas/job.sh core
+    - eas/save_cache:
+        name: Core to the cache
+        inputs:
+          key: apple-core-${ steps.hashes.core }
+          path: .work/apple-core
+    - run:
+        name: Job
+        command: ci/eas/job.sh run
+    - eas/save_cache:
+        name: Apps to the cache
+        inputs:
+          key: walk-apps-${ steps.hashes.walk }
+          path: .work/walk-apps
+    - run:
+        name: Results
+        command: ci/eas/job.sh pack
+    - eas/upload_artifact:
+        name: Screenshots, results, logs
+        if: ${ always() }
+        inputs:
+          type: build-artifact
+          path: .work/eas-out.tgz

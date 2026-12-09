@@ -25,7 +25,28 @@ sealed interface Opening {
      *  and showed a broken picture. */
     data class Svg(val entry: FileEntry, val local: String) : Opening
 
+    /** A text or Markdown file, in the app's own viewer (TextViewer.kt),
+     *  from its copy at [local]: phones have no app of their own for
+     *  plain text (a chooser of browsers) and none at all for Markdown. */
+    data class Text(val entry: FileEntry, val local: String) : Opening
+
     companion object {
+        /** Whether [e] is Markdown (by its type or its name). */
+        fun isMarkdown(e: FileEntry): Boolean =
+            !e.isDir && (e.mime == "text/markdown" || e.name.substringAfterLast('.', "").lowercase() in setOf("md", "markdown"))
+
+        /** Whether [e] is text the viewer shows: plain text and Markdown
+         *  by type, and the plain-text kinds Hearth gives another type or
+         *  none (by name). Not HTML (a page is for a browser), not CSV
+         *  (Office opens it as a sheet). */
+        fun isText(e: FileEntry): Boolean = !e.isDir && (
+            isMarkdown(e) || e.mime == "text/plain" ||
+                e.name.substringAfterLast('.', "").lowercase() in TEXT
+            )
+
+        /** Names' endings read as plain text whatever type Hearth gave. */
+        private val TEXT = setOf("txt", "text", "log", "json", "xml", "yaml", "yml", "toml", "ini", "conf", "cfg")
+
         /** Whether [e] is an SVG drawing (by its type, or its name when
          *  Hearth named no type). Not .svgz: compressed, an image tag
          *  cannot read it from the device's copy. */

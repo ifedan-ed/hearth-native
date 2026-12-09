@@ -90,6 +90,12 @@ struct SettingsView: View {
             if let updates = app.updates, let row = UpdateRow(model: updates) {
                 Section { row }
             }
+            // Which build this is, as the Android app's Settings say it:
+            // what a person is asked for first when something is wrong.
+            Section {
+                LabeledContent("Version", value: "\(Device.version) (\(Device.build))")
+                    .accessibilityIdentifier("settings.version")
+            }
             if let setup = app.contactsSetup {
                 Section {
                     NavigationLink {

@@ -1,0 +1,176 @@
+# The Copilot with the cheapest model, a few short turns: a question and
+# its answer, a second turn, the question edited, a branch, the history
+# (rename, pin, archive and back, delete). Each on Hearth too.
+appId: com.danvics.hearth
+---
+- runFlow: parts/start.yaml
+- waitForAnimationToEnd
+# One tap only: the Copilot's Back is where its button was.
+- tapOn:
+    id: "copilot"
+    retryTapIfNoChange: false
+- takeScreenshot: 00-after-the-tap
+- extendedWaitUntil:
+    visible:
+      id: "copilot-field"
+    timeout: 20000
+- takeScreenshot: 01-copilot-new
+- tapOn:
+    id: "copilot-field"
+- inputText: "Reply with exactly one word: pong"
+- takeScreenshot: 03-question-typed
+- tapOn:
+    id: "copilot-send"
+- extendedWaitUntil:
+    visible: ".*[Pp]ong.*"
+    timeout: 120000
+- extendedWaitUntil:
+    visible:
+      id: "copilot-send"
+    timeout: 120000
+- hideKeyboard
+- takeScreenshot: 04-first-answer
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: chats-count
+      WANT: "1"
+
+# A second turn.
+- tapOn:
+    id: "copilot-field"
+- inputText: "Now reply with exactly one word: ping"
+- tapOn:
+    id: "copilot-send"
+- extendedWaitUntil:
+    visible: ".*[Pp]ing.*"
+    timeout: 120000
+- extendedWaitUntil:
+    visible:
+      id: "copilot-send"
+    timeout: 120000
+- hideKeyboard
+- takeScreenshot: 05-second-answer
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: chat-turns-at-least
+      WANT: "2"
+
+# The last question edited and sent again.
+- tapOn:
+    id: "copilot-edit"
+    index: 1
+- extendedWaitUntil:
+    visible:
+      id: "copilot-edit-field"
+    timeout: 15000
+- eraseText: 60
+- inputText: "Reply with exactly one word: echo"
+- takeScreenshot: 06-editing
+- tapOn:
+    id: "copilot-edit-send"
+- extendedWaitUntil:
+    visible: ".*[Ee]cho.*"
+    timeout: 120000
+- extendedWaitUntil:
+    visible:
+      id: "copilot-send"
+    timeout: 120000
+- hideKeyboard
+- takeScreenshot: 07-edited-answer
+
+# A branch from the last answer is a chat of its own.
+# (Branch is offered on every answer but the last.)
+- tapOn:
+    id: "copilot-more"
+    index: 0
+- takeScreenshot: 08-answer-more
+- tapOn: "Branch from here"
+- waitForAnimationToEnd
+- takeScreenshot: 09-branch-chosen
+# The branch grows from that answer with its first question (within the
+# same chat: its earlier line stays as another version).
+- tapOn:
+    id: "copilot-field"
+- inputText: "Reply with exactly one word: branch"
+- tapOn:
+    id: "copilot-send"
+- extendedWaitUntil:
+    visible: ".*[Bb]ranch"
+    timeout: 120000
+- extendedWaitUntil:
+    visible:
+      id: "copilot-send"
+    timeout: 120000
+- hideKeyboard
+- takeScreenshot: 09b-branched
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: chats-count
+      WANT: "1"
+
+# The history.
+- tapOn: "Chats"
+- extendedWaitUntil:
+    visible:
+      id: "copilot-chats"
+    timeout: 20000
+- takeScreenshot: 10-history
+- tapOn:
+    id: "copilot-chat-menu:.*"
+    index: 0
+- takeScreenshot: 11-chat-menu
+- tapOn: "Rename"
+- eraseText: 80
+- inputText: "Walk chat"
+- tapOn:
+    id: "copilot-name-save"
+- extendedWaitUntil:
+    visible:
+      id: "copilot-chat:Walk chat"
+    timeout: 20000
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: chat-titled
+      NAME: "Walk chat"
+- tapOn:
+    id: "copilot-chat-menu:Walk chat"
+- tapOn: "Pin"
+- waitForAnimationToEnd
+- takeScreenshot: 12-pinned
+- tapOn:
+    id: "copilot-chat-menu:Walk chat"
+- tapOn: "Archive"
+- extendedWaitUntil:
+    notVisible:
+      id: "copilot-chat:Walk chat"
+    timeout: 20000
+- tapOn:
+    id: "copilot-archive"
+- extendedWaitUntil:
+    visible:
+      id: "copilot-chat:Walk chat"
+    timeout: 20000
+- takeScreenshot: 13-archive
+- tapOn:
+    id: "copilot-chat-menu:Walk chat"
+- tapOn: "Delete"
+- extendedWaitUntil:
+    notVisible:
+      id: "copilot-chat:Walk chat"
+    timeout: 20000
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: chats-count
+      WANT: "0"
+- takeScreenshot: 14-deleted
+- back
+- tapOn:
+    id: "copilot-search"
+- inputText: "one word"
+- waitForAnimationToEnd
+- takeScreenshot: 15-search
