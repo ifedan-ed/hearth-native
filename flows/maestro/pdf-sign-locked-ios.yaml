@@ -1,0 +1,122 @@
+# A form locked against changes (encrypted, /P -1052: filling and signing
+# allowed, content changes not), as many application forms are, filled
+# and signed on an iPhone (ci/apple/maestro.sh: a simulator, the stand-in
+# Hearth at ORIGIN, its check at STANDIN). The signature starts in the
+# form's signature field; a certificate there, and the picture anywhere
+# else on the page, are refused the moment they are asked for; the
+# picture alone goes into the field, and the web reads the value typed
+# and the signed field.
+appId: com.danvics.hearth
+name: Locked form signed in its field (iPhone)
+---
+- launchApp
+# The Server screen: the stand-in's address, as a person types theirs.
+- extendedWaitUntil:
+    visible:
+      id: signin.server
+    timeout: 60000
+- tapOn:
+    id: signin.server
+- inputText: ${ORIGIN}
+- tapOn:
+    id: signin.server.continue
+- extendedWaitUntil:
+    visible:
+      id: signin.login
+    timeout: 30000
+- tapOn:
+    id: signin.login
+- inputText: demo
+- tapOn:
+    id: signin.password
+- inputText: demo
+- tapOn:
+    id: signin.submit
+- extendedWaitUntil:
+    visible:
+      id: home
+    timeout: 30000
+# The offers after sign-in (contacts and calendars), and the system's
+# notifications question, when they come.
+- runFlow:
+    when:
+      visible:
+        id: offer.notnow
+    commands:
+      - tapOn:
+          id: offer.notnow
+- runFlow:
+    when:
+      visible: "Don’t Allow"
+    commands:
+      - tapOn: "Don’t Allow"
+- tapOn: Files
+- tapOn:
+    id: file.Documents
+- scrollUntilVisible:
+    element:
+      id: "file.Locked form.pdf"
+- tapOn:
+    id: "file.Locked form.pdf"
+- extendedWaitUntil:
+    visible:
+      id: pdf.more
+    timeout: 30000
+# Fill in: the form allows filling.
+- tapOn:
+    id: pdf.more
+- tapOn:
+    id: pdf.menu.fill
+- tapOn:
+    id: pdf.field.text
+- inputText: Ada
+- tapOn:
+    id: pdf.field.done
+# Sign: a signature drawn, then where it goes.
+- tapOn:
+    id: pdf.more
+- tapOn:
+    id: pdf.menu.sign
+- extendedWaitUntil:
+    visible:
+      id: pdf.sign.pad
+    timeout: 20000
+- swipe:
+    from:
+      id: pdf.sign.pad
+    direction: RIGHT
+- tapOn:
+    id: pdf.sign.use
+- extendedWaitUntil:
+    visible:
+      id: pdf.sign.bar
+    timeout: 20000
+- takeScreenshot: ios-1-in-the-field
+# Hearth's certificate (the stand-in issued demo one): its signing draws
+# on the page, which this form refuses; said at once.
+- tapOn:
+    id: pdf.sign.go
+- extendedWaitUntil:
+    visible: "This form's signature boxes take Picture only"
+    timeout: 10000
+- takeScreenshot: ios-2-certificate-refused
+- tapOn: OK
+# Picture only, and a tap on the page above the field: refused at once,
+# the place stays in the field.
+- tapOn:
+    id: "pdf.sign.with.Picture only"
+- tapOn:
+    point: "50%,25%"
+- extendedWaitUntil:
+    visible: "This form only allows signing in its signature boxes"
+    timeout: 10000
+- takeScreenshot: ios-3-elsewhere-refused
+- tapOn: OK
+- tapOn:
+    id: pdf.sign.go
+- extendedWaitUntil:
+    visible: Signed
+    timeout: 60000
+- takeScreenshot: ios-4-signed
+- tapOn: OK
+- runScript: scripts/locked-form-signed.js

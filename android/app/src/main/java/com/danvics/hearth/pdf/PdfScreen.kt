@@ -71,6 +71,7 @@ import com.danvics.hearth.core.HearthInterface
 import com.danvics.hearth.core.PdfPoint
 import com.danvics.hearth.core.PdfRect
 import com.danvics.hearth.core.SignWith
+import com.danvics.hearth.ui.tagsAsIds
 import com.danvics.hearth.ui.EmptyState
 import com.danvics.hearth.ui.HearthTopBar
 import kotlinx.coroutines.launch
@@ -192,7 +193,7 @@ fun PdfScreen(model: PdfModel, core: HearthInterface, onClose: () -> Unit, onWeb
                         PdfPages(
                             model.shown, model.version, model.sizes, bitmaps, reader,
                             pageInput = { page, scale ->
-                                if (foot == Foot.Sign) signInput(sign, model, page, scale)
+                                if (foot == Foot.Sign) signInput(page, scale) { pg, at -> scope.launch { placeSignature(sign, model, pg, at) } }
                                 else pageTools(model, wet, page, scale, scope) { pg, at -> textAt = pg to at }
                             },
                         ) { page, scale ->
@@ -222,10 +223,11 @@ fun PdfScreen(model: PdfModel, core: HearthInterface, onClose: () -> Unit, onWeb
                         sign.busy = false
                         if (level != null) {
                             foot = Foot.None
+                            sign.place = null
                             snackbar.showSnackbar(if (level == "picture") signedWords else signedLevel.format(level))
                         }
                     }
-                }, onCancel = { foot = Foot.None })
+                }, onCancel = { foot = Foot.None; sign.place = null })
             }
         }
     }
@@ -246,12 +248,12 @@ fun PdfScreen(model: PdfModel, core: HearthInterface, onClose: () -> Unit, onWeb
         "signature" -> SignatureSheet(core, onChosen = { id ->
             sheet = null
             sign.signature = id
-            val page = reader.visiblePage
-            model.sizes.getOrNull(page)?.let { s -> sign.placeAt(page, s.width / 2, s.height * 0.75, s.width, s.height) }
+            sign.place = null
             foot = Foot.Sign
             scope.launch {
                 sign.certificates = runCatching { coreCall { core.signCertificates() } }.getOrNull()
                 sign.with = sign.certificates?.preferred ?: SignWith.PICTURE
+                placeFirst(sign, model, reader)
             }
         }, onDismiss = { sheet = null })
     }
@@ -317,7 +319,7 @@ private fun TopActions(model: PdfModel, foot: Foot, setFoot: (Foot) -> Unit, set
         Icon(painterResource(R.drawable.ic_more), null)
     }
     val reading = com.danvics.hearth.library.LocalReading.current
-    DropdownMenu(more, { more = false }) {
+    DropdownMenu(more, { more = false }, Modifier.tagsAsIds()) {
         // Read, as the web's PDF screen has it: the PDF joins the Library.
         // Filled and off once it is there.
         if (reading != null) {
@@ -449,13 +451,42 @@ private fun Swatches(model: PdfModel) {
     }
 }
 
-/** While placing a signature: a press on a page moves its box there. */
-private fun Modifier.signInput(sign: SignState, model: PdfModel, page: Int, scale: Float): Modifier =
+/** While placing a signature: a press on a page, in its view space. */
+private fun Modifier.signInput(page: Int, scale: Float, onTap: (Int, PdfPoint) -> Unit): Modifier =
     pointerInput("sign", page, scale) {
-        detectTapGestures { at ->
-            model.sizes.getOrNull(page)?.let { s -> sign.placeAt(page, (at.x / scale).toDouble(), (at.y / scale).toDouble(), s.width, s.height) }
-        }
+        detectTapGestures { at -> onTap(page, PdfPoint((at.x / scale).toDouble(), (at.y / scale).toDouble())) }
     }
+
+/**
+ * A press while signing: on or near one of the form's signature fields the
+ * signature goes into that field, elsewhere it is drawn on the page there;
+ * what the PDF's own settings refuse (a form locked against changes takes
+ * signatures in its fields only) is said now, and the place stays.
+ */
+private suspend fun placeSignature(sign: SignState, model: PdfModel, page: Int, at: PdfPoint) {
+    val s = model.sizes.getOrNull(page) ?: return
+    val field = model.signatureField(page, at)
+    model.signRefusal(field != null, sign.with)?.let {
+        model.notice = it
+        return
+    }
+    if (field != null) sign.placeIn(field) else sign.placeAt(page, at.x, at.y, s.width, s.height)
+}
+
+/** Where the signature starts once chosen: the form's first signature
+ *  field (shown), else the lower middle of the page in view when the PDF
+ *  may be drawn on; else nowhere until a press. */
+private suspend fun placeFirst(sign: SignState, model: PdfModel, reader: PdfReaderState) {
+    model.firstSignatureField()?.let { f ->
+        sign.placeIn(f)
+        // The field low in view, the form above it.
+        reader.goTo(f.page.toInt(), (f.rect.y0 - 240).coerceAtLeast(0.0))
+        return
+    }
+    val page = reader.visiblePage
+    val s = model.sizes.getOrNull(page) ?: return
+    if (model.signRefusal(false, sign.with) == null) sign.placeAt(page, s.width / 2, s.height * 0.75, s.width, s.height)
+}
 
 /** The signature's box on its page. */
 @Composable

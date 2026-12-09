@@ -117,7 +117,8 @@ struct PdfOutlineSheet: View {
 final class PdfSignState {
     /// The chosen saved signature.
     var signature: Int64?
-    /// Where it goes.
+    /// Where it goes: a box on a page, or the form's own signature field
+    /// (its `field`, the box then the field's).
     var place: SignPlace?
     var certificates: SignCertificates?
     var with: SignWith = .picture
@@ -132,7 +133,13 @@ final class PdfSignState {
     func placeAt(page: Int, x: Double, y: Double, pageWidth: Double, pageHeight: Double) {
         let w = min(Self.width, pageWidth), h = min(Self.height, pageHeight)
         place = SignPlace(page: UInt32(page), x: min(max(0, x - w / 2), pageWidth - w), y: min(max(0, y - h / 2), pageHeight - h),
-                          width: w, height: h)
+                          width: w, height: h, field: nil)
+    }
+
+    /// Puts the signature into the form's signature field `f`: its box.
+    func placeIn(_ f: PdfSignatureField) {
+        place = SignPlace(page: f.page, x: f.rect.x0, y: f.rect.y0, width: f.rect.x1 - f.rect.x0, height: f.rect.y1 - f.rect.y0,
+                          field: f.name)
     }
 }
 

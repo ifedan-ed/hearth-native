@@ -67,8 +67,9 @@ pub struct SignCertificates {
 }
 
 /// Where a signature goes: the page (0-based, as the PDF calls) and its
-/// box in view space (points, top-left origin).
-#[derive(Debug, Clone, Copy, PartialEq, uniffi::Record)]
+/// box in view space (points, top-left origin), and the form's own
+/// signature field when it goes into one (the box is then the field's).
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct SignPlace {
     /// The page, 0-based.
     pub page: u32,
@@ -80,6 +81,9 @@ pub struct SignPlace {
     pub width: f64,
     /// Height.
     pub height: f64,
+    /// The form's signature field it goes into
+    /// (`PdfDocument::signature_field_near`); none: drawn on the page.
+    pub field: Option<String>,
 }
 
 /// A signed PDF.
@@ -162,11 +166,21 @@ impl Hearth {
 
     /// Signs the PDF at `path`: first sends `upload` (the transfer
     /// `save_edit` queued for the screen's unsent edits, if any) and waits
-    /// for it, then Hearth signs at `place` with the saved signature
-    /// `signature` (none: the default) and `with`'s certificate, then the
-    /// device's copy is fetched again. A conflict on the upload is
-    /// `Refused` with code `changed` (the transfer waits for the person's
-    /// choice in Transfers); offline, `Offline`.
+    /// for it, then Hearth signs with the saved signature `signature`
+    /// (none: the default), then the device's copy is fetched again.
+    ///
+    /// Where and how, as the web's Fill & Sign: with the place's `field`
+    /// (one of the form's own signature fields) and the picture alone, the picture goes into that field (Hearth's
+    /// `sign_field`: filling it, which a form locked against changes
+    /// still allows), over the version the device's copy is of; otherwise
+    /// Hearth signs at `place` (the field's box when there is one) with
+    /// `with`'s certificate, or draws the picture there. The apps ask
+    /// `PdfDocument::sign_refusal` first, so what the PDF's settings
+    /// refuse is said before any of this.
+    ///
+    /// A conflict on the upload is `Refused` with code `changed` (the
+    /// transfer waits for the person's choice in Transfers); offline,
+    /// `Offline`.
     pub async fn sign_pdf(
         &self,
         path: String,
@@ -184,24 +198,35 @@ impl Hearth {
         if entry.id <= 0 {
             return Err(CoreError::Offline);
         }
-        let with = match with {
-            SignWith::Picture => session::SignWith::Picture,
-            SignWith::Hearth => session::SignWith::Hearth,
-            SignWith::Own => session::SignWith::Own,
+        let level = match (place.field, with) {
+            (Some(field), SignWith::Picture) => {
+                let png = self.signature_png(signature).await?;
+                let etag = self.copy_etag(&path, &entry.etag)?;
+                let r = self.session.sign_field(entry.id, &etag, &field, &png).await;
+                self.signed_out_check(r.map_err(CoreError::from))?;
+                "picture".to_owned()
+            }
+            (_, with) => {
+                let with = match with {
+                    SignWith::Picture => session::SignWith::Picture,
+                    SignWith::Hearth => session::SignWith::Hearth,
+                    SignWith::Own => session::SignWith::Own,
+                };
+                let at = session::SignBox {
+                    page: i64::from(place.page) + 1,
+                    x: place.x,
+                    y: place.y,
+                    w: place.width,
+                    h: place.height,
+                };
+                let r = self.session.sign_pdf(entry.id, at, signature, with, &reason).await;
+                self.signed_out_check(r.map_err(CoreError::from))?.level
+            }
         };
-        let at = session::SignBox {
-            page: i64::from(place.page) + 1,
-            x: place.x,
-            y: place.y,
-            w: place.width,
-            h: place.height,
-        };
-        let r = self.session.sign_pdf(entry.id, at, signature, with, &reason).await;
-        let signed = self.signed_out_check(r.map_err(CoreError::from))?;
         // The listing learns the new version, then the copy is fetched.
         self.refresh_folder(hearth_core_store::parent_of(&hearth_core_files::normal(&path))).await?;
         let opened = self.open_file(path).await?;
-        Ok(PdfSigned { level: signed.level, local: opened.local })
+        Ok(PdfSigned { level, local: opened.local })
     }
 }
 
@@ -212,6 +237,34 @@ impl Hearth {
         let dir = self.account_dir(user.ok_or(CoreError::SignedOut)?).join("signatures");
         std::fs::create_dir_all(&dir).map_err(|e| CoreError::Internal { message: e.to_string() })?;
         Ok(dir)
+    }
+
+    /// The picture of the saved signature `id` (none: the person's
+    /// default signature), as PNG bytes.
+    async fn signature_png(&self, id: Option<i64>) -> Result<Vec<u8>, CoreError> {
+        let id = match id {
+            Some(id) => id,
+            None => self
+                .saved_signatures()
+                .await?
+                .into_iter()
+                .find(|m| m.role == SignatureRole::Signature && m.is_default)
+                .map(|m| m.id)
+                .ok_or(CoreError::Refused {
+                    status: 409,
+                    code: "no_signature".into(),
+                    message: "Add a signature first".into(),
+                })?,
+        };
+        let file = self.signature_picture(id).await?;
+        std::fs::read(&file).map_err(|e| CoreError::Internal { message: e.to_string() })
+    }
+
+    /// The version of the file at `path` the device's copy is of (what
+    /// the screen shows, its edits sent): `listed` when there is no copy.
+    fn copy_etag(&self, path: &str, listed: &str) -> Result<String, CoreError> {
+        let copy = self.files()?.store().copy(&hearth_core_files::normal(path))?;
+        Ok(copy.map_or_else(|| listed.to_owned(), |c| c.etag))
     }
 
     /// Sends one queued transfer now and waits until it is done (named

@@ -142,8 +142,7 @@ struct PdfScreen: View {
     private func tap(_ page: Int, _ at: PdfPoint) {
         if foot == .sign {
             guard model.sizes.indices.contains(page) else { return }
-            let s = model.sizes[page]
-            sign.placeAt(page: page, x: at.x, y: at.y, pageWidth: s.width, pageHeight: s.height)
+            Task { await placeSignature(page: page, at: at) }
             return
         }
         switch model.tool {
@@ -261,6 +260,42 @@ struct PdfScreen: View {
         }
     }
 
+    /// A tap while signing: on or near one of the form's signature fields
+    /// the signature goes into that field, elsewhere it is drawn on the
+    /// page there; what the PDF's own settings refuse (a form locked
+    /// against changes takes signatures in its fields only) is said now,
+    /// and the place stays where it was.
+    private func placeSignature(page: Int, at: PdfPoint) async {
+        let field = await model.signatureField(page: page, near: at)
+        if let refusal = await model.signRefusal(inField: field != nil, with: sign.with) {
+            model.notice = refusal
+            return
+        }
+        if let field {
+            sign.placeIn(field)
+        } else {
+            let s = model.sizes[page]
+            sign.placeAt(page: page, x: at.x, y: at.y, pageWidth: s.width, pageHeight: s.height)
+        }
+    }
+
+    /// Where the signature starts once chosen: the form's first signature
+    /// field (shown), else the middle of the page in view's lower part
+    /// when the PDF may be drawn on; else nowhere until a tap.
+    private func placeFirst() async {
+        if let field = await model.firstSignatureField() {
+            sign.placeIn(field)
+            // The field low in view, the form above it.
+            reader.go(to: Int(field.page), top: max(0, field.rect.y0 - 240))
+            return
+        }
+        let page = reader.visiblePage
+        guard model.sizes.indices.contains(page),
+              await model.signRefusal(inField: false, with: sign.with) == nil else { return }
+        let s = model.sizes[page]
+        sign.placeAt(page: page, x: s.width / 2, y: s.height * 0.75, pageWidth: s.width, pageHeight: s.height)
+    }
+
     private func signNow() {
         guard let place = sign.place, let mark = sign.signature else { return }
         sign.busy = true
@@ -293,15 +328,12 @@ struct PdfScreen: View {
             PdfSignatureSheet(core: model.core) { id in
                 sheet = nil
                 sign.signature = id
-                let page = reader.visiblePage
-                if model.sizes.indices.contains(page) {
-                    let s = model.sizes[page]
-                    sign.placeAt(page: page, x: s.width / 2, y: s.height * 0.75, pageWidth: s.width, pageHeight: s.height)
-                }
+                sign.place = nil
                 foot = .sign
                 Task {
                     sign.certificates = try? await model.core.signCertificates()
                     sign.with = sign.certificates?.preferred ?? .picture
+                    await placeFirst()
                 }
             }
         }

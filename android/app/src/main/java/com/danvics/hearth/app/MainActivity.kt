@@ -7,6 +7,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.lifecycle.lifecycleScope
@@ -17,6 +18,8 @@ import com.danvics.hearth.links.LinkRouter
 import com.danvics.hearth.links.LinkRoute
 import com.danvics.hearth.platform.CredentialManagerPasskeys
 import com.danvics.hearth.shortcuts.AppShortcuts
+import com.danvics.hearth.ui.tagsAsIds
+import androidx.compose.ui.Modifier
 
 /**
  * The one activity (singleTask: a link opened while the app runs arrives
@@ -37,7 +40,11 @@ class MainActivity : ComponentActivity() {
         // No server typed yet: the Server screen; the activity is made
         // again once one is kept.
         val origin = LaunchOrigin.of(this, intent) ?: run {
-            setContent { com.danvics.hearth.signin.ServerScreen(com.danvics.hearth.ui.AppIconLayers(R.drawable.ic_launcher_background, R.drawable.ic_launcher_foreground), onKept = ::recreate) }
+            setContent {
+                Box(Modifier.tagsAsIds()) {
+                    com.danvics.hearth.signin.ServerScreen(com.danvics.hearth.ui.AppIconLayers(R.drawable.ic_launcher_background, R.drawable.ic_launcher_foreground), onKept = ::recreate)
+                }
+            }
             return
         }
         LaunchOrigin.remember(this, origin)
@@ -61,7 +68,7 @@ class MainActivity : ComponentActivity() {
         val passkeys = CredentialManagerPasskeys(this)
         setContent {
             val services by produceState(made) { if (value == null) value = making?.await() }
-            services?.let { HearthRoot(it, passkeys, links) }
+            Box(Modifier.tagsAsIds()) { services?.let { HearthRoot(it, passkeys, links) } }
         }
     }
 

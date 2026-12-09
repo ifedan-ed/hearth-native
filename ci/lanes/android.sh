@@ -2,7 +2,7 @@
 # image: native
 # kvm: yes
 #
-# ci/lanes/android.sh [build|test|emulator|attached|release|play|play-start|live|store|readium|all] - the Android apps
+# ci/lanes/android.sh [build|test|emulator|attached|maestro|release|play|play-start|live|store|readium|all] - the Android apps
 # (Hearth, android/app; Hearth Talk, android/talk; both over android/shared):
 #   build     the debug, benchmark and test APKs of both apps for the
 #             emulator (x86_64), and lint
@@ -34,6 +34,10 @@
 #             prompt, and Hearth on its Server screen (play-start/)
 #   attached  the emulator step on a device already running (HN_DEVICE
 #             phone or tablet names it; GitHub's emulator runner)
+#   maestro   the Maestro flows (flows/maestro/*-android.yaml) on a
+#             device already running (GitHub's emulator runner), the debug
+#             build against the stand-in started here: their screenshots
+#             and reports in maestro/ (Maestro on the PATH)
 #   live      the debug build against a real Hearth with a temporary
 #             account (HN_LIVE_*; see live() below)
 #   store     Google Play's listing screenshots of both apps against a
@@ -1491,6 +1495,30 @@ attached() {
   emulator_end
 }
 
+# maestro_flows: every flows/maestro/*-android.yaml on the device adb
+# sees, the debug build installed fresh and started by each flow on the
+# stand-in (ORIGIN, through adb reverse; STANDIN is the same address as
+# the runner reaches it, for the flows' checks of what Hearth stored).
+# Each flow's screenshots and report go to maestro/<flow>/.
+maestro_flows() {
+  emulator_begin
+  prepare
+  command -v maestro >/dev/null || { echo "maestro is not on the PATH" >&2; return 1; }
+  adb install -r -t "$apks/debug/app-debug.apk" >/dev/null
+  mode light
+  local f name dir
+  for f in flows/maestro/*-android.yaml; do
+    name=$(basename "$f" .yaml)
+    dir=$out/maestro/$name
+    rm -rf "$dir" && mkdir -p "$dir"
+    step "maestro $name"
+    (cd "$dir" && maestro test "$root/$f" -e ORIGIN="$origin" -e STANDIN="$origin" \
+      --test-output-dir "$dir" --format junit --output "$dir/report.xml") ||
+      { failed+=("maestro-$name"); adb logcat -d > "$dir/logcat.txt" 2>/dev/null || true; }
+  done
+  emulator_end
+}
+
 # --- Live Hearth ------------------------------------------------------------
 
 # live: the debug build against a real Hearth (HN_LIVE_ORIGIN) with a
@@ -1913,6 +1941,7 @@ case "${1:-all}" in
   test) unit ;;
   emulator) emulator_ ;;
   attached) attached ;;
+  maestro) maestro_flows ;;
   live) live ;;
   store) store ;;
   release) release ;;

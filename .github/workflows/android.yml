@@ -214,3 +214,92 @@ jobs:
           name: android-shots-${{ matrix.device }}
           path: .work/out
           retention-days: 14
+
+  # The Maestro flows (flows/maestro/*-android.yaml) on a phone emulator,
+  # the debug build against the stand-in (ci/lanes/android.sh maestro).
+  maestro:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/pdf-engine
+      - uses: ./.github/actions/readium
+      - name: KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.14.3"
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/bin/cargo-ndk
+            core/target
+          key: android-core-${{ hashFiles('core/Cargo.lock', 'core/rust-toolchain.toml') }}
+          restore-keys: android-core-
+      - name: Toolchain
+        working-directory: core
+        run: |
+          rustup toolchain install
+          command -v cargo-ndk || cargo install cargo-ndk --version 3.5.4 --locked
+      - name: Build
+        env:
+          HN_OUT: ${{ github.workspace }}/.work/out
+        run: |
+          export ANDROID_NDK_HOME=$ANDROID_NDK_LATEST_HOME
+          mkdir -p ~/.gradle/init.d && cp ci/gradle/central-mirror.init.gradle ~/.gradle/init.d/
+          ci/retry-net.sh ci/lanes/android.sh build
+          cd core && cargo build -p hearth-core-standin --locked
+      # The emulator's system image, kept between runs and checked whole:
+      # sdkmanager's own download inside the emulator action came back
+      # torn once ("Error on ZipFile unknown archive", run 46997554250),
+      # left nothing installed and the whole lane red. Installed here with
+      # retries and a check of the image's files; the action then finds
+      # it installed and downloads nothing.
+      - uses: actions/cache@v4
+        with:
+          path: /usr/local/lib/android/sdk/system-images/android-35/google_apis/x86_64
+          key: android-system-image-35-google_apis-x86_64-v1
+      - name: System image
+        run: |
+          image=$ANDROID_HOME/system-images/android-35/google_apis/x86_64
+          sdk=$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager
+          for attempt in 1 2 3; do
+            [ -f "$image/system.img" ] && [ -f "$image/source.properties" ] && exit 0
+            rm -rf "$image"
+            yes | "$sdk" --install 'system-images;android-35;google_apis;x86_64' --channel=0 >/dev/null || true
+            echo "system image: attempt $attempt"
+            sleep 10
+          done
+          [ -f "$image/system.img" ] || { echo "the system image could not be installed" >&2; exit 1; }
+      - name: Maestro
+        run: |
+          curl -fsSL "https://get.maestro.mobile.dev" | MAESTRO_VERSION=2.13.0 bash
+          echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
+      - name: Maestro flows on the emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          HN_OUT: ${{ github.workspace }}/.work/out
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7
+          ram-size: 3072M
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -camera-back none
+          script: ci/lanes/android.sh maestro
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-maestro
+          path: |
+            .work/out/maestro
+            .work/out/standin.log
+          retention-days: 14

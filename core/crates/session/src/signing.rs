@@ -9,6 +9,12 @@
 //! only") it is the signature's picture stamped on the page, as Fill &
 //! Sign does. Either way Hearth writes the file only if it is still the
 //! version it read, so it never overwrites another change.
+//!
+//! A signature's picture put into one of the form's own signature fields
+//! is the PDF editor's change instead (`pdf-edit`'s `sign_field`, as the
+//! web's Fill & Sign makes it): the picture becomes the field's
+//! appearance, which is filling the field, so a form locked against
+//! changes but open to filling and signing takes it.
 
 use super::Session;
 use base64::Engine as _;
@@ -172,6 +178,25 @@ impl Session {
         let r = self.api.signing_certificates().await;
         let out = self.guard(r)?;
         Ok(SigningCertificates { hearth: out.hearth.is_some(), own: out.own.is_some() })
+    }
+
+    /// Puts the signature picture `png` into the signature field `field`
+    /// of the PDF `file_id` (Hearth's `sign_field`), as one new version
+    /// of the file, only over the version `etag` (another change made
+    /// meanwhile is refused, never overwritten).
+    pub async fn sign_field(&self, file_id: i64, etag: &str, field: &str, png: &[u8]) -> Result<(), Error> {
+        let body = types::PdfEditInputBody {
+            etag: etag.to_owned(),
+            ops: vec![types::PDFOp {
+                op: "sign_field".into(),
+                field: Some(field.to_owned()),
+                png: Some(base64::engine::general_purpose::STANDARD.encode(png)),
+                ..Default::default()
+            }],
+            break_signatures: None,
+        };
+        let r = self.api.pdf_edit(file_id, &body).await;
+        self.guard(r).map(|_| ())
     }
 
     /// Signs the file `file_id` in `place` with the saved signature `mark`

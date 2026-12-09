@@ -42,6 +42,10 @@
 //!     certificate, the signing as a box comment through Hearth's own PDF
 //!     engine) and `GET /standin/pdf?path=`: a PDF's comments, field
 //!     values and signings as the web would read them;
+//!   - /Documents/Locked form.pdf, a form locked against changes
+//!     (encrypted, /P -1052) with a signature field: the PDF editor's
+//!     `sign_field` (`POST /api/v1/pdf/{id}/edit`) signs it, and the
+//!     signing that draws on the page is refused as Hearth refuses it;
 //!   - Tasks (tasks.rs): demo's lists (the Inbox, Errands with sections,
 //!     Work) and tasks due at fixed distances from today, the changes the
 //!     apps make (quick add read as Hearth reads the words the tests type,
