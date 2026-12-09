@@ -533,6 +533,21 @@ struct NotesFoldersTests {
         #expect(m.actions(section: 31).isEmpty)
     }
 
+    /// The default folder, Notes, and the Notes notebook holding it are
+    /// never renamed or deleted (the core marks them fixed); moving and
+    /// new sections stay.
+    @Test func theDefaultFolderIsNeverRenamedOrDeleted() {
+        let core = FakeCore()
+        let (m, _) = model(core)
+        core.noteBooks[0] = NoteBookInfo(id: 1, name: "Notes", color: "", shared: false, canEdit: true, sections: [
+            NoteSectionInfo(id: 11, name: "Notes", color: "", fixed: true), NoteSectionInfo(id: 12, name: "Travel", color: ""),
+        ], fixed: true)
+        m.reloadBooks()
+        #expect(m.actions(section: 11) == FolderActions(move: true))
+        #expect(m.actions(section: 12) == FolderActions(rename: true, move: true, delete: true))
+        #expect(m.actions(notebook: 1) == FolderActions(newSection: true, move: true))
+    }
+
     @Test func placesAreFirstThenAfterEachSibling() {
         let (m, _) = model()
         let travel = NoteFolder(kind: .section, id: 12, name: "Travel")

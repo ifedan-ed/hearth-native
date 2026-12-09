@@ -530,8 +530,12 @@ final class TalkUITests: XCTestCase {
         if !(encrypted.exists && encrypted.isHittable) { app.navigationBars.buttons.firstMatch.tap() }
         XCTAssertTrue(encrypted.waitForExistence(timeout: 20), "the Encrypted chat is told apart")
         XCTAssertTrue(encrypted.label.contains("Encrypted"), "its mark: \(encrypted.label)")
-        XCTAssertTrue(element("chat.Ben Okafor").label.contains("Standard"), "the Standard one's mark")
         shot("twins", "02-list")
+        // At the largest text the other row is further down.
+        let standardRow = element("chat.Ben Okafor")
+        for _ in 0..<4 where !standardRow.exists { app.swipeUp() }
+        XCTAssertTrue(standardRow.label.contains("Standard"), "the Standard one's mark")
+        for _ in 0..<4 where !(encrypted.exists && encrypted.isHittable) { app.swipeDown() }
 
         encrypted.tap()
         wait("composer.field", timeout: 20)

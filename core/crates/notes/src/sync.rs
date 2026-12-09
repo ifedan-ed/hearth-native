@@ -393,7 +393,7 @@ impl Notes {
     /// in a notebook of one's own one may change, the notebook of that
     /// name first. None when there is none yet.
     pub fn notes_folder(&self) -> Result<Option<i64>, Error> {
-        Ok(notes_folder_in(&self.store.note_books()?, &self.store.note_sections()?))
+        Ok(default_folder_of(&self.store.note_books()?, &self.store.note_sections()?))
     }
 
     /// The default folder, made on Hearth when missing: Hearth's notebooks
@@ -675,7 +675,7 @@ fn own_and_editable(b: &NoteBook) -> bool {
 /// The default folder among `books` and `sections`: a section named
 /// [`FIRST_NOTEBOOK`] in a notebook of one's own one may change, the one
 /// in the notebook of that name first, else the first such.
-fn notes_folder_in(books: &[NoteBook], sections: &[NoteSection]) -> Option<i64> {
+pub fn default_folder_of(books: &[NoteBook], sections: &[NoteSection]) -> Option<i64> {
     let own: HashMap<i64, &NoteBook> = books.iter().filter(|b| own_and_editable(b)).map(|b| (b.id, b)).collect();
     let all: Vec<&NoteSection> =
         sections.iter().filter(|s| s.name == FIRST_NOTEBOOK && own.contains_key(&s.book)).collect();
@@ -803,7 +803,8 @@ mod notes_folder_tests {
     use super::*;
 
     fn book(id: i64, name: &str, shared: bool, can_edit: bool) -> NoteBook {
-        NoteBook { id, name: name.into(), color: String::new(), path: String::new(), shared, owner: String::new(), can_edit }
+        let (color, path, owner) = (String::new(), String::new(), String::new());
+        NoteBook { id, name: name.into(), color, path, shared, owner, can_edit }
     }
 
     fn section(id: i64, book: i64, name: &str) -> NoteSection {
@@ -816,11 +817,12 @@ mod notes_folder_tests {
     #[test]
     fn the_default_folder_is_the_notes_section() {
         let books = [book(1, "Work", false, true), book(2, "Notes", false, true), book(3, "Team", true, true)];
-        let sections = [section(10, 1, "Notes"), section(11, 1, "Ideas"), section(20, 2, "Notes"), section(30, 3, "Notes")];
-        assert_eq!(notes_folder_in(&books, &sections), Some(20));
-        assert_eq!(notes_folder_in(&books, &sections[..2]), Some(10));
-        assert_eq!(notes_folder_in(&books, &[section(11, 1, "Ideas"), section(30, 3, "Notes")]), None);
+        let sections =
+            [section(10, 1, "Notes"), section(11, 1, "Ideas"), section(20, 2, "Notes"), section(30, 3, "Notes")];
+        assert_eq!(default_folder_of(&books, &sections), Some(20));
+        assert_eq!(default_folder_of(&books, &sections[..2]), Some(10));
+        assert_eq!(default_folder_of(&books, &[section(11, 1, "Ideas"), section(30, 3, "Notes")]), None);
         let read_only = [book(4, "Notes", false, false)];
-        assert_eq!(notes_folder_in(&read_only, &[section(40, 4, "Notes")]), None);
+        assert_eq!(default_folder_of(&read_only, &[section(40, 4, "Notes")]), None);
     }
 }

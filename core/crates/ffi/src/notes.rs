@@ -87,6 +87,10 @@ pub struct NoteSectionInfo {
     pub name: String,
     /// Its colour (`#rrggbb` or empty).
     pub color: String,
+    /// The default folder, Notes (where a note made outside a folder
+    /// goes): never renamed or deleted from the apps, as Apple Notes'.
+    #[uniffi(default = false)]
+    pub fixed: bool,
 }
 
 /// A notebook with its sections.
@@ -104,6 +108,10 @@ pub struct NoteBookInfo {
     pub can_edit: bool,
     /// Its sections in order.
     pub sections: Vec<NoteSectionInfo>,
+    /// The Notes notebook holding the default folder: never renamed or
+    /// deleted from the apps (deleting it would take the folder with it).
+    #[uniffi(default = false)]
+    pub fixed: bool,
 }
 
 /// A notebook or a section, for the changes that take either.
@@ -779,14 +787,22 @@ impl Hearth {
     /// The notebooks and their sections, from the device.
     pub fn notes_books(&self) -> Result<Vec<NoteBookInfo>, CoreError> {
         let (books, sections) = self.notes()?.tree()?;
+        let fixed = notes::default_folder_of(&books, &sections);
         Ok(books
             .into_iter()
             .map(|b| NoteBookInfo {
                 sections: sections
                     .iter()
                     .filter(|s| s.book == b.id)
-                    .map(|s| NoteSectionInfo { id: s.id, name: s.name.clone(), color: s.color.clone() })
+                    .map(|s| NoteSectionInfo {
+                        id: s.id,
+                        name: s.name.clone(),
+                        color: s.color.clone(),
+                        fixed: fixed == Some(s.id),
+                    })
                     .collect(),
+                fixed: b.name == notes::FIRST_NOTEBOOK
+                    && sections.iter().any(|s| s.book == b.id && fixed == Some(s.id)),
                 id: b.id,
                 name: b.name,
                 color: b.color,

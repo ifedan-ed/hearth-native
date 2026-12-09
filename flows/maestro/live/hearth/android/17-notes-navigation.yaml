@@ -96,3 +96,17 @@ appId: com.danvics.hearth
       id: "note:Folder note"
     timeout: 20000
 - takeScreenshot: 07-made-from-folders
+
+# The default folder stays: no Rename or Delete on its sheet.
+- back
+- extendedWaitUntil:
+    visible:
+      id: "folder:Notes"
+    timeout: 15000
+- longPressOn:
+    id: "folder:Notes"
+- waitForAnimationToEnd
+- takeScreenshot: 08-default-folder-sheet
+- assertNotVisible: "Rename"
+- assertNotVisible: "Delete"
+- back

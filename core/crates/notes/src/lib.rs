@@ -39,7 +39,10 @@ pub mod ycodec;
 
 pub use capture::Capture;
 pub use session::PageSession;
-pub use sync::{FIRST_SECTION, Folder, INBOX_PENDING, Notes, QUICK_SECTION, clean_name, resolve_src};
+pub use sync::{
+    FIRST_NOTEBOOK, FIRST_SECTION, Folder, INBOX_PENDING, Notes, QUICK_SECTION, clean_name, default_folder_of,
+    resolve_src,
+};
 
 use hearth_core_api::{Error as ApiError, types};
 

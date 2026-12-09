@@ -99,16 +99,20 @@ extension NotesModel {
             return FolderActions(newSection: b.canEdit, delete: true, leave: true)
         }
         let own = books.filter { !$0.shared }
-        return FolderActions(newSection: b.canEdit, rename: b.canEdit, move: b.canEdit && own.count > 1,
-                             delete: b.canEdit)
+        // The Notes notebook holding the default folder stays, as it is.
+        return FolderActions(newSection: b.canEdit, rename: b.canEdit && !b.fixed, move: b.canEdit && own.count > 1,
+                             delete: b.canEdit && !b.fixed)
     }
 
-    /// What a section allows: everything in a notebook one may change.
+    /// What a section allows: everything in a notebook one may change,
+    /// but the default folder, Notes, is never renamed or deleted (as
+    /// Apple Notes' Notes).
     public func actions(section id: Int64) -> FolderActions {
-        guard let b = books.first(where: { $0.sections.contains { $0.id == id } }), b.canEdit else {
+        guard let b = books.first(where: { $0.sections.contains { $0.id == id } }), b.canEdit,
+              let s = b.sections.first(where: { $0.id == id }) else {
             return FolderActions()
         }
-        return FolderActions(rename: true, move: b.sections.count > 1, delete: true)
+        return FolderActions(rename: !s.fixed, move: b.sections.count > 1, delete: !s.fixed)
     }
 
     /// Where a folder can go: first, then after each of its siblings (own

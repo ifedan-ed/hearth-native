@@ -90,15 +90,18 @@ object Folders {
             when {
                 b == null -> FolderActions()
                 b.shared -> FolderActions(newSection = b.canEdit, delete = true, leave = true)
+                // The Notes notebook holding the default folder stays as it is.
                 else -> FolderActions(
-                    newSection = b.canEdit, rename = b.canEdit,
-                    move = b.canEdit && books.count { !it.shared } > 1, delete = b.canEdit,
+                    newSection = b.canEdit, rename = b.canEdit && !b.fixed,
+                    move = b.canEdit && books.count { !it.shared } > 1, delete = b.canEdit && !b.fixed,
                 )
             }
         }
         NoteFolderKind.SECTION -> {
             val b = books.firstOrNull { nb -> nb.sections.any { it.id == folder.id } }
-            if (b == null || !b.canEdit) FolderActions() else FolderActions(rename = true, move = b.sections.size > 1, delete = true)
+            val s = b?.sections?.firstOrNull { it.id == folder.id }
+            // The default folder, Notes, is never renamed or deleted (Apple Notes' Notes).
+            if (b == null || s == null || !b.canEdit) FolderActions() else FolderActions(rename = !s.fixed, move = b.sections.size > 1, delete = !s.fixed)
         }
     }
 

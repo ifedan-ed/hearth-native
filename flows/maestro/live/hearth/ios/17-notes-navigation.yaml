@@ -87,3 +87,19 @@ appId: com.danvics.hearth
       id: "note.row.Folder note"
     timeout: 20000
 - takeScreenshot: 07-made-from-folders
+
+# The default folder stays: no Rename or Delete in its menu.
+- tapOn:
+    id: "BackButton"
+- extendedWaitUntil:
+    visible:
+      id: "notes.folder.Notes"
+    timeout: 15000
+- longPressOn:
+    id: "notes.folder.Notes"
+- waitForAnimationToEnd
+- takeScreenshot: 08-default-folder-menu
+- assertNotVisible: "Rename"
+- assertNotVisible: "Delete"
+- tapOn:
+    point: "50%,10%"
