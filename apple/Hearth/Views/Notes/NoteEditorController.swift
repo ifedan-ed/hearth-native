@@ -152,7 +152,7 @@ final class NoteEditorController: NSObject {
 
     @ObservationIgnored let textView: NoteTextView
     /// The text view's undo manager (the page's history in the core).
-    @ObservationIgnored private let undo = NoteUndo()
+    @ObservationIgnored private let history = NoteUndo()
     #if os(macOS)
     @ObservationIgnored let scrollView: NSScrollView
     #endif
@@ -192,8 +192,8 @@ final class NoteEditorController: NSObject {
         scrollView = NSScrollView()
         #endif
         super.init()
-        undo.controller = self
-        textView.pageUndo = undo
+        history.controller = self
+        textView.pageUndo = history
         text.host = self
         configure()
         load()

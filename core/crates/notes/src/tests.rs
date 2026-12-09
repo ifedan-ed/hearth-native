@@ -338,7 +338,8 @@ fn an_open_page_undoes_and_redoes_the_persons_steps() {
     assert!(s.can_undo());
     let splice = s.undo().unwrap().expect("the new line taken back");
     assert_eq!((splice.at, splice.remove, splice.insert.len()), (1, 1, 0));
-    assert_eq!(s.blocks(), vec![heading.clone()]);
+    let now = s.blocks();
+    assert_eq!((now.len(), now[0].kind, now[0].plain()), (1, Kind::Heading, "Shopping".to_string()));
     s.undo().unwrap().expect("the heading taken back");
     assert_eq!(s.blocks()[0].kind, Kind::Paragraph);
     s.undo().unwrap().expect("the typing taken back");

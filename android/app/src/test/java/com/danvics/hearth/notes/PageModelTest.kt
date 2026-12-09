@@ -211,7 +211,7 @@ class PageModelTest {
         val table = p.lines.first { it.kind == NoteLineKind.TABLE }
         p.typeCell(table.key, 0, 0, TextChange(0, 0, "a1"))
         val last = p.lines.last().key
-        p.paste(last, 0, 0, listOf(), "")
+        p.cutStep()
         p.typeAtEnd(last, "end")
         val full = p.lines.map { Triple(it.kind, it.styled.text, it.checked) }
         assertTrue(p.canUndo)

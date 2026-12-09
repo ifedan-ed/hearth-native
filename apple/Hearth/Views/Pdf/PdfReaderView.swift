@@ -265,7 +265,7 @@ struct PdfReaderView: PlatformViewRepresentable {
 /// A link to the web or mail opens in the system's browser or mail app;
 /// any other address in a PDF (a file, a program, javascript:) opens
 /// nothing. Links inside the PDF are PDFKit's own.
-extension PdfReaderView.Coordinator: PDFViewDelegate {
+extension PdfReaderView.Coordinator: @preconcurrency PDFViewDelegate {
     func pdfViewWillClick(onLink sender: PDFView, with url: URL) {
         guard let scheme = url.scheme?.lowercased(), ["http", "https", "mailto"].contains(scheme) else { return }
         #if os(iOS)
