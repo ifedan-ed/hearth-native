@@ -163,8 +163,15 @@ final class TalkUITests: XCTestCase {
         if env["HN_TEXT"] != "xxxl" {
             XCTAssertTrue(app.buttons["Share link"].firstMatch.waitForExistence(timeout: 5), "Share link is not in the menu")
         }
-        menuButton("Copy link").tap()
-        XCTAssertTrue(app.buttons["Copy link"].firstMatch.waitForNonExistence(timeout: 5), "the menu closed")
+        let copy = menuButton("Copy link")
+        copy.tap()
+        // At the largest text the menu's list may still be moving under
+        // the first tap: a second lands where the button came to rest.
+        if !copy.waitForNonExistence(timeout: 3) {
+            shot("links", "04-menu-still-open")
+            finger(copy)
+        }
+        XCTAssertTrue(copy.waitForNonExistence(timeout: 5), "the menu closed")
 
         // Tapped: the browser inside Talk (the system's, with its Done).
         inView(first).tap()
