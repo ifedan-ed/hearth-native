@@ -156,4 +156,3 @@ pub fn linked() -> Vec<u8> {
         .obj("<< /Type /Annot /Subtype /Link /Rect [72 700 300 714] /Border [0 0 0] /A << /S /GoTo /D [4 0 R /XYZ 0 792 0] >> >>")
         .build()
 }
-

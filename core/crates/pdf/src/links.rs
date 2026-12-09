@@ -7,8 +7,8 @@
 //! other files, launches and layer changes are no link here: nothing a
 //! tap runs or opens beyond the web and mail.
 
-use crate::outline::top_of;
 use crate::Pdf;
+use crate::outline::top_of;
 use pdfcraft_render::{Link, LinkTarget, PageInfo};
 
 /// Where a link goes.
