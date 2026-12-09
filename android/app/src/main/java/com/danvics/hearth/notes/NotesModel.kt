@@ -149,7 +149,12 @@ class NotesModel(
     /** The section new notes go into from this folder (null: the core's
      *  choice, the last one used). */
     private val newInto: Long?
-        get() = (scope as? NoteScopeArg.Section)?.id
+        get() = when (val s = scope) {
+            is NoteScopeArg.Section -> s.id
+            // A notebook's notes: its first section.
+            is NoteScopeArg.Notebook -> books.firstOrNull { it.id == s.id }?.sections?.firstOrNull()?.id
+            else -> null
+        }
 
     /** Shows [s]'s notes. */
     fun show(s: NoteScopeArg) {

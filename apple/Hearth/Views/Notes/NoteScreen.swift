@@ -20,7 +20,6 @@ struct NoteScreen: View {
     @State private var controller: NoteEditorController?
     @State private var failed: String?
     @State private var moveShown = false
-    @State private var deleteAsked = false
     @State private var attach: NoteAttachKind?
     @State private var photos: [PhotosPickerItem] = []
     @Environment(\.colours) private var colours
@@ -74,16 +73,6 @@ struct NoteScreen: View {
             }
             .environment(\.colours, colours)
         }
-        .confirmationDialog("Delete note", isPresented: $deleteAsked) {
-            Button("Delete", role: .destructive) {
-                let page = controller?.session.id ?? id
-                _ = controller?.close()
-                controller = nil
-                Task { await notes.delete(page) }
-                close()
-            }
-            .accessibilityIdentifier("note.delete.confirm")
-        }
         .onAppear(perform: open)
         // The page is left only when the screen goes for good: a drawing,
         // a picker or a sheet over it also makes it disappear for a while.
@@ -134,9 +123,19 @@ struct NoteScreen: View {
         }
     }
 
+    /// Deletes the open note (to Hearth's trash) and leaves it, at once
+    /// (no question: see NotesList's swipe).
+    private func delete() {
+        let page = controller?.session.id ?? id
+        _ = controller?.close()
+        controller = nil
+        Task { await notes.delete(page) }
+        close()
+    }
+
     /// Something is shown over the note (it comes back after).
     private func presenting(_ c: NoteEditorController) -> Bool {
-        c.drawing != nil || attach != nil || moveShown || deleteAsked
+        c.drawing != nil || attach != nil || moveShown
     }
 
     /// The drawing open in the drawing editor.
@@ -186,7 +185,7 @@ struct NoteScreen: View {
             }
             .accessibilityIdentifier("note.find")
             Divider()
-            Button(role: .destructive) { deleteAsked = true } label: {
+            Button(role: .destructive) { delete() } label: {
                 Label { Text("Delete") } icon: { Image("ic_delete") }
             }
             .accessibilityIdentifier("note.delete")

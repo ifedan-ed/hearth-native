@@ -398,6 +398,75 @@ final class HearthUITests: XCTestCase {
         #endif
     }
 
+    /// Notes' list against Hearth (iPhone): idle, it asks Hearth nothing
+    /// more; a folder opened again soon after is drawn from the device; a
+    /// note made in a folder is in that folder at once and on Hearth; a
+    /// note deleted by the swipe and one deleted from its own menu are
+    /// gone at once from the list and from Hearth.
+    func testNotesFolderNewAndDelete() throws {
+        try requireStandin()
+        #if os(iOS)
+        try XCTSkipIf(split, "the phone's list and folders")
+        continueAfterFailure = true
+        launch(reset: true)
+        signIn("demo", "demo")
+        wait("home")
+        toNotes()
+        find("note.row.Groceries")
+        Thread.sleep(forTimeInterval: 3)
+        let listed = asked("GET /api/v1/notes/sections")
+        XCTAssertGreaterThan(listed, 0, "the lists were read once")
+        // A folder: its list from the device, Hearth not asked again so soon.
+        tap("notes.folders.open")
+        wait("notes.folders")
+        tap("notes.folder.Travel")
+        // Waited for where it is: scrolling the list to look for it would
+        // pull it down, which asks Hearth as a person's pull does.
+        wait("note.row.Weekend in Lisbon")
+        Thread.sleep(forTimeInterval: 2)
+        XCTAssertEqual(asked("GET /api/v1/notes/sections"), listed, "opening a folder asked for every list again")
+        // Idle: the lists are not asked for again.
+        Thread.sleep(forTimeInterval: 12)
+        XCTAssertEqual(asked("GET /api/v1/notes/sections"), listed, "the lists were asked for again while idle")
+        // A new note here is in this folder, on Hearth too.
+        tap("notes.new")
+        wait("note.text")
+        Thread.sleep(forTimeInterval: 1)
+        app.typeText("Train times\nNine from the old station")
+        Thread.sleep(forTimeInterval: 1)
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        find("note.row.Train times")
+        shot("notes-folder", "01-new-in-folder")
+        XCTAssertTrue(poll(seconds: 30) {
+            String(decoding: self.standinCall("GET", "/api/v1/notes/sections/4102/pages"), as: UTF8.self).contains("Train times")
+        }, "Hearth has no Train times in Travel")
+        // Deleted by the swipe, at once.
+        onScreen("note.row.Train times").swipeLeft()
+        tap("notes.delete")
+        XCTAssertTrue(poll { !self.element("note.row.Train times").exists }, "the note is still in the list")
+        XCTAssertTrue(poll(seconds: 30) { self.notePage("Train times").isEmpty }, "Hearth still has the deleted note")
+        shot("notes-folder", "02-deleted")
+        // Deleted from the note's own menu.
+        tap("note.row.Weekend in Lisbon")
+        wait("note.text")
+        tap("note.more")
+        shot("notes-folder", "03-note-menu")
+        tap("note.delete")
+        XCTAssertTrue(poll(seconds: 15) { self.element("notes.list").exists && !self.element("note.row.Weekend in Lisbon").exists },
+                      "the note deleted from its menu is still listed")
+        XCTAssertTrue(poll(seconds: 30) { self.notePage("Weekend in Lisbon").isEmpty }, "Hearth still has the note deleted from its menu")
+        shot("notes-folder", "04-deleted-from-note")
+        #endif
+    }
+
+    /// How many times the stand-in was asked a call starting with `call`
+    /// ("GET /api/v1/notes/sections").
+    private func asked(_ call: String) -> Int {
+        let q = call.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? call
+        let answer = (try? JSONSerialization.jsonObject(with: standinCall("GET", "/standin/asked?call=\(q)"))) as? [String: Any]
+        return answer?["count"] as? Int ?? -1
+    }
+
     /// A PDF from Files on the PDF screen: its pages, the contents, the
     /// pages sheet and a search; a pen stroke and a rectangle, undo and
     /// redo; the form filled field by field; a signature drawn, placed

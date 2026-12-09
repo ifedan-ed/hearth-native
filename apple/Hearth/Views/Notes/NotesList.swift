@@ -27,7 +27,6 @@ struct NotesList: View {
     /// Opens a note; `fresh` for one just made.
     let open: (_ id: String, _ fresh: Bool) -> Void
     @State private var query = ""
-    @State private var deleteAsked: String?
     @State private var moving: String?
     @Environment(\.colours) private var colours
 
@@ -47,13 +46,7 @@ struct NotesList: View {
             .overlay { if notes.count == 0 && searching == false { empty } }
             .refreshable { await notes.refresh() }
             .onAppear { notes.show(scope) }
-            .task(id: scope) { await notes.refresh() }
-            .confirmationDialog("Delete note", isPresented: deleting) {
-                Button("Delete", role: .destructive) {
-                    if let id = deleteAsked { Task { await notes.delete(id) } }
-                }
-                .accessibilityIdentifier("notes.delete.confirm")
-            }
+            .task(id: scope) { await notes.refreshIfStale() }
             .sheet(item: movingItem) { item in
                 MoveNoteSheet(notes: notes) { section in Task { await notes.move(item.id, to: section) } }
                     .environment(\.colours, colours)
@@ -134,9 +127,14 @@ struct NotesList: View {
             }
         }
         .swipeActions(edge: .trailing) {
-            Button(role: .destructive) { deleteAsked = row.id } label: {
+            // Deleted at once, as Apple Notes and Hearth's Android app do
+            // (the note goes to Hearth's trash). A question asked first
+            // came up as a bubble at the top of the screen, away from the
+            // row: left unanswered, nothing was deleted.
+            Button(role: .destructive) { Task { await notes.delete(row.id) } } label: {
                 Label { Text("Delete") } icon: { Image("ic_delete") }
             }
+            .accessibilityIdentifier("notes.delete")
             Button { moving = row.id } label: {
                 Label { Text("Move") } icon: { Image("ic_note_move") }
             }
@@ -153,7 +151,7 @@ struct NotesList: View {
                 Label { Text("Share") } icon: { Image("ic_share") }
             }
             Divider()
-            Button(role: .destructive) { deleteAsked = row.id } label: {
+            Button(role: .destructive) { Task { await notes.delete(row.id) } } label: {
                 Label { Text("Delete") } icon: { Image("ic_delete") }
             }
         }
@@ -181,7 +179,7 @@ struct NotesList: View {
 
     private var compose: some View {
         NewNoteButton {
-            Task { if let id = await notes.newNote() { open(id, true) } }
+            Task { if let id = await notes.newNote(section: notes.section(for: scope)) { open(id, true) } }
         }
     }
 
@@ -192,10 +190,6 @@ struct NotesList: View {
         }
         .foregroundStyle(Color(colours.muted))
         .accessibilityIdentifier("notes.empty")
-    }
-
-    private var deleting: Binding<Bool> {
-        Binding(get: { deleteAsked != nil }, set: { if !$0 { deleteAsked = nil } })
     }
 
     private var movingItem: Binding<DrawingItem?> {
@@ -289,7 +283,7 @@ struct NotesFolders: View {
                     .accessibilityIdentifier("notes.folders.new")
             }
         }
-        .task { await notes.refresh() }
+        .task { await notes.refreshIfStale() }
         .accessibilityIdentifier("notes.folders")
     }
 
