@@ -5,8 +5,10 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.view.KeyEvent
 import android.view.accessibility.AccessibilityWindowInfo
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.longClick
@@ -15,6 +17,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
@@ -100,7 +103,9 @@ class LinksTest {
             val monitor = instrumentation.addMonitor(views, Instrumentation.ActivityResult(0, null), true)
             try {
                 compose.untilStill("bubble:link-1")
-                compose.onNodeWithTag("bubble:link-1").performClick()
+                // On the link's first letters (the bubble's middle can be
+                // the end of a short second line at the largest text).
+                compose.onNodeWithTag("bubble:link-1").performTouchInput { click(Offset(34.dp.toPx(), 19.dp.toPx())) }
                 compose.waitUntil(5_000) { monitor.hits > 0 }
                 assertEquals(1, monitor.hits)
             } finally {

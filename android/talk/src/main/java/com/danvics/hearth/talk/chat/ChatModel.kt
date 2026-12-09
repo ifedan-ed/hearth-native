@@ -33,15 +33,18 @@ sealed interface ChatItem {
      * small, so a run reads as one block, and only a run's first message
      * has the space above it. [quoted] is the message the reply quotes,
      * when it is loaded (its photo's thumbnail is drawn in the quote).
-     * [parts] is the message's own words (Body.words) as runs of plain
-     * text and links, read once here rather than at every drawing; empty
-     * for a message with no words of its own.
      */
-    data class Bubble(
-        val message: Message, val first: Boolean, val last: Boolean, val quoted: Message?,
-        val parts: List<TextPart> = emptyList(),
-    ) : ChatItem {
+    data class Bubble(val message: Message, val first: Boolean, val last: Boolean, val quoted: Message?) : ChatItem {
         override val id: String get() = message.key
+
+        /**
+         * The message's own words (Body.words) as runs of plain text and
+         * links; empty for a message with no words of its own. Read from
+         * the core when the bubble is first drawn and kept, not while
+         * folding: a 10,000-message window folds inside its budget, and
+         * only the bubbles on screen ask.
+         */
+        val parts: List<TextPart> by lazy(LazyThreadSafetyMode.PUBLICATION) { message.body.words?.let(::textParts).orEmpty() }
 
         /** The links in the message's words, in order, each once. */
         val links: List<Link> get() = parts.mapNotNull { it.link }.distinctBy { it.address }
@@ -362,7 +365,6 @@ class ChatModel(
                     first = prev == null || !sameRun(prev, m, times),
                     last = next == null || !sameRun(m, next, times),
                     quoted = m.replyTo?.let { bySeq[it.seq] },
-                    parts = m.body.words?.let(::textParts).orEmpty(),
                 )
             }
             return out

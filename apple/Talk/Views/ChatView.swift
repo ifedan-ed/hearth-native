@@ -57,7 +57,10 @@ struct ChatView: View {
                         // The first message starts below the title's photo
                         // and capsule, not under them; scrolled, the
                         // column still passes beneath.
-                        Color.clear.frame(height: Self.titleOverhang).allowsHitTesting(false)
+                        // (At the accessibility sizes the name's capsule
+                        // is two taller lines.)
+                        Color.clear.frame(height: Self.titleOverhang + (typeSize.isAccessibilitySize ? 16 : 0))
+                            .allowsHitTesting(false)
                     }
                 }
             }
