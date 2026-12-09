@@ -1,0 +1,86 @@
+# Home: its sections, the bell (a notification made by the other person
+# arrives and is marked read), and the ways to the Copilot and Settings.
+appId: com.danvics.hearth
+---
+- runFlow: parts/start.yaml
+- takeScreenshot: 01-home
+
+# The bell: nothing yet.
+- tapOn:
+    id: "bell.open"
+- extendedWaitUntil:
+    visible:
+      id: "bell.done"
+    timeout: 15000
+- takeScreenshot: 02-bell-empty
+- tapOn:
+    id: "bell.done"
+
+# The other person shares a folder: Hearth tells this account.
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: notify
+      AS: B
+      FILE: "/Bell folder"
+      WANT: ${ID_A}
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: unread-at-least
+      WANT: "1"
+- runFlow: parts/start.yaml
+- tapOn:
+    id: "bell.open"
+- extendedWaitUntil:
+    visible: ".*Bell folder.*"
+    timeout: 30000
+- takeScreenshot: 03-bell-one
+- tapOn:
+    id: "bell.readAll"
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: unread-none
+- takeScreenshot: 04-bell-read
+- tapOn:
+    id: "bell.done"
+
+# The Copilot and Settings open and close.
+- tapOn:
+    id: "copilot.open"
+- extendedWaitUntil:
+    visible:
+      id: "copilot.field"
+    timeout: 20000
+- takeScreenshot: 05-copilot-from-home
+- tapOn:
+    id: "copilot.close"
+- extendedWaitUntil:
+    visible:
+      id: "home"
+    timeout: 15000
+- tapOn:
+    id: "settings.open"
+- extendedWaitUntil:
+    visible:
+      id: "settings.done"
+    timeout: 15000
+- takeScreenshot: 06-settings-from-home
+- tapOn:
+    id: "settings.done"
+- extendedWaitUntil:
+    visible:
+      id: "home"
+    timeout: 15000
+
+# See all goes to Files' Recent.
+- runFlow:
+    when:
+      visible:
+        id: "home.seeall"
+    commands:
+      - tapOn:
+          id: "home.seeall"
+      - waitForAnimationToEnd
+      - takeScreenshot: 07-recent

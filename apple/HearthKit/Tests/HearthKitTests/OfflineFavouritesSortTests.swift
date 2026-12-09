@@ -97,6 +97,10 @@ struct OfflineFavouritesSortTests {
 
         let starred = try #require(rows(files.root).first { $0.name == "Notes" })
         await files.setFavourite(starred, false)
+        // Favourites, open, loses the row at once (the live walk unmarked
+        // a file from within Favourites and it stayed listed).
+        let left = (0..<favourites.count).compactMap { favourites.row(at: $0)?.entry.path }
+        #expect(!left.contains("/Notes") && left.contains("/Reading list.pdf"), "\(left)")
         _ = try await web("PUT", "/api/v1/files/favourite", #"{"path":"/Reading list.pdf","on":false}"#)
         let after = try await web("GET", "/api/v1/files/favourites")
         #expect(!after.contains("\"/Notes\"") && !after.contains("\"/Reading list.pdf\""))

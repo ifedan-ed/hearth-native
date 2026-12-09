@@ -10,6 +10,8 @@ import com.danvics.hearth.core.NoteEditorInterface
 import com.danvics.hearth.core.NoteLine
 import com.danvics.hearth.core.NoteLineKind
 import com.danvics.hearth.core.NoteSplice
+import com.danvics.hearth.core.notePaste
+import com.danvics.hearth.core.notePasteTitle
 
 /** A table's cell as the editor holds it ([key] names its field). */
 data class Cell(val key: Long, val header: Boolean, val styled: StyledText)
@@ -178,6 +180,48 @@ class PageModel(private val editor: NoteEditorInterface) {
         val end = made.last()
         focus = Focus(end.key, parts.last().length)
         return first.styled.text
+    }
+
+    // --- Paste ----------------------------------------------------------
+
+    /**
+     * [pasted] (the clipboard as lines, read by the core as the web reads
+     * a paste: `notesReadPaste`) put over [start]..[end] of the line
+     * [key]; [text] is the clipboard's text, which code takes as it is.
+     * The core says what the line becomes and where the caret ends; the
+     * lines are put in and the caret asked there. False when the line is
+     * gone.
+     */
+    fun paste(key: Long, start: Int, end: Int, pasted: List<NoteLine>, text: String): Boolean {
+        takeRemote()
+        val i = indexOf(key).takeIf { it >= 0 } ?: return false
+        val l = lines[i]
+        val size = l.styled.text.length
+        val fitted = notePaste(l.toNote(), start.coerceIn(0, size).toUInt(), end.coerceIn(0, size).toUInt(), pasted, text)
+        pending = null
+        // The first line keeps the field it was pasted into.
+        val made = fitted.lines.mapIndexed { n, note -> lineOf(note, if (n == 0 && note.kind.hasText()) l.key else newKey()) }
+        commit(i, 1, made)
+        made.getOrNull(fitted.caretLine.toInt())?.let { focus = Focus(it.key, fitted.caret.toInt()) }
+        return true
+    }
+
+    /**
+     * [pasted] put over [start]..[end] of [title]: the first pasted
+     * line's words go into the title, the rest are the page's first lines
+     * (a whole note pasted into a new page's empty title). Answers the
+     * title and where its caret is; the caret goes to the pasted lines'
+     * end when there are any.
+     */
+    fun pasteTitle(title: String, start: Int, end: Int, pasted: List<NoteLine>): Pair<String, Int> {
+        takeRemote()
+        val fitted = notePasteTitle(title, start.coerceIn(0, title.length).toUInt(), end.coerceIn(0, title.length).toUInt(), pasted)
+        if (fitted.lines.isNotEmpty()) {
+            val made = fitted.lines.map { lineOf(it, newKey()) }
+            commit(0, 0, made)
+            if (!fitted.inTitle) made.getOrNull(fitted.caretLine.toInt())?.let { focus = Focus(it.key, fitted.caret.toInt()) }
+        }
+        return fitted.title to if (fitted.inTitle) fitted.caret.toInt() else fitted.title.length
     }
 
     /**

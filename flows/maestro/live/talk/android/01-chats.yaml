@@ -1,0 +1,92 @@
+# A new Standard chat with the other person (Hearth can read it, so every
+# message is checked on Hearth by its words); messages sent both ways; the
+# list's search.
+appId: com.danvics.hearth.talk
+---
+- runFlow: parts/start.yaml
+- tapOn:
+    id: "new-chat-button"
+- extendedWaitUntil:
+    visible:
+      id: "people-search"
+    timeout: 20000
+- takeScreenshot: 01-new-chat
+- tapOn:
+    id: "kind:standard"
+- inputText: ${NAME_B}
+- extendedWaitUntil:
+    visible:
+      id: "person:${NAME_B}"
+    timeout: 30000
+- takeScreenshot: 02-person-found
+- tapOn:
+    id: "person:${NAME_B}"
+- extendedWaitUntil:
+    visible:
+      id: "messages"
+    timeout: 30000
+- assertVisible:
+    id: "standard-mark"
+- takeScreenshot: 03-standard-chat-empty
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: talk-room
+      NAME: ${NAME_B}
+      KIND: standard
+- tapOn:
+    id: "field"
+- inputText: "Hello from the walk"
+- tapOn:
+    id: "send"
+- extendedWaitUntil:
+    visible: "Hello from the walk"
+    timeout: 20000
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: talk-says
+      NAME: ${NAME_B}
+      TEXT: "Hello from the walk"
+# The other person reads it on Hearth and answers from elsewhere.
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: talk-says
+      AS: B
+      NAME: ${NAME_A}
+      TEXT: "Hello from the walk"
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: talk-say
+      AS: B
+      NAME: ${NAME_A}
+      TEXT: "An answer from elsewhere"
+      WANT: ${ID_B}
+- extendedWaitUntil:
+    visible: "An answer from elsewhere"
+    timeout: 30000
+- hideKeyboard
+- takeScreenshot: 04-both-ways
+- tapOn:
+    id: "back"
+
+# (One chat per person: New chat with the same person opens this one
+# again, whatever kind is picked. The Encrypted kind is walked with a
+# group, 05-group-call.)
+- extendedWaitUntil:
+    visible:
+      id: "chat-list"
+    timeout: 20000
+# The list, and its search.
+- extendedWaitUntil:
+    visible:
+      id: "chat-list"
+    timeout: 20000
+- takeScreenshot: 07-list
+- tapOn:
+    id: "search"
+- inputText: "answer"
+- waitForAnimationToEnd
+- takeScreenshot: 08-search

@@ -12,6 +12,7 @@ struct NotificationsView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
     @Environment(\.colours) private var colours
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         List {
@@ -36,7 +37,10 @@ struct NotificationsView: View {
         }
         .navigationTitle("Notifications")
         #if os(iOS)
-        .navigationBarTitleDisplayMode(.inline)
+        // Between Done and Mark all read the bar has no room for the title
+        // at the larger text sizes ("Notificati..."): there it goes under
+        // the bar, whole, as a large title.
+        .navigationBarTitleDisplayMode(typeSize >= .xxLarge ? .large : .inline)
         #endif
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {

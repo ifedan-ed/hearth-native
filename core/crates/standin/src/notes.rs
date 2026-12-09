@@ -324,6 +324,12 @@ impl Notes {
         if *m == Method::Post && path == "/standin/notes/many" {
             return Some(self.many(body["count"].as_i64().unwrap_or(10_000)));
         }
+        // Hearth's paste reader, stood in (hearth-core-notes' paste::standin).
+        if *m == Method::Post && path == "/api/v1/notes/paste" {
+            let text = |key: &str| body[key].as_str().unwrap_or("");
+            let (kind, blocks) = hearth_core_notes::paste::standin::convert(text("html"), text("text"));
+            return Some(json_answer(200, &json!({"kind": kind, "blocks": blocks})));
+        }
         let rest = path.strip_prefix("/api/v1/notes")?;
         let parts: Vec<&str> = rest.split('/').skip(1).collect();
         Some(match (m, parts.as_slice()) {

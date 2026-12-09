@@ -57,7 +57,7 @@ impl Files {
     pub async fn refresh_list(&self, api: &Client, list: List) -> Result<bool, Error> {
         let rows: Vec<ListRow> = match list {
             List::Favourites => api.favourites().await?.items.iter().map(|i| plain(entry(i))).collect(),
-            List::Recent => api.files_recent(Some(100)).await?.items.iter().map(|i| plain(entry(i))).collect(),
+            List::Recent => recent(api.files_recent(Some(100)).await?.items.iter().map(entry)),
             List::SharedWithMe => api
                 .shares_with_me()
                 .await?
@@ -143,4 +143,37 @@ impl Files {
 fn plain(entry: Entry) -> ListRow {
     let at_ms = entry.mtime_ms;
     ListRow { entry, owner: String::new(), role: String::new(), share_id: 0, at_ms }
+}
+
+/// Whether `path` is one of Notes' own bookkeeping files: a notebook's
+/// settings (`/Notebooks/<notebook>/_notebook.json`) or what its pages
+/// hold (`.../_resources/...`). The pages themselves are a person's
+/// files (Markdown in their Files) and are not.
+fn notes_bookkeeping(path: &str) -> bool {
+    let Some(inside) = path.strip_prefix("/Notebooks/") else { return false };
+    inside.split('/').any(|part| part == "_notebook.json" || part == "_resources")
+}
+
+/// Recent's rows, less Notes' own bookkeeping: saving a notebook's order
+/// or adding a picture to a note is not a file a person worked on, and it
+/// led Home's Recent ("_notebook.json").
+fn recent(entries: impl Iterator<Item = Entry>) -> Vec<ListRow> {
+    entries.filter(|e| !notes_bookkeeping(&e.path)).map(plain).collect()
+}
+
+#[cfg(test)]
+mod bookkeeping_tests {
+    use super::notes_bookkeeping;
+
+    /// Recent leaves out a notebook's settings and its pages' resources,
+    /// and nothing else: not a page, not a file of that name elsewhere.
+    #[test]
+    fn recent_leaves_out_notes_bookkeeping() {
+        assert!(notes_bookkeeping("/Notebooks/Work/_notebook.json"));
+        assert!(notes_bookkeeping("/Notebooks/Work/_resources/ab12.png"));
+        assert!(notes_bookkeeping("/Notebooks/Work/Meetings/_resources/ink.svg"));
+        assert!(!notes_bookkeeping("/Notebooks/Work/Meetings/Standup.md"));
+        assert!(!notes_bookkeeping("/Documents/_notebook.json"));
+        assert!(!notes_bookkeeping("/Notebooks.txt"));
+    }
 }

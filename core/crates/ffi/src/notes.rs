@@ -470,6 +470,60 @@ fn line_in(l: NoteLine) -> Line {
     }
 }
 
+/// A line after a paste (see hearth-core-notes' paste).
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct NotePasted {
+    /// The lines that take the place of the line pasted into.
+    pub lines: Vec<NoteLine>,
+    /// Which of them the caret is in.
+    pub caret_line: u32,
+    /// Where in it (UTF-16 units of its text).
+    pub caret: u32,
+}
+
+/// A page's title after a paste.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct NoteTitlePasted {
+    /// The title now.
+    pub title: String,
+    /// Lines to put in at the page's start.
+    pub lines: Vec<NoteLine>,
+    /// The caret stays in the title, at `caret`; else it is in
+    /// `lines[caret_line]` at `caret`.
+    pub in_title: bool,
+    /// The line the caret is in, when not in the title.
+    pub caret_line: u32,
+    /// Where the caret is (UTF-16 units).
+    pub caret: u32,
+}
+
+/// `pasted` (the clipboard as lines: `Hearth::notes_read_paste`) put
+/// over `from..to` of the line `target` (UTF-16 units of its text;
+/// equal: at the caret). `text` is the clipboard's text, which a line of
+/// code takes as it is. The same on every platform: the apps only hand
+/// over the clipboard and put the answer in.
+#[uniffi::export]
+pub fn note_paste(target: NoteLine, from: u32, to: u32, pasted: Vec<NoteLine>, text: String) -> NotePasted {
+    let pasted = pasted.into_iter().map(line_in).collect();
+    let p = notes::paste::into_line(&line_in(target), from, to, pasted, &text);
+    NotePasted { lines: p.lines.into_iter().map(line_out).collect(), caret_line: p.caret_line, caret: p.caret }
+}
+
+/// `pasted` put over `from..to` of a page's title: the first pasted
+/// line's words go into the title, the rest are the page's first lines
+/// (a whole note pasted into a new page's empty title).
+#[uniffi::export]
+pub fn note_paste_title(title: String, from: u32, to: u32, pasted: Vec<NoteLine>) -> NoteTitlePasted {
+    let p = notes::paste::into_title(&title, from, to, pasted.into_iter().map(line_in).collect());
+    NoteTitlePasted {
+        title: p.title,
+        lines: p.lines.into_iter().map(line_out).collect(),
+        in_title: p.in_title,
+        caret_line: p.caret_line,
+        caret: p.caret,
+    }
+}
+
 /// A change to a page's lines: `remove` lines at `at` gave way to
 /// `insert`.
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
@@ -784,6 +838,18 @@ impl Hearth {
         let r = n.search_hearth(self.session.api(), &query).await;
         let rows = self.signed_out_check(r)?;
         Ok(rows.into_iter().map(|l| row_of(l, now_ms, utc_offset_min)).collect())
+    }
+
+    /// The clipboard as lines of a page, as the web reads a paste: a
+    /// clipboard that may hold a table or Markdown is read by Hearth
+    /// (`html`: the clipboard's HTML, empty when it has none); HTML with
+    /// formatting by the web editor's rules; anything else, `plain`
+    /// ("paste as plain text") and every paste while Hearth cannot be
+    /// reached is the text as it is. Never fails: put the answer in with
+    /// `note_paste`.
+    pub async fn notes_read_paste(&self, text: String, html: String, plain: bool) -> Vec<NoteLine> {
+        let clip = notes::paste::Clip { text: &text, html: &html, plain };
+        notes::paste::lines(self.session.api(), &clip).await.into_iter().map(line_out).collect()
     }
 
     /// Brings Notes up to date with Hearth (changes waiting first).

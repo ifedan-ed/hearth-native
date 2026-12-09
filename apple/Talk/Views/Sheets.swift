@@ -129,6 +129,11 @@ struct SettingsView: View {
                 }
                 .accessibilityIdentifier("settings.hearth")
             }
+            // Which build this is, as Hearth Talk for Android says it.
+            Section {
+                LabeledContent("Version", value: "\(Device.version) (\(Device.build))")
+                    .accessibilityIdentifier("settings.version")
+            }
             Section {
                 Button(role: .destructive) { confirming = true } label: {
                     Label { Text("Sign out") } icon: { HearthIcon(name: "ic_logout") }

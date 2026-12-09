@@ -1,0 +1,43 @@
+# Offline: a file kept on the phone shows in Offline and in Settings'
+# storage, and its download is removed again. (The simulator has no
+# switch for the network: opening with no network is the UI tests'.)
+appId: com.danvics.hearth
+---
+- runFlow: parts/walk-folder.yaml
+- runFlow:
+    file: parts/find.yaml
+    env:
+      ID: "file.Outline.md"
+- longPressOn:
+    id: "file.Outline.md"
+- tapOn:
+    id: "action.offline"
+- waitForAnimationToEnd:
+    timeout: 10000
+- takeScreenshot: 01-kept
+- tapOn:
+    id: "BackButton"
+- tapOn:
+    id: "place.menu"
+- tapOn:
+    id: "place.chip.offline"
+- extendedWaitUntil:
+    visible:
+      id: "file.Outline.md"
+    timeout: 30000
+- takeScreenshot: 02-offline-place
+- runFlow:
+    file: parts/find.yaml
+    env:
+      ID: "file.Outline.md"
+- longPressOn:
+    id: "file.Outline.md"
+- takeScreenshot: 03-menu-kept
+- assertVisible: "Remove download"
+- tapOn:
+    id: "action.offline"
+- extendedWaitUntil:
+    notVisible:
+      id: "file.Outline.md"
+    timeout: 20000
+- takeScreenshot: 04-download-removed

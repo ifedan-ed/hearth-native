@@ -40,6 +40,7 @@ import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -160,6 +161,7 @@ fun TextLine(
     model: PageModel,
     fields: Fields,
     type: PageType,
+    onPaste: (key: Long, clip: Clip, plain: Boolean) -> Unit,
     onFocus: (Long) -> Unit,
 ) {
     val state = fields.state(line.key, line.styled.text)
@@ -171,6 +173,8 @@ fun TextLine(
     val base = type.of(line.kind, line.level).let { if (ticked) it.copy(color = type.muted) else it }
     val quoteColour = MaterialTheme.colorScheme.outline
     val density = LocalDensity.current
+    val context = LocalContext.current
+    val pastePlain = stringResource(R.string.paste_plain)
     Row(
         Modifier
             .fillMaxWidth()
@@ -198,6 +202,8 @@ fun TextLine(
                 .then(if (code) Modifier.background(type.codeFill, RoundedCornerShape(8.dp)).padding(horizontal = 12.dp, vertical = 8.dp) else Modifier)
                 .focusRequester(fields.requester(line.key))
                 .onFocusChanged { if (it.isFocused) onFocus(line.key) }
+                // Paste goes to the editor: read by the core, put in here.
+                .then(if (model.canEdit) Modifier.pasteInNote(context, pastePlain) { clip, plain -> onPaste(line.key, clip, plain) } else Modifier)
                 // The keystroke's span ends with the frame that draws it.
                 .drawWithContent {
                     drawContent()
