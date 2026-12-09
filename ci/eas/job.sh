@@ -93,7 +93,28 @@ quick() {
   [ -f ci/eas/swift-test-args.txt ] && args=$(cat ci/eas/swift-test-args.txt)
   [ -z "$args" ] || echo "swift test $args (HN_SWIFT_TEST_ARGS)"
   # shellcheck disable=SC2086
-  (cd apple/HearthKit && HN_STANDIN_ORIGIN=http://127.0.0.1:18990 swift test $args)
+  # A crash of the test process (a signal) says nothing more in the log:
+  # its crash report's crashed thread is printed, then the job fails.
+  (cd apple/HearthKit && HN_STANDIN_ORIGIN=http://127.0.0.1:18990 swift test $args) || {
+    for f in $(ls -t "$HOME"/Library/Logs/DiagnosticReports/*.ips 2>/dev/null | head -3); do
+      echo "== crash report $f"
+      python3 - "$f" <<'PY' || head -c 6000 "$f"
+import json, sys
+text = open(sys.argv[1]).read()
+head, _, body = text.partition("\n")
+r = json.loads(body)
+print(json.loads(head).get("name"), r.get("exception"), r.get("termination", {}).get("indicator"))
+images = r.get("usedImages", [])
+for t in r.get("threads", []):
+    if not t.get("triggered"):
+        continue
+    for fr in t.get("frames", [])[:40]:
+        img = images[fr["imageIndex"]].get("name", "?") if fr.get("imageIndex", -1) < len(images) else "?"
+        print(" ", img, fr.get("symbol", "?"), fr.get("sourceFile", ""), fr.get("sourceLine", ""))
+PY
+    done
+    exit 1
+  }
   ci/apple/voice-probe.sh
   xcodebuild -project apple/Hearth.xcodeproj -scheme Hearth -configuration Debug \
     -destination 'generic/platform=iOS' -derivedDataPath .work/derived \

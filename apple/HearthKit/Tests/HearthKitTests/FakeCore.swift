@@ -608,6 +608,13 @@ final class FakeNoteEditor: NoteEditor, @unchecked Sendable {
         return nil
     }
     override func setTitle(title: String) { pageTitle = title }
+    // Undo is the core's (a fake keeps no history); every call of the
+    // real class needs a handle, which a fake has not.
+    override func canUndo() -> Bool { false }
+    override func canRedo() -> Bool { false }
+    override func undo() throws -> NoteSplice? { nil }
+    override func redo() throws -> NoteSplice? { nil }
+    override func undoCut() {}
     override func takeRemote() -> [NoteSplice] {
         defer { remote = [] }
         return remote

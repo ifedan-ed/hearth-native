@@ -310,15 +310,21 @@ platform :ios do
   # (fastlane/review_notes.txt).
   #
   # Options: screenshots ("true" uploads them too, replacing those there).
+  #
+  # Options: app (hearth, the default, or talk: its own fastlane/*-talk
+  # text, screenshots and notes; the age rating is the same file).
   lane :listing do |options|
-    version, = hearth_version
+    name = (options[:app] || "hearth").to_s
+    app = app_of(app: name)
+    version, = app_version(app)
+    own = name == "hearth" ? "" : "-#{name}"
     shots = options[:screenshots].to_s == "true"
     review = {
       demo_user: required_env("REVIEW_DEMO_USER"),
       demo_password: required_env("REVIEW_DEMO_PASSWORD"),
       # The demo server's address is private: the public notes end with
       # it, from the environment.
-      notes: "#{File.read(File.join(ROOT, "fastlane", 'review_notes.txt')).strip}\n\nServer: #{required_env('REVIEW_SERVER')}"
+      notes: "#{File.read(File.join(ROOT, "fastlane", "review_notes#{own}.txt")).strip}\n\nServer: #{required_env('REVIEW_SERVER')}"
     }
     { first_name: "REVIEW_FIRST_NAME", last_name: "REVIEW_LAST_NAME",
       phone_number: "REVIEW_PHONE", email_address: "REVIEW_EMAIL" }.each do |key, name|
@@ -326,12 +332,12 @@ platform :ios do
     end
     deliver(
       api_key: asc_api_key,
-      app_identifier: APPLE_TARGETS.fetch("Hearth"),
+      app_identifier: app.fetch(:package),
       platform: "ios",
       app_version: version,
       languages: ["en-US"],
-      metadata_path: File.join(ROOT, "fastlane", "metadata"),
-      screenshots_path: File.join(ROOT, "fastlane", "screenshots"),
+      metadata_path: File.join(ROOT, "fastlane", "metadata#{own}"),
+      screenshots_path: File.join(ROOT, "fastlane", "screenshots#{own}"),
       app_rating_config_path: File.join(ROOT, "fastlane", "rating_config.json"),
       app_review_information: review,
       skip_binary_upload: true,
