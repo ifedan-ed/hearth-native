@@ -92,7 +92,9 @@
 //!     chunked uploads under way outlive the process, so a test stops it
 //!     mid-upload and starts it again; `POST /standin/slow`
 //!     `{"chunk_ms": N}` slows each chunk's answer, `GET
-//!     /standin/received` counts the chunks this process was sent.
+//!     /standin/received` counts the chunks this process was sent;
+//!     `GET /standin/asked?call=GET /api/v1/notes` counts the API calls
+//!     of that method whose path starts so.
 //!
 //!   - Hearth's real web app (web.rs), with `--web DIR` only: the
 //!     built files live Hearth serves (ci/apple/web-app.py fetches them)
@@ -170,6 +172,7 @@ fn main() {
     let mut sessions = web_session();
     sessions.extend(keep::sessions());
     let state = Arc::new(Mutex::new(State {
+        asked: HashMap::new(),
         tree: files::Tree::fixed().with_uploads(keep::uploads()),
         notes: notes::Notes::fixed(),
         releases: apk.map(releases::Releases::new).unwrap_or_default(),
@@ -297,6 +300,9 @@ fn handle(shared: &Mutex<State>, mut req: Request) {
     }
     let method = req.method().clone();
     let started = std::time::Instant::now();
+    if url.path().starts_with("/api/") {
+        *state.asked.entry(format!("{method} {}", url.path())).or_default() += 1;
+    }
     let answer = state.answer(&method, &url, &headers, body);
     if std::mem::take(&mut state.lost) {
         drop(state);
@@ -433,6 +439,9 @@ fn json_answer(status: u16, v: &Value) -> Answer {
 
 #[derive(Default)]
 struct State {
+    /// How often each API call was made ("GET /api/v1/..."), for
+    /// `/standin/asked`.
+    asked: HashMap<String, u64>,
     /// The file tree and the shares.
     tree: files::Tree,
     /// Sessions: token -> the user. Each app sign-in gets its own
@@ -535,6 +544,14 @@ impl State {
             keep::set_chunk_wait(v["chunk_ms"].as_u64().unwrap_or(0));
             return json_answer(204, &Value::Null);
         }
+        // How often the API was asked: `?call=GET /api/v1/notes/sections`
+        // counts the calls of that method whose path starts so (a test
+        // proving the apps ask no more than they must).
+        if *m == Method::Get && url.path() == "/standin/asked" {
+            let call = url.query_pairs().find(|(k, _)| k == "call").map(|(_, v)| v.into_owned()).unwrap_or_default();
+            let count: u64 = self.asked.iter().filter(|(k, _)| k.starts_with(&call)).map(|(_, n)| n).sum();
+            return json_answer(200, &json!({"count": count}));
+        }
         if *m == Method::Get && url.path() == "/standin/received" {
             return json_answer(200, &json!({"chunks": keep::chunks_received()}));
         }
@@ -559,6 +576,7 @@ impl State {
             return res.boxed();
         }
         if *m == Method::Post && url.path() == "/standin/reset" {
+            self.asked.clear();
             self.tree = files::Tree::fixed();
             self.dav.reset();
             self.notes.reset();
