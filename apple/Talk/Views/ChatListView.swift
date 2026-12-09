@@ -49,7 +49,7 @@ struct ChatListView: View {
                     // One element per row (an identifier on the row's
                     // container would name each of its parts instead).
                     .accessibilityElement(children: .combine)
-                    .accessibilityIdentifier("chat.\(row.chat.name)")
+                    .accessibilityIdentifier(Self.identifier(row.chat))
                     .contextMenu { ChatMenu(chat: row.chat, list: list, leaving: $leaving) }
             }
         }
@@ -73,6 +73,13 @@ struct ChatListView: View {
             }
         }
         .accessibilityIdentifier("chats")
+    }
+
+    /// A row's name for tests and tools: "chat.<name>"; of two direct chats
+    /// with one person, the Encrypted one's is "chat.<name>.encrypted" (the
+    /// Standard one keeps the plain name).
+    static func identifier(_ chat: Chat) -> String {
+        chat.twin && !chat.standard ? "chat.\(chat.name).encrypted" : "chat.\(chat.name)"
     }
 }
 
@@ -176,11 +183,17 @@ struct ChatRowView: View {
         .contentShape(Rectangle())
     }
 
-    /// The name, and a Standard room's mark after it.
+    /// The name, and the kind's mark after it: a Standard room's always;
+    /// an Encrypted one's when the person also has a Standard chat with
+    /// one (two rows of one name, told apart as on the web).
     private var name: some View {
         HStack(spacing: 5) {
             Text(row.chat.name).font(.body.weight(.semibold))
-            if row.chat.standard { StandardMark() }
+            if row.chat.standard {
+                StandardMark()
+            } else if row.chat.twin {
+                EncryptedMark()
+            }
         }
     }
 

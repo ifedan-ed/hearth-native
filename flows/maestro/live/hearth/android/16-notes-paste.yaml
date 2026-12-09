@@ -61,8 +61,14 @@ appId: com.danvics.hearth
 - tapOn:
     id: "note-done"
     optional: true
-- tapOn:
-    id: "note-back"
+# (Done may already have left the note on a phone.)
+- runFlow:
+    when:
+      visible:
+        id: "note-back"
+    commands:
+      - tapOn:
+          id: "note-back"
 - extendedWaitUntil:
     visible:
       id: "note:Pasted table"

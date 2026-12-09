@@ -483,6 +483,54 @@ final class TalkUITests: XCTestCase {
         XCTAssertTrue(element("chat.Team").waitForNonExistence(timeout: 20), "the group left is gone from the list")
     }
 
+    /// Two direct chats with one person (Hearth keeps one Standard and one
+    /// Encrypted a pair): New chat with Standard picked, for the person the
+    /// Encrypted chat is with, makes a second chat rather than opening the
+    /// first; the list marks both (the open lock, and the closed lock the
+    /// Encrypted one has only beside its twin), and each row opens its own
+    /// chat. Through the core, on the stand-in; reset after (the other
+    /// tests start from one chat with Ben).
+    func testTwoDirectChatsWithOnePerson() async throws {
+        addTeardownBlock { [self] in _ = try? await standin("/standin/reset") }
+        launch(reset: true, samples: false)
+        wait("signin.login")
+        type("signin.login", "demo")
+        type("signin.password", "demo")
+        tap("signin.submit")
+        wait("chat.Ben Okafor", timeout: 30)
+        XCTAssertFalse(element("chat.Ben Okafor").label.contains("Encrypted"), "a lone Encrypted chat is not marked")
+        tap("chats.new")
+        wait("chat.kind")
+        let standard = element("chat.kind").buttons.matching(NSPredicate(format: "label CONTAINS 'Standard'")).firstMatch
+        XCTAssertTrue(standard.waitForExistence(timeout: 10))
+        standard.tap()
+        let search = app.searchFields.firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 10), "the people search")
+        search.tap()
+        // (The stand-in's people search names user 4 Grace Hopper; Talk
+        // knows the same person as Ben Okafor.)
+        search.typeText("gra")
+        tap("person.grace")
+        wait("composer.field", timeout: 20)
+        let title = element("chat.title")
+        XCTAssertTrue(title.waitForExistence(timeout: 10))
+        XCTAssertTrue(title.label.contains("Standard"), "the new chat is Standard: \(title.label)")
+        shot("twins", "01-standard-chat")
+
+        let encrypted = element("chat.Ben Okafor.encrypted")
+        if !(encrypted.exists && encrypted.isHittable) { app.navigationBars.buttons.firstMatch.tap() }
+        XCTAssertTrue(encrypted.waitForExistence(timeout: 20), "the Encrypted chat is told apart")
+        XCTAssertTrue(encrypted.label.contains("Encrypted"), "its mark: \(encrypted.label)")
+        XCTAssertTrue(element("chat.Ben Okafor").label.contains("Standard"), "the Standard one's mark")
+        shot("twins", "02-list")
+
+        encrypted.tap()
+        wait("composer.field", timeout: 20)
+        XCTAssertTrue(title.waitForExistence(timeout: 10))
+        XCTAssertFalse(title.label.contains("Standard"), "the Encrypted row opens the Encrypted chat: \(title.label)")
+        shot("twins", "03-encrypted-chat")
+    }
+
     /// One sign-in for both apps (the app handoff): Hearth signed in, Talk
     /// offers "Continue as", Hearth confirms, Talk opens signed in; then
     /// Hearth's sign-out ends Talk's session. Hearth is installed beside

@@ -72,13 +72,89 @@ appId: com.danvics.hearth.talk
 - tapOn:
     id: "back"
 
-# (One chat per person: New chat with the same person opens this one
-# again, whatever kind is picked. The Encrypted kind is walked with a
-# group, 05-group-call.)
+# An Encrypted chat with the same person beside the Standard one (Hearth
+# keeps one of each kind a pair): New chat with Encrypted (the default)
+# opens a chat of its own, sealed on Hearth; the list then marks both
+# rows (the closed lock only beside a Standard twin), and each row opens
+# its own chat.
 - extendedWaitUntil:
     visible:
       id: "chat-list"
     timeout: 20000
+- tapOn:
+    id: "new-chat-button"
+- extendedWaitUntil:
+    visible:
+      id: "people-search"
+    timeout: 20000
+- inputText: ${NAME_B}
+- extendedWaitUntil:
+    visible:
+      id: "person:${NAME_B}"
+    timeout: 30000
+- tapOn:
+    id: "person:${NAME_B}"
+- extendedWaitUntil:
+    visible:
+      id: "messages"
+    timeout: 30000
+- assertNotVisible:
+    id: "standard-mark"
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: talk-room
+      NAME: ${NAME_B}
+      KIND: encrypted
+- tapOn:
+    id: "field"
+- inputText: "Sealed hello"
+- tapOn:
+    id: "send"
+- extendedWaitUntil:
+    visible: "Sealed hello"
+    timeout: 20000
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: talk-messages-at-least
+      NAME: ${NAME_B}
+      KIND: encrypted
+      WANT: "1"
+- hideKeyboard
+- takeScreenshot: 05-encrypted-chat
+- tapOn:
+    id: "back"
+- extendedWaitUntil:
+    visible:
+      id: "row:${NAME_B}:encrypted"
+    timeout: 20000
+- assertVisible:
+    id: "row:${NAME_B}"
+- assertVisible:
+    id: "encrypted:${NAME_B}"
+- assertVisible:
+    id: "standard:${NAME_B}"
+- takeScreenshot: 06-two-chats
+# Each row its own chat: the Standard one has the mark and the walk's words.
+- tapOn:
+    id: "row:${NAME_B}"
+- extendedWaitUntil:
+    visible:
+      id: "standard-mark"
+    timeout: 20000
+- assertVisible: "An answer from elsewhere"
+- tapOn:
+    id: "back"
+- tapOn:
+    id: "row:${NAME_B}:encrypted"
+- extendedWaitUntil:
+    visible: "Sealed hello"
+    timeout: 20000
+- assertNotVisible:
+    id: "standard-mark"
+- tapOn:
+    id: "back"
 # The list, and its search.
 - extendedWaitUntil:
     visible:

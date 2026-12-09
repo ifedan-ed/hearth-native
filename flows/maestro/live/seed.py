@@ -24,6 +24,8 @@ chapters, and Office's three kinds made by Hearth itself (office-new).
 import io
 import json
 import os
+import random
+import string
 import struct
 import sys
 import urllib.error
@@ -226,6 +228,10 @@ def seed(env_file):
         "NAME_B": b_name,
         "TOKEN_B": b,
         "ID_B": str(b_id),
+        # A word of this run, in the messages the walk acts on: the direct
+        # chat with the other account outlives a run (a pair keeps it), so
+        # an earlier run's "Act on me" (or its quote) is in it too.
+        "RUN": "".join(random.choice(string.ascii_lowercase) for _ in range(5)),
     }
     old = os.umask(0o077)
     try:
@@ -251,11 +257,14 @@ def sweep():
             call("DELETE", f"/tasks/{task['list']}/{urllib.parse.quote(task['uri'], safe='')}", t)
         for chat in call("GET", "/copilot/chats", t)["chats"]:
             call("DELETE", f"/copilot/chats/{chat['id']}", t)
-        # Talk: messages still waiting to be sent, and the groups (left;
+        # Talk: messages still waiting to be sent, a chat pinned to the
+        # top (the flows find chats by their rows), and the groups (left;
         # the direct chat with the other account stays, there is one a pair).
         for room in call("GET", "/talk/rooms", t)["rooms"]:
             for later in call("GET", f"/talk/rooms/{room['id']}/scheduled", t).get("scheduled") or []:
                 call("DELETE", f"/talk/rooms/{room['id']}/scheduled/{later['id']}", t)
+            if room.get("favourite"):
+                call("PUT", f"/talk/rooms/{room['id']}/favourite", t, body={"on": False})
             if room["kind"] == "group":
                 call("DELETE", f"/talk/rooms/{room['id']}/members/{me}", t)
         print(f"swept {user}")

@@ -1,7 +1,7 @@
 // The Trash place: what was deleted, as Hearth lists it (newest first),
 // each with the folder it was in and when it went. Restore puts one back
-// where it was; Delete forever is asked once; Empty Trash, in the bar
-// while there is something in it, is asked once too. From a row's menu
+// where it was; Delete forever is asked once; Empty Trash, in the bar's
+// "⋯" menu while there is something in it, is asked once too. From a row's menu
 // (touch and hold), its swipes, or its button at the row's end.
 
 import HearthCore
@@ -34,12 +34,20 @@ struct TrashList: View {
         }
         .navigationTitle(Place.trash.title)
         .toolbar {
+            // In the "⋯" menu where the other places have Sort: a trash
+            // icon here stood opposite the places menu's own (the open
+            // place's icon), two bins on one bar.
             if !trash.items.isEmpty {
                 ToolbarItem(placement: .primaryAction) {
-                    Button(role: .destructive) { emptying = true } label: {
-                        Label { Text("Empty Trash") } icon: { Image("ic_delete") }
+                    Menu {
+                        Button(role: .destructive) { emptying = true } label: {
+                            Label { Text("Empty Trash") } icon: { Image("ic_delete") }
+                        }
+                        .accessibilityIdentifier("trash.empty")
+                    } label: {
+                        Label { Text("More") } icon: { Image("ic_more_horizontal") }
                     }
-                    .accessibilityIdentifier("trash.empty")
+                    .accessibilityIdentifier("trash.more")
                 }
             }
             if trash.status == .offline {

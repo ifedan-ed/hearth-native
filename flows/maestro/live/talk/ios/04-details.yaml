@@ -120,3 +120,23 @@ appId: com.danvics.hearth.talk
       WANT: "true"
 - waitForAnimationToEnd
 - takeScreenshot: 10-pinned-to-top
+# Back from the top: the pinned photo's hold menu (its name is the first
+# name alone), so the list's row is there again for the flows after.
+- longPressOn:
+    id: "pinned\\..*"
+- extendedWaitUntil:
+    visible: "Unpin"
+    timeout: 10000
+- tapOn: "Unpin"
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: talk-favourite
+      NAME: ${NAME_B}
+      KIND: standard
+      WANT: "false"
+- extendedWaitUntil:
+    visible:
+      id: "chat.${NAME_B}"
+    timeout: 15000
+- takeScreenshot: 11-unpinned

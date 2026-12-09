@@ -179,7 +179,8 @@ struct UnreadBadge: View {
 
 /// A Standard room's mark (an open lock, read out as "Standard"): beside
 /// the name in the chat list and the chat's header. An Encrypted room has
-/// none: encrypted is what a chat is unless marked.
+/// none (encrypted is what a chat is unless marked), except in the list
+/// beside a Standard chat with the same person (EncryptedMark).
 struct StandardMark: View {
     var size: CGFloat = 14
 
@@ -191,6 +192,22 @@ struct StandardMark: View {
             .frame(width: size, height: size)
             .foregroundStyle(.secondary)
             .accessibilityLabel("Standard")
+    }
+}
+
+/// An Encrypted room's mark, a closed lock: shown only where it tells a
+/// direct chat from the Standard one with the same person.
+struct EncryptedMark: View {
+    var size: CGFloat = 14
+
+    var body: some View {
+        Image("ic_lock")
+            .renderingMode(.template)
+            .resizable()
+            .scaledToFit()
+            .frame(width: size, height: size)
+            .foregroundStyle(.secondary)
+            .accessibilityLabel("Encrypted")
     }
 }
 

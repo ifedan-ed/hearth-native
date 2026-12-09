@@ -205,9 +205,10 @@ switch (CHECK) {
     // Every one of TEXT's parts (";;" between them) is in the page as
     // Hearth stores it: node names in quotes ("table"), words as written.
     // (Of the notes of that name, one that has them all: the iPhone flow
-    // copies the words from a note of the same name.)
+    // copies the words from a note of the same name, so Hearth names the
+    // pasted one "NAME (2)": a name with Hearth's number after it counts.)
     until('note ' + NAME + ' has ' + TEXT, function () {
-      return notesNamed(NAME).map(function (n) { return get('/notes/pages/' + q(n.id)).body; });
+      return notes().filter(function (n) { return n.title === NAME || n.title.indexOf(NAME + ' (') === 0; }).map(function (n) { return get('/notes/pages/' + q(n.id)).body; });
     }, function (bodies) {
       return bodies.some(function (body) { return TEXT.split(';;').every(function (t) { return body.indexOf(t) >= 0; }); });
     });

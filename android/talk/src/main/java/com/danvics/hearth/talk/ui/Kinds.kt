@@ -27,7 +27,8 @@ import com.danvics.hearth.talk.model.Message
  * The two kinds of room (Hearth's docs/plans/talk-standard.md): Encrypted,
  * sealed on the members' devices, and Standard, which Hearth can read.
  * A Standard room carries a small open lock beside its name; an Encrypted
- * one carries nothing, since that is what a chat is unless marked.
+ * one carries nothing, since that is what a chat is unless marked, except
+ * in the list beside a Standard chat with the same person (a closed lock).
  */
 
 /** A Standard room's mark: an open lock, read out as "Standard". */
@@ -35,6 +36,16 @@ import com.danvics.hearth.talk.model.Message
 fun StandardMark(size: Dp = 16.dp, modifier: Modifier = Modifier) {
     Icon(
         painterResource(R.drawable.ic_lock_open), stringResource(R.string.kind_standard),
+        modifier.size(size), tint = talkColours.muted,
+    )
+}
+
+/** An Encrypted room's mark, a closed lock: only where it tells a direct
+ *  chat from the Standard one with the same person (the chat list). */
+@Composable
+fun EncryptedMark(size: Dp = 16.dp, modifier: Modifier = Modifier) {
+    Icon(
+        painterResource(R.drawable.ic_lock), stringResource(R.string.kind_encrypted),
         modifier.size(size), tint = talkColours.muted,
     )
 }

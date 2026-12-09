@@ -8,7 +8,7 @@ use crate::payload::{Body, Kind, Payload};
 use crate::{Opened, Result, Talk};
 use hearth_core_store::{TalkMessageRow, TalkOutboxRow, TalkRoomRow};
 use hearth_crypt::talk::kind;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 /// A room's kind.
@@ -118,6 +118,11 @@ pub struct Room {
     pub copilot: bool,
     /// The person's messages to send later in the room.
     pub scheduled: u32,
+    /// A direct chat whose other person has a second direct chat with one,
+    /// of the other kind (Hearth keeps one Standard and one Encrypted per
+    /// pair): the list then marks the Encrypted one too, as the web does,
+    /// so the two rows of one name read apart.
+    pub twin: bool,
 }
 
 /// A quoted message.
@@ -216,13 +221,18 @@ impl Talk {
     /// The chat list: pinned first, then the newest.
     pub fn rooms(&self) -> Result<Vec<Room>> {
         let people = self.people_map()?;
-        self.store.talk_rooms()?.iter().map(|r| self.room_view(r, &people)).collect()
+        let rows = self.store.talk_rooms()?;
+        let twins = twin_peers(&rows);
+        rows.iter().map(|r| self.room_view(r, &people, &twins)).collect()
     }
 
     /// One room.
     pub fn room(&self, id: i64) -> Result<Option<Room>> {
         let people = self.people_map()?;
-        self.store.talk_room(id)?.map(|r| self.room_view(&r, &people)).transpose()
+        let Some(row) = self.store.talk_room(id)? else { return Ok(None) };
+        // Only a direct chat can have a twin: the list is read for those.
+        let twins = if row.kind == "direct" { twin_peers(&self.store.talk_rooms()?) } else { HashSet::new() };
+        self.room_view(&row, &people, &twins).map(Some)
     }
 
     /// The rooms whose name (or other person's name) has `query` in it,
@@ -241,7 +251,12 @@ impl Talk {
         Ok(self.store.talk_people()?.into_iter().map(|p| (p.user, p)).collect())
     }
 
-    fn room_view(&self, r: &TalkRoomRow, people: &HashMap<i64, hearth_core_store::TalkPersonRow>) -> Result<Room> {
+    fn room_view(
+        &self,
+        r: &TalkRoomRow,
+        people: &HashMap<i64, hearth_core_store::TalkPersonRow>,
+        twins: &HashSet<i64>,
+    ) -> Result<Room> {
         let kind = match r.kind.as_str() {
             "direct" => RoomKind::Direct,
             "self" => RoomKind::Own,
@@ -279,6 +294,7 @@ impl Talk {
             standard: r.standard,
             copilot: r.copilot,
             scheduled: r.scheduled.max(0) as u32,
+            twin: kind == RoomKind::Direct && twins.contains(&r.peer),
         })
     }
 
@@ -613,4 +629,17 @@ impl Fold {
         }
         out
     }
+}
+
+/// The people one has more than one direct chat with (a Standard and an
+/// Encrypted one): their chats are told apart in the list.
+fn twin_peers(rows: &[TalkRoomRow]) -> HashSet<i64> {
+    let mut seen = HashSet::new();
+    let mut twins = HashSet::new();
+    for r in rows.iter().filter(|r| r.kind == "direct" && r.peer != 0) {
+        if !seen.insert(r.peer) {
+            twins.insert(r.peer);
+        }
+    }
+    twins
 }

@@ -63,6 +63,11 @@ appId: com.danvics.hearth
     visible:
       id: "copilot-edit-field"
     timeout: 15000
+# The field taken first, as a finger does: erasing with nothing focused
+# sent its Delete keys to the screen behind.
+- tapOn:
+    id: "copilot-edit-field"
+    point: "98%,90%"
 - eraseText: 60
 - inputText: "Reply with exactly one word: echo"
 - takeScreenshot: 06-editing

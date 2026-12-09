@@ -6,15 +6,15 @@ appId: com.danvics.hearth.talk
 - runFlow: parts/standard-chat.yaml
 - tapOn:
     id: "composer.field"
-- inputText: "Act on me"
+- inputText: "Act on me ${RUN}"
 - tapOn:
     id: "composer.send"
 - extendedWaitUntil:
-    visible: "Act on me.*"
+    visible: "Act on me ${RUN}.*"
     timeout: 20000
 
 # Reply.
-- longPressOn: "Act on me.*"
+- longPressOn: "Act on me ${RUN}.*"
 - extendedWaitUntil:
     visible: "Reply"
     timeout: 10000
@@ -24,28 +24,31 @@ appId: com.danvics.hearth.talk
     visible:
       id: "composer.reply.cancel"
     timeout: 10000
-- inputText: "A reply to it"
+- inputText: "A reply to it ${RUN}"
 - takeScreenshot: 02-replying
 - tapOn:
     id: "composer.send"
 - extendedWaitUntil:
-    visible: "A reply to it.*"
+    visible: "A reply to it ${RUN}.*"
     timeout: 20000
 - runScript:
     file: ../../api.js
     env:
       CHECK: talk-reply-to
       NAME: ${NAME_B}
-      TEXT: "A reply to it"
+      TEXT: "A reply to it ${RUN}"
 
-# React.
-- longPressOn: "A reply to it.*"
+# React: the menu's row of emoji, then the chip on the bubble.
+- longPressOn: "A reply to it ${RUN}.*"
+- extendedWaitUntil:
+    visible: "Reply"
+    timeout: 10000
+# (The emoji button's name is the emoji, or its spoken name.)
+- tapOn: "(👍|[Tt]humbs up.*)"
 - extendedWaitUntil:
     visible:
       id: "reactions"
-    timeout: 10000
-- tapOn:
-    id: "reactions"
+    timeout: 15000
 - runScript:
     file: ../../api.js
     env:
@@ -57,7 +60,7 @@ appId: com.danvics.hearth.talk
     optional: true
 
 # Pin.
-- longPressOn: "Act on me.*"
+- longPressOn: "Act on me ${RUN}.*"
 - tapOn: "Pin"
 - extendedWaitUntil:
     visible:
@@ -73,30 +76,30 @@ appId: com.danvics.hearth.talk
 - takeScreenshot: 04-pinned
 
 # Edit.
-- longPressOn: "A reply to it.*"
+- longPressOn: "A reply to it ${RUN}.*"
 - tapOn: "Edit"
 - extendedWaitUntil:
     visible:
       id: "composer.edit.cancel"
     timeout: 10000
 - eraseText: 20
-- inputText: "A reply, edited"
+- inputText: "A reply, edited ${RUN}"
 - takeScreenshot: 05-editing
 - tapOn:
     id: "composer.send"
 - extendedWaitUntil:
-    visible: "A reply, edited.*"
+    visible: "A reply, edited ${RUN}.*"
     timeout: 20000
 - runScript:
     file: ../../api.js
     env:
       CHECK: talk-says
       NAME: ${NAME_B}
-      TEXT: "A reply, edited"
+      TEXT: "A reply, edited ${RUN}"
 - takeScreenshot: 06-edited
 
 # A thread.
-- longPressOn: "A reply, edited.*"
+- longPressOn: "A reply, edited ${RUN}.*"
 - tapOn: "Reply in thread"
 - extendedWaitUntil:
     visible:
@@ -104,11 +107,11 @@ appId: com.danvics.hearth.talk
     timeout: 15000
 - tapOn:
     id: "thread.field"
-- inputText: "In the thread"
+- inputText: "In the thread ${RUN}"
 - tapOn:
     id: "thread.send"
 - extendedWaitUntil:
-    visible: "In the thread.*"
+    visible: "In the thread ${RUN}.*"
     timeout: 20000
 - takeScreenshot: 07-thread
 - tapOn:
@@ -117,7 +120,7 @@ appId: com.danvics.hearth.talk
 - takeScreenshot: 08-thread-in-chat
 
 # Select.
-- longPressOn: "Act on me.*"
+- longPressOn: "Act on me ${RUN}.*"
 - tapOn: "Select"
 - extendedWaitUntil:
     visible:
@@ -130,14 +133,14 @@ appId: com.danvics.hearth.talk
 # A link in a message is a link.
 - tapOn:
     id: "composer.field"
-- inputText: "See https://example.com/walk for more"
+- inputText: "See https://example.com/walk/${RUN} for more"
 - tapOn:
     id: "composer.send"
 - extendedWaitUntil:
-    visible: ".*example.com/walk.*"
+    visible: ".*example.com/walk/${RUN}.*"
     timeout: 20000
 - takeScreenshot: 10-link
-- longPressOn: ".*example.com/walk.*"
+- longPressOn: ".*example.com/walk/${RUN}.*"
 - extendedWaitUntil:
     visible: "Copy link|Copy Link"
     timeout: 10000
@@ -145,17 +148,17 @@ appId: com.danvics.hearth.talk
 - tapOn: "Copy link|Copy Link"
 
 # Delete for everyone.
-- longPressOn: "Act on me.*"
+- longPressOn: "Act on me ${RUN}.*"
 - takeScreenshot: 12-delete-menu
 - tapOn: "Delete for everyone"
 - extendedWaitUntil:
-    notVisible: "Act on me"
+    notVisible: "Act on me ${RUN}"
     timeout: 20000
 - runScript:
     file: ../../api.js
     env:
       CHECK: talk-refers
       NAME: ${NAME_B}
-      TEXT: "Act on me"
+      TEXT: "Act on me ${RUN}"
       WANT: "1"
 - takeScreenshot: 13-deleted

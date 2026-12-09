@@ -25,7 +25,7 @@ appId: com.danvics.hearth
 - tapOn: "Story.epub"
 # The book added opens at once.
 - extendedWaitUntil:
-    visible: ".*lighthouse keeper.*"
+    visible: "(.*lighthouse keeper.*|The Harbour)"
     timeout: 90000
 - takeScreenshot: 03b-added-book-open
 - back
@@ -72,8 +72,10 @@ appId: com.danvics.hearth
 # Reading the book.
 - tapOn:
     id: "book:Walk Story"
+# (The page's words or its chapter's title: the web view gives tools its
+# paragraphs only some time after it shows them.)
 - extendedWaitUntil:
-    visible: ".*lighthouse keeper.*"
+    visible: "(.*lighthouse keeper.*|The Harbour)"
     timeout: 90000
 - takeScreenshot: 07-reading
 - tapOn:

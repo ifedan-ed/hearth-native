@@ -1167,6 +1167,10 @@ final class HearthUITests: XCTestCase {
             shot("parity", "15-search")
             // Emptied, the list is back.
             search.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 4))
+            // The search closed (its X; Cancel before iOS 26): left open, it
+            // stays over the Archive and takes the bar with its Chats button.
+            let close = [app.buttons["Close"].firstMatch, app.buttons["Cancel"].firstMatch].first { $0.exists }
+            close?.tap()
         }
         find("copilot.archive")
         tap("copilot.archive")
@@ -1180,8 +1184,12 @@ final class HearthUITests: XCTestCase {
         let chats = app.buttons["Chats"].firstMatch
         XCTAssertTrue(chats.waitForExistence(timeout: 10), "the Archive has no way back to the chats")
         chats.tap()
+        shot("parity", "16b-back")
         let one = element("copilot.chat.One")
-        if !one.waitForExistence(timeout: 5) { tap("copilot.folder.Garden") }
+        if !one.waitForExistence(timeout: 5) {
+            tap("copilot.folder.Garden")
+            shot("parity", "16c-garden")
+        }
         XCTAssertTrue(one.waitForExistence(timeout: 10), "the chat is not listed to archive")
         one.press(forDuration: 1.2)
         tap("copilot.chat.archive")
@@ -1573,6 +1581,16 @@ final class HearthUITests: XCTestCase {
         deleteTheCopy()
         toTheTrash()
         shot("trash", "03-trash")
+        // The bar's one place for Empty Trash: its "⋯" menu, where the other
+        // places have Sort (it stood as a bin opposite the places menu's).
+        XCTAssertFalse(element("trash.empty").exists, "Empty Trash is on the bar itself")
+        tap("trash.more")
+        wait("trash.empty")
+        shot("trash", "03b-more")
+        // Closed by a tap on the empty list (the usual spot near the top is
+        // the menu itself here).
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7)).tap()
+        XCTAssertTrue(element("trash.empty").waitForNonExistence(timeout: 5), "the menu did not close")
         tap("trash.menu.Contract copy.pdf")
         shot("trash", "04-menu")
         choose("trash.restore", "Restore")
@@ -1594,6 +1612,9 @@ final class HearthUITests: XCTestCase {
         XCTAssertTrue(element("trash.row.Contract copy.pdf").waitForNonExistence(timeout: 10), "deleted for good, it is still listed")
         XCTAssertFalse(onHearth("/api/v1/trash").contains("Contract copy.pdf"), "it is still in Hearth's trash")
         shot("trash", "06-gone")
+        if !app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'trash.row.'")).firstMatch.exists {
+            XCTAssertTrue(element("trash.more").waitForNonExistence(timeout: 5), "an empty trash still offers Empty Trash")
+        }
         #endif
     }
 

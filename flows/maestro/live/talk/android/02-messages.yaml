@@ -6,16 +6,16 @@ appId: com.danvics.hearth.talk
 - runFlow: parts/standard-chat.yaml
 - tapOn:
     id: "field"
-- inputText: "Act on me"
+- inputText: "Act on me ${RUN}"
 - tapOn:
     id: "send"
 - extendedWaitUntil:
-    visible: "Act on me"
+    visible: "Act on me ${RUN}"
     timeout: 20000
 - hideKeyboard
 
 # Reply.
-- longPressOn: "Act on me"
+- longPressOn: "Act on me ${RUN}"
 - extendedWaitUntil:
     visible: "Reply"
     timeout: 10000
@@ -25,23 +25,23 @@ appId: com.danvics.hearth.talk
     visible:
       id: "reply-bar"
     timeout: 10000
-- inputText: "A reply to it"
+- inputText: "A reply to it ${RUN}"
 - takeScreenshot: 02-replying
 - tapOn:
     id: "send"
 - extendedWaitUntil:
-    visible: "A reply to it"
+    visible: "A reply to it ${RUN}"
     timeout: 20000
 - runScript:
     file: ../../api.js
     env:
       CHECK: talk-reply-to
       NAME: ${NAME_B}
-      TEXT: "A reply to it"
+      TEXT: "A reply to it ${RUN}"
 - hideKeyboard
 
 # React.
-- longPressOn: "A reply to it"
+- longPressOn: "A reply to it ${RUN}"
 - extendedWaitUntil:
     visible: "Reply"
     timeout: 10000
@@ -54,7 +54,7 @@ appId: com.danvics.hearth.talk
 - takeScreenshot: 03-reacted
 
 # Pin.
-- longPressOn: "Act on me"
+- longPressOn: "Act on me ${RUN}"
 - tapOn: "Pin"
 - extendedWaitUntil:
     visible:
@@ -71,31 +71,31 @@ appId: com.danvics.hearth.talk
 
 # Edit.
 - longPressOn:
-    text: "A reply to it"
+    text: "A reply to it ${RUN}"
 - tapOn: "Edit"
 - extendedWaitUntil:
     visible:
       id: "edit-bar"
     timeout: 10000
 - eraseText: 20
-- inputText: "A reply, edited"
+- inputText: "A reply, edited ${RUN}"
 - takeScreenshot: 05-editing
 - tapOn:
     id: "send"
 - extendedWaitUntil:
-    visible: "A reply, edited"
+    visible: "A reply, edited ${RUN}"
     timeout: 20000
 - runScript:
     file: ../../api.js
     env:
       CHECK: talk-says
       NAME: ${NAME_B}
-      TEXT: "A reply, edited"
+      TEXT: "A reply, edited ${RUN}"
 - hideKeyboard
 - takeScreenshot: 06-edited
 
 # A thread.
-- longPressOn: "A reply, edited"
+- longPressOn: "A reply, edited ${RUN}"
 - tapOn: "Reply in thread"
 - extendedWaitUntil:
     visible:
@@ -103,11 +103,11 @@ appId: com.danvics.hearth.talk
     timeout: 15000
 - tapOn:
     id: "thread-field"
-- inputText: "In the thread"
+- inputText: "In the thread ${RUN}"
 - tapOn:
     id: "thread-send"
 - extendedWaitUntil:
-    visible: "In the thread"
+    visible: "In the thread ${RUN}"
     timeout: 20000
 - hideKeyboard
 - takeScreenshot: 07-thread
@@ -118,23 +118,24 @@ appId: com.danvics.hearth.talk
     timeout: 15000
 - takeScreenshot: 08-thread-in-chat
 
-# Forward to the Encrypted chat with the same person.
-- longPressOn: "Act on me"
+# Forward: the sheet lists the chats; looked at and closed (a copy sent
+# into this chat would stand beside the message the steps below delete).
+# The sheet is a window of its own, so it is found by its words.
+- longPressOn: "Act on me ${RUN}"
 - tapOn: "Forward"
 - extendedWaitUntil:
     visible:
-      id: "forward"
+      text: "${NAME_B}"
+      below: "Forward"
     timeout: 10000
 - takeScreenshot: 09-forward
-- tapOn:
-    id: "forward:${NAME_B}"
-    index: 0
+- back
 - waitForAnimationToEnd
-- takeScreenshot: 10-forwarded
+- takeScreenshot: 10-forward-closed
 
 # Select and copy.
 - runFlow: parts/standard-chat.yaml
-- longPressOn: "Act on me"
+- longPressOn: "Act on me ${RUN}"
 - tapOn: "Select"
 - extendedWaitUntil:
     visible: "1 selected"
@@ -153,15 +154,15 @@ appId: com.danvics.hearth.talk
 # A link in a message is a link: its Open, Copy and Share on the sheet.
 - tapOn:
     id: "field"
-- inputText: "See https://example.com/walk for more"
+- inputText: "See https://example.com/walk/${RUN} for more"
 - tapOn:
     id: "send"
 - extendedWaitUntil:
-    visible: ".*example.com/walk.*"
+    visible: ".*example.com/walk/${RUN}.*"
     timeout: 20000
 - hideKeyboard
 - takeScreenshot: 12-link
-- longPressOn: ".*example.com/walk.*"
+- longPressOn: ".*example.com/walk/${RUN}.*"
 - extendedWaitUntil:
     visible: "Copy link"
     timeout: 10000
@@ -169,16 +170,16 @@ appId: com.danvics.hearth.talk
 - tapOn: "Copy link"
 
 # Delete for everyone.
-- longPressOn: "Act on me"
+- longPressOn: "Act on me ${RUN}"
 - tapOn: "Delete for everyone"
 - extendedWaitUntil:
-    notVisible: "Act on me"
+    notVisible: "Act on me ${RUN}"
     timeout: 20000
 - runScript:
     file: ../../api.js
     env:
       CHECK: talk-refers
       NAME: ${NAME_B}
-      TEXT: "Act on me"
+      TEXT: "Act on me ${RUN}"
       WANT: "1"
 - takeScreenshot: 14-deleted

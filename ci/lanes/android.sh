@@ -1046,7 +1046,8 @@ mail_link_check() {
   on_screen phone-mail-link-signed-in-here Home
 }
 
-# on_screen NAME TEXT: the screen (uiautomator's dump) shows TEXT; the
+# on_screen NAME TEXT: the screen (uiautomator's dump) shows TEXT (a
+# node's words, description, or test tag: ToolIds makes tags resource ids); the
 # emulator's screencap is kept as shots/NAME.png either way.
 on_screen() {
   local name=$1 text=$2
@@ -1061,7 +1062,7 @@ on_screen() {
   for _ in 1 2 3 4 5 6; do
     wait_past_anr
     adb shell uiautomator dump /data/local/tmp/ui.xml >/dev/null 2>&1 || true
-    if adb shell cat /data/local/tmp/ui.xml | grep -q -E "(text|content-desc)=\"$text\""; then
+    if adb shell cat /data/local/tmp/ui.xml | grep -q -E "(text|content-desc|resource-id)=\"$text\""; then
       echo "$name: shows \"$text\""
       return 0
     fi
@@ -1082,8 +1083,12 @@ links_check() {
   adb shell am force-stop $pkg
   open_ "$origin/files/all/Documents/Letters"
   on_screen phone-links-cold-folder Letters
+  # A file's link opens the file: a PDF on the PDF screen (the stand-in's
+  # Contract.pdf is not a real PDF, so the screen says it cannot be read;
+  # the screen is what is checked). It checked for the details' "Type"
+  # once, from before files opened from a link.
   open_ "$origin/files/all/Documents/Contract.pdf"
-  on_screen phone-links-running-file application/pdf
+  on_screen phone-links-running-file pdf-screen
   open_ "$origin/s/AbC123"
   on_screen phone-links-share "/s/AbC123"
   adb shell input keyevent KEYCODE_BACK
@@ -2016,6 +2021,15 @@ walk_flow() {
       walk_flow "$app" "$name" "$file" "$mode" again
       return 0
     fi
+  fi
+  # Maestro's own server on the device can die (DeviceServerDiedException,
+  # seen once before a flow's first step): a fault of the tool, not of the
+  # app. The flow is run once more; a second death is a failure.
+  if [ $rc != 0 ] && [ -z "$again" ] && grep -q DeviceServerDiedException "$dir/debug/$app-$name/maestro.log" 2>/dev/null; then
+    echo "walk: Maestro's device server died during $app $name; once more" >&2
+    rm -rf "$dir/debug/$app-$name" "$dir/debug/$app-$name.txt" "$dir/debug/$app-$name.xml"
+    walk_flow "$app" "$name" "$file" "$mode" again
+    return 0
   fi
   # The flow's own pictures (Maestro keeps them in its record), in step order.
   find "$dir/debug/$app-$name" -path '*takeScreenshot*' -name '*.png' -exec cp {} "$dir/shots/$app-$name/" \; 2>/dev/null || true

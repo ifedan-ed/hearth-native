@@ -535,13 +535,21 @@ impl Talk {
                 let members: Vec<i64> =
                     body["members"].as_array().into_iter().flatten().filter_map(Value::as_i64).collect();
                 let k = if body["kind"] == "direct" { "direct" } else { "group" };
-                if k == "direct"
-                    && let Some(r) = self
-                        .rooms
-                        .iter()
-                        .find(|r| r.kind == "direct" && r.members.contains(&user) && r.members.contains(&members[0]))
-                {
-                    return ok(json!({"id": r.id}));
+                // Hearth keeps two direct chats a pair, one of each kind
+                // (its talk-direct-kinds): a kind asked for opens that
+                // kind's chat, made if missing; no kind, the one there is,
+                // Standard first.
+                if k == "direct" {
+                    let pair = |r: &&Room| {
+                        r.kind == "direct" && r.members.contains(&user) && r.members.contains(&members[0])
+                    };
+                    let found = match body["standard"].as_bool() {
+                        Some(want) => self.rooms.iter().filter(pair).find(|r| r.standard == want),
+                        None => self.rooms.iter().filter(pair).max_by_key(|r| r.standard),
+                    };
+                    if let Some(r) = found {
+                        return ok(json!({"id": r.id}));
+                    }
                 }
                 let id = self.next_room;
                 self.next_room += 1;
