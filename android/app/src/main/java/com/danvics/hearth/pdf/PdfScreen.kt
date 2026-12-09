@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -42,19 +44,21 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -67,19 +71,19 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.danvics.hearth.R
 import com.danvics.hearth.app.coreCall
+import com.danvics.hearth.core.BookPlace
 import com.danvics.hearth.core.HearthInterface
+import com.danvics.hearth.core.PdfLinkGo
 import com.danvics.hearth.core.PdfPoint
 import com.danvics.hearth.core.PdfRect
 import com.danvics.hearth.core.SignWith
 import com.danvics.hearth.ui.EmptyState
 import com.danvics.hearth.ui.HearthTopBar
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.flow.drop
-import androidx.compose.runtime.snapshotFlow
-import com.danvics.hearth.core.BookPlace
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** What the screen's foot shows. */
 private enum class Foot { None, Annotate, Search, Sign }
@@ -104,6 +108,22 @@ fun PdfScreen(model: PdfModel, core: HearthInterface, onClose: () -> Unit, onWeb
     val sign = remember { SignState() }
     var foot by remember { mutableStateOf(Foot.None) }
     var sheet by remember { mutableStateOf<String?>(null) }
+    // The pages a link inside the PDF (or a Contents entry) moved from,
+    // the last on top: Back returns there, as Preview's and Acrobat's do.
+    val jumps = remember { mutableStateListOf<Int>() }
+    val uris = LocalUriHandler.current
+    val jump: (Int, Double?) -> Unit = { page, top ->
+        if (jumps.size >= 50) jumps.removeAt(0)
+        jumps.add(reader.visiblePage)
+        scope.launch { reader.goTo(page, top) }
+    }
+    val follow: (PdfLinkGo) -> Unit = { go ->
+        when (go) {
+            is PdfLinkGo.Page -> jump(go.page.toInt(), go.top)
+            // The core lists only the web and mail; the system opens them.
+            is PdfLinkGo.Web -> runCatching { uris.openUri(go.url) }
+        }
+    }
     var textAt by remember { mutableStateOf<Pair<Int, PdfPoint>?>(null) }
     var closing by remember { mutableStateOf(false) }
     val signedWords = stringResource(R.string.pdf_signed)
@@ -193,13 +213,20 @@ fun PdfScreen(model: PdfModel, core: HearthInterface, onClose: () -> Unit, onWeb
                             model.shown, model.version, model.sizes, bitmaps, reader,
                             pageInput = { page, scale ->
                                 if (foot == Foot.Sign) signInput(sign, model, page, scale)
-                                else pageTools(model, wet, page, scale, scope) { pg, at -> textAt = pg to at }
+                                else pageTools(model, wet, page, scale, scope, { pg, at -> textAt = pg to at }, follow)
                             },
                         ) { page, scale ->
                             PageMarks(model, wet, page, scale, accent)
                             if (foot == Foot.Sign) SignBox(sign, page, scale)
                         }
                         PageChip(reader.visiblePage, model.sizes.size, Modifier.align(Alignment.BottomStart)) { sheet = "jump" }
+                        if (jumps.isNotEmpty()) {
+                            val to = jumps.last()
+                            BackChip(to, Modifier.align(Alignment.TopStart)) {
+                                jumps.removeAt(jumps.size - 1)
+                                scope.launch { reader.goTo(to) }
+                            }
+                        }
                     }
                 }
             }
@@ -235,10 +262,14 @@ fun PdfScreen(model: PdfModel, core: HearthInterface, onClose: () -> Unit, onWeb
             sheet = null
             scope.launch { reader.goTo(p) }
         }, onDismiss = { sheet = null })
-        "outline" -> OutlineSheet(model.outline, onPick = { e ->
-            sheet = null
-            e.page?.let { p -> scope.launch { reader.goTo(p.toInt(), e.top) } }
-        }, onDismiss = { sheet = null })
+        "outline" -> {
+            val tree = remember(model.outline) { OutlineTree(model.outline.map { it.title }, model.outline.map { it.depth.toInt() }, model.outline.map { it.page?.toInt() }) }
+            OutlineSheet(tree, tree.current(reader.visiblePage), onPick = { i ->
+                sheet = null
+                val e = model.outline[i]
+                e.page?.let { p -> jump(p.toInt(), e.top) }
+            }, onDismiss = { sheet = null })
+        }
         "jump" -> PageJumpDialog(model.sizes.size, onGo = { p ->
             sheet = null
             scope.launch { reader.goTo(p) }
@@ -292,11 +323,18 @@ fun PdfScreen(model: PdfModel, core: HearthInterface, onClose: () -> Unit, onWeb
 private const val TEXT_BOX_WIDTH = 180.0
 private const val TEXT_LINE = 16.0
 
-/** The bar's actions: search, pages, contents, and (when the file may
- *  change) annotate, fill in and sign. */
+/** The bar's actions: contents (when the PDF has them), search, pages,
+ *  and (when the file may change) annotate, fill in and sign. */
 @Composable
 private fun TopActions(model: PdfModel, foot: Foot, setFoot: (Foot) -> Unit, setSheet: (String) -> Unit) {
     if (model.phase != PdfModel.Phase.Ready) return
+    // Contents, in the bar itself when the PDF has one (Maintainer,
+    // 2026-12-09: in More nobody found it).
+    if (model.outline.isNotEmpty()) {
+        IconButton(onClick = { setSheet("outline") }, modifier = Modifier.testTag("pdf-outline")) {
+            Icon(painterResource(R.drawable.ic_pdf_outline), stringResource(R.string.pdf_outline))
+        }
+    }
     IconButton(onClick = { setFoot(Foot.Search) }, modifier = Modifier.testTag("pdf-search")) {
         Icon(painterResource(R.drawable.ic_search), stringResource(R.string.search))
     }
@@ -329,10 +367,6 @@ private fun TopActions(model: PdfModel, foot: Foot, setFoot: (Foot) -> Unit, set
         }
         DropdownMenuItem(text = { Text(stringResource(R.string.pdf_pages)) }, leadingIcon = { Icon(painterResource(R.drawable.ic_pdf_pages), null) },
             onClick = { more = false; setSheet("pages") }, modifier = Modifier.testTag("pdf-menu-pages"))
-        if (model.outline.isNotEmpty()) {
-            DropdownMenuItem(text = { Text(stringResource(R.string.pdf_outline)) }, leadingIcon = { Icon(painterResource(R.drawable.ic_pdf_outline), null) },
-                onClick = { more = false; setSheet("outline") }, modifier = Modifier.testTag("pdf-menu-outline"))
-        }
         DropdownMenuItem(text = { Text(stringResource(R.string.pdf_go_to_page)) }, leadingIcon = { Icon(painterResource(R.drawable.ic_pdf_page_number), null) },
             onClick = { more = false; setSheet("jump") }, modifier = Modifier.testTag("pdf-menu-jump"))
         if (model.editable && model.fieldOrder.isNotEmpty()) {
@@ -370,6 +404,24 @@ private fun SearchBar(model: PdfModel, onBack: () -> Unit) {
         },
         colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
     )
+}
+
+/** Back to page [page] (from 0) after a link or a Contents entry. */
+@Composable
+private fun BackChip(page: Int, modifier: Modifier, onClick: () -> Unit) {
+    val words = stringResource(R.string.pdf_back_to_page, page + 1)
+    Surface(
+        shape = RoundedCornerShape(50),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        shadowElevation = 3.dp,
+        modifier = modifier.padding(12.dp).heightIn(min = 48.dp).clickable(onClickLabel = words, onClick = onClick)
+            .semantics { contentDescription = words }.testTag("pdf-back"),
+    ) {
+        Row(Modifier.padding(horizontal = 12.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(painterResource(R.drawable.ic_chevron_left), null, Modifier.size(18.dp))
+            Text(stringResource(com.danvics.hearth.shared.R.string.back), Modifier.padding(start = 4.dp), style = MaterialTheme.typography.labelLarge)
+        }
+    }
 }
 
 /** The page in view, "3 of 12"; a tap asks for a page to go to. Dark

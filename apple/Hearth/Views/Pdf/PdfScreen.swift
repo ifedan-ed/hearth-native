@@ -134,6 +134,7 @@ struct PdfScreen: View {
                     .ignoresSafeArea(.container, edges: .bottom)
                 PdfToolLayer(model: model, reader: reader)
                 pageChip
+                if reader.canGoBack { backChip }
             }
         }
     }
@@ -158,6 +159,25 @@ struct PdfScreen: View {
             model.erase(page: page, at: at)
         default: break
         }
+    }
+
+    /// Back to where a link or a Contents entry moved from, over the
+    /// pages' top left.
+    private var backChip: some View {
+        VStack {
+            Button { reader.back() } label: {
+                Label { Text("Back") } icon: { Image("ic_chevron_left") }
+                    .font(.callout)
+                    .padding(.horizontal, 12)
+                    .frame(minHeight: 44)
+                    .background(.thinMaterial, in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .padding(12)
+            .accessibilityIdentifier("pdf.back")
+            Spacer()
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     /// The page in view, "3 of 12"; a tap asks for a page to go to.
@@ -186,6 +206,13 @@ struct PdfScreen: View {
         }
         if model.phase == .ready {
             ToolbarItemGroup(placement: .primaryAction) {
+                // Contents, in the bar itself when the PDF has one (Maintainer,
+                // 2026-12-09: in More nobody found it).
+                if !model.outline.isEmpty {
+                    Button { sheet = .outline } label: { Image("ic_pdf_outline") }
+                        .accessibilityLabel("Contents")
+                        .accessibilityIdentifier("pdf.outline")
+                }
                 Button { foot = foot == .search ? .none : .search } label: { Image("ic_search") }
                     .accessibilityLabel("Search")
                     .accessibilityIdentifier("pdf.search")
@@ -222,10 +249,6 @@ struct PdfScreen: View {
             }
             Button { sheet = .pages } label: { Label { Text("Pages") } icon: { Image("ic_pdf_pages") } }
                 .accessibilityIdentifier("pdf.menu.pages")
-            if !model.outline.isEmpty {
-                Button { sheet = .outline } label: { Label { Text("Contents") } icon: { Image("ic_pdf_outline") } }
-                    .accessibilityIdentifier("pdf.menu.outline")
-            }
             Button { jumpAsked = true } label: { Label { Text("Go to page") } icon: { Image("ic_pdf_page_number") } }
                 .accessibilityIdentifier("pdf.menu.jump")
             if model.editable && !model.fieldOrder.isEmpty {
@@ -285,8 +308,10 @@ struct PdfScreen: View {
                 reader.go(to: p)
             }
         case .outline:
-            PdfOutlineSheet(outline: model.outline) { e in
+            let tree = OutlineTree(model.outline)
+            PdfOutlineSheet(tree: tree, current: tree.current(page: reader.visiblePage)) { i in
                 sheet = nil
+                let e = model.outline[i]
                 if let p = e.page { reader.go(to: Int(p), top: e.top) }
             }
         case .signature:

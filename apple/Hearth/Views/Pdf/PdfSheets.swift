@@ -80,34 +80,129 @@ extension Image {
     #endif
 }
 
-/// The outline (bookmarks), indented by depth; a tap goes there.
+/// The contents (the PDF's outline) as a tree, as the web's Contents
+/// (ui/outline): the top level expanded and the rest folded, a chevron to
+/// fold each entry, Expand all and Collapse all, a filter over the list
+/// (case and accents ignored) showing each match with its path and its
+/// words marked, and the entry being read marked and scrolled to. A tap
+/// goes there. The list is a List, so only the rows on screen are made,
+/// however long the book; the tree's work is OutlineTree's (HearthKit).
 struct PdfOutlineSheet: View {
-    let outline: [PdfOutlineEntry]
-    let pick: (PdfOutlineEntry) -> Void
+    let tree: OutlineTree
+    /// The entry being read, when known.
+    let current: Int?
+    let pick: (Int) -> Void
+    @State private var open: Set<Int>
+    @State private var query = ""
+    @Environment(\.colours) private var colours
+
+    init(tree: OutlineTree, current: Int?, pick: @escaping (Int) -> Void) {
+        self.tree = tree
+        self.current = current
+        self.pick = pick
+        var open = tree.firstOpen
+        if let c = current { open = tree.withPath(open, to: c) }
+        _open = State(initialValue: open)
+    }
 
     var body: some View {
+        let hits = query.trimmingCharacters(in: .whitespaces).isEmpty ? nil : tree.filter(query)
+        let rows = hits?.rows ?? tree.visible(open)
         NavigationStack {
-            List(Array(outline.enumerated()), id: \.offset) { i, e in
-                Button { pick(e) } label: {
-                    HStack {
-                        Text(e.title).lineLimit(2)
-                        Spacer()
-                        if let p = e.page { Text("\(p + 1)").foregroundStyle(.secondary) }
-                    }
-                    .padding(.leading, CGFloat(e.depth) * 16)
-                }
-                .disabled(e.page == nil)
-                .accessibilityIdentifier("pdf.outline.\(i)")
+            ScrollViewReader { proxy in
+                List(rows, id: \.self) { i in row(i, hits: hits) }
+                    .listStyle(.plain)
+                    .overlay { if let hits, hits.count == 0 { Text("None found").foregroundStyle(.secondary) } }
+                    .onAppear { if let c = current { proxy.scrollTo(c, anchor: .center) } }
             }
             .navigationTitle("Contents")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
+            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Filter")
+            #else
+            .searchable(text: $query, prompt: "Filter")
             #endif
+            .toolbar {
+                if tree.nested && hits == nil {
+                    ToolbarItem(placement: .primaryAction) {
+                        Menu {
+                            Button("Expand all") { open = tree.allOpen }
+                                .accessibilityIdentifier("pdf.outline.expandAll")
+                            Button("Collapse all") { open = [] }
+                                .accessibilityIdentifier("pdf.outline.collapseAll")
+                        } label: { Image("ic_more") }
+                            .accessibilityLabel("More")
+                            .accessibilityIdentifier("pdf.outline.more")
+                    }
+                }
+            }
         }
         .presentationDetents([.medium, .large])
         #if os(macOS)
         .frame(minWidth: 420, minHeight: 420)
         #endif
+    }
+
+    /// One entry: indented by its depth, its chevron (when it has entries
+    /// under it and no filter shows them all), its title with a filter's
+    /// words marked, and its page.
+    private func row(_ i: Int, hits: OutlineTree.Hits?) -> some View {
+        let kids = tree.hasKids(i) && hits == nil
+        let isOpen = open.contains(i)
+        let here = i == current
+        return HStack(spacing: 4) {
+            if kids {
+                Button {
+                    withAnimation(.snappy) { if isOpen { open.remove(i) } else { open.insert(i) } }
+                } label: {
+                    Image("ic_chevron_right")
+                        .rotationEffect(.degrees(isOpen ? 90 : 0))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel(isOpen ? "Collapse \(tree.titles[i])" : "Expand \(tree.titles[i])")
+                .accessibilityIdentifier("pdf.outline.fold.\(i)")
+            } else {
+                Color.clear.frame(width: 44, height: 44).accessibilityHidden(true)
+            }
+            Button { pick(i) } label: {
+                HStack {
+                    Text(title(i, marks: hits?.marks[i]))
+                        .lineLimit(1)
+                        .fontWeight(here ? .semibold : .regular)
+                    Spacer(minLength: 8)
+                    if let p = tree.pages[i] { Text("\(p + 1)").font(.callout.monospacedDigit()).foregroundStyle(.secondary) }
+                }
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.borderless)
+            .tint(.primary)
+            .disabled(tree.pages[i] == nil)
+            .accessibilityAddTraits(here ? .isSelected : [])
+            .accessibilityIdentifier("pdf.outline.\(i)")
+        }
+        .padding(.leading, CGFloat(min(tree.depth[i], 12)) * 16)
+        .listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 16))
+        .listRowBackground(here ? Color(colours.accentSoft) : nil)
+        .foregroundStyle(here ? Color(colours.accentSoftText) : Color.primary)
+        .id(i)
+    }
+
+    /// The title with the filter's words marked.
+    private func title(_ i: Int, marks: [Range<String.Index>]?) -> AttributedString {
+        let t = tree.titles[i]
+        var out = AttributedString(t)
+        for r in marks ?? [] {
+            guard let lo = AttributedString.Index(r.lowerBound, within: out), let hi = AttributedString.Index(r.upperBound, within: out) else { continue }
+            out[lo..<hi].backgroundColor = Color(colours.accentSoft)
+            out[lo..<hi].inlinePresentationIntent = .stronglyEmphasized
+            // Underlined too: on the marked row the fill is the row's own.
+            out[lo..<hi].underlineStyle = .single
+        }
+        return out
     }
 }
 

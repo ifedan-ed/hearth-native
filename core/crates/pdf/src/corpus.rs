@@ -135,3 +135,25 @@ pub fn outlined() -> Vec<u8> {
         .obj("<< /Title (Charts) /Parent 8 0 R /Prev 9 0 R /A << /S /URI /URI (https://charts.example/) >> >>")
         .build()
 }
+
+/// Two pages of [`text`]; page 1 links to page 2 (its top at 700 points
+/// up), to a named destination (page 2), to the web, and to JavaScript
+/// (no link for a tap); page 2 links back by GoTo.
+pub fn linked() -> Vec<u8> {
+    Builder::new()
+        .obj("<< /Type /Catalog /Pages 2 0 R /Names << /Dests 12 0 R >> >>")
+        .obj("<< /Type /Pages /Kids [4 0 R 6 0 R] /Count 2 >>")
+        .obj("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>")
+        .obj("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents 5 0 R /Annots [8 0 R 9 0 R 10 0 R 11 0 R] >>")
+        .stream("", page_content(0))
+        .obj("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents 7 0 R /Annots [13 0 R] >>")
+        .stream("", page_content(1))
+        .obj("<< /Type /Annot /Subtype /Link /Rect [72 700 300 714] /Border [0 0 0] /Dest [6 0 R /XYZ 0 700 0] >>")
+        .obj("<< /Type /Annot /Subtype /Link /Rect [72 680 300 694] /Border [0 0 0] /Dest (second) >>")
+        .obj("<< /Type /Annot /Subtype /Link /Rect [72 660 300 674] /Border [0 0 0] /A << /S /URI /URI (https://example.com/hearth) >> >>")
+        .obj("<< /Type /Annot /Subtype /Link /Rect [72 640 300 654] /Border [0 0 0] /A << /S /JavaScript /JS (app.alert(1)) >> >>")
+        .obj("<< /Names [(second) [6 0 R /XYZ 0 792 0]] >>")
+        .obj("<< /Type /Annot /Subtype /Link /Rect [72 700 300 714] /Border [0 0 0] /A << /S /GoTo /D [4 0 R /XYZ 0 792 0] >> >>")
+        .build()
+}
+

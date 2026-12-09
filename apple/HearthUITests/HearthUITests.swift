@@ -506,8 +506,10 @@ final class HearthUITests: XCTestCase {
         }
         XCTAssertTrue(held, "Read stayed on: the PDF did not reach the Library")
 
-        // The contents, then the pages (the menu is open).
-        tap("pdf.menu.outline")
+        // The contents, from the bar's own button (the menu is closed
+        // first), then the pages.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.9)).tap()
+        tap("pdf.outline")
         wait("pdf.outline.1")
         shot("pdf", "02-outline")
         tap("pdf.outline.1")

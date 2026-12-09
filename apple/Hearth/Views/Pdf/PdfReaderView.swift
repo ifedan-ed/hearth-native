@@ -33,6 +33,9 @@ struct PdfMark: Equatable {
 final class PdfReader {
     /// The page in view (from 0).
     private(set) var visiblePage = 0
+    /// A link inside the PDF (PDFKit follows them) or a Contents entry
+    /// moved the view, and Back can return.
+    private(set) var canGoBack = false
     /// Ranges marked on the pages.
     var marks: [PdfMark] = [] {
         didSet { if marks != oldValue { drawMarks() } }
@@ -96,6 +99,13 @@ final class PdfReader {
         if first { onFirstPage() }
     }
 
+    /// Returns to where the view was before the last link or Contents entry.
+    func back() { view?.goBack(nil) }
+
+    fileprivate func historyChanged() {
+        canGoBack = view?.canGoBack ?? false
+    }
+
     fileprivate func pageChanged() {
         guard let view, let doc = view.document, let p = view.currentPage else { return }
         visiblePage = doc.index(for: p)
@@ -155,6 +165,7 @@ struct PdfReaderView: PlatformViewRepresentable {
         var onTap: ((Int, PdfPoint) -> Void)?
         weak var reader: PdfReader?
         nonisolated(unsafe) var observer: NSObjectProtocol?
+        nonisolated(unsafe) var history: NSObjectProtocol?
 
         @objc func tapped(_ g: PlatformTap) {
             guard let view = g.view as? PDFView, let onTap else { return }
@@ -168,6 +179,7 @@ struct PdfReaderView: PlatformViewRepresentable {
 
         deinit {
             if let observer { NotificationCenter.default.removeObserver(observer) }
+            if let history { NotificationCenter.default.removeObserver(history) }
         }
     }
 
@@ -184,8 +196,19 @@ struct PdfReaderView: PlatformViewRepresentable {
         v.usePageViewController(false)
         #endif
         let tap = PlatformTap(target: c, action: #selector(Coordinator.tapped(_:)))
+        #if os(iOS)
+        // PDFKit's own tap (following a link) goes on beside this one.
+        tap.cancelsTouchesInView = false
+        tap.delegate = c
+        #endif
         v.addGestureRecognizer(tap)
+        // Links: PDFKit follows those inside the PDF (and keeps them for
+        // Back); the web's and mail's go through the delegate.
+        v.delegate = c
         c.reader = reader
+        c.history = NotificationCenter.default.addObserver(forName: .PDFViewChangedHistory, object: v, queue: .main) { [weak reader] _ in
+            MainActor.assumeIsolated { reader?.historyChanged() }
+        }
         c.observer = NotificationCenter.default.addObserver(forName: .PDFViewPageChanged, object: v, queue: .main) { [weak reader] _ in
             MainActor.assumeIsolated { reader?.pageChanged() }
         }
@@ -238,6 +261,28 @@ struct PdfReaderView: PlatformViewRepresentable {
     func updateNSView(_ v: PDFView, context: Context) { update(v, context.coordinator) }
     #endif
 }
+
+/// A link to the web or mail opens in the system's browser or mail app;
+/// any other address in a PDF (a file, a program, javascript:) opens
+/// nothing. Links inside the PDF are PDFKit's own.
+extension PdfReaderView.Coordinator: PDFViewDelegate {
+    func pdfViewWillClick(onLink sender: PDFView, with url: URL) {
+        guard let scheme = url.scheme?.lowercased(), ["http", "https", "mailto"].contains(scheme) else { return }
+        #if os(iOS)
+        UIApplication.shared.open(url)
+        #else
+        NSWorkspace.shared.open(url)
+        #endif
+    }
+}
+
+#if os(iOS)
+/// The screen's tap is recognised beside PDFKit's (a tap on a link both
+/// follows it and is the screen's, which ignores it in Read).
+extension PdfReaderView.Coordinator: UIGestureRecognizerDelegate {
+    func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+}
+#endif
 
 #if os(iOS)
 typealias PlatformTap = UITapGestureRecognizer

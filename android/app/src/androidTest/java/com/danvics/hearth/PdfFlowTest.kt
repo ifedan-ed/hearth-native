@@ -80,9 +80,8 @@ class PdfFlowTest {
             androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
             compose.waitUntil(WAIT) { compose.onAllNodes(hasTestTag("pdf-menu-read")).fetchSemanticsNodes().isEmpty() }
 
-            // The contents and the pages.
-            compose.onNodeWithTag("pdf-more").performClick()
-            compose.onNodeWithTag("pdf-menu-outline").performClick()
+            // The contents (the bar's own button) and the pages.
+            compose.onNodeWithTag("pdf-outline").performClick()
             compose.until("pdf-outline-sheet")
             Device.shot("pdf-outline")
             compose.onNodeWithTag("pdf-outline-1").performClick()

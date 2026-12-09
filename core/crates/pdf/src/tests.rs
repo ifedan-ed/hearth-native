@@ -305,6 +305,25 @@ fn outline_flattened_with_places() {
 }
 
 #[test]
+fn links_with_their_places() {
+    let pdf = open(corpus::linked());
+    let one = pdf.links_on(0);
+    let got: Vec<_> = one.iter().map(|l| (l.rect, l.go.clone())).collect();
+    assert_eq!(
+        got,
+        vec![
+            ([72.0, 78.0, 300.0, 92.0], LinkGo::Page { page: 1, top: Some(92.0) }),
+            ([72.0, 98.0, 300.0, 112.0], LinkGo::Page { page: 1, top: Some(0.0) }),
+            ([72.0, 118.0, 300.0, 132.0], LinkGo::Web("https://example.com/hearth".into())),
+        ]
+    );
+    assert_eq!(pdf.links_on(1).len(), 1);
+    assert_eq!(pdf.links_on(1)[0].go, LinkGo::Page { page: 0, top: Some(0.0) });
+    assert!(pdf.links_on(2).is_empty());
+    assert!(open(corpus::text(1)).links_on(0).is_empty());
+}
+
+#[test]
 fn shapes_text_boxes_and_the_eraser() {
     let mut pdf = open(corpus::text(1));
     let style = CommentStyle::default();

@@ -292,6 +292,13 @@
     <!-- The PDF screen (pdf/) -->
     <string name="pdf_pages">Pages</string>
     <string name="pdf_outline">Contents</string>
+    <string name="pdf_outline_filter">Filter</string>
+    <string name="pdf_back_to_page">Back to page %1$d</string>
+    <string name="pdf_outline_none">None found</string>
+    <string name="pdf_outline_expand_all">Expand all</string>
+    <string name="pdf_outline_collapse_all">Collapse all</string>
+    <string name="pdf_outline_expand">Expand %1$s</string>
+    <string name="pdf_outline_collapse">Collapse %1$s</string>
     <string name="pdf_annotate">Annotate</string>
     <string name="pdf_fill">Fill in</string>
     <string name="pdf_sign">Sign</string>
