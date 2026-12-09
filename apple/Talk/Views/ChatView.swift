@@ -59,7 +59,7 @@ struct ChatView: View {
                         // column still passes beneath.
                         // (At the accessibility sizes the name's capsule
                         // is two taller lines.)
-                        Color.clear.frame(height: Self.titleOverhang + (typeSize.isAccessibilitySize ? 16 : 0))
+                        Color.clear.frame(height: Self.titleOverhang + (typeSize.isAccessibilitySize ? 34 : 0))
                             .allowsHitTesting(false)
                     }
                 }
