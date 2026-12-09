@@ -31,6 +31,11 @@ typealias NoteEditActions = NSTextStorageEditActions
 /// The text view, telling its owner when it was first laid out (the open
 /// budget's end).
 final class NoteTextView: UITextView {
+    /// The page's history (NoteUndo): shake to undo, three-finger swipes,
+    /// the keyboard's shortcuts and the bar's buttons all undo the same
+    /// steps.
+    var pageUndo: UndoManager?
+    override var undoManager: UndoManager? { pageUndo ?? super.undoManager }
     var firstLayout: (() -> Void)?
     /// After every layout pass (scrolling too): the blocks' views follow.
     var laidOut: (() -> Void)?
@@ -65,6 +70,9 @@ final class NoteTextView: UITextView {
 }
 #else
 final class NoteTextView: NSTextView {
+    /// The page's history (NoteUndo): Edit > Undo and Command-Z.
+    var pageUndo: UndoManager?
+    override var undoManager: UndoManager? { pageUndo ?? super.undoManager }
     var firstLayout: (() -> Void)?
     /// After every layout pass: the blocks' views follow.
     var laidOut: (() -> Void)?
@@ -90,6 +98,25 @@ final class NoteTextView: NSTextView {
     }
 }
 #endif
+
+/// The text view's undo manager: the page's history, kept by the core
+/// (the person's own steps only: typing, styles, ticks, tables, pastes,
+/// blocks; never others' changes). The view's own registrations are off,
+/// so the system's Undo (shake, three-finger swipe, Command-Z) and the
+/// bar's buttons take the same steps.
+final class NoteUndo: UndoManager {
+    weak var controller: NoteEditorController?
+
+    override init() {
+        super.init()
+        disableUndoRegistration()
+    }
+
+    override var canUndo: Bool { MainActor.assumeIsolated { controller?.session.canUndo ?? false } }
+    override var canRedo: Bool { MainActor.assumeIsolated { controller?.session.canRedo ?? false } }
+    override func undo() { MainActor.assumeIsolated { controller?.undo() } }
+    override func redo() { MainActor.assumeIsolated { controller?.redo() } }
+}
 
 /// The editor of one open page, and what the bar and the format sheet
 /// read and do.
@@ -124,6 +151,8 @@ final class NoteEditorController: NSObject {
     private(set) var inkVersions: [String: Int] = [:]
 
     @ObservationIgnored let textView: NoteTextView
+    /// The text view's undo manager (the page's history in the core).
+    @ObservationIgnored private let undo = NoteUndo()
     #if os(macOS)
     @ObservationIgnored let scrollView: NSScrollView
     #endif
@@ -163,6 +192,8 @@ final class NoteEditorController: NSObject {
         scrollView = NSScrollView()
         #endif
         super.init()
+        undo.controller = self
+        textView.pageUndo = undo
         text.host = self
         configure()
         load()
@@ -607,6 +638,28 @@ final class NoteEditorController: NSObject {
         selectedRange = selection
     }
 
+    // MARK: Undo
+
+    /// Takes back the person's last step (the bar's Undo, a shake, a
+    /// three-finger swipe); the caret goes to the end of what it put back.
+    func undo() { stepped(session.undo()) }
+
+    /// Makes the step last undone again.
+    func redo() { stepped(session.redo()) }
+
+    private func stepped(_ s: NoteSplice?) {
+        guard let s else { return }
+        write([s])
+        // The last line the step put back (or the line before the ones it
+        // took away); paragraph 0 is the title.
+        let p = min(Int(s.at) + s.insert.count, boxes.count)
+        let caret = NSMaxRange(range(ofParagraphAt: start(of: p)))
+        selectedRange = NSRange(location: min(caret, storage.length), length: 0)
+        textView.scrollRangeToVisible(selectedRange)
+        caretMoved()
+        placeBlocks()
+    }
+
     /// Lines changed here: the session first, then the view.
     func replaceLines(at: Int, remove: Int, insert: [NoteLine]) {
         let fix = session.edit(at: at, remove: remove, insert: insert)
@@ -827,6 +880,8 @@ final class NoteEditorController: NSObject {
     /// decides what the lines become and where the caret ends
     /// (hearth-core-notes' paste), the same as on Android.
     func paste(_ pasted: [NoteLine], text: String) {
+        // A paste is a step of its own, never run on with the typing.
+        session.cutStep()
         var sel = selectedRange
         // A selection across lines goes first, as Delete takes it; the
         // paste then lands at a caret.

@@ -303,8 +303,19 @@ def sweep():
         for item in call("GET", "/files/list", t, query={"path": "/"})["children"]:
             call("DELETE", "/files", t, query={"path": item["path"]})
         call("DELETE", "/trash", t)
+        # Every notebook but Hearth's default one (it cannot be deleted:
+        # 409 default_folder); in that one its other folders, and the
+        # notes in its default folder.
         for book in call("GET", "/notes/notebooks", t)["notebooks"]:
-            call("DELETE", f"/notes/notebooks/{book['id']}", t)
+            if not book.get("default"):
+                call("DELETE", f"/notes/notebooks/{book['id']}", t)
+                continue
+            for section in book["sections"]:
+                if not section.get("default"):
+                    call("DELETE", f"/notes/sections/{section['id']}", t)
+                    continue
+                for page in call("GET", f"/notes/sections/{section['id']}/pages", t)["pages"]:
+                    call("DELETE", f"/notes/pages/{page['id']}", t)
         for task in call("GET", "/tasks", t)["tasks"]:
             call("DELETE", f"/tasks/{task['list']}/{urllib.parse.quote(task['uri'], safe='')}", t)
         for chat in call("GET", "/copilot/chats", t)["chats"]:

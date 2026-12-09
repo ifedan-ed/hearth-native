@@ -100,6 +100,13 @@ class PageModel(private val editor: NoteEditorInterface) {
 
     val canEdit: Boolean = editor.canEdit()
 
+    /** Undo and Redo have a step to take (the bar's buttons). The core
+     *  keeps the person's own steps, never others' changes (history.rs). */
+    var canUndo by mutableStateOf(false)
+        private set
+    var canRedo by mutableStateOf(false)
+        private set
+
     private var nextKey = 1L
 
     init {
@@ -117,6 +124,41 @@ class PageModel(private val editor: NoteEditorInterface) {
      *  the lines the core holds. */
     fun takeRemote() {
         for (s in editor.takeRemote()) apply(s)
+        steps()
+    }
+
+    // --- Undo -----------------------------------------------------------
+
+    /** Takes back the person's last step; the caret goes where it was. */
+    fun undo() = step(editor::undo)
+
+    /** Makes the step last undone again. */
+    fun redo() = step(editor::redo)
+
+    /** The next change is a step of its own (a paste; the caret moved). */
+    fun cutStep() = editor.undoCut()
+
+    private fun step(take: () -> NoteSplice?) {
+        takeRemote()
+        val s = try {
+            take()
+        } catch (e: CoreException) {
+            null
+        }
+        if (s != null) {
+            pending = null
+            apply(s)
+            // The caret at the end of the last line the step put back (or
+            // where the lines it took away were).
+            val at = (s.at.toInt() + s.insert.size - 1).coerceIn(0, (lines.size - 1).coerceAtLeast(0))
+            lines.getOrNull(at)?.let { l -> focus = Focus(if (l.kind == NoteLineKind.TABLE) l.table.firstOrNull()?.firstOrNull()?.key ?: l.key else l.key, l.styled.text.length) }
+        }
+        steps()
+    }
+
+    private fun steps() {
+        canUndo = editor.canUndo()
+        canRedo = editor.canRedo()
     }
 
     // --- Text ---------------------------------------------------------
@@ -194,6 +236,8 @@ class PageModel(private val editor: NoteEditorInterface) {
      */
     fun paste(key: Long, start: Int, end: Int, pasted: List<NoteLine>, text: String): Boolean {
         takeRemote()
+        // A paste is a step of its own, never run on with the typing.
+        cutStep()
         val i = indexOf(key).takeIf { it >= 0 } ?: return false
         val l = lines[i]
         val size = l.styled.text.length
@@ -471,9 +515,11 @@ class PageModel(private val editor: NoteEditorInterface) {
         } catch (e: CoreException) {
             lines.clear()
             lines.addAll(editor.lines().map { lineOf(it, newKey()) })
+            steps()
             return
         }
         fix?.let(::apply)
+        steps()
     }
 
     /** A splice from the core (a correction or another's change), landing

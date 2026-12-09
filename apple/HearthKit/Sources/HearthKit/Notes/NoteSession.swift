@@ -22,6 +22,10 @@ public final class NoteSession {
     @ObservationIgnored public private(set) var lines: [NoteLine]
     /// The person may edit the page.
     public let canEdit: Bool
+    /// Undo and Redo have a step to take (the bar's buttons). The core
+    /// keeps the person's own steps only, never others' changes.
+    public private(set) var canUndo = false
+    public private(set) var canRedo = false
     /// Changes from elsewhere, for the view to apply where it is (the
     /// caret kept). Set by the view.
     @ObservationIgnored public var applyRemote: (@MainActor ([NoteSplice]) -> Void)?
@@ -96,7 +100,40 @@ public final class NoteSession {
         guard at >= 0, remove >= 0, at + remove <= lines.count else { return nil }
         lines.replaceSubrange(at..<at + remove, with: insert)
         let fix = (try? editor.edit(at: UInt32(at), remove: UInt32(remove), insert: insert)).map { apply($0) }
+        steps()
         return fix
+    }
+
+    /// Takes back the person's last step. Answers the change, for the view
+    /// to write as it writes others' (changes from elsewhere not yet
+    /// taken are handed to the view first).
+    public func undo() -> NoteSplice? {
+        step { try self.editor.undo() }
+    }
+
+    /// Makes the step last undone again; answers as ``undo()``.
+    public func redo() -> NoteSplice? {
+        step { try self.editor.redo() }
+    }
+
+    /// The next change is a step of its own (a paste; the caret moved to
+    /// another line), not run on with the typing before it.
+    public func cutStep() {
+        editor.undoCut()
+    }
+
+    private func step(_ take: () throws -> NoteSplice?) -> NoteSplice? {
+        let theirs = editor.takeRemote().map { apply($0) }
+        if !theirs.isEmpty { applyRemote?(theirs) }
+        let s = (try? take()).flatMap { $0 }.map { apply($0) }
+        steps()
+        return s
+    }
+
+    private func steps() {
+        let u = editor.canUndo(), r = editor.canRedo()
+        if u != canUndo { canUndo = u }
+        if r != canRedo { canRedo = r }
     }
 
     /// One line changed in place (a tick, a style).
@@ -117,6 +154,7 @@ public final class NoteSession {
     func remoteChanged() {
         let splices = editor.takeRemote().map { apply($0) }
         if !splices.isEmpty { applyRemote?(splices) }
+        steps()
         let t = editor.title()
         if t != title {
             title = t

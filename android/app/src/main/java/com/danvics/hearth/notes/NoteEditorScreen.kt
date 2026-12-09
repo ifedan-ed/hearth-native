@@ -287,6 +287,7 @@ private fun Editor(
             TopBar(
                 onBack = onBack,
                 editing = editing,
+                undo = if (page.canEdit && (editing || page.canUndo || page.canRedo)) page else null,
                 onShare = { shareNote(context, notes.core, rowOf(notes, editor), plainText(title.text.toString(), page.lines)) },
                 onMore = { more = true },
                 onDone = {
@@ -416,12 +417,18 @@ private fun rowOf(notes: NotesModel, editor: NoteEditorInterface): com.danvics.h
  *  accent) while typing. */
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
-private fun TopBar(onBack: (() -> Unit)?, editing: Boolean, onShare: () -> Unit, onMore: () -> Unit, onDone: () -> Unit) {
+private fun TopBar(onBack: (() -> Unit)?, editing: Boolean, undo: PageModel?, onShare: () -> Unit, onMore: () -> Unit, onDone: () -> Unit) {
     val bg = MaterialTheme.colorScheme.background
     androidx.compose.material3.TopAppBar(
         title = {},
         navigationIcon = { if (onBack != null) BarIcon(R.drawable.ic_arrow_back, stringResource(SharedR.string.back), "note-back", onClick = onBack) },
         actions = {
+            // Undo and Redo while the page is edited (or has a step to
+            // take), each dimmed with nothing to take.
+            if (undo != null) {
+                BarIcon(R.drawable.ic_undo, stringResource(R.string.undo), "note-undo", enabled = undo.canUndo) { undo.undo() }
+                BarIcon(R.drawable.ic_redo, stringResource(R.string.redo), "note-redo", enabled = undo.canRedo) { undo.redo() }
+            }
             BarIcon(R.drawable.ic_share, stringResource(R.string.share), "note-share", onClick = onShare)
             BarIcon(R.drawable.ic_more, stringResource(R.string.more), "note-more", onClick = onMore)
             if (editing) BarIcon(R.drawable.ic_check, stringResource(R.string.done), "note-done", tint = MaterialTheme.colorScheme.primary, onClick = onDone)

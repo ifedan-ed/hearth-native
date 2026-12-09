@@ -26,6 +26,7 @@ pub mod blocks;
 pub mod capture;
 pub mod doc;
 pub mod freehand;
+pub mod history;
 pub mod ink;
 mod inksave;
 pub mod lines;

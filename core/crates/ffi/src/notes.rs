@@ -717,6 +717,34 @@ impl NoteEditor {
         Ok(self.session.edit(at as usize, remove as usize, blocks)?.map(splice_out))
     }
 
+    /// Undoes the person's last step (their own edits only: others'
+    /// changes are never undone). Answers the change made, to apply as a
+    /// change from elsewhere is applied; None: nothing to undo.
+    pub fn undo(&self) -> Result<Option<NoteSplice>, CoreError> {
+        Ok(self.session.undo()?.map(splice_out))
+    }
+
+    /// Makes again the step last undone; answers as `undo`.
+    pub fn redo(&self) -> Result<Option<NoteSplice>, CoreError> {
+        Ok(self.session.redo()?.map(splice_out))
+    }
+
+    /// Anything to undo (the Undo button's state).
+    pub fn can_undo(&self) -> bool {
+        self.session.can_undo()
+    }
+
+    /// Anything to redo.
+    pub fn can_redo(&self) -> bool {
+        self.session.can_redo()
+    }
+
+    /// The next edit is a step of its own, not run on with the typing
+    /// before it (a paste; the caret moved to another line).
+    pub fn undo_cut(&self) {
+        self.session.undo_cut()
+    }
+
     /// Renames the page.
     pub fn set_title(&self, title: String) {
         self.session.set_title(&title)

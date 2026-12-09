@@ -224,7 +224,12 @@ switch (CHECK) {
     until('note ' + NAME + ' has ' + TEXT, function () {
       return notes().filter(function (n) { return n.title === NAME || n.title.indexOf(NAME + ' (') === 0; }).map(function (n) { return get('/notes/pages/' + q(n.id)).body; });
     }, function (bodies) {
-      return bodies.some(function (body) { return TEXT.split(';;').every(function (t) { return body.indexOf(t) >= 0; }); });
+      // LACKS (optional, ";;" between its parts): none of them is there.
+      var lacks = typeof LACKS === 'undefined' || !LACKS ? [] : LACKS.split(';;');
+      return bodies.some(function (body) {
+        return TEXT.split(';;').every(function (t) { return body.indexOf(t) >= 0; }) &&
+          lacks.every(function (t) { return body.indexOf(t) < 0; });
+      });
     });
     break;
   case 'note-folder-exists':

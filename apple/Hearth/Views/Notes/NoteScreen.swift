@@ -145,6 +145,21 @@ struct NoteScreen: View {
 
     @ToolbarContentBuilder private func bar(_ c: NoteEditorController) -> some ToolbarContent {
         #if os(iOS)
+        // Undo and Redo while the page is edited (or has a step to take),
+        // each dimmed with nothing to take.
+        if c.session.canEdit && (c.editing || c.cellEditing || c.session.canUndo || c.session.canRedo) {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                Button { c.undo() } label: { Image("ic_undo") }
+                    .disabled(!c.session.canUndo)
+                    .accessibilityLabel("Undo")
+                    .accessibilityIdentifier("note.undo")
+                Button { c.redo() } label: { Image("ic_redo") }
+                    .disabled(!c.session.canRedo)
+                    .accessibilityLabel("Redo")
+                    .accessibilityIdentifier("note.redo")
+            }
+            ToolbarSpacer(.fixed, placement: .topBarTrailing)
+        }
         ToolbarItemGroup(placement: .topBarTrailing) {
             ShareLink(item: c.plainText) { Image("ic_share") }
                 .accessibilityLabel("Share")
@@ -161,6 +176,14 @@ struct NoteScreen: View {
         }
         #else
         ToolbarItemGroup(placement: .primaryAction) {
+            Button { c.undo() } label: { Image("ic_undo") }
+                .disabled(!c.session.canUndo)
+                .accessibilityLabel("Undo")
+                .accessibilityIdentifier("note.undo")
+            Button { c.redo() } label: { Image("ic_redo") }
+                .disabled(!c.session.canRedo)
+                .accessibilityLabel("Redo")
+                .accessibilityIdentifier("note.redo")
             MacFormatTools(controller: c, attach: $attach)
             ShareLink(item: c.plainText) { Image("ic_share") }
                 .accessibilityLabel("Share")

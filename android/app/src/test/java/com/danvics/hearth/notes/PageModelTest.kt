@@ -193,4 +193,52 @@ class PageModelTest {
         p.typeAtEnd(k, "b")
         assertEquals(listOf(Span(2, Marks.NONE), Span(1, Marks(italic = true))), p.lines[0].styled.spans)
     }
+
+    /**
+     * Undo and Redo take the person's steps back one at a time and make
+     * them again: typing, a mark, a checklist and its tick, a table and a
+     * cell typed in, a paste. The buttons' states follow.
+     */
+    @Test
+    fun undoAndRedoTakeEachStep() = page { p ->
+        val k = p.lines.single().key
+        assertTrue(!p.canUndo && !p.canRedo)
+        p.typeAtEnd(k, "Milk")
+        p.toggleMark(k, 0, 4, Mark.Bold)
+        p.toggleList(k, NoteLineKind.TASK)
+        p.toggleChecked(k)
+        p.insertBlock(k, p.newTable())
+        val table = p.lines.first { it.kind == NoteLineKind.TABLE }
+        p.typeCell(table.key, 0, 0, TextChange(0, 0, "a1"))
+        val last = p.lines.last().key
+        p.paste(last, 0, 0, listOf(), "")
+        p.typeAtEnd(last, "end")
+        val full = p.lines.map { Triple(it.kind, it.styled.text, it.checked) }
+        assertTrue(p.canUndo)
+        // The words typed after the table go first.
+        p.undo()
+        assertEquals("", p.lines.last().styled.text)
+        // The cell, then the table.
+        p.undo()
+        assertEquals("", p.lines.first { it.kind == NoteLineKind.TABLE }.table[0][0].styled.text)
+        p.undo()
+        assertTrue(p.lines.none { it.kind == NoteLineKind.TABLE })
+        // The tick, the checklist, the bold, the typing.
+        p.undo()
+        assertTrue(!p.lines[0].checked && p.lines[0].kind == NoteLineKind.TASK)
+        p.undo()
+        assertEquals(NoteLineKind.PARAGRAPH, p.lines[0].kind)
+        p.undo()
+        assertTrue(!p.lines[0].styled.allHave(0, 4, Mark.Bold))
+        p.undo()
+        assertEquals("", p.lines[0].styled.text)
+        assertTrue(!p.canUndo && p.canRedo)
+        repeat(7) { p.redo() }
+        assertEquals(full, p.lines.map { Triple(it.kind, it.styled.text, it.checked) })
+        assertTrue(p.canUndo && !p.canRedo)
+        // A new change after Undo: nothing left to redo.
+        p.undo()
+        p.typeAtEnd(p.lines.last().key, "!")
+        assertTrue(!p.canRedo)
+    }
 }
