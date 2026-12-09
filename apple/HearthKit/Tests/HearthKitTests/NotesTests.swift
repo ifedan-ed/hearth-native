@@ -67,6 +67,41 @@ struct NotesListTests {
         #expect(model.count == 1)
     }
 
+    @Test func listsComingIntoViewAskHearthOnceWhileItsAnswerIsFresh() async {
+        let core = FakeCore()
+        let model = NotesModel(core: core)
+        var now = ContinuousClock.now
+        model.clock = { now }
+        let asked = { core.calls.filter { $0 == "notes refresh" }.count }
+        await model.refreshIfStale()
+        await model.refreshIfStale()
+        #expect(asked() == 1)
+        // Pulled down: always asked.
+        await model.refresh()
+        #expect(asked() == 2)
+        // Its answer grown old: asked again.
+        now += NotesModel.fresh + .seconds(1)
+        await model.refreshIfStale()
+        #expect(asked() == 3)
+        // Two asking at once make one request.
+        async let a: Void = model.refresh()
+        async let b: Void = model.refresh()
+        _ = await (a, b)
+        #expect(asked() == 4)
+    }
+
+    @Test func aNewNoteGoesIntoTheFolderShown() async {
+        let core = FakeCore()
+        let model = NotesModel(core: core)
+        #expect(model.section(for: .all) == nil)
+        if let book = model.books.first, let first = book.sections.first {
+            #expect(model.section(for: .notebook(book.id)) == first.id)
+            #expect(model.section(for: .section(first.id)) == first.id)
+        }
+        // A folder that is gone: the core's choice.
+        #expect(model.section(for: .section(-99)) == nil)
+    }
+
     @Test func pinAndMoveAreAskedOfTheCore() async {
         let core = FakeCore()
         let model = NotesModel(core: core)

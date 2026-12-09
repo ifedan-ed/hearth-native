@@ -47,12 +47,13 @@ struct NotesList: View {
             .overlay { if notes.count == 0 && searching == false { empty } }
             .refreshable { await notes.refresh() }
             .onAppear { notes.show(scope) }
-            .task(id: scope) { await notes.refresh() }
-            .confirmationDialog("Delete note", isPresented: deleting) {
-                Button("Delete", role: .destructive) {
-                    if let id = deleteAsked { Task { await notes.delete(id) } }
-                }
-                .accessibilityIdentifier("notes.delete.confirm")
+            .task(id: scope) { await notes.refreshIfStale() }
+            // The note asked about is handed to the dialog: read from the
+            // state in the button's action it was already nil (the dialog
+            // clears it as it closes), and nothing was deleted.
+            .confirmationDialog("Delete note", isPresented: deleting, presenting: deleteAsked) { id in
+                Button("Delete", role: .destructive) { Task { await notes.delete(id) } }
+                    .accessibilityIdentifier("notes.delete.confirm")
             }
             .sheet(item: movingItem) { item in
                 MoveNoteSheet(notes: notes) { section in Task { await notes.move(item.id, to: section) } }
@@ -181,7 +182,7 @@ struct NotesList: View {
 
     private var compose: some View {
         NewNoteButton {
-            Task { if let id = await notes.newNote() { open(id, true) } }
+            Task { if let id = await notes.newNote(section: notes.section(for: scope)) { open(id, true) } }
         }
     }
 
@@ -289,7 +290,7 @@ struct NotesFolders: View {
                     .accessibilityIdentifier("notes.folders.new")
             }
         }
-        .task { await notes.refresh() }
+        .task { await notes.refreshIfStale() }
         .accessibilityIdentifier("notes.folders")
     }
 

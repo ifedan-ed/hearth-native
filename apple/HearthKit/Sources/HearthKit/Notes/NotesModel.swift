@@ -77,6 +77,11 @@ public final class NotesModel {
     @ObservationIgnored private var rows: [NoteRow] = []
     @ObservationIgnored private var listening: Task<Void, Never>?
     @ObservationIgnored private var asking: Task<Void, Never>?
+    /// The refresh under way, and when Hearth last answered one.
+    @ObservationIgnored private var refreshing: Task<Void, Never>?
+    @ObservationIgnored private var refreshedAt: ContinuousClock.Instant?
+    /// The clock ``fresh`` is measured on (moved by hand in tests).
+    @ObservationIgnored var clock: () -> ContinuousClock.Instant = { ContinuousClock.now }
     /// The system's search, kept in step with the device's notes (nil:
     /// none, as in tests).
     @ObservationIgnored private var index: NotesIndexSync?
@@ -162,19 +167,57 @@ public final class NotesModel {
         groups = Self.grouped(rows, format)
     }
 
+    /// How long Hearth's answer stands before a list coming into view
+    /// asks again. A refresh reads the notebooks and every section's
+    /// pages (a request per section): asked on every list shown, a
+    /// person with many sections sent hundreds of requests by walking
+    /// through their folders.
+    public static let fresh: Duration = .seconds(30)
+
     /// Brings Notes up to date with Hearth; the lists follow by the core's
-    /// event.
+    /// event. Asked while a refresh is under way, it waits for that one
+    /// (the list and the folders both ask as they appear).
     public func refresh() async {
+        if let under = refreshing {
+            await under.value
+            return
+        }
+        let task = Task { await self.refreshNow() }
+        refreshing = task
+        await task.value
+        refreshing = nil
+    }
+
+    /// A list or the folders came into view: Hearth is asked unless its
+    /// answer is newer than ``fresh`` (pulling the list down always asks).
+    public func refreshIfStale() async {
+        if let at = refreshedAt, clock() - at < Self.fresh { return }
+        await refresh()
+    }
+
+    private func refreshNow() async {
         status = .refreshing
         do {
             try await core.notesRefresh()
             status = .idle
+            refreshedAt = clock()
         } catch CoreError.Offline {
             status = .offline
         } catch {
             status = .failed(CoreErrors.message(error))
         }
         reloadBooks()
+    }
+
+    /// The section a new note made in a list goes into: the section
+    /// shown, a notebook's first section, or nil in All Notes (the core
+    /// chooses: the last one used).
+    public func section(for scope: NotesScope) -> Int64? {
+        switch current(scope) {
+        case .all: nil
+        case .notebook(let id): books.first { $0.id == id }?.sections.first?.id
+        case .section(let id): id
+        }
     }
 
     /// The notebooks again from the device. Set only when they changed:
