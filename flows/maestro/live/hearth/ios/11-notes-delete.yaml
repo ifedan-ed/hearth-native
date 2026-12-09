@@ -3,15 +3,8 @@ appId: com.danvics.hearth
 ---
 - runFlow: parts/start.yaml
 - tapOn: "Notes"
-- runFlow:
-    when:
-      notVisible:
-        id: "note.row.Second note"
-    commands:
-      - tapOn:
-          id: "notes.folders.open"
-      - tapOn:
-          id: "notes.folder.All Notes"
+- tapOn:
+    id: "notes.folder.All Notes"
 - extendedWaitUntil:
     visible:
       id: "note.row.Second note"

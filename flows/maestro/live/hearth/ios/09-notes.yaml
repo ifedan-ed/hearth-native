@@ -6,16 +6,15 @@
 appId: com.danvics.hearth
 ---
 - runFlow: parts/start.yaml
+# Notes opens on its folders, as Apple Notes does.
 - tapOn: "Notes"
 - extendedWaitUntil:
     visible:
-      id: "notes.folders.open"
+      id: "notes.folders"
     timeout: 20000
 - takeScreenshot: 01-notes-empty
 
 # Folders: a notebook, two sections in it.
-- tapOn:
-    id: "notes.folders.open"
 - extendedWaitUntil:
     visible:
       id: "notes.folders.new"
@@ -156,15 +155,8 @@ appId: com.danvics.hearth
 # From a fresh start: All Notes has it; search finds it by a word of its text.
 - runFlow: parts/start.yaml
 - tapOn: "Notes"
-- runFlow:
-    when:
-      notVisible:
-        id: "note.row.Walk note"
-    commands:
-      - tapOn:
-          id: "notes.folders.open"
-      - tapOn:
-          id: "notes.folder.All Notes"
+- tapOn:
+    id: "notes.folder.All Notes"
 - extendedWaitUntil:
     visible:
       id: "note.row.Walk note"
@@ -235,9 +227,9 @@ appId: com.danvics.hearth
       NAME: "Walk note"
       IN: "General"
 
-# The spare section renamed, then deleted.
+# The spare section renamed, then deleted (back to the folders).
 - tapOn:
-    id: "notes.folders.open"
+    id: "BackButton"
 - extendedWaitUntil:
     visible:
       id: "notes.folder.Spare"

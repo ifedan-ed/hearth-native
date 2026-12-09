@@ -97,6 +97,13 @@ appId: com.danvics.hearth
     id: "nav:notes"
 - extendedWaitUntil:
     visible:
+      id: "notes-folders-list"
+    timeout: 20000
+- takeScreenshot: ${MODE}-10b-notes-folders
+- tapOn:
+    id: "folder:all"
+- extendedWaitUntil:
+    visible:
       id: "notes-list"
     timeout: 20000
 - waitForAnimationToEnd

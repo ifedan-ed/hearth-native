@@ -4,10 +4,12 @@
 // row its bold title, its time and first words in grey and its folder;
 // search; New in the bar's trailing side before the account, where Files
 // has its New (Maintainer: no floating round button). Swipes pin and delete;
-// the context menu pins, moves, shares and deletes. The folders: every
-// note, then each notebook with its sections, with their counts; New
-// Notebook in their bar, each folder's changes in its context menu and
-// swipes (NotesFolderEdits.swift).
+// the context menu pins, moves, shares and deletes. The folders (the
+// iPhone's first screen of Notes, as Apple Notes'): every note, then each
+// notebook with its sections, with their counts; the Copilot at the bar's
+// start, New Notebook, New (into the default folder) and the account at
+// its end; each folder's changes in its context menu and swipes
+// (NotesFolderEdits.swift).
 
 import HearthCore
 import HearthKit
@@ -21,9 +23,9 @@ struct NotesList: View {
     var selection: Binding<String?>?
     /// The account's button (Settings) in the bar, on iPhone and iPad.
     var account: AccountButton?
-    /// The folders, from the bar's leading side (iPhone: the list is the
-    /// root of Notes, with no back arrow).
-    var folders: (() -> Void)?
+    /// Pushed over the folders (iPhone): the bar's start is the system's
+    /// back button, and the Copilot stays on the folders' bar.
+    var pushed = false
     /// Opens a note; `fresh` for one just made.
     let open: (_ id: String, _ fresh: Bool) -> Void
     @State private var query = ""
@@ -158,17 +160,11 @@ struct NotesList: View {
         .accessibilityIdentifier("note.row.\(row.title)")
     }
 
-    /// The bar: the folders at the start (iPhone), New and the account at
-    /// the end, as Files' bar holds New and the account.
+    /// The bar: back to the folders at the start (iPhone, the system's),
+    /// or the Copilot (iPad, the Mac); New and the account at the end, as
+    /// Files' bar holds New and the account.
     @ToolbarContentBuilder private var bar: some ToolbarContent {
-        if let folders {
-            ToolbarItem(placement: .navigation) {
-                Button(action: folders) { Image("ic_app_files") }
-                    .accessibilityLabel("Folders")
-                    .accessibilityIdentifier("notes.folders.open")
-            }
-        }
-        CopilotToolbarButton()
+        if !pushed { CopilotToolbarButton() }
         ToolbarItem(placement: .primaryAction) { compose }
         #if os(iOS)
         if let account {
@@ -244,6 +240,10 @@ struct NoteRowView: View {
 /// how many notes each holds.
 struct NotesFolders: View {
     let notes: NotesModel
+    /// The account's button (Settings) in the bar.
+    let account: AccountButton
+    /// New note: made in the default folder and opened.
+    let compose: () -> Void
     let open: (NotesScope) -> Void
     @Environment(\.colours) private var colours
 
@@ -277,11 +277,16 @@ struct NotesFolders: View {
         .navigationBarTitleDisplayMode(.large)
         #endif
         .toolbar {
+            CopilotToolbarButton()
             ToolbarItem(placement: .primaryAction) {
                 Button { notes.editing = .newNotebook } label: { Image("ic_folder_plus") }
                     .accessibilityLabel("New Notebook")
                     .accessibilityIdentifier("notes.folders.new")
             }
+            ToolbarItem(placement: .primaryAction) { NewNoteButton(action: compose) }
+            #if os(iOS)
+            SettingsButton(shown: account.shown, account: account.account)
+            #endif
         }
         .task { await notes.refreshIfStale() }
         .accessibilityIdentifier("notes.folders")

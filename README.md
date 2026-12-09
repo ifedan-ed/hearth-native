@@ -373,6 +373,11 @@ Copilot (native, over hearth-core-copilot; when the account has it):
   Calendar, contacts and tasks, Notes) and Draft replies to new mail.
 
 Notes (native, over hearth-core-notes; the same notes as Hearth's web):
+- Phones open Notes on its folders, as Apple Notes does; a folder's list
+  comes over them (the up arrow and the system's back return), a note over
+  the list. A note made from the folders or All Notes goes into the
+  default folder, Notes (made on Hearth when missing); one made inside a
+  folder goes into that folder.
 - The list: the folder's name large with how many notes it holds, the
   notes grouped (Pinned, Today, Previous 7 days, Previous 30 days, the
   months, earlier years) in rounded cards of three-line rows (title; time
@@ -703,7 +708,11 @@ iOS 26 and macOS 26, Swift 6 with strict concurrency.
   type and then on Hearth, New in the bar beside the account; swipes pin,
   move and delete; the context menu pins, moves, shares and deletes. The
   folders: every note, each notebook and its sections with their counts
-  (iPad and Mac: in the sidebar, with the list beside the open note);
+  (iPad and Mac: in the sidebar, with the list beside the open note;
+  iPhone: Notes' first screen, a folder's list pushed over it with the
+  back button and its swipe, a note over that); New from the folders or
+  All Notes makes the note in the default folder, Notes (made on Hearth
+  when missing), from inside a folder in that folder;
   New Notebook in the folders' bar (the sidebar's Notes menu on iPad and
   the Mac); each notebook's and section's context menu makes a section,
   renames, moves (a sheet of places) and deletes or leaves, after a

@@ -146,10 +146,15 @@ class NotesModel(
             is NoteScopeArg.Section -> books.flatMap { it.sections }.firstOrNull { it.id == s.id }?.name
         }
 
+    /** The phone shows its folders, no list (Notes' first screen): New
+     *  goes into the core's default folder, not the last list's. Set by
+     *  NotesPlace. */
+    var atFolders = false
+
     /** The section new notes go into from this folder (null: the core's
-     *  choice, the last one used). */
+     *  choice, the default folder Notes). */
     private val newInto: Long?
-        get() = when (val s = scope) {
+        get() = if (atFolders) null else when (val s = scope) {
             is NoteScopeArg.Section -> s.id
             // A notebook's notes: its first section.
             is NoteScopeArg.Notebook -> books.firstOrNull { it.id == s.id }?.sections?.firstOrNull()?.id

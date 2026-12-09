@@ -4,6 +4,8 @@ appId: com.danvics.hearth
 - runFlow: parts/start.yaml
 - tapOn:
     id: "nav:notes"
+- tapOn:
+    id: "folder:all"
 - extendedWaitUntil:
     visible:
       id: "note:Second note"
@@ -26,6 +28,8 @@ appId: com.danvics.hearth
 - runFlow: parts/start.yaml
 - tapOn:
     id: "nav:notes"
+- tapOn:
+    id: "folder:all"
 - extendedWaitUntil:
     visible:
       id: "note:Walk note"

@@ -6,17 +6,16 @@
 appId: com.danvics.hearth
 ---
 - runFlow: parts/start.yaml
+# Notes opens on its folders, as Apple Notes does.
 - tapOn:
     id: "nav:notes"
 - extendedWaitUntil:
     visible:
-      id: "notes-list"
+      id: "notes-folders-list"
     timeout: 20000
 - takeScreenshot: 01-notes-empty
 
 # Folders: a notebook, two sections in it.
-- tapOn:
-    id: "notes-folders"
 - extendedWaitUntil:
     visible:
       id: "notes-folders-list"
@@ -148,6 +147,8 @@ appId: com.danvics.hearth
 - runFlow: parts/start.yaml
 - tapOn:
     id: "nav:notes"
+- tapOn:
+    id: "folder:all"
 - extendedWaitUntil:
     visible:
       id: "note:Walk note"

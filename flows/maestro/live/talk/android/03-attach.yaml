@@ -48,9 +48,11 @@ appId: com.danvics.hearth.talk
       NAME: ${NAME_B}
       KIND: standard
       WANT: "4"
+# The picture just sent: the one below this run's file (an older run's
+# picture may stand at the top, under the bar).
 - tapOn:
     id: "picture:.*"
-    index: 0
+    below: "Phone note.txt"
 - extendedWaitUntil:
     visible:
       id: "viewer"

@@ -25,7 +25,7 @@ import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
 import com.danvics.hearth.Flows.WAIT
-import com.danvics.hearth.Flows.goTo
+import com.danvics.hearth.Flows.toAllNotes
 import com.danvics.hearth.Flows.password
 import com.danvics.hearth.Flows.until
 import org.junit.Assert.assertEquals
@@ -88,8 +88,7 @@ class NotesPasteTest {
             compose.until("login")
             compose.password("demo", "demo")
             compose.until("home")
-            compose.goTo("nav:notes")
-            compose.until("notes-list")
+            compose.toAllNotes()
             val new = if (compose.onAllNodes(hasTestTag("notes-new")).fetchSemanticsNodes().isNotEmpty()) "notes-new" else "plus"
             waitFor("new-button") {
                 if (compose.onAllNodes(hasTestTag(new)).fetchSemanticsNodes().size == 1) return@waitFor true
@@ -126,13 +125,19 @@ class NotesPasteTest {
 
             // Paste as plain text, from the field's menu: the signs stay.
             copy("# not a heading\n- not an item")
-            compose.onAllNodes(tagStarts("field:")).onLast().performTouchInput { longClick() }
             // The field's menu is the system's floating bar: found on the
-            // screen, behind its overflow when the bar is too narrow.
+            // screen, behind its overflow when the bar is too narrow. The
+            // touch is made twice at most: at the largest text the system's
+            // clipboard preview, just shown for the copy, took the first one
+            // (EAS, phone-large).
             val screen = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
             val item = By.text("Paste as plain text")
-            if (!screen.wait(Until.hasObject(item), 5_000)) screen.findObject(By.desc("More options"))?.click()
-            assertTrue("the menu offers Paste as plain text", screen.wait(Until.hasObject(item), 5_000))
+            for (attempt in 1..2) {
+                compose.onAllNodes(tagStarts("field:")).onLast().performTouchInput { longClick() }
+                if (!screen.wait(Until.hasObject(item), 5_000)) screen.findObject(By.desc("More options"))?.click()
+                if (screen.wait(Until.hasObject(item), 5_000)) break
+            }
+            assertTrue("the menu offers Paste as plain text", screen.hasObject(item))
             Device.shot("paste-menu")
             screen.findObject(item).click()
             waitFor("plain") { lineTexts().any { it?.contains("# not a heading") == true } && lineTexts().any { it?.contains("- not an item") == true } }

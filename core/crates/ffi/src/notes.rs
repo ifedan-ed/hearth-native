@@ -859,9 +859,10 @@ impl Hearth {
         self.signed_out_check(r)
     }
 
-    /// A new note: in `section` when given, else the last section used,
-    /// else the first one (a notebook and section are made on Hearth when
-    /// the person has none); a Quick Note goes into the inbox (Quick
+    /// A new note: in `section` when given (made inside a folder), else in
+    /// the default folder, Apple Notes' Notes (a section "Notes", made on
+    /// Hearth when missing; offline and missing, the first section one may
+    /// change, as the page must be on the device at once); a Quick Note goes into the inbox (Quick
     /// Notes), at once and offline too: an inbox Hearth has not made yet
     /// is made when the page goes up. Answers the page's id, on the device
     /// at once; open it with `notes_open`.
@@ -870,9 +871,15 @@ impl Hearth {
         let target = match (section, quick) {
             (Some(s), _) => s,
             (None, true) => n.inbox_now()?,
-            (None, false) => match n.default_section(None)? {
+            (None, false) => match n.notes_folder()? {
                 Some(s) => s,
-                None => self.signed_out_check(n.ensure_section(self.session.api()).await)?,
+                None => match n.ensure_notes_folder(self.session.api()).await {
+                    Ok(s) => s,
+                    Err(e) => match n.default_section(None)? {
+                        Some(s) => s,
+                        None => return self.signed_out_check(Err(e)),
+                    },
+                },
             },
         };
         Ok(n.new_page(target)?.id)

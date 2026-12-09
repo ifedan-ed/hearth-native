@@ -150,6 +150,11 @@ appId: com.danvics.hearth.talk
     commands:
       - tapOn:
           id: "selection-close"
+# (The clipboard preview of the copy goes first: it sits over the field.)
+- extendedWaitUntil:
+    notVisible:
+      id: "com.android.systemui:id/share_chip"
+    timeout: 15000
 
 # A link in a message is a link: its Open, Copy and Share on the sheet.
 - tapOn:
@@ -168,18 +173,38 @@ appId: com.danvics.hearth.talk
     timeout: 10000
 - takeScreenshot: 13-link-actions
 - tapOn: "Copy link"
+# Android's clipboard preview (bottom left, over the field) goes first:
+# a tap there shared the text instead (Quick Share opened).
+- extendedWaitUntil:
+    notVisible:
+      id: "com.android.systemui:id/share_chip"
+    timeout: 15000
 
-# Delete for everyone.
-- longPressOn: "Act on me ${RUN}"
+# Delete for everyone: a message of its own, the newest (the walk's
+# others are quoted and pinned, and older runs' stand above).
+- tapOn:
+    id: "field"
+- inputText: "Delete me ${RUN}"
+- tapOn:
+    id: "send"
+- extendedWaitUntil:
+    visible: "Delete me ${RUN}"
+    timeout: 20000
+- hideKeyboard
+- longPressOn: "Delete me ${RUN}"
+# (The sheet's last row: scrolled to.)
+- scrollUntilVisible:
+    element: "Delete for everyone"
+    direction: DOWN
 - tapOn: "Delete for everyone"
 - extendedWaitUntil:
-    notVisible: "Act on me ${RUN}"
+    notVisible: "Delete me ${RUN}"
     timeout: 20000
 - runScript:
     file: ../../api.js
     env:
       CHECK: talk-refers
       NAME: ${NAME_B}
-      TEXT: "Act on me ${RUN}"
+      TEXT: "Delete me ${RUN}"
       WANT: "1"
 - takeScreenshot: 14-deleted

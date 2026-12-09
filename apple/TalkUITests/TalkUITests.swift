@@ -491,7 +491,16 @@ final class TalkUITests: XCTestCase {
     /// chat. Through the core, on the stand-in; reset after (the other
     /// tests start from one chat with Ben).
     func testTwoDirectChatsWithOnePerson() async throws {
-        addTeardownBlock { [self] in _ = try? await standin("/standin/reset") }
+        // (The stand-in reset with the address alone: the block may not
+        // hold the test case.)
+        let reset = URL(string: env["HN_STANDIN_ORIGIN"]! + "/standin/reset")!
+        addTeardownBlock {
+            var r = URLRequest(url: reset)
+            r.httpMethod = "POST"
+            r.httpBody = Data("{}".utf8)
+            r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            _ = try? await URLSession.shared.data(for: r)
+        }
         launch(reset: true, samples: false)
         wait("signin.login")
         type("signin.login", "demo")

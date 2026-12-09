@@ -22,7 +22,7 @@ import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeRight
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.danvics.hearth.Flows.WAIT
-import com.danvics.hearth.Flows.goTo
+import com.danvics.hearth.Flows.toAllNotes
 import com.danvics.hearth.Flows.password
 import com.danvics.hearth.Flows.until
 import com.danvics.hearth.app.Timings
@@ -72,8 +72,7 @@ class NotesFlowTest {
             compose.until("login")
             compose.password("demo", "demo")
             compose.until("home")
-            compose.goTo("nav:notes")
-            compose.until("notes-list")
+            compose.toAllNotes()
             compose.note("Groceries")
             compose.waitForIdle()
             Device.shot("notes-list")

@@ -23,6 +23,13 @@ struct PlaceView: View {
         // The trash is Hearth's own list, not one of the device's.
         if model.place == .trash {
             TrashList(trash: files.trash)
+                .toolbar {
+                    // Where this view has its own bar (the iPad's and the
+                    // Mac's sidebar); the phones' is FilesToolbar's.
+                    if ownToolbar && !files.trash.items.isEmpty {
+                        ToolbarItem(placement: .primaryAction) { TrashMenu(trash: files.trash) }
+                    }
+                }
         } else {
             list
         }

@@ -7,10 +7,8 @@ appId: com.danvics.hearth
     id: "nav:notes"
 - extendedWaitUntil:
     visible:
-      id: "notes-list"
+      id: "notes-folders-list"
     timeout: 20000
-- tapOn:
-    id: "notes-folders"
 - extendedWaitUntil:
     visible:
       id: "folder:Trips"

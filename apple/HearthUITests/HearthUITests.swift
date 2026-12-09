@@ -295,10 +295,9 @@ final class HearthUITests: XCTestCase {
         shot("notes", "01-list")
         #if os(iOS)
         if !split {
-            // The folders, from the bar's start: every note, the notebooks'
-            // sections; choosing one makes it the list.
-            tap("notes.folders.open")
-            wait("notes.folders")
+            // Back to the folders (Notes' first screen): every note, the
+            // notebooks' sections; choosing one pushes its list.
+            toFolders()
             shot("notes", "02-folders")
             folderChanges()
             // The deletion left the list scrolled to its end (the largest
@@ -596,6 +595,45 @@ final class HearthUITests: XCTestCase {
     }
     #endif
 
+    /// iPhone's Notes as Apple Notes': the folders are its first screen;
+    /// a folder pushes its list with a back button named Folders; a note
+    /// pushes over the list; the back button and the edge swipe step back
+    /// one level each.
+    func testNotesFoldersFirst() throws {
+        try requireStandin()
+        #if os(iOS)
+        try XCTSkipIf(split, "the phone's stack")
+        launch(reset: true)
+        signIn("demo", "demo")
+        wait("home")
+        app.tabBars.buttons["Notes"].tap()
+        wait("notes.folders")
+        XCTAssertFalse(element("notes.list").exists, "Notes opened on a list, not the folders")
+        shot("notes-nav", "01-folders")
+        revealBelowBar("notes.folder.Travel")
+        tap("notes.folder.Travel")
+        wait("note.row.Weekend in Lisbon")
+        XCTAssertTrue(app.navigationBars.buttons["Folders"].firstMatch.exists, "the list has no back button to Folders")
+        XCTAssertFalse(element("notes.folders.open").exists, "the old folders button is still on the list")
+        shot("notes-nav", "02-folder")
+        toFolders()
+        revealBelowBar("notes.folder.Travel")
+        tap("notes.folder.Travel")
+        tap("note.row.Weekend in Lisbon")
+        wait("note.text")
+        shot("notes-nav", "03-note")
+        // The edge swipe: back to the folder's list.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.5))
+            .press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)))
+        wait("note.row.Weekend in Lisbon")
+        // And the folders, by the same swipe.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.5))
+            .press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)))
+        wait("notes.folders")
+        shot("notes-nav", "04-back-to-folders")
+        #endif
+    }
+
     /// Notes' list against Hearth (iPhone): idle, it asks Hearth nothing
     /// more; a folder opened again soon after is drawn from the device; a
     /// note made in a folder is in that folder at once and on Hearth; a
@@ -615,8 +653,7 @@ final class HearthUITests: XCTestCase {
         let listed = asked("GET /api/v1/notes/sections")
         XCTAssertGreaterThan(listed, 0, "the lists were read once")
         // A folder: its list from the device, Hearth not asked again so soon.
-        tap("notes.folders.open")
-        wait("notes.folders")
+        toFolders()
         tap("notes.folder.Travel")
         // Waited for where it is: scrolling the list to look for it would
         // pull it down, which asks Hearth as a person's pull does.
@@ -1584,6 +1621,11 @@ final class HearthUITests: XCTestCase {
         // The bar's one place for Empty Trash: its "⋯" menu, where the other
         // places have Sort (it stood as a bin opposite the places menu's).
         XCTAssertFalse(element("trash.empty").exists, "Empty Trash is on the bar itself")
+        // In Sort's spot: before the account, as on the other places' bars.
+        let account = element("settings.open")
+        if account.exists {
+            XCTAssertLessThan(element("trash.more").frame.minX, account.frame.minX, "the \"⋯\" comes after the account")
+        }
         tap("trash.more")
         wait("trash.empty")
         shot("trash", "03b-more")
@@ -3340,13 +3382,25 @@ final class HearthUITests: XCTestCase {
         element(id).value as? String ?? ""
     }
 
+    /// Notes' All Notes list. On iPhone Notes opens on the folders, as
+    /// Apple Notes does; All Notes is pushed from there.
     private func toNotes() {
         if split {
             sidebar("nav.notes")
         } else {
             app.tabBars.buttons["Notes"].tap()
+            wait("notes.folders")
+            revealBelowBar("notes.folder.All Notes")
+            tap("notes.folder.All Notes")
         }
         wait("notes.list")
+    }
+
+    /// Back from a folder's list to the folders (iPhone): the system's
+    /// back button at the bar's start.
+    private func toFolders() {
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        wait("notes.folders")
     }
 
     private func home() {

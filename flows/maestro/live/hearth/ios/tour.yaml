@@ -68,8 +68,15 @@ appId: com.danvics.hearth
 
 - runFlow: parts/start.yaml
 - tapOn: "Notes"
+- extendedWaitUntil:
+    visible:
+      id: "notes.folders"
+    timeout: 20000
+- takeScreenshot: ${MODE}-09-notes-folders
+- tapOn:
+    id: "notes.folder.All Notes"
 - waitForAnimationToEnd
-- takeScreenshot: ${MODE}-09-notes
+- takeScreenshot: ${MODE}-09b-notes
 - runFlow:
     when:
       visible:
@@ -85,8 +92,11 @@ appId: com.danvics.hearth
       - tapOn:
           id: "BackButton"
 - tapOn:
-    id: "notes.folders.open"
-- waitForAnimationToEnd
+    id: "BackButton"
+- extendedWaitUntil:
+    visible:
+      id: "notes.folders"
+    timeout: 15000
 - takeScreenshot: ${MODE}-11-notes-folders
 
 - runFlow: parts/start.yaml

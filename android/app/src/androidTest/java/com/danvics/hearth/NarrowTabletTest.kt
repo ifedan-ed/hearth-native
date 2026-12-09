@@ -7,6 +7,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.danvics.hearth.Flows.goTo
+import com.danvics.hearth.Flows.toAllNotes
 import com.danvics.hearth.Flows.password
 import com.danvics.hearth.Flows.row
 import com.danvics.hearth.Flows.until
@@ -60,8 +61,7 @@ class NarrowTabletTest {
             assertTrue("Files' rows are $list of $root px wide", list > root * 0.75f)
             Device.shot("narrow-files")
 
-            compose.goTo("nav:notes")
-            compose.until("notes-list")
+            compose.toAllNotes()
             assertTrue("Notes shows one pane", !shown("notes-panes"))
             Device.shot("narrow-notes")
 

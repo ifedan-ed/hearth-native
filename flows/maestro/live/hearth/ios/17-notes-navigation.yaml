@@ -1,0 +1,89 @@
+# Notes as Apple Notes: the folders first; a folder pushes its list with
+# the back button to the folders; a note pushes over the list; back, back.
+appId: com.danvics.hearth
+---
+- runFlow: parts/start.yaml
+- tapOn: "Notes"
+- extendedWaitUntil:
+    visible:
+      id: "notes.folders"
+    timeout: 20000
+- assertNotVisible:
+    id: "notes.list"
+- takeScreenshot: 01-folders
+- tapOn:
+    id: "notes.folder.All Notes"
+- extendedWaitUntil:
+    visible:
+      id: "notes.list"
+    timeout: 20000
+- assertVisible:
+    id: "BackButton"
+- takeScreenshot: 02-folder
+- tapOn:
+    id: "BackButton"
+- extendedWaitUntil:
+    visible:
+      id: "notes.folders"
+    timeout: 15000
+- takeScreenshot: 03-back-to-folders
+- tapOn:
+    id: "notes.folder.All Notes"
+- extendedWaitUntil:
+    visible:
+      id: "note\\.row\\..*"
+    timeout: 30000
+- tapOn:
+    id: "note\\.row\\..*"
+    index: 0
+- extendedWaitUntil:
+    visible:
+      id: "note.text"
+    timeout: 20000
+- takeScreenshot: 04-note
+- tapOn:
+    id: "BackButton"
+- extendedWaitUntil:
+    visible:
+      id: "notes.list"
+    timeout: 15000
+- takeScreenshot: 05-back-to-folder
+- tapOn:
+    id: "BackButton"
+- extendedWaitUntil:
+    visible:
+      id: "notes.folders"
+    timeout: 15000
+- takeScreenshot: 06-back-to-folders
+
+# A note made from the folders goes into the default folder, Notes (made
+# when missing), and All Notes lists it.
+- tapOn:
+    id: "notes.new"
+- extendedWaitUntil:
+    visible:
+      id: "note.text"
+    timeout: 20000
+- inputText: "Folder note"
+- tapOn:
+    id: "note.done"
+    optional: true
+- tapOn:
+    id: "BackButton"
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: note-in
+      NAME: "Folder note"
+      IN: "Notes"
+- extendedWaitUntil:
+    visible:
+      id: "notes.folders"
+    timeout: 15000
+- tapOn:
+    id: "notes.folder.All Notes"
+- extendedWaitUntil:
+    visible:
+      id: "note.row.Folder note"
+    timeout: 20000
+- takeScreenshot: 07-made-from-folders

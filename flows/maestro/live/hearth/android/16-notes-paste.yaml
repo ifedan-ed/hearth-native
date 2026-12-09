@@ -33,7 +33,7 @@ appId: com.danvics.hearth
     id: "nav:notes"
 - extendedWaitUntil:
     visible:
-      id: "notes-list"
+      id: "notes-folders-list"
     timeout: 20000
 - tapOn:
     id: "plus"
@@ -69,6 +69,20 @@ appId: com.danvics.hearth
     commands:
       - tapOn:
           id: "note-back"
+# Made from the folders: it went into the default folder, Notes, and
+# All Notes lists it.
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: note-in
+      NAME: "Pasted table"
+      IN: "Notes"
+- extendedWaitUntil:
+    visible:
+      id: "notes-folders-list"
+    timeout: 15000
+- tapOn:
+    id: "folder:all"
 - extendedWaitUntil:
     visible:
       id: "note:Pasted table"

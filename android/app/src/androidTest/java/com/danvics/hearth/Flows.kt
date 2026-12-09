@@ -92,6 +92,19 @@ object Flows {
         onNodeWithTag(tag).performClick()
     }
 
+    /** Notes' every-note list: phones open Notes on the folders (as Apple
+     *  Notes does), All Notes is pushed from there; tablets show the list
+     *  at once. */
+    fun ComposeTestRule.toAllNotes() {
+        goTo("nav:notes")
+        waitUntil(WAIT) {
+            onAllNodes(hasTestTag("notes-list")).fetchSemanticsNodes().isNotEmpty() ||
+                onAllNodes(hasTestTag("folder:all")).fetchSemanticsNodes().isNotEmpty()
+        }
+        if (onAllNodes(hasTestTag("notes-list")).fetchSemanticsNodes().isEmpty()) onNodeWithTag("folder:all").performClick()
+        waitUntil(WAIT) { onAllNodes(hasTestTag("notes-list")).fetchSemanticsNodes().isNotEmpty() }
+    }
+
     /** Whether the system's keyboard is shown (the input method service's own state). */
     private fun keyboardShown(): Boolean = shell("dumpsys input_method").contains("mInputShown=true")
 

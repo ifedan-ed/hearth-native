@@ -30,7 +30,9 @@ pub const QUICK_SECTION: &str = "Quick Notes";
 pub const INBOX_PENDING: i64 = 0;
 
 /// The notebook and section a first note goes into when the person has
-/// none at all.
+/// none at all; the section is also the default folder, Apple Notes'
+/// Notes: a note made outside a folder (from the folders or All Notes)
+/// goes into it ([`Notes::notes_folder`]).
 pub const FIRST_NOTEBOOK: &str = "Notes";
 
 /// Notes of one account.
@@ -375,7 +377,7 @@ impl Notes {
     /// The section a new note goes into: `section` when given; else the
     /// last one a note was made in, if it is still there and editable;
     /// else the first editable section. None: the person has no
-    /// editable section (one is made online by [`Notes::ensure_section`]).
+    /// editable section (the default folder is made online by [`Notes::ensure_notes_folder`]).
     pub fn default_section(&self, last: Option<i64>) -> Result<Option<i64>, Error> {
         let books = self.store.note_books()?;
         let editable: HashSet<i64> = books.iter().filter(|b| b.can_edit).map(|b| b.id).collect();
@@ -387,14 +389,28 @@ impl Notes {
         Ok(sections.iter().find(|s| editable.contains(&s.book)).map(|s| s.id))
     }
 
-    /// Makes a notebook and a section to hold a first note on Hearth.
+    /// The default folder on the device: a section named [`FIRST_NOTEBOOK`]
+    /// in a notebook of one's own one may change, the notebook of that
+    /// name first. None when there is none yet.
+    pub fn notes_folder(&self) -> Result<Option<i64>, Error> {
+        Ok(notes_folder_in(&self.store.note_books()?, &self.store.note_sections()?))
+    }
+
+    /// The default folder, made on Hearth when missing: Hearth's notebooks
+    /// read first (the device may not know them yet); then a section
+    /// [`FIRST_NOTEBOOK`] in the notebook of that name, or both made.
     /// Answers the section.
-    pub async fn ensure_section(&self, api: &Client) -> Result<i64, Error> {
-        if let Some(s) = self.default_section(None)? {
+    pub async fn ensure_notes_folder(&self, api: &Client) -> Result<i64, Error> {
+        if let Some(s) = self.notes_folder()? {
             return Ok(s);
         }
-        let book = match own_book(&self.store)? {
-            Some(b) => b,
+        self.refresh(api).await?;
+        if let Some(s) = self.notes_folder()? {
+            return Ok(s);
+        }
+        let books = self.store.note_books()?;
+        let book = match books.iter().find(|b| own_and_editable(b) && b.name == FIRST_NOTEBOOK) {
+            Some(b) => b.id,
             None => api.notes_notebook_create(&types::NNameBodyBody { name: FIRST_NOTEBOOK.into() }).await?.id,
         };
         let s = api.notes_section_create(book, &types::NSectionCreateInputBody { name: FIRST_NOTEBOOK.into() }).await?;
@@ -651,6 +667,21 @@ impl Notes {
 }
 
 /// One's own first notebook one may change, if the device knows one.
+/// A notebook of one's own that one may change.
+fn own_and_editable(b: &NoteBook) -> bool {
+    !b.shared && b.can_edit
+}
+
+/// The default folder among `books` and `sections`: a section named
+/// [`FIRST_NOTEBOOK`] in a notebook of one's own one may change, the one
+/// in the notebook of that name first, else the first such.
+fn notes_folder_in(books: &[NoteBook], sections: &[NoteSection]) -> Option<i64> {
+    let own: HashMap<i64, &NoteBook> = books.iter().filter(|b| own_and_editable(b)).map(|b| (b.id, b)).collect();
+    let all: Vec<&NoteSection> =
+        sections.iter().filter(|s| s.name == FIRST_NOTEBOOK && own.contains_key(&s.book)).collect();
+    all.iter().find(|s| own[&s.book].name == FIRST_NOTEBOOK).or(all.first()).map(|s| s.id)
+}
+
 fn own_book(store: &Store) -> Result<Option<i64>, Error> {
     Ok(store.note_books()?.into_iter().find(|b| !b.shared && b.can_edit).map(|b| b.id))
 }
@@ -765,4 +796,31 @@ async fn join_all<F: std::future::Future>(fs: Vec<F>) -> Vec<F::Output> {
     })
     .await;
     out.into_iter().map(|o| o.expect("every future finished")).collect()
+}
+
+#[cfg(test)]
+mod notes_folder_tests {
+    use super::*;
+
+    fn book(id: i64, name: &str, shared: bool, can_edit: bool) -> NoteBook {
+        NoteBook { id, name: name.into(), color: String::new(), path: String::new(), shared, owner: String::new(), can_edit }
+    }
+
+    fn section(id: i64, book: i64, name: &str) -> NoteSection {
+        NoteSection { id, book, name: name.into(), color: String::new() }
+    }
+
+    /// The Notes section of the Notes notebook comes first; a Notes
+    /// section elsewhere of one's own will do; none in a shared or read-only
+    /// notebook, and none at all when there is no Notes section.
+    #[test]
+    fn the_default_folder_is_the_notes_section() {
+        let books = [book(1, "Work", false, true), book(2, "Notes", false, true), book(3, "Team", true, true)];
+        let sections = [section(10, 1, "Notes"), section(11, 1, "Ideas"), section(20, 2, "Notes"), section(30, 3, "Notes")];
+        assert_eq!(notes_folder_in(&books, &sections), Some(20));
+        assert_eq!(notes_folder_in(&books, &sections[..2]), Some(10));
+        assert_eq!(notes_folder_in(&books, &[section(11, 1, "Ideas"), section(30, 3, "Notes")]), None);
+        let read_only = [book(4, "Notes", false, false)];
+        assert_eq!(notes_folder_in(&read_only, &[section(40, 4, "Notes")]), None);
+    }
 }

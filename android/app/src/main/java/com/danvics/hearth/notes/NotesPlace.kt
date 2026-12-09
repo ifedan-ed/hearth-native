@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -29,9 +30,9 @@ import com.danvics.hearth.ui.EmptyState
 private val THREE_PANES = 1100.dp
 
 /**
- * Notes, native (docs/plans/native-everything.md, section 4). Phones: the
- * list, the folders over it, the note over both (the shell's foot hides
- * under a note). Tablets: the list and the note side by side, with the
+ * Notes, native (docs/plans/native-everything.md, section 4). Phones, as
+ * Apple Notes: the folders first, a folder's list over them, the note
+ * over the list (the shell's foot hides under a note). Tablets: the list and the note side by side, with the
  * folders as a third pane when there is room (Apple Notes on an iPad).
  * A tablet too narrow for two panes ([wide] false, [ownNew] true) is
  * laid out as a phone, with the list's own New button since the shell
@@ -51,20 +52,26 @@ fun NotesPlace(
     var folders by rememberSaveable { mutableStateOf(false) }
     val open = model.open
     if (!wide) {
+        // As Apple Notes: the folders first; a folder's list over them,
+        // with the up arrow and the system's back to return; a note over
+        // the list (or over the folders, when made from there).
+        var listed by rememberSaveable { mutableStateOf(false) }
+        SideEffect { model.atFolders = !listed }
         when {
             open != null -> key(model.opened) {
                 NoteEditorScreen(model, events, open, model.fresh == open, onBack = { model.openNote(null) }, onProblem = onProblem)
             }
-            folders -> {
-                BackHandler { folders = false }
-                FoldersList(model, onPick = { s -> model.show(s); folders = false }, onBack = { folders = false }, account = account)
+            listed -> {
+                BackHandler { listed = false }
+                NotesList(model, null, onFolders = { listed = false }, bottom = bottom, account = account, onProblem = onProblem, onNew = if (ownNew) ({ model.newNote() }) else null)
             }
             else -> {
-                NotesList(model, null, onFolders = { folders = true }, bottom = bottom, account = account, onProblem = onProblem, onNew = if (ownNew) ({ model.newNote() }) else null)
+                FoldersList(model, onPick = { s -> model.show(s); listed = true }, onBack = null, account = account, root = true, onNew = if (ownNew) ({ model.newNote() }) else null)
             }
         }
         return
     }
+    SideEffect { model.atFolders = false }
     BoxWithConstraints(Modifier.fillMaxSize().testTag("notes-panes")) {
         val three = maxWidth >= THREE_PANES
         Row(Modifier.fillMaxSize()) {

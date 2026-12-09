@@ -29,6 +29,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -333,18 +337,22 @@ private fun FolderRow(
     )
 }
 
-/** A name asked for: its field, Save and Cancel. */
+/** A name asked for: its field (taken, the old name selected, so typing
+ *  replaces it, as the iPhone's rename does; it had no caret, and words
+ *  typed went in before the old name), Save and Cancel. */
 @Composable
 private fun NameDialog(title: Int, initial: String, onDismiss: () -> Unit, onSave: (String) -> Unit) {
-    var name by remember { mutableStateOf(initial) }
+    var name by remember { mutableStateOf(TextFieldValue(initial, TextRange(0, initial.length))) }
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { focus.requestFocus() }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(title)) },
         text = {
             OutlinedTextField(name, { name = it }, label = { Text(stringResource(R.string.copilot_name)) }, singleLine = true,
-                modifier = Modifier.testTag("copilot-name"))
+                modifier = Modifier.focusRequester(focus).testTag("copilot-name"))
         },
-        confirmButton = { TextButton(onClick = { onSave(name) }, enabled = name.isNotBlank(), modifier = Modifier.testTag("copilot-name-save")) { Text(stringResource(R.string.save)) } },
+        confirmButton = { TextButton(onClick = { onSave(name.text) }, enabled = name.text.isNotBlank(), modifier = Modifier.testTag("copilot-name-save")) { Text(stringResource(R.string.save)) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(SharedR.string.cancel)) } },
     )
 }
