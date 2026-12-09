@@ -131,7 +131,10 @@ final class TalkUITests: XCTestCase {
         XCTAssertTrue(eventually(timeout: 5) { keyboardShown() }, "the keyboard came up")
         aboveComposer(newest, "with the keyboard up")
         shot("links", "02-keyboard")
+        // Lowering the keyboard drags the chat down a little; back at
+        // its foot, the newest message is above the composer again.
         lowerKeyboard()
+        app.swipeUp()
         aboveComposer(newest, "with the keyboard down again")
 
         // Every bubble within the screen's width; the tracking link takes

@@ -131,12 +131,30 @@ struct MessageView: View {
     private var words: AttributedString {
         var out = AttributedString()
         for part in item.parts {
-            var run = AttributedString(part.text)
+            var run = AttributedString(Self.breakable(part.text))
             if let url = part.link?.url {
                 run.link = url
                 if own { run.underlineStyle = .single }
             }
             out += run
+        }
+        return out
+    }
+
+    /// A word longer than this may break after any of its letters.
+    private static let longWord = 24
+
+    /// `text` with a zero-width space after each letter of its long words
+    /// (an address, a key), so a line breaks inside them where it ends.
+    /// Text alone breaks such a word with a hyphen, which reads as part
+    /// of an address. Only the drawing has them: copying takes the
+    /// message's own text.
+    private static func breakable(_ text: String) -> String {
+        var out = ""
+        for word in text.split(omittingEmptySubsequences: false, whereSeparator: \.isWhitespace) {
+            let end = word.endIndex < text.endIndex ? String(text[word.endIndex]) : ""
+            out += word.count > longWord ? word.map(String.init).joined(separator: "\u{200B}") : String(word)
+            out += end
         }
         return out
     }
