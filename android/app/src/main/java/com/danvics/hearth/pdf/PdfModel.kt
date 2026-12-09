@@ -18,6 +18,8 @@ import com.danvics.hearth.core.PdfException
 import com.danvics.hearth.core.PdfFieldInput
 import com.danvics.hearth.core.PdfFieldKind
 import com.danvics.hearth.core.PdfFieldValue
+import com.danvics.hearth.core.PdfLink
+import com.danvics.hearth.core.PdfLinkGo
 import com.danvics.hearth.core.PdfFormField
 import com.danvics.hearth.core.PdfGlyphRange
 import com.danvics.hearth.core.PdfHit
@@ -96,6 +98,9 @@ class PdfModel(
 
     var outline by mutableStateOf<List<PdfOutlineEntry>>(emptyList())
         private set
+    /** Each page's links a tap follows (a place in the file, the web or
+     *  mail), read once at open. */
+    private var links: List<List<PdfLink>> = emptyList()
     var fields by mutableStateOf<List<PdfFormField>>(emptyList())
         private set
     var canUndo by mutableStateOf(false)
@@ -194,10 +199,12 @@ class PdfModel(
     /** The document opened: its pages laid out, drawn from [file]. */
     private suspend fun show(opened: PdfDocument, file: File) {
         val (s, o, f, xfa) = withContext(worker) { Quad(opened.pageSizes(), opened.outline(), opened.formFields(), opened.isXfa()) }
+        val l = withContext(worker) { s.indices.map { opened.links(it.toUInt()) } }
         doc?.close()
         doc = opened
         sizes = s
         outline = o
+        links = l
         fields = f
         mayEdit = entry.perms.toInt() and 2 != 0 && !xfa
         shown = file
@@ -297,6 +304,11 @@ class PdfModel(
     fun fieldAt(page: Int, at: PdfPoint): Int? = fieldOrder.indexOfFirst { f ->
         f.widgets.any { w -> w.page.toInt() == page && at.x in w.rect.x0..w.rect.x1 && at.y in w.rect.y0..w.rect.y1 }
     }.takeIf { it >= 0 }
+
+    /** Where the link under [at] on [page] goes, or null for none. */
+    fun linkAt(page: Int, at: PdfPoint): PdfLinkGo? = links.getOrNull(page)?.firstOrNull { l ->
+        at.x in l.rect.x0..l.rect.x1 && at.y in l.rect.y0..l.rect.y1
+    }?.go
 
     /** Fills the field [name] with [input] (one undoable step). */
     fun fill(name: String, input: PdfFieldInput) = edit { it.fill(listOf(PdfFieldValue(name, input))) }

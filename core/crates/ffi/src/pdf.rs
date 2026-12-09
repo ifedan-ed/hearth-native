@@ -359,6 +359,34 @@ pub struct PdfOutlineEntry {
     pub top: Option<f64>,
 }
 
+/// Where a link on a page goes.
+#[derive(Debug, Clone, PartialEq, uniffi::Enum)]
+pub enum PdfLinkGo {
+    /// A page of this document (from 0) and how far down it, in points,
+    /// when the link says.
+    Page {
+        /// The page, from 0.
+        page: u32,
+        /// How far down it, in points.
+        top: Option<f64>,
+    },
+    /// A web (http, https) or mail address.
+    Web {
+        /// The address.
+        url: String,
+    },
+}
+
+/// A link on a page: its box in view space and where it goes. Only links
+/// to a place in the file, the web or mail are listed.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct PdfLink {
+    /// Its box in view space.
+    pub rect: PdfRect,
+    /// Where it goes.
+    pub go: PdfLinkGo,
+}
+
 /// A comment in the file.
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct PdfComment {
@@ -647,6 +675,21 @@ impl PdfDocument {
             .outline()
             .iter()
             .map(|e| PdfOutlineEntry { title: e.title.clone(), depth: e.depth, page: e.page, top: e.top })
+            .collect()
+    }
+
+    /// The links on `page` (from 0) a tap follows.
+    pub fn links(&self, page: u32) -> Vec<PdfLink> {
+        self.pdf()
+            .links_on(page)
+            .into_iter()
+            .map(|l| PdfLink {
+                rect: PdfRect { x0: l.rect[0], y0: l.rect[1], x1: l.rect[2], y1: l.rect[3] },
+                go: match l.go {
+                    pdf::LinkGo::Page { page, top } => PdfLinkGo::Page { page, top },
+                    pdf::LinkGo::Web(url) => PdfLinkGo::Web { url },
+                },
+            })
             .collect()
     }
 

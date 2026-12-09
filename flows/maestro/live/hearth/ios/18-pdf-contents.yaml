@@ -1,0 +1,50 @@
+# A PDF's link followed and Back to where it was; its Contents: the
+# button, the tree filtered, an entry tapped.
+appId: com.danvics.hearth
+---
+- runFlow: parts/walk-folder.yaml
+- runFlow:
+    file: parts/find.yaml
+    env:
+      ID: "file.Guide.pdf"
+- tapOn:
+    id: "file.Guide.pdf"
+- extendedWaitUntil:
+    visible:
+      id: "pdf.screen"
+    timeout: 60000
+- waitForAnimationToEnd
+- takeScreenshot: 01-guide
+# The link on the first page ("Go to Lighthouse"), where it is drawn.
+- tapOn:
+    point: "30%,26%"
+- extendedWaitUntil:
+    visible:
+      id: "pdf.back"
+    timeout: 15000
+- assertVisible: "3 of 3"
+- takeScreenshot: 02-link-followed
+- tapOn:
+    id: "pdf.back"
+- extendedWaitUntil:
+    visible: "1 of 3"
+    timeout: 15000
+- takeScreenshot: 03-back
+# Contents: filtered, an entry tapped.
+- tapOn:
+    id: "pdf.outline"
+- extendedWaitUntil:
+    visible: "Market"
+    timeout: 15000
+- takeScreenshot: 04-contents
+- tapOn: "Filter"
+- inputText: "light"
+- extendedWaitUntil:
+    notVisible: "Market"
+    timeout: 10000
+- takeScreenshot: 05-filtered
+- tapOn: "Lighthouse"
+- extendedWaitUntil:
+    visible: "3 of 3"
+    timeout: 15000
+- takeScreenshot: 06-entry-opened

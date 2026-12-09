@@ -133,6 +133,50 @@ def pdf(pages):
     return bytes(out)
 
 
+def guide_pdf(chapters):
+    """A PDF of one page per (title, words) chapter, with its contents (an
+    outline of the titles) and, on the first page, a link to the last."""
+    n = len(chapters)
+    # Object numbers: font 1; per page its content and page; pages, the
+    # link, the outline and its items, the catalog.
+    font = 1
+    content = [2 + 2 * i for i in range(n)]
+    page = [3 + 2 * i for i in range(n)]
+    pages = 2 + 2 * n
+    link = pages + 1
+    outline = link + 1
+    items = [outline + 1 + i for i in range(n)]
+    catalog = items[-1] + 1
+    bodies = {font: b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"}
+    for i, (title, words) in enumerate(chapters):
+        text = f"BT /F1 24 Tf 72 720 Td ({title}) Tj ET BT /F1 14 Tf 72 680 Td ({words}) Tj ET"
+        if i == 0:
+            text += f" BT /F1 14 Tf 72 620 Td (Go to {chapters[-1][0]}) Tj ET"
+        stream = text.encode()
+        bodies[content[i]] = b"<< /Length %d >>\nstream\n" % len(stream) + stream + b"\nendstream"
+        annots = b" /Annots [%d 0 R]" % link if i == 0 else b""
+        bodies[page[i]] = (b"<< /Type /Page /Parent %d 0 R /MediaBox [0 0 612 792] /Contents %d 0 R"
+                           b" /Resources << /Font << /F1 %d 0 R >> >>%s >>" % (pages, content[i], font, annots))
+    bodies[pages] = b"<< /Type /Pages /Kids [" + b" ".join(b"%d 0 R" % k for k in page) + b"] /Count %d >>" % n
+    bodies[link] = b"<< /Type /Annot /Subtype /Link /Rect [66 610 320 640] /Border [0 0 0] /Dest [%d 0 R /Fit] >>" % page[-1]
+    bodies[outline] = b"<< /Type /Outlines /First %d 0 R /Last %d 0 R /Count %d >>" % (items[0], items[-1], n)
+    for i, (title, _) in enumerate(chapters):
+        near = (b" /Prev %d 0 R" % items[i - 1] if i else b"") + (b" /Next %d 0 R" % items[i + 1] if i + 1 < n else b"")
+        bodies[items[i]] = b"<< /Title (%s) /Parent %d 0 R%s /Dest [%d 0 R /Fit] >>" % (title.encode(), outline, near, page[i])
+    bodies[catalog] = b"<< /Type /Catalog /Pages %d 0 R /Outlines %d 0 R /PageMode /UseOutlines >>" % (pages, outline)
+    out = bytearray(b"%PDF-1.4\n")
+    offsets = []
+    for k in range(1, catalog + 1):
+        offsets.append(len(out))
+        out += b"%d 0 obj\n" % k + bodies[k] + b"\nendobj\n"
+    xref = len(out)
+    out += b"xref\n0 %d\n0000000000 65535 f \n" % (catalog + 1)
+    for o in offsets:
+        out += b"%010d 00000 n \n" % o
+    out += b"trailer\n<< /Size %d /Root %d 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (catalog + 1, catalog, xref)
+    return bytes(out)
+
+
 def epub(title, chapters):
     """An EPUB 3 of the chapters (title, paragraphs) given."""
     buf = io.BytesIO()
@@ -194,6 +238,9 @@ def seed(env_file):
     upload(a, "/Walk/Picture.png", png(480, 320))
     upload(a, "/Walk/Drawing.svg", SVG)
     upload(a, "/Walk/Paper.pdf", pdf(["Walk paper, page one", "Walk paper, page two"]))
+    # Contents and a link inside, for the PDF screen's Contents and Back.
+    upload(a, "/Walk/Guide.pdf", guide_pdf([("Harbour", "Ships at dawn."), ("Market", "Fruit and fish."),
+                                            ("Lighthouse", "The keeper's log.")]))
     upload(a, "/Walk/Story.epub", epub("Walk Story", [("The Harbour", [PARAGRAPH] * 30), ("The Fog", [PARAGRAPH] * 30)]))
     upload(a, "/Walk/Inner/Deep.txt", b"A file one folder down.\n")
     upload(a, "/Walk/Movable.txt", b"This file is moved by the walk.\n")
