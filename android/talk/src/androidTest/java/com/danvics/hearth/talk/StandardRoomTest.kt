@@ -105,7 +105,76 @@ class StandardRoomTest {
             if (!Shots.wide) compose.onNodeWithTag("back").performClick()
             compose.waitUntil(20_000) { marked("standard:Team") }
             Shots.shot("standard-list")
+
+            // Leaving from the chat's details is asked first; Leave then
+            // leaves, and the group is gone from the list.
+            if (!Shots.wide) {
+                compose.onNodeWithTag("row:Team").performClick()
+                compose.until("chat")
+            }
+            compose.onNodeWithTag("header-details").performClick()
+            compose.until("details")
+            compose.onNodeWithTag("details").performScrollToNode(hasTestTag("details-leave"))
+            compose.onNodeWithTag("details-leave").performClick()
+            compose.until("leave-confirm")
+            Shots.shot("standard-leave-asks")
+            compose.onNodeWithTag("leave-confirm").performClick()
+            compose.waitUntilDoesNotExist(hasTestTag("row:Team"), 20_000)
         } }
+    }
+
+    /**
+     * Two direct chats with one person (Hearth keeps one Standard and one
+     * Encrypted a pair): New chat with Standard picked, for the person the
+     * Encrypted chat is with, makes a second chat rather than opening the
+     * first; the list then marks both (the open lock, and the closed lock
+     * the Encrypted one has only beside its twin), and each row opens its
+     * own chat. The stand-in is reset after (the other tests start from
+     * one chat with Ben).
+     */
+    @Test
+    fun twoDirectChatsWithOnePersonAreToldApart() {
+        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+        ServerChoice.choose(ctx, Shots.origin)
+        try {
+            ActivityScenario.launch<TalkActivity>(Intent(ctx, TalkActivity::class.java)).use { Shots.guard("twins") {
+                compose.until("login")
+                compose.onNodeWithTag("login").performTextInput("demo")
+                compose.onNodeWithTag("password").performTextInput("demo")
+                compose.onNodeWithTag("password").performImeAction()
+                compose.until("row:Ben Okafor")
+                assertFalse("a lone Encrypted chat is not marked", marked("encrypted:Ben Okafor"))
+
+                // (The stand-in's people search names user 4 Grace Hopper;
+                // Talk knows the same person as Ben Okafor.)
+                compose.onNodeWithTag("new-chat-button").performClick()
+                compose.until("new-chat")
+                compose.onNodeWithTag("kind:standard").performClick()
+                compose.onNodeWithTag("people-search").performTextInput("gra")
+                compose.until("person:Grace Hopper")
+                compose.onNodeWithTag("person:Grace Hopper").performClick()
+                compose.until("chat")
+                compose.until("standard-mark")
+                Shots.shot("twins-standard-chat")
+
+                if (!Shots.wide) compose.onNodeWithTag("back").performClick()
+                compose.waitUntil(20_000) { marked("standard:Ben Okafor") && marked("encrypted:Ben Okafor") }
+                compose.until("row:Ben Okafor:encrypted")
+                Shots.shot("twins-list")
+
+                // Each row opens its own chat: the Encrypted one has no mark.
+                compose.onNodeWithTag("row:Ben Okafor:encrypted").performClick()
+                compose.until("chat")
+                compose.waitUntil(10_000) { compose.onAllNodesWithTag("standard-mark").fetchSemanticsNodes().isEmpty() }
+                Shots.shot("twins-encrypted-chat")
+                if (!Shots.wide) compose.onNodeWithTag("back").performClick()
+                compose.until("row:Ben Okafor")
+                compose.onNodeWithTag("row:Ben Okafor").performClick()
+                compose.until("standard-mark")
+            } }
+        } finally {
+            Shots.post("/standin/reset", "{}")
+        }
     }
 
     /**

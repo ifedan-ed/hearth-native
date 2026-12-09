@@ -60,6 +60,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.danvics.hearth.R
@@ -327,7 +328,9 @@ private fun TableCell(table: Long, cell: Cell, model: PageModel, fields: Fields,
     val styled = rememberUpdatedState(cell.styled)
     val output = remember(cell.key, type) { MarksOutput(styled, type) }
     val input = remember(cell.key) { CellInput(model, table, cell.key) }
-    val style = type.body.copy(fontSize = type.body.fontSize * 0.94f).let { if (cell.header) it.copy(fontWeight = FontWeight.SemiBold) else it }
+    // The column's alignment, as the page's file and the web draw it.
+    val align = when (cell.align) { "left" -> TextAlign.Left; "center" -> TextAlign.Center; "right" -> TextAlign.Right; else -> TextAlign.Start }
+    val style = type.body.copy(fontSize = type.body.fontSize * 0.94f, textAlign = align).let { if (cell.header) it.copy(fontWeight = FontWeight.SemiBold) else it }
     BasicTextField(
         state = state,
         modifier = modifier

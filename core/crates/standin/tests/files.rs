@@ -269,11 +269,66 @@ async fn favourites_both_ways() {
     assert!(favs.contains(&"/Budget 2026.xlsx".to_string()) && favs.contains(&"/Welcome.txt".to_string()), "{favs:?}");
     // Unmarked both ways.
     h.set_favourite("/Budget 2026.xlsx".into(), false).await.unwrap();
+    // The one unmarked here leaves the device's Favourites at once, with
+    // no reading of the list from Hearth in between.
+    let kept: Vec<String> = h
+        .list_page(FileList::Favourites, Some(FileSort::BY_NAME), 0, h.list_count(FileList::Favourites).unwrap())
+        .unwrap()
+        .into_iter()
+        .map(|r| r.entry.path)
+        .collect();
+    assert!(!kept.contains(&"/Budget 2026.xlsx".to_string()) && kept.contains(&"/Welcome.txt".to_string()), "{kept:?}");
     web(&s.1, "PUT", "/api/v1/files/favourite", r#"{"path":"/Welcome.txt","on":false}"#);
     let listed = web(&s.1, "GET", "/api/v1/files/favourites", "");
     assert!(!listed.contains("\"/Budget 2026.xlsx\"") && !listed.contains("\"/Welcome.txt\""));
     h.refresh_folder("/".into()).await.unwrap();
     assert!(!h.file_entry("/Welcome.txt".into()).unwrap().unwrap().favourite);
+}
+
+/// A copy is made on Hearth and listed at once (beside its original
+/// under "<name> copy"); a deleted file is in the trash, comes back where
+/// it was, and one deleted for good is gone from the trash.
+#[tokio::test(flavor = "multi_thread")]
+async fn copies_and_the_trash() {
+    let s = standin();
+    let dir = tempfile::tempdir().unwrap();
+    let (h, _) = signed_in(&s.1, dir.path()).await;
+    h.refresh_folder("/".into()).await.unwrap();
+
+    // Into another folder under its own name; beside itself as a copy.
+    let copy = h.copy_into("/Welcome.txt".into(), "/Documents".into()).await.unwrap();
+    assert_eq!(copy.path, "/Documents/Welcome.txt");
+    let beside = h.copy_into("/Welcome.txt".into(), "/".into()).await.unwrap();
+    assert_eq!(beside.path, "/Welcome copy.txt");
+    assert_ne!(beside.id, copy.id);
+    assert!(names(&h, "/").contains(&"Welcome copy.txt".to_string()), "listed with no reading from Hearth");
+    assert!(web(&s.1, "GET", "/api/v1/files/stat?path=/Documents/Welcome.txt", "").contains("\"Welcome.txt\""));
+    // A name taken where the copy would go is refused.
+    assert!(h.copy_into("/Welcome.txt".into(), "/Documents".into()).await.is_err());
+
+    // Deleted: in the trash, with where it was.
+    assert!(h.trash_items().await.unwrap().is_empty());
+    h.delete("/Welcome copy.txt".into()).await.unwrap();
+    h.delete("/Documents/Welcome.txt".into()).await.unwrap();
+    let trash = h.trash_items().await.unwrap();
+    let paths: Vec<&str> = trash.iter().map(|t| t.original_path.as_str()).collect();
+    assert_eq!(paths, ["/Documents/Welcome.txt", "/Welcome copy.txt"], "newest first");
+    assert!(!trash[0].is_dir && trash[0].name == "Welcome.txt");
+
+    // Put back where it was: listed again at once, and on Hearth.
+    let back = h.trash_restore(trash[1].id).await.unwrap();
+    assert_eq!(back.path, "/Welcome copy.txt");
+    assert!(names(&h, "/").contains(&"Welcome copy.txt".to_string()));
+    assert!(web(&s.1, "GET", "/api/v1/files/stat?path=/Welcome%20copy.txt", "").contains("Welcome copy.txt"));
+
+    // Deleted for good; then the trash emptied.
+    h.trash_delete(trash[0].id).await.unwrap();
+    assert!(h.trash_items().await.unwrap().is_empty());
+    h.delete("/Welcome copy.txt".into()).await.unwrap();
+    assert_eq!(h.trash_items().await.unwrap().len(), 1);
+    h.trash_empty().await.unwrap();
+    assert!(h.trash_items().await.unwrap().is_empty());
+    assert!(h.trash_restore(trash[1].id).await.is_err(), "nothing of that id is left");
 }
 
 /// The sort a person picks is kept in the account's store, so a new

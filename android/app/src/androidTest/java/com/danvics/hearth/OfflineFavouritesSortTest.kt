@@ -141,6 +141,10 @@ class OfflineFavouritesSortTest {
             // Unstarred in the app: gone on the web.
             swipe("Welcome.txt", toEnd = false)
             compose.waitUntil(WAIT) { !Device.web("GET", "/api/v1/files/favourites").second.contains("\"/Welcome.txt\"") }
+            // ...and gone from Favourites itself, still open (the live walk
+            // unstarred a file there and it stayed listed).
+            compose.waitUntil(WAIT) { compose.onAllNodes(hasTestTag("row:Welcome.txt")).fetchSemanticsNodes().isEmpty() }
+            Device.shot("favourites-unstarred")
         }
     }
 

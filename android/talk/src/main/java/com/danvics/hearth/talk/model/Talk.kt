@@ -79,6 +79,10 @@ data class Room(
     val copilot: Boolean = false,
     /** The person's messages to send later in the chat. */
     val scheduled: Int = 0,
+    /** A direct chat whose person has another direct chat with one, of the
+     *  other kind (Hearth keeps one Standard and one Encrypted a pair): the
+     *  list then marks the Encrypted one with a closed lock, as the web does. */
+    val twin: Boolean = false,
 )
 
 /** One of the person's messages to send later: Hearth sends it at [atMs]

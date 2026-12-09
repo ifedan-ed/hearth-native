@@ -10,6 +10,8 @@
 //!   - lines: those blocks in the editors' shape (runs with flags, cells);
 //!   - merge: three-way merge of lines, for edits made offline against a
 //!     page whose co-editing state Hearth started anew meanwhile;
+//!   - paste: the clipboard (Markdown text, HTML) read into lines, the
+//!     same on every platform;
 //!   - session: one open page (its edits, Hearth's relay, saving);
 //!   - sync: the notebooks and pages, lists, search, pages made, moved,
 //!     deleted and pinned, files of a page, the inbox; notebooks and
@@ -24,19 +26,23 @@ pub mod blocks;
 pub mod capture;
 pub mod doc;
 pub mod freehand;
+pub mod history;
 pub mod ink;
 mod inksave;
 pub mod lines;
 pub mod link;
 pub mod list;
 pub mod merge;
+pub mod paste;
 pub mod session;
 pub mod sync;
 pub mod ycodec;
 
 pub use capture::Capture;
 pub use session::PageSession;
-pub use sync::{FIRST_SECTION, Folder, INBOX_PENDING, Notes, QUICK_SECTION, clean_name, resolve_src};
+pub use sync::{
+    FIRST_SECTION, Folder, INBOX_PENDING, Notes, QUICK_SECTION, clean_name, default_folder_of, resolve_src,
+};
 
 use hearth_core_api::{Error as ApiError, types};
 

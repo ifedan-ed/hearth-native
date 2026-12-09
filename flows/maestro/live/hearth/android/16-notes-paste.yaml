@@ -1,0 +1,90 @@
+# Markdown pasted into a new note on the real Hearth: a table copied as
+# text (from a text file open in the app's viewer) and pasted into the
+# note's title names the note and is a table on Hearth, not its marks.
+appId: com.danvics.hearth
+---
+- runFlow: parts/walk-folder.yaml
+- runFlow:
+    file: parts/find.yaml
+    env:
+      ID: "row:Table.txt"
+- tapOn:
+    id: "row:Table.txt"
+- extendedWaitUntil:
+    visible: ".*Lagos.*"
+    timeout: 30000
+- longPressOn: ".*Lagos.*"
+- tapOn: "Select all"
+- takeScreenshot: 01-selected
+- tapOn: "Copy"
+- back
+# (The first Back may only end the selection.)
+- runFlow:
+    when:
+      visible:
+        id: "text-viewer"
+    commands:
+      - back
+- extendedWaitUntil:
+    notVisible:
+      id: "text-viewer"
+    timeout: 15000
+- tapOn:
+    id: "nav:notes"
+- extendedWaitUntil:
+    visible:
+      id: "notes-folders-list"
+    timeout: 20000
+- tapOn:
+    id: "plus"
+- extendedWaitUntil:
+    visible:
+      id: "note-title"
+    timeout: 20000
+- tapOn:
+    id: "note-title"
+- longPressOn:
+    id: "note-title"
+- tapOn: "Paste"
+- extendedWaitUntil:
+    visible: ".*Accra.*"
+    timeout: 20000
+- assertNotVisible: ".*\\| --- \\|.*"
+- hideKeyboard
+- takeScreenshot: 02-pasted
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: note-has
+      NAME: "Pasted table"
+      TEXT: '"table";;"tableHeader";;City;;Lagos;;Accra'
+- tapOn:
+    id: "note-done"
+    optional: true
+# (Done may already have left the note on a phone.)
+- runFlow:
+    when:
+      visible:
+        id: "note-back"
+    commands:
+      - tapOn:
+          id: "note-back"
+# Made from the folders: it went into the default folder, Notes, and
+# All Notes lists it.
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: note-in
+      NAME: "Pasted table"
+      IN: "Notes"
+- extendedWaitUntil:
+    visible:
+      id: "notes-folders-list"
+    timeout: 15000
+- tapOn:
+    id: "folder:all"
+- extendedWaitUntil:
+    visible:
+      id: "note:Pasted table"
+    timeout: 15000
+- takeScreenshot: 03-listed

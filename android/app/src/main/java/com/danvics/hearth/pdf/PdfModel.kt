@@ -18,6 +18,8 @@ import com.danvics.hearth.core.PdfException
 import com.danvics.hearth.core.PdfFieldInput
 import com.danvics.hearth.core.PdfFieldKind
 import com.danvics.hearth.core.PdfFieldValue
+import com.danvics.hearth.core.PdfLink
+import com.danvics.hearth.core.PdfLinkGo
 import com.danvics.hearth.core.PdfFormField
 import com.danvics.hearth.core.PdfGlyphRange
 import com.danvics.hearth.core.PdfHit
@@ -30,6 +32,7 @@ import com.danvics.hearth.core.PdfRect
 import com.danvics.hearth.core.PdfSearchOptions
 import com.danvics.hearth.core.PdfSearchSink
 import com.danvics.hearth.core.PdfShape
+import com.danvics.hearth.core.PdfSignatureField
 import com.danvics.hearth.core.SignPlace
 import com.danvics.hearth.core.SignWith
 import androidx.lifecycle.viewModelScope
@@ -96,6 +99,9 @@ class PdfModel(
 
     var outline by mutableStateOf<List<PdfOutlineEntry>>(emptyList())
         private set
+    /** Each page's links a tap follows (a place in the file, the web or
+     *  mail), read once at open. */
+    private var links: List<List<PdfLink>> = emptyList()
     var fields by mutableStateOf<List<PdfFormField>>(emptyList())
         private set
     var canUndo by mutableStateOf(false)
@@ -194,10 +200,12 @@ class PdfModel(
     /** The document opened: its pages laid out, drawn from [file]. */
     private suspend fun show(opened: PdfDocument, file: File) {
         val (s, o, f, xfa) = withContext(worker) { Quad(opened.pageSizes(), opened.outline(), opened.formFields(), opened.isXfa()) }
+        val l = withContext(worker) { s.indices.map { opened.links(it.toUInt()) } }
         doc?.close()
         doc = opened
         sizes = s
         outline = o
+        links = l
         fields = f
         mayEdit = entry.perms.toInt() and 2 != 0 && !xfa
         shown = file
@@ -298,6 +306,11 @@ class PdfModel(
         f.widgets.any { w -> w.page.toInt() == page && at.x in w.rect.x0..w.rect.x1 && at.y in w.rect.y0..w.rect.y1 }
     }.takeIf { it >= 0 }
 
+    /** Where the link under [at] on [page] goes, or null for none. */
+    fun linkAt(page: Int, at: PdfPoint): PdfLinkGo? = links.getOrNull(page)?.firstOrNull { l ->
+        at.x in l.rect.x0..l.rect.x1 && at.y in l.rect.y0..l.rect.y1
+    }?.go
+
     /** Fills the field [name] with [input] (one undoable step). */
     fun fill(name: String, input: PdfFieldInput) = edit { it.fill(listOf(PdfFieldValue(name, input))) }
 
@@ -333,10 +346,33 @@ class PdfModel(
         }
     }.also { withContext(Dispatchers.Main) { refreshHistory() } }
 
-    /** Signs the file at [place] with the saved signature [signature] and
-     *  [with]'s certificate: the edits go first, then Hearth signs, then
+    /** The form's empty signature field a tap at [at] on [page] means
+     *  (under it or a fingertip away), or null: there the signature goes
+     *  into the field, as the web's Fill & Sign puts it. */
+    suspend fun signatureField(page: Int, at: PdfPoint): PdfSignatureField? =
+        withContext(worker) { doc?.signatureFieldNear(page.toUInt(), at) }
+
+    /** The form's first empty signature field (where Sign starts), or null. */
+    suspend fun firstSignatureField(): PdfSignatureField? = withContext(worker) { doc?.signatureFields()?.firstOrNull() }
+
+    /** Why the PDF's own security settings refuse signing with [with] in a
+     *  signature field ([inField]) or elsewhere on a page, in the words to
+     *  show; null when allowed. Asked before any work, so a locked form's
+     *  refusal is said when the person taps, not after the edits were sent. */
+    suspend fun signRefusal(inField: Boolean, with: SignWith): String? =
+        withContext(worker) { doc?.signRefusal(inField, with) }
+
+    /** Signs the file with the saved signature [signature]: into the
+     *  form's signature field `place.field` (the picture alone, Hearth's
+     *  sign_field), or at [place] with [with]'s certificate or as a picture
+     *  drawn there. What the PDF's settings refuse is said first, and
+     *  nothing is sent; else the edits go first, then Hearth signs, then
      *  the signed file is shown. Answers the level reached, or null. */
     suspend fun sign(place: SignPlace, signature: Long, with: SignWith): String? {
+        signRefusal(place.field != null, with)?.let {
+            notice = it
+            return null
+        }
         val upload = save()
         return try {
             val signed = coreCall { core.signPdf(entry.path, upload, place, signature, with, "") }

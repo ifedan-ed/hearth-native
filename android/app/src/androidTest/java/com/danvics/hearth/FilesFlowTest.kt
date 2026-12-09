@@ -8,6 +8,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performScrollTo
@@ -168,6 +169,16 @@ class FilesFlowTest {
             compose.onNodeWithTag("account").performClick()
             compose.waitUntilExactlyOneExists(hasTestTag("settings"), WAIT)
             Device.shot("settings")
+            // The Reader's speed: its value on the label's line, above the
+            // slider, in the size of the other rows' values (it was the
+            // row's trailing content, in the smallest label size).
+            compose.onNodeWithTag("settings").performScrollToNode(hasTestTag("reader-speed"))
+            val speedValue = compose.onNodeWithTag("reader-speed-value", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+            val speedSlider = compose.onNodeWithTag("reader-speed", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+            check(speedValue.bottom <= speedSlider.top + 1f) { "the speed's value $speedValue is not above its slider $speedSlider" }
+            val density = InstrumentationRegistry.getInstrumentation().targetContext.resources.displayMetrics.density
+            check(speedValue.height >= 16f * density) { "the speed's value is drawn small: ${speedValue.height / density} dp high" }
+            Device.shot("settings-reader")
             // Sync is on tablets only (the app's sidebar from 600 dp); a
             // phone shows no such section.
             val wide = InstrumentationRegistry.getInstrumentation().targetContext.resources.configuration.screenWidthDp >= 600

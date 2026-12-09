@@ -464,3 +464,34 @@ fn budget_send_shown_16ms() {
     }
     assert!(worst < Duration::from_millis(16), "a send took {worst:?}");
 }
+
+/// Two direct chats with one person (Hearth keeps one Standard and one
+/// Encrypted per pair): both are twins, so the list marks the Encrypted
+/// one too; a direct chat with someone else, and a group, are not.
+#[test]
+fn two_direct_chats_with_one_person_are_twins() {
+    let f = Fixture::new();
+    let put = |id: i64, kind: &str, peer: i64, standard: bool| {
+        f.store
+            .put_talk_room(&TalkRoomRow {
+                id,
+                kind: kind.into(),
+                name: String::new(),
+                peer,
+                members: 2,
+                last_at: id,
+                standard,
+                ..TalkRoomRow::default()
+            })
+            .unwrap();
+    };
+    put(1, "direct", BEN, false);
+    put(2, "direct", BEN, true);
+    put(3, "direct", BEN + 100, false);
+    put(4, "group", 0, false);
+    let twin = |id: i64| f.talk.rooms().unwrap().into_iter().find(|r| r.id == id).unwrap().twin;
+    assert!(twin(1) && twin(2), "both chats with one person are twins");
+    assert!(!twin(3), "a single direct chat is not a twin");
+    assert!(!twin(4), "a group is not a twin");
+    assert!(f.talk.room(1).unwrap().unwrap().twin, "one room read alone knows it too");
+}

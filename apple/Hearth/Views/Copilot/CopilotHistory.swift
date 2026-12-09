@@ -38,6 +38,21 @@ struct ChatList: View {
         }
     }
 
+    /// Deletes a chat. In the Archive and among the chats found, the rows
+    /// are the answer of one search, not the model's lists: the chat is
+    /// taken out of them here (it stayed listed after Delete, Archive and
+    /// Unarchive until the list was opened again).
+    private func delete(_ c: CopilotChat) {
+        model.delete(c.id)
+        found?.removeAll { $0.chat.id == c.id }
+    }
+
+    /// Archives a chat, or takes it out of the Archive; see `delete`.
+    private func setArchived(_ c: CopilotChat) async {
+        await model.archive(c.id, !archive)
+        found?.removeAll { $0.chat.id == c.id }
+    }
+
     var body: some View {
         List {
             if let found {
@@ -156,10 +171,13 @@ struct ChatList: View {
             if chats.isEmpty { Text("Empty").foregroundStyle(.secondary) }
             ForEach(chats, id: \.id) { row($0) }
         } label: {
+            // The folder's name for tools is on its label: set on the whole
+            // group it named the chats inside it too, which then could not
+            // be found by their own.
             Label { Text(f.name).lineLimit(1) } icon: { Image(f.instructions.isEmpty && f.files.isEmpty ? "ic_folder" : "ic_copilot") }
                 .contextMenu { folderMenu(f) }
+                .accessibilityIdentifier("copilot.folder.\(f.name)")
         }
-        .accessibilityIdentifier("copilot.folder.\(f.name)")
     }
 
     @ViewBuilder private func folderMenu(_ f: CopilotFolder) -> some View {
@@ -185,8 +203,8 @@ struct ChatList: View {
         }
         .buttonStyle(.plain)
         .swipeActions {
-            Button(role: .destructive) { model.delete(c.id) } label: { Label { Text("Delete") } icon: { Image("ic_delete") } }
-            Button { Task { await model.archive(c.id, !archive) } } label: {
+            Button(role: .destructive) { delete(c) } label: { Label { Text("Delete") } icon: { Image("ic_delete") } }
+            Button { Task { await setArchived(c) } } label: {
                 Label { Text(archive ? "Unarchive" : "Archive") } icon: { Image(archive ? "ic_unarchive" : "ic_archive") }
             }
         }
@@ -210,7 +228,7 @@ struct ChatList: View {
             } label: { Label { Text("Move to folder") } icon: { Image("ic_folder_move") } }
                 .accessibilityIdentifier("copilot.chat.move")
         }
-        Button { Task { await model.archive(c.id, !archive) } } label: {
+        Button { Task { await setArchived(c) } } label: {
             Label { Text(archive ? "Unarchive" : "Archive") } icon: { Image(archive ? "ic_unarchive" : "ic_archive") }
         }
         .accessibilityIdentifier("copilot.chat.archive")
@@ -233,7 +251,7 @@ struct ChatList: View {
             }
         }
         Divider()
-        Button(role: .destructive) { model.delete(c.id) } label: { Label { Text("Delete") } icon: { Image("ic_delete") } }
+        Button(role: .destructive) { delete(c) } label: { Label { Text("Delete") } icon: { Image("ic_delete") } }
             .accessibilityIdentifier("copilot.chat.delete")
     }
 }

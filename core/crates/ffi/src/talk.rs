@@ -236,6 +236,10 @@ pub struct TalkRoom {
     /// The person's messages to send later in the room (the send menu
     /// then offers them).
     pub scheduled: u32,
+    /// A direct chat whose person has another direct chat with one, of
+    /// the other kind: the list marks the Encrypted one too (a closed
+    /// lock), as the web does.
+    pub twin: bool,
 }
 
 impl From<core_talk::Room> for TalkRoom {
@@ -269,6 +273,7 @@ impl From<core_talk::Room> for TalkRoom {
             standard: r.standard,
             copilot: r.copilot,
             scheduled: r.scheduled,
+            twin: r.twin,
         }
     }
 }

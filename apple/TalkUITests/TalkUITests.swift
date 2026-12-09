@@ -46,6 +46,7 @@ final class TalkUITests: XCTestCase {
         shot("list", "03-calls")
         app.buttons["Settings"].firstMatch.tap()
         reveal(element("settings.signout"), in: app)
+        XCTAssertTrue(element("settings.version").exists, "Settings say which build this is")
         shot("list", "04-settings")
         app.buttons["Search"].firstMatch.tap()
         // The iPad's search tab holds the field behind its bar's Search
@@ -73,9 +74,12 @@ final class TalkUITests: XCTestCase {
         press("composer.send")
         Thread.sleep(forTimeInterval: 1.2)
         shot("chat", "03-sent")
-        // The keyboard down, so the long press's menu has room.
-        app.swipeDown()
-        Thread.sleep(forTimeInterval: 0.6)
+        // The keyboard down, so the long press's menu has room (a swipe
+        // that came too soon after sending left it up at the largest text).
+        for _ in 0..<3 where app.keyboards.firstMatch.exists {
+            app.swipeDown()
+            Thread.sleep(forTimeInterval: 0.6)
+        }
         element("message.a4").press(forDuration: 1.2)
         Thread.sleep(forTimeInterval: 0.8)
         shot("chat", "04-menu")
@@ -128,14 +132,23 @@ final class TalkUITests: XCTestCase {
         XCTAssertTrue(newest.waitForExistence(timeout: 10), "the chat's newest message")
         aboveComposer(newest, "with the keyboard down")
         press("composer.field")
-        XCTAssertTrue(eventually(timeout: 5) { keyboardShown() }, "the keyboard came up")
-        aboveComposer(newest, "with the keyboard up")
-        shot("links", "02-keyboard")
-        // Lowering the keyboard drags the chat down a little; back at
-        // its foot, the newest message is above the composer again.
-        lowerKeyboard()
-        app.swipeUp()
-        aboveComposer(newest, "with the keyboard down again")
+        let up = eventually(timeout: 5) { keyboardShown() }
+        if !up && UIDevice.current.userInterfaceIdiom == .pad {
+            // An iPad simulator with a hardware keyboard shows no software
+            // keyboard: the composer has the focus, and there is nothing
+            // to stand above.
+            let focus = element("composer.field").value(forKey: "hasKeyboardFocus") as? Bool
+            XCTAssertEqual(focus, true, "the composer has the focus")
+        } else {
+            XCTAssertTrue(up, "the keyboard came up")
+            aboveComposer(newest, "with the keyboard up")
+            shot("links", "02-keyboard")
+            // Lowering the keyboard drags the chat down a little; back at
+            // its foot, the newest message is above the composer again.
+            lowerKeyboard()
+            app.swipeUp()
+            aboveComposer(newest, "with the keyboard down again")
+        }
 
         // Every bubble within the screen's width; the tracking link takes
         // a few lines, not the screen.
@@ -463,6 +476,84 @@ final class TalkUITests: XCTestCase {
         XCTAssertTrue(row.label.contains("Standard"), "the list's mark: \(row.label)")
         XCTAssertFalse(element("chat.Ben Okafor").label.contains("Standard"), "an Encrypted chat has none")
         shot("standard", "05-list")
+
+        // Leaving from the chat's details is asked first; Leave then
+        // leaves, and the group is gone from the list.
+        if !element("composer.field").exists { row.tap() }
+        wait("composer.field", timeout: 20)
+        press("chat.title")
+        wait("details.mute")
+        let leave = element("details.leave")
+        for _ in 0..<6 where !(leave.exists && leave.isHittable) { app.swipeUp() }
+        XCTAssertTrue(leave.exists, "a group's details offer Leave")
+        leave.tap()
+        let confirm = element("details.leave.confirm")
+        XCTAssertTrue(confirm.waitForExistence(timeout: 10), "Leave asks before it leaves")
+        XCTAssertTrue(element("chat.Team").exists || element("details.leave").exists, "nothing is left before the answer")
+        shot("standard", "06-leave-asks")
+        confirm.tap()
+        XCTAssertTrue(element("chat.Team").waitForNonExistence(timeout: 20), "the group left is gone from the list")
+    }
+
+    /// Two direct chats with one person (Hearth keeps one Standard and one
+    /// Encrypted a pair): New chat with Standard picked, for the person the
+    /// Encrypted chat is with, makes a second chat rather than opening the
+    /// first; the list marks both (the open lock, and the closed lock the
+    /// Encrypted one has only beside its twin), and each row opens its own
+    /// chat. Through the core, on the stand-in; reset after (the other
+    /// tests start from one chat with Ben).
+    func testTwoDirectChatsWithOnePerson() async throws {
+        // (The stand-in reset with the address alone: the block may not
+        // hold the test case.)
+        let reset = URL(string: env["HN_STANDIN_ORIGIN"]! + "/standin/reset")!
+        addTeardownBlock {
+            var r = URLRequest(url: reset)
+            r.httpMethod = "POST"
+            r.httpBody = Data("{}".utf8)
+            r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            _ = try? await URLSession.shared.data(for: r)
+        }
+        launch(reset: true, samples: false)
+        wait("signin.login")
+        type("signin.login", "demo")
+        type("signin.password", "demo")
+        tap("signin.submit")
+        wait("chat.Ben Okafor", timeout: 30)
+        XCTAssertFalse(element("chat.Ben Okafor").label.contains("Encrypted"), "a lone Encrypted chat is not marked")
+        tap("chats.new")
+        wait("chat.kind")
+        let standard = element("chat.kind").buttons.matching(NSPredicate(format: "label CONTAINS 'Standard'")).firstMatch
+        XCTAssertTrue(standard.waitForExistence(timeout: 10))
+        standard.tap()
+        let search = app.searchFields.firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 10), "the people search")
+        search.tap()
+        // (The stand-in's people search names user 4 Grace Hopper; Talk
+        // knows the same person as Ben Okafor.)
+        search.typeText("gra")
+        tap("person.grace")
+        wait("composer.field", timeout: 20)
+        let title = element("chat.title")
+        XCTAssertTrue(title.waitForExistence(timeout: 10))
+        XCTAssertTrue(title.label.contains("Standard"), "the new chat is Standard: \(title.label)")
+        shot("twins", "01-standard-chat")
+
+        let encrypted = element("chat.Ben Okafor.encrypted")
+        if !(encrypted.exists && encrypted.isHittable) { app.navigationBars.buttons.firstMatch.tap() }
+        XCTAssertTrue(encrypted.waitForExistence(timeout: 20), "the Encrypted chat is told apart")
+        XCTAssertTrue(encrypted.label.contains("Encrypted"), "its mark: \(encrypted.label)")
+        shot("twins", "02-list")
+        // At the largest text the other row is further down.
+        let standardRow = element("chat.Ben Okafor")
+        for _ in 0..<4 where !standardRow.exists { app.swipeUp() }
+        XCTAssertTrue(standardRow.label.contains("Standard"), "the Standard one's mark")
+        for _ in 0..<4 where !(encrypted.exists && encrypted.isHittable) { app.swipeDown() }
+
+        encrypted.tap()
+        wait("composer.field", timeout: 20)
+        XCTAssertTrue(title.waitForExistence(timeout: 10))
+        XCTAssertFalse(title.label.contains("Standard"), "the Encrypted row opens the Encrypted chat: \(title.label)")
+        shot("twins", "03-encrypted-chat")
     }
 
     /// One sign-in for both apps (the app handoff): Hearth signed in, Talk

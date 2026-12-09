@@ -10,9 +10,12 @@ import com.danvics.hearth.core.NoteEditorInterface
 import com.danvics.hearth.core.NoteLine
 import com.danvics.hearth.core.NoteLineKind
 import com.danvics.hearth.core.NoteSplice
+import com.danvics.hearth.core.notePaste
+import com.danvics.hearth.core.notePasteTitle
 
-/** A table's cell as the editor holds it ([key] names its field). */
-data class Cell(val key: Long, val header: Boolean, val styled: StyledText)
+/** A table's cell as the editor holds it ([key] names its field;
+ *  [align] its column's alignment, "left", "center", "right" or empty). */
+data class Cell(val key: Long, val header: Boolean, val styled: StyledText, val align: String = "")
 
 /**
  * One line of the open page as the editor holds it: the core's [NoteLine]
@@ -53,7 +56,7 @@ data class Line(
         src = src,
         name = name,
         language = language,
-        table = table.map { row -> row.map { NoteCell(header = it.header, runs = it.styled.runs()) } },
+        table = table.map { row -> row.map { NoteCell(header = it.header, runs = it.styled.runs(), align = it.align) } },
         text = other,
         carry = carry,
     )
@@ -98,6 +101,13 @@ class PageModel(private val editor: NoteEditorInterface) {
 
     val canEdit: Boolean = editor.canEdit()
 
+    /** Undo and Redo have a step to take (the bar's buttons). The core
+     *  keeps the person's own steps, never others' changes (history.rs). */
+    var canUndo by mutableStateOf(false)
+        private set
+    var canRedo by mutableStateOf(false)
+        private set
+
     private var nextKey = 1L
 
     init {
@@ -115,6 +125,41 @@ class PageModel(private val editor: NoteEditorInterface) {
      *  the lines the core holds. */
     fun takeRemote() {
         for (s in editor.takeRemote()) apply(s)
+        steps()
+    }
+
+    // --- Undo -----------------------------------------------------------
+
+    /** Takes back the person's last step; the caret goes where it was. */
+    fun undo() = step(editor::undo)
+
+    /** Makes the step last undone again. */
+    fun redo() = step(editor::redo)
+
+    /** The next change is a step of its own (a paste; the caret moved). */
+    fun cutStep() = editor.undoCut()
+
+    private fun step(take: () -> NoteSplice?) {
+        takeRemote()
+        val s = try {
+            take()
+        } catch (e: CoreException) {
+            null
+        }
+        if (s != null) {
+            pending = null
+            apply(s)
+            // The caret at the end of the last line the step put back (or
+            // where the lines it took away were).
+            val at = (s.at.toInt() + s.insert.size - 1).coerceIn(0, (lines.size - 1).coerceAtLeast(0))
+            lines.getOrNull(at)?.let { l -> focus = Focus(if (l.kind == NoteLineKind.TABLE) l.table.firstOrNull()?.firstOrNull()?.key ?: l.key else l.key, l.styled.text.length) }
+        }
+        steps()
+    }
+
+    private fun steps() {
+        canUndo = editor.canUndo()
+        canRedo = editor.canRedo()
     }
 
     // --- Text ---------------------------------------------------------
@@ -178,6 +223,50 @@ class PageModel(private val editor: NoteEditorInterface) {
         val end = made.last()
         focus = Focus(end.key, parts.last().length)
         return first.styled.text
+    }
+
+    // --- Paste ----------------------------------------------------------
+
+    /**
+     * [pasted] (the clipboard as lines, read by the core as the web reads
+     * a paste: `notesReadPaste`) put over [start]..[end] of the line
+     * [key]; [text] is the clipboard's text, which code takes as it is.
+     * The core says what the line becomes and where the caret ends; the
+     * lines are put in and the caret asked there. False when the line is
+     * gone.
+     */
+    fun paste(key: Long, start: Int, end: Int, pasted: List<NoteLine>, text: String): Boolean {
+        takeRemote()
+        // A paste is a step of its own, never run on with the typing.
+        cutStep()
+        val i = indexOf(key).takeIf { it >= 0 } ?: return false
+        val l = lines[i]
+        val size = l.styled.text.length
+        val fitted = notePaste(l.toNote(), start.coerceIn(0, size).toUInt(), end.coerceIn(0, size).toUInt(), pasted, text)
+        pending = null
+        // The first line keeps the field it was pasted into.
+        val made = fitted.lines.mapIndexed { n, note -> lineOf(note, if (n == 0 && note.kind.hasText()) l.key else newKey()) }
+        commit(i, 1, made)
+        made.getOrNull(fitted.caretLine.toInt())?.let { focus = Focus(it.key, fitted.caret.toInt()) }
+        return true
+    }
+
+    /**
+     * [pasted] put over [start]..[end] of [title]: the first pasted
+     * line's words go into the title, the rest are the page's first lines
+     * (a whole note pasted into a new page's empty title). Answers the
+     * title and where its caret is; the caret goes to the pasted lines'
+     * end when there are any.
+     */
+    fun pasteTitle(title: String, start: Int, end: Int, pasted: List<NoteLine>): Pair<String, Int> {
+        takeRemote()
+        val fitted = notePasteTitle(title, start.coerceIn(0, title.length).toUInt(), end.coerceIn(0, title.length).toUInt(), pasted)
+        if (fitted.lines.isNotEmpty()) {
+            val made = fitted.lines.map { lineOf(it, newKey()) }
+            commit(0, 0, made)
+            if (!fitted.inTitle) made.getOrNull(fitted.caretLine.toInt())?.let { focus = Focus(it.key, fitted.caret.toInt()) }
+        }
+        return fitted.title to if (fitted.inTitle) fitted.caret.toInt() else fitted.title.length
     }
 
     /**
@@ -386,13 +475,14 @@ class PageModel(private val editor: NoteEditorInterface) {
         }
     }
 
-    /** A row after [row]. */
+    /** A row after [row], each cell aligned as its column (the first
+     *  row's cell above it). */
     fun addRow(key: Long, row: Int) = tableChange(key) { t ->
         val width = t.firstOrNull()?.size ?: 1
-        t.take(row + 1) + listOf(List(width) { Cell(newKey(), false, StyledText.EMPTY) }) + t.drop(row + 1)
+        t.take(row + 1) + listOf(List(width) { c -> Cell(newKey(), false, StyledText.EMPTY, t.firstOrNull()?.getOrNull(c)?.align ?: "") }) + t.drop(row + 1)
     }
 
-    /** A column after [col]. */
+    /** A column after [col], with no alignment of its own. */
     fun addColumn(key: Long, col: Int) = tableChange(key) { t ->
         t.map { cells -> cells.take(col + 1) + Cell(newKey(), cells.firstOrNull()?.header == true && cells.all { it.header }, StyledText.EMPTY) + cells.drop(col + 1) }
     }
@@ -427,9 +517,11 @@ class PageModel(private val editor: NoteEditorInterface) {
         } catch (e: CoreException) {
             lines.clear()
             lines.addAll(editor.lines().map { lineOf(it, newKey()) })
+            steps()
             return
         }
         fix?.let(::apply)
+        steps()
     }
 
     /** A splice from the core (a correction or another's change), landing
@@ -471,7 +563,7 @@ class PageModel(private val editor: NoteEditorInterface) {
         name = n.name,
         language = n.language,
         table = n.table.mapIndexed { r, row ->
-            row.mapIndexed { c, cell -> Cell(cellsWere?.getOrNull(r)?.getOrNull(c)?.key ?: newKey(), cell.header, StyledText.of(cell.runs)) }
+            row.mapIndexed { c, cell -> Cell(cellsWere?.getOrNull(r)?.getOrNull(c)?.key ?: newKey(), cell.header, StyledText.of(cell.runs), cell.align) }
         },
         other = n.text,
         carry = n.carry,

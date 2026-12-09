@@ -1,0 +1,203 @@
+# Opening each kind of file from Files: a PDF on the PDF screen (pages,
+# search), a book in the reader, Office's three kinds in Hearth's
+# editor, and a file's details. Text, pictures and drawings open in the
+# phone's own apps (07-files-view).
+appId: com.danvics.hearth
+---
+- runFlow: parts/walk-folder.yaml
+
+# Details.
+- runFlow:
+    file: parts/find.yaml
+    env:
+      ID: "menu:Readme.txt"
+- tapOn:
+    id: "menu:Readme.txt"
+- tapOn: "Details"
+- extendedWaitUntil:
+    visible:
+      id: "details"
+    timeout: 15000
+- assertVisible: "text/plain"
+- takeScreenshot: 01-details
+- back
+
+# The PDF.
+- runFlow:
+    file: parts/find.yaml
+    env:
+      ID: "row:Paper.pdf"
+- tapOn:
+    id: "row:Paper.pdf"
+- extendedWaitUntil:
+    visible:
+      id: "pdf-screen"
+    timeout: 60000
+- waitForAnimationToEnd
+- takeScreenshot: 02-pdf
+- tapOn:
+    id: "pdf-search"
+- inputText: "page two"
+- pressKey: Enter
+- waitForAnimationToEnd
+- takeScreenshot: 03-pdf-search
+- tapOn:
+    id: "pdf-search-close"
+- tapOn:
+    id: "pdf-more"
+- takeScreenshot: 04-pdf-menu
+- tapOn: "Pages"
+- waitForAnimationToEnd
+- takeScreenshot: 05-pdf-pages
+- back
+- back
+- extendedWaitUntil:
+    visible:
+      id: "folder-list"
+    timeout: 20000
+
+# The book.
+- scrollUntilVisible:
+    element:
+      id: "row:Story.epub"
+    direction: DOWN
+- runFlow:
+    file: parts/find.yaml
+    env:
+      ID: "row:Story.epub"
+- tapOn:
+    id: "row:Story.epub"
+- extendedWaitUntil:
+    visible: ".*lighthouse keeper.*"
+    timeout: 90000
+- takeScreenshot: 06-book
+- back
+- extendedWaitUntil:
+    visible:
+      id: "row:Story.epub"
+    timeout: 20000
+
+# Office: a document, a spreadsheet, a presentation, each until the
+# editor has drawn.
+- runFlow:
+    file: parts/find.yaml
+    env:
+      ID: "row:Report.docx"
+- tapOn:
+    id: "row:Report.docx"
+- extendedWaitUntil:
+    visible: "Report.docx.*"
+    timeout: 30000
+# The editor loads inside Hearth's page: given half a minute to draw.
+- extendedWaitUntil:
+    visible: "the editor has had its time"
+    timeout: 30000
+    optional: true
+- takeScreenshot: 07-document
+- back
+- runFlow:
+    when:
+      notVisible:
+        id: "folder-list"
+    commands:
+      - back
+- extendedWaitUntil:
+    visible:
+      id: "folder-list"
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "row:Budget.xlsx"
+    direction: UP
+- runFlow:
+    file: parts/find.yaml
+    env:
+      ID: "row:Budget.xlsx"
+- tapOn:
+    id: "row:Budget.xlsx"
+- extendedWaitUntil:
+    visible: "Budget.xlsx.*"
+    timeout: 30000
+# The editor loads inside Hearth's page: given half a minute to draw.
+- extendedWaitUntil:
+    visible: "the editor has had its time"
+    timeout: 30000
+    optional: true
+- takeScreenshot: 08-spreadsheet
+- back
+- runFlow:
+    when:
+      notVisible:
+        id: "folder-list"
+    commands:
+      - back
+- extendedWaitUntil:
+    visible:
+      id: "folder-list"
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "row:Slides.pptx"
+    direction: DOWN
+- runFlow:
+    file: parts/find.yaml
+    env:
+      ID: "row:Slides.pptx"
+- tapOn:
+    id: "row:Slides.pptx"
+- extendedWaitUntil:
+    visible: "Slides.pptx.*"
+    timeout: 30000
+# The editor loads inside Hearth's page: given half a minute to draw.
+- extendedWaitUntil:
+    visible: "the editor has had its time"
+    timeout: 30000
+    optional: true
+- takeScreenshot: 09-presentation
+- back
+- runFlow:
+    when:
+      notVisible:
+        id: "folder-list"
+    commands:
+      - back
+- extendedWaitUntil:
+    visible:
+      id: "folder-list"
+    timeout: 30000
+
+# A new document made from the phone opens in the editor and is on Hearth.
+- tapOn:
+    id: "plus"
+- tapOn: "New document"
+- extendedWaitUntil:
+    visible: "Create"
+    timeout: 15000
+- takeScreenshot: 10-new-document
+- inputText: "Made on the phone"
+- takeScreenshot: 11-new-document-named
+- tapOn: "Create"
+- extendedWaitUntil:
+    visible: "Made on the phone.*"
+    timeout: 60000
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: file-exists
+      FILE: "/Walk/Made on the phone.docx"
+- extendedWaitUntil:
+    visible: "the editor has had its time"
+    timeout: 30000
+    optional: true
+- takeScreenshot: 12-new-document-open
+- back
+- runFlow:
+    when:
+      notVisible:
+        id: "folder-list"
+    commands:
+      - back
+- extendedWaitUntil:
+    visible:
+      id: "folder-list"
+    timeout: 30000

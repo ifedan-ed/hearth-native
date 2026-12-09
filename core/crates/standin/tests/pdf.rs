@@ -144,7 +144,7 @@ async fn annotate_fill_save_and_sign() {
     doc.add_note(0, PdfPoint { x: 300.0, y: 300.0 }, "Before signing".into(), None, "demo".into()).unwrap();
     doc.save_to(o.local.clone()).unwrap();
     let pending = h.save_edit(FORM.into(), o.local.clone()).unwrap();
-    let place = SignPlace { page: 0, x: 72.0, y: 650.0, width: 170.0, height: 56.0 };
+    let place = SignPlace { page: 0, x: 72.0, y: 650.0, width: 170.0, height: 56.0, field: None };
     let signed = h.sign_pdf(FORM.into(), Some(pending), place, None, SignWith::Hearth, String::new()).await.unwrap();
     assert_eq!(signed.level, "B-B");
     let web = web_side(&s.1, FORM).await;
@@ -168,8 +168,8 @@ async fn a_save_over_a_moved_version_is_a_conflict() {
     let other = tempfile::tempdir().unwrap();
     let web = signed_in(&s.1, other.path()).await;
     let mark = web.add_signature(SignatureRole::Signature, SignatureSource::Typed, DOT.to_vec()).await.unwrap();
-    let place = SignPlace { page: 0, x: 72.0, y: 650.0, width: 170.0, height: 56.0 };
-    web.sign_pdf(FORM.into(), None, place, Some(mark), SignWith::Picture, String::new()).await.unwrap();
+    let place = SignPlace { page: 0, x: 72.0, y: 650.0, width: 170.0, height: 56.0, field: None };
+    web.sign_pdf(FORM.into(), None, place.clone(), Some(mark), SignWith::Picture, String::new()).await.unwrap();
 
     doc.add_note(0, PdfPoint { x: 9.0, y: 9.0 }, "Mine".into(), None, "demo".into()).unwrap();
     doc.save_to(o.local.clone()).unwrap();
@@ -180,4 +180,64 @@ async fn a_save_over_a_moved_version_is_a_conflict() {
     let web_side = web_side(&s.1, FORM).await;
     let notes = web_side["comments"].as_array().unwrap().iter().filter(|c| c["kind"] == "Text").count();
     assert_eq!(notes, 0, "the device's edit never overwrote the signed version");
+}
+
+/// A form locked against changes (encrypted, /P -1052) that allows
+/// filling and signing its signature field, as many application forms
+/// are: its values are filled and sent, and the picture alone at its
+/// signature field goes into the field (Hearth's `sign_field`) over the
+/// version just sent. What its settings refuse is known on the device
+/// before anything is sent, and Hearth refuses it too.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_locked_form_is_filled_and_signed_in_its_field() {
+    const LOCKED: &str = "/Documents/Locked form.pdf";
+    let s = standin();
+    let dir = tempfile::tempdir().unwrap();
+    let h = signed_in(&s.1, dir.path()).await;
+    let o = h.open_file(LOCKED.into()).await.unwrap();
+    let doc = PdfDocument::open(o.local.clone(), None).unwrap();
+    assert_eq!(doc.allows(), PdfAllows { fill: true, annotate: true, modify: false });
+    let fields = doc.signature_fields();
+    assert_eq!(fields.len(), 1);
+    let r = fields[0].rect;
+    let middle = PdfPoint { x: (r.x0 + r.x1) / 2.0, y: (r.y0 + r.y1) / 2.0 };
+    let field = doc.signature_field_near(0, middle).unwrap();
+    assert_eq!(field.name, "signature");
+    assert_eq!(doc.sign_refusal(true, SignWith::Picture), None);
+    assert_eq!(
+        doc.sign_refusal(false, SignWith::Picture).as_deref(),
+        Some("This form only allows signing in its signature boxes")
+    );
+    assert!(doc.sign_refusal(true, SignWith::Hearth).is_some());
+
+    // Filled on the device, sent first, then signed in the field.
+    doc.fill(vec![PdfFieldValue { name: "name".into(), input: PdfFieldInput::Text { text: "Ada".into() } }]).unwrap();
+    doc.save_to(o.local.clone()).unwrap();
+    let pending = h.save_edit(LOCKED.into(), o.local.clone()).unwrap();
+    let mark = h.add_signature(SignatureRole::Signature, SignatureSource::Drawn, DOT.to_vec()).await.unwrap();
+    let place = SignPlace {
+        page: 0,
+        x: r.x0,
+        y: r.y0,
+        width: r.x1 - r.x0,
+        height: r.y1 - r.y0,
+        field: Some(field.name.clone()),
+    };
+    let signed =
+        h.sign_pdf(LOCKED.into(), Some(pending), place, Some(mark), SignWith::Picture, String::new()).await.unwrap();
+    assert_eq!(signed.level, "picture");
+    let web = web_side(&s.1, LOCKED).await;
+    assert_eq!(web["fields"]["name"], serde_json::json!(["Ada"]), "the value reached Hearth: {web}");
+    assert_eq!(web["signed"][0]["field"], "signature", "{web}");
+    assert_eq!(web["signed"][0]["markId"], mark, "{web}");
+    // The device's copy is the signed version, as locked as before.
+    let after = PdfDocument::open(signed.local, None).unwrap();
+    assert_eq!(after.allows(), PdfAllows { fill: true, annotate: true, modify: false });
+    assert_eq!(after.form_fields().iter().find(|f| f.name == "name").unwrap().value, ["Ada"]);
+
+    // Drawn on the page instead: Hearth refuses it, as the device said.
+    let elsewhere = SignPlace { page: 0, x: 300.0, y: 100.0, width: 170.0, height: 56.0, field: None };
+    let err =
+        h.sign_pdf(LOCKED.into(), None, elsewhere, Some(mark), SignWith::Picture, String::new()).await.unwrap_err();
+    assert!(matches!(err, CoreError::Refused { status: 422, ref code, .. } if code == "not_allowed"), "{err:?}");
 }

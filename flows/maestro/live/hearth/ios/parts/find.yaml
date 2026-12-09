@@ -1,0 +1,22 @@
+# Brings the element with the id ID onto the screen, clear of the bars:
+# a list draws only the rows in view, and a row behind the title or the
+# floating tab bar is "there" but takes no touch. From the list's top,
+# down to the row, which is then put near the screen's middle.
+appId: com.danvics.hearth
+---
+- swipe:
+    start: "50%,35%"
+    end: "50%,85%"
+    duration: 250
+- swipe:
+    start: "50%,35%"
+    end: "50%,85%"
+    duration: 250
+- waitForAnimationToEnd:
+    timeout: 3000
+- scrollUntilVisible:
+    element:
+      id: ${ID}
+    direction: DOWN
+    timeout: 30000
+    centerElement: true

@@ -182,6 +182,35 @@ final class FakeCore: HearthProtocol, @unchecked Sendable {
         return entry("\(dir)/\(name)", dir: true)
     }
     func moveInto(path: String, dir: String) async throws { calls.append("move \(path) \(dir)") }
+    func copyInto(path: String, dir: String) async throws -> FileEntry {
+        calls.append("copy \(path) \(dir)")
+        try changeAnswer.get()
+        return entry((dir == "/" ? "" : dir) + "/" + String(path.split(separator: "/").last ?? ""))
+    }
+    /// Hearth's trash, as the fake keeps it.
+    @Locked var trashed: [TrashEntry] = []
+    @Locked var trashAnswer: Result<Void, CoreError> = .success(())
+    func trashItems() async throws -> [TrashEntry] {
+        try trashAnswer.get()
+        return trashed
+    }
+    func trashRestore(id: Int64) async throws -> FileEntry {
+        calls.append("restore \(id)")
+        try trashAnswer.get()
+        let item = try trashed.first { $0.id == id }.orThrow()
+        trashed.removeAll { $0.id == id }
+        return entry(item.originalPath)
+    }
+    func trashDelete(id: Int64) async throws {
+        calls.append("delete forever \(id)")
+        try trashAnswer.get()
+        trashed.removeAll { $0.id == id }
+    }
+    func trashEmpty() async throws {
+        calls.append("empty trash")
+        try trashAnswer.get()
+        trashed = []
+    }
     func nextTransferSteps(max: UInt32) throws -> [TransferStep] {
         let out = Array(steps.prefix(Int(max)))
         steps.removeFirst(out.count)
@@ -381,6 +410,10 @@ final class FakeCore: HearthProtocol, @unchecked Sendable {
         try folderAnswer.get()
         calls.append("\(kind) delete \(id)")
     }
+    func notesReadPaste(text: String, html: String, plain: Bool) async -> [NoteLine] {
+        calls.append("notes paste \(plain)")
+        return text.split(separator: "\n", omittingEmptySubsequences: false).map { .make(.paragraph, runs: [.plain(String($0))]) }
+    }
     func notesAddFile(page: String, local: String, name: String) async throws -> String { "../_resources/\(name)" }
     func notesFile(path: String) async throws -> String { "/tmp\(path)" }
     func notesNewInk(page: String, column: Double) async throws -> String { "../_resources/ink.ink.svg" }
@@ -575,6 +608,13 @@ final class FakeNoteEditor: NoteEditor, @unchecked Sendable {
         return nil
     }
     override func setTitle(title: String) { pageTitle = title }
+    // Undo is the core's (a fake keeps no history); every call of the
+    // real class needs a handle, which a fake has not.
+    override func canUndo() -> Bool { false }
+    override func canRedo() -> Bool { false }
+    override func undo() throws -> NoteSplice? { nil }
+    override func redo() throws -> NoteSplice? { nil }
+    override func undoCut() {}
     override func takeRemote() -> [NoteSplice] {
         defer { remote = [] }
         return remote

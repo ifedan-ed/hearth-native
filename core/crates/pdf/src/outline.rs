@@ -48,7 +48,7 @@ fn walk(items: &[OutlineItem], pages: &[PageInfo], depth: u32, out: &mut Vec<Out
 
 /// The view-space y a destination puts at the top of the screen, when it
 /// names one.
-fn top_of(view: &DestView, page: &PageInfo) -> Option<f64> {
+pub(crate) fn top_of(view: &DestView, page: &PageInfo) -> Option<f64> {
     let top = match view {
         DestView::Xyz { top, .. } | DestView::FitH { top } => (*top)?,
         DestView::FitR { rect } => rect[3],

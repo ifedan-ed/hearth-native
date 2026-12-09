@@ -23,6 +23,8 @@ pub struct NoteBook {
     pub owner: String,
     /// The person may change it.
     pub can_edit: bool,
+    /// Hearth marks it as the notebook holding the default folder.
+    pub default: bool,
 }
 
 /// A section of a notebook.
@@ -36,6 +38,8 @@ pub struct NoteSection {
     pub name: String,
     /// Its colour.
     pub color: String,
+    /// Hearth marks it as the default folder, Notes.
+    pub default: bool,
 }
 
 /// A page as the lists show it.
@@ -154,14 +158,15 @@ impl Store {
         tx.execute("DELETE FROM note_sections", [])?;
         for (pos, b) in books.iter().enumerate() {
             tx.execute(
-                "INSERT INTO note_books (id, name, color, path, shared, owner, can_edit, pos) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-                params![b.id, b.name, b.color, b.path, b.shared, b.owner, b.can_edit, pos as i64],
+                "INSERT INTO note_books (id, name, color, path, shared, owner, can_edit, pos, is_default) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                params![b.id, b.name, b.color, b.path, b.shared, b.owner, b.can_edit, pos as i64, b.default],
             )?;
         }
         for (pos, s) in sections.iter().enumerate() {
             tx.execute(
-                "INSERT INTO note_sections (id, book, name, color, pos) VALUES (?1, ?2, ?3, ?4, ?5)",
-                params![s.id, s.book, s.name, s.color, pos as i64],
+                "INSERT INTO note_sections (id, book, name, color, pos, is_default) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![s.id, s.book, s.name, s.color, pos as i64, s.default],
             )?;
         }
         tx.execute(
@@ -175,8 +180,9 @@ impl Store {
     /// The notebooks in Hearth's order.
     pub fn note_books(&self) -> Result<Vec<NoteBook>, Error> {
         let conn = self.conn();
-        let mut st =
-            conn.prepare_cached("SELECT id, name, color, path, shared, owner, can_edit FROM note_books ORDER BY pos")?;
+        let mut st = conn.prepare_cached(
+            "SELECT id, name, color, path, shared, owner, can_edit, is_default FROM note_books ORDER BY pos",
+        )?;
         let rows = st.query_map([], |r| {
             Ok(NoteBook {
                 id: r.get(0)?,
@@ -186,6 +192,7 @@ impl Store {
                 shared: r.get(4)?,
                 owner: r.get(5)?,
                 can_edit: r.get(6)?,
+                default: r.get(7)?,
             })
         })?;
         Ok(rows.collect::<Result<_, _>>()?)
@@ -194,9 +201,10 @@ impl Store {
     /// The sections, notebook by notebook, in Hearth's order.
     pub fn note_sections(&self) -> Result<Vec<NoteSection>, Error> {
         let conn = self.conn();
-        let mut st = conn.prepare_cached("SELECT id, book, name, color FROM note_sections ORDER BY pos")?;
-        let rows = st
-            .query_map([], |r| Ok(NoteSection { id: r.get(0)?, book: r.get(1)?, name: r.get(2)?, color: r.get(3)? }))?;
+        let mut st = conn.prepare_cached("SELECT id, book, name, color, is_default FROM note_sections ORDER BY pos")?;
+        let rows = st.query_map([], |r| {
+            Ok(NoteSection { id: r.get(0)?, book: r.get(1)?, name: r.get(2)?, color: r.get(3)?, default: r.get(4)? })
+        })?;
         Ok(rows.collect::<Result<_, _>>()?)
     }
 

@@ -44,6 +44,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusTarget
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalDensity
@@ -91,7 +92,12 @@ fun ChatListScreen(
     val ui by model.ui.collectAsState()
     var holding by remember { mutableStateOf<Room?>(null) }
     var leaving by remember { mutableStateOf<Room?>(null) }
-    Box(Modifier.fillMaxSize().background(talkColours.page)) {
+    // The screen itself takes the focus the window hands out when the app
+    // starts. Without it the first thing that can be focused got it: the
+    // search field, so Talk opened with the keyboard up over its list, the
+    // New chat button and the places' bar hidden behind it (found by the
+    // live walk on every start with a kept session).
+    Box(Modifier.fillMaxSize().background(talkColours.page).focusTarget()) {
         LazyColumn(
             Modifier.fillMaxSize().testTag("chat-list"),
             contentPadding = PaddingValues(top = 0.dp, bottom = contentPadding.calculateBottomPadding() + 96.dp),
@@ -253,6 +259,11 @@ private fun PinnedRow(rows: List<RoomRow>, pictures: Pictures, onOpen: (Room) ->
     }
 }
 
+/** A row's tag for tests and tools: "row:<name>"; of two direct chats with
+ *  one person, the Encrypted one's is "row:<name>:encrypted" (the Standard
+ *  one keeps the plain name). */
+internal fun rowTag(r: Room): String = if (r.twin && !r.standard) "row:${r.name}:encrypted" else "row:${r.name}"
+
 /** One chat's row: photo, name, time, the last message, unread or muted. */
 @Composable
 @OptIn(ExperimentalFoundationApi::class)
@@ -262,14 +273,16 @@ private fun RoomRowView(row: RoomRow, pictures: Pictures, selected: Boolean, onH
     Row(
         Modifier.fillMaxWidth().heightIn(min = 82.dp)
             .background(if (selected) c.indicator else c.page)
-            .combinedClickable(onClick = onClick, onLongClick = onHold).padding(horizontal = 20.dp, vertical = 10.dp).testTag("row:${r.name}"),
+            .combinedClickable(onClick = onClick, onLongClick = onHold).padding(horizontal = 20.dp, vertical = 10.dp).testTag(rowTag(r)),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Avatar(r.name, 56.dp, pictureKey(r), { pictures.of(r) })
         Spacer(Modifier.width(16.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                // The name, and a Standard room's mark after it.
+                // The name, and the kind's mark after it: a Standard
+                // room's always; an Encrypted one's when the person also
+                // has a Standard chat with one (told apart, as on the web).
                 Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         r.name, fontSize = 17.sp, fontWeight = FontWeight.Medium, color = c.text,
@@ -278,6 +291,9 @@ private fun RoomRowView(row: RoomRow, pictures: Pictures, selected: Boolean, onH
                     if (r.standard) {
                         Spacer(Modifier.width(6.dp))
                         com.danvics.hearth.talk.ui.StandardMark(modifier = Modifier.testTag("standard:${r.name}"))
+                    } else if (r.twin) {
+                        Spacer(Modifier.width(6.dp))
+                        com.danvics.hearth.talk.ui.EncryptedMark(modifier = Modifier.testTag("encrypted:${r.name}"))
                     }
                 }
                 row.time?.let {

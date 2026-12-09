@@ -302,3 +302,57 @@ async fn a_drawing_is_written_only_over_the_file_it_was_merged_with() {
         "nothing waits once Hearth has it"
     );
 }
+
+/// Undo and Redo on an open page: the person's typing, a style and a new
+/// line taken back one step at a time and made again, the page's Yjs
+/// state following each (what is sent to Hearth is what is shown).
+#[test]
+fn an_open_page_undoes_and_redoes_the_persons_steps() {
+    use crate::blocks::{Block, Kind};
+    use crate::session::PageSession;
+    use hearth_core_store::{NotePageRow, Store};
+    use std::sync::Arc;
+    let store = Arc::new(Store::in_memory().unwrap());
+    let row = NotePageRow {
+        id: "local-undo".into(),
+        section: 1,
+        title: "Undo".into(),
+        snippet: String::new(),
+        created: 0,
+        updated: 0,
+        level: 0,
+        placed: false,
+    };
+    store.put_note_page(&row).unwrap();
+    let s = PageSession::open(store, Arc::new(NoSink), &row).unwrap();
+    let text = |t: &str| Block::paragraph(vec![Node::text(t, vec![])]);
+    assert!(!s.can_undo() && !s.can_redo());
+    s.edit(0, 1, vec![text("Shopping")]).unwrap();
+    let mut heading = text("Shopping");
+    heading.kind = Kind::Heading;
+    heading.attrs.insert("level".into(), serde_json::json!(2));
+    s.edit(0, 1, vec![heading.clone()]).unwrap();
+    s.undo_cut();
+    s.edit(1, 0, vec![text("Milk")]).unwrap();
+    let full = s.blocks();
+    assert!(s.can_undo());
+    let splice = s.undo().unwrap().expect("the new line taken back");
+    assert_eq!((splice.at, splice.remove, splice.insert.len()), (1, 1, 0));
+    let now = s.blocks();
+    assert_eq!((now.len(), now[0].kind, now[0].plain()), (1, Kind::Heading, "Shopping".to_string()));
+    s.undo().unwrap().expect("the heading taken back");
+    assert_eq!(s.blocks()[0].kind, Kind::Paragraph);
+    s.undo().unwrap().expect("the typing taken back");
+    assert_eq!(s.blocks()[0].plain(), "");
+    assert!(!s.can_undo() && s.can_redo());
+    assert_eq!(s.undo().unwrap(), None);
+    for _ in 0..3 {
+        s.redo().unwrap().expect("made again");
+    }
+    assert_eq!(s.blocks(), full);
+    assert!(!s.can_redo());
+    assert_eq!(crate::blocks::build_doc(&s.blocks()).normalized(), s.read_state());
+    // Leaving the page forgets it.
+    s.close().unwrap();
+    assert!(!s.can_undo());
+}

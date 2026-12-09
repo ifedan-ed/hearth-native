@@ -30,7 +30,8 @@ pub const QUICK_SECTION: &str = "Quick Notes";
 pub const INBOX_PENDING: i64 = 0;
 
 /// The notebook and section a first note goes into when the person has
-/// none at all.
+/// none at all (Hearth's default folder, [`Notes::notes_folder`], has the
+/// same names).
 pub const FIRST_NOTEBOOK: &str = "Notes";
 
 /// Notes of one account.
@@ -375,7 +376,7 @@ impl Notes {
     /// The section a new note goes into: `section` when given; else the
     /// last one a note was made in, if it is still there and editable;
     /// else the first editable section. None: the person has no
-    /// editable section (one is made online by [`Notes::ensure_section`]).
+    /// editable section (the default folder is made online by [`Notes::ensure_notes_folder`]).
     pub fn default_section(&self, last: Option<i64>) -> Result<Option<i64>, Error> {
         let books = self.store.note_books()?;
         let editable: HashSet<i64> = books.iter().filter(|b| b.can_edit).map(|b| b.id).collect();
@@ -387,19 +388,23 @@ impl Notes {
         Ok(sections.iter().find(|s| editable.contains(&s.book)).map(|s| s.id))
     }
 
-    /// Makes a notebook and a section to hold a first note on Hearth.
-    /// Answers the section.
-    pub async fn ensure_section(&self, api: &Client) -> Result<i64, Error> {
-        if let Some(s) = self.default_section(None)? {
+    /// The default folder on the device: the section Hearth marks as the
+    /// default (Notes in the notebook Notes). None before Hearth has made
+    /// it, or before the device has listed the notebooks since.
+    pub fn notes_folder(&self) -> Result<Option<i64>, Error> {
+        Ok(default_folder_of(&self.store.note_sections()?))
+    }
+
+    /// The default folder from Hearth, which makes it when missing
+    /// (`POST /notes/default`); the notebooks are read again so the device
+    /// lists it with its mark. Answers the section.
+    pub async fn ensure_notes_folder(&self, api: &Client) -> Result<i64, Error> {
+        if let Some(s) = self.notes_folder()? {
             return Ok(s);
         }
-        let book = match own_book(&self.store)? {
-            Some(b) => b,
-            None => api.notes_notebook_create(&types::NNameBodyBody { name: FIRST_NOTEBOOK.into() }).await?.id,
-        };
-        let s = api.notes_section_create(book, &types::NSectionCreateInputBody { name: FIRST_NOTEBOOK.into() }).await?;
+        let made = api.notes_default().await?;
         self.refresh(api).await?;
-        Ok(s.id)
+        Ok(made.section_id)
     }
 
     /// The section a Quick Note or a capture goes into, from the device
@@ -651,6 +656,12 @@ impl Notes {
 }
 
 /// One's own first notebook one may change, if the device knows one.
+/// The default folder among `sections`: the one Hearth marks as the
+/// default. Hearth alone decides which it is (the apps never guess).
+pub fn default_folder_of(sections: &[NoteSection]) -> Option<i64> {
+    sections.iter().find(|s| s.default).map(|s| s.id)
+}
+
 fn own_book(store: &Store) -> Result<Option<i64>, Error> {
     Ok(store.note_books()?.into_iter().find(|b| !b.shared && b.can_edit).map(|b| b.id))
 }
@@ -708,9 +719,16 @@ async fn load_tree(store: &Store, api: &Client) -> Result<Vec<NoteSection>, Erro
             shared: b.shared,
             owner: b.owner.clone().unwrap_or_default(),
             can_edit: b.can_edit,
+            default: b.default.unwrap_or(false),
         });
         for s in &b.sections {
-            sections.push(NoteSection { id: s.id, book: b.id, name: s.name.clone(), color: s.color.clone() });
+            sections.push(NoteSection {
+                id: s.id,
+                book: b.id,
+                name: s.name.clone(),
+                color: s.color.clone(),
+                default: s.default.unwrap_or(false),
+            });
         }
     }
     store.put_note_tree(&rows, &sections)?;
@@ -765,4 +783,22 @@ async fn join_all<F: std::future::Future>(fs: Vec<F>) -> Vec<F::Output> {
     })
     .await;
     out.into_iter().map(|o| o.expect("every future finished")).collect()
+}
+
+#[cfg(test)]
+mod notes_folder_tests {
+    use super::*;
+
+    fn section(id: i64, name: &str, default: bool) -> NoteSection {
+        NoteSection { id, book: 1, name: name.into(), color: String::new(), default }
+    }
+
+    /// The default folder is the section Hearth marks, whatever its name;
+    /// none when Hearth marks none (the device does not guess).
+    #[test]
+    fn the_default_folder_is_hearths_mark() {
+        let marked = [section(10, "Ideas", false), section(20, "Notes", true)];
+        assert_eq!(default_folder_of(&marked), Some(20));
+        assert_eq!(default_folder_of(&[section(10, "Notes", false)]), None);
+    }
 }

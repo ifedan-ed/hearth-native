@@ -12,6 +12,7 @@
 
 use crate::blocks::{self, Block, Splice};
 use crate::doc::Node;
+use crate::history::History;
 use crate::merge::merge3;
 use crate::ycodec::YPage;
 use crate::{Error, NotesSink, b64, from_api_doc, millis, passing, snippet_of, to_api_doc};
@@ -86,6 +87,8 @@ struct Inner {
     tops: Vec<usize>,
     /// Changes from elsewhere not yet taken by the editor.
     remote: Vec<Splice>,
+    /// The person's own steps, for Undo and Redo (history.rs).
+    history: History,
     /// The document and file as last agreed with Hearth.
     base_doc: Node,
     etag: String,
@@ -147,6 +150,7 @@ impl PageSession {
                 blocks,
                 tops,
                 remote: Vec::new(),
+                history: History::default(),
                 base_doc,
                 etag,
                 base_sv,
@@ -205,6 +209,74 @@ impl PageSession {
     /// list's depth evened out, a new list marked): the editor applies it
     /// to stay in step.
     pub fn edit(&self, at: usize, remove: usize, insert: Vec<Block>) -> Result<Option<Splice>, Error> {
+        self.change(at, remove, insert, true)
+    }
+
+    /// Undoes the person's last step (history.rs); answers the change made
+    /// to the page, for the editor to apply as it applies others'
+    /// changes. None: nothing to undo (or the page no longer holds it).
+    pub fn undo(&self) -> Result<Option<Splice>, Error> {
+        let step = {
+            let mut g = self.lock();
+            let inner = &mut *g;
+            match inner.history.take_undo(&inner.blocks) {
+                Some(s) => s,
+                None => return Ok(None),
+            }
+        };
+        let before = self.blocks();
+        self.change(step.at, step.after.len(), step.before.clone(), false)?;
+        let mut g = self.lock();
+        let splice = blocks::diff(&before, &g.blocks);
+        // Redo puts back what Undo took, from what the page now holds.
+        let now = g.blocks[splice.at..splice.at + splice.insert.len()].to_vec();
+        let took = before[splice.at..splice.at + splice.remove].to_vec();
+        g.history.undone(crate::history::Step { at: splice.at, before: now, after: took });
+        Ok((!splice.is_empty()).then_some(splice))
+    }
+
+    /// Makes again the step last undone; answers the change as
+    /// [`PageSession::undo`] does.
+    pub fn redo(&self) -> Result<Option<Splice>, Error> {
+        let step = {
+            let mut g = self.lock();
+            let inner = &mut *g;
+            match inner.history.take_redo(&inner.blocks) {
+                Some(s) => s,
+                None => return Ok(None),
+            }
+        };
+        let before = self.blocks();
+        self.change(step.at, step.before.len(), step.after.clone(), false)?;
+        let mut g = self.lock();
+        let splice = blocks::diff(&before, &g.blocks);
+        let now = g.blocks[splice.at..splice.at + splice.insert.len()].to_vec();
+        let was = before[splice.at..splice.at + splice.remove].to_vec();
+        g.history.redone(crate::history::Step { at: splice.at, before: was, after: now });
+        Ok((!splice.is_empty()).then_some(splice))
+    }
+
+    /// Anything to undo.
+    pub fn can_undo(&self) -> bool {
+        let g = self.lock();
+        g.can_edit && g.history.can_undo()
+    }
+
+    /// Anything to redo.
+    pub fn can_redo(&self) -> bool {
+        let g = self.lock();
+        g.can_edit && g.history.can_redo()
+    }
+
+    /// The next edit starts a step of its own (a paste, the caret moved
+    /// to another place).
+    pub fn undo_cut(&self) {
+        self.lock().history.cut();
+    }
+
+    /// An edit: made to the page and sent; `mine`: the person's own, kept
+    /// as a step for Undo.
+    fn change(&self, at: usize, remove: usize, insert: Vec<Block>, mine: bool) -> Result<Option<Splice>, Error> {
         let mut g = self.lock();
         if !g.can_edit {
             return Err(Error::ReadOnly);
@@ -242,6 +314,9 @@ impl PageSession {
         // The node and block lists with the run replaced; the starts after
         // it move by the change in length.
         let grow = held.len() as isize - (b1 - b0) as isize;
+        if mine {
+            inner.history.record(b0, &inner.blocks[b0..b1], &held, Instant::now());
+        }
         inner.doc.content.splice(t0..t1, nodes);
         inner.blocks.splice(b0..b1, held);
         let after: Vec<usize> = inner.tops[t1..].iter().map(|&s| (s as isize + grow) as usize).collect();
@@ -272,10 +347,11 @@ impl PageSession {
         let before = self.blocks();
         let blank = before.len() == 1 && before[0].kind.has_text() && before[0].plain().trim().is_empty();
         let (at, remove) = if blank { (0, 1) } else { (before.len(), 0) };
-        self.edit(at, remove, lines)?;
+        self.change(at, remove, lines, false)?;
         let id = {
             let mut g = self.lock();
             let splice = blocks::diff(&before, &g.blocks);
+            g.history.remote(&splice);
             g.remote.push(splice);
             g.id.clone()
         };
@@ -301,6 +377,7 @@ impl PageSession {
     /// started) the page is kept on the device here, so nothing typed
     /// since the loop ended is lost; the next refresh sends it.
     pub fn close(&self) -> Result<(), Error> {
+        self.lock().history.clear();
         self.closed.store(true, Ordering::SeqCst);
         self.edited.notify_one();
         // A loop ending at this very moment keeps the page itself on each
@@ -624,6 +701,7 @@ impl PageSession {
             let mut g = self.lock();
             let splice = blocks::diff(&old_blocks, &g.blocks);
             if !splice.is_empty() {
+                g.history.remote(&splice);
                 g.remote.push(splice);
             }
             (g.live, g.id.clone())
@@ -853,6 +931,7 @@ impl PageSession {
             let splice = blocks::diff(&g.blocks, &new_blocks);
             g.blocks = new_blocks;
             g.tops = tops;
+            g.history.remote(&splice);
             g.remote.push(splice);
             g.id.clone()
         };

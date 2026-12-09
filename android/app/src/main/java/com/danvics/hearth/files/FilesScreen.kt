@@ -90,6 +90,7 @@ import com.danvics.hearth.provider.HearthDocumentsProvider
 private sealed interface Over {
     data class Rename(val e: FileEntry) : Over
     data class MoveTo(val e: FileEntry) : Over
+    data class CopyTo(val e: FileEntry) : Over
     data class Delete(val e: FileEntry) : Over
 }
 
@@ -171,12 +172,29 @@ fun CollectOpenings(
     svg?.let { s ->
         SvgViewer(s, onShare = { model.sendFile(s.entry) }, onDownload = { model.download(s.entry) }, onClose = { svg = null })
     }
+    var text by remember { mutableStateOf<Opening.Text?>(null) }
+    text?.let { t ->
+        TextViewer(
+            t, onShare = { model.sendFile(t.entry) }, onDownload = { model.download(t.entry) },
+            // A link in a Markdown file goes to the browser.
+            onLink = { link ->
+                if (link.startsWith("http://") || link.startsWith("https://")) {
+                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link))) }
+                }
+            },
+            onClose = { text = null },
+        )
+    }
     LaunchedEffect(model) {
         model.openings.collect { o ->
             when (o) {
                 is Opening.Svg -> {
                     Timings.end(Timings.OPEN_FILE)
                     svg = o
+                }
+                is Opening.Text -> {
+                    Timings.end(Timings.OPEN_FILE)
+                    text = o
                 }
                 is Opening.Web -> {
                     Timings.end(Timings.OPEN_FILE)
@@ -243,6 +261,7 @@ private fun FilesBody(
             Action.Download -> model.download(e)
             Action.Rename -> setOver(Over.Rename(e))
             Action.Move -> setOver(Over.MoveTo(e))
+            Action.Copy -> setOver(Over.CopyTo(e))
             Action.Delete -> setOver(Over.Delete(e))
         }
     }
@@ -277,6 +296,13 @@ private fun FilesBody(
     when (val o = over) {
         is Over.Rename -> NameDialog(R.string.rename, R.string.rename, o.e.name, onDone = { model.rename(o.e, it); setOver(null) }, onDismiss = { setOver(null) })
         is Over.MoveTo -> FolderPicker(core, R.string.move, R.string.move_here, o.e.path, onPick = { model.moveInto(o.e, it); setOver(null) }, onDismiss = { setOver(null) })
+        // A copy may go beside its original (Hearth names it "<name> copy");
+        // a folder is not copied into itself.
+        is Over.CopyTo -> FolderPicker(
+            core, R.string.copy, R.string.copy_here, o.e.path.takeIf { o.e.isDir },
+            onPick = { model.copyInto(o.e, it); setOver(null) }, onDismiss = { setOver(null) },
+            start = FilesModel.parentOf(o.e.path), itsOwnFolder = true,
+        )
         is Over.Delete -> DeleteDialog(o.e, onDone = { model.delete(o.e); setOver(null) }, onDismiss = { setOver(null) })
         null -> Unit
     }
@@ -322,6 +348,7 @@ private fun ListPane(
                                 Modifier.padding(horizontal = 12.dp).testTag("offline"), tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
+                        if (place == Place.Trash) TrashEmptyButton(model)
                         IconButton(onClick = { model.search("") }, modifier = Modifier.testTag("search")) { Icon(painterResource(R.drawable.ic_search), stringResource(R.string.search)) }
                         // Transfers once there are any: an arrows button on
                         // every bar with nothing behind it was noise.
@@ -337,7 +364,7 @@ private fun ListPane(
                 )
                 if (!searching && !layout.placesColumn && atTop) PlaceChips(model)
                 if (!searching && place.shared) SharedTabs(model)
-                if (!searching) SortBar(model)
+                if (!searching && place != Place.Trash) SortBar(model)
                 if (model.fetching != null) LinearProgressIndicator(Modifier.fillMaxWidth().testTag("fetching"))
             }
         },
@@ -350,6 +377,7 @@ private fun ListPane(
             searching -> false
             place == Place.MyFiles -> model.rows(path).refreshing
             place.list != null -> model.listRows(place.list).refreshing
+            place == Place.Trash -> model.trashRefreshing
             else -> false
         }
         PullToRefreshBox(isRefreshing = refreshing, onRefresh = model::refreshPlace, modifier = Modifier.padding(padding).fillMaxSize()) {
@@ -360,6 +388,7 @@ private fun ListPane(
                     saved.SaveableStateProvider(path) { FolderContent(model, model.rows(path), wide, act) }
                 }
                 place == Place.Offline -> EntryList(model, model.kept, wide, act, empty = R.drawable.ic_on_device)
+                place == Place.Trash -> TrashContent(model)
                 else -> ListContent(model, model.listRows(place.list!!), wide, act)
             }
         }

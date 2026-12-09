@@ -135,11 +135,15 @@ public struct Chat: Sendable, Equatable, Identifiable {
     public let copilot: Bool
     /// The person's messages to send later in the chat.
     public let scheduled: UInt32
+    /// A direct chat whose person has another direct chat with one, of the
+    /// other kind (Hearth keeps one Standard and one Encrypted a pair): the
+    /// list then marks the Encrypted one with a closed lock, as the web does.
+    public let twin: Bool
 
     public init(id: Int64, kind: ChatKind, name: String, picture: Int64, peer: Person? = nil, last: Preview?,
                 lastAtMs: Int64, unread: UInt32 = 0, pinned: Bool = false, muted: Bool = false, typing: [String] = [],
                 online: Bool = false, call: CallInfo? = nil, members: UInt32 = 2, standard: Bool = false, copilot: Bool = false,
-                scheduled: UInt32 = 0) {
+                scheduled: UInt32 = 0, twin: Bool = false) {
         self.id = id
         self.kind = kind
         self.name = name
@@ -157,6 +161,7 @@ public struct Chat: Sendable, Equatable, Identifiable {
         self.standard = standard
         self.copilot = copilot
         self.scheduled = scheduled
+        self.twin = twin
     }
 
     /// The same chat with some fields changed (the sample service's and
@@ -167,7 +172,7 @@ public struct Chat: Sendable, Equatable, Identifiable {
         Chat(id: id, kind: kind, name: name ?? self.name, picture: picture ?? self.picture, peer: peer, last: last ?? self.last,
              lastAtMs: lastAtMs ?? self.lastAtMs, unread: unread ?? self.unread, pinned: pinned ?? self.pinned,
              muted: muted ?? self.muted, typing: typing ?? self.typing, online: online, call: call, members: members ?? self.members,
-             standard: standard, copilot: copilot, scheduled: scheduled ?? self.scheduled)
+             standard: standard, copilot: copilot, scheduled: scheduled ?? self.scheduled, twin: twin)
     }
 }
 

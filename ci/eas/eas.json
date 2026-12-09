@@ -37,6 +37,15 @@
         "HN_EAS_JOB": "full-iphone"
       }
     },
+    "walk-iphone": {
+      "extends": "apple",
+      "ios": {
+        "config": "walk.yml"
+      },
+      "env": {
+        "HN_EAS_JOB": "walk-iphone"
+      }
+    },
     "talk-adhoc": {
       "extends": "apple",
       "environment": "production",

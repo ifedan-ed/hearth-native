@@ -59,12 +59,14 @@ import com.danvics.hearth.app.coreCall
 import com.danvics.hearth.app.words
 import com.danvics.hearth.core.CoreException
 import com.danvics.hearth.core.HearthInterface
+import com.danvics.hearth.core.PdfSignatureField
 import com.danvics.hearth.core.SignCertificates
 import com.danvics.hearth.core.SignPlace
 import com.danvics.hearth.core.SignWith
 import com.danvics.hearth.core.SignatureRole
 import com.danvics.hearth.core.SignatureSource
 import com.danvics.hearth.ui.Gutter
+import com.danvics.hearth.ui.tagsAsIds
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -76,7 +78,8 @@ import kotlin.math.min
  * Signing a PDF oneself, as the web's Sign a PDF (SignYourself.tsx): the
  * signature (one saved on Hearth, the default first, or one drawn or
  * typed now and saved there too), its place on a page (a press puts it
- * there; 170 by 56 points, about 6 by 2 cm, as the web), the certificate
+ * there; 170 by 56 points, about 6 by 2 cm, as the web; on or near one
+ * of the form's signature fields, into that field), the certificate
  * (the person's own, Hearth's, or the picture alone), and Sign. Hearth
  * makes the signature and keeps its record (docs/signing-legal.md); the
  * screen then shows the signed file.
@@ -84,7 +87,8 @@ import kotlin.math.min
 class SignState {
     /** The chosen saved signature, once there is one. */
     var signature by mutableStateOf<Long?>(null)
-    /** Where it goes. */
+    /** Where it goes: a box on a page, or the form's own signature field
+     *  (its `field`, the box then the field's). */
     var place by mutableStateOf<SignPlace?>(null)
     var certificates by mutableStateOf<SignCertificates?>(null)
     var with by mutableStateOf(SignWith.PICTURE)
@@ -95,7 +99,12 @@ class SignState {
     fun placeAt(page: Int, x: Double, y: Double, pageW: Double, pageH: Double) {
         val w = min(WIDTH, pageW)
         val h = min(HEIGHT, pageH)
-        place = SignPlace(page.toUInt(), (x - w / 2).coerceIn(0.0, pageW - w), (y - h / 2).coerceIn(0.0, pageH - h), w, h)
+        place = SignPlace(page.toUInt(), (x - w / 2).coerceIn(0.0, pageW - w), (y - h / 2).coerceIn(0.0, pageH - h), w, h, null)
+    }
+
+    /** Puts the signature into the form's signature field [f]: its box. */
+    fun placeIn(f: PdfSignatureField) {
+        place = SignPlace(f.page, f.rect.x0, f.rect.y0, f.rect.x1 - f.rect.x0, f.rect.y1 - f.rect.y0, f.name)
     }
 
     companion object {
@@ -138,7 +147,7 @@ fun SignatureSheet(core: HearthInterface, onChosen: (Long) -> Unit, onDismiss: (
         }
     }
     ModalBottomSheet(onDismissRequest = onDismiss, modifier = Modifier.testTag("pdf-sign-sheet")) {
-        Column(Modifier.padding(horizontal = Gutter).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.tagsAsIds().padding(horizontal = Gutter).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(stringResource(R.string.pdf_signature), style = MaterialTheme.typography.titleMedium)
             if (saved.isNotEmpty()) {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {

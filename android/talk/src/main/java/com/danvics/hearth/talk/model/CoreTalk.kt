@@ -195,7 +195,7 @@ private fun TalkPreview.app() = Preview(senderName, own, kind.app(), text, durat
 private fun TalkRoom.app() = Room(
     id, when (kind) { TalkRoomKind.DIRECT -> RoomKind.Direct; TalkRoomKind.GROUP -> RoomKind.Group; TalkRoomKind.OWN -> RoomKind.Own },
     name, picture, peer?.app(), last?.app(), lastAtMs, unread.toInt(), pinned, muted, typing, online, call?.app(), members.toInt(),
-    standard, copilot, scheduled.toInt(),
+    standard, copilot, scheduled.toInt(), twin,
 )
 
 private fun TalkLater.app() = Later(id, atMs, stale, text, thread)

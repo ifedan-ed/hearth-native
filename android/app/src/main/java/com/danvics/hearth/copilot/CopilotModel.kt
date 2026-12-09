@@ -155,6 +155,16 @@ class CopilotModel(
     /** Chats deleted while Undo is offered: their deletion's job. */
     private val deleting = mutableMapOf<Long, Job>()
 
+    /** Chats being deleted (Undo still offered): no list shows them. */
+    var hidden by mutableStateOf<Set<Long>>(emptySet())
+        private set
+
+    /** Bumped whenever the device's chats are read again: a list made
+     *  from a search (the archive, found chats) is asked for again. */
+    var listed by mutableStateOf(0)
+        private set
+
+    // (Above init: reload sets them.)
     init {
         reload()
         refresh()
@@ -171,7 +181,9 @@ class CopilotModel(
 
     /** Reads the chats from the device. */
     fun reload() {
+        hidden = deleting.keys.toSet()
         chats = ended(chats) { core.chats(LISTED.toUInt(), 0u) }.filter { it.id !in deleting }
+        listed++
     }
 
     /** Hearth's chats, folders and settings brought to the device. */

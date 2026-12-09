@@ -28,6 +28,14 @@ pub(crate) struct Node {
     pub(crate) bytes: Option<Vec<u8>>,
 }
 
+/// One deleted file or folder as the trash keeps it: where it was and
+/// every node that went with it (itself first).
+struct Trashed {
+    id: i64,
+    path: String,
+    nodes: Vec<(String, Node)>,
+}
+
 /// The tree, the uploads under way and the shares.
 #[derive(Default)]
 pub(crate) struct Tree {
@@ -35,6 +43,8 @@ pub(crate) struct Tree {
     uploads: HashMap<String, crate::keep::Upload>,
     pub(crate) shares: Shares,
     next_id: i64,
+    /// What was deleted, oldest first (Hearth's trash).
+    trash: Vec<Trashed>,
     /// Signing a PDF oneself (signing.rs).
     pub(crate) signing: crate::signing::Signing,
 }
@@ -87,6 +97,11 @@ impl Tree {
         // most easily disagree.
         let turned = hearth_core_pdf::corpus::text_with(2, 90);
         add("/Documents/Turned.pdf", false, turned.len() as i64, 15);
+        // A form locked against changes (encrypted, /P -1052) that allows
+        // filling and signing its signature field: signing goes into the
+        // field (signing.rs, sign_field), never onto the page.
+        let locked = hearth_core_pdf::corpus::locked_form();
+        add("/Documents/Locked form.pdf", false, locked.len() as i64, 16);
         // The Library's files (reader.rs): real bytes, opened by the apps' readers.
         add("/Documents/Books", true, 0, crate::reader::EPUB_ID - 1);
         let books = [
@@ -113,6 +128,7 @@ impl Tree {
         t.nodes.get_mut("/Documents/Harbour form.pdf").expect("added above").bytes = Some(form);
         t.nodes.get_mut("/Documents/Long read.pdf").expect("added above").bytes = Some(long);
         t.nodes.get_mut("/Documents/Turned.pdf").expect("added above").bytes = Some(turned);
+        t.nodes.get_mut("/Documents/Locked form.pdf").expect("added above").bytes = Some(locked);
         for (path, _, bytes) in books {
             if let Some(n) = t.nodes.get_mut(path) {
                 n.bytes = Some(bytes);
@@ -204,7 +220,77 @@ impl Tree {
                 if !self.nodes.contains_key(&p) || p == "/" {
                     return Some(not_found());
                 }
-                self.nodes.retain(|k, _| *k != p && !k.starts_with(&format!("{p}/")));
+                // To the trash, with everything under it, as Hearth does.
+                let under = format!("{p}/");
+                let gone: Vec<String> =
+                    self.nodes.keys().filter(|k| **k == p || k.starts_with(&under)).cloned().collect();
+                let nodes: Vec<(String, Node)> =
+                    gone.into_iter().filter_map(|k| self.nodes.remove(&k).map(|n| (k, n))).collect();
+                self.next_id += 1;
+                self.trash.push(Trashed { id: self.next_id, path: p, nodes });
+                json_answer(204, &Value::Null)
+            }
+            (Method::Post, "/files/copy") => {
+                let (from, to) =
+                    (normal(json_body["from"].as_str().unwrap_or("")), normal(json_body["to"].as_str().unwrap_or("")));
+                if !self.nodes.contains_key(&from) || !self.nodes.contains_key(&parent(&to)) {
+                    return Some(not_found());
+                }
+                if self.nodes.contains_key(&to) {
+                    return Some(problem(409, "exists", "A file or folder of that name exists"));
+                }
+                // Each copy is a node of its own (a new id). Bytes that
+                // were uploaded are copied; a file still made from its
+                // id's pattern gets its own id's pattern.
+                let under = format!("{from}/");
+                let copying: Vec<(String, Node)> = self
+                    .nodes
+                    .iter()
+                    .filter(|(p, _)| **p == from || p.starts_with(&under))
+                    .map(|(p, n)| (p.clone(), n.clone()))
+                    .collect();
+                for (p, n) in copying {
+                    let copy = self.new_node(n.is_dir, n.size, n.bytes);
+                    self.nodes.insert(format!("{to}{}", &p[from.len()..]), copy);
+                }
+                json_answer(200, &self.item(&to, &self.nodes[&to].clone()))
+            }
+            (Method::Get, "/trash") => {
+                let items: Vec<Value> = self
+                    .trash
+                    .iter()
+                    .rev()
+                    .filter_map(|t| {
+                        let n = &t.nodes.first()?.1;
+                        Some(json!({
+                            "id": t.id, "name": t.path.rsplit('/').next().unwrap_or(""), "originalPath": t.path,
+                            "isDir": n.is_dir, "size": n.size, "deletedAt": "2026-12-01T10:00:00Z",
+                            "mime": mime(&t.path, n.is_dir)
+                        }))
+                    })
+                    .collect();
+                json_answer(200, &json!({"items": items}))
+            }
+            (Method::Delete, "/trash") => {
+                self.trash.clear();
+                json_answer(204, &Value::Null)
+            }
+            (Method::Post, _) if parts.len() == 4 && parts[1] == "trash" && parts[3] == "restore" => {
+                let id: i64 = parts[2].parse().unwrap_or(0);
+                let Some(i) = self.trash.iter().position(|t| t.id == id) else { return Some(not_found()) };
+                if self.nodes.contains_key(&self.trash[i].path) {
+                    return Some(problem(409, "exists", "A file or folder of that name exists"));
+                }
+                let t = self.trash.remove(i);
+                for (p, n) in t.nodes {
+                    self.nodes.insert(p, n);
+                }
+                json_answer(200, &self.item(&t.path, &self.nodes[&t.path].clone()))
+            }
+            (Method::Delete, _) if parts.len() == 3 && parts[1] == "trash" => {
+                let id: i64 = parts[2].parse().unwrap_or(0);
+                let Some(i) = self.trash.iter().position(|t| t.id == id) else { return Some(not_found()) };
+                self.trash.remove(i);
                 json_answer(204, &Value::Null)
             }
             (Method::Put, "/files/favourite") => {

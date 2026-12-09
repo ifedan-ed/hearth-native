@@ -16,6 +16,7 @@ import androidx.compose.ui.test.swipeLeft
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.danvics.hearth.Flows.WAIT
 import com.danvics.hearth.Flows.goTo
+import com.danvics.hearth.Flows.toAllNotes
 import com.danvics.hearth.Flows.password
 import com.danvics.hearth.Flows.until
 import org.junit.Assert.assertEquals
@@ -70,14 +71,52 @@ class NotesFolderTest {
     private fun onHearth(title: String): Boolean =
         Device.web("GET", "/api/v1/notes/search?q=" + java.net.URLEncoder.encode(title, "UTF-8")).second.contains("\"title\":\"$title\"")
 
+    /**
+     * Phones, as Apple Notes: Notes opens on its folders; a folder pushes
+     * its list (the up arrow back); a note over the list; the system's back
+     * steps back one level each. Tablets show the panes and skip it.
+     */
+    @Test
+    fun foldersFirstOnPhones() {
+        Device.launch().use {
+            compose.until("login")
+            compose.password("demo", "demo")
+            compose.until("home")
+            compose.goTo("nav:notes")
+            waitFor("notes") { shown("notes-folders-list") || shown("notes-panes") }
+            if (shown("notes-panes")) return@use
+            assertTrue("Notes opened on a list, not the folders", !shown("notes-list"))
+            Device.shot("notes-nav-folders")
+            compose.onNodeWithTag("folder:Travel").performClick()
+            compose.until("notes-list")
+            note("Weekend in Lisbon")
+            assertTrue("the list has no way back to the folders", shown("notes-folders"))
+            Device.shot("notes-nav-folder")
+            compose.onNodeWithTag("notes-folders").performClick()
+            compose.until("notes-folders-list")
+            compose.onNodeWithTag("folder:Travel").performClick()
+            note("Weekend in Lisbon")
+            compose.onNodeWithTag("note:Weekend in Lisbon").performClick()
+            compose.until("note-editor")
+            Device.shot("notes-nav-note")
+            // The system's back: the note, then the list.
+            Device.readShell("input keyevent 4")
+            compose.waitForIdle()
+            if (shown("note-editor")) Device.readShell("input keyevent 4")
+            compose.until("notes-list")
+            Device.readShell("input keyevent 4")
+            compose.until("notes-folders-list")
+            Device.shot("notes-nav-back")
+        }
+    }
+
     @Test
     fun aNoteMadeInAFolderAndDeleted() {
         Device.launch().use {
             compose.until("login")
             compose.password("demo", "demo")
             compose.until("home")
-            compose.goTo("nav:notes")
-            compose.until("notes-list")
+            compose.toAllNotes()
             note("Groceries")
             // Idle: the lists are not asked for again.
             Thread.sleep(3_000)

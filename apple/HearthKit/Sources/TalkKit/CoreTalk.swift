@@ -234,7 +234,7 @@ public final class CoreTalk: TalkService, @unchecked Sendable {
         return Chat(id: r.id, kind: roomKind, name: r.name, picture: r.picture, peer: r.peer.map(person), last: last,
                     lastAtMs: r.lastAtMs, unread: r.unread, pinned: r.pinned, muted: r.muted, typing: r.typing,
                     online: r.online, call: call, members: r.members, standard: r.standard, copilot: r.copilot,
-                    scheduled: r.scheduled)
+                    scheduled: r.scheduled, twin: r.twin)
     }
 
     static func media(_ m: TalkMedia) -> Media {

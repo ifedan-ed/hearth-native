@@ -50,6 +50,12 @@ files-recent
 files-search
 favourite
 favourites
+# The trash: what was deleted, put back, deleted for good one by one or
+# all at once
+trash
+trash-restore
+trash-delete
+trash-empty
 # A file's bytes, sent by the core or the platform's background transfer
 files-download stream
 files-upload stream
@@ -96,6 +102,7 @@ native-release-install-link
 # Hearth sends this device the page's updates), a file added to a page,
 # search, and notebooks and sections made, renamed, moved and deleted
 notes-notebooks
+notes-default
 notes-notebook-create
 notes-notebook-update
 notes-notebook-delete
@@ -115,6 +122,7 @@ notes-page-updates
 notes-page-join
 notes-page-leave
 notes-search
+notes-paste
 # Talk (crates/talk; docs/plans/talk-core.md). The person's keys: the
 # sealed copy, the passkeys' wraps, making the first keys, others' keys
 talk-unlock
@@ -191,6 +199,10 @@ signing-mark-add
 signing-mark-png stream
 signing-certificates
 signing-sign
+# A signature's picture put into a form's own signature field (the PDF
+# editor's change sign_field: filling the field, which a form locked
+# against changes still allows)
+pdf-edit
 # Copilot (crates/copilot): the chats and a chat's turns; a turn's events
 # (a question, an answer again, an answer gone on with, a proposal
 # decided); stop; the person's settings (Show steps) and the models

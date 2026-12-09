@@ -29,6 +29,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -85,7 +89,9 @@ internal fun ChatList(
     var naming by remember { mutableStateOf<Naming?>(null) }
     var project by remember { mutableStateOf<CopilotFolder?>(null) }
     val open = remember { mutableStateListOf<Long>() }
-    LaunchedEffect(words, archive) {
+    // Asked again when the chats change (one archived, unarchived or
+    // deleted from this very list).
+    LaunchedEffect(words, archive, model.listed) {
         val w = words.trim()
         if (w.isEmpty() && !archive) {
             found = null
@@ -95,6 +101,8 @@ internal fun ChatList(
         delay(250)
         found = model.search(w, archive)
     }
+    // The system's Back in the Archive goes to the chats, as the bar's does.
+    androidx.activity.compose.BackHandler(enabled = archive) { archive = false }
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         HearthTopBar(
             stringResource(if (archive) R.string.copilot_archive else R.string.copilot_chats),
@@ -118,10 +126,10 @@ internal fun ChatList(
             val f = found
             if (f != null) {
                 caption(if (archive) R.string.copilot_archive else R.string.copilot_found)
-                if (f.isEmpty()) {
+                if (f.none { it.chat.id !in model.hidden }) {
                     item { Muted(if (archive) R.string.copilot_nothing_archived else R.string.copilot_no_match) }
                 }
-                items(f, key = { "f${it.chat.id}" }) { c ->
+                items(f.filter { it.chat.id !in model.hidden }, key = { "f${it.chat.id}" }) { c ->
                     ChatRow(model, c.chat, archive, c.snippet, onOpen, onRename = { naming = Naming.Chat(c.chat) })
                 }
             } else {
@@ -333,18 +341,22 @@ private fun FolderRow(
     )
 }
 
-/** A name asked for: its field, Save and Cancel. */
+/** A name asked for: its field (taken, the old name selected, so typing
+ *  replaces it, as the iPhone's rename does; it had no caret, and words
+ *  typed went in before the old name), Save and Cancel. */
 @Composable
 private fun NameDialog(title: Int, initial: String, onDismiss: () -> Unit, onSave: (String) -> Unit) {
-    var name by remember { mutableStateOf(initial) }
+    var name by remember { mutableStateOf(TextFieldValue(initial, TextRange(0, initial.length))) }
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { focus.requestFocus() }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(title)) },
         text = {
             OutlinedTextField(name, { name = it }, label = { Text(stringResource(R.string.copilot_name)) }, singleLine = true,
-                modifier = Modifier.testTag("copilot-name"))
+                modifier = Modifier.focusRequester(focus).testTag("copilot-name"))
         },
-        confirmButton = { TextButton(onClick = { onSave(name) }, enabled = name.isNotBlank(), modifier = Modifier.testTag("copilot-name-save")) { Text(stringResource(R.string.save)) } },
+        confirmButton = { TextButton(onClick = { onSave(name.text) }, enabled = name.text.isNotBlank(), modifier = Modifier.testTag("copilot-name-save")) { Text(stringResource(R.string.save)) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(SharedR.string.cancel)) } },
     )
 }

@@ -87,6 +87,10 @@ pub struct NoteSectionInfo {
     pub name: String,
     /// Its colour (`#rrggbb` or empty).
     pub color: String,
+    /// The default folder, Notes (where a note made outside a folder
+    /// goes): never renamed or deleted from the apps, as Apple Notes'.
+    #[uniffi(default = false)]
+    pub fixed: bool,
 }
 
 /// A notebook with its sections.
@@ -104,6 +108,10 @@ pub struct NoteBookInfo {
     pub can_edit: bool,
     /// Its sections in order.
     pub sections: Vec<NoteSectionInfo>,
+    /// The Notes notebook holding the default folder: never renamed or
+    /// deleted from the apps (deleting it would take the folder with it).
+    #[uniffi(default = false)]
+    pub fixed: bool,
 }
 
 /// A notebook or a section, for the changes that take either.
@@ -354,6 +362,11 @@ pub struct NoteCell {
     pub header: bool,
     /// Its text.
     pub runs: Vec<NoteRun>,
+    /// Its column's alignment: "left", "center", "right", or empty for
+    /// none. An edit keeps it; a new row takes its columns', a new column
+    /// none.
+    #[uniffi(default = "")]
+    pub align: String,
 }
 
 /// One line of a page, as the editor holds it.
@@ -435,7 +448,11 @@ fn line_out(l: Line) -> NoteLine {
             .into_iter()
             .map(|row| {
                 row.into_iter()
-                    .map(|c| NoteCell { header: c.header, runs: c.runs.into_iter().map(run_out).collect() })
+                    .map(|c| NoteCell {
+                        header: c.header,
+                        runs: c.runs.into_iter().map(run_out).collect(),
+                        align: c.align,
+                    })
                     .collect()
             })
             .collect(),
@@ -461,12 +478,66 @@ fn line_in(l: NoteLine) -> Line {
             .into_iter()
             .map(|row| {
                 row.into_iter()
-                    .map(|c| Cell { header: c.header, runs: c.runs.into_iter().map(run_in).collect() })
+                    .map(|c| Cell { header: c.header, runs: c.runs.into_iter().map(run_in).collect(), align: c.align })
                     .collect()
             })
             .collect(),
         text: l.text,
         carry: l.carry,
+    }
+}
+
+/// A line after a paste (see hearth-core-notes' paste).
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct NotePasted {
+    /// The lines that take the place of the line pasted into.
+    pub lines: Vec<NoteLine>,
+    /// Which of them the caret is in.
+    pub caret_line: u32,
+    /// Where in it (UTF-16 units of its text).
+    pub caret: u32,
+}
+
+/// A page's title after a paste.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct NoteTitlePasted {
+    /// The title now.
+    pub title: String,
+    /// Lines to put in at the page's start.
+    pub lines: Vec<NoteLine>,
+    /// The caret stays in the title, at `caret`; else it is in
+    /// `lines[caret_line]` at `caret`.
+    pub in_title: bool,
+    /// The line the caret is in, when not in the title.
+    pub caret_line: u32,
+    /// Where the caret is (UTF-16 units).
+    pub caret: u32,
+}
+
+/// `pasted` (the clipboard as lines: `Hearth::notes_read_paste`) put
+/// over `from..to` of the line `target` (UTF-16 units of its text;
+/// equal: at the caret). `text` is the clipboard's text, which a line of
+/// code takes as it is. The same on every platform: the apps only hand
+/// over the clipboard and put the answer in.
+#[uniffi::export]
+pub fn note_paste(target: NoteLine, from: u32, to: u32, pasted: Vec<NoteLine>, text: String) -> NotePasted {
+    let pasted = pasted.into_iter().map(line_in).collect();
+    let p = notes::paste::into_line(&line_in(target), from, to, pasted, &text);
+    NotePasted { lines: p.lines.into_iter().map(line_out).collect(), caret_line: p.caret_line, caret: p.caret }
+}
+
+/// `pasted` put over `from..to` of a page's title: the first pasted
+/// line's words go into the title, the rest are the page's first lines
+/// (a whole note pasted into a new page's empty title).
+#[uniffi::export]
+pub fn note_paste_title(title: String, from: u32, to: u32, pasted: Vec<NoteLine>) -> NoteTitlePasted {
+    let p = notes::paste::into_title(&title, from, to, pasted.into_iter().map(line_in).collect());
+    NoteTitlePasted {
+        title: p.title,
+        lines: p.lines.into_iter().map(line_out).collect(),
+        in_title: p.in_title,
+        caret_line: p.caret_line,
+        caret: p.caret,
     }
 }
 
@@ -655,6 +726,34 @@ impl NoteEditor {
         Ok(self.session.edit(at as usize, remove as usize, blocks)?.map(splice_out))
     }
 
+    /// Undoes the person's last step (their own edits only: others'
+    /// changes are never undone). Answers the change made, to apply as a
+    /// change from elsewhere is applied; None: nothing to undo.
+    pub fn undo(&self) -> Result<Option<NoteSplice>, CoreError> {
+        Ok(self.session.undo()?.map(splice_out))
+    }
+
+    /// Makes again the step last undone; answers as `undo`.
+    pub fn redo(&self) -> Result<Option<NoteSplice>, CoreError> {
+        Ok(self.session.redo()?.map(splice_out))
+    }
+
+    /// Anything to undo (the Undo button's state).
+    pub fn can_undo(&self) -> bool {
+        self.session.can_undo()
+    }
+
+    /// Anything to redo.
+    pub fn can_redo(&self) -> bool {
+        self.session.can_redo()
+    }
+
+    /// The next edit is a step of its own, not run on with the typing
+    /// before it (a paste; the caret moved to another line).
+    pub fn undo_cut(&self) {
+        self.session.undo_cut()
+    }
+
     /// Renames the page.
     pub fn set_title(&self, title: String) {
         self.session.set_title(&title)
@@ -725,14 +824,21 @@ impl Hearth {
     /// The notebooks and their sections, from the device.
     pub fn notes_books(&self) -> Result<Vec<NoteBookInfo>, CoreError> {
         let (books, sections) = self.notes()?.tree()?;
+        let fixed = notes::default_folder_of(&sections);
         Ok(books
             .into_iter()
             .map(|b| NoteBookInfo {
                 sections: sections
                     .iter()
                     .filter(|s| s.book == b.id)
-                    .map(|s| NoteSectionInfo { id: s.id, name: s.name.clone(), color: s.color.clone() })
+                    .map(|s| NoteSectionInfo {
+                        id: s.id,
+                        name: s.name.clone(),
+                        color: s.color.clone(),
+                        fixed: fixed == Some(s.id),
+                    })
                     .collect(),
+                fixed: b.default,
                 id: b.id,
                 name: b.name,
                 color: b.color,
@@ -786,6 +892,18 @@ impl Hearth {
         Ok(rows.into_iter().map(|l| row_of(l, now_ms, utc_offset_min)).collect())
     }
 
+    /// The clipboard as lines of a page, as the web reads a paste: a
+    /// clipboard that may hold a table or Markdown is read by Hearth
+    /// (`html`: the clipboard's HTML, empty when it has none); HTML with
+    /// formatting by the web editor's rules; anything else, `plain`
+    /// ("paste as plain text") and every paste while Hearth cannot be
+    /// reached is the text as it is. Never fails: put the answer in with
+    /// `note_paste`.
+    pub async fn notes_read_paste(&self, text: String, html: String, plain: bool) -> Vec<NoteLine> {
+        let clip = notes::paste::Clip { text: &text, html: &html, plain };
+        notes::paste::lines(self.session.api(), &clip).await.into_iter().map(line_out).collect()
+    }
+
     /// Brings Notes up to date with Hearth (changes waiting first).
     pub async fn notes_refresh(&self) -> Result<(), CoreError> {
         let n = self.notes()?;
@@ -793,9 +911,11 @@ impl Hearth {
         self.signed_out_check(r)
     }
 
-    /// A new note: in `section` when given, else the last section used,
-    /// else the first one (a notebook and section are made on Hearth when
-    /// the person has none); a Quick Note goes into the inbox (Quick
+    /// A new note: in `section` when given (made inside a folder), else in
+    /// the default folder, Apple Notes' Notes (Hearth's: asked for, and
+    /// made there, when the device does not know it; offline and unknown,
+    /// the first section one may change, as the page must be on the device
+    /// at once); a Quick Note goes into the inbox (Quick
     /// Notes), at once and offline too: an inbox Hearth has not made yet
     /// is made when the page goes up. Answers the page's id, on the device
     /// at once; open it with `notes_open`.
@@ -804,9 +924,15 @@ impl Hearth {
         let target = match (section, quick) {
             (Some(s), _) => s,
             (None, true) => n.inbox_now()?,
-            (None, false) => match n.default_section(None)? {
+            (None, false) => match n.notes_folder()? {
                 Some(s) => s,
-                None => self.signed_out_check(n.ensure_section(self.session.api()).await)?,
+                None => match n.ensure_notes_folder(self.session.api()).await {
+                    Ok(s) => s,
+                    Err(e) => match n.default_section(None)? {
+                        Some(s) => s,
+                        None => return self.signed_out_check(Err(e)),
+                    },
+                },
             },
         };
         Ok(n.new_page(target)?.id)

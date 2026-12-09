@@ -1,0 +1,10 @@
+# Talk started and the Standard chat with the other person open.
+appId: com.danvics.hearth.talk
+---
+- runFlow: start.yaml
+- tapOn:
+    id: "standard:${NAME_B}"
+- extendedWaitUntil:
+    visible:
+      id: "messages"
+    timeout: 30000

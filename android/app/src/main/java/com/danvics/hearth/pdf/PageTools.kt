@@ -18,15 +18,16 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import com.danvics.hearth.core.PdfGlyphRange
+import com.danvics.hearth.core.PdfLinkGo
 import com.danvics.hearth.core.PdfPoint
 import com.danvics.hearth.core.PdfQuad
 import com.danvics.hearth.core.PdfRect
 import com.danvics.hearth.core.PdfShape
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.launch
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 
 /**
  * What a tool is doing on a page before it becomes an edit: the stroke
@@ -59,7 +60,8 @@ private fun Offset.points(scale: Float) = PdfPoint((x / scale).toDouble(), (y / 
 /**
  * The page's input for the tool in hand. Read and Fill take taps only
  * (scrolling stays the list's); the drawing tools take the drag.
- * [askText] asks for a text box's words (the screen's dialog).
+ * [askText] asks for a text box's words (the screen's dialog); [onLink]
+ * follows a link tapped in Read or Fill.
  */
 fun Modifier.pageTools(
     model: PdfModel,
@@ -68,12 +70,14 @@ fun Modifier.pageTools(
     scale: Float,
     scope: CoroutineScope,
     askText: (page: Int, at: PdfPoint) -> Unit,
+    onLink: (PdfLinkGo) -> Unit = {},
 ): Modifier = when (model.tool) {
+    // A field first, then a link (a place in the file, the web or mail).
     Tool.Read, Tool.Fill -> pointerInput(model.tool, page, scale) {
         detectTapGestures { at ->
             val p = at.points(scale)
             val f = if (model.editable) model.fieldAt(page, p) else null
-            if (f != null) model.goToField(f)
+            if (f != null) model.goToField(f) else model.linkAt(page, p)?.let(onLink)
         }
     }
     Tool.Text -> pointerInput(model.tool, page, scale) {

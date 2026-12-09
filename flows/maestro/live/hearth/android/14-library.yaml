@@ -1,0 +1,141 @@
+# The Library: a book and a PDF added from Files, the book read (its
+# contents, the text size), the kinds, a shelf, and the book removed.
+# Each on Hearth too.
+appId: com.danvics.hearth
+---
+- runFlow: parts/start.yaml
+- tapOn:
+    id: "nav:library"
+- extendedWaitUntil:
+    visible:
+      id: "library"
+    timeout: 20000
+- takeScreenshot: 01-library
+- tapOn:
+    id: "library-add"
+- extendedWaitUntil:
+    visible: "Walk"
+    timeout: 20000
+- takeScreenshot: 02-book-picker
+- tapOn: "Walk"
+- extendedWaitUntil:
+    visible: "Story.epub"
+    timeout: 20000
+- takeScreenshot: 03-book-picker-folder
+- tapOn: "Story.epub"
+# The book added opens at once.
+- extendedWaitUntil:
+    visible: "(.*lighthouse keeper.*|The Harbour)"
+    timeout: 90000
+- takeScreenshot: 03b-added-book-open
+- back
+- extendedWaitUntil:
+    visible:
+      id: "book:Walk Story"
+    timeout: 60000
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: library-has
+      NAME: "Walk Story"
+- takeScreenshot: 04-book-added
+- tapOn:
+    id: "library-add"
+- tapOn: "Walk"
+- extendedWaitUntil:
+    visible: "Paper.pdf"
+    timeout: 20000
+- tapOn: "Paper.pdf"
+- extendedWaitUntil:
+    visible:
+      id: "pdf-screen"
+    timeout: 60000
+- takeScreenshot: 04b-added-pdf-open
+- back
+- extendedWaitUntil:
+    visible:
+      id: "book:Paper.*"
+    timeout: 60000
+- takeScreenshot: 05-pdf-added
+
+# Kinds.
+- tapOn:
+    id: "kind:books"
+- assertVisible:
+    id: "book:Walk Story"
+- assertNotVisible:
+    id: "book:Paper.*"
+- takeScreenshot: 06-books-only
+- tapOn:
+    id: "kind:all"
+
+# Reading the book.
+- tapOn:
+    id: "book:Walk Story"
+# (The page's words or its chapter's title: the web view gives tools its
+# paragraphs only some time after it shows them.)
+- extendedWaitUntil:
+    visible: "(.*lighthouse keeper.*|The Harbour)"
+    timeout: 90000
+- takeScreenshot: 07-reading
+- tapOn:
+    point: "50%,50%"
+- takeScreenshot: 08-reader-bars
+- tapOn: "Contents"
+- extendedWaitUntil:
+    visible: "The Fog"
+    timeout: 15000
+- takeScreenshot: 09-contents
+- tapOn: "The Fog"
+- waitForAnimationToEnd
+- takeScreenshot: 10-second-chapter
+- tapOn:
+    point: "50%,50%"
+- tapOn: "Text size"
+- takeScreenshot: 11-look
+- back
+- back
+- extendedWaitUntil:
+    visible:
+      id: "library"
+    timeout: 20000
+- takeScreenshot: 12-continue-reading
+
+# A shelf, and the book on it.
+- tapOn:
+    id: "book-menu:Walk Story"
+- takeScreenshot: 13-book-sheet
+- tapOn: "Shelves"
+- takeScreenshot: 14-shelves-sheet
+- tapOn: "New shelf"
+- inputText: "Walk shelf"
+- tapOn: "Create"
+- waitForAnimationToEnd
+- takeScreenshot: 15-shelved
+
+# Removed from the Library (the file stays in Files).
+- runFlow: parts/start.yaml
+- tapOn:
+    id: "nav:library"
+- extendedWaitUntil:
+    visible:
+      id: "book:Walk Story"
+    timeout: 30000
+- tapOn:
+    id: "book-menu:Walk Story"
+- tapOn: "Remove from Library"
+- extendedWaitUntil:
+    notVisible:
+      id: "book:Walk Story"
+    timeout: 20000
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: library-lacks
+      NAME: "Walk Story"
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: file-exists
+      FILE: "/Walk/Story.epub"
+- takeScreenshot: 16-removed

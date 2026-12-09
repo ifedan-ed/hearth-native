@@ -1424,6 +1424,7 @@ dependencies = [
  "base64 0.22.1",
  "hearth-core-api",
  "hearth-core-store",
+ "pulldown-cmark",
  "rand 0.9.5",
  "reqwest",
  "serde",

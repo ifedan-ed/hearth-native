@@ -1,0 +1,5 @@
+Hearth Talk is the chat app for Hearth, a self-hosted cloud. People run their own Hearth server, and the app connects to it. To sign in, type the server address given below into the Server field, then the demo account above; its chats and their people are made up.
+
+To try it: sign in, open a chat and send a message, a photo or a voice message; long-press a message to reply, react, forward or delete it; start a voice or video call from a chat's bar. Search sits above the chat list.
+
+The app uses the camera and microphone only for calls, voice messages and photos you choose to send. It has no ads, no tracking and no analytics, and no in-app purchases.

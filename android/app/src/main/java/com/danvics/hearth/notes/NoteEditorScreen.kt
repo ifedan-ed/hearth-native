@@ -222,6 +222,30 @@ private fun Editor(
             }
         }
     }
+    // A paste in the title ([TITLE]) or a line: a picture copied whole is
+    // attached; words are read by the core as the web reads a paste (a
+    // table or Markdown by Hearth, formatted HTML by the web editor's
+    // rules, else and with [plain] the text as it is) and put in where
+    // the selection then is.
+    fun paste(key: Long, clip: Clip, plain: Boolean) {
+        if (!clip.hasWords) return attachUris(clip.files)
+        scope.launch {
+            val lines = notes.core.notesReadPaste(clip.text, if (plain) "" else clip.html, plain)
+            if (key == TITLE) {
+                val sel = title.selection
+                val (words, caret) = page.pasteTitle(title.text.toString(), sel.min, sel.max, lines)
+                title.edit {
+                    replace(0, length, words)
+                    selection = TextRange(caret.coerceIn(0, length))
+                }
+                editor.setTitle(words)
+                notes.titled(editor.id(), words)
+            } else {
+                val sel = fields.stateOrNull(key)?.selection ?: return@launch
+                page.paste(key, sel.min, sel.max, lines, clip.text)
+            }
+        }
+    }
     val photos = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { attachUris(it) }
     val documents = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { attachUris(it) }
     var shot by rememberCameraShot()
@@ -263,6 +287,7 @@ private fun Editor(
             TopBar(
                 onBack = onBack,
                 editing = editing,
+                undo = if (page.canEdit && (editing || page.canUndo || page.canRedo)) page else null,
                 onShare = { shareNote(context, notes.core, rowOf(notes, editor), plainText(title.text.toString(), page.lines)) },
                 onMore = { more = true },
                 onDone = {
@@ -286,12 +311,12 @@ private fun Editor(
                     contentPadding = PaddingValues(bottom = 96.dp),
                 ) {
                     item(key = "title") {
-                        TitleField(title, editor, page, type, titleFocus, onTitle = { notes.titled(editor.id(), it) }) { focused = TITLE }
+                        TitleField(title, editor, page, type, titleFocus, onTitle = { notes.titled(editor.id(), it) }, onPaste = { clip, plain -> paste(TITLE, clip, plain) }) { focused = TITLE }
                     }
                     items(page.lines, key = { it.key }, contentType = { if (it.hasText) 0 else it.kind.ordinal + 1 }) { line ->
                         val n by remember(line.key) { derivedStateOf { numbers.value[line.key] ?: 0 } }
                         if (line.hasText) {
-                            TextLine(line, n, page, fields, type) { focused = it }
+                            TextLine(line, n, page, fields, type, ::paste) { focused = it }
                         } else {
                             BlockLine(line, page, fields, files, type, focused, { focused = it }, onDraw = { drawing = it.src }, onMenu = { blockMenu = it })
                         }
@@ -392,12 +417,18 @@ private fun rowOf(notes: NotesModel, editor: NoteEditorInterface): com.danvics.h
  *  accent) while typing. */
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
-private fun TopBar(onBack: (() -> Unit)?, editing: Boolean, onShare: () -> Unit, onMore: () -> Unit, onDone: () -> Unit) {
+private fun TopBar(onBack: (() -> Unit)?, editing: Boolean, undo: PageModel?, onShare: () -> Unit, onMore: () -> Unit, onDone: () -> Unit) {
     val bg = MaterialTheme.colorScheme.background
     androidx.compose.material3.TopAppBar(
         title = {},
         navigationIcon = { if (onBack != null) BarIcon(R.drawable.ic_arrow_back, stringResource(SharedR.string.back), "note-back", onClick = onBack) },
         actions = {
+            // Undo and Redo while the page is edited (or has a step to
+            // take), each dimmed with nothing to take.
+            if (undo != null) {
+                BarIcon(R.drawable.ic_undo, stringResource(R.string.undo), "note-undo", enabled = undo.canUndo) { undo.undo() }
+                BarIcon(R.drawable.ic_redo, stringResource(R.string.redo), "note-redo", enabled = undo.canRedo) { undo.redo() }
+            }
             BarIcon(R.drawable.ic_share, stringResource(R.string.share), "note-share", onClick = onShare)
             BarIcon(R.drawable.ic_more, stringResource(R.string.more), "note-more", onClick = onMore)
             if (editing) BarIcon(R.drawable.ic_check, stringResource(R.string.done), "note-done", tint = MaterialTheme.colorScheme.primary, onClick = onDone)
@@ -429,13 +460,15 @@ private class TitleInput(private val editor: NoteEditorInterface, private val pa
 
 /** The page's first line: its title, in the title style. */
 @Composable
-private fun TitleField(state: TextFieldState, editor: NoteEditorInterface, page: PageModel, type: PageType, focus: FocusRequester, onTitle: (String) -> Unit, onFocus: () -> Unit) {
+private fun TitleField(state: TextFieldState, editor: NoteEditorInterface, page: PageModel, type: PageType, focus: FocusRequester, onTitle: (String) -> Unit, onPaste: (Clip, Boolean) -> Unit, onFocus: () -> Unit) {
     val input = remember(editor) { TitleInput(editor, page, onTitle) }
+    val paste = Modifier.pasteInNote(LocalContext.current, stringResource(R.string.paste_plain), onPaste)
     Box(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 6.dp)) {
         if (state.text.isEmpty()) Text(stringResource(R.string.title), style = type.title.copy(color = type.muted))
         BasicTextField(
             state = state,
-            modifier = Modifier.fillMaxWidth().focusRequester(focus).onFocusChanged { if (it.isFocused) onFocus() }.testTag("note-title"),
+            modifier = Modifier.fillMaxWidth().focusRequester(focus).onFocusChanged { if (it.isFocused) onFocus() }
+                .then(if (page.canEdit) paste else Modifier).testTag("note-title"),
             readOnly = !page.canEdit,
             inputTransformation = input,
             textStyle = type.title,

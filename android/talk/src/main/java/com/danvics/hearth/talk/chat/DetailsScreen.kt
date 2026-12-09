@@ -159,12 +159,25 @@ fun DetailsScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var adding by remember { mutableStateOf(false) }
+    var leaving by remember { mutableStateOf(false) }
     BackHandler(onBack = onClose)
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         uri?.let { Media.copy(context, it) }?.let { f -> model.setPicture(f.path, f.mime) }
     }
     val me = model.me
     val me0 = ui.members.firstOrNull { it.userId == me }
+    if (leaving) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { leaving = false },
+            title = { Text(stringResource(R.string.leave_group, room.name)) },
+            confirmButton = {
+                TextButton(onClick = { leaving = false; model.leave(onLeft) }, modifier = Modifier.testTag("leave-confirm")) {
+                    Text(stringResource(R.string.leave), color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = { TextButton(onClick = { leaving = false }) { Text(stringResource(R.string.cancel)) } },
+        )
+    }
     LazyColumn(Modifier.fillMaxSize().background(c.page).statusBarsPadding().navigationBarsPadding().testTag("details")) {
         item {
             Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 12.dp).heightIn(min = 64.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -250,7 +263,9 @@ fun DetailsScreen(
         }
         if (room.kind == RoomKind.Group) {
             item {
-                TextButton(onClick = { model.leave(onLeft) }, modifier = Modifier.padding(16.dp).testTag("details-leave")) {
+                // Asked first: one tap left the group for good (an owner's
+                // too), where the list and the web ask.
+                TextButton(onClick = { leaving = true }, modifier = Modifier.padding(16.dp).testTag("details-leave")) {
                     Text(stringResource(R.string.leave), color = MaterialTheme.colorScheme.error)
                 }
             }

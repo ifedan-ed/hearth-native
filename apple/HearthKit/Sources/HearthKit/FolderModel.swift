@@ -152,6 +152,8 @@ public final class FilesModel {
     public var notice: String?
     public let search: SearchModel
     public let transfers: TransfersModel
+    /// Hearth's trash (the Trash place).
+    public let trash: TrashModel
     /// The order of every list but Recent (folders, Favourites, Shared,
     /// Offline, the search).
     public private(set) var filesSort: FileSort
@@ -175,6 +177,7 @@ public final class FilesModel {
         recentSort = (try? core.filesSort(scope: .recent)) ?? FileSort(key: .modified, descending: true, foldersFirst: true)
         search = SearchModel(core: core)
         transfers = TransfersModel(core: core)
+        trash = TrashModel(core: core)
         search.sort = { [weak self] in self?.filesSort ?? .byName }
     }
 
@@ -200,6 +203,23 @@ public final class FilesModel {
         let m = PlaceModel(core: core, place: place, refreshed: listsRead) { nil }
         homeModels[place] = m
         return m
+    }
+
+    /// The folders from the top down to `dir`, without the top itself:
+    /// "/A/B" is ["/A", "/A/B"], the top is none. What a folder picker's
+    /// stack holds to open in `dir` with the way back up.
+    public nonisolated static func ancestors(of dir: String) -> [String] {
+        let parts = dir.split(separator: "/")
+        return parts.indices.map { "/" + parts[...$0].joined(separator: "/") }
+    }
+
+    /// A favourite was marked or unmarked here: the Favourites lists that
+    /// are open (the place, Home's) read the device's rows again, then
+    /// Hearth's.
+    func favouritesChanged() async {
+        let open = [placeModels[.favourites], homeModels[.favourites]].compactMap { $0 }
+        for m in open { m.reload() }
+        for m in open { await m.refresh() }
     }
 
     /// The sort `place` is shown in (Recent its own; My files and the

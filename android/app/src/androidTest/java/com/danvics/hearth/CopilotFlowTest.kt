@@ -380,6 +380,22 @@ class CopilotFlowTest {
             compose.onNodeWithTag("copilot-name").performTextInput("Garden")
             compose.onNodeWithTag("copilot-name-save").performClick()
             compose.until("copilot-folder:Garden")
+            // Rename: the old name comes selected, so typing replaces it (the
+            // words went in before it), and back.
+            compose.onNodeWithTag("copilot-chat-menu:One").performClick()
+            compose.until("copilot-chat-rename")
+            compose.onNodeWithTag("copilot-chat-rename").performClick()
+            compose.until("copilot-name")
+            compose.onNodeWithTag("copilot-name").performTextInput("Uno")
+            compose.onNodeWithTag("copilot-name-save").performClick()
+            compose.until("copilot-chat:Uno")
+            compose.onNodeWithTag("copilot-chat-menu:Uno").performClick()
+            compose.until("copilot-chat-rename")
+            compose.onNodeWithTag("copilot-chat-rename").performClick()
+            compose.until("copilot-name")
+            compose.onNodeWithTag("copilot-name").performTextInput("One")
+            compose.onNodeWithTag("copilot-name-save").performClick()
+            compose.until("copilot-chat:One")
             compose.onNodeWithTag("copilot-chat-menu:One").performClick()
             compose.until("copilot-chat-move")
             Device.shot("copilot-parity-chat-menu")
@@ -393,11 +409,27 @@ class CopilotFlowTest {
             compose.waitUntil(WAIT) { compose.onAllNodes(hasText("Found")).fetchSemanticsNodes().isNotEmpty() }
             Device.shot("copilot-parity-search")
             compose.onNodeWithTag("copilot-search").performTextClearance()
+            // Archived, then deleted from the Archive: it leaves that list
+            // at once (the list once kept it until it was opened again).
+            compose.until("copilot-chat-menu:One")
+            compose.onNodeWithTag("copilot-chat-menu:One").performClick()
+            compose.until("copilot-chat-archive")
+            compose.onNodeWithTag("copilot-chat-archive").performClick()
+            compose.waitUntil(WAIT) { !shown("copilot-chat:One") }
             compose.until("copilot-archive")
             compose.onNodeWithTag("copilot-chats").performScrollToNode(hasTestTag("copilot-archive"))
             compose.onNodeWithTag("copilot-archive").performClick()
-            compose.waitUntil(WAIT) { compose.onAllNodes(hasText("Nothing archived")).fetchSemanticsNodes().isNotEmpty() }
+            compose.until("copilot-chat:One")
             Device.shot("copilot-parity-archive")
+            compose.onNodeWithTag("copilot-chat-menu:One").performClick()
+            compose.until("copilot-chat-delete")
+            compose.onNodeWithTag("copilot-chat-delete").performClick()
+            compose.waitUntil(WAIT) { !shown("copilot-chat:One") }
+            compose.waitUntil(WAIT) { compose.onAllNodes(hasText("Nothing archived")).fetchSemanticsNodes().isNotEmpty() }
+            // The system's Back leaves the Archive for the chats.
+            Device.readShell("input keyevent KEYCODE_BACK")
+            compose.waitUntil(WAIT) { compose.onAllNodes(hasText("Nothing archived")).fetchSemanticsNodes().isEmpty() }
+            compose.until("copilot-chats")
         }
     }
 

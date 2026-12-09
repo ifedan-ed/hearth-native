@@ -99,8 +99,15 @@ impl Notes {
             shared: false,
             owner: String::new(),
             can_edit: true,
+            default: false,
         });
-        sections.push(NoteSection { id: first, book: id, name: FIRST_SECTION.into(), color: String::new() });
+        sections.push(NoteSection {
+            id: first,
+            book: id,
+            name: FIRST_SECTION.into(),
+            color: String::new(),
+            default: false,
+        });
         self.store.put_note_tree(&books, &sections)?;
         let arg = FolderArg { name: Some(name), first: Some(first), ..FolderArg::default() };
         let sent = self.queue(api, NOTEBOOK_NEW, id, &arg).await?;
@@ -121,7 +128,7 @@ impl Notes {
         }
         let id = self.store.new_note_folder_id()?;
         let at = sections.iter().rposition(|s| s.book == book).map_or(sections.len(), |i| i + 1);
-        sections.insert(at, NoteSection { id, book, name: name.clone(), color: String::new() });
+        sections.insert(at, NoteSection { id, book, name: name.clone(), color: String::new(), default: false });
         self.store.put_note_tree(&books, &sections)?;
         let arg = FolderArg { name: Some(name), book: Some(book), ..FolderArg::default() };
         let sent = self.queue(api, SECTION_NEW, id, &arg).await?;

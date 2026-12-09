@@ -1,5 +1,6 @@
 // A place of Files that is not a folder: Recent, Favourites, Shared with
-// you (with Add to My files), Shared by you, Links, Offline. A short list,
+// you (with Add to My files), Shared by you, Links, Offline; the Trash is
+// TrashList's. A short list,
 // so the platform's List (with swipe actions) is used.
 
 import HearthCore
@@ -19,6 +20,22 @@ struct PlaceView: View {
     private static let formats = Formats()
 
     var body: some View {
+        // The trash is Hearth's own list, not one of the device's.
+        if model.place == .trash {
+            TrashList(trash: files.trash)
+                .toolbar {
+                    // Where this view has its own bar (the iPad's and the
+                    // Mac's sidebar); the phones' is FilesToolbar's.
+                    if ownToolbar && !files.trash.items.isEmpty {
+                        ToolbarItem(placement: .primaryAction) { TrashMenu(trash: files.trash) }
+                    }
+                }
+        } else {
+            list
+        }
+    }
+
+    private var list: some View {
         List {
             ForEach(0..<model.count, id: \.self) { index in
                 if let row = model.row(at: index) { rowView(row) }
@@ -133,6 +150,7 @@ struct PlaceView: View {
         case .sharedByMe: "Nothing shared by you"
         case .links: "No links"
         case .offline: "Nothing kept offline"
+        case .trash: "Trash is empty"
         case .myFiles: "No files"
         }
     }

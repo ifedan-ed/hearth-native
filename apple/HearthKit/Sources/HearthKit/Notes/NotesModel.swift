@@ -211,7 +211,7 @@ public final class NotesModel {
 
     /// The section a new note made in a list goes into: the section
     /// shown, a notebook's first section, or nil in All Notes (the core
-    /// chooses: the last one used).
+    /// chooses: the default folder, Notes).
     public func section(for scope: NotesScope) -> Int64? {
         switch current(scope) {
         case .all: nil

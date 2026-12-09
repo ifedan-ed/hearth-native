@@ -137,7 +137,7 @@ impl Pdf {
     }
 
     /// The engine's field as this crate's.
-    fn public_field(&self, f: &Field) -> FormField {
+    pub(crate) fn public_field(&self, f: &Field) -> FormField {
         use pdfcraft_forms::flags;
         let widgets = f
             .widgets
@@ -215,8 +215,12 @@ fn kind_of(k: pdfcraft_forms::FieldKind) -> FieldKind {
 
 /// Whether a signature field of `doc` holds a signature (`/V`).
 pub(crate) fn is_signed(doc: &pdfcraft_cos::Document) -> bool {
-    pdfcraft_forms::fields(doc)
-        .iter()
-        .filter(|f| f.kind == pdfcraft_forms::FieldKind::Signature)
-        .any(|f| doc.get(f.obj).as_dict().and_then(|d| d.get(b"V")).is_some_and(|v| doc.resolve(v).as_dict().is_some()))
+    pdfcraft_forms::fields(doc).iter().any(|f| holds_signature(doc, f))
+}
+
+/// Whether `f` is a signature field holding a signature (`/V`, a
+/// signature dictionary).
+pub(crate) fn holds_signature(doc: &pdfcraft_cos::Document, f: &Field) -> bool {
+    f.kind == pdfcraft_forms::FieldKind::Signature
+        && doc.get(f.obj).as_dict().and_then(|d| d.get(b"V")).is_some_and(|v| doc.resolve(v).as_dict().is_some())
 }

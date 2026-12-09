@@ -1,0 +1,210 @@
+# What a message can have done to it, in the Standard chat: a reply, a
+# reaction, a pin, an edit, a thread, a forward, select and copy, a link
+# opened, delete for everyone. Each on Hearth too.
+appId: com.danvics.hearth.talk
+---
+- runFlow: parts/standard-chat.yaml
+- tapOn:
+    id: "field"
+- inputText: "Act on me ${RUN}"
+- tapOn:
+    id: "send"
+- extendedWaitUntil:
+    visible: "Act on me ${RUN}"
+    timeout: 20000
+- hideKeyboard
+
+# Reply.
+- longPressOn: "Act on me ${RUN}"
+- extendedWaitUntil:
+    visible: "Reply"
+    timeout: 10000
+- takeScreenshot: 01-message-actions
+- tapOn: "Reply"
+- extendedWaitUntil:
+    visible:
+      id: "reply-bar"
+    timeout: 10000
+- inputText: "A reply to it ${RUN}"
+- takeScreenshot: 02-replying
+- tapOn:
+    id: "send"
+- extendedWaitUntil:
+    visible: "A reply to it ${RUN}"
+    timeout: 20000
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: talk-reply-to
+      NAME: ${NAME_B}
+      TEXT: "A reply to it ${RUN}"
+- hideKeyboard
+
+# React.
+- longPressOn: "A reply to it ${RUN}"
+- extendedWaitUntil:
+    visible: "Reply"
+    timeout: 10000
+- tapOn: "👍"
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: talk-reaction
+      NAME: ${NAME_B}
+- takeScreenshot: 03-reacted
+
+# Pin.
+- longPressOn: "Act on me ${RUN}"
+- tapOn: "Pin"
+- extendedWaitUntil:
+    visible:
+      id: "pinned-bar"
+    timeout: 15000
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: talk-pins
+      NAME: ${NAME_B}
+      KIND: standard
+      WANT: "1"
+- takeScreenshot: 04-pinned
+
+# Edit.
+- longPressOn:
+    text: "A reply to it ${RUN}"
+- tapOn: "Edit"
+- extendedWaitUntil:
+    visible:
+      id: "edit-bar"
+    timeout: 10000
+- eraseText: 20
+- inputText: "A reply, edited ${RUN}"
+- takeScreenshot: 05-editing
+- tapOn:
+    id: "send"
+- extendedWaitUntil:
+    visible: "A reply, edited ${RUN}"
+    timeout: 20000
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: talk-says
+      NAME: ${NAME_B}
+      TEXT: "A reply, edited ${RUN}"
+- hideKeyboard
+- takeScreenshot: 06-edited
+
+# A thread.
+- longPressOn: "A reply, edited ${RUN}"
+- tapOn: "Reply in thread"
+- extendedWaitUntil:
+    visible:
+      id: "thread"
+    timeout: 15000
+- tapOn:
+    id: "thread-field"
+- inputText: "In the thread ${RUN}"
+- tapOn:
+    id: "thread-send"
+- extendedWaitUntil:
+    visible: "In the thread ${RUN}"
+    timeout: 20000
+- hideKeyboard
+- takeScreenshot: 07-thread
+- tapOn:
+    id: "thread-back"
+- extendedWaitUntil:
+    visible: "1 reply"
+    timeout: 15000
+- takeScreenshot: 08-thread-in-chat
+
+# Forward: the sheet lists the chats; looked at and closed (a copy sent
+# into this chat would stand beside the message the steps below delete).
+# The sheet is a window of its own, so it is found by its words.
+- longPressOn: "Act on me ${RUN}"
+- tapOn: "Forward"
+- extendedWaitUntil:
+    visible:
+      text: "${NAME_B}"
+      below: "Forward"
+    timeout: 10000
+- takeScreenshot: 09-forward
+- back
+- waitForAnimationToEnd
+- takeScreenshot: 10-forward-closed
+
+# Select and copy.
+- runFlow: parts/standard-chat.yaml
+- longPressOn: "Act on me ${RUN}"
+- tapOn: "Select"
+- extendedWaitUntil:
+    visible: "1 selected"
+    timeout: 10000
+- takeScreenshot: 11-selected
+- tapOn:
+    id: "selection-copy"
+- runFlow:
+    when:
+      visible:
+        id: "selection-close"
+    commands:
+      - tapOn:
+          id: "selection-close"
+# (The clipboard preview of the copy goes first: it sits over the field.)
+- extendedWaitUntil:
+    notVisible:
+      id: "com.android.systemui:id/share_chip"
+    timeout: 15000
+
+# A link in a message is a link: its Open, Copy and Share on the sheet.
+- tapOn:
+    id: "field"
+- inputText: "See https://example.com/walk/${RUN} for more"
+- tapOn:
+    id: "send"
+- extendedWaitUntil:
+    visible: ".*example.com/walk/${RUN}.*"
+    timeout: 20000
+- hideKeyboard
+- takeScreenshot: 12-link
+- longPressOn: ".*example.com/walk/${RUN}.*"
+- extendedWaitUntil:
+    visible: "Copy link"
+    timeout: 10000
+- takeScreenshot: 13-link-actions
+- tapOn: "Copy link"
+# Android's clipboard preview (bottom left, over the field) goes first:
+# a tap there shared the text instead (Quick Share opened).
+- extendedWaitUntil:
+    notVisible:
+      id: "com.android.systemui:id/share_chip"
+    timeout: 15000
+
+# Delete for everyone: a message of its own, the newest (the walk's
+# others are quoted and pinned, and older runs' stand above).
+- tapOn:
+    id: "field"
+- inputText: "Delete me ${RUN}"
+- tapOn:
+    id: "send"
+- extendedWaitUntil:
+    visible: "Delete me ${RUN}"
+    timeout: 20000
+- hideKeyboard
+- longPressOn: "Delete me ${RUN}"
+# (The sheet's last row: scrolled to.)
+- scrollUntilVisible:
+    element: "Delete for everyone"
+    direction: DOWN
+- tapOn: "Delete for everyone"
+- extendedWaitUntil:
+    notVisible: "Delete me ${RUN}"
+    timeout: 20000
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: talk-refers
+      NAME: ${NAME_B}
+      TEXT: "Delete me ${RUN}"
+      WANT: "1"
+- takeScreenshot: 14-deleted

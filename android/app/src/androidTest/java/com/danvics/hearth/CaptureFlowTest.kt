@@ -20,7 +20,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.danvics.hearth.Flows.WAIT
 import com.danvics.hearth.Flows.files
-import com.danvics.hearth.Flows.goTo
+import com.danvics.hearth.Flows.toAllNotes
 import com.danvics.hearth.Flows.password
 import com.danvics.hearth.Flows.until
 import com.danvics.hearth.core.NoteScopeArg
@@ -92,13 +92,8 @@ class CaptureFlowTest {
     }
 
     private fun ComposeTestRule.allNotes() {
-        goTo("nav:notes")
-        until("notes-list")
-        if (onAllNodes(hasTestTag("folder:all")).fetchSemanticsNodes().isEmpty() &&
-            onAllNodes(hasTestTag("notes-folders")).fetchSemanticsNodes().isNotEmpty()
-        ) {
-            onNodeWithTag("notes-folders").performClick()
-        }
+        toAllNotes()
+        // A tablet's folders pane beside the list: All Notes chosen there.
         if (onAllNodes(hasTestTag("folder:all")).fetchSemanticsNodes().isNotEmpty()) {
             onNodeWithTag("folder:all").performClick()
         }

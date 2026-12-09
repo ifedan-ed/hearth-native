@@ -1,0 +1,84 @@
+# Undo and Redo in a note on the real Hearth: words typed, the line made
+# a checklist from the bar, then Undo takes the checklist back and then
+# the words, and Redo makes both again; Hearth holds each state.
+appId: com.danvics.hearth
+---
+- runFlow: parts/start.yaml
+- tapOn:
+    id: "nav:notes"
+- extendedWaitUntil:
+    visible:
+      id: "notes-folders-list"
+    timeout: 20000
+- tapOn:
+    id: "plus"
+- extendedWaitUntil:
+    visible:
+      id: "note-title"
+    timeout: 20000
+- tapOn:
+    id: "note-title"
+- inputText: "Undo walk ${RUN}"
+- pressKey: Enter
+- inputText: "Plain words"
+- tapOn:
+    id: "bar-checklist"
+- takeScreenshot: 01-checklist
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: note-has
+      NAME: "Undo walk ${RUN}"
+      TEXT: '"taskItem";;Plain words'
+# Undo: the checklist goes, the words stay.
+- tapOn:
+    id: "note-undo"
+- takeScreenshot: 02-undone-checklist
+- assertVisible: ".*Plain words.*"
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: note-has
+      NAME: "Undo walk ${RUN}"
+      TEXT: 'Plain words'
+      LACKS: '"taskItem"'
+# Undo again: the words go.
+- tapOn:
+    id: "note-undo"
+- assertNotVisible: ".*Plain words.*"
+- takeScreenshot: 03-undone-words
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: note-has
+      NAME: "Undo walk ${RUN}"
+      TEXT: 'Undo walk'
+      LACKS: 'Plain words'
+# Redo twice: the words, then the checklist.
+- tapOn:
+    id: "note-redo"
+- extendedWaitUntil:
+    visible: ".*Plain words.*"
+    timeout: 10000
+- tapOn:
+    id: "note-redo"
+- takeScreenshot: 04-redone
+- assertVisible:
+    id: "note-redo"
+    enabled: false
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: note-has
+      NAME: "Undo walk ${RUN}"
+      TEXT: '"taskItem";;Plain words'
+- tapOn:
+    id: "note-done"
+    optional: true
+- runFlow:
+    when:
+      visible:
+        id: "note-back"
+    commands:
+      - tapOn:
+          id: "note-back"

@@ -34,6 +34,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
@@ -48,6 +50,15 @@ import com.danvics.hearth.R
 
 /** The space between a screen's edge and its content. */
 val Gutter: Dp = 16.dp
+
+/**
+ * The test tags under this node read as their views' resource ids, so
+ * tools outside the app's own tests (Maestro's flows, flows/maestro) find
+ * the same names the instrumented tests use. Set at each window's root:
+ * the app's content, and each popup and sheet (a window of its own, which
+ * does not inherit it).
+ */
+fun Modifier.tagsAsIds(): Modifier = semantics { testTagsAsResourceId = true }
 
 /**
  * A screen's bar: [title] in Subtitle1 (20 sp semibold) on the page's own

@@ -333,10 +333,41 @@ public final class PdfModel: Identifiable {
         }
     }
 
-    /// Signs the file at `place` with the saved signature `signature` and
-    /// `with`'s certificate: the edits go first, then Hearth signs, then
-    /// the signed file is shown. Answers the level reached, or nil.
+    /// The form's empty signature field a tap at `at` on `page` means
+    /// (under it or a fingertip away), or nil: there the signature goes
+    /// into the field, as the web's Fill & Sign puts it.
+    public func signatureField(page: Int, near at: PdfPoint) async -> PdfSignatureField? {
+        guard let worker else { return nil }
+        return try? await worker.run { $0.signatureFieldNear(page: UInt32(page), at: at) }
+    }
+
+    /// The form's first empty signature field (where Sign starts), or nil.
+    public func firstSignatureField() async -> PdfSignatureField? {
+        guard let worker else { return nil }
+        return try? await worker.run { $0.signatureFields().first }
+    }
+
+    /// Why the PDF's own security settings refuse signing with `with` in
+    /// a signature field (`inField`) or elsewhere on a page, in the words
+    /// to show; nil when allowed. Asked before any work, so a locked
+    /// form's refusal is said when the person taps, not after the edits
+    /// were sent.
+    public func signRefusal(inField: Bool, with: SignWith) async -> String? {
+        guard let worker else { return nil }
+        return try? await worker.run { $0.signRefusal(inField: inField, with: with) }
+    }
+
+    /// Signs the file with the saved signature `signature`: into the
+    /// form's signature field `place.field` (the picture alone, Hearth's
+    /// sign_field), or at `place` with `with`'s certificate or as a
+    /// picture drawn there. What the PDF's settings refuse is said first,
+    /// and nothing is sent; else the edits go first, then Hearth signs,
+    /// then the signed file is shown. Answers the level reached, or nil.
     public func sign(at place: SignPlace, signature: Int64, with: SignWith) async -> String? {
+        if let refusal = await signRefusal(inField: place.field != nil, with: with) {
+            notice = refusal
+            return nil
+        }
         let upload = await save()
         do {
             let signed = try await core.signPdf(path: entry.path, upload: upload, place: place, signature: signature, with: with, reason: "")

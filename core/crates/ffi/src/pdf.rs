@@ -359,6 +359,34 @@ pub struct PdfOutlineEntry {
     pub top: Option<f64>,
 }
 
+/// Where a link on a page goes.
+#[derive(Debug, Clone, PartialEq, uniffi::Enum)]
+pub enum PdfLinkGo {
+    /// A page of this document (from 0) and how far down it, in points,
+    /// when the link says.
+    Page {
+        /// The page, from 0.
+        page: u32,
+        /// How far down it, in points.
+        top: Option<f64>,
+    },
+    /// A web (http, https) or mail address.
+    Web {
+        /// The address.
+        url: String,
+    },
+}
+
+/// A link on a page: its box in view space and where it goes. Only links
+/// to a place in the file, the web or mail are listed.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct PdfLink {
+    /// Its box in view space.
+    pub rect: PdfRect,
+    /// Where it goes.
+    pub go: PdfLinkGo,
+}
+
 /// A comment in the file.
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct PdfComment {
@@ -495,6 +523,33 @@ pub struct PdfSaved {
     pub size: u64,
     /// The edits were appended to the file as it was.
     pub incremental: bool,
+}
+
+/// What a PDF's own security settings allow the person who opened it
+/// (everything for a PDF with none): each kind of change is a permission
+/// of its own, so a form locked against changes may still be filled and
+/// signed in its signature fields.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+pub struct PdfAllows {
+    /// Filling the form's fields and signing its signature fields.
+    pub fill: bool,
+    /// Comments, highlights, drawings and stamps.
+    pub annotate: bool,
+    /// Changing the content: what is drawn on a page (a signature put
+    /// anywhere but a signature field), text, pictures, fields.
+    pub modify: bool,
+}
+
+/// One of the form's empty signature fields, where a signature goes into
+/// the field itself.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct PdfSignatureField {
+    /// The field's full name.
+    pub name: String,
+    /// The page, 0-based.
+    pub page: u32,
+    /// Its box in view space.
+    pub rect: PdfRect,
 }
 
 /// A scan's pages (JPEG files, in order, already turned and cropped) as
@@ -650,6 +705,21 @@ impl PdfDocument {
             .collect()
     }
 
+    /// The links on `page` (from 0) a tap follows.
+    pub fn links(&self, page: u32) -> Vec<PdfLink> {
+        self.pdf()
+            .links_on(page)
+            .into_iter()
+            .map(|l| PdfLink {
+                rect: PdfRect { x0: l.rect[0], y0: l.rect[1], x1: l.rect[2], y1: l.rect[3] },
+                go: match l.go {
+                    pdf::LinkGo::Page { page, top } => PdfLinkGo::Page { page, top },
+                    pdf::LinkGo::Web(url) => PdfLinkGo::Web { url },
+                },
+            })
+            .collect()
+    }
+
     /// Draws a shape. Returns the comment's id.
     pub fn add_shape(
         &self,
@@ -776,6 +846,37 @@ impl PdfDocument {
         Ok(self.pdf().fill(&values)?)
     }
 
+    /// What the PDF's security settings allow.
+    pub fn allows(&self) -> PdfAllows {
+        let a = self.pdf().allows();
+        PdfAllows { fill: a.fill, annotate: a.annotate, modify: a.modify }
+    }
+
+    /// The form's empty signature fields a person can sign, in the
+    /// engine's order (each place a field is drawn).
+    pub fn signature_fields(&self) -> Vec<PdfSignatureField> {
+        self.pdf().signature_fields().into_iter().map(signature_field).collect()
+    }
+
+    /// The signature field a tap at `at` on `page` means (under it, or
+    /// the nearest a fingertip away); none away from every one.
+    pub fn signature_field_near(&self, page: u32, at: PdfPoint) -> Option<PdfSignatureField> {
+        self.pdf().signature_field_near(page, [at.x, at.y]).map(signature_field)
+    }
+
+    /// Why signing with `with` in a signature field (`in_field`) or
+    /// anywhere else on a page is refused by the PDF's settings, in the
+    /// words to show, before any work; none when it is allowed. The
+    /// picture alone in a field fills the field (Hearth's `sign_field`);
+    /// anything else is drawn onto the page, a change of content.
+    pub fn sign_refusal(&self, in_field: bool, with: crate::SignWith) -> Option<String> {
+        let kind = match with {
+            crate::SignWith::Picture => pdf::SignKind::Picture,
+            crate::SignWith::Hearth | crate::SignWith::Own => pdf::SignKind::Certificate,
+        };
+        self.pdf().sign_refusal(in_field, kind).map(str::to_owned)
+    }
+
     /// Saves the edits into the file at `path` (the core's copy) as an
     /// incremental update, then they are the base of further edits. Send
     /// it to Hearth with `Hearth::save_edit`.
@@ -799,6 +900,11 @@ fn comment(c: pdf::Comment) -> PdfComment {
         color: c.color.map(|c| c.to_vec()),
         in_reply_to: c.in_reply_to,
     }
+}
+
+/// The core's signature field as the apps'.
+fn signature_field(f: pdf::SignatureField) -> PdfSignatureField {
+    PdfSignatureField { name: f.name, page: f.page, rect: rect(f.rect) }
 }
 
 /// The core's form field as the apps'.

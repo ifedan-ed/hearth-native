@@ -23,7 +23,11 @@
 //!   - scan: a scan's pages (JPEG pictures) as a new PDF, for the apps'
 //!     Scan (the one job here that does not need the engine).
 //!   - history: undo and redo of the edits made since the last save;
-//!   - outline: the document's bookmarks, for the reader's contents.
+//!   - signing: what the PDF's security settings allow, and whether a
+//!     signature at a place goes into a signature field or onto the page;
+//!   - outline: the document's bookmarks, for the reader's contents;
+//!   - links: the links on each page a tap follows (a place in the file,
+//!     the web or mail).
 //!
 //! Saving back to Hearth is the files crate's (`Files::save_edit`: an
 //! upload that replaces only the version the edit started from).
@@ -35,9 +39,11 @@ mod error;
 mod forms;
 mod geometry;
 mod history;
+mod links;
 mod outline;
 mod save;
 mod scan;
+mod signing;
 mod text;
 
 #[cfg(test)]
@@ -47,9 +53,11 @@ pub use comments::{Comment, CommentStyle, DrawnShape, Markup};
 pub use error::PdfError;
 pub use forms::{FieldInput, FieldKind, FieldOption, FieldWidget, FormField};
 pub use geometry::PageSize;
+pub use links::{LinkEntry, LinkGo};
 pub use outline::OutlineEntry;
 pub use save::{Clock, Saved};
 pub use scan::scan_pdf;
+pub use signing::{Allows, FIELD_REACH, SignKind, SignatureField};
 pub use text::{Glyph, Hit, PageText, SearchDone, SearchOptions, SearchSink, Searcher};
 
 use pdfcraft_render::{PageInfo, PageRenderer, RenderConfig};
@@ -86,6 +94,8 @@ pub struct Pdf {
     history: history::History,
     /// The bookmarks, flattened in reading order (outline.rs).
     outline: Vec<OutlineEntry>,
+    /// The links a tap may follow (links.rs).
+    links: Vec<LinkEntry>,
 }
 
 impl Pdf {
@@ -104,6 +114,7 @@ impl Pdf {
         let info = pdfcraft_render::inspect(saved.clone(), password)?;
         let signed = forms::is_signed(&cos);
         let outline = outline::flatten(&info.outline, &info.pages);
+        let links = links::collect(&info.links, &info.pages);
         Ok(Pdf {
             reader: Mutex::new(reader_for(&saved, password)),
             saved,
@@ -117,6 +128,7 @@ impl Pdf {
             clock,
             history: history::History::default(),
             outline,
+            links,
         })
     }
 
