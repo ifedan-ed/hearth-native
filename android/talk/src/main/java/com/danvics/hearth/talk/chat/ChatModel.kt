@@ -4,11 +4,15 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.danvics.hearth.talk.model.Body
 import com.danvics.hearth.talk.model.Day
+import com.danvics.hearth.talk.model.Link
 import com.danvics.hearth.talk.model.Message
 import com.danvics.hearth.talk.model.Pinned
 import com.danvics.hearth.talk.model.Room
 import com.danvics.hearth.talk.model.TalkEvent
 import com.danvics.hearth.talk.model.TalkService
+import com.danvics.hearth.talk.model.TextPart
+import com.danvics.hearth.talk.model.textParts
+import com.danvics.hearth.talk.model.words
 import com.danvics.hearth.talk.model.Times
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -32,6 +36,18 @@ sealed interface ChatItem {
      */
     data class Bubble(val message: Message, val first: Boolean, val last: Boolean, val quoted: Message?) : ChatItem {
         override val id: String get() = message.key
+
+        /**
+         * The message's own words (Body.words) as runs of plain text and
+         * links; empty for a message with no words of its own. Read from
+         * the core when the bubble is first drawn and kept, not while
+         * folding: a 10,000-message window folds inside its budget, and
+         * only the bubbles on screen ask.
+         */
+        val parts: List<TextPart> by lazy(LazyThreadSafetyMode.PUBLICATION) { message.body.words?.let(::textParts).orEmpty() }
+
+        /** The links in the message's words, in order, each once. */
+        val links: List<Link> get() = parts.mapNotNull { it.link }.distinctBy { it.address }
     }
 }
 

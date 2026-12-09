@@ -5,8 +5,11 @@ import com.danvics.hearth.talk.chat.ChatModel
 import com.danvics.hearth.talk.chat.Presence
 import com.danvics.hearth.talk.model.Body
 import com.danvics.hearth.talk.model.Day
+import com.danvics.hearth.talk.model.Link
 import com.danvics.hearth.talk.model.Message
 import com.danvics.hearth.talk.model.Status
+import com.danvics.hearth.talk.model.TextPart
+import com.danvics.hearth.talk.samples.SampleTalk
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -35,6 +38,28 @@ class ChatModelTest {
         val reply = b.first { it.message.replyTo != null }
         assertTrue(reply.quoted?.body is Body.Photo)
         assertEquals(Presence.Online, m.ui.value.presence)
+    }
+
+    /** The chat with the sample links: each message's words are runs of
+     *  plain text and links by the core's rules; a tracking link is drawn
+     *  shortened and opens whole; names with underscores stay words. */
+    @Test fun links_are_found_and_long_ones_shortened() {
+        val m = ChatModel(Samples.talk(), Samples.times, SampleTalk.LINKS_ROOM)
+        val b = bubbles(m).associateBy { it.message.key }
+        assertEquals(listOf(TextPart("https://example.com/guide", Link("https://example.com/guide", "https://example.com/guide", "https://example.com/guide"))), b.getValue("link-1").parts)
+        assertTrue(SampleTalk.LONG_LINK.length > 300)
+        assertEquals(listOf(SampleTalk.LONG_LINK), b.getValue("link-2").links.map { it.address })
+        assertEquals(listOf("shop.example.com/track/click…9f8e7d6c5b4a"), b.getValue("link-2").parts.map { it.text })
+        assertEquals(
+            listOf("The notes are at ", "https://example.com/wiki/Trip_(2026)?tab=plan&day=2", ", have a look."),
+            b.getValue("link-3").parts.map { it.text },
+        )
+        assertEquals(listOf("mailto:ada@example.com", "https://www.example.org/contact"), b.getValue("link-4").links.map { it.address })
+        assertEquals(listOf("ada@example.com", "https://www.example.org/contact"), b.getValue("link-4").links.map { it.copy })
+        assertTrue(b.getValue("link-5").links.isEmpty())
+        assertEquals(listOf("Rename trip_plan_final_v2.txt to trip_plan.txt, not __draft__"), b.getValue("link-5").parts.map { it.text })
+        assertEquals(listOf("+234-800-555-0100"), b.getValue("link-7").links.map { it.copy })
+        assertEquals(Presence.Members(5), m.ui.value.presence)
     }
 
     @Test fun sending_shows_at_once_and_clears_the_reply() {

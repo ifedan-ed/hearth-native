@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,6 +29,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -46,7 +48,12 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -56,6 +63,7 @@ import androidx.compose.ui.unit.sp
 import com.danvics.hearth.talk.R
 import com.danvics.hearth.talk.call.CallModel
 import com.danvics.hearth.talk.model.Body
+import com.danvics.hearth.talk.model.Link
 import com.danvics.hearth.talk.model.Message
 import com.danvics.hearth.talk.model.Status
 import com.danvics.hearth.talk.ui.FilePicture
@@ -76,7 +84,8 @@ private val ReplyPull = 64.dp
 
 /** What a bubble can ask of the chat. */
 class BubbleActions(
-    val onLongPress: (Message) -> Unit,
+    /** A message held; its [ChatItem.Bubble] brings its links. */
+    val onLongPress: (ChatItem.Bubble) -> Unit,
     val onReply: (Message) -> Unit,
     val onView: (Message) -> Unit,
     val onPlay: (Message) -> Unit,
@@ -89,6 +98,8 @@ class BubbleActions(
     val onThread: (Message) -> Unit = {},
     /** While selecting, a tap chooses or unchooses. */
     val onToggle: (Message) -> Unit = {},
+    /** A link in a message's words was tapped. */
+    val onLink: (Link) -> Unit = {},
 )
 
 /**
@@ -150,21 +161,24 @@ fun BubbleItem(
         val time = clockText(times(m.sentAtMs))
         val click = if (selecting) Modifier.clickable { actions.onToggle(m) } else Modifier.combinedClickable(
             onClick = { if (m.body is Body.Photo || m.body is Body.Sticker || m.body is Body.Gif || m.body is Body.Xkcd) actions.onView(m) else if (m.status is Status.Failed) actions.onRetry(m) },
-            onLongClick = { actions.onLongPress(m) },
+            onLongClick = { actions.onLongPress(item) },
         )
         when (val b = m.body) {
             is Body.Photo -> {
                 Picture(m, PhotoSide, RoundedCornerShape(20.dp), actions, click, meta = if (b.caption.isEmpty()) time else null)
                 if (b.caption.isNotEmpty()) {
                     Spacer(Modifier.height(3.dp))
-                    TextBubble(item, b.caption, time, actions, click, quoted = null, cornersAbove = true)
+                    TextBubble(item, linked(item, c), time, actions, click, quoted = null, cornersAbove = true, selecting = selecting)
                 }
             }
             is Body.Sticker -> Picture(m, StickerSide, RoundedCornerShape(0.dp), actions, click, meta = null, fit = true)
             is Body.Xkcd -> Picture(m, MaxBubble, RoundedCornerShape(12.dp), actions, click, meta = time, fit = true)
             is Body.Voice -> VoiceBubble(item, b, time, playing, actions, click)
             is Body.Poll -> PollBubble(item, b, time, actions)
-            else -> TextBubble(item, textOf(b), time, actions, click, quoted = item.quoted, cornersAbove = false)
+            else -> TextBubble(
+                item, if (b is Body.Text) linked(item, c) else AnnotatedString(textOf(b)), time, actions, click,
+                quoted = item.quoted, cornersAbove = false, selecting = selecting,
+            )
         }
         if (m.reactions.isNotEmpty()) Reactions(m, c)
         if (m.replies > 0) ThreadChip(m) { actions.onThread(m) }
@@ -220,10 +234,33 @@ private fun shapeOf(own: Boolean, first: Boolean) = RoundedCornerShape(
     bottomEnd = if (own) 6.dp else 20.dp,
 )
 
+/** The annotation a link's run carries: its place in the bubble's links. */
+private const val LINK_TAG = "link"
+
+/**
+ * The message's own words with each link drawn as one: white and
+ * underlined on one's own blue, the accent on the others' grey (as the
+ * web); a long link reads shortened (the core's words).
+ */
+private fun linked(item: ChatItem.Bubble, c: TalkColours): AnnotatedString = buildAnnotatedString {
+    val style = if (item.message.own) SpanStyle(color = c.ownText, textDecoration = TextDecoration.Underline) else SpanStyle(color = c.accent)
+    val links = item.links
+    for (part in item.parts) {
+        val link = part.link
+        if (link == null) {
+            append(part.text)
+        } else {
+            pushStringAnnotation(LINK_TAG, links.indexOfFirst { it.address == link.address }.toString())
+            withStyle(style) { append(part.text) }
+            pop()
+        }
+    }
+}
+
 @Composable
 private fun TextBubble(
-    item: ChatItem.Bubble, text: String, time: String, actions: BubbleActions, click: Modifier,
-    quoted: Message?, cornersAbove: Boolean,
+    item: ChatItem.Bubble, text: AnnotatedString, time: String, actions: BubbleActions, click: Modifier,
+    quoted: Message?, cornersAbove: Boolean, selecting: Boolean,
 ) {
     val m = item.message
     val c = talkColours
@@ -234,14 +271,24 @@ private fun TextBubble(
     // As wide as its widest line (Max): the quote above the text fills it.
     Column(
         Modifier.widthIn(max = MaxBubble).width(androidx.compose.foundation.layout.IntrinsicSize.Max)
-            .clip(shape).background(fill).then(click).padding(horizontal = 14.dp, vertical = 9.dp),
+            .clip(shape).background(fill).then(click).padding(horizontal = 14.dp, vertical = 9.dp).testTag("bubble:${m.key}"),
     ) {
         m.replyTo?.let { q -> Quote(q.senderName, q.text, quoted, m.own, actions) }
+        // Links take their own taps (selecting, the whole line chooses).
+        // The text then holds the bubble's other gestures too, as a
+        // touch on it never reaches the bubble: held, the message's
+        // actions; tapped beside a link, a failed message sent again.
+        val links = if (selecting) emptyList() else item.links
         TextWithMeta(
             text = text,
             style = MaterialTheme.typography.bodyLarge.copy(
                 color = ink, fontSize = 16.sp, lineHeight = 21.sp,
                 fontStyle = if (italic) androidx.compose.ui.text.font.FontStyle.Italic else null,
+            ),
+            touch = if (links.isEmpty()) null else TextTouch(
+                onLink = { i -> links.getOrNull(i)?.let(actions.onLink) },
+                onTap = { if (m.status is Status.Failed) actions.onRetry(m) },
+                onLongPress = { actions.onLongPress(item) },
             ),
         ) { Meta(m, time, c) }
     }
@@ -307,16 +354,48 @@ private fun Meta(m: Message, time: String, c: TalkColours, onMedia: Boolean = fa
     }
 }
 
+/** What a text with links does with touches: a link tapped (its place in
+ *  the bubble's links), a tap beside the links, a hold. */
+private class TextTouch(val onLink: (Int) -> Unit, val onTap: () -> Unit, val onLongPress: () -> Unit)
+
+/** The link drawn at [at] in a laid-out text: its annotation's number, or
+ *  null where no link's letter is (the end of a short line, the gaps). */
+private fun linkAt(text: AnnotatedString, layout: TextLayoutResult, at: Offset): Int? {
+    val near = layout.getOffsetForPosition(at)
+    // The offset is a caret's, between two letters: the touch is on one.
+    val letter = listOf(near - 1, near).firstOrNull { it in text.indices && layout.getBoundingBox(it).contains(at) } ?: return null
+    return text.getStringAnnotations(LINK_TAG, letter, letter + 1).firstOrNull()?.item?.toIntOrNull()
+}
+
 /**
  * Text with a trailer (the time and ticks) set at the end of its last line
- * when it fits there, else on a line of its own, as messaging apps do.
+ * when it fits there, else on a line of its own, as messaging apps do. A
+ * word wider than the bubble (a long address, a key) breaks anywhere, as
+ * Compose's text does when a line has no other place to break. [touch]:
+ * the text has links and answers touches itself.
  */
 @Composable
-private fun TextWithMeta(text: String, style: androidx.compose.ui.text.TextStyle, meta: @Composable () -> Unit) {
+private fun TextWithMeta(
+    text: AnnotatedString, style: androidx.compose.ui.text.TextStyle, touch: TextTouch? = null, meta: @Composable () -> Unit,
+) {
     var layout: TextLayoutResult? = null
+    // The last layout, for the touches (which come after the drawing).
+    val laid = remember { arrayOfNulls<TextLayoutResult>(1) }
+    val touched by rememberUpdatedState(touch)
     val gap = with(LocalDensity.current) { 10.dp.roundToPx() }
     Layout(content = {
-        Text(text, style = style, onTextLayout = { layout = it })
+        Text(
+            text, style = style, onTextLayout = { layout = it; laid[0] = it },
+            modifier = if (touch == null) Modifier else Modifier.pointerInput(text) {
+                detectTapGestures(
+                    onLongPress = { touched?.onLongPress?.invoke() },
+                    onTap = { at ->
+                        val link = laid[0]?.let { linkAt(text, it, at) }
+                        if (link != null) touched?.onLink?.invoke(link) else touched?.onTap?.invoke()
+                    },
+                )
+            }.testTag("linked-text"),
+        )
         meta()
     }) { measurables, constraints ->
         val t = measurables[0].measure(constraints)

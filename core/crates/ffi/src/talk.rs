@@ -680,6 +680,32 @@ pub fn voice_playable(webm_path: String) -> Result<String, CoreError> {
     Ok(core_talk::media::voice_playable(&webm_path)?)
 }
 
+/// A run of a message's text: plain words, or a link (`address` set).
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct TalkTextPart {
+    /// The words to draw: as written, a long link shortened in its middle.
+    pub text: String,
+    /// The address a link opens (`https://` put before `www.`); None for
+    /// plain words.
+    pub address: Option<String>,
+    /// What "Copy link" copies (the address; a mailbox or number alone);
+    /// empty for plain words.
+    pub copy: String,
+}
+
+/// A message's text as runs of plain words and links, by the one set of
+/// rules both apps draw with (core_talk::links). Needs no Talk object.
+#[uniffi::export]
+pub fn talk_text_parts(text: String) -> Vec<TalkTextPart> {
+    core_talk::links::parts(&text)
+        .into_iter()
+        .map(|p| {
+            let (address, copy) = p.link.map_or((None, String::new()), |l| (Some(l.address), l.copy));
+            TalkTextPart { text: p.text, address, copy }
+        })
+        .collect()
+}
+
 /// What a call push says happened.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
 pub enum CallPushState {

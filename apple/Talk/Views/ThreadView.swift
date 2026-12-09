@@ -12,6 +12,9 @@ struct ThreadView: View {
     let chatName: String
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colours) private var colours
+    @Environment(\.joinMeeting) private var joinMeeting
+    /// A message's web link open in the browser inside Talk.
+    @State private var browsing: BrowsedLink?
 
     var body: some View {
         NavigationStack {
@@ -29,6 +32,7 @@ struct ThreadView: View {
             }
             .defaultScrollAnchor(.bottom)
             .scrollDismissesKeyboard(.interactively)
+            .opensMessageLinks($browsing, joinMeeting: joinMeeting)
             .background(TalkTheme.ground.ignoresSafeArea())
             .safeAreaInset(edge: .bottom, spacing: 0) { field }
             .navigationBarTitleDisplayMode(.inline)

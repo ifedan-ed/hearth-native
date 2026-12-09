@@ -227,6 +227,34 @@ struct ChatModelTests {
         #expect(try talk.room(id: team)?.members == 3)
     }
 
+    /// The chat with the sample links: each message's words are runs of
+    /// plain text and links by the core's rules; a tracking link is drawn
+    /// shortened and opens whole; names with underscores stay words.
+    @Test func aMessagesLinksAreFoundAndLongOnesShortened() {
+        let chat = ChatModel(talk: samples(), roomId: Samples.linksRoom, time: talkTime, now: { talkNow })
+        let items = chat.items.compactMap { if case .message(let m) = $0 { m } else { nil } }
+        func item(_ key: String) -> MessageItem { items.first { $0.message.key == key }! }
+        #expect(item("l1").parts == [TextPart(text: "https://example.com/guide",
+                                              link: MessageLink(address: "https://example.com/guide", copy: "https://example.com/guide",
+                                                                shown: "https://example.com/guide"))])
+        #expect(Samples.longLink.count > 300)
+        #expect(item("l2").links.map(\.address) == [Samples.longLink])
+        #expect(item("l2").parts.map(\.text) == ["shop.example.com/track/click…9f8e7d6c5b4a"])
+        #expect(item("l3").parts.map(\.text) == ["The notes are at ", "https://example.com/wiki/Trip_(2026)?tab=plan&day=2", ", have a look."])
+        #expect(item("l4").links.map(\.address) == ["mailto:ada@example.com", "https://www.example.org/contact"])
+        #expect(item("l4").links.map(\.copy) == ["ada@example.com", "https://www.example.org/contact"])
+        #expect(item("l5").links.isEmpty && item("l5").parts.map(\.text) == ["Rename trip_plan_final_v2.txt to trip_plan.txt, not __draft__"])
+        #expect(item("l7").links.map(\.copy) == ["+234-800-555-0100"])
+        // A photo with no caption has no words of its own.
+        #expect(items.last?.parts.isEmpty == true)
+    }
+
+    @Test func aGroupOfOneHasOneMember() {
+        #expect(MessageText.members(1) == "1 member")
+        #expect(MessageText.members(0) == "0 members")
+        #expect(MessageText.members(2) == "2 members")
+    }
+
     @Test func aGroupsStatusIsItsSizeAndTyping() {
         let chat = ChatModel(talk: samples(), roomId: 17, time: talkTime, now: { talkNow })
         #expect(chat.status == "10 members")

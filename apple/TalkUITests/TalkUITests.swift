@@ -105,6 +105,91 @@ final class TalkUITests: XCTestCase {
         shot("attach", "01-attach")
     }
 
+    /// Links in messages (Maintainer, 2026-12-09: "Can't even display links
+    /// well"), in the samples' Design team chat: a short link, a tracking
+    /// link of over 300 characters (drawn shortened), a link inside a
+    /// sentence, mail and telephone links, names with underscores and a
+    /// long word with no break. The newest message stands above the
+    /// composer with the keyboard down and up; no bubble is wider than
+    /// the screen; scrolled to its top, the first message is below the
+    /// title; a link held offers Open, Copy and Share; tapped, it opens
+    /// in the browser inside Talk.
+    func testLinks() throws {
+        launch(reset: true)
+        wait("signin.login")
+        type("signin.login", "demo")
+        type("signin.password", "demo")
+        tap("signin.submit")
+        tap("pinned.Design")
+        wait("composer.field")
+        Thread.sleep(forTimeInterval: 1)
+        shot("links", "01-newest")
+        let newest = element("message.c2")
+        XCTAssertTrue(newest.waitForExistence(timeout: 10), "the chat's newest message")
+        aboveComposer(newest, "with the keyboard down")
+        press("composer.field")
+        XCTAssertTrue(eventually(timeout: 5) { keyboardShown() }, "the keyboard came up")
+        aboveComposer(newest, "with the keyboard up")
+        shot("links", "02-keyboard")
+        // Lowering the keyboard drags the chat down a little; back at
+        // its foot, the newest message is above the composer again.
+        lowerKeyboard()
+        app.swipeUp()
+        aboveComposer(newest, "with the keyboard down again")
+
+        // Every bubble within the screen's width; the tracking link takes
+        // a few lines, not the screen.
+        for key in (1...7).map({ "message.l\($0)" }) {
+            let frame = element(key).frame
+            XCTAssertTrue(frame.minX >= app.frame.minX && frame.maxX <= app.frame.maxX, "\(key) is within the screen: \(frame)")
+        }
+        // The first message, with the chat scrolled to its top, is below
+        // the title's photo and name.
+        let first = element("message.l1")
+        for _ in 0..<4 { app.swipeDown() }
+        let top = settledFrame(first)
+        if top.minY < element("chat.title").frame.maxY { shot("failed", "under-title") }
+        XCTAssertGreaterThanOrEqual(top.minY, element("chat.title").frame.maxY, "the first message starts below the title")
+        shot("links", "03-top")
+        XCTAssertLessThan(element("message.l2").frame.height, app.frame.height / 2, "a long link is drawn shortened")
+
+        // Held: the link's own actions lead the menu.
+        inView(first).press(forDuration: 1.2)
+        XCTAssertTrue(app.buttons["Open link"].firstMatch.waitForExistence(timeout: 5), "Open link is not in the menu")
+        shot("links", "04-menu")
+        // At the largest text sizes the rest are further down the menu's
+        // scrolling list, made as they come into view: Share is checked
+        // where the whole menu shows, Copy found where it is.
+        if env["HN_TEXT"] != "xxxl" {
+            XCTAssertTrue(app.buttons["Share link"].firstMatch.waitForExistence(timeout: 5), "Share link is not in the menu")
+        }
+        let copy = menuButton("Copy link")
+        copy.tap()
+        // At the largest text the menu's list may still be moving under
+        // the first tap: a second lands where the button came to rest.
+        if !copy.waitForNonExistence(timeout: 3) {
+            shot("links", "04-menu-still-open")
+            finger(copy)
+        }
+        XCTAssertTrue(copy.waitForNonExistence(timeout: 5), "the menu closed")
+
+        // Tapped: the browser inside Talk (the system's, with its Done).
+        inView(first).tap()
+        let browser = element("link.browser")
+        let opened = eventually(timeout: 15) { browser.exists || self.app.webViews.firstMatch.exists || self.app.buttons["Done"].exists }
+        Thread.sleep(forTimeInterval: 1.5)
+        shot("links", "05-browser")
+        XCTAssertTrue(opened, "a tapped link opens the in-app browser")
+    }
+
+    /// `message` lies whole above the chat's composer.
+    private func aboveComposer(_ message: XCUIElement, _ when: String, file: StaticString = #filePath, line: UInt = #line) {
+        let frame = settledFrame(message)
+        let composer = element("composer.attach").frame
+        if frame.maxY > composer.minY + 1 { shot("failed", "under-composer") }
+        XCTAssertLessThanOrEqual(frame.maxY, composer.minY + 1, "the newest message is above the composer \(when)", file: file, line: line)
+    }
+
     /// Touch and hold and swipe, as Maintainer asked for them (2026-12-08:
     /// "you can't swipe to reply", "You can't touch-hold a chat to delete,
     /// add to pin etc."): a message pulled sideways starts a reply; held,

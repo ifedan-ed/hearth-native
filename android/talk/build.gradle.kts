@@ -18,8 +18,8 @@ plugins {
 evaluationDependsOn(":app")
 val hearthOrigin = project(":app").extra["hearthOrigin"] as String
 // The version; talkBuild only goes up (an installed build must stay below).
-val talkVersion = "0.2.0"
-val talkBuild = 8
+val talkVersion = "0.2.1"
+val talkBuild = 9
 
 evaluationDependsOn(":shared")
 val hostLibDir: File = project(":shared").extra["coreHostLibDir"] as File
@@ -102,7 +102,10 @@ android {
 
     testOptions {
         unitTests.all {
+            // The chat's tests read links through the core (the host's
+            // library, as Hearth's tests).
             it.systemProperty("jna.library.path", hostLibDir.path)
+            it.dependsOn(":shared:coreHost")
             // The sample pictures, for the models' tests.
             it.systemProperty("talk.samples", rootDir.resolve("../design/talk-samples").path)
         }
@@ -124,7 +127,10 @@ dependencies {
     // The core, sign-in, the session and Hearth's theme.
     implementation(project(":shared"))
     implementation(libs.livekit.android)
+    // A web link in a message opens in a browser tab over Talk.
+    implementation(libs.androidx.browser)
 
+    testImplementation(libs.jna)
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
 
