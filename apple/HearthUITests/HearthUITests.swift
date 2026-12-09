@@ -424,7 +424,9 @@ final class HearthUITests: XCTestCase {
         wait("notes.folders")
         revealBelowBar("notes.folder.Travel")
         tap("notes.folder.Travel")
-        find("note.row.Weekend in Lisbon")
+        // Waited for where it is: scrolling the list to look for it would
+        // pull it down, which asks Hearth as a person's pull does.
+        wait("note.row.Weekend in Lisbon")
         Thread.sleep(forTimeInterval: 2)
         XCTAssertEqual(asked("GET /api/v1/notes/sections"), listed, "opening a folder asked for every list again")
         // A new note here is in this folder, on Hearth too.
