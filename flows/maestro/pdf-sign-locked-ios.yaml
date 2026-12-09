@@ -30,6 +30,8 @@ name: Locked form signed in its field (iPhone)
 - tapOn:
     id: signin.password
 - inputText: demo
+# The keyboard covers Sign in on a phone.
+- hideKeyboard
 - tapOn:
     id: signin.submit
 - extendedWaitUntil:
