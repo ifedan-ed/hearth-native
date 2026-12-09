@@ -184,6 +184,30 @@ class PageModelTest {
         assertEquals(2, p.line(t.key)!!.table[0].size)
     }
 
+    /** A column's alignment stays with it: typing keeps it, a new row
+     *  takes its columns', a new column has none, deleting a column moves
+     *  the others' with them; the core gets each cell's. */
+    @Test
+    fun tablesKeepTheirAlignment() = page { p ->
+        val k = p.lines.single().key
+        p.typeAtEnd(k, "Prices")
+        p.insertBlock(k, p.newTable())
+        val at = p.lines.indexOfFirst { it.kind == NoteLineKind.TABLE }
+        val key = p.lines[at].key
+        val aligns = { p.line(key)!!.table.map { row -> row.map { it.align } } }
+        // As a page read from Hearth would have it.
+        p.lines[at] = p.lines[at].copy(table = p.lines[at].table.map { row -> listOf(row[0].copy(align = "center"), row[1].copy(align = "right")) })
+        p.typeCell(key, 1, 1, TextChange(0, 0, "9.50"))
+        assertEquals(listOf("center", "right"), aligns()[1])
+        p.addRow(key, 1)
+        assertEquals(listOf("center", "right"), aligns()[2])
+        p.addColumn(key, 0)
+        assertEquals(List(3) { listOf("center", "", "right") }, aligns())
+        p.deleteColumn(key, 0)
+        assertEquals(List(3) { listOf("", "right") }, aligns())
+        assertEquals(listOf("", "right"), p.line(key)!!.toNote().table[0].map { it.align })
+    }
+
     @Test
     fun pendingMarksAreWhatTheNextTextTakes() = page { p ->
         val k = p.lines.single().key

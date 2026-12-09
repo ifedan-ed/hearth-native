@@ -237,20 +237,22 @@ public enum NoteLines {
         // The cell's marks stay when it holds one run (the usual case).
         var run = old.runs.count == 1 ? old.runs[0] : NoteRun.plain("")
         run.text = text
-        l.table[row][column] = NoteCell(header: old.header, runs: text.isEmpty ? [] : [run])
+        l.table[row][column] = NoteCell(header: old.header, runs: text.isEmpty ? [] : [run], align: old.align)
         return l
     }
 
-    /// A table with an empty row after `row` (at the end when nil).
+    /// A table with an empty row after `row` (at the end when nil), each
+    /// cell aligned as its column (the first row's cell above it).
     public static func addingRow(_ line: NoteLine, after row: Int? = nil) -> NoteLine {
         var l = line
-        let width = l.table.first?.count ?? 1
+        let first = l.table.first ?? []
         let at = min((row ?? l.table.count - 1) + 1, l.table.count)
-        l.table.insert(Array(repeating: NoteCell(header: false, runs: []), count: width), at: at)
+        l.table.insert(first.isEmpty ? [NoteCell(header: false, runs: [])] : first.map { NoteCell(header: false, runs: [], align: $0.align) }, at: at)
         return l
     }
 
-    /// A table with an empty column after `column` (at the end when nil).
+    /// A table with an empty column after `column` (at the end when nil),
+    /// with no alignment of its own.
     public static func addingColumn(_ line: NoteLine, after column: Int? = nil) -> NoteLine {
         var l = line
         for r in l.table.indices {

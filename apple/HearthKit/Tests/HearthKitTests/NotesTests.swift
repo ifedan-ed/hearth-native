@@ -438,6 +438,22 @@ struct NoteLinesTests {
         #expect(NoteLines.removingRow(one, 0) == nil)
         #expect(NoteLines.removingColumn(one, 0) == nil)
     }
+
+    /// A column's alignment stays with it: typing keeps it, a new row
+    /// takes its columns', a new column has none, deleting a column moves
+    /// the others' with them.
+    @Test func tablesKeepTheirAlignment() {
+        let cell = { (align: String) in NoteCell(header: false, runs: [], align: align) }
+        var t = NoteLine.make(.table, table: [[cell("center"), cell("right")], [cell("center"), cell("right")]])
+        t = NoteLines.table(t, row: 1, column: 1, text: "9.50")
+        #expect(t.table[1][1].align == "right")
+        t = NoteLines.addingRow(t)
+        #expect(t.table[2].map(\.align) == ["center", "right"])
+        t = NoteLines.addingColumn(t, after: 0)
+        #expect(t.table.allSatisfy { $0.map(\.align) == ["center", "", "right"] })
+        t = NoteLines.removingColumn(t, 0)!
+        #expect(t.table.allSatisfy { $0.map(\.align) == ["", "right"] })
+    }
 }
 
 struct InkBookTests {

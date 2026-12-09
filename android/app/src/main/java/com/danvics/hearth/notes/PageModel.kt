@@ -13,8 +13,9 @@ import com.danvics.hearth.core.NoteSplice
 import com.danvics.hearth.core.notePaste
 import com.danvics.hearth.core.notePasteTitle
 
-/** A table's cell as the editor holds it ([key] names its field). */
-data class Cell(val key: Long, val header: Boolean, val styled: StyledText)
+/** A table's cell as the editor holds it ([key] names its field;
+ *  [align] its column's alignment, "left", "center", "right" or empty). */
+data class Cell(val key: Long, val header: Boolean, val styled: StyledText, val align: String = "")
 
 /**
  * One line of the open page as the editor holds it: the core's [NoteLine]
@@ -55,7 +56,7 @@ data class Line(
         src = src,
         name = name,
         language = language,
-        table = table.map { row -> row.map { NoteCell(header = it.header, runs = it.styled.runs()) } },
+        table = table.map { row -> row.map { NoteCell(header = it.header, runs = it.styled.runs(), align = it.align) } },
         text = other,
         carry = carry,
     )
@@ -474,13 +475,14 @@ class PageModel(private val editor: NoteEditorInterface) {
         }
     }
 
-    /** A row after [row]. */
+    /** A row after [row], each cell aligned as its column (the first
+     *  row's cell above it). */
     fun addRow(key: Long, row: Int) = tableChange(key) { t ->
         val width = t.firstOrNull()?.size ?: 1
-        t.take(row + 1) + listOf(List(width) { Cell(newKey(), false, StyledText.EMPTY) }) + t.drop(row + 1)
+        t.take(row + 1) + listOf(List(width) { c -> Cell(newKey(), false, StyledText.EMPTY, t.firstOrNull()?.getOrNull(c)?.align ?: "") }) + t.drop(row + 1)
     }
 
-    /** A column after [col]. */
+    /** A column after [col], with no alignment of its own. */
     fun addColumn(key: Long, col: Int) = tableChange(key) { t ->
         t.map { cells -> cells.take(col + 1) + Cell(newKey(), cells.firstOrNull()?.header == true && cells.all { it.header }, StyledText.EMPTY) + cells.drop(col + 1) }
     }
@@ -561,7 +563,7 @@ class PageModel(private val editor: NoteEditorInterface) {
         name = n.name,
         language = n.language,
         table = n.table.mapIndexed { r, row ->
-            row.mapIndexed { c, cell -> Cell(cellsWere?.getOrNull(r)?.getOrNull(c)?.key ?: newKey(), cell.header, StyledText.of(cell.runs)) }
+            row.mapIndexed { c, cell -> Cell(cellsWere?.getOrNull(r)?.getOrNull(c)?.key ?: newKey(), cell.header, StyledText.of(cell.runs), cell.align) }
         },
         other = n.text,
         carry = n.carry,

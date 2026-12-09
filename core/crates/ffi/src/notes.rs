@@ -362,6 +362,11 @@ pub struct NoteCell {
     pub header: bool,
     /// Its text.
     pub runs: Vec<NoteRun>,
+    /// Its column's alignment: "left", "center", "right", or empty for
+    /// none. An edit keeps it; a new row takes its columns', a new column
+    /// none.
+    #[uniffi(default = "")]
+    pub align: String,
 }
 
 /// One line of a page, as the editor holds it.
@@ -443,7 +448,11 @@ fn line_out(l: Line) -> NoteLine {
             .into_iter()
             .map(|row| {
                 row.into_iter()
-                    .map(|c| NoteCell { header: c.header, runs: c.runs.into_iter().map(run_out).collect() })
+                    .map(|c| NoteCell {
+                        header: c.header,
+                        runs: c.runs.into_iter().map(run_out).collect(),
+                        align: c.align,
+                    })
                     .collect()
             })
             .collect(),
@@ -469,7 +478,7 @@ fn line_in(l: NoteLine) -> Line {
             .into_iter()
             .map(|row| {
                 row.into_iter()
-                    .map(|c| Cell { header: c.header, runs: c.runs.into_iter().map(run_in).collect() })
+                    .map(|c| Cell { header: c.header, runs: c.runs.into_iter().map(run_in).collect(), align: c.align })
                     .collect()
             })
             .collect(),
