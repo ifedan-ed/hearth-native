@@ -359,6 +359,11 @@ struct PdfSignatureSheet: View {
             .gesture(DragGesture(minimumDistance: 0)
                 .onChanged { current.append($0.location) }
                 .onEnded { _ in strokes.append(current); current = [] })
+            // A place to draw: one element, drawn on directly (VoiceOver
+            // passes the finger through).
+            .accessibilityElement()
+            .accessibilityLabel("Signature")
+            .accessibilityAddTraits(.allowsDirectInteraction)
             .accessibilityIdentifier("pdf.sign.pad")
             HStack {
                 Button("Clear") { strokes = [] }

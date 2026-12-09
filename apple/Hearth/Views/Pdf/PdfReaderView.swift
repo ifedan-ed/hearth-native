@@ -44,16 +44,56 @@ final class PdfReader {
     @ObservationIgnored var onFirstPage: () -> Void = {}
     @ObservationIgnored fileprivate weak var view: PDFView?
     @ObservationIgnored private var pending: (Int, Double?)?
+    /// Where Back returns to, newest last: the places a link inside the
+    /// PDF or a Contents entry moved from. The reader's own, not PDFKit's
+    /// history, which also counts every move the app makes (a field
+    /// filled, a hit found) and is lost when the shown copy is replaced.
+    @ObservationIgnored private var backStack: [Place] = []
+    /// Where the view was when a touch began (before PDFKit follows a
+    /// link it lands on).
+    @ObservationIgnored private var touchPlace: Place?
+    /// The app's own moves are under way: PDFKit's history changes then
+    /// are not a link followed.
+    @ObservationIgnored private var quiet = false
 
-    /// Shows `page` (from 0), at `top` points from its top when given.
-    func go(to page: Int, top: Double? = nil) {
+    /// A place in the document: a page (from 0) and a point on it.
+    private struct Place {
+        var page: Int
+        var point: CGPoint
+    }
+
+    /// Shows `page` (from 0), at `top` points from its top when given;
+    /// `remember`: Back returns to where the view is now (a Contents
+    /// entry).
+    func go(to page: Int, top: Double? = nil, remember: Bool = false) {
         guard let view, let doc = view.document, let p = doc.page(at: page) else {
             pending = (page, top)
             return
         }
+        if remember, let here = place(of: view) { push(here) }
         let space = PageSpace(p)
         let at = space.page(PdfPoint(x: 0, y: top ?? 0))
-        view.go(to: PDFDestination(page: p, at: CGPoint(x: at.x, y: at.y)))
+        quietly { view.go(to: PDFDestination(page: p, at: CGPoint(x: at.x, y: at.y))) }
+    }
+
+    /// The view's place now.
+    private func place(of view: PDFView) -> Place? {
+        guard let d = view.currentDestination, let page = d.page, let doc = view.document else { return nil }
+        return Place(page: doc.index(for: page), point: d.point)
+    }
+
+    private func push(_ p: Place) {
+        backStack.append(p)
+        if backStack.count > 50 { backStack.removeFirst() }
+        canGoBack = true
+    }
+
+    /// Runs one of the app's own moves without it counting as a link.
+    fileprivate func quietly(_ move: () -> Void) {
+        quiet = true
+        move()
+        // PDFKit may tell its history after the move returns.
+        DispatchQueue.main.async { [weak self] in self?.quiet = false }
     }
 
     /// The page and view-space point under `location`, a point in the
@@ -100,10 +140,25 @@ final class PdfReader {
     }
 
     /// Returns to where the view was before the last link or Contents entry.
-    func back() { view?.goBack(nil) }
+    func back() {
+        guard let view, let doc = view.document, let p = backStack.popLast() else { return }
+        canGoBack = !backStack.isEmpty
+        guard let page = doc.page(at: p.page) else { return }
+        quietly { view.go(to: PDFDestination(page: page, at: p.point)) }
+    }
 
+    /// A touch began on the pages: where the view is, in case it follows
+    /// a link.
+    fileprivate func touchBegan() {
+        if let view { touchPlace = place(of: view) }
+    }
+
+    /// PDFKit's history changed: with no move of the app's under way, a
+    /// link inside the PDF was followed from where the touch began.
     fileprivate func historyChanged() {
-        canGoBack = view?.canGoBack ?? false
+        guard !quiet, let from = touchPlace else { return }
+        touchPlace = nil
+        push(from)
     }
 
     fileprivate func pageChanged() {
@@ -199,8 +254,8 @@ struct PdfReaderView: PlatformViewRepresentable {
         #if os(iOS)
         // PDFKit's own tap (following a link) goes on beside this one.
         tap.cancelsTouchesInView = false
-        tap.delegate = c
         #endif
+        tap.delegate = c
         v.addGestureRecognizer(tap)
         // Links: PDFKit follows those inside the PDF (and keeps them for
         // Back); the web's and mail's go through the delegate.
@@ -240,9 +295,11 @@ struct PdfReaderView: PlatformViewRepresentable {
         CATransaction.setCompletionBlock { [reader] in
             MainActor.assumeIsolated { reader.documentShown(first: first) }
         }
-        v.document = doc
-        if let keep, let keptPage, let same = doc.page(at: keptPage) {
-            v.go(to: PDFDestination(page: same, at: keep.point))
+        reader.quietly {
+            v.document = doc
+            if let keep, let keptPage, let same = doc.page(at: keptPage) {
+                v.go(to: PDFDestination(page: same, at: keep.point))
+            }
         }
         #if os(iOS)
         v.layoutIfNeeded()
@@ -281,6 +338,24 @@ extension PdfReaderView.Coordinator: @preconcurrency PDFViewDelegate {
 /// follows it and is the screen's, which ignores it in Read).
 extension PdfReaderView.Coordinator: UIGestureRecognizerDelegate {
     func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+
+    /// A touch begins: the view's place is kept for Back before PDFKit
+    /// follows a link under it.
+    func gestureRecognizer(_ g: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        MainActor.assumeIsolated { reader?.touchBegan() }
+        return true
+    }
+}
+#endif
+
+#if os(macOS)
+/// A click begins: the view's place is kept for Back before PDFKit
+/// follows a link under it.
+extension PdfReaderView.Coordinator: NSGestureRecognizerDelegate {
+    func gestureRecognizer(_ g: NSGestureRecognizer, shouldAttemptToRecognizeWith event: NSEvent) -> Bool {
+        MainActor.assumeIsolated { reader?.touchBegan() }
+        return true
+    }
 }
 #endif
 

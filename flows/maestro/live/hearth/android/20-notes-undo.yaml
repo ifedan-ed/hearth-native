@@ -52,7 +52,7 @@ appId: com.danvics.hearth
     env:
       CHECK: note-has
       NAME: "Undo walk ${RUN}"
-      TEXT: '"paragraph"'
+      TEXT: 'Undo walk'
       LACKS: 'Plain words'
 # Redo twice: the words, then the checklist.
 - tapOn:

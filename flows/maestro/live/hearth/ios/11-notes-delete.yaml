@@ -26,6 +26,14 @@ appId: com.danvics.hearth
 # Still gone after a fresh start (the list read again from Hearth).
 - runFlow: parts/start.yaml
 - tapOn: "Notes"
+# (Notes opens on its folders.)
+- runFlow:
+    when:
+      visible:
+        id: "notes.folder.All Notes"
+    commands:
+      - tapOn:
+          id: "notes.folder.All Notes"
 - extendedWaitUntil:
     visible:
       id: "note.row.Walk note"

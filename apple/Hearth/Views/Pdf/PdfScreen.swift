@@ -347,7 +347,7 @@ struct PdfScreen: View {
             PdfOutlineSheet(tree: tree, current: tree.current(page: reader.visiblePage)) { i in
                 sheet = nil
                 let e = model.outline[i]
-                if let p = e.page { reader.go(to: Int(p), top: e.top) }
+                if let p = e.page { reader.go(to: Int(p), top: e.top, remember: true) }
             }
         case .signature:
             PdfSignatureSheet(core: model.core) { id in

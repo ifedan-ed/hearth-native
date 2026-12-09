@@ -162,6 +162,15 @@ appId: com.danvics.hearth
       id: "note.row.Walk note"
     timeout: 30000
 - takeScreenshot: 11-all-notes
+# The search field sits under the title of a list shown from the
+# folders: a pull down shows it.
+- runFlow:
+    when:
+      notVisible: "Search"
+    commands:
+      - swipe:
+          start: "50%,40%"
+          end: "50%,70%"
 - tapOn: "Search"
 - inputText: "harbour"
 - extendedWaitUntil:
