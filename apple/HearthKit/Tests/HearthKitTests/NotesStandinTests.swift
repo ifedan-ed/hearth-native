@@ -11,8 +11,11 @@ import HearthCore
 import Testing
 @testable import HearthKit
 
+// One test at a time: both open the stand-in's Groceries page, each with
+// a core of its own in this one process (two cores with one page open at
+// once crashed the test process; an app holds one core).
 @MainActor
-@Suite(.enabled(if: standin != nil, "HN_STANDIN_ORIGIN names the stand-in Hearth"))
+@Suite(.enabled(if: standin != nil, "HN_STANDIN_ORIGIN names the stand-in Hearth"), .serialized)
 struct NotesStandinTests {
     /// Waits up to `seconds` for `condition`.
     private func eventually(_ seconds: Double = 15, _ condition: () -> Bool) async throws {
