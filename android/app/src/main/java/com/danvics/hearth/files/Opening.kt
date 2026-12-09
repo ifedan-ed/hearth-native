@@ -19,6 +19,19 @@ sealed interface Opening {
 
     /** A book, in the native reader (reader/ReaderActivity.kt). */
     data class Book(val entry: FileEntry) : Opening
+
+    /** An SVG drawing, in the app's own picture viewer (SvgViewer.kt),
+     *  from its copy at [local]: Android's photo viewers cannot draw SVG
+     *  and showed a broken picture. */
+    data class Svg(val entry: FileEntry, val local: String) : Opening
+
+    companion object {
+        /** Whether [e] is an SVG drawing (by its type, or its name when
+         *  Hearth named no type). Not .svgz: compressed, an image tag
+         *  cannot read it from the device's copy. */
+        fun isSvg(e: FileEntry): Boolean =
+            !e.isDir && (e.mime == "image/svg+xml" || e.name.endsWith(".svg", ignoreCase = true))
+    }
 }
 
 /** Files that open full screen in the app's frame: office documents in

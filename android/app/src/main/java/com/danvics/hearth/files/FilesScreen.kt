@@ -153,8 +153,9 @@ fun FilesScreen(
  * Hands files opened in [model] to Android (a viewer, the share sheet),
  * to [onWeb] for those Hearth's web screens open (office and Typst
  * documents), to [pdf] for PDFs (the PDF screen) and to [onBook] for
- * books (the native reader). Runs for the whole signed-in shell, so a
- * file opened from Home opens too.
+ * books (the native reader); SVG drawings open in the app's own picture
+ * viewer (SvgViewer). Runs for the whole signed-in shell, so a file
+ * opened from Home or a Copilot link opens too.
  */
 @Composable
 fun CollectOpenings(
@@ -166,9 +167,17 @@ fun CollectOpenings(
 ) {
     val context = LocalContext.current
     val noApp = stringResource(R.string.no_app)
+    var svg by remember { mutableStateOf<Opening.Svg?>(null) }
+    svg?.let { s ->
+        SvgViewer(s, onShare = { model.sendFile(s.entry) }, onDownload = { model.download(s.entry) }, onClose = { svg = null })
+    }
     LaunchedEffect(model) {
         model.openings.collect { o ->
             when (o) {
+                is Opening.Svg -> {
+                    Timings.end(Timings.OPEN_FILE)
+                    svg = o
+                }
                 is Opening.Web -> {
                     Timings.end(Timings.OPEN_FILE)
                     onWeb(o.next, o.title)

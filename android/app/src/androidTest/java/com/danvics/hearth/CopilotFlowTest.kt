@@ -24,6 +24,9 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.doubleClick
+import androidx.compose.ui.test.pinch
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -401,12 +404,15 @@ class CopilotFlowTest {
     /**
      * An SVG the Copilot writes as a file: its card shows the drawing,
      * never its code, a tap shows it larger; confirmed, Open opens the
-     * file over its folder in Files (Android's viewer for it), never the
-     * file as a folder ("That is not a folder", build 24).
+     * file over its folder in Files, never the file as a folder ("That is
+     * not a folder", build 24), in the app's own picture viewer (Android's
+     * photo viewer drew a broken picture, build 25): zoomed by a double
+     * tap, Share and Download there. From its row in Files it opens there
+     * too.
      */
     @Test
     fun aDrawingShownAndOpenOpensTheFile() {
-        Device.launch().use { scenario ->
+        Device.launch().use {
             compose.until("login")
             compose.password("demo", "demo")
             compose.until("home")
@@ -429,15 +435,68 @@ class CopilotFlowTest {
             Device.shot("copilot-drawing-done")
             compose.onNodeWithTag("copilot-proposal-open").press()
             copilotLeft()
-            // The file went to its viewer (another app, when the device
-            // has one for it); back in the app, Files is at its folder.
-            Thread.sleep(3_000)
-            Device.screencap("copilot-drawing-opened")
-            Device.backToApp(scenario)
+            // The drawing in the app's own viewer, never another app's.
+            compose.until("svg-viewer-picture")
+            compose.until("svg-viewer-share")
+            compose.until("svg-viewer-download")
+            Thread.sleep(1_500)
+            val whole = colourOnScreen()
+            check(whole > 0.02) { "the viewer drew no picture ($whole of the screen in colour)" }
+            Device.shot("copilot-drawing-viewer")
+            // A double tap on the drawing (its top part: the picture is as
+            // wide as the screen) zooms into it: more of the screen in its
+            // colour; another shows it whole again.
+            val onIt: androidx.compose.ui.test.TouchInjectionScope.() -> Offset = { Offset(centerX, top + width * 0.3f) }
+            compose.onNodeWithTag("svg-viewer-picture").performTouchInput { doubleClick(onIt()) }
+            Thread.sleep(1_500)
+            val zoomed = colourOnScreen()
+            check(zoomed > whole * 1.5) { "a double tap did not zoom in ($whole -> $zoomed)" }
+            Device.shot("copilot-drawing-viewer-zoomed")
+            compose.onNodeWithTag("svg-viewer-picture").performTouchInput { doubleClick(onIt()) }
+            Thread.sleep(1_500)
+            check(colourOnScreen() < zoomed) { "a second double tap did not zoom out" }
+            Device.shot("copilot-drawing-viewer-whole")
+            compose.onNodeWithTag("svg-viewer-picture").performTouchInput {
+                val at = onIt()
+                pinch(at - Offset(40f, 0f), at - Offset(300f, 0f), at + Offset(40f, 0f), at + Offset(300f, 0f))
+            }
+            Thread.sleep(1_500)
+            check(colourOnScreen() > whole * 1.5) { "a pinch did not zoom in" }
+            Device.shot("copilot-drawing-viewer-pinched")
+            compose.onNodeWithTag("svg-viewer-close").performClick()
+            compose.waitUntil(WAIT) { !shown("svg-viewer") }
+            // Behind it, Files at its folder.
             compose.row("Sketch.svg")
             check(compose.onAllNodes(hasText("That is not a folder")).fetchSemanticsNodes().isEmpty()) { "Open treated the file as a folder" }
             Device.shot("copilot-drawing-its-folder")
+            // From its row: the same viewer; Back closes it.
+            compose.onNodeWithTag("row:Sketch.svg").performClick()
+            compose.until("svg-viewer-picture")
+            Thread.sleep(1_500)
+            check(colourOnScreen() > 0.02) { "the viewer drew no picture from Files" }
+            Device.shot("files-svg-viewer")
+            Device.readShell("input keyevent KEYCODE_BACK")
+            compose.waitUntil(WAIT) { !shown("svg-viewer") }
+            compose.row("Sketch.svg")
         }
+    }
+
+    /** How much of the screen is in colour (saturated, as a drawing's
+     *  fills; the app's bars and text are greys): 0 to 1, from a
+     *  screenshot sampled every fourth pixel. */
+    private fun colourOnScreen(): Double {
+        val shot = checkNotNull(androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()) { "no screenshot" }
+        var coloured = 0
+        var all = 0
+        for (y in 0 until shot.height step 4) for (x in 0 until shot.width step 4) {
+            val c = shot.getPixel(x, y)
+            val r = (c shr 16) and 0xff
+            val g = (c shr 8) and 0xff
+            val b = c and 0xff
+            if (maxOf(r, g, b) - minOf(r, g, b) > 60) coloured++
+            all++
+        }
+        return coloured.toDouble() / all
     }
 
     /** Waits until the Copilot has closed over Files: its field gone, or

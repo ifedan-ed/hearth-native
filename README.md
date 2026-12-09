@@ -178,7 +178,9 @@ Files:
   download; towards the start, add to or remove from favourites.
 - Search: the names on the device at once, then Hearth's search.
 - Per item: open (Android's viewer for its type through the documents
-  provider; PDFs on the PDF screen; books as Hearth's web screen), send a copy, sharing
+  provider; PDFs on the PDF screen; books as Hearth's web screen; SVG
+  drawings in the app's own picture viewer, with zoom, Share and
+  Download), send a copy, sharing
   (links with a role, password and end date; people, groups, teams and
   addresses with Can view or Can edit, may share on, stop sharing),
   favourite, make available offline (a folder with everything in it),
