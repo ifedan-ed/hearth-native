@@ -102,6 +102,7 @@ native-release-install-link
 # Hearth sends this device the page's updates), a file added to a page,
 # search, and notebooks and sections made, renamed, moved and deleted
 notes-notebooks
+notes-default
 notes-notebook-create
 notes-notebook-update
 notes-notebook-delete

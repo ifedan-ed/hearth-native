@@ -22,6 +22,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.danvics.hearth.R
+import com.danvics.hearth.app.Timings
 import com.danvics.hearth.platform.NotesEvents
 import com.danvics.hearth.ui.EmptyState
 
@@ -66,7 +67,9 @@ fun NotesPlace(
                 NotesList(model, null, onFolders = { listed = false }, bottom = bottom, account = account, onProblem = onProblem, onNew = if (ownNew) ({ model.newNote() }) else null)
             }
             else -> {
-                FoldersList(model, onPick = { s -> model.show(s); listed = true }, onBack = null, account = account, root = true, onNew = if (ownNew) ({ model.newNote() }) else null)
+                // The list's budget runs from the folder's tap (the first
+                // rows drawn within 100 ms), as from the tab's on tablets.
+                FoldersList(model, onPick = { s -> Timings.start(NotesModel.LIST_SPAN); model.show(s); listed = true }, onBack = null, account = account, root = true, onNew = if (ownNew) ({ model.newNote() }) else null)
             }
         }
         return

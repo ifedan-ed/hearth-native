@@ -131,14 +131,14 @@ appId: com.danvics.hearth.talk
 # A link in a message is a link.
 - tapOn:
     id: "composer.field"
-- inputText: "See https://example.com/walk/${RUN} for more"
+- inputText: "See https://example.com/walk for more ${RUN}"
 - tapOn:
     id: "composer.send"
 - extendedWaitUntil:
-    visible: ".*example.com/walk/${RUN}.*"
+    visible: ".*for more ${RUN}.*"
     timeout: 20000
 - takeScreenshot: 10-link
-- longPressOn: ".*example.com/walk/${RUN}.*"
+- longPressOn: ".*for more ${RUN}.*"
 - extendedWaitUntil:
     visible: "Copy link|Copy Link"
     timeout: 10000
@@ -157,6 +157,11 @@ appId: com.danvics.hearth.talk
     timeout: 20000
 - longPressOn: "Delete me ${RUN}.*"
 - takeScreenshot: 12-delete-menu
+# The menu's Delete, then the question: for everyone or for me.
+- tapOn: "Delete"
+- extendedWaitUntil:
+    visible: "Delete for everyone"
+    timeout: 10000
 - tapOn: "Delete for everyone"
 - extendedWaitUntil:
     notVisible: "Delete me ${RUN}.*"

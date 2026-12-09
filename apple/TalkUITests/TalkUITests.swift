@@ -74,9 +74,12 @@ final class TalkUITests: XCTestCase {
         press("composer.send")
         Thread.sleep(forTimeInterval: 1.2)
         shot("chat", "03-sent")
-        // The keyboard down, so the long press's menu has room.
-        app.swipeDown()
-        Thread.sleep(forTimeInterval: 0.6)
+        // The keyboard down, so the long press's menu has room (a swipe
+        // that came too soon after sending left it up at the largest text).
+        for _ in 0..<3 where app.keyboards.firstMatch.exists {
+            app.swipeDown()
+            Thread.sleep(forTimeInterval: 0.6)
+        }
         element("message.a4").press(forDuration: 1.2)
         Thread.sleep(forTimeInterval: 0.8)
         shot("chat", "04-menu")

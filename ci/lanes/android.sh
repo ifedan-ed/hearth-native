@@ -599,9 +599,12 @@ cold_start() {
 # read on the tab's tap, a note opened from it, then typing in it through
 # the system's keyboard path (each keystroke to the frame that draws it).
 notes_steps() {
+  # Phones open Notes on its folders: All notes is the list measured.
   tap Notes last || true; sleep 2
+  tap "All notes" || true; sleep 2
   tap Home last || true; sleep 1
   tap Notes last || true; sleep 2
+  tap "All notes" || true; sleep 2
   tap Groceries || true; sleep 3
   # The page under its lines: a tap there puts the caret at the end of
   # the last one.

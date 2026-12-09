@@ -225,10 +225,40 @@ impl Notes {
     }
 
     fn book_json(&self, b: &Book) -> Value {
-        let sections: Vec<Value> =
-            b.sections.iter().map(|s| json!({"id": s.id, "name": s.name, "color": s.color})).collect();
-        json!({"id": b.id, "name": b.name, "color": b.color, "path": format!("/Notebooks/{}", b.name),
-               "shared": false, "canEdit": true, "permissions": 31, "sections": sections})
+        let default = self.default_folder();
+        let sections: Vec<Value> = b
+            .sections
+            .iter()
+            .map(|s| {
+                let mut v = json!({"id": s.id, "name": s.name, "color": s.color});
+                if default.is_some_and(|(_, d)| d == s.id) {
+                    v["default"] = json!(true);
+                }
+                v
+            })
+            .collect();
+        let mut v = json!({"id": b.id, "name": b.name, "color": b.color, "path": format!("/Notebooks/{}", b.name),
+                           "shared": false, "canEdit": true, "permissions": 31, "sections": sections});
+        if default.is_some_and(|(nb, _)| nb == b.id) {
+            v["default"] = json!(true);
+        }
+        v
+    }
+
+    /// The default folder as Hearth picks it (its notes-default-folder):
+    /// the section Notes of the notebook Notes, else the first section
+    /// named Notes. Notebook and section ids.
+    fn default_folder(&self) -> Option<(i64, i64)> {
+        let named = |b: &Book| b.sections.iter().find(|s| s.name == "Notes").map(|s| (b.id, s.id));
+        self.books.iter().filter(|b| b.name == "Notes").find_map(named).or_else(|| self.books.iter().find_map(named))
+    }
+
+    /// Hearth's refusal to rename or delete the default folder or the
+    /// notebook holding it.
+    fn guards_default(&self, id: i64) -> Option<Answer> {
+        self.default_folder()
+            .filter(|(b, s)| *b == id || *s == id)
+            .map(|_| err(409, "default_folder", "The Notes folder cannot be renamed or deleted"))
     }
 
     fn page_json(&self, id: &str, p: &Page) -> Value {
@@ -337,6 +367,27 @@ impl Notes {
                 let books: Vec<Value> = self.books.iter().map(|b| self.book_json(b)).collect();
                 json_answer(200, &json!({"notebooks": books}))
             }
+            (Method::Post, ["default"]) => {
+                // As Hearth: the default folder, made as /Notebooks/Notes/Notes
+                // when missing.
+                if self.default_folder().is_none() {
+                    match self.books.iter().position(|b| b.name == "Notes") {
+                        Some(at) => {
+                            self.next += 1;
+                            let s = Section { id: self.next, name: "Notes".into(), color: String::new() };
+                            self.books[at].sections.push(s);
+                        }
+                        None => {
+                            self.next += 2;
+                            let first = Section { id: self.next, name: "Notes".into(), color: String::new() };
+                            let (id, name, color) = (self.next - 1, "Notes".to_string(), String::new());
+                            self.books.push(Book { id, name, color, sections: vec![first] });
+                        }
+                    }
+                }
+                let (book, section) = self.default_folder().expect("made above");
+                json_answer(200, &json!({"notebookId": book, "sectionId": section}))
+            }
             (Method::Post, ["notebooks"]) => {
                 let Some(name) = folder_name(&body) else {
                     return Some(err(400, "bad_name", "Give it a name without / or \\"));
@@ -354,6 +405,11 @@ impl Notes {
             }
             (Method::Patch, ["notebooks", id]) => {
                 let id: i64 = id.parse().unwrap_or(0);
+                if folder_name(&body).is_some()
+                    && let Some(refused) = self.guards_default(id)
+                {
+                    return Some(refused);
+                }
                 let Some(at) = self.books.iter().position(|b| b.id == id) else {
                     return Some(err(404, "not_found", "No such notebook"));
                 };
@@ -372,6 +428,9 @@ impl Notes {
             }
             (Method::Delete, ["notebooks", id]) => {
                 let id: i64 = id.parse().unwrap_or(0);
+                if let Some(refused) = self.guards_default(id) {
+                    return Some(refused);
+                }
                 let Some(at) = self.books.iter().position(|b| b.id == id) else {
                     return Some(err(404, "not_found", "No such notebook"));
                 };
@@ -398,6 +457,11 @@ impl Notes {
             }
             (Method::Patch, ["sections", id]) => {
                 let id: i64 = id.parse().unwrap_or(0);
+                if folder_name(&body).is_some()
+                    && let Some(refused) = self.guards_default(id)
+                {
+                    return Some(refused);
+                }
                 let Some(b) = self.books.iter_mut().find(|b| b.sections.iter().any(|s| s.id == id)) else {
                     return Some(err(404, "not_found", "No such section"));
                 };
@@ -417,6 +481,9 @@ impl Notes {
             }
             (Method::Delete, ["sections", id]) => {
                 let id: i64 = id.parse().unwrap_or(0);
+                if let Some(refused) = self.guards_default(id) {
+                    return Some(refused);
+                }
                 let Some(b) = self.books.iter_mut().find(|b| b.sections.iter().any(|s| s.id == id)) else {
                     return Some(err(404, "not_found", "No such section"));
                 };

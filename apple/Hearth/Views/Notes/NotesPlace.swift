@@ -51,7 +51,10 @@ struct NotesPhone: View {
             case .new: make(quick: false)
             case .quick: make(quick: true)
             case .open(let id): path = [.note(id, fresh: false)]
-            case .show, nil: break
+            // Notes' list: All Notes over the folders (the list budget's
+            // start, HEARTH_TEST_NOTE=list).
+            case .show: path = [.list(.all)]
+            case nil: break
             }
         }
     }

@@ -15,6 +15,7 @@ import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeLeft
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.danvics.hearth.Flows.WAIT
+import com.danvics.hearth.Flows.goTo
 import com.danvics.hearth.Flows.toAllNotes
 import com.danvics.hearth.Flows.password
 import com.danvics.hearth.Flows.until

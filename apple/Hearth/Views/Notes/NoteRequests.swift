@@ -14,7 +14,7 @@ enum NoteRequest: Equatable, Sendable {
     case quick
     /// A note there is, by id.
     case open(String)
-    /// Notes' list, nothing opened.
+    /// Notes' list (iPhone: All Notes over the folders), nothing opened.
     case show
 }
 

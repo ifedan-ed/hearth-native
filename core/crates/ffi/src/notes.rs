@@ -787,7 +787,7 @@ impl Hearth {
     /// The notebooks and their sections, from the device.
     pub fn notes_books(&self) -> Result<Vec<NoteBookInfo>, CoreError> {
         let (books, sections) = self.notes()?.tree()?;
-        let fixed = notes::default_folder_of(&books, &sections);
+        let fixed = notes::default_folder_of(&sections);
         Ok(books
             .into_iter()
             .map(|b| NoteBookInfo {
@@ -801,8 +801,7 @@ impl Hearth {
                         fixed: fixed == Some(s.id),
                     })
                     .collect(),
-                fixed: b.name == notes::FIRST_NOTEBOOK
-                    && sections.iter().any(|s| s.book == b.id && fixed == Some(s.id)),
+                fixed: b.default,
                 id: b.id,
                 name: b.name,
                 color: b.color,
@@ -876,9 +875,10 @@ impl Hearth {
     }
 
     /// A new note: in `section` when given (made inside a folder), else in
-    /// the default folder, Apple Notes' Notes (a section "Notes", made on
-    /// Hearth when missing; offline and missing, the first section one may
-    /// change, as the page must be on the device at once); a Quick Note goes into the inbox (Quick
+    /// the default folder, Apple Notes' Notes (Hearth's: asked for, and
+    /// made there, when the device does not know it; offline and unknown,
+    /// the first section one may change, as the page must be on the device
+    /// at once); a Quick Note goes into the inbox (Quick
     /// Notes), at once and offline too: an inbox Hearth has not made yet
     /// is made when the page goes up. Answers the page's id, on the device
     /// at once; open it with `notes_open`.

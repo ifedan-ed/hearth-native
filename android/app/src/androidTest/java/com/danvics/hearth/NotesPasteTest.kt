@@ -22,6 +22,7 @@ import androidx.compose.ui.test.swipeDown
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
+import androidx.test.uiautomator.Direction
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
 import com.danvics.hearth.Flows.WAIT
@@ -135,7 +136,10 @@ class NotesPasteTest {
             for (attempt in 1..2) {
                 compose.onAllNodes(tagStarts("field:")).onLast().performTouchInput { longClick() }
                 if (!screen.wait(Until.hasObject(item), 5_000)) screen.findObject(By.desc("More options"))?.click()
-                if (screen.wait(Until.hasObject(item), 5_000)) break
+                // The overflow's list scrolls at the largest text.
+                if (!screen.wait(Until.hasObject(item), 3_000)) screen.findObject(By.scrollable(true))?.scroll(Direction.DOWN, 1f)
+                if (screen.wait(Until.hasObject(item), 3_000)) break
+                Device.shot("paste-menu-try-$attempt")
             }
             assertTrue("the menu offers Paste as plain text", screen.hasObject(item))
             Device.shot("paste-menu")
