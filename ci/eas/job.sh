@@ -20,6 +20,12 @@
 #            talk-ipad    the workflow's "talk (ipad)" job
 #            full-iphone  the workflow's "full (iphone)" job: UI tests
 #                         and screenshots, then the speed budgets
+#            walk-iphone  the live walk (ci/apple/walk.sh): both apps
+#                         as a person has them on an iPhone simulator,
+#                         used by Maestro's flows against a real Hearth
+#                         with two temporary accounts, which
+#                         ci/eas-run.sh put into ci/eas/walk.env of the
+#                         upload (made for the run, deleted after it)
 #   pack   .work/eas-out.tgz for the artifact step: the screenshots,
 #          result bundles, logs and budgets the job left (run even
 #          after a failed job, so a failure still brings its pictures)
@@ -149,6 +155,15 @@ full_iphone() {
   return $rc
 }
 
+# The live walk: the accounts and the narrowing from ci/eas/walk.env.
+walk_iphone() {
+  project || return 1
+  [ -s ci/eas/walk.env ] || { echo "no ci/eas/walk.env (ci/eas-run.sh writes it from HN_LIVE_*)" >&2; return 1; }
+  set -a; . ci/eas/walk.env; set +a
+  rm -f ci/eas/walk.env
+  ci/apple/walk.sh
+}
+
 run() {
   local job=${HN_EAS_JOB:?HN_EAS_JOB is not set (ci/eas/eas.json sets it per profile)}
   echo "job $job, commit $(cat ci/eas/commit.txt)"
@@ -158,6 +173,7 @@ run() {
     talk-iphone) (talk iphone) ;;
     talk-ipad) (talk ipad) ;;
     full-iphone) (full_iphone) ;;
+    walk-iphone) (walk_iphone) ;;
     *) echo "unknown job $job" >&2; (exit 2) ;;
   esac
   rc=$?
@@ -170,7 +186,7 @@ pack() {
   local paths=() p
   for p in .work/talk-ui/shots .work/talk-ui/results .work/talk-ui/logs \
     .work/apple-ui/shots .work/apple-ui/results .work/apple-ui/logs .work/apple-ui/budgets-*.txt \
-    .work/build-*.log .work/eas-status; do
+    .work/walk .work/build-*.log .work/eas-status; do
     [ -e "$p" ] && paths+=("$p")
   done
   tar -czf .work/eas-out.tgz "${paths[@]}"

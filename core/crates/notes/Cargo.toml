@@ -20,9 +20,17 @@ rand.workspace = true
 reqwest.workspace = true
 url.workspace = true
 time = { version = "0.3", default-features = false, features = ["parsing", "formatting", "std"] }
+# The stand-in's Markdown reader (src/paste/markdown.rs, feature
+# `standin`): the parser the Copilot's answers already use.
+pulldown-cmark = { version = "0.13", default-features = false, optional = true }
 # Yjs in Rust: the web editor's co-editing state, read and written on the
 # device so a phone's edits merge with the web's (src/ycodec.rs).
 yrs = "0.28.2"
+
+[features]
+# Hearth's paste reader stood in for the apps' tests (src/paste/standin.rs):
+# only the stand-in server turns it on, never the apps.
+standin = ["dep:pulldown-cmark"]
 
 [dev-dependencies]
 tokio.workspace = true

@@ -129,6 +129,25 @@ pub struct FileEntry {
     pub on_device: OnDevice,
 }
 
+/// One deleted file or folder in Hearth's trash.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct TrashEntry {
+    /// Its id in the trash (what restore and delete name).
+    pub id: i64,
+    /// Name.
+    pub name: String,
+    /// Where it was.
+    pub original_path: String,
+    /// A folder (with everything that was in it).
+    pub is_dir: bool,
+    /// Bytes.
+    pub size: i64,
+    /// When it was deleted, Unix milliseconds.
+    pub deleted_ms: i64,
+    /// The type.
+    pub mime: String,
+}
+
 /// A row of a list that is not a folder.
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct ListEntry {
@@ -639,6 +658,63 @@ impl Hearth {
         Ok(())
     }
 
+    /// Copies `path` into the folder `dir` on Hearth, keeping its name; in
+    /// its own folder the copy is named "<name> copy". Needs Hearth (a
+    /// copy is not queued). Answers the copy.
+    pub async fn copy_into(&self, path: String, dir: String) -> Result<FileEntry, CoreError> {
+        let f = self.files()?;
+        let from = files::normal(&path);
+        let dir = files::normal(&dir);
+        let name = from.rsplit('/').next().unwrap_or_default();
+        let name = if store::parent_of(&from) == dir { copy_name(name) } else { name.to_string() };
+        let r = f.copy_to(self.session.api(), &from, &store::join(&dir, &name)).await.map_err(CoreError::from);
+        let e = self.signed_out_check(r)?;
+        self.observer.folder_changed(dir);
+        row(&f, e)
+    }
+
+    /// Hearth's trash, newest first. Needs Hearth.
+    pub async fn trash_items(&self) -> Result<Vec<TrashEntry>, CoreError> {
+        let f = self.files()?;
+        let r = f.trash(self.session.api()).await.map_err(CoreError::from);
+        Ok(self
+            .signed_out_check(r)?
+            .into_iter()
+            .map(|t| TrashEntry {
+                id: t.id,
+                name: t.name,
+                original_path: t.original_path,
+                is_dir: t.is_dir,
+                size: t.size,
+                deleted_ms: t.deleted_ms,
+                mime: t.mime,
+            })
+            .collect())
+    }
+
+    /// Puts a deleted item back where it was. Answers it.
+    pub async fn trash_restore(&self, id: i64) -> Result<FileEntry, CoreError> {
+        let f = self.files()?;
+        let r = f.trash_restore(self.session.api(), id).await.map_err(CoreError::from);
+        let e = self.signed_out_check(r)?;
+        self.observer.folder_changed(e.parent.clone());
+        row(&f, e)
+    }
+
+    /// Deletes one item of the trash for good.
+    pub async fn trash_delete(&self, id: i64) -> Result<(), CoreError> {
+        let f = self.files()?;
+        let r = f.trash_delete(self.session.api(), id).await.map_err(CoreError::from);
+        self.signed_out_check(r)
+    }
+
+    /// Empties the trash.
+    pub async fn trash_empty(&self) -> Result<(), CoreError> {
+        let f = self.files()?;
+        let r = f.trash_empty(self.session.api()).await.map_err(CoreError::from);
+        self.signed_out_check(r)
+    }
+
     /// Deletes to Hearth's trash.
     pub async fn delete(&self, path: String) -> Result<(), CoreError> {
         let f = self.files()?;
@@ -1067,6 +1143,17 @@ impl Hearth {
             self.observer.folder_changed(dir);
         }
         Ok(())
+    }
+}
+
+/// The name of a copy made beside its original: "Report copy.docx" for
+/// "Report.docx" (the word before the extension, as the Mac's Finder and
+/// Files on iPhone name one); a name with no extension, or a hidden
+/// file's, takes it at the end.
+pub(crate) fn copy_name(name: &str) -> String {
+    match name.rfind('.') {
+        Some(dot) if dot > 0 => format!("{} copy{}", &name[..dot], &name[dot..]),
+        _ => format!("{name} copy"),
     }
 }
 

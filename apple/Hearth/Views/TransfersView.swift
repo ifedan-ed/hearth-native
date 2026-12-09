@@ -106,6 +106,39 @@ struct TransfersView: View {
 
 /// The folder picker of Move: the cached folders, opened one by one, and
 /// Move here.
+/// The folder picker of Move and Copy, as a sheet: it opens in the folder
+/// the item is in (a move or a copy is most often near by), with the way
+/// back up through the folders above, as the Android app's does. It
+/// opened at My files, from where a deep folder was many taps away.
+struct MoveSheet: View {
+    let entry: FileEntry
+    let files: FilesModel
+    let presenter: Presenter
+    /// A copy is made; else the item is moved.
+    let copy: Bool
+    @State private var path: [String]
+
+    init(entry: FileEntry, files: FilesModel, presenter: Presenter, copy: Bool) {
+        self.entry = entry
+        self.files = files
+        self.presenter = presenter
+        self.copy = copy
+        _path = State(initialValue: FilesModel.ancestors(of: entry.parent))
+    }
+
+    var body: some View {
+        NavigationStack(path: $path) {
+            MovePicker(entry: entry, files: files, dir: "/", presenter: presenter, copy: copy)
+                .navigationDestination(for: String.self) {
+                    MovePicker(entry: entry, files: files, dir: $0, presenter: presenter, copy: copy)
+                }
+        }
+        #if os(macOS)
+        .frame(minWidth: 420, minHeight: 420)
+        #endif
+    }
+}
+
 struct MovePicker: View {
     let entry: FileEntry
     let files: FilesModel
@@ -113,6 +146,9 @@ struct MovePicker: View {
     /// Handed in: a sheet's pushed screens do not carry the stack's
     /// environment on the Mac.
     let presenter: Presenter
+    /// A copy is made here (also beside the original, where Hearth names
+    /// it "<name> copy"); else the item is moved here.
+    var copy = false
 
     var body: some View {
         let folder = files.folder(dir)
@@ -128,12 +164,21 @@ struct MovePicker: View {
                 Button("Cancel") { closeAll() }
             }
             ToolbarItem(placement: .confirmationAction) {
-                Button("Move here") {
-                    Task { await files.move(entry, into: dir) }
-                    closeAll()
+                if copy {
+                    Button("Copy here") {
+                        Task { await files.copy(entry, into: dir) }
+                        closeAll()
+                    }
+                    .disabled(!files.mayCreate(in: dir))
+                    .accessibilityIdentifier("copy.here")
+                } else {
+                    Button("Move here") {
+                        Task { await files.move(entry, into: dir) }
+                        closeAll()
+                    }
+                    .disabled(dir == entry.parent || !files.mayCreate(in: dir))
+                    .accessibilityIdentifier("move.here")
                 }
-                .disabled(dir == entry.parent || !files.mayCreate(in: dir))
-                .accessibilityIdentifier("move.here")
             }
         }
         .task { await folder.refresh() }
@@ -142,5 +187,6 @@ struct MovePicker: View {
     /// The whole sheet closes, from any folder opened in it.
     private func closeAll() {
         presenter.moving = nil
+        presenter.copying = nil
     }
 }

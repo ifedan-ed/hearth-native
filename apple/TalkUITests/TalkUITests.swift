@@ -46,6 +46,7 @@ final class TalkUITests: XCTestCase {
         shot("list", "03-calls")
         app.buttons["Settings"].firstMatch.tap()
         reveal(element("settings.signout"), in: app)
+        XCTAssertTrue(element("settings.version").exists, "Settings say which build this is")
         shot("list", "04-settings")
         app.buttons["Search"].firstMatch.tap()
         // The iPad's search tab holds the field behind its bar's Search
@@ -463,6 +464,23 @@ final class TalkUITests: XCTestCase {
         XCTAssertTrue(row.label.contains("Standard"), "the list's mark: \(row.label)")
         XCTAssertFalse(element("chat.Ben Okafor").label.contains("Standard"), "an Encrypted chat has none")
         shot("standard", "05-list")
+
+        // Leaving from the chat's details is asked first; Leave then
+        // leaves, and the group is gone from the list.
+        if !element("composer.field").exists { row.tap() }
+        wait("composer.field", timeout: 20)
+        press("chat.title")
+        wait("details.mute")
+        let leave = element("details.leave")
+        for _ in 0..<6 where !(leave.exists && leave.isHittable) { app.swipeUp() }
+        XCTAssertTrue(leave.exists, "a group's details offer Leave")
+        leave.tap()
+        let confirm = element("details.leave.confirm")
+        XCTAssertTrue(confirm.waitForExistence(timeout: 10), "Leave asks before it leaves")
+        XCTAssertTrue(element("chat.Team").exists || element("details.leave").exists, "nothing is left before the answer")
+        shot("standard", "06-leave-asks")
+        confirm.tap()
+        XCTAssertTrue(element("chat.Team").waitForNonExistence(timeout: 20), "the group left is gone from the list")
     }
 
     /// One sign-in for both apps (the app handoff): Hearth signed in, Talk

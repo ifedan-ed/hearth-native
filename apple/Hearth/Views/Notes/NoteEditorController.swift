@@ -34,6 +34,25 @@ final class NoteTextView: UITextView {
     var firstLayout: (() -> Void)?
     /// After every layout pass (scrolling too): the blocks' views follow.
     var laidOut: (() -> Void)?
+    /// Paste asked of the view (`plain`: Paste and Match Style, the
+    /// clipboard's text as it is): true when the editor took it.
+    var pasteHandler: ((_ plain: Bool) -> Bool)?
+
+    override func paste(_ sender: Any?) {
+        if pasteHandler?(false) != true { super.paste(sender) }
+    }
+
+    /// The system's own "paste as plain text", offered whenever there is
+    /// text to paste (the view holds no styles of its own to match, so
+    /// the system would hide it).
+    override func pasteAndMatchStyle(_ sender: Any?) {
+        if pasteHandler?(true) != true { super.paste(sender) }
+    }
+
+    override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+        if action == #selector(pasteAndMatchStyle(_:)) { return isEditable && UIPasteboard.general.hasStrings }
+        return super.canPerformAction(action, withSender: sender)
+    }
 
     override func layoutSubviews() {
         super.layoutSubviews()
@@ -49,6 +68,17 @@ final class NoteTextView: NSTextView {
     var firstLayout: (() -> Void)?
     /// After every layout pass: the blocks' views follow.
     var laidOut: (() -> Void)?
+    /// Paste asked of the view (`plain`: Paste and Match Style): true
+    /// when the editor took it.
+    var pasteHandler: ((_ plain: Bool) -> Bool)?
+
+    override func paste(_ sender: Any?) {
+        if pasteHandler?(false) != true { super.paste(sender) }
+    }
+
+    override func pasteAsPlainText(_ sender: Any?) {
+        if pasteHandler?(true) != true { super.pasteAsPlainText(sender) }
+    }
 
     override func layout() {
         super.layout()
@@ -114,6 +144,10 @@ final class NoteEditorController: NSObject {
     /// The line Return is making, while it is made (an empty last line
     /// has no characters to carry it).
     @ObservationIgnored private var splitting: LineBox?
+    /// Which paragraph that line is (the one after the line Return was
+    /// typed in): the change Return makes is read back with the
+    /// paragraph after it too, which is not the new line.
+    @ObservationIgnored private var splittingParagraph = 0
 
     init(session: NoteSession, colours: HearthColours) {
         self.session = session
@@ -187,6 +221,7 @@ final class NoteEditorController: NSObject {
         tv.addGestureRecognizer(click)
         #endif
         tv.textLayoutManager?.delegate = self
+        tv.pasteHandler = { [weak self] plain in self?.pasteClipboard(plain: plain) ?? false }
         tv.firstLayout = { [weak self] in self?.session.shown() }
         tv.laidOut = { [weak self] in self?.placeBlocks() }
     }
@@ -401,9 +436,22 @@ final class NoteEditorController: NSObject {
                 var line = NoteText.line(of: para)
                 // The page's last line, empty, has no characters to hold its
                 // line: typing's attributes do (set by Return).
+                // The caret's line, that is: an empty last line the caret
+                // is not in stays the line it was (read from typing's
+                // attributes it became a copy of the line typed in above
+                // it: an empty item after every list).
+                let caretAtEnd = selectedRange.location >= s.length
+                let made = p == splittingParagraph ? splitting : nil
                 if para.length == 0, r.location == s.length,
-                   let typed = splitting ?? textView.typingAttributes[.noteLine] as? LineBox {
+                   let typed = made ?? (caretAtEnd ? textView.typingAttributes[.noteLine] as? LineBox : boxes.last) {
                     line = typed.line
+                } else if para.length == 0, r.location < s.length,
+                          let held = made ?? storage.attribute(.noteLine, at: r.location, effectiveRange: nil) as? LineBox {
+                    // An empty line that is not the last: its line end
+                    // carries its line. Read as plain text, Return in a
+                    // list above another line left the list (the new
+                    // note's first Return leaves such a line below).
+                    line = held.line
                 }
                 let old = para.length > 0 ? para.attribute(.noteLine, at: 0, effectiveRange: nil) as? LineBox : nil
                 if let old, !seen.insert(ObjectIdentifier(old)).inserted {
@@ -505,7 +553,10 @@ final class NoteEditorController: NSObject {
             } else if remove == 0 {
                 // Lines added at the end: a line end after the last one.
                 range = NSRange(location: storage.length, length: 0)
-                let prior = storage.length > 0 ? storage.attributes(at: storage.length - 1, effectiveRange: nil) : [:]
+                // After an empty title (nothing to read them from): the
+                // title's own.
+                let prior = storage.length > 0 ? storage.attributes(at: storage.length - 1, effectiveRange: nil)
+                    : text.titleAttributes()
                 out.append(NSAttributedString(string: "\n", attributes: prior))
                 for (i, line) in s.insert.enumerated() {
                     out.append(text.paragraph(line, box: newBoxes[i], last: i == s.insert.count - 1))
@@ -710,6 +761,7 @@ final class NoteEditorController: NSObject {
         let next = NoteLines.next(after: line)
         let box = LineBox(next)
         splitting = box
+        splittingParagraph = p + 1
         defer { splitting = nil }
         storage.beginEditing()
         let attrs = range.location > 0 ? storage.attributes(at: range.location - 1, effectiveRange: nil)
@@ -731,6 +783,82 @@ final class NoteEditorController: NSObject {
         let attrs = range.location > 0 ? storage.attributes(at: range.location - 1, effectiveRange: nil) : [:]
         storage.replaceCharacters(in: range, with: NSAttributedString(string: s, attributes: attrs))
         selectedRange = NSRange(location: range.location + (s as NSString).length, length: 0)
+        afterEdit()
+    }
+
+    // MARK: Paste
+
+    /// The clipboard's text and its HTML (empty: none).
+    private static func clipboard() -> (text: String, html: String) {
+        #if os(iOS)
+        let board = UIPasteboard.general
+        var html = ""
+        switch board.value(forPasteboardType: "public.html") {
+        case let s as String: html = s
+        case let d as Data: html = String(data: d, encoding: .utf8) ?? String(data: d, encoding: .utf16) ?? ""
+        default: break
+        }
+        return (board.string ?? "", html)
+        #else
+        let board = NSPasteboard.general
+        return (board.string(forType: .string) ?? "", board.string(forType: .html) ?? "")
+        #endif
+    }
+
+    /// Paste asked of the text view. The core reads the clipboard as the
+    /// web does (a table or Markdown by Hearth's reader, formatted HTML
+    /// by the web editor's rules, else the text as it is; `plain`: the
+    /// text as it is, always) and the lines go in at the caret. False
+    /// when there is no text to paste: the view's own paste runs.
+    fileprivate func pasteClipboard(plain: Bool) -> Bool {
+        guard session.canEdit else { return false }
+        let clip = Self.clipboard()
+        guard !clip.text.isEmpty || !clip.html.isEmpty else { return false }
+        Task { [weak self] in
+            guard let self else { return }
+            let lines = await self.session.readPaste(text: clip.text, html: plain ? "" : clip.html, plain: plain)
+            self.paste(lines, text: clip.text)
+        }
+        return true
+    }
+
+    /// `pasted` (the clipboard as lines) put over the selection; `text`
+    /// is the clipboard's text, which code takes as it is. The core
+    /// decides what the lines become and where the caret ends
+    /// (hearth-core-notes' paste), the same as on Android.
+    func paste(_ pasted: [NoteLine], text: String) {
+        var sel = selectedRange
+        // A selection across lines goes first, as Delete takes it; the
+        // paste then lands at a caret.
+        if sel.length > 0, paragraph(at: sel.location) != paragraph(at: sel.upperBound) {
+            storage.replaceCharacters(in: sel, with: "")
+            sel = NSRange(location: sel.location, length: 0)
+            selectedRange = sel
+            afterEdit()
+        }
+        let p = paragraph(at: sel.location)
+        let from = start(of: p)
+        let a = UInt32(sel.location - from), b = UInt32(sel.upperBound - from)
+        var caret: Int
+        if p == 0 {
+            // In the title: the first pasted line's words are the
+            // title's, the rest the page's first lines.
+            let title = ns.substring(with: range(ofParagraphAt: 0))
+            let fitted = notePasteTitle(title: title, from: a, to: b, pasted: pasted)
+            session.setTitle(fitted.title)
+            retitle(fitted.title)
+            if !fitted.lines.isEmpty { replaceLines(at: 0, remove: 0, insert: fitted.lines) }
+            caret = fitted.inTitle ? Int(fitted.caret) : start(of: Int(fitted.caretLine) + 1) + Int(fitted.caret)
+        } else {
+            let lines = session.lines
+            guard p - 1 < lines.count else { return }
+            let fitted = notePaste(target: lines[p - 1], from: a, to: b, pasted: pasted, text: text)
+            replaceLines(at: p - 1, remove: 1, insert: fitted.lines)
+            caret = start(of: p + Int(fitted.caretLine)) + Int(fitted.caret)
+        }
+        caret = min(caret, storage.length)
+        selectedRange = NSRange(location: caret, length: 0)
+        textView.scrollRangeToVisible(NSRange(location: caret, length: 0))
         afterEdit()
     }
 
@@ -822,7 +950,19 @@ final class NoteEditorController: NSObject {
         guard changed != Array(lines[r]) else { return }
         replaceLines(at: r.lowerBound, remove: r.count, insert: changed)
         selectedRange = NSRange(location: min(sel.location, storage.length), length: min(sel.length, storage.length - min(sel.location, storage.length)))
+        typeIntoEmptyLine()
         caretMoved()
+    }
+
+    /// The caret is in an empty line: what is typed next takes that
+    /// line's kind. The page's last line, empty, has no characters to
+    /// carry its line, so typing's attributes do (as after Return); left
+    /// as they were, a list or a style chosen for the empty line was
+    /// lost with the first letter typed.
+    private func typeIntoEmptyLine() {
+        guard selectedRange.length == 0, let i = caretIndex, i < session.lines.count, i < boxes.count,
+              range(ofParagraphAt: start(of: i + 1)).length == 0 else { return }
+        textView.typingAttributes = text.typing(session.lines[i], box: boxes[i])
     }
 
     /// A block put in at the caret, with an empty line after it to go on
@@ -1022,6 +1162,33 @@ extension NoteEditorController: UITextViewDelegate, UIGestureRecognizerDelegate 
 
     func textViewDidChange(_ textView: UITextView) {
         afterEdit()
+    }
+
+    /// The edit menu gains Paste and Match Style after Paste, while
+    /// there is text to paste: the system leaves its own out of a view
+    /// that holds no styles to match, and a command for it was not
+    /// shown either, so it is an action of the editor's own. (Asked for
+    /// outside the system's Paste, iOS may ask the person once whether
+    /// Hearth may read what another app copied.)
+    func textView(_ textView: UITextView, editMenuForTextIn range: NSRange,
+                  suggestedActions: [UIMenuElement]) -> UIMenu? {
+        guard session.canEdit, UIPasteboard.general.hasStrings else { return nil }
+        let plain = UIAction(title: "Paste and Match Style") { [weak self] _ in
+            _ = self?.pasteClipboard(plain: true)
+        }
+        // Right after Paste, in the system's own group (at the menu's
+        // end it lies behind the bar's arrow).
+        var placed = false
+        var items = suggestedActions.map { element -> UIMenuElement in
+            guard let group = element as? UIMenu, group.identifier == .standardEdit else { return element }
+            var children = group.children
+            let paste = children.firstIndex { ($0 as? UICommand)?.action == #selector(UIResponderStandardEditActions.paste(_:)) }
+            children.insert(plain, at: paste.map { $0 + 1 } ?? children.count)
+            placed = true
+            return group.replacingChildren(children)
+        }
+        if !placed { items.insert(plain, at: 0) }
+        return UIMenu(children: items)
     }
 
     func textViewDidChangeSelection(_ textView: UITextView) {

@@ -894,9 +894,10 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
                     else -> null
                 }
                 // New hides while the content scrolls on (towards its end) and
-                // comes back as it scrolls back or settles at its end, where
-                // the lists leave room under it: it never sits over a row or
-                // a heading being scrolled to (Gmail's and Drive's way).
+                // comes back as it scrolls back or when the scrolling stops
+                // (the lists leave room under it at their end): it never sits
+                // over a row or a heading while that is being scrolled to
+                // (Gmail's and Drive's way).
                 // An open note covers the screen, as Apple Notes' editor
                 // does: no bar and no New button over it; New shows again
                 // when the note closes.
@@ -909,6 +910,16 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
                             // Back up, at the end, or pulled at the top.
                             if (consumed.y > 1f || available.y < -1f || available.y > 1f) newShown = true
                             return Offset.Zero
+                        }
+
+                        // ...and when the scrolling stops, wherever the
+                        // list rests: a list that came to rest exactly at
+                        // its end (nothing left to pull against) kept New
+                        // hidden, and a folder then had no way to make
+                        // anything until it was scrolled back.
+                        override suspend fun onPostFling(consumed: androidx.compose.ui.unit.Velocity, available: androidx.compose.ui.unit.Velocity): androidx.compose.ui.unit.Velocity {
+                            newShown = true
+                            return androidx.compose.ui.unit.Velocity.Zero
                         }
                     }
                 }

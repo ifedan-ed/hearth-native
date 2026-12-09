@@ -578,8 +578,15 @@ private fun Composer(
                 Text(stringResource(R.string.recording), fontSize = 17.sp, color = MaterialTheme.colorScheme.error)
             } else {
                 if (draft.isEmpty()) Text(stringResource(R.string.message), fontSize = 17.sp, color = c.muted)
+                // The field keeps its own cursor. Words put there from
+                // outside (a message being edited, a kept draft) leave the
+                // cursor at their end: with the text alone as the field's
+                // value it stayed at the start, and what was typed next went
+                // in front of the old words.
+                var field by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(draft, androidx.compose.ui.text.TextRange(draft.length))) }
+                if (field.text != draft) field = androidx.compose.ui.text.input.TextFieldValue(draft, androidx.compose.ui.text.TextRange(draft.length))
                 BasicTextField(
-                    draft, onDraft, maxLines = 6,
+                    field, { field = it; if (it.text != draft) onDraft(it.text) }, maxLines = 6,
                     textStyle = MaterialTheme.typography.bodyLarge.copy(color = c.text, fontSize = 17.sp),
                     cursorBrush = SolidColor(c.accent),
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),

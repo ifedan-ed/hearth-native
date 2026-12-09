@@ -2,6 +2,7 @@ package com.danvics.hearth.files
 
 import com.danvics.hearth.shared.R as SharedR
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.Alignment
 import androidx.compose.runtime.CompositionLocalProvider
@@ -67,6 +68,9 @@ enum class Action(val label: Int, val tag: String) {
     Download(R.string.download, "download"),
     Rename(R.string.rename, "rename"),
     Move(R.string.move, "move"),
+
+    /** A copy made on Hearth, in a folder picked as Move's is. */
+    Copy(R.string.copy, "copy"),
     Delete(R.string.delete, "delete"),
     ;
 
@@ -85,6 +89,9 @@ enum class Action(val label: Int, val tag: String) {
             // Kept, or on its way: either is undone by Remove download.
             add(if (e.onDevice == OnDevice.KEPT || e.onDevice == OnDevice.FETCHING) Unkeep else Keep)
             if (!e.isDir) add(Download)
+            // Copying only reads the item; the folder picked says whether
+            // one may add to it.
+            add(Copy)
             if (e.perms and 8L != 0L) {
                 add(Rename)
                 add(Move)
@@ -106,7 +113,13 @@ fun ItemMenu(core: HearthInterface, e: FileEntry, open: Boolean, onDismiss: () -
     if (!open) return
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet, containerColor = MaterialTheme.colorScheme.surfaceContainer) {
-        Column(Modifier.navigationBarsPadding().padding(bottom = 8.dp).testTag("item-sheet")) {
+        // The rows scroll: a file with every action (a PDF: Read, Copy and
+        // the rest) is taller than a phone at the larger text sizes, and
+        // the last rows (Move, Delete) were then out of reach.
+        Column(
+            Modifier.navigationBarsPadding().padding(bottom = 8.dp)
+                .verticalScroll(androidx.compose.foundation.rememberScrollState()).testTag("item-sheet"),
+        ) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Picture(core, e)
                 Spacer(Modifier.width(16.dp))
@@ -151,6 +164,7 @@ fun ActionIcon(a: Action) {
         Action.Download -> R.drawable.ic_download
         Action.Rename -> R.drawable.ic_edit
         Action.Move -> R.drawable.ic_app_files
+        Action.Copy -> R.drawable.ic_copy
         Action.Delete -> R.drawable.ic_delete
     }
     Icon(painterResource(icon), null, Modifier.size(22.dp))
@@ -191,15 +205,21 @@ fun DeleteDialog(e: FileEntry, onDone: () -> Unit, onDismiss: () -> Unit) {
 }
 
 /**
- * A folder to pick (a move's destination, the share sheet's upload
- * place): one's folders from the device's cache, listed again from Hearth
- * on the way down. [exclude] (the item being moved) cannot be entered.
+ * A folder to pick (a move's or a copy's destination, the share sheet's
+ * upload place): one's folders from the device's cache, listed again from
+ * Hearth on the way down. [exclude] (the folder being moved or copied)
+ * cannot be entered. It opens at [start] (where the item is, unless
+ * given); [itsOwnFolder] lets the folder the item is in be picked (a copy
+ * beside its original; a move there would move nothing).
  */
 @Composable
-fun FolderPicker(core: HearthInterface, title: Int, confirm: Int, exclude: String?, onPick: (String) -> Unit, onDismiss: () -> Unit) {
+fun FolderPicker(
+    core: HearthInterface, title: Int, confirm: Int, exclude: String?, onPick: (String) -> Unit, onDismiss: () -> Unit,
+    start: String = exclude?.let(FilesModel::parentOf) ?: "/", itsOwnFolder: Boolean = false,
+) {
     // It opens where the item is (a move is most often near by), with the
     // way up through the folders above.
-    val stack = remember { mutableStateListOf(*FilesModel.ancestors(exclude?.let(FilesModel::parentOf) ?: "/").toTypedArray()) }
+    val stack = remember { mutableStateListOf(*FilesModel.ancestors(start).toTypedArray()) }
     val here = stack.last()
     var rows by remember { mutableStateOf(folders(core, here)) }
     LaunchedEffect(here) {
@@ -246,7 +266,7 @@ fun FolderPicker(core: HearthInterface, title: Int, confirm: Int, exclude: Strin
         },
         confirmButton = {
             val parentOfExcluded = exclude?.let { FilesModel.parentOf(it) }
-            TextButton(onClick = { onPick(here) }, enabled = here != parentOfExcluded, modifier = Modifier.testTag("picker-ok")) {
+            TextButton(onClick = { onPick(here) }, enabled = itsOwnFolder || here != parentOfExcluded, modifier = Modifier.testTag("picker-ok")) {
                 Text(stringResource(confirm))
             }
         },

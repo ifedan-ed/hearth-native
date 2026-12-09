@@ -67,6 +67,13 @@ class ChatActionsTest {
             compose.onNodeWithTag("action-edit").performClick()
             compose.until("edit-bar")
             Shots.shot("chat-editing")
+            // The cursor is after the message's words: what is typed next
+            // follows them (it was at the start, and went in front).
+            compose.waitUntil(5_000) {
+                val at = compose.onNodeWithTag("field").fetchSemanticsNode().config
+                    .getOrNull(androidx.compose.ui.semantics.SemanticsProperties.TextSelectionRange)
+                at != null && at.collapsed && at.start == "Pin me".length
+            }
             compose.onNodeWithTag("field").performTextClearance()
             compose.onNodeWithTag("field").performTextInput("Pinned words")
             Shots.send(compose)

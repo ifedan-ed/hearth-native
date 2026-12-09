@@ -1,5 +1,5 @@
 // Files' places beside the folders: Recent, Favourites, Shared (with you,
-// by you, links) and Offline. Each is a list the core keeps on the device
+// by you, links), Offline and the Trash (TrashModel). Each is a list the core keeps on the device
 // and reads again from Hearth, shown in pages as a folder is.
 
 import Foundation
@@ -8,7 +8,7 @@ import Observation
 
 /// A place of Files.
 public enum Place: String, CaseIterable, Hashable, Sendable {
-    case myFiles, recent, favourites, sharedWithMe, sharedByMe, links, offline
+    case myFiles, recent, favourites, sharedWithMe, sharedByMe, links, offline, trash
 
     /// Its name, as the web's.
     public var title: String {
@@ -20,6 +20,7 @@ public enum Place: String, CaseIterable, Hashable, Sendable {
         case .sharedByMe: "Shared by you"
         case .links: "Links"
         case .offline: "Offline"
+        case .trash: "Trash"
         }
     }
 
@@ -34,6 +35,7 @@ public enum Place: String, CaseIterable, Hashable, Sendable {
         case .sharedByMe: "ic_share"
         case .links: "ic_link"
         case .offline: "ic_make_offline"
+        case .trash: "ic_delete"
         }
     }
 
@@ -42,10 +44,10 @@ public enum Place: String, CaseIterable, Hashable, Sendable {
     public var isShared: Bool { self == .sharedWithMe || self == .sharedByMe || self == .links }
 
     /// The core's list behind it (My files is a folder; Offline is the
-    /// pins).
+    /// pins; the trash is Hearth's, read by TrashModel).
     var list: FileList? {
         switch self {
-        case .myFiles, .offline: nil
+        case .myFiles, .offline, .trash: nil
         case .recent: .recent
         case .favourites: .favourites
         case .sharedWithMe: .sharedWithMe

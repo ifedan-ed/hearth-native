@@ -154,6 +154,14 @@ public final class NoteSession {
         try await core.notesAddFile(page: id, local: local, name: name)
     }
 
+    /// The clipboard as lines of a page, read by the core as the web
+    /// reads a paste (`html`: the clipboard's HTML, empty when it has
+    /// none; `plain`: the text as it is). Never fails: without Hearth
+    /// the paste is the text as it is.
+    public func readPaste(text: String, html: String, plain: Bool) async -> [NoteLine] {
+        await core.notesReadPaste(text: text, html: html, plain: plain)
+    }
+
     /// A drawing of the page (its src): its strokes.
     public func readInk(_ src: String) async throws -> InkDrawing {
         try await core.notesReadInk(path: editor.filePath(src: src))
