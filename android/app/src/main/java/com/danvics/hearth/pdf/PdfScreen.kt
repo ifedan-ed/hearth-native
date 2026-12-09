@@ -10,7 +10,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
@@ -182,7 +184,8 @@ fun PdfScreen(model: PdfModel, core: HearthInterface, onClose: () -> Unit, onWeb
         snackbarHost = { SnackbarHost(snackbar) },
         modifier = Modifier.testTag("pdf-screen"),
     ) { padding ->
-        Column(Modifier.padding(padding).fillMaxSize()) {
+        // Above the keyboard: the form bar's field is typed into with it up.
+        Column(Modifier.padding(padding).consumeWindowInsets(padding).imePadding().fillMaxSize()) {
             Box(Modifier.weight(1f)) {
                 when (val p = model.phase) {
                     PdfModel.Phase.Opening -> CircularProgressIndicator(Modifier.align(Alignment.Center))
