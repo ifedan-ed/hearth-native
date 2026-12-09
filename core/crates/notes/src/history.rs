@@ -250,7 +250,8 @@ mod tests {
         let Some(s) = h.take_undo(page) else { return false };
         let b = s.back();
         put(page, b.at, b.remove, b.insert);
-        h.undone(Step { at: s.at, before: s.after, after: s.before });
+        // Redo's step: the page now holds `before`; Redo puts `after` back.
+        h.undone(s);
         true
     }
     fn redo(h: &mut History, page: &mut Vec<Block>) -> bool {
