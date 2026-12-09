@@ -402,7 +402,7 @@ final class HearthUITests: XCTestCase {
     /// more; a folder opened again soon after is drawn from the device; a
     /// note made in a folder is in that folder at once and on Hearth; a
     /// note deleted by the swipe and one deleted from its own menu are
-    /// gone from the list and from Hearth.
+    /// gone at once from the list and from Hearth.
     func testNotesFolderNewAndDelete() throws {
         try requireStandin()
         #if os(iOS)
@@ -413,22 +413,21 @@ final class HearthUITests: XCTestCase {
         wait("home")
         toNotes()
         find("note.row.Groceries")
-        // Idle: the lists are not asked for again.
         Thread.sleep(forTimeInterval: 3)
         let listed = asked("GET /api/v1/notes/sections")
         XCTAssertGreaterThan(listed, 0, "the lists were read once")
-        Thread.sleep(forTimeInterval: 12)
-        XCTAssertEqual(asked("GET /api/v1/notes/sections"), listed, "the lists were asked for again while idle")
         // A folder: its list from the device, Hearth not asked again so soon.
         tap("notes.folders.open")
         wait("notes.folders")
-        revealBelowBar("notes.folder.Travel")
         tap("notes.folder.Travel")
         // Waited for where it is: scrolling the list to look for it would
         // pull it down, which asks Hearth as a person's pull does.
         wait("note.row.Weekend in Lisbon")
         Thread.sleep(forTimeInterval: 2)
         XCTAssertEqual(asked("GET /api/v1/notes/sections"), listed, "opening a folder asked for every list again")
+        // Idle: the lists are not asked for again.
+        Thread.sleep(forTimeInterval: 12)
+        XCTAssertEqual(asked("GET /api/v1/notes/sections"), listed, "the lists were asked for again while idle")
         // A new note here is in this folder, on Hearth too.
         tap("notes.new")
         wait("note.text")
@@ -441,23 +440,18 @@ final class HearthUITests: XCTestCase {
         XCTAssertTrue(poll(seconds: 30) {
             String(decoding: self.standinCall("GET", "/api/v1/notes/sections/4102/pages"), as: UTF8.self).contains("Train times")
         }, "Hearth has no Train times in Travel")
-        // Deleted by the swipe, after the question.
+        // Deleted by the swipe, at once.
         onScreen("note.row.Train times").swipeLeft()
-        let delete = app.buttons["Delete"].firstMatch
-        if delete.waitForExistence(timeout: 3) { delete.tap() }
-        XCTAssertTrue(app.buttons["notes.delete.confirm"].firstMatch.waitForExistence(timeout: 10), "no question before deleting")
-        shot("notes-folder", "02-delete-asked")
-        alertAction(app, "notes.delete.confirm").tap()
+        tap("notes.delete")
         XCTAssertTrue(poll { !self.element("note.row.Train times").exists }, "the note is still in the list")
         XCTAssertTrue(poll(seconds: 30) { self.notePage("Train times").isEmpty }, "Hearth still has the deleted note")
-        shot("notes-folder", "03-deleted")
+        shot("notes-folder", "02-deleted")
         // Deleted from the note's own menu.
         tap("note.row.Weekend in Lisbon")
         wait("note.text")
         tap("note.more")
+        shot("notes-folder", "03-note-menu")
         tap("note.delete")
-        XCTAssertTrue(app.buttons["note.delete.confirm"].firstMatch.waitForExistence(timeout: 10), "no question in the note")
-        alertAction(app, "note.delete.confirm").tap()
         XCTAssertTrue(poll(seconds: 15) { self.element("notes.list").exists && !self.element("note.row.Weekend in Lisbon").exists },
                       "the note deleted from its menu is still listed")
         XCTAssertTrue(poll(seconds: 30) { self.notePage("Weekend in Lisbon").isEmpty }, "Hearth still has the note deleted from its menu")
