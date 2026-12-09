@@ -145,6 +145,20 @@ switch (CHECK) {
   case 'file-gone':
     until(FILE + ' is gone', function () { return stat(FILE); }, function (r) { return r.status === 404; });
     break;
+  case 'pdf-signed-in-field':
+    // FILE, a locked form, holds the value typed (NAME's field, TEXT) and
+    // its signature in its own signature field, as Hearth reads them.
+    until(FILE + ' signed in its field', function () {
+      var st = stat(FILE); if (st.status !== 200) return null;
+      return { fields: get('/pdf/' + st.item.id + '/fields').json, needs: get('/pdf/' + st.item.id + '/needs').json };
+    }, function (r) {
+      if (!r || !r.fields || !r.needs) return false;
+      var typed = r.fields.fields.some(function (f) { return f.name === NAME && String(f.value) === TEXT; });
+      var sig = r.needs.fields.some(function (f) { return f.type === 'signature' && f.filled; }) ||
+        (r.needs.signatures || []).some(function (x) { return x.signed; });
+      return typed && sig;
+    });
+    break;
   case 'file-favourite':
     until(FILE + ' favourite ' + WANT, function () { return stat(FILE); },
       function (r) { return r.status === 200 && String(r.item.favourite) === WANT; });

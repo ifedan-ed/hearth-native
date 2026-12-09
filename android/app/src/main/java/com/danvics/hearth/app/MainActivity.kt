@@ -7,6 +7,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.lifecycle.lifecycleScope
@@ -17,6 +18,8 @@ import com.danvics.hearth.links.LinkRouter
 import com.danvics.hearth.links.LinkRoute
 import com.danvics.hearth.platform.CredentialManagerPasskeys
 import com.danvics.hearth.shortcuts.AppShortcuts
+import com.danvics.hearth.ui.tagsAsIds
+import androidx.compose.ui.Modifier
 
 /**
  * The one activity (singleTask: a link opened while the app runs arrives

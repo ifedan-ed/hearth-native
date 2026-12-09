@@ -1,7 +1,8 @@
 //! Generated test PDFs (the `corpus` feature, for this crate's tests,
 //! the parity tests and the budgets; never in the apps): plain pages of
 //! text, a turned page, a form made by the engine's own field tool, a
-//! signed-looking file and a form with a script. Every word is made up
+//! signed-looking file, a form with a script, and a form locked against
+//! changes that may still be filled and signed. Every word is made up
 //! here; no real person's document is used.
 
 use pdfcraft_testkit::Pdf as Builder;
@@ -89,6 +90,43 @@ fn with_form(base: Vec<u8>) -> Vec<u8> {
         add_field(&mut doc, 0, *rect, kind, Some(name)).expect("the engine adds the field");
     }
     pdfcraft_cos::write_full(&doc, &pdfcraft_cos::SaveOptions::default()).expect("the form is written")
+}
+
+/// The security flags of [`locked_form`]: `/P` -1052, the flags of a
+/// form its author locked against changes but left open to filling,
+/// signing and comments, as many application forms are: printing (bits 3
+/// and 12), comments (6), filling in fields and signing (9) and reading
+/// for accessibility (10) allowed; changing the content (4), copying (5)
+/// and assembling pages (11) refused.
+pub const LOCKED_FLAGS: i32 = -1052;
+
+/// The permissions password of [`locked_form`] (made up here).
+pub const LOCKED_OWNER: &str = "form-owner";
+
+/// A one-page form locked against changes: a text field `name` and an
+/// empty signature field `signature` (at 72 to 272 by 40 to 96 points up
+/// the page), encrypted with AES-256 (revision 6) with no password to
+/// open it, a permissions password ([`LOCKED_OWNER`]) and
+/// [`LOCKED_FLAGS`]. Made here from nothing: the shape of a real locked
+/// application form, none of its content.
+pub fn locked_form() -> Vec<u8> {
+    use pdfcraft_cos::{Algorithm, NewEncryption};
+    use pdfcraft_forms::{NewField, add_field};
+    let mut doc = pdfcraft_cos::Document::open(std::sync::Arc::new(text(1))).expect("the generated page opens");
+    add_field(&mut doc, 0, [400.0, 600.0, 560.0, 624.0], &NewField::Text { multiline: false }, Some("name"))
+        .expect("the engine adds the text field");
+    add_field(&mut doc, 0, [72.0, 40.0, 272.0, 96.0], &NewField::Signature, Some("signature"))
+        .expect("the engine adds the signature field");
+    doc.set_encryption_legacy(&NewEncryption {
+        algorithm: Algorithm::Aes256,
+        user_password: "",
+        owner_password: LOCKED_OWNER,
+        permissions: LOCKED_FLAGS,
+        encrypt_metadata: true,
+        seed: [7; 32],
+    })
+    .expect("the form is encrypted");
+    pdfcraft_cos::write_full(&doc, &pdfcraft_cos::SaveOptions::default()).expect("the locked form is written")
 }
 
 /// A one-page PDF with a signature field that holds a signature

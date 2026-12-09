@@ -37,9 +37,9 @@ changing PDFs with Hearth's own PDF engine.
 | hearth-core-talk | Hearth Talk on the device: the person's keys opened as the web opens them (a passkey's PRF output, or Hearth's sealed copy, or new keys) and kept in the platform's secret store; rooms, members, messages, reactions, read marks, typing and presence kept in the store with messages sealed as Hearth sends them (never their clear text) and room keys sealed under a device key; the chat list and pages opened and folded on reading; sends shown at once through an outbox that survives the app stopping and the network going, each sealed in the room's key generation (a new one made when due); files, photos, voice notes and comics sealed into the chat and opened from it (the web's older WebM voice notes repackaged as CAF for Apple's players, no decoding); Hearth's live event stream into the store; calls' keys sealed into the room and LiveKit's token from Hearth; Standard rooms (Hearth can read them): their messages (magic HRTC, byte for byte as Hearth writes them) read and sent unsealed with no keys, bots', the Copilot's and guests' messages shown under their names, polls with their votes counted from reactions; messages pinned for everyone in a chat (Hearth's list kept, each pinned message opened from it); threads (a root's count kept from pages and the stream, its replies read and sent under it); leaving a group; a chat's details (members, adding and taking out people, name, picture, its media from Hearth), mute kept by Hearth per person, finding words among the messages held, the Copilot's draft of a reply; the links in a message's text (web, `www.`, mail and telephone addresses found by one set of rules for both apps, a long address drawn shortened in its middle, nothing fetched); meetings by their link (the token read from it, the meeting, a guest's name, the lobby's knock, Admit, Deny, the door, End) |
 | hearth-core-theme | The accent colours of an instance's primary colour, derived as the web derives them |
 | hearth-core-updates | Updates of a build installed from Hearth rather than a store: Hearth's manifest of the newest build, taken only when its Ed25519 signature verifies with the key built into the app, it names this platform and app, and its build is higher than the running one; the build's file kept only when its size and SHA-256 are the signed ones |
-| hearth-core-pdf | PDFs with Hearth's PDF engine (projects/hearth-pdfcraft at `core/crates/pdf/ENGINE_REV`, the commit Hearth's server and web run): page sizes, each page's text with its glyphs' boxes, selection, search over every page with hits handed out in page order as they are found, comments (highlight, underline, ink, note, shapes, text boxes) and form fields read, added, deleted or filled as the server's edits make them, undo and redo until a save, the outline with its places, saved as an incremental update. The apps draw the pages with the platform's renderer |
+| hearth-core-pdf | PDFs with Hearth's PDF engine (projects/hearth-pdfcraft at `core/crates/pdf/ENGINE_REV`, the commit Hearth's server and web run): page sizes, each page's text with its glyphs' boxes, selection, search over every page with hits handed out in page order as they are found, comments (highlight, underline, ink, note, shapes, text boxes) and form fields read, added, deleted or filled as the server's edits make them, undo and redo until a save, the outline with its places, saved as an incremental update; what the PDF's security settings allow (filling and signing, comments, content changes), its empty signature fields and the one a press means, and why a signature placed there is refused, before anything is sent. The apps draw the pages with the platform's renderer |
 | hearth-core-ffi | The UniFFI interface the apps call (Swift, Kotlin; C# through uniffi-bindgen-cs) |
-| hearth-core-standin | A stand-in server with fixed data for the apps' UI tests and speed budgets (and signed test releases for the updater, with a test key of its own); Talk with real keys and sealed messages (a direct chat with Ben, a group), its live event stream, Ben answering and calling on request (`/standin/talk/ring`, `/standin/talk/typing`, `/standin/talk/big` for 10,000 messages); Standard rooms with the Copilot answering "@Copilot" and `/standin/talk/bots` for a webhook's, a guest's, a poll's and a refusal's lines; pins, threads, messages to send later and leaving a group; a Talk meeting at `/meet/StandinMeetingToken_01` organised by demo, with its lobby (`/standin/talk/meeting` puts a guest in it or decides for those waiting); Notes with live co-editing as Hearth relays it (`/standin/notes/web-edit`, `/standin/notes/many`), notebooks and sections made, renamed, moved and deleted as Hearth answers, pastes read as Hearth reads them (`/api/v1/notes/paste`, with a Markdown reader held to the vectors of Hearth's note syntax); the Copilot's chats kept as Hearth keeps them (a tree of questions' versions and answers, one branch shown) with their history (folders, projects, search, archive, sharing), a scripted answer streamed with its steps (`/standin/copilot` with `delay_ms` slows it; a question with "long" in it gets a long answer with every kind of block, "page", "chart", "presentation", "report" or "infographic" a result card, "mail" a proposal), attachments uploaded with their previews, answers saved, speech; Tasks (an Inbox, Errands with sections, Work with subtasks; quick add's words; `/standin/tasks/web-add`, `/standin/tasks/many`); the Library with a small EPUB and PDF made from fixed text (`/Documents/Books`), one book half read and on a shelf |
+| hearth-core-standin | A stand-in server with fixed data for the apps' UI tests and speed budgets (and signed test releases for the updater, with a test key of its own); Talk with real keys and sealed messages (a direct chat with Ben, a group), its live event stream, Ben answering and calling on request (`/standin/talk/ring`, `/standin/talk/typing`, `/standin/talk/big` for 10,000 messages); Standard rooms with the Copilot answering "@Copilot" and `/standin/talk/bots` for a webhook's, a guest's, a poll's and a refusal's lines; pins, threads, messages to send later and leaving a group; a Talk meeting at `/meet/StandinMeetingToken_01` organised by demo, with its lobby (`/standin/talk/meeting` puts a guest in it or decides for those waiting); Notes with live co-editing as Hearth relays it (`/standin/notes/web-edit`, `/standin/notes/many`), notebooks and sections made, renamed, moved and deleted as Hearth answers, pastes read as Hearth reads them (`/api/v1/notes/paste`, with a Markdown reader held to the vectors of Hearth's note syntax); the Copilot's chats kept as Hearth keeps them (a tree of questions' versions and answers, one branch shown) with their history (folders, projects, search, archive, sharing), a scripted answer streamed with its steps (`/standin/copilot` with `delay_ms` slows it; a question with "long" in it gets a long answer with every kind of block, "page", "chart", "presentation", "report" or "infographic" a result card, "mail" a proposal), attachments uploaded with their previews, answers saved, speech; Tasks (an Inbox, Errands with sections, Work with subtasks; quick add's words; `/standin/tasks/web-add`, `/standin/tasks/many`); the Library with a small EPUB and PDF made from fixed text (`/Documents/Books`), one book half read and on a shelf; a form locked against changes (`/Documents/Locked form.pdf`, encrypted, filling and signing allowed) signed in its signature field as Hearth's PDF editor does (`sign_field`), the signing that draws on its page refused |
 
 Calls that reach the network are async. Reads of the offline store are
 synchronous and paged, so a screen draws its first rows from the device
@@ -300,7 +300,9 @@ Files:
 PDF screen (native, over hearth-core-pdf; pages drawn by PdfRenderer):
 - Reading: the pages in a column (pinch to zoom), "3 of 12" with a tap
   to go to a page, the pages as small pictures, the contents (the PDF's
-  outline), search with the hits listed as they are found.
+  outline, from a button: a tree that folds and filters), search with the
+  hits listed as they are found; a link inside the PDF followed, with Back
+  to where it was.
 - Annotate: pen, highlighter (over the text), text box, rectangle, oval,
   line, arrow and eraser, in five colours; undo and redo until saved.
 - Fill in: the form a field at a time (text, tick boxes, radio buttons,
@@ -308,7 +310,15 @@ PDF screen (native, over hearth-core-pdf; pages drawn by PdfRenderer):
   their scripts open on Hearth's PDF page.
 - Sign: a signature saved on Hearth, or one drawn or typed (saved there
   too), placed with a press; signed by Hearth with one's own certificate,
-  Hearth's, or the picture alone, with its record kept as on the web.
+  Hearth's, or the picture alone, with its record kept as on the web. It
+  starts in the form's first signature field; a press on or near a
+  signature field puts it there, and the picture alone goes into the
+  field itself (filling it, as the web's Fill & Sign does).
+- A PDF's own security settings are kept to per kind of change: a form
+  locked against changes that allows filling and signing is filled, and
+  signed in its signature fields with the picture alone; what it refuses
+  (a signature anywhere else on the page, a certificate signature) is
+  said when it is asked for, before anything is sent.
 - Every change is Hearth's PDF engine in the core, the same as the
   server's for the web; saved when the screen closes or the app goes to
   the background, through the upload that replaces only the version the
@@ -751,7 +761,8 @@ iOS 26 and macOS 26, Swift 6 with strict concurrency.
 - PDFs: the PDF screen, native over hearth-core-pdf with the pages
   drawn by PDFKit (full screen on iPhone and iPad, a sheet on the Mac):
   the pages, "3 of 12" with a tap to go to a page, the pages as small
-  pictures, the contents, search with the hits listed as found; annotate
+  pictures, the contents (a button: a tree that folds and filters), a link
+  inside the PDF followed with Back, search with the hits listed as found; annotate
   (pen, highlighter, text box, rectangle, oval, line, arrow, eraser, five
   colours, undo and redo); fill in a field at a time (text, tick boxes,
   radio buttons, lists; previous and next); sign with a saved, drawn or
@@ -1026,6 +1037,14 @@ and sign-in screens. The apps share no group: Talk's settings and data
 - `ci/apple/talk-tests.sh iphone|ipad` runs TalkUITests on a simulator
   (the apple workflow's talk job), light and dark, at the largest text
   size, and keeps every screen (artifacts apple-shots-talk-*).
+
+Maestro flows (`flows/maestro/*-ios.yaml`, `*-android.yaml`) drive the
+apps as a person does against the stand-in, with screenshots of each
+step: `ci/apple/maestro.sh` on an iPhone simulator (the apple workflow's
+maestro job, artifact apple-maestro) and `ci/lanes/android.sh maestro` on
+a phone emulator (the android workflow's maestro job, artifact
+android-maestro). Each flow gets the stand-in's address as ORIGIN and
+STANDIN.
 
 ## Release builds
 

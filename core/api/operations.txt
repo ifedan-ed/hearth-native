@@ -199,6 +199,10 @@ signing-mark-add
 signing-mark-png stream
 signing-certificates
 signing-sign
+# A signature's picture put into a form's own signature field (the PDF
+# editor's change sign_field: filling the field, which a form locked
+# against changes still allows)
+pdf-edit
 # Copilot (crates/copilot): the chats and a chat's turns; a turn's events
 # (a question, an answer again, an answer gone on with, a proposal
 # decided); stop; the person's settings (Show steps) and the models

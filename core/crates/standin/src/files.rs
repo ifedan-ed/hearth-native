@@ -97,6 +97,11 @@ impl Tree {
         // most easily disagree.
         let turned = hearth_core_pdf::corpus::text_with(2, 90);
         add("/Documents/Turned.pdf", false, turned.len() as i64, 15);
+        // A form locked against changes (encrypted, /P -1052) that allows
+        // filling and signing its signature field: signing goes into the
+        // field (signing.rs, sign_field), never onto the page.
+        let locked = hearth_core_pdf::corpus::locked_form();
+        add("/Documents/Locked form.pdf", false, locked.len() as i64, 16);
         // The Library's files (reader.rs): real bytes, opened by the apps' readers.
         add("/Documents/Books", true, 0, crate::reader::EPUB_ID - 1);
         let books = [
@@ -123,6 +128,7 @@ impl Tree {
         t.nodes.get_mut("/Documents/Harbour form.pdf").expect("added above").bytes = Some(form);
         t.nodes.get_mut("/Documents/Long read.pdf").expect("added above").bytes = Some(long);
         t.nodes.get_mut("/Documents/Turned.pdf").expect("added above").bytes = Some(turned);
+        t.nodes.get_mut("/Documents/Locked form.pdf").expect("added above").bytes = Some(locked);
         for (path, _, bytes) in books {
             if let Some(n) = t.nodes.get_mut(path) {
                 n.bytes = Some(bytes);

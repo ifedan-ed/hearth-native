@@ -1,0 +1,79 @@
+# A form locked against changes (fixtures/locked-form.pdf: filling and
+# signing allowed, content changes not), filled and signed on the real
+# Hearth: the signature starts in the form's signature field; Picture
+# only goes into it; a tap elsewhere on the page is refused at once.
+# Hearth reads the value typed and the signed field.
+appId: com.danvics.hearth
+---
+- runFlow: parts/walk-folder.yaml
+- runFlow:
+    file: parts/find.yaml
+    env:
+      ID: "file.Locked form.pdf"
+- tapOn:
+    id: "file.Locked form.pdf"
+- extendedWaitUntil:
+    visible:
+      id: pdf.more
+    timeout: 60000
+- takeScreenshot: 01-form
+- tapOn:
+    id: pdf.more
+- tapOn:
+    id: pdf.menu.fill
+- tapOn:
+    id: pdf.field.text
+- inputText: Ada
+- tapOn:
+    id: pdf.field.done
+- takeScreenshot: 02-filled
+- tapOn:
+    id: pdf.more
+- tapOn:
+    id: pdf.menu.sign
+- extendedWaitUntil:
+    visible:
+      id: pdf.sign.pad
+    timeout: 20000
+- swipe:
+    from:
+      id: pdf.sign.pad
+    direction: RIGHT
+- tapOn:
+    id: pdf.sign.use
+- extendedWaitUntil:
+    visible:
+      id: pdf.sign.bar
+    timeout: 20000
+- takeScreenshot: 03-in-the-field
+# Picture only (the account may hold no certificate: then it is the one
+# way offered).
+- runFlow:
+    when:
+      visible:
+        id: "pdf.sign.with.Picture only"
+    commands:
+      - tapOn:
+          id: "pdf.sign.with.Picture only"
+# A tap on the page above the field: refused at once.
+- tapOn:
+    point: "50%,25%"
+- extendedWaitUntil:
+    visible: "This form only allows signing in its signature boxes"
+    timeout: 10000
+- takeScreenshot: 04-elsewhere-refused
+- tapOn: OK
+- tapOn:
+    id: pdf.sign.go
+- extendedWaitUntil:
+    visible: Signed
+    timeout: 60000
+- takeScreenshot: 05-signed
+- tapOn: OK
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: pdf-signed-in-field
+      FILE: "/Walk/Locked form.pdf"
+      NAME: "name"
+      TEXT: "Ada"

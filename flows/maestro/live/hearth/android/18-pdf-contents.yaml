@@ -21,12 +21,12 @@ appId: com.danvics.hearth
     point: "30%,25%"
 - extendedWaitUntil:
     visible:
-      id: "pdf-back"
+      id: "pdf-link-back"
     timeout: 15000
 - assertVisible: "3 of 3"
 - takeScreenshot: 02-link-followed
 - tapOn:
-    id: "pdf-back"
+    id: "pdf-link-back"
 - extendedWaitUntil:
     visible: "1 of 3"
     timeout: 15000

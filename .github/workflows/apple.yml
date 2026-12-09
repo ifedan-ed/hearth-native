@@ -167,6 +167,40 @@ jobs:
           cd apple/HearthKit
           HN_STANDIN_ORIGIN=http://127.0.0.1:18991 swift run -c release provider-probe
 
+  # The Maestro flows (flows/maestro/*-ios.yaml) on an iPhone simulator
+  # against the stand-in (ci/apple/maestro.sh).
+  maestro:
+    needs: core
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/pdf-engine
+      - uses: ./.github/actions/readium
+      - uses: actions/download-artifact@v4
+        with:
+          name: apple-core
+          path: .work/apple-core
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Set up
+        run: |
+          sudo xcode-select -s "$XCODE"
+          ci/apple/use-core.sh
+          brew install xcodegen
+          (cd apple && xcodegen generate)
+          curl -fsSL "https://get.maestro.mobile.dev" | MAESTRO_VERSION=2.13.0 bash
+          echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
+      - name: Maestro flows on an iPhone (simulator)
+        run: ci/apple/maestro.sh
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: apple-maestro
+          path: .work/apple-maestro
+          retention-days: 14
+
   # Hearth's whole UI suite: on main and by hand (workflow_dispatch). A
   # branch's push runs its area's tests (the test rule: the full suite
   # runs nightly), so the macOS runners go to the change at hand.

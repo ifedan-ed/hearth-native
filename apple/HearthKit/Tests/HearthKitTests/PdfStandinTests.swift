@@ -2,7 +2,8 @@
 // the outline and the form's order, annotate (pen, shape, text box,
 // eraser), undo and redo, fill fields of every kind, save through the
 // conditional upload, and the web side reads what the app made; then
-// sign with a signature saved on Hearth.
+// sign with a signature saved on Hearth; a form locked against changes
+// filled and signed in its signature field, its refusals said first.
 
 import Foundation
 #if canImport(FoundationNetworking)
@@ -90,9 +91,55 @@ struct PdfStandinTests {
 
         // Sign with a drawn signature saved on Hearth.
         let id = try await core.addSignature(role: .signature, source: .drawn, png: Self.dot)
-        let level = await m.sign(at: SignPlace(page: 0, x: 72, y: 650, width: 170, height: 56), signature: id, with: .hearth)
+        let level = await m.sign(at: SignPlace(page: 0, x: 72, y: 650, width: 170, height: 56, field: nil), signature: id, with: .hearth)
         #expect(level == "B-B")
         #expect(try await webSide(Self.form).contains("\"markId\":\(id)"))
+        try await eventually { m.phase == .ready }
+        m.close()
+    }
+
+    /// A form locked against changes (encrypted, /P -1052) that allows
+    /// filling and signing: a tap away from its signature field is
+    /// refused before anything is sent, a tap near the field finds it, the
+    /// value typed and the picture in the field reach Hearth.
+    @Test func lockedFormSignedInItsField() async throws {
+        let path = "/Documents/Locked form.pdf"
+        let (core, dir) = try makeCore(MemorySecrets())
+        _ = try await core.signIn(login: "demo", password: "demo")
+        _ = try await core.refreshFolder(path: "/Documents")
+        let entry = try #require(try core.fileEntry(path: path))
+        let m = PdfModel(core: core, entry: entry, cacheDir: dir.appendingPathComponent("cache"))
+        await m.open()
+        #expect(m.phase == .ready)
+        #expect(m.mayEdit)
+
+        let field = try #require(await m.firstSignatureField())
+        #expect(field.name == "signature")
+        let near = PdfPoint(x: field.rect.x1 + 10, y: (field.rect.y0 + field.rect.y1) / 2)
+        #expect(await m.signatureField(page: 0, near: near)?.name == "signature")
+        #expect(await m.signatureField(page: 0, near: PdfPoint(x: 300, y: 100)) == nil)
+        #expect(await m.signRefusal(inField: true, with: .picture) == nil)
+        #expect(await m.signRefusal(inField: false, with: .picture) == "This form only allows signing in its signature boxes")
+        #expect(await m.signRefusal(inField: true, with: .hearth) != nil)
+
+        let id = try await core.addSignature(role: .signature, source: .drawn, png: Self.dot)
+        var place = SignPlace(page: 0, x: field.rect.x0, y: field.rect.y0, width: field.rect.x1 - field.rect.x0,
+                              height: field.rect.y1 - field.rect.y0, field: nil)
+        // Drawn on the page: refused up front, nothing is sent.
+        #expect(await m.sign(at: place, signature: id, with: .picture) == nil)
+        #expect(m.notice == "This form only allows signing in its signature boxes")
+        #expect(!(try await webSide(path)).contains("\"markId\""))
+        m.notice = nil
+
+        m.fill("name", .text(text: "Ada"))
+        await m.settle()
+        place.field = field.name
+        let level = await m.sign(at: place, signature: id, with: .picture)
+        #expect(level == "picture", "\(m.notice ?? "")")
+        let web = try await webSide(path)
+        #expect(web.contains("\"name\":[\"Ada\"]"), "\(web)")
+        #expect(web.contains("\"field\":\"signature\""), "\(web)")
+        #expect(web.contains("\"markId\":\(id)"), "\(web)")
         try await eventually { m.phase == .ready }
         m.close()
     }

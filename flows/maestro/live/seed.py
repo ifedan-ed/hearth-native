@@ -238,6 +238,11 @@ def seed(env_file):
     upload(a, "/Walk/Picture.png", png(480, 320))
     upload(a, "/Walk/Drawing.svg", SVG)
     upload(a, "/Walk/Paper.pdf", pdf(["Walk paper, page one", "Walk paper, page two"]))
+    # A form locked against changes, to sign in its own field
+    # (fixtures/make-locked-form.py made it from nothing).
+    here = os.path.dirname(os.path.abspath(__file__))
+    with open(os.path.join(here, "fixtures", "locked-form.pdf"), "rb") as f:
+        upload(a, "/Walk/Locked form.pdf", f.read())
     # Contents and a link inside, for the PDF screen's Contents and Back.
     upload(a, "/Walk/Guide.pdf", guide_pdf([("Harbour", "Ships at dawn."), ("Market", "Fruit and fish."),
                                             ("Lighthouse", "The keeper's log.")]))

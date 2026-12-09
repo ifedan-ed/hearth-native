@@ -384,7 +384,9 @@ fun FoldersList(
     root: Boolean = false,
     onNew: (() -> Unit)? = null,
 ) {
-    val scope = model.scope
+    // The open folder is marked where the list is beside (tablets); the
+    // phones' first screen marks none, as Apple Notes' folders.
+    val scope = if (root) null else model.scope
     val context = LocalContext.current
     Column(Modifier.fillMaxSize().testTag("notes-folders-list")) {
         Column(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = Gutter)) {

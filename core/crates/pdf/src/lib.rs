@@ -23,6 +23,8 @@
 //!   - scan: a scan's pages (JPEG pictures) as a new PDF, for the apps'
 //!     Scan (the one job here that does not need the engine).
 //!   - history: undo and redo of the edits made since the last save;
+//!   - signing: what the PDF's security settings allow, and whether a
+//!     signature at a place goes into a signature field or onto the page;
 //!   - outline: the document's bookmarks, for the reader's contents;
 //!   - links: the links on each page a tap follows (a place in the file,
 //!     the web or mail).
@@ -41,6 +43,7 @@ mod links;
 mod outline;
 mod save;
 mod scan;
+mod signing;
 mod text;
 
 #[cfg(test)]
@@ -54,6 +57,7 @@ pub use links::{LinkEntry, LinkGo};
 pub use outline::OutlineEntry;
 pub use save::{Clock, Saved};
 pub use scan::scan_pdf;
+pub use signing::{Allows, FIELD_REACH, SignKind, SignatureField};
 pub use text::{Glyph, Hit, PageText, SearchDone, SearchOptions, SearchSink, Searcher};
 
 use pdfcraft_render::{PageInfo, PageRenderer, RenderConfig};

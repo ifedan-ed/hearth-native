@@ -402,3 +402,64 @@ fn shown_bytes_carry_the_edits_without_saving() {
     assert!(pdf.undo());
     assert_eq!(*pdf.shown_bytes().unwrap(), bytes);
 }
+
+#[test]
+fn a_locked_form_is_filled_and_signed_in_its_fields_only() {
+    let locked = Allows { fill: true, annotate: true, modify: false };
+    let mut pdf = open(corpus::locked_form());
+    assert_eq!(pdf.allows(), locked);
+
+    // Its one signature field, found under a tap and near it.
+    let fields = pdf.signature_fields();
+    assert_eq!(fields.len(), 1, "{fields:?}");
+    let field = &fields[0];
+    assert_eq!((field.name.as_str(), field.page), ("signature", 0));
+    let r = field.rect;
+    assert!(r[1] < r[3] && r[3] > 600.0, "view space, near the foot of the page: {r:?}");
+    let middle = [(r[0] + r[2]) / 2.0, (r[1] + r[3]) / 2.0];
+    let near = |at: [f64; 2]| pdf.signature_field_near(0, at).map(|f| f.name);
+    assert_eq!(near(middle), Some("signature".into()));
+    assert_eq!(near([r[2] + FIELD_REACH - 1.0, middle[1]]), Some("signature".into()), "near enough");
+    assert_eq!(near([r[2] + FIELD_REACH + 1.0, middle[1]]), None, "too far");
+    assert_eq!(near([300.0, 100.0]), None, "the top of the page");
+    assert_eq!(pdf.signature_field_near(1, middle), None, "no such page");
+
+    // What its settings allow, said before any work.
+    assert_eq!(pdf.sign_refusal(true, SignKind::Picture), None);
+    let elsewhere = Some("This form only allows signing in its signature boxes");
+    assert_eq!(pdf.sign_refusal(false, SignKind::Picture), elsewhere);
+    assert_eq!(pdf.sign_refusal(false, SignKind::Certificate), elsewhere);
+    assert_eq!(pdf.sign_refusal(true, SignKind::Certificate), Some("This form's signature boxes take Picture only"));
+
+    // Filled and commented as it allows, saved as an update appended to
+    // it: still encrypted, with its flags and its key.
+    pdf.fill(&[("name".into(), FieldInput::Text("Ada Lovelace".into()))]).unwrap();
+    pdf.add_note(0, [72.0, 72.0], "Checked", None, "ada").unwrap();
+    let saved = pdf.save().unwrap();
+    assert!(saved.incremental, "appended to the file as it was");
+    assert!(saved.bytes.windows(8).any(|w| w == b"/P -1052"), "the flags are kept");
+    let again = open(saved.bytes.to_vec());
+    assert_eq!(again.allows(), locked);
+    assert_eq!(again.form_fields()[0].value, ["Ada Lovelace"]);
+    assert_eq!(again.comments().len(), 1);
+    assert_eq!(again.signature_fields().len(), 1, "still to sign");
+
+    // Its permissions password opens it with nothing restricted.
+    let owner = Pdf::from_bytes(saved.bytes.to_vec(), Some(corpus::LOCKED_OWNER), Clock::fixed(noon)).unwrap();
+    assert_eq!(owner.allows(), Allows::ALL);
+    assert_eq!(owner.sign_refusal(false, SignKind::Certificate), None);
+}
+
+#[test]
+fn a_form_without_security_is_signed_anywhere() {
+    let pdf = open(corpus::form());
+    assert_eq!(pdf.allows(), Allows::ALL);
+    assert!(pdf.signature_fields().is_empty());
+    assert_eq!(pdf.signature_field_near(0, [100.0, 100.0]), None);
+    for kind in [SignKind::Picture, SignKind::Certificate] {
+        assert_eq!(pdf.sign_refusal(false, kind), None);
+        assert_eq!(pdf.sign_refusal(true, kind), None);
+    }
+    // A signed signature field is no place to sign again.
+    assert!(open(corpus::signed()).signature_fields().is_empty());
+}
