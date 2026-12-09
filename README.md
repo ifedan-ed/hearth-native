@@ -184,7 +184,7 @@ then `signout.yaml`.
 | Hearth: the Copilot | a few short turns with the cheapest model, an edited question, a branch, the history |
 | Hearth: the Library | a book added, read, shelved and removed |
 | Hearth: settings | every row, the phone's own contacts and calendar account, a problem report |
-| Talk | a Standard chat with the other account and an Encrypted group, messages both ways, reply, react, pin, edit, thread, forward, select, links, delete, attachments, details, mute, Find in chat, Send later, a group, a call started and ended, settings |
+| Talk | a Standard and an Encrypted chat with the other account, told apart in the list, and an Encrypted group, messages both ways, reply, react, pin, edit, thread, forward, select, links, delete, attachments, details, mute, Find in chat, Send later, a group, a call started and ended, settings |
 
 The Android walk is a step of the Android lane, and the iPhone's a
 script of its own; both take the Hearth and the two accounts from the
@@ -589,6 +589,8 @@ docs/design.md (Hearth Talk) has the look.
   videos, files and voice messages. New chat searches Hearth's people, with the kind (Encrypted,
   or Standard, which Hearth can read) and New group (Standard unless
   Encrypted is picked); a Standard room has an open lock beside its name.
+  With one person there may be one chat of each kind: the Encrypted one
+  then has a closed lock beside its name in the list.
 - Standard rooms: bots' and the Copilot's messages under their names with
   a bot mark, guests' with "Guest", polls to vote on.
 - A chat: bubbles with ticks (sent, read), day lines, quoted replies,
@@ -974,7 +976,9 @@ and sign-in screens. The apps share no group: Talk's settings and data
   chat's scheduled messages; Read all; search (the tab bar's
   search); New chat with someone on the Hearth and New group, each with
   the kind (Encrypted, or Standard, which Hearth can read: an open lock
-  beside its name in the list and the header).
+  beside its name in the list and the header; with one person there may
+  be one chat of each kind, and the Encrypted one then has a closed lock
+  in the list).
 - Standard rooms: bots' and the Copilot's messages under their names with
   a bot mark, guests' with "Guest", polls to vote on.
 - A chat: bubbles in runs, day names, quoted replies, photos, voice notes

@@ -540,9 +540,8 @@ impl Talk {
                 // kind's chat, made if missing; no kind, the one there is,
                 // Standard first.
                 if k == "direct" {
-                    let pair = |r: &&Room| {
-                        r.kind == "direct" && r.members.contains(&user) && r.members.contains(&members[0])
-                    };
+                    let pair =
+                        |r: &&Room| r.kind == "direct" && r.members.contains(&user) && r.members.contains(&members[0]);
                     let found = match body["standard"].as_bool() {
                         Some(want) => self.rooms.iter().filter(pair).find(|r| r.standard == want),
                         None => self.rooms.iter().filter(pair).max_by_key(|r| r.standard),
