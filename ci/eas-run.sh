@@ -15,6 +15,13 @@
 #   talk-iphone  its "talk (iphone)" job (ci/apple/talk-tests.sh iphone)
 #   talk-ipad    its "talk (ipad)" job (ci/apple/talk-tests.sh ipad)
 #   full-iphone  its "full (iphone)" job (ci/apple/ui-tests.sh iphone)
+#   walk-iphone  the live walk on an iPhone simulator (ci/apple/walk.sh):
+#                both apps as a person has them, used by Maestro's flows
+#                (flows/maestro/live) against a real Hearth. Needs the
+#                same HN_LIVE_* as android-walk below and reads the same
+#                HN_WALK_APPS, HN_WALK_FLOWS and HN_WALK_MODES; they go
+#                up in the upload's ci/eas/walk.env (the accounts are
+#                made for the run and deleted after it)
 #   talk-adhoc   not a test: Hearth Talk's signed ad hoc IPA, the release
 #                workflow's ios job (ci/eas/ipa.sh), signed with the EAS
 #                project's secret variables. The IPA stays on EAS as the
@@ -33,6 +40,16 @@
 #                  job acts on (dav, notes, transfer-budgets, or one the
 #                  commit's lane checks in device_tests(); any other is
 #                  refused), taken from this script's environment
+#   android-walk   the live walk (the lane's walk step): the release
+#                  builds of both apps on a phone, used by Maestro's
+#                  flows (flows/maestro/live) against a real Hearth with
+#                  two temporary accounts. HN_LIVE_ORIGIN, HN_LIVE_USER,
+#                  HN_LIVE_PASSWORD, HN_LIVE_USER_B and
+#                  HN_LIVE_PASSWORD_B are required in this script's
+#                  environment (accounts made for the run and deleted
+#                  after it: their passwords stay in the run's inputs);
+#                  HN_WALK_APPS, HN_WALK_FLOWS and HN_WALK_MODES narrow
+#                  it as the lane reads them
 #
 # What goes up is a folder made here, never the checkout itself: the
 # commit's files (git archive), the PDF engine at the commit's
@@ -62,7 +79,7 @@
 # an Android job per minute of its worker.
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
-jobs="quick|talk-iphone|talk-ipad|full-iphone|talk-adhoc|android-quick|android-ui"
+jobs="quick|talk-iphone|talk-ipad|full-iphone|walk-iphone|talk-adhoc|android-quick|android-ui|android-walk"
 
 # eas-cli in a project folder of its own (it refuses to run outside one).
 in_project() {
@@ -108,8 +125,8 @@ esac
 checkout="$(cd "$1" && pwd)"
 job=$2
 case "$job" in
-  quick | talk-iphone | talk-ipad | full-iphone | talk-adhoc) platform=ios ;;
-  android-quick | android-ui) platform=android ;;
+  quick | talk-iphone | talk-ipad | full-iphone | walk-iphone | talk-adhoc) platform=ios ;;
+  android-quick | android-ui | android-walk) platform=android ;;
   *) echo "unknown job $job ($jobs)" >&2; exit 2 ;;
 esac
 # shellcheck source=/dev/null
@@ -200,6 +217,16 @@ if [ "$platform" = android ]; then
     ( umask 077; jq -n --arg only "${HN_ONLY:-}" --arg class "${HN_CLASS:-}" --arg device "${HN_DEVICE:-phone}" \
       --arg origin "${HN_LIVE_ORIGIN:-}" --arg user "${HN_LIVE_USER:-}" --arg password "${HN_LIVE_PASSWORD:-}" \
       '{only: $only, class: $class, device: $device, live_origin: $origin, live_user: $user, live_password: $password}' > "$inputs" )
+  elif [ "$job" = android-walk ]; then
+    : "${HN_LIVE_ORIGIN:?android-walk needs two temporary accounts in HN_LIVE_*}" "${HN_LIVE_USER:?}" "${HN_LIVE_PASSWORD:?}" "${HN_LIVE_USER_B:?}" "${HN_LIVE_PASSWORD_B:?}"
+    ( umask 077; jq -n --arg apps "${HN_WALK_APPS:-hearth talk}" --arg flows "${HN_WALK_FLOWS:-}" --arg modes "${HN_WALK_MODES:-light dark large}" \
+      --arg origin "$HN_LIVE_ORIGIN" --arg user "$HN_LIVE_USER" --arg password "$HN_LIVE_PASSWORD" \
+      --arg user_b "$HN_LIVE_USER_B" --arg password_b "$HN_LIVE_PASSWORD_B" \
+      '{apps: $apps, flows: $flows, modes: $modes, live_origin: $origin, live_user: $user, live_password: $password,
+        live_user_b: $user_b, live_password_b: $password_b}' > "$inputs" )
+    # What the walk's APKs are built from, for the workflow's cache key
+    # (the lane checks the kept APKs against the sources themselves).
+    git -C "$checkout" rev-parse "$commit:android" "$commit:core" "$commit:core/crates/pdf/ENGINE_REV" > "$stage/ci/eas/walk-hash.txt"
   else
     echo '{}' > "$inputs"
   fi
@@ -257,6 +284,18 @@ if { [ -n "${HN_BUDGETS_ONLY:-}" ] || [ -n "${HN_LIBRARY_OPENS:-}" ]; } && [ "${
 fi
 [ -n "${HN_BUDGETS_ONLY:-}" ] && printf 'HN_BUDGETS_ONLY=%q\n' "$HN_BUDGETS_ONLY" >> "$stage/ci/eas/ui-narrow.env"
 [ -n "${HN_LIBRARY_OPENS:-}" ] && printf 'HN_LIBRARY_OPENS=%q\n' "$HN_LIBRARY_OPENS" >> "$stage/ci/eas/ui-narrow.env"
+# The live walk's accounts and narrowing, for ci/eas/job.sh.
+if [ "$job" = walk-iphone ]; then
+  : "${HN_LIVE_ORIGIN:?walk-iphone needs two temporary accounts in HN_LIVE_*}" "${HN_LIVE_USER:?}" "${HN_LIVE_PASSWORD:?}" "${HN_LIVE_USER_B:?}" "${HN_LIVE_PASSWORD_B:?}"
+  ( umask 077
+    for v in HN_LIVE_ORIGIN HN_LIVE_USER HN_LIVE_PASSWORD HN_LIVE_USER_B HN_LIVE_PASSWORD_B HN_WALK_APPS HN_WALK_FLOWS HN_WALK_MODES; do
+      if [ -n "${!v:-}" ]; then printf '%s=%q\n' "$v" "${!v}"; fi
+    done > "$stage/ci/eas/walk.env" )
+  # What the walk's apps are built from, for the build's cache key.
+  git -C "$checkout" rev-parse "$commit:apple" "$commit:core" "$commit:ci/apple/walk.sh" \
+    "$commit:android/app/build.gradle.kts" "$commit:android/talk/build.gradle.kts" > "$stage/ci/eas/walk-hash.txt"
+  cp "$here/ci/eas/walk.yml" "$stage/.eas/build/walk.yml"
+fi
 cp "$here/ci/eas/ipa.yml" "$stage/.eas/build/ipa.yml"
 # eas-cli reads an Xcode project at ios/ before it uploads anything (the
 # scheme, the target, its bundle identifier); the apps' own project is

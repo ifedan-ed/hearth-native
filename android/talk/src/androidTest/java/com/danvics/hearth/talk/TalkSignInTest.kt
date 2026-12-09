@@ -3,6 +3,7 @@ package com.danvics.hearth.talk
 import android.content.Intent
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
@@ -37,6 +38,12 @@ class TalkSignInTest {
     /** Signed out, whatever an earlier flow left (one failure never cascades). */
     @org.junit.Before fun clean() = Shots.signedOut()
 
+    /** Whether the system's keyboard is shown (the input method service's own state). */
+    private fun keyboardShown(): Boolean {
+        val fd = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand("dumpsys input_method")
+        return android.os.ParcelFileDescriptor.AutoCloseInputStream(fd).use { it.readBytes().decodeToString() }.contains("mInputShown=true")
+    }
+
     @Test
     fun signsInWithHearthsSignIn() {
         val ctx = InstrumentationRegistry.getInstrumentation().targetContext
@@ -57,6 +64,17 @@ class TalkSignInTest {
             compose.onNodeWithTag("password").performImeAction()
             compose.until("row:Ben Okafor")
             Shots.shot("standin-list")
+            // Started again with the session kept, Talk shows its list, the
+            // New chat button and the places: the search field does not
+            // take the start's focus and bring the keyboard up over them
+            // (the live walk's every start but the first did).
+            it.recreate()
+            compose.until("row:Ben Okafor")
+            compose.waitForIdle()
+            Thread.sleep(1_500)
+            check(!keyboardShown()) { "the keyboard is up over the list after a start" }
+            compose.onNodeWithTag("new-chat-button").assertIsDisplayed()
+            Shots.shot("standin-list-restarted")
             compose.onNodeWithTag("row:Ben Okafor").performClick()
             compose.until("chat")
             compose.onNodeWithTag("field").performTextInput("Hello Ben")

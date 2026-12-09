@@ -90,7 +90,9 @@ class FilesActionsTest {
     private fun menu(name: String, action: String) {
         compose.row(name)
         tap("menu:$name")
-        tap("action:$action")
+        // The sheet's rows scroll when they do not all fit.
+        compose.mark("action:$action")
+        compose.onNodeWithTag("action:$action", useUnmergedTree = true).performScrollTo().performClick()
     }
 
     @Test
@@ -151,6 +153,15 @@ class FilesActionsTest {
             tap("name-ok")
             compose.row("Agreement.pdf")
 
+            // A copy beside the original: the picker opens in the file's
+            // own folder and Hearth names the copy.
+            menu("Agreement.pdf", "copy")
+            compose.until("folder-picker")
+            Device.shot("copy")
+            tap("picker-ok")
+            compose.row("Agreement copy.pdf")
+            check(Device.web("GET", "/api/v1/files/stat?path=/Documents/Agreement%20copy.pdf").first == 200) { "the copy is not on Hearth" }
+
             // Favourite and keep offline: marks on the row.
             menu("Agreement.pdf", "favourite")
             compose.mark("fav:Agreement.pdf")
@@ -171,6 +182,11 @@ class FilesActionsTest {
             compose.until("sharing")
             tap("create-link")
             compose.until("link-0")
+            // Copy link closes the link's menu (it stayed open over the
+            // screen: the live walk could not reach the menu's button again).
+            tap("link-0-menu")
+            tap("copy-link")
+            compose.waitUntilDoesNotExist(hasTestTag("copy-link"), WAIT)
             compose.onNodeWithTag("recipient-field").performTextInput("ada")
             tap("recipient:Ada Lovelace")
             compose.until("person-0")
@@ -211,6 +227,41 @@ class FilesActionsTest {
             tap("delete-ok")
             compose.waitUntilDoesNotExist(hasTestTag("row:Receipts"), WAIT)
 
+            // The trash (a place: the places are offered at the top of
+            // Files): the folder just deleted is there and comes back where
+            // it was; deleted again, it is deleted for good.
+            compose.backIfShown()
+            compose.row("Documents")
+            place("Trash")
+            compose.until("trash:Receipts")
+            Device.shot("trash")
+            tap("trash:Receipts")
+            compose.until("trash-restore")
+            Device.shot("trash-sheet")
+            tap("trash-restore")
+            compose.waitUntilDoesNotExist(hasTestTag("trash:Receipts"), WAIT)
+            place("MyFiles")
+            compose.openRow("Documents")
+            compose.row("Receipts")
+            menu("Receipts", "delete")
+            compose.until("delete-ok")
+            tap("delete-ok")
+            compose.waitUntilDoesNotExist(hasTestTag("row:Receipts"), WAIT)
+            compose.backIfShown()
+            compose.row("Documents")
+            place("Trash")
+            compose.until("trash:Receipts")
+            tap("trash-menu:Receipts")
+            tap("trash-delete")
+            compose.until("trash-delete-ok")
+            Device.shot("trash-delete-forever")
+            tap("trash-delete-ok")
+            compose.waitUntilDoesNotExist(hasTestTag("trash:Receipts"), WAIT)
+            check(!Device.web("GET", "/api/v1/trash").second.contains("Receipts")) { "Receipts is still in Hearth's trash" }
+            place("MyFiles")
+            compose.openRow("Documents")
+            compose.row("Letters")
+
             // Details (from the sheet) on a phone, beside the list on a tablet.
             menu("Film.mp4", "details")
             compose.until("details")
@@ -236,6 +287,14 @@ class FilesActionsTest {
             tap("new-files")
             compose.waitUntilExactlyOneExists(hasTestTag("row:Notes.txt"), 60_000)
             Device.shot("uploaded")
+            // A text file opens in the app's own viewer, its words shown
+            // (it went to a chooser of other apps before).
+            compose.openRow("Notes.txt")
+            compose.until("text-viewer-text")
+            compose.waitUntilAtLeastOneExists(hasText("from the phone"), WAIT)
+            Device.shot("text-viewer")
+            tap("text-viewer-close")
+            compose.waitUntilDoesNotExist(hasTestTag("text-viewer"), WAIT)
             // The same name again: a conflict on the transfers screen.
             file.writeText("again")
             tapNew()

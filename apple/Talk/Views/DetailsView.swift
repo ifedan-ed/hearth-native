@@ -20,6 +20,8 @@ struct DetailsView: View {
     @State private var name = ""
     @State private var picture: PhotosPickerItem?
     @State private var adding = false
+    /// Leave waits to be confirmed, as it does from the list and on the web.
+    @State private var leaving = false
     @State private var preview: URL?
 
     var body: some View {
@@ -100,10 +102,16 @@ struct DetailsView: View {
                         Text(error).foregroundStyle(Color(colours.danger))
                     }
                     if chat.kind == .group {
-                        Button("Leave", role: .destructive) {
-                            Task { if await model.leave() { dismiss(); left() } }
-                        }
-                        .accessibilityIdentifier("details.leave")
+                        // Asked first: one tap left the group for good
+                        // (an owner's too), where the list and the web ask.
+                        Button("Leave", role: .destructive) { leaving = true }
+                            .accessibilityIdentifier("details.leave")
+                            .confirmationDialog("Leave \(chat.name)?", isPresented: $leaving, titleVisibility: .visible) {
+                                Button("Leave", role: .destructive) {
+                                    Task { if await model.leave() { dismiss(); left() } }
+                                }
+                                .accessibilityIdentifier("details.leave.confirm")
+                            }
                     }
                 }
             }

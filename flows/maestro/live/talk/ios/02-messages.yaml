@@ -1,0 +1,161 @@
+# What a message can have done to it, in the Standard chat: a reply, a
+# reaction, a pin, an edit, a thread, a forward, select, a link, delete.
+# Each on Hearth too.
+appId: com.danvics.hearth.talk
+---
+- runFlow: parts/standard-chat.yaml
+- tapOn:
+    id: "composer.field"
+- inputText: "Act on me"
+- tapOn:
+    id: "composer.send"
+- extendedWaitUntil:
+    visible: "Act on me.*"
+    timeout: 20000
+
+# Reply.
+- longPressOn: "Act on me.*"
+- extendedWaitUntil:
+    visible: "Reply"
+    timeout: 10000
+- takeScreenshot: 01-message-menu
+- tapOn: "Reply"
+- extendedWaitUntil:
+    visible:
+      id: "composer.reply.cancel"
+    timeout: 10000
+- inputText: "A reply to it"
+- takeScreenshot: 02-replying
+- tapOn:
+    id: "composer.send"
+- extendedWaitUntil:
+    visible: "A reply to it.*"
+    timeout: 20000
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: talk-reply-to
+      NAME: ${NAME_B}
+      TEXT: "A reply to it"
+
+# React.
+- longPressOn: "A reply to it.*"
+- extendedWaitUntil:
+    visible:
+      id: "reactions"
+    timeout: 10000
+- tapOn:
+    id: "reactions"
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: talk-reaction
+      NAME: ${NAME_B}
+- takeScreenshot: 03-reacted
+- tapOn:
+    point: "50%,10%"
+    optional: true
+
+# Pin.
+- longPressOn: "Act on me.*"
+- tapOn: "Pin"
+- extendedWaitUntil:
+    visible:
+      id: "chat.pinned"
+    timeout: 15000
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: talk-pins
+      NAME: ${NAME_B}
+      KIND: standard
+      WANT: "1"
+- takeScreenshot: 04-pinned
+
+# Edit.
+- longPressOn: "A reply to it.*"
+- tapOn: "Edit"
+- extendedWaitUntil:
+    visible:
+      id: "composer.edit.cancel"
+    timeout: 10000
+- eraseText: 20
+- inputText: "A reply, edited"
+- takeScreenshot: 05-editing
+- tapOn:
+    id: "composer.send"
+- extendedWaitUntil:
+    visible: "A reply, edited.*"
+    timeout: 20000
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: talk-says
+      NAME: ${NAME_B}
+      TEXT: "A reply, edited"
+- takeScreenshot: 06-edited
+
+# A thread.
+- longPressOn: "A reply, edited.*"
+- tapOn: "Reply in thread"
+- extendedWaitUntil:
+    visible:
+      id: "thread.field"
+    timeout: 15000
+- tapOn:
+    id: "thread.field"
+- inputText: "In the thread"
+- tapOn:
+    id: "thread.send"
+- extendedWaitUntil:
+    visible: "In the thread.*"
+    timeout: 20000
+- takeScreenshot: 07-thread
+- tapOn:
+    id: "thread.done"
+- waitForAnimationToEnd
+- takeScreenshot: 08-thread-in-chat
+
+# Select.
+- longPressOn: "Act on me.*"
+- tapOn: "Select"
+- extendedWaitUntil:
+    visible:
+      id: "selection.count"
+    timeout: 10000
+- takeScreenshot: 09-selected
+- tapOn:
+    id: "selection.cancel"
+
+# A link in a message is a link.
+- tapOn:
+    id: "composer.field"
+- inputText: "See https://example.com/walk for more"
+- tapOn:
+    id: "composer.send"
+- extendedWaitUntil:
+    visible: ".*example.com/walk.*"
+    timeout: 20000
+- takeScreenshot: 10-link
+- longPressOn: ".*example.com/walk.*"
+- extendedWaitUntil:
+    visible: "Copy link|Copy Link"
+    timeout: 10000
+- takeScreenshot: 11-link-menu
+- tapOn: "Copy link|Copy Link"
+
+# Delete for everyone.
+- longPressOn: "Act on me.*"
+- takeScreenshot: 12-delete-menu
+- tapOn: "Delete for everyone"
+- extendedWaitUntil:
+    notVisible: "Act on me"
+    timeout: 20000
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: talk-refers
+      NAME: ${NAME_B}
+      TEXT: "Act on me"
+      WANT: "1"
+- takeScreenshot: 13-deleted

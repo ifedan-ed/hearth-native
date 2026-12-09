@@ -1,0 +1,64 @@
+# Offline: a file kept on the phone opens with no network, a folder made
+# with no network reaches Hearth once the network is back, and the
+# download is removed again.
+appId: com.danvics.hearth
+---
+- runFlow: parts/walk-folder.yaml
+- runFlow:
+    file: parts/find.yaml
+    env:
+      ID: "menu:Outline.md"
+- tapOn:
+    id: "menu:Outline.md"
+- tapOn: "Make available offline"
+- extendedWaitUntil:
+    visible:
+      id: "kept:Outline.md"
+    timeout: 30000
+- takeScreenshot: 01-kept
+- back
+- scrollUntilVisible:
+    element:
+      id: "place:Offline"
+    direction: RIGHT
+- tapOn:
+    id: "place:Offline"
+- extendedWaitUntil:
+    visible:
+      id: "row:Outline.md"
+    timeout: 20000
+- takeScreenshot: 02-offline-place
+
+- setAirplaneMode: enabled
+- runFlow: parts/walk-folder.yaml
+- takeScreenshot: 03-no-network
+- tapOn:
+    id: "plus"
+- tapOn: "New folder"
+- inputText: "Made offline"
+- tapOn: "Create"
+- extendedWaitUntil:
+    visible:
+      id: "row:Made offline"
+    timeout: 20000
+- takeScreenshot: 04-made-offline
+- setAirplaneMode: disabled
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: file-exists
+      FILE: "/Walk/Made offline"
+- takeScreenshot: 05-back-online
+
+- runFlow:
+    file: parts/find.yaml
+    env:
+      ID: "menu:Outline.md"
+- tapOn:
+    id: "menu:Outline.md"
+- tapOn: "Remove download"
+- extendedWaitUntil:
+    notVisible:
+      id: "kept:Outline.md"
+    timeout: 20000
+- takeScreenshot: 06-download-removed

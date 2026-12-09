@@ -105,6 +105,21 @@ class StandardRoomTest {
             if (!Shots.wide) compose.onNodeWithTag("back").performClick()
             compose.waitUntil(20_000) { marked("standard:Team") }
             Shots.shot("standard-list")
+
+            // Leaving from the chat's details is asked first; Leave then
+            // leaves, and the group is gone from the list.
+            if (!Shots.wide) {
+                compose.onNodeWithTag("row:Team").performClick()
+                compose.until("chat")
+            }
+            compose.onNodeWithTag("header-details").performClick()
+            compose.until("details")
+            compose.onNodeWithTag("details").performScrollToNode(hasTestTag("details-leave"))
+            compose.onNodeWithTag("details-leave").performClick()
+            compose.until("leave-confirm")
+            Shots.shot("standard-leave-asks")
+            compose.onNodeWithTag("leave-confirm").performClick()
+            compose.waitUntilDoesNotExist(hasTestTag("row:Team"), 20_000)
         } }
     }
 

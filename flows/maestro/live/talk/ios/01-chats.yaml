@@ -1,0 +1,78 @@
+# A new Standard chat with the other person (Hearth can read it, so every
+# message is checked on Hearth by its words); messages both ways; the
+# list's search.
+appId: com.danvics.hearth.talk
+---
+- runFlow: parts/start.yaml
+- tapOn:
+    id: "chats.new"
+- extendedWaitUntil:
+    visible:
+      id: "chat.kind"
+    timeout: 20000
+- takeScreenshot: 01-new-chat
+- tapOn: "Standard"
+- tapOn: "Search"
+- inputText: ${NAME_B}
+- extendedWaitUntil:
+    visible:
+      id: "person.${USER_B}"
+    timeout: 30000
+- takeScreenshot: 02-person-found
+- tapOn:
+    id: "person.${USER_B}"
+- extendedWaitUntil:
+    visible:
+      id: "composer.field"
+    timeout: 30000
+- takeScreenshot: 03-standard-chat-empty
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: talk-room
+      NAME: ${NAME_B}
+      KIND: standard
+- tapOn:
+    id: "composer.field"
+- inputText: "Hello from the walk"
+- tapOn:
+    id: "composer.send"
+- extendedWaitUntil:
+    visible: "Hello from the walk.*"
+    timeout: 20000
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: talk-says
+      NAME: ${NAME_B}
+      TEXT: "Hello from the walk"
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: talk-says
+      AS: B
+      NAME: ${NAME_A}
+      TEXT: "Hello from the walk"
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: talk-say
+      AS: B
+      NAME: ${NAME_A}
+      TEXT: "An answer from elsewhere"
+      WANT: ${ID_B}
+- extendedWaitUntil:
+    visible: "An answer from elsewhere.*"
+    timeout: 30000
+- takeScreenshot: 04-both-ways
+- tapOn:
+    id: "BackButton"
+- extendedWaitUntil:
+    visible:
+      id: "chats.new"
+    timeout: 20000
+- takeScreenshot: 05-list
+- tapOn: "Search"
+- inputText: "answer"
+- waitForAnimationToEnd
+- takeScreenshot: 06-search

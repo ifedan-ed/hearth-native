@@ -1,0 +1,146 @@
+# An Encrypted group made with the other person, a message in it, renamed,
+# left; a call started and ended (nobody
+# answers: the other person has no device in this walk); Calls; Settings.
+appId: com.danvics.hearth.talk
+---
+- runFlow: parts/start.yaml
+- tapOn:
+    id: "chats.new"
+- tapOn:
+    id: "chat.newGroup"
+- extendedWaitUntil:
+    visible:
+      id: "group.name"
+    timeout: 15000
+- tapOn:
+    id: "group.name"
+- inputText: "Walk group"
+- tapOn: "Search"
+- inputText: ${NAME_B}
+- extendedWaitUntil:
+    visible:
+      id: "pick.${USER_B}"
+    timeout: 30000
+- tapOn:
+    id: "pick.${USER_B}"
+# Encrypted: sealed on the members' devices.
+- tapOn: "Encrypted"
+- takeScreenshot: 01-new-group
+- tapOn:
+    id: "group.create"
+- extendedWaitUntil:
+    visible:
+      id: "composer.field"
+    timeout: 30000
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: talk-members
+      NAME: "Walk group"
+      WANT: "2"
+- tapOn:
+    id: "composer.field"
+- inputText: "Hello group"
+- tapOn:
+    id: "composer.send"
+- extendedWaitUntil:
+    visible: "Hello group.*"
+    timeout: 20000
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: talk-messages-at-least
+      NAME: "Walk group"
+      KIND: encrypted
+      WANT: "1"
+- takeScreenshot: 02-group-chat
+- tapOn:
+    id: "chat.title"
+- extendedWaitUntil:
+    visible:
+      id: "details.mute"
+    timeout: 15000
+- takeScreenshot: 03-group-details
+- tapOn:
+    id: "details.name"
+- extendedWaitUntil:
+    visible:
+      id: "details.nameField"
+    timeout: 10000
+- tapOn:
+    id: "details.nameField"
+- eraseText: 20
+- inputText: "Walk crew"
+- tapOn:
+    id: "details.save"
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: talk-room
+      NAME: "Walk crew"
+- takeScreenshot: 04-group-renamed
+- scrollUntilVisible:
+    element:
+      id: "details.leave"
+    direction: DOWN
+- tapOn:
+    id: "details.leave"
+- takeScreenshot: 05-leave-asks
+- tapOn:
+    id: "details.leave.confirm"
+- extendedWaitUntil:
+    visible:
+      id: "chats.new"
+    timeout: 20000
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: talk-room-gone
+      NAME: "Walk crew"
+- takeScreenshot: 06-left
+
+# The Standard chat with the other person again, for a call.
+- tapOn:
+    id: "chat.${NAME_B}"
+    index: 0
+- extendedWaitUntil:
+    visible:
+      id: "composer.field"
+    timeout: 30000
+
+# A call: started, pictured, ended.
+- tapOn:
+    id: "chat.call"
+# (On the worker's simulator the call ends by itself within a second or
+# two, with nobody to answer and no sound device: the call's screen is
+# pictured and ended when it is still there, and the chat's line for the
+# call is what is checked.)
+- extendedWaitUntil:
+    visible:
+      id: "call.end"
+    timeout: 15000
+    optional: true
+- takeScreenshot: 08-calling
+- tapOn:
+    id: "call.end"
+    optional: true
+- extendedWaitUntil:
+    visible: "Call.*"
+    timeout: 30000
+- extendedWaitUntil:
+    notVisible:
+      id: "call.end"
+    timeout: 20000
+- takeScreenshot: 09-call-ended
+
+- runFlow: parts/start.yaml
+- tapOn: "Calls"
+- waitForAnimationToEnd
+- takeScreenshot: 10-calls
+- tapOn: "Settings"
+- extendedWaitUntil:
+    visible:
+      id: "settings.signout"
+    timeout: 15000
+- assertVisible: ${NAME_A}
+- takeScreenshot: 11-settings

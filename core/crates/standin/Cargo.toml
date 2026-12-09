@@ -20,7 +20,7 @@ sha2.workspace = true
 tiny_http = "0.12"
 # Notes' pages and their Yjs states, for the stand-in's web edit
 # (notes.rs).
-hearth-core-notes.workspace = true
+hearth-core-notes = { workspace = true, features = ["standin"] }
 url.workspace = true
 # Tasks' days, as the core reads them (tasks.rs).
 hearth-core-tasks.workspace = true

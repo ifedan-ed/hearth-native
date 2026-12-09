@@ -1,0 +1,156 @@
+# Tasks: quick add (plain, and one read for its date and priority), a
+# task's sheet (notes, priority, due date), completing, the completed
+# shown, deleting, and the views. Each on Hearth too.
+appId: com.danvics.hearth
+---
+- runFlow: parts/start.yaml
+- tapOn:
+    id: "home-tasks"
+- extendedWaitUntil:
+    visible:
+      id: "tasks"
+    timeout: 20000
+- takeScreenshot: 01-tasks-empty
+# Inbox: it lists a task whatever its date (Today would hide tomorrow's).
+- tapOn:
+    id: "task-views-open"
+- extendedWaitUntil:
+    visible:
+      id: "view:inbox"
+    timeout: 15000
+- takeScreenshot: 01b-views
+- tapOn:
+    id: "view:inbox"
+- extendedWaitUntil:
+    visible:
+      id: "quick-add"
+    timeout: 15000
+- tapOn:
+    id: "quick-add"
+- inputText: "Walk task one"
+- pressKey: Enter
+- extendedWaitUntil:
+    visible:
+      id: "task:Walk task one"
+    timeout: 20000
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: task-exists
+      NAME: "Walk task one"
+- tapOn:
+    id: "quick-add"
+- inputText: "Walk call tomorrow 9am p1"
+- extendedWaitUntil:
+    visible:
+      id: "quick-reading"
+    timeout: 15000
+- takeScreenshot: 02-quick-add-read
+- pressKey: Enter
+- extendedWaitUntil:
+    visible:
+      id: "task:Walk call"
+    timeout: 20000
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: task-priority
+      NAME: "Walk call"
+      WANT: "1"
+- hideKeyboard
+- takeScreenshot: 03-two-tasks
+
+# The sheet: notes and a priority.
+- tapOn:
+    id: "task:Walk task one"
+- extendedWaitUntil:
+    visible: "Priority"
+    timeout: 15000
+- takeScreenshot: 04-task-sheet
+- tapOn: "Notes"
+- inputText: "Bring the map"
+- hideKeyboard
+# (Priority 2 is iCalendar's 5: 1 high, 5 medium, 9 low.)
+- tapOn: "Priority 2"
+- takeScreenshot: 05-task-edited
+- back
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: task-says
+      NAME: "Walk task one"
+      TEXT: "Bring the map"
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: task-priority
+      NAME: "Walk task one"
+      WANT: "5"
+
+# A due date from the sheet.
+- tapOn:
+    id: "task:Walk task one"
+- extendedWaitUntil:
+    visible: "Due date"
+    timeout: 15000
+- tapOn: "Due date"
+- takeScreenshot: 06-date-picker
+- tapOn: "Done"
+- takeScreenshot: 07-due-set
+- back
+
+# Completed: it leaves the list, Hearth has it completed, Show completed
+# brings it back.
+- tapOn:
+    id: "check:Walk task one"
+- extendedWaitUntil:
+    notVisible:
+      id: "task:Walk task one"
+    timeout: 15000
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: task-done
+      NAME: "Walk task one"
+- tapOn:
+    id: "tasks-more"
+- takeScreenshot: 08-more-menu
+- tapOn: "Show completed"
+- extendedWaitUntil:
+    visible:
+      id: "task:Walk task one"
+    timeout: 15000
+- takeScreenshot: 09-completed-shown
+
+# Deleted from its sheet.
+- tapOn:
+    id: "task:Walk call"
+- extendedWaitUntil:
+    visible: "Delete"
+    timeout: 15000
+- tapOn: "Delete"
+- extendedWaitUntil:
+    notVisible:
+      id: "task:Walk call"
+    timeout: 15000
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: task-gone
+      NAME: "Walk call"
+- takeScreenshot: 10-deleted
+
+# Today's view: the task due today, completed above, is not in it.
+- tapOn:
+    id: "task-views-open"
+- extendedWaitUntil:
+    visible:
+      id: "task-views"
+    timeout: 15000
+- takeScreenshot: 11-views
+- tapOn: "Today"
+- extendedWaitUntil:
+    visible:
+      id: "tasks"
+    timeout: 15000
+- takeScreenshot: 12-today

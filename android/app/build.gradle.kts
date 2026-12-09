@@ -39,7 +39,7 @@ val hearthVersion = "1.6.0"
 // takes a build only when Hearth's manifest of it is signed by this key
 // (docs/decisions.md, "In-app updates"). The private half stays on Hearth.
 val hearthReleaseKey = "2tLc6jpqGAjwIy8IhxHVckK2M9/tKySN3Zc1o1xEPQI=" // gitleaks:allow (a public key)
-val hearthBuild = 26
+val hearthBuild = 27
 
 // The core, its bindings and the host library come from the shared module.
 evaluationDependsOn(":shared")
@@ -230,5 +230,8 @@ dependencies {
     androidTestImplementation(libs.androidx.test.core)
     androidTestImplementation(libs.androidx.test.ext.junit)
     androidTestImplementation(libs.androidx.work.testing)
+    // The text field's own menu (the system's floating bar, outside
+    // Compose's tree): NotesPasteTest taps Paste as plain text in it.
+    androidTestImplementation(libs.androidx.test.uiautomator)
     debugImplementation(libs.compose.ui.test.manifest)
 }

@@ -1,0 +1,35 @@
+# A note deleted from its sheet leaves the list and Hearth.
+appId: com.danvics.hearth
+---
+- runFlow: parts/start.yaml
+- tapOn:
+    id: "nav:notes"
+- extendedWaitUntil:
+    visible:
+      id: "note:Second note"
+    timeout: 30000
+- longPressOn:
+    id: "note:Second note"
+- takeScreenshot: 01-sheet
+- tapOn: "Delete"
+- extendedWaitUntil:
+    notVisible:
+      id: "note:Second note"
+    timeout: 15000
+- takeScreenshot: 02-gone-from-list
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: note-gone
+      NAME: "Second note"
+# Still gone after a fresh start (the list read again from Hearth).
+- runFlow: parts/start.yaml
+- tapOn:
+    id: "nav:notes"
+- extendedWaitUntil:
+    visible:
+      id: "note:Walk note"
+    timeout: 30000
+- assertNotVisible:
+    id: "note:Second note"
+- takeScreenshot: 03-gone-after-restart

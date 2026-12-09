@@ -1,0 +1,59 @@
+# Attachments: the sheet, a picture from the photo library and a file
+# from the phone, each sent and seen in the chat and on Hearth.
+appId: com.danvics.hearth.talk
+---
+- runFlow: parts/standard-chat.yaml
+- tapOn:
+    id: "attach"
+- takeScreenshot: 01-attach-sheet
+- tapOn: "Files"
+- extendedWaitUntil:
+    visible:
+      id: "com.google.android.documentsui:id/toolbar"
+    timeout: 20000
+- runFlow:
+    when:
+      notVisible: "Phone note.txt"
+    commands:
+      - tapOn: "Show roots"
+      - tapOn: "Downloads"
+- tapOn: "Phone note.txt"
+- extendedWaitUntil:
+    visible: ".*Phone note.txt.*"
+    timeout: 60000
+- takeScreenshot: 02-file-sent
+- tapOn:
+    id: "attach"
+- tapOn: "Photo library"
+- waitForAnimationToEnd:
+    timeout: 10000
+- takeScreenshot: 03-photo-picker
+- tapOn:
+    id: ".*icon_thumbnail"
+    index: 0
+- runFlow:
+    when:
+      visible: "Add.*|Done"
+    commands:
+      - tapOn: "Add.*|Done"
+- extendedWaitUntil:
+    visible:
+      id: "picture:.*"
+    timeout: 60000
+- takeScreenshot: 04-picture-sent
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: talk-messages-at-least
+      NAME: ${NAME_B}
+      KIND: standard
+      WANT: "4"
+- tapOn:
+    id: "picture:.*"
+    index: 0
+- extendedWaitUntil:
+    visible:
+      id: "viewer"
+    timeout: 20000
+- takeScreenshot: 05-picture-viewer
+- back

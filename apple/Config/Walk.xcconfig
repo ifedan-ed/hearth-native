@@ -1,0 +1,14 @@
+// The live walk's builds (ci/apple/walk.sh), given to xcodebuild with
+// -xcconfig: Hearth and Hearth Talk as a person has them, for the
+// simulator. Signed to run locally (ad hoc, no team and no profile, as
+// CI.xcconfig's test builds are), optimised, and with none of the test
+// settings: no HEARTH_TEST_SEAMS, so the Server screen is typed like on
+// any fresh install and nothing is stood in.
+DEVELOPMENT_TEAM =
+CODE_SIGN_STYLE = Manual
+CODE_SIGN_IDENTITY = -
+PROVISIONING_PROFILE_SPECIFIER =
+// Only the runner's architecture: the core's simulator slice is arm64.
+ONLY_ACTIVE_ARCH = YES
+// The in-app updater on, as in the ad hoc build installed from Hearth.
+HEARTH_UPDATER = YES

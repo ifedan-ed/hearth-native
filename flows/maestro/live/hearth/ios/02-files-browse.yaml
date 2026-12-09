@@ -1,0 +1,130 @@
+# Files: the root, a folder and a folder inside it, every place (Recent,
+# Favourites, shared with the account, shared by it, links, Offline),
+# sorting, and search.
+appId: com.danvics.hearth
+---
+- runFlow: parts/start.yaml
+- tapOn: "Files"
+- extendedWaitUntil:
+    visible:
+      id: "file.Walk"
+    timeout: 30000
+- takeScreenshot: 01-root
+- runFlow:
+    file: parts/find.yaml
+    env:
+      ID: "file.Walk"
+- tapOn:
+    id: "file.Walk"
+- extendedWaitUntil:
+    visible:
+      id: "file.Inner"
+    timeout: 30000
+- assertVisible:
+    id: "file.Inner"
+- takeScreenshot: 02-walk
+- scrollUntilVisible:
+    element:
+      id: "file.Story.epub"
+    direction: DOWN
+- takeScreenshot: 03-walk-end
+- scrollUntilVisible:
+    element:
+      id: "file.Inner"
+    direction: UP
+- runFlow:
+    file: parts/find.yaml
+    env:
+      ID: "file.Inner"
+- tapOn:
+    id: "file.Inner"
+- extendedWaitUntil:
+    visible:
+      id: "file.Deep.txt"
+    timeout: 20000
+- takeScreenshot: 04-inner
+- tapOn:
+    id: "BackButton"
+- extendedWaitUntil:
+    visible:
+      id: "files.list"
+    timeout: 15000
+
+# Sorting: by size, then back by name.
+- tapOn:
+    id: "sort.menu"
+- takeScreenshot: 05-sort-menu
+- tapOn: "Size"
+- waitForAnimationToEnd
+- takeScreenshot: 06-sorted-by-size
+- tapOn:
+    id: "sort.menu"
+- tapOn: "Name"
+- tapOn:
+    id: "BackButton"
+- extendedWaitUntil:
+    visible:
+      id: "file.Walk"
+    timeout: 15000
+
+# The places, from the bar's menu.
+- tapOn:
+    id: "place.menu"
+- takeScreenshot: 07-places-menu
+- tapOn:
+    id: "place.chip.recent"
+- extendedWaitUntil:
+    visible:
+      id: "file.Hello.txt"
+    timeout: 20000
+- takeScreenshot: 08-recent
+- tapOn:
+    id: "place.menu"
+- tapOn:
+    id: "place.chip.favourites"
+- waitForAnimationToEnd
+- takeScreenshot: 09-favourites
+- tapOn:
+    id: "place.menu"
+- tapOn:
+    id: "place.chip.sharedWithMe"
+- extendedWaitUntil:
+    visible:
+      id: "file.From Beta"
+    timeout: 20000
+- takeScreenshot: 10-shared-with-you
+- tapOn:
+    id: "place.menu"
+- tapOn:
+    id: "place.chip.sharedByMe"
+- waitForAnimationToEnd
+- takeScreenshot: 11-shared-by-you
+- tapOn:
+    id: "place.menu"
+- tapOn:
+    id: "place.chip.links"
+- waitForAnimationToEnd
+- takeScreenshot: 12-links
+- tapOn:
+    id: "place.menu"
+- tapOn:
+    id: "place.chip.offline"
+- waitForAnimationToEnd
+- takeScreenshot: 13-offline
+- tapOn:
+    id: "place.menu"
+- tapOn:
+    id: "place.chip.myFiles"
+- extendedWaitUntil:
+    visible:
+      id: "file.Walk"
+    timeout: 15000
+
+# Search: a file two folders down is found on Hearth.
+- tapOn: "Search"
+- inputText: "Deep"
+- extendedWaitUntil:
+    visible:
+      id: "file.Deep.txt"
+    timeout: 30000
+- takeScreenshot: 14-search

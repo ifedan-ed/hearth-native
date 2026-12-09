@@ -26,4 +26,25 @@ struct NotificationsModelTests {
         #expect(core.calls.suffix(2) == ["read 3", "read all"])
         #expect(badges == [2, 1, 0], "the icon's number after each read of the list")
     }
+
+    /// A start with a kept session has its bell at once, and it stays
+    /// through the check with Hearth (which reports no new sign-in for
+    /// the same account): found by the live walk, where Home had no bell
+    /// after every start but the first.
+    @Test func aKeptSessionStartsWithItsBell() async {
+        core.kept = account(7)
+        core.bellItems = [note(2), note(1)]
+        var badges: [UInt32] = []
+        let app = AppModel(core: core, events: CoreEvents().stream, budgets: budgets(), links: links, store: MemoryStore())
+        app.setBadge = { badges.append($0) }
+        #expect(app.bell != nil, "the bell at the first frame")
+        // The check with Hearth answers the same account: no new sign-in.
+        core.restored = Restored(account: account(7), offline: false)
+        await app.session.restore()
+        #expect(app.bell != nil, "the bell after the check with Hearth")
+        await app.bell?.load()
+        #expect(app.bell?.unread == 2 && badges.last == 2)
+        await app.signOut()
+        #expect(app.bell == nil)
+    }
 }
