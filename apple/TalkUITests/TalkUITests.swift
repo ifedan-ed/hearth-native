@@ -132,14 +132,23 @@ final class TalkUITests: XCTestCase {
         XCTAssertTrue(newest.waitForExistence(timeout: 10), "the chat's newest message")
         aboveComposer(newest, "with the keyboard down")
         press("composer.field")
-        XCTAssertTrue(eventually(timeout: 5) { keyboardShown() }, "the keyboard came up")
-        aboveComposer(newest, "with the keyboard up")
-        shot("links", "02-keyboard")
-        // Lowering the keyboard drags the chat down a little; back at
-        // its foot, the newest message is above the composer again.
-        lowerKeyboard()
-        app.swipeUp()
-        aboveComposer(newest, "with the keyboard down again")
+        let up = eventually(timeout: 5) { keyboardShown() }
+        if !up && UIDevice.current.userInterfaceIdiom == .pad {
+            // An iPad simulator with a hardware keyboard shows no software
+            // keyboard: the composer has the focus, and there is nothing
+            // to stand above.
+            let focus = element("composer.field").value(forKey: "hasKeyboardFocus") as? Bool
+            XCTAssertEqual(focus, true, "the composer has the focus")
+        } else {
+            XCTAssertTrue(up, "the keyboard came up")
+            aboveComposer(newest, "with the keyboard up")
+            shot("links", "02-keyboard")
+            // Lowering the keyboard drags the chat down a little; back at
+            // its foot, the newest message is above the composer again.
+            lowerKeyboard()
+            app.swipeUp()
+            aboveComposer(newest, "with the keyboard down again")
+        }
 
         // Every bubble within the screen's width; the tracking link takes
         // a few lines, not the screen.

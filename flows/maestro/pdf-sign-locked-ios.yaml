@@ -79,14 +79,13 @@ name: Locked form signed in its field (iPhone)
     id: pdf.more
 - tapOn:
     id: pdf.menu.sign
+# The pad (a drawing surface, found by the sheet's words around it).
 - extendedWaitUntil:
-    visible:
-      id: pdf.sign.pad
+    visible: "Clear"
     timeout: 20000
 - swipe:
-    from:
-      id: pdf.sign.pad
-    direction: RIGHT
+    start: "25%,72%"
+    end: "75%,74%"
 - tapOn:
     id: pdf.sign.use
 - extendedWaitUntil:

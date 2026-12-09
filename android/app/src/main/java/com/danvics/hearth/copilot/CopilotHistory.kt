@@ -89,7 +89,9 @@ internal fun ChatList(
     var naming by remember { mutableStateOf<Naming?>(null) }
     var project by remember { mutableStateOf<CopilotFolder?>(null) }
     val open = remember { mutableStateListOf<Long>() }
-    LaunchedEffect(words, archive) {
+    // Asked again when the chats change (one archived, unarchived or
+    // deleted from this very list).
+    LaunchedEffect(words, archive, model.listed) {
         val w = words.trim()
         if (w.isEmpty() && !archive) {
             found = null
@@ -122,10 +124,10 @@ internal fun ChatList(
             val f = found
             if (f != null) {
                 caption(if (archive) R.string.copilot_archive else R.string.copilot_found)
-                if (f.isEmpty()) {
+                if (f.none { it.chat.id !in model.hidden }) {
                     item { Muted(if (archive) R.string.copilot_nothing_archived else R.string.copilot_no_match) }
                 }
-                items(f, key = { "f${it.chat.id}" }) { c ->
+                items(f.filter { it.chat.id !in model.hidden }, key = { "f${it.chat.id}" }) { c ->
                     ChatRow(model, c.chat, archive, c.snippet, onOpen, onRename = { naming = Naming.Chat(c.chat) })
                 }
             } else {

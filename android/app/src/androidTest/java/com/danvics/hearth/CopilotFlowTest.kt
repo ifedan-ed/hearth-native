@@ -409,11 +409,23 @@ class CopilotFlowTest {
             compose.waitUntil(WAIT) { compose.onAllNodes(hasText("Found")).fetchSemanticsNodes().isNotEmpty() }
             Device.shot("copilot-parity-search")
             compose.onNodeWithTag("copilot-search").performTextClearance()
+            // Archived, then deleted from the Archive: it leaves that list
+            // at once (the list once kept it until it was opened again).
+            compose.until("copilot-chat-menu:One")
+            compose.onNodeWithTag("copilot-chat-menu:One").performClick()
+            compose.until("copilot-chat-archive")
+            compose.onNodeWithTag("copilot-chat-archive").performClick()
+            compose.waitUntil(WAIT) { !shown("copilot-chat:One") }
             compose.until("copilot-archive")
             compose.onNodeWithTag("copilot-chats").performScrollToNode(hasTestTag("copilot-archive"))
             compose.onNodeWithTag("copilot-archive").performClick()
-            compose.waitUntil(WAIT) { compose.onAllNodes(hasText("Nothing archived")).fetchSemanticsNodes().isNotEmpty() }
+            compose.until("copilot-chat:One")
             Device.shot("copilot-parity-archive")
+            compose.onNodeWithTag("copilot-chat-menu:One").performClick()
+            compose.until("copilot-chat-delete")
+            compose.onNodeWithTag("copilot-chat-delete").performClick()
+            compose.waitUntil(WAIT) { !shown("copilot-chat:One") }
+            compose.waitUntil(WAIT) { compose.onAllNodes(hasText("Nothing archived")).fetchSemanticsNodes().isNotEmpty() }
         }
     }
 
