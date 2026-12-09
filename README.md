@@ -148,6 +148,63 @@ rig), the core's own sender up and down, once per transport:
       HN_BENCH_CA=root.crt HN_BENCH_MB=300 HN_BENCH_TRANSPORTS="h1 h2-default h2-big" \
       cargo test -p hearth-core-transfers --release -- --ignored --nocapture measure_against_a_real_hearth
 
+## The live walk
+
+`flows/maestro/live` holds Maestro flows that use the installed apps as a
+person does, against a real Hearth: the release builds of Hearth and
+Hearth Talk (no test settings; the Server screen is typed), two
+temporary accounts made for the walk and deleted after it. The UI tests
+above run against the stand-in; the walk is what finds a difference
+between the stand-in and Hearth itself.
+
+Every step is checked twice: on the screen, and on Hearth through its
+API as the walk's account (`flows/maestro/live/api.js`). Made means
+Hearth has it; deleted means Hearth no longer does. Each step leaves a
+screenshot.
+
+    flows/maestro/live/
+      seed.py            signs both accounts in and puts the walk's files in place
+      api.js             the checks on Hearth, called from the flows
+      hearth/android/    Hearth on an Android phone
+      hearth/ios/        Hearth on an iPhone
+      talk/android/      Hearth Talk on an Android phone
+      talk/ios/          Hearth Talk on an iPhone
+
+In each folder the numbered flows run in order in light mode
+(`00-signin` first: sign-in on a fresh install), then `tour.yaml`
+(every screen, nothing changed) in light, dark and at the largest text,
+then `signout.yaml`.
+
+| Flows | What they do |
+| --- | --- |
+| Hearth: home | the bell (a notification from the other account, marked read), search, the ways to Tasks, the Copilot and Settings |
+| Hearth: files | browsing, the places, sorting, search; a new folder, rename, move, favourite, delete; uploads through the system's pickers; sharing by link and with a person; opening text, pictures, drawings, PDFs, books and Office documents; offline |
+| Hearth: notes | notebooks and sections, a note written, found, edited, pinned, moved and deleted |
+| Hearth: tasks (Android) | quick add, a task's sheet, completing, deleting, the views |
+| Hearth: the Copilot | a few short turns with the cheapest model, an edited question, a branch, the history |
+| Hearth: the Library | a book added, read, shelved and removed |
+| Hearth: settings | every row, the phone's own contacts and calendar account, a problem report |
+| Talk | a Standard and an Encrypted chat with the other account, messages both ways, reply, react, pin, edit, thread, forward, select, links, delete, attachments, details, mute, Find in chat, Send later, a group, a call started and ended, settings |
+
+The Android walk is a step of the Android lane, and the iPhone's a
+script of its own; both take the Hearth and the two accounts from the
+environment:
+
+    HN_LIVE_ORIGIN=https://<hearth> HN_LIVE_USER=... HN_LIVE_PASSWORD=... \
+      HN_LIVE_USER_B=... HN_LIVE_PASSWORD_B=... ci/lanes/android.sh walk
+    ... ci/apple/walk.sh
+
+`HN_WALK_APPS` (`hearth`, `talk` or both), `HN_WALK_FLOWS` (a regular
+expression over the numbered flows' names) and `HN_WALK_MODES` (the
+tour's modes, or `none`) narrow a run. The results are
+`walk/shots/<app>-<flow>/*.png`, `walk/results.txt` (one line per flow),
+`walk/debug/` (Maestro's record of each flow and what the screen held at
+its end) and `walk/failed/` (the screen when a flow failed).
+
+What the walk cannot do: a call answered by the other account (it has no
+device), sounds, the camera, push notifications, and anything that needs
+a real phone's hardware.
+
 ## The Android app
 
 Jetpack Compose and Material 3, Android 10 (API 29) and later. Sign-in

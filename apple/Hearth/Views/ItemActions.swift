@@ -16,6 +16,8 @@ final class Presenter {
     var renaming: FileEntry?
     var newName = ""
     var moving: FileEntry?
+    /// An item whose copy's folder is being picked.
+    var copying: FileEntry?
     var sharing: FileEntry?
     var deleting: FileEntry?
     /// A file shown in Quick Look.
@@ -108,6 +110,10 @@ struct ItemMenu: View {
             }
             .accessibilityIdentifier("action.save")
         }
+        // A copy only reads the item: the folder picked says whether one
+        // may add to it.
+        Button("Copy", systemImage: "doc.on.doc") { presenter.copying = entry }
+            .accessibilityIdentifier("action.copy")
         if entry.mayDelete {
             Divider()
             Button("Rename", systemImage: "pencil") {
@@ -204,15 +210,10 @@ struct ItemPresentations: ViewModifier {
                 Button("Cancel", role: .cancel) {}
             }
             .sheet(item: $presenter.moving) { entry in
-                NavigationStack {
-                    MovePicker(entry: entry, files: files, dir: "/", presenter: presenter)
-                        .navigationDestination(for: String.self) {
-                            MovePicker(entry: entry, files: files, dir: $0, presenter: presenter)
-                        }
-                }
-                #if os(macOS)
-                    .frame(minWidth: 420, minHeight: 420)
-                #endif
+                MoveSheet(entry: entry, files: files, presenter: presenter, copy: false)
+            }
+            .sheet(item: $presenter.copying) { entry in
+                MoveSheet(entry: entry, files: files, presenter: presenter, copy: true)
             }
             .sheet(item: $presenter.sharing) { entry in
                 NavigationStack { SharingView(model: files.sharing(entry), files: files, presenter: presenter) }

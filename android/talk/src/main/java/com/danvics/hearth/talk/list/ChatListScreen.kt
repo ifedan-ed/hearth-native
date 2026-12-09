@@ -44,6 +44,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusTarget
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalDensity
@@ -91,7 +92,12 @@ fun ChatListScreen(
     val ui by model.ui.collectAsState()
     var holding by remember { mutableStateOf<Room?>(null) }
     var leaving by remember { mutableStateOf<Room?>(null) }
-    Box(Modifier.fillMaxSize().background(talkColours.page)) {
+    // The screen itself takes the focus the window hands out when the app
+    // starts. Without it the first thing that can be focused got it: the
+    // search field, so Talk opened with the keyboard up over its list, the
+    // New chat button and the places' bar hidden behind it (found by the
+    // live walk on every start with a kept session).
+    Box(Modifier.fillMaxSize().background(talkColours.page).focusTarget()) {
         LazyColumn(
             Modifier.fillMaxSize().testTag("chat-list"),
             contentPadding = PaddingValues(top = 0.dp, bottom = contentPadding.calculateBottomPadding() + 96.dp),

@@ -1,0 +1,90 @@
+# android-walk on an EAS Linux worker with KVM (EAS Workflows, a custom
+# job; ci/eas-run.sh puts this file at .eas/workflows/ of the upload and
+# runs it): the live walk. The release builds of Hearth and Hearth Talk
+# on a phone emulator, used by Maestro's flows (flows/maestro/live)
+# against a real Hearth with two temporary accounts made for the run and
+# deleted after it (ci/eas-run.sh passes them from its environment as the
+# run's inputs, like android-ui's HN_ONLY=speed). The lane's walk step
+# (ci/lanes/android.sh walk) through ci/eas/android-job.sh. The APKs are
+# kept by the hash of the apps' and the core's sources, so a run that
+# changes only the flows builds nothing. Billed per minute.
+name: android-walk
+on:
+  workflow_dispatch:
+    inputs:
+      apps:
+        type: string
+        required: false
+        default: "hearth talk"
+      flows:
+        type: string
+        required: false
+        default: ""
+      modes:
+        type: string
+        required: false
+        default: "light dark large"
+      live_origin:
+        type: string
+        required: true
+      live_user:
+        type: string
+        required: true
+      live_password:
+        type: string
+        required: true
+      live_user_b:
+        type: string
+        required: true
+      live_password_b:
+        type: string
+        required: true
+jobs:
+  android_walk:
+    name: android-walk
+    runs_on: linux-large-nested-virtualization
+    image: ubuntu-26.04-jdk-17-ndk-r27b-sdk-58
+    env:
+      HN_EAS_JOB: android-walk
+      HN_WALK_APPS: ${{ inputs.apps }}
+      HN_WALK_FLOWS: ${{ inputs.flows }}
+      HN_WALK_MODES: ${{ inputs.modes }}
+      HN_LIVE_ORIGIN: ${{ inputs.live_origin }}
+      HN_LIVE_USER: ${{ inputs.live_user }}
+      HN_LIVE_PASSWORD: ${{ inputs.live_password }}
+      HN_LIVE_USER_B: ${{ inputs.live_user_b }}
+      HN_LIVE_PASSWORD_B: ${{ inputs.live_password_b }}
+    steps:
+      - uses: eas/checkout
+      # A miss or a cache error is only logged: setup installs, the lane builds.
+      - uses: eas/restore_cache
+        with:
+          key: walk-apks-${{ hashFiles('ci/eas/walk-hash.txt') }}
+          path: .work/walk-apks
+      - uses: eas/restore_cache
+        with:
+          key: android-cargo-${{ hashFiles('core/Cargo.lock', 'core/rust-toolchain.toml') }}
+          restore_keys: android-cargo-
+          path: .work/core-cache/cargo
+      - uses: eas/restore_cache
+        with:
+          key: android-gradle-${{ hashFiles('android/gradle/libs.versions.toml', 'android/**/*.gradle.kts') }}
+          restore_keys: android-gradle-
+          path: .work/gradle-home
+      - name: Tools
+        run: ci/eas/android-job.sh setup
+      - name: Job
+        run: ci/eas/android-job.sh run
+      - uses: eas/save_cache
+        with:
+          key: walk-apks-${{ hashFiles('ci/eas/walk-hash.txt') }}
+          path: .work/walk-apks
+      - name: Results
+        if: ${{ always() }}
+        run: ci/eas/android-job.sh pack
+      - uses: eas/upload_artifact
+        if: ${{ always() }}
+        with:
+          type: other
+          name: results
+          path: .work/eas-out.tgz

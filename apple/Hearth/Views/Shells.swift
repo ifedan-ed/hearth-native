@@ -670,7 +670,10 @@ struct FilesToolbar: ToolbarContent {
 
     var body: some ToolbarContent {
         TransfersButton(model: files.transfers, presenter: presenter)
-        ToolbarItem(placement: .primaryAction) { SortMenu(files: files, place: place) }
+        // The trash has Hearth's order (newest first) and its own action.
+        if place != .trash {
+            ToolbarItem(placement: .primaryAction) { SortMenu(files: files, place: place) }
+        }
         if let dir {
             ToolbarItem(placement: .primaryAction) {
                 NewMenu(dir: dir, files: files, presenter: presenter, mayCreate: dir == "/" || files.mayCreate(in: dir))

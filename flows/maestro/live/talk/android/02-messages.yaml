@@ -1,0 +1,184 @@
+# What a message can have done to it, in the Standard chat: a reply, a
+# reaction, a pin, an edit, a thread, a forward, select and copy, a link
+# opened, delete for everyone. Each on Hearth too.
+appId: com.danvics.hearth.talk
+---
+- runFlow: parts/standard-chat.yaml
+- tapOn:
+    id: "field"
+- inputText: "Act on me"
+- tapOn:
+    id: "send"
+- extendedWaitUntil:
+    visible: "Act on me"
+    timeout: 20000
+- hideKeyboard
+
+# Reply.
+- longPressOn: "Act on me"
+- extendedWaitUntil:
+    visible: "Reply"
+    timeout: 10000
+- takeScreenshot: 01-message-actions
+- tapOn: "Reply"
+- extendedWaitUntil:
+    visible:
+      id: "reply-bar"
+    timeout: 10000
+- inputText: "A reply to it"
+- takeScreenshot: 02-replying
+- tapOn:
+    id: "send"
+- extendedWaitUntil:
+    visible: "A reply to it"
+    timeout: 20000
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: talk-reply-to
+      NAME: ${NAME_B}
+      TEXT: "A reply to it"
+- hideKeyboard
+
+# React.
+- longPressOn: "A reply to it"
+- extendedWaitUntil:
+    visible: "Reply"
+    timeout: 10000
+- tapOn: "👍"
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: talk-reaction
+      NAME: ${NAME_B}
+- takeScreenshot: 03-reacted
+
+# Pin.
+- longPressOn: "Act on me"
+- tapOn: "Pin"
+- extendedWaitUntil:
+    visible:
+      id: "pinned-bar"
+    timeout: 15000
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: talk-pins
+      NAME: ${NAME_B}
+      KIND: standard
+      WANT: "1"
+- takeScreenshot: 04-pinned
+
+# Edit.
+- longPressOn:
+    text: "A reply to it"
+- tapOn: "Edit"
+- extendedWaitUntil:
+    visible:
+      id: "edit-bar"
+    timeout: 10000
+- eraseText: 20
+- inputText: "A reply, edited"
+- takeScreenshot: 05-editing
+- tapOn:
+    id: "send"
+- extendedWaitUntil:
+    visible: "A reply, edited"
+    timeout: 20000
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: talk-says
+      NAME: ${NAME_B}
+      TEXT: "A reply, edited"
+- hideKeyboard
+- takeScreenshot: 06-edited
+
+# A thread.
+- longPressOn: "A reply, edited"
+- tapOn: "Reply in thread"
+- extendedWaitUntil:
+    visible:
+      id: "thread"
+    timeout: 15000
+- tapOn:
+    id: "thread-field"
+- inputText: "In the thread"
+- tapOn:
+    id: "thread-send"
+- extendedWaitUntil:
+    visible: "In the thread"
+    timeout: 20000
+- hideKeyboard
+- takeScreenshot: 07-thread
+- tapOn:
+    id: "thread-back"
+- extendedWaitUntil:
+    visible: "1 reply"
+    timeout: 15000
+- takeScreenshot: 08-thread-in-chat
+
+# Forward to the Encrypted chat with the same person.
+- longPressOn: "Act on me"
+- tapOn: "Forward"
+- extendedWaitUntil:
+    visible:
+      id: "forward"
+    timeout: 10000
+- takeScreenshot: 09-forward
+- tapOn:
+    id: "forward:${NAME_B}"
+    index: 0
+- waitForAnimationToEnd
+- takeScreenshot: 10-forwarded
+
+# Select and copy.
+- runFlow: parts/standard-chat.yaml
+- longPressOn: "Act on me"
+- tapOn: "Select"
+- extendedWaitUntil:
+    visible: "1 selected"
+    timeout: 10000
+- takeScreenshot: 11-selected
+- tapOn:
+    id: "selection-copy"
+- runFlow:
+    when:
+      visible:
+        id: "selection-close"
+    commands:
+      - tapOn:
+          id: "selection-close"
+
+# A link in a message is a link: its Open, Copy and Share on the sheet.
+- tapOn:
+    id: "field"
+- inputText: "See https://example.com/walk for more"
+- tapOn:
+    id: "send"
+- extendedWaitUntil:
+    visible: ".*example.com/walk.*"
+    timeout: 20000
+- hideKeyboard
+- takeScreenshot: 12-link
+- longPressOn: ".*example.com/walk.*"
+- extendedWaitUntil:
+    visible: "Copy link"
+    timeout: 10000
+- takeScreenshot: 13-link-actions
+- tapOn: "Copy link"
+
+# Delete for everyone.
+- longPressOn: "Act on me"
+- tapOn: "Delete for everyone"
+- extendedWaitUntil:
+    notVisible: "Act on me"
+    timeout: 20000
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: talk-refers
+      NAME: ${NAME_B}
+      TEXT: "Act on me"
+      WANT: "1"
+- takeScreenshot: 14-deleted

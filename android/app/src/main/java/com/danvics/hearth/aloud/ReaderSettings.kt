@@ -14,6 +14,8 @@ import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
+import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -76,8 +78,21 @@ fun ReaderSettings(core: HearthInterface, language: String = Locale.getDefault()
     )
     var speed by remember { mutableFloatStateOf(settings.speed.toFloat()) }
     ListItem(
-        headlineContent = { Text(stringResource(R.string.speed)) },
-        trailingContent = { Text(stringResource(R.string.speed_x, trim(speed))) },
+        // The value sits on the label's line in the size of the other
+        // rows' values (Version's), and the slider below has the row's
+        // whole width: as the row's trailing content it was drawn in the
+        // smallest label size, beside the slider's end.
+        headlineContent = {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.speed), Modifier.weight(1f))
+                Text(
+                    stringResource(R.string.speed_x, trim(speed)),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag("reader-speed-value"),
+                )
+            }
+        },
         supportingContent = {
             Slider(
                 value = speed,

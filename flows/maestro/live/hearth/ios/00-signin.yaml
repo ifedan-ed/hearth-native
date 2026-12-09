@@ -1,0 +1,69 @@
+# Sign-in on a fresh install: the Server screen refuses an address that
+# is not a Hearth, takes the real one; a wrong password is refused, the
+# right one opens Home.
+appId: com.danvics.hearth
+---
+- launchApp:
+    clearState: true
+    clearKeychain: true
+- extendedWaitUntil:
+    visible:
+      id: "signin.server"
+    timeout: 60000
+- takeScreenshot: 01-server
+- tapOn:
+    id: "signin.server"
+- inputText: "example.com"
+- tapOn:
+    id: "signin.server.continue"
+- extendedWaitUntil:
+    visible:
+      id: "signin.server.error"
+    timeout: 30000
+- takeScreenshot: 02-server-refused
+- tapOn:
+    id: "signin.server"
+- eraseText: 30
+- inputText: ${HOST}
+- tapOn:
+    id: "signin.server.continue"
+- extendedWaitUntil:
+    visible:
+      id: "signin.login"
+    timeout: 30000
+- takeScreenshot: 03-sign-in
+- tapOn:
+    id: "signin.login"
+- inputText: ${USER_A}
+- pressKey: Enter
+- inputText: "not-the-password"
+- pressKey: Enter
+- extendedWaitUntil:
+    visible:
+      id: "signin.error"
+    timeout: 20000
+- takeScreenshot: 04-wrong-password
+- tapOn:
+    id: "signin.password"
+- eraseText: 40
+- inputText: ${PASSWORD_A}
+- pressKey: Enter
+# The first sign-in offers the phone's own Contacts and Calendar over Home.
+- extendedWaitUntil:
+    visible:
+      id: "offer.notnow"
+    timeout: 60000
+- takeScreenshot: 05-contacts-offer
+- tapOn:
+    id: "offer.notnow"
+- extendedWaitUntil:
+    visible:
+      id: "home"
+    timeout: 30000
+- waitForAnimationToEnd
+- takeScreenshot: 06-home
+- assertVisible:
+    id: "bell.open"
+- assertVisible: "Files"
+- assertVisible: "Notes"
+- assertVisible: "Library"

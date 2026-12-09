@@ -1,0 +1,51 @@
+# A note made in a folder shows in that folder's list at once, and on
+# Hearth in that section (Trips: not the notebook's first section).
+appId: com.danvics.hearth
+---
+- runFlow: parts/start.yaml
+- tapOn: "Notes"
+- extendedWaitUntil:
+    visible:
+      id: "notes.folders.open"
+    timeout: 20000
+- tapOn:
+    id: "notes.folders.open"
+- extendedWaitUntil:
+    visible:
+      id: "notes.folder.Trips"
+    timeout: 20000
+- tapOn:
+    id: "notes.folder.Trips"
+- extendedWaitUntil:
+    visible:
+      id: "notes.new"
+    timeout: 15000
+- tapOn:
+    id: "notes.new"
+- extendedWaitUntil:
+    visible:
+      id: "note.text"
+    timeout: 20000
+- inputText: "Second note"
+- pressKey: Enter
+- inputText: "Written in Trips"
+- tapOn:
+    id: "note.done"
+- tapOn:
+    id: "BackButton"
+- extendedWaitUntil:
+    visible:
+      id: "notes.new"
+    timeout: 15000
+- takeScreenshot: 01-back-in-folder
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: note-in
+      NAME: "Second note"
+      IN: "Trips"
+- extendedWaitUntil:
+    visible:
+      id: "note.row.Second note"
+    timeout: 10000
+- takeScreenshot: 02-listed

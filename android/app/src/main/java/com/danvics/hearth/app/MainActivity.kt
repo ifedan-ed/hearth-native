@@ -37,7 +37,7 @@ class MainActivity : ComponentActivity() {
         // No server typed yet: the Server screen; the activity is made
         // again once one is kept.
         val origin = LaunchOrigin.of(this, intent) ?: run {
-            setContent { com.danvics.hearth.signin.ServerScreen(com.danvics.hearth.ui.AppIconLayers(R.drawable.ic_launcher_background, R.drawable.ic_launcher_foreground), onKept = ::recreate) }
+            setContent { com.danvics.hearth.ui.ToolIds { com.danvics.hearth.signin.ServerScreen(com.danvics.hearth.ui.AppIconLayers(R.drawable.ic_launcher_background, R.drawable.ic_launcher_foreground), onKept = ::recreate) } }
             return
         }
         LaunchOrigin.remember(this, origin)
@@ -61,7 +61,7 @@ class MainActivity : ComponentActivity() {
         val passkeys = CredentialManagerPasskeys(this)
         setContent {
             val services by produceState(made) { if (value == null) value = making?.await() }
-            services?.let { HearthRoot(it, passkeys, links) }
+            services?.let { com.danvics.hearth.ui.ToolIds { HearthRoot(it, passkeys, links) } }
         }
     }
 

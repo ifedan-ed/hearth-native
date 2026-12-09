@@ -1,0 +1,127 @@
+# The tour: every screen opened and pictured, nothing changed. Run in
+# light, dark and at the largest text (MODE names the pictures).
+appId: com.danvics.hearth
+---
+- runFlow: parts/start.yaml
+- waitForAnimationToEnd
+- takeScreenshot: ${MODE}-01-home
+- tapOn:
+    id: "bell.open"
+- waitForAnimationToEnd
+- takeScreenshot: ${MODE}-02-bell
+- tapOn:
+    id: "bell.done"
+- tapOn: "Files"
+- extendedWaitUntil:
+    visible:
+      id: "file.Walk"
+    timeout: 30000
+- takeScreenshot: ${MODE}-03-files
+- tapOn:
+    id: "new.menu"
+- waitForAnimationToEnd
+- takeScreenshot: ${MODE}-04-new-menu
+- tapOn:
+    point: "50%,95%"
+- runFlow:
+    file: parts/find.yaml
+    env:
+      ID: "file.Walk"
+- tapOn:
+    id: "file.Walk"
+- extendedWaitUntil:
+    visible:
+      id: "file.Inner"
+    timeout: 30000
+- takeScreenshot: ${MODE}-05-folder
+- runFlow:
+    file: parts/find.yaml
+    env:
+      ID: "file.Readme.txt"
+- longPressOn:
+    id: "file.Readme.txt"
+- waitForAnimationToEnd
+- takeScreenshot: ${MODE}-06-item-menu
+- tapOn:
+    id: "action.share"
+- extendedWaitUntil:
+    visible:
+      id: "sharing.done"
+    timeout: 20000
+- takeScreenshot: ${MODE}-07-sharing
+- tapOn:
+    id: "sharing.done"
+- runFlow:
+    file: parts/find.yaml
+    env:
+      ID: "file.Paper.pdf"
+- tapOn:
+    id: "file.Paper.pdf"
+- extendedWaitUntil:
+    visible:
+      id: "pdf.screen"
+    timeout: 60000
+- waitForAnimationToEnd
+- takeScreenshot: ${MODE}-08-pdf
+- tapOn:
+    id: "pdf.close"
+
+- runFlow: parts/start.yaml
+- tapOn: "Notes"
+- waitForAnimationToEnd
+- takeScreenshot: ${MODE}-09-notes
+- runFlow:
+    when:
+      visible:
+        id: "note.row.Walk note"
+    commands:
+      - tapOn:
+          id: "note.row.Walk note"
+      - extendedWaitUntil:
+          visible:
+            id: "note.text"
+          timeout: 20000
+      - takeScreenshot: ${MODE}-10-note
+      - tapOn:
+          id: "BackButton"
+- tapOn:
+    id: "notes.folders.open"
+- waitForAnimationToEnd
+- takeScreenshot: ${MODE}-11-notes-folders
+
+- runFlow: parts/start.yaml
+- tapOn: "Library"
+- waitForAnimationToEnd
+- takeScreenshot: ${MODE}-12-library
+
+- runFlow: parts/start.yaml
+- tapOn:
+    id: "copilot.open"
+- extendedWaitUntil:
+    visible:
+      id: "copilot.field"
+    timeout: 20000
+- takeScreenshot: ${MODE}-13-copilot
+- tapOn:
+    id: "copilot.list"
+- extendedWaitUntil:
+    visible:
+      id: "copilot.chats"
+    timeout: 20000
+- takeScreenshot: ${MODE}-14-copilot-history
+
+- runFlow: parts/start.yaml
+- tapOn:
+    id: "settings.open"
+- extendedWaitUntil:
+    visible:
+      id: "settings.done"
+    timeout: 15000
+- takeScreenshot: ${MODE}-15-settings
+- scroll
+- takeScreenshot: ${MODE}-16-settings-middle
+- scrollUntilVisible:
+    element:
+      id: "settings.signout"
+    direction: DOWN
+- takeScreenshot: ${MODE}-17-settings-end

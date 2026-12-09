@@ -47,12 +47,12 @@ class TalkActivity : ComponentActivity() {
             return
         }
         val origin = ServerChoice.chosen(this) ?: run {
-            setContent { if (rememberLocked()) LockedBlank() else ServerScreen(com.danvics.hearth.ui.AppIconLayers(R.drawable.ic_launcher_background, R.drawable.ic_launcher_foreground), onKept = ::recreate) }
+            setContent { com.danvics.hearth.ui.ToolIds { if (rememberLocked()) LockedBlank() else ServerScreen(com.danvics.hearth.ui.AppIconLayers(R.drawable.ic_launcher_background, R.drawable.ic_launcher_foreground), onKept = ::recreate) } }
             return
         }
         val core = (application as TalkApplication).services(origin)
         val passkeys = CredentialManagerPasskeys(this)
-        setContent { TalkRoot(core, passkeys, onServerKept = ::recreate) }
+        setContent { com.danvics.hearth.ui.ToolIds { TalkRoot(core, passkeys, onServerKept = ::recreate) } }
     }
 
     override fun onNewIntent(intent: Intent) {

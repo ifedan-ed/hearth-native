@@ -50,6 +50,12 @@ files-recent
 files-search
 favourite
 favourites
+# The trash: what was deleted, put back, deleted for good one by one or
+# all at once
+trash
+trash-restore
+trash-delete
+trash-empty
 # A file's bytes, sent by the core or the platform's background transfer
 files-download stream
 files-upload stream

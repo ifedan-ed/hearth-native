@@ -30,6 +30,15 @@
 #                           upload and download against a real Hearth
 #                           over the internet, HN_LIVE_* from the run's
 #                           inputs).
+#            android-walk   the lane's walk step: the release builds of
+#                           both apps on a phone, used by Maestro's
+#                           flows (flows/maestro/live) against a real
+#                           Hearth with two temporary accounts (HN_LIVE_*
+#                           from the run's inputs; HN_WALK_APPS,
+#                           HN_WALK_FLOWS and HN_WALK_MODES as the lane
+#                           reads them). The APKs are kept between runs
+#                           (.work/walk-apks, the workflow's cache), so a
+#                           run that changes only the flows builds nothing
 #   pack   .work/eas-out.tgz for the artifact step: the lane's output
 #          (.work/out: shots, instrument and logcat files, budgets, unit
 #          results, lint, the emulator's log) with Gradle's reports in
@@ -70,7 +79,7 @@ setup() {
   echo "job $job, commit $(cat ci/eas/commit.txt)"
   grep PRETTY_NAME /etc/os-release
   echo "$(nproc) cores, $(free -g | awk '/^Mem:/ { print $2 }') GiB, disk: $(df -h --output=avail . | tail -1)"
-  if [ "$job" = android-ui ]; then
+  if [ "$job" = android-ui ] || [ "$job" = android-walk ]; then
     # The emulator needs KVM: the worker must be a nested-virtualization one.
     [ -e /dev/kvm ] || { echo "no /dev/kvm on this worker (android-ui.yml's runs_on)" >&2; exit 1; }
     [ -w /dev/kvm ] || sudo chmod 666 /dev/kvm
@@ -92,7 +101,7 @@ setup() {
   rm "$HOME/tools.zip"
   yes | sdkmanager --licenses >/dev/null || true
   local packages=("${sdk_packages[@]}")
-  [ "$job" = android-ui ] && packages+=("${emulator_packages[@]}")
+  if [ "$job" = android-ui ] || [ "$job" = android-walk ]; then packages+=("${emulator_packages[@]}"); fi
   sdkmanager --install "${packages[@]}" >/dev/null
 
   # Rust as core/rust-toolchain.toml pins it; cargo-ndk from the cache
@@ -179,6 +188,7 @@ run() {
   case "$job" in
     android-quick) (quick) ;;
     android-ui) (ui) ;;
+    android-walk) (ci/lanes/android.sh walk) ;;
     *) echo "unknown job $job" >&2; (exit 2) ;;
   esac
   rc=$?

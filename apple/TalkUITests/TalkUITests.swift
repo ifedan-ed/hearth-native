@@ -46,6 +46,7 @@ final class TalkUITests: XCTestCase {
         shot("list", "03-calls")
         app.buttons["Settings"].firstMatch.tap()
         reveal(element("settings.signout"), in: app)
+        XCTAssertTrue(element("settings.version").exists, "Settings say which build this is")
         shot("list", "04-settings")
         app.buttons["Search"].firstMatch.tap()
         // The iPad's search tab holds the field behind its bar's Search

@@ -1,0 +1,39 @@
+# Attachments: the sheet, and the newest picture of the photo library
+# sent and seen in the chat and on Hearth.
+appId: com.danvics.hearth.talk
+---
+- runFlow: parts/standard-chat.yaml
+- tapOn:
+    id: "composer.attach"
+- extendedWaitUntil:
+    visible:
+      id: "attach.library"
+    timeout: 10000
+- takeScreenshot: 01-attach-sheet
+- tapOn:
+    id: "attach.library"
+- waitForAnimationToEnd:
+    timeout: 15000
+- takeScreenshot: 02-photo-picker
+- tapOn:
+    text: "Photo.*"
+    index: 0
+    optional: true
+- tapOn:
+    text: "Add|Done"
+    optional: true
+- tapOn:
+    id: "attach.send"
+    optional: true
+- extendedWaitUntil:
+    visible: "the picture has had its time"
+    timeout: 20000
+    optional: true
+- takeScreenshot: 03-picture-sent
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: talk-messages-at-least
+      NAME: ${NAME_B}
+      KIND: standard
+      WANT: "4"

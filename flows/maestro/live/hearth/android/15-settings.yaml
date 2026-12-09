@@ -1,0 +1,135 @@
+# Settings, every row: the account, Hearth in the Files app, Contacts
+# and Calendar (the phone's own account added, synced, removed), Offline,
+# the Copilot's settings, the Reader's, the version, a problem report.
+appId: com.danvics.hearth
+---
+- runFlow: parts/start.yaml
+- tapOn:
+    id: "account"
+- extendedWaitUntil:
+    visible:
+      id: "settings"
+    timeout: 15000
+- assertVisible: ${NAME_A}
+- assertVisible: ".*${USER_A}.*"
+- takeScreenshot: 01-settings-top
+
+# Contacts and Calendar.
+- tapOn:
+    id: "contacts-calendar-row"
+- extendedWaitUntil:
+    visible:
+      id: "contacts-calendar"
+    timeout: 15000
+- takeScreenshot: 02-contacts-calendar
+- runFlow:
+    when:
+      visible:
+        id: "accounts-allow"
+    commands:
+      - tapOn:
+          id: "accounts-allow"
+- runFlow:
+    when:
+      visible:
+        id: "accounts-add"
+    commands:
+      - tapOn:
+          id: "accounts-add"
+- extendedWaitUntil:
+    visible: "Added"
+    timeout: 60000
+- takeScreenshot: 03-account-added
+- tapOn:
+    id: "accounts-sync"
+- extendedWaitUntil:
+    visible: ".*Just now.*"
+    timeout: 60000
+- takeScreenshot: 04-synced
+- tapOn:
+    id: "accounts-contacts"
+- waitForAnimationToEnd:
+    timeout: 10000
+- takeScreenshot: 05-phone-contacts
+- back
+- runFlow:
+    when:
+      notVisible:
+        id: "contacts-calendar"
+    commands:
+      - back
+- tapOn:
+    id: "accounts-calendar"
+- waitForAnimationToEnd:
+    timeout: 10000
+- takeScreenshot: 06-phone-calendar
+- back
+- runFlow:
+    when:
+      notVisible:
+        id: "contacts-calendar"
+    commands:
+      - back
+- tapOn:
+    id: "accounts-remove"
+- extendedWaitUntil:
+    visible: "Not added"
+    timeout: 30000
+- takeScreenshot: 07-account-removed
+- back
+
+# The rest of the page, row by row.
+- extendedWaitUntil:
+    visible:
+      id: "settings"
+    timeout: 15000
+- scrollUntilVisible:
+    element:
+      id: "wifi-only"
+    direction: DOWN
+- takeScreenshot: 08-offline
+- tapOn:
+    id: "wifi-only"
+- takeScreenshot: 09-wifi-only-changed
+- tapOn:
+    id: "wifi-only"
+- scrollUntilVisible:
+    element:
+      id: "copilot-settings"
+    direction: DOWN
+- takeScreenshot: 10-copilot-settings
+- scrollUntilVisible:
+    element: "Reader"
+    direction: DOWN
+- takeScreenshot: 11-reader-settings
+- scrollUntilVisible:
+    element: "Version"
+    direction: DOWN
+- assertVisible: "[0-9]+\\.[0-9]+\\.[0-9]+ \\([0-9]+\\)"
+- takeScreenshot: 12-version
+
+# A problem report, sent.
+- scrollUntilVisible:
+    element: "Report a problem"
+    direction: DOWN
+- tapOn: "Report a problem"
+- extendedWaitUntil:
+    visible: "What went wrong\\?"
+    timeout: 15000
+- inputText: "Sent by the live walk's temporary account; nothing is wrong."
+- takeScreenshot: 13-report
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "Sent"
+    timeout: 30000
+- takeScreenshot: 14-report-sent
+
+# Hearth in the Files app: the system's Files opens on Hearth's root.
+- runFlow: parts/start.yaml
+- tapOn:
+    id: "account"
+- tapOn:
+    id: "files-app"
+- waitForAnimationToEnd:
+    timeout: 15000
+- takeScreenshot: 15-files-app

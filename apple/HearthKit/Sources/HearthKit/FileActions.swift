@@ -138,13 +138,27 @@ extension FilesModel {
         await perform { try await self.core.moveInto(path: entry.path, dir: dir) }
     }
 
+    /// Copies into the folder `dir` on Hearth, keeping the name (beside
+    /// the original, Hearth's copy is "<name> copy"). A folder is not
+    /// copied into itself.
+    public func copy(_ entry: FileEntry, into dir: String) async {
+        guard dir != entry.path, !dir.hasPrefix(entry.path + "/") else { return }
+        await perform { _ = try await self.core.copyInto(path: entry.path, dir: dir) }
+    }
+
     /// Deletes to Hearth's trash.
     public func delete(_ entry: FileEntry) async {
         await perform { try await self.core.delete(path: entry.path) }
     }
 
+    /// Marks or unmarks a favourite. Favourites (the place, and Home's
+    /// list) shows it at once: the device's list is read again (one
+    /// unmarked is gone from it), then Hearth's (one marked is in it).
+    /// Unmarked from within Favourites, the row used to stay there until
+    /// the place was opened again.
     public func setFavourite(_ entry: FileEntry, _ on: Bool) async {
         await perform { try await self.core.setFavourite(path: entry.path, on: on) }
+        await favouritesChanged()
     }
 
     /// Keeps a file or folder offline, or lets it go; fetching starts at

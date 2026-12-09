@@ -1,0 +1,254 @@
+# Notes: a notebook and three sections made, a note written in a section
+# with a heading and a checklist, found by search, edited, pinned, moved
+# to another section; a section renamed and deleted. Each on Hearth
+# too. (A new note showing in its folder's list and deleting a note are
+# 10-notes-new-appears and 11-notes-delete.)
+appId: com.danvics.hearth
+---
+- runFlow: parts/start.yaml
+- tapOn:
+    id: "nav:notes"
+- extendedWaitUntil:
+    visible:
+      id: "notes-list"
+    timeout: 20000
+- takeScreenshot: 01-notes-empty
+
+# Folders: a notebook, two sections in it.
+- tapOn:
+    id: "notes-folders"
+- extendedWaitUntil:
+    visible:
+      id: "notes-folders-list"
+    timeout: 15000
+- takeScreenshot: 02-folders-empty
+- tapOn:
+    id: "folders-new"
+- inputText: "Walk book"
+- takeScreenshot: 03-new-notebook
+- tapOn: "Create"
+- extendedWaitUntil:
+    visible:
+      id: "book:Walk book"
+    timeout: 20000
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: note-folder-exists
+      NAME: "Walk book"
+- longPressOn:
+    id: "book:Walk book"
+- takeScreenshot: 04-notebook-sheet
+- tapOn: "New section"
+- inputText: "Trips"
+- tapOn: "Create"
+- extendedWaitUntil:
+    visible:
+      id: "folder:Trips"
+    timeout: 20000
+- longPressOn:
+    id: "book:Walk book"
+- tapOn: "New section"
+- inputText: "Archive"
+- tapOn: "Create"
+- extendedWaitUntil:
+    visible:
+      id: "folder:Archive"
+    timeout: 20000
+- longPressOn:
+    id: "book:Walk book"
+- tapOn: "New section"
+- inputText: "Spare"
+- tapOn: "Create"
+- extendedWaitUntil:
+    visible:
+      id: "folder:Spare"
+    timeout: 20000
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: note-folder-exists
+      NAME: "Trips"
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: note-folder-exists
+      NAME: "Archive"
+- takeScreenshot: 05-folders
+
+# A note written in Archive.
+- tapOn:
+    id: "folder:Archive"
+- extendedWaitUntil:
+    visible:
+      id: "notes-list"
+    timeout: 15000
+- takeScreenshot: 06-archive-empty
+- tapOn:
+    id: "plus"
+- extendedWaitUntil:
+    visible:
+      id: "note-title"
+    timeout: 20000
+- tapOn:
+    id: "note-title"
+- inputText: "Walk note"
+- pressKey: Enter
+- inputText: "Places to see"
+- tapOn:
+    id: "bar-format"
+- extendedWaitUntil:
+    visible:
+      id: "format-panel"
+    timeout: 10000
+- takeScreenshot: 07-format-panel
+- tapOn:
+    id: "style-heading"
+- tapOn:
+    id: "bar-format"
+- pressKey: Enter
+- inputText: "The harbour at dawn"
+- pressKey: Enter
+- tapOn:
+    id: "bar-checklist"
+- inputText: "Tickets"
+- pressKey: Enter
+- inputText: "Camera"
+- takeScreenshot: 08-note-written
+- tapOn:
+    id: "note-done"
+- takeScreenshot: 09-note-done
+- tapOn:
+    id: "note-back"
+- extendedWaitUntil:
+    visible:
+      id: "notes-list"
+    timeout: 15000
+- takeScreenshot: 10-after-writing
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: note-in
+      NAME: "Walk note"
+      IN: "Archive"
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: note-says
+      NAME: "Walk note"
+      TEXT: "The harbour at dawn"
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: note-says
+      NAME: "Walk note"
+      TEXT: "Camera"
+
+# From a fresh start: All notes has it; search finds it by a word of its text.
+- runFlow: parts/start.yaml
+- tapOn:
+    id: "nav:notes"
+- extendedWaitUntil:
+    visible:
+      id: "note:Walk note"
+    timeout: 30000
+- takeScreenshot: 11-all-notes
+- tapOn:
+    id: "notes-search"
+- inputText: "harbour"
+- extendedWaitUntil:
+    visible:
+      id: "note:Walk note"
+    timeout: 20000
+- takeScreenshot: 12-search
+- eraseText: 10
+- back
+
+# Edited: a line added.
+- tapOn:
+    id: "note:Walk note"
+- extendedWaitUntil:
+    visible:
+      id: "note-editor"
+    timeout: 20000
+- assertVisible: "The harbour at dawn"
+- takeScreenshot: 13-note-open
+- tapOn: "The harbour at dawn"
+- inputText: " and the market"
+- tapOn:
+    id: "note-done"
+- tapOn:
+    id: "note-back"
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: note-says
+      NAME: "Walk note"
+      TEXT: "and the market"
+
+# Pinned from its sheet.
+- extendedWaitUntil:
+    visible:
+      id: "note:Walk note"
+    timeout: 20000
+- longPressOn:
+    id: "note:Walk note"
+- takeScreenshot: 14-note-sheet
+- tapOn: "Pin"
+- extendedWaitUntil:
+    visible:
+      id: "group:Pinned"
+    timeout: 15000
+- takeScreenshot: 15-pinned
+
+# Moved to the other section.
+- longPressOn:
+    id: "note:Walk note"
+- tapOn: "Move to folder"
+- takeScreenshot: 16-move-sheet
+- tapOn: "General"
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: note-in
+      NAME: "Walk note"
+      IN: "General"
+
+# The spare section renamed, then deleted.
+- tapOn:
+    id: "notes-folders"
+- extendedWaitUntil:
+    visible:
+      id: "folder:Spare"
+    timeout: 15000
+- longPressOn:
+    id: "folder:Spare"
+- takeScreenshot: 17-section-sheet
+- tapOn: "Rename"
+- eraseText: 10
+- inputText: "Journeys"
+- tapOn: "Save"
+- extendedWaitUntil:
+    visible:
+      id: "folder:Journeys"
+    timeout: 20000
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: note-folder-exists
+      NAME: "Journeys"
+- longPressOn:
+    id: "folder:Journeys"
+- tapOn: "Delete"
+- takeScreenshot: 18-section-delete-asks
+- tapOn: "Delete"
+- extendedWaitUntil:
+    notVisible:
+      id: "folder:Journeys"
+    timeout: 20000
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: note-folder-gone
+      NAME: "Journeys"
+- takeScreenshot: 19-folders-after

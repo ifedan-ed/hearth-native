@@ -136,6 +136,9 @@ final class HearthUITests: XCTestCase {
             connectForSync()
         }
 
+        // The build's version and number are on the page.
+        reveal("settings.version")
+        XCTAssertTrue(shownText("settings.version").contains("("), "the version row: \(shownText("settings.version"))")
         // Report a problem: the person's words, then Send; the row says
         // Sent and Hearth has the words with the log.
         reveal("settings.problems.send")
@@ -160,6 +163,15 @@ final class HearthUITests: XCTestCase {
         tap("bell.open")
         wait("bell.item.3")
         shot("demo", "02-bell")
+        #if os(iOS)
+        // At the largest text the title has no room between Done and Mark
+        // all read: it sits under the bar's buttons, whole.
+        if env["HN_TEXT"] == "xxxl" {
+            let title = app.staticTexts["Notifications"].firstMatch
+            XCTAssertTrue(title.exists && title.frame.minY >= element("bell.done").frame.maxY - 1,
+                          "the bell's title shares the bar's line: \(title.frame) against \(element("bell.done").frame)")
+        }
+        #endif
         #if os(iOS)
         element("bell.item.3").swipeLeft()
         tap("bell.read.3")
@@ -1313,6 +1325,71 @@ final class HearthUITests: XCTestCase {
         shot("changes", "07-deleted")
     }
 
+    /// Copy and the trash: a copy made beside its original (the picker
+    /// opens in the item's folder, and Hearth names the copy); deleted, it
+    /// is in the Trash, comes back where it was, and deleted again is
+    /// deleted for good. Each on Hearth too.
+    func testCopyAndTrash() throws {
+        #if os(macOS)
+        throw XCTSkip("the phones' and iPad's flow")
+        #else
+        executionTimeAllowance = 300
+        try requireStandin()
+        launch(reset: true)
+        signIn("demo", "demo")
+        files()
+        tap("file.Documents")
+        wait("file.Contract.pdf")
+        openMenu("Contract.pdf")
+        choose("action.copy", "Copy")
+        // The picker opens in Documents, where the file is: its folders show.
+        wait("move.Letters")
+        shot("trash", "01-copy-picker")
+        tap("copy.here")
+        find("file.Contract copy.pdf")
+        shot("trash", "02-copied")
+        func onHearth(_ path: String) -> String { String(decoding: standinCall("GET", path), as: UTF8.self) }
+        XCTAssertTrue(onHearth("/api/v1/files/stat?path=/Documents/Contract%20copy.pdf").contains("Contract copy.pdf"),
+                      "the copy is not on Hearth")
+
+        func deleteTheCopy() {
+            openMenu("Contract copy.pdf")
+            choose("action.delete", "Delete")
+            choose("delete.confirm", "Delete")
+            XCTAssertTrue(element("file.Contract copy.pdf").waitForNonExistence(timeout: 10), "the copy was not deleted")
+        }
+        func toTheTrash() {
+            if !split { goBack(from: "Documents") }
+            goTo("trash")
+            wait("trash.row.Contract copy.pdf")
+        }
+        deleteTheCopy()
+        toTheTrash()
+        shot("trash", "03-trash")
+        tap("trash.menu.Contract copy.pdf")
+        shot("trash", "04-menu")
+        choose("trash.restore", "Restore")
+        XCTAssertTrue(element("trash.row.Contract copy.pdf").waitForNonExistence(timeout: 10), "restored, it is still in the trash")
+        XCTAssertTrue(poll { onHearth("/api/v1/files/stat?path=/Documents/Contract%20copy.pdf").contains("Contract copy.pdf") },
+                      "the restored file is not on Hearth")
+
+        // Back in its folder; deleted again, and this time for good.
+        goTo("myFiles")
+        files()
+        tap("file.Documents")
+        find("file.Contract copy.pdf")
+        deleteTheCopy()
+        toTheTrash()
+        tap("trash.menu.Contract copy.pdf")
+        choose("trash.delete", "Delete forever")
+        shot("trash", "05-delete-forever")
+        choose("trash.delete.confirm", "Delete forever")
+        XCTAssertTrue(element("trash.row.Contract copy.pdf").waitForNonExistence(timeout: 10), "deleted for good, it is still listed")
+        XCTAssertFalse(onHearth("/api/v1/trash").contains("Contract copy.pdf"), "it is still in Hearth's trash")
+        shot("trash", "06-gone")
+        #endif
+    }
+
     /// Quick capture and Scan (iPhone and iPad), the pickers and the
     /// document camera stood in (HEARTH_TEST_UPLOAD, HEARTH_TEST_SCAN):
     /// words and a picture captured into Quick Notes, offline; a link
@@ -1695,6 +1772,21 @@ final class HearthUITests: XCTestCase {
         // first (a touch at its place could land on a key instead).
         let found = element("sharing.found.Ada Lovelace")
         #if os(iOS)
+        // The person found is in sight while the keyboard is up: the field
+        // goes to the form's top when there is someone to show. (With a
+        // link above it, the list used to come up behind the keyboard; the
+        // live walk, typing as a person does, found nobody to tap.) At the
+        // default text size, where the row fits above the keys.
+        let keyboard = app.keyboards.firstMatch
+        // The system does not take Add people for a sign-in's name: no
+        // saved Passwords offered over the keyboard.
+        XCTAssertEqual(app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Passwords'")).count, 0,
+                       "the keyboard offers saved passwords over Add people")
+        if keyboard.exists, env["HN_TEXT"] ?? "default" == "default" {
+            XCTAssertTrue(poll(seconds: 5) { found.exists && found.frame.maxY <= keyboard.frame.minY },
+                          "the person found lies under the keyboard: \(found.frame) against \(keyboard.frame)")
+            shot("sharing", "02a-found-above-keyboard")
+        }
         // With the keyboard up, the form reports the row where it would be
         // without the keyboard's inset (under the keys at the largest text
         // sizes), so touches miss it. Return puts the keyboard away first.
@@ -2734,7 +2826,7 @@ final class HearthUITests: XCTestCase {
             return
         }
         let titles = ["myFiles": "My files", "recent": "Recent", "favourites": "Favourites", "sharedWithMe": "Shared with you",
-                      "sharedByMe": "Shared by you", "links": "Links", "offline": "Offline"]
+                      "sharedByMe": "Shared by you", "links": "Links", "offline": "Offline", "trash": "Trash"]
         tap("place.menu")
         choose("place.chip.\(place)", titles[place] ?? place)
     }

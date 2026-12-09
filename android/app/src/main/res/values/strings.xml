@@ -46,6 +46,15 @@
     <string name="move">Move</string>
     <string name="move_here">Move here</string>
     <string name="delete">Delete</string>
+    <string name="copy">Copy</string>
+    <string name="copy_here">Copy here</string>
+    <string name="trash">Trash</string>
+    <string name="restore">Restore</string>
+    <string name="delete_forever">Delete forever</string>
+    <string name="delete_forever_confirm">Delete %1$s forever?</string>
+    <string name="empty_trash">Empty trash</string>
+    <string name="empty_trash_confirm">Empty the trash?</string>
+    <string name="deleted_from">From %1$s</string>
     <string name="delete_confirm">Delete %1$s?</string>
     <string name="add_favourite">Add to favourites</string>
     <string name="remove_favourite">Remove from favourites</string>
