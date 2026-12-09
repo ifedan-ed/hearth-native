@@ -155,11 +155,11 @@ final class TalkUITests: XCTestCase {
 
         // Held: the link's own actions lead the menu.
         inView(first).press(forDuration: 1.2)
-        for name in ["Open link", "Copy link", "Share link"] {
-            XCTAssertTrue(app.buttons[name].firstMatch.waitForExistence(timeout: 5), "\(name) is not in the menu")
-        }
+        XCTAssertTrue(app.buttons["Open link"].firstMatch.waitForExistence(timeout: 5), "Open link is not in the menu")
         shot("links", "04-menu")
-        app.buttons["Copy link"].firstMatch.tap()
+        // At the largest text sizes the rest are further down the menu.
+        _ = menuButton("Share link")
+        menuButton("Copy link").tap()
         XCTAssertTrue(app.buttons["Copy link"].firstMatch.waitForNonExistence(timeout: 5), "the menu closed")
 
         // Tapped: the browser inside Talk (the system's, with its Done).
