@@ -126,8 +126,8 @@ appId: com.danvics.hearth
 - tapOn: "Rename"
 - eraseText: 80
 - inputText: "Walk chat"
-- tapOn:
-    id: "copilot-name-save"
+# (A dialog is a window of its own: its buttons are found by their words.)
+- tapOn: "Save"
 - extendedWaitUntil:
     visible:
       id: "copilot-chat:Walk chat"

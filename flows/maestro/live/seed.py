@@ -265,6 +265,9 @@ def sweep():
                 call("DELETE", f"/talk/rooms/{room['id']}/scheduled/{later['id']}", t)
             if room.get("favourite"):
                 call("PUT", f"/talk/rooms/{room['id']}/favourite", t, body={"on": False})
+            # Pinned messages (the flows count the ones they pin).
+            for pin in call("GET", f"/talk/rooms/{room['id']}/pins", t).get("pins") or []:
+                call("DELETE", f"/talk/rooms/{room['id']}/pins/{pin['seq']}", t)
             if room["kind"] == "group":
                 call("DELETE", f"/talk/rooms/{room['id']}/members/{me}", t)
         print(f"swept {user}")

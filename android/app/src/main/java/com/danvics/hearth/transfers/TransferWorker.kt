@@ -13,6 +13,8 @@ import androidx.work.WorkerParameters
 import com.danvics.hearth.R
 import com.danvics.hearth.app.HearthApplication
 import com.danvics.hearth.core.CoreException
+import com.danvics.hearth.core.TransferInfo
+import com.danvics.hearth.core.TransferState
 import com.danvics.hearth.platform.Diagnostics
 
 /**
@@ -21,7 +23,7 @@ import com.danvics.hearth.platform.Diagnostics
  * (the system ending the work) loses nothing: the next run goes on.
  *
  * The work asks to be a data-sync foreground service, with the transfers'
- * notification, before its first round, so Android lets it run on when
+ * notification, before its first round (when one is queued), so Android lets it run on when
  * the person leaves the app. Asked only after a round (as it was until
  * build 16), the request came with the app already left, Android refused
  * it (12 and later start no foreground service from the background), the
@@ -36,7 +38,8 @@ class TransferWorker(context: Context, params: WorkerParameters) : CoroutineWork
         val services = (applicationContext as HearthApplication).current()
         if (services == null || !services.signedIn()) return Result.success()
         while (true) {
-            foregroundIfAllowed()
+            // (A list that cannot be read asks, as every round did before.)
+            if (runCatching { needsForeground(services.hearth.transfers()) }.getOrDefault(true)) foregroundIfAllowed()
             val run = try {
                 services.hearth.runTransfers(BUDGET_MS.toULong(), null)
             } catch (e: CoreException.SignedOut) {
@@ -79,6 +82,17 @@ class TransferWorker(context: Context, params: WorkerParameters) : CoroutineWork
 
     companion object {
         private const val TAG = "hearth.transfers"
+
+        /**
+         * Whether a round has anything to send or fetch, and so is worth a
+         * foreground service. A run with nothing queued (one appended after
+         * a transfer that is already done) stays a job: as a foreground
+         * service it ended at once, and WorkManager stopped the service
+         * while Android still waited for the next run's start of it, which
+         * crashed the app (ForegroundServiceDidNotStartInTimeException, the
+         * live walk, 2026-12-09: the app gone at its next start).
+         */
+        fun needsForeground(transfers: List<TransferInfo>): Boolean = transfers.any { it.state == TransferState.QUEUED }
         /** One round's time: well inside an expedited job's first minutes. */
         const val BUDGET_MS = 20_000L
         private const val CHANNEL = "transfers"

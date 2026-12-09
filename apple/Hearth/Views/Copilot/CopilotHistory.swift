@@ -171,10 +171,13 @@ struct ChatList: View {
             if chats.isEmpty { Text("Empty").foregroundStyle(.secondary) }
             ForEach(chats, id: \.id) { row($0) }
         } label: {
+            // The folder's name for tools is on its label: set on the whole
+            // group it named the chats inside it too, which then could not
+            // be found by their own.
             Label { Text(f.name).lineLimit(1) } icon: { Image(f.instructions.isEmpty && f.files.isEmpty ? "ic_folder" : "ic_copilot") }
                 .contextMenu { folderMenu(f) }
+                .accessibilityIdentifier("copilot.folder.\(f.name)")
         }
-        .accessibilityIdentifier("copilot.folder.\(f.name)")
     }
 
     @ViewBuilder private func folderMenu(_ f: CopilotFolder) -> some View {
