@@ -16,7 +16,12 @@ use pdfcraft_render::{Link, LinkTarget, PageInfo};
 pub enum LinkGo {
     /// A page of this document (0-based) and how far down it, when the
     /// link says.
-    Page { page: u32, top: Option<f64> },
+    Page {
+        /// The page, 0-based.
+        page: u32,
+        /// How far down it, in view-space points.
+        top: Option<f64>,
+    },
     /// A web (http, https) or mail address.
     Web(String),
 }
@@ -28,6 +33,7 @@ pub struct LinkEntry {
     pub page: u32,
     /// Its box in view space: [x0, y0, x1, y1], y down.
     pub rect: [f64; 4],
+    /// Where it goes.
     pub go: LinkGo,
 }
 
