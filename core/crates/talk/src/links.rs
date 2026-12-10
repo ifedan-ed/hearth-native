@@ -129,7 +129,7 @@ fn link_at(rest: &str, markdown: bool) -> Option<(&str, Link)> {
         .find(|(s, _)| rest.len() >= s.len() && rest.as_bytes()[..s.len()].eq_ignore_ascii_case(s.as_bytes()))?;
     let body = &rest[start.len()..];
     let end = match kind {
-        Kind::Phone => body.find(|c: char| !(c.is_ascii_digit() || "+-.()".contains(c))).unwrap_or(body.len()),
+        Kind::Phone => phone_end(body),
         _ => address_end(body, markdown),
     };
     let body = body[..end].trim_end_matches(TRAILING);
@@ -172,6 +172,24 @@ fn address_end(body: &str, markdown: bool) -> usize {
             ')' if open == 0 => return i,
             ')' => open -= 1,
             _ => {}
+        }
+    }
+    body.len()
+}
+
+/// Where a telephone number ends in `body`: at the first character that
+/// is not a digit, a sign or a bracket of its own. A closing bracket the
+/// number did not open is the sentence's (or a written link's), as with
+/// an address.
+fn phone_end(body: &str) -> usize {
+    let mut open = 0usize;
+    for (i, c) in body.char_indices() {
+        match c {
+            '(' => open += 1,
+            ')' if open == 0 => return i,
+            ')' => open -= 1,
+            c if c.is_ascii_digit() || "+-.".contains(c) => {}
+            _ => return i,
         }
     }
     body.len()
@@ -301,6 +319,8 @@ mod tests {
         let l = p[1].link.as_ref().unwrap();
         assert_eq!((l.address.as_str(), l.copy.as_str()), ("tel:+234-800-555-0100", "+234-800-555-0100"));
         assert!(links("tel: and tel:12 and hotel:12345").is_empty());
+        // A number's own brackets stay; the sentence's do not.
+        assert_eq!(one("(call tel:+234(0)800-555-0100)"), "tel:+234(0)800-555-0100");
     }
 
     #[test]
