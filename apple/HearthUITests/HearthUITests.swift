@@ -1800,8 +1800,7 @@ final class HearthUITests: XCTestCase {
         XCTAssertEqual(shareCount("share.item", photos), 1, "the items in the sheet")
         shot("share", "01-one-photo")
         inShare("share.save", photos).tap()
-        XCTAssertTrue(inShare("share.done", photos).waitForExistence(timeout: 20), "no outcome after Save")
-        shot("share", "02-uploading")
+        XCTAssertTrue(seenInShare("share.done", photos, timeout: 20, shotAs: "02-uploading"), "no outcome after Save")
         XCTAssertTrue(inShare("share.files", photos).waitForNonExistence(timeout: 20), "the sheet did not close")
         launch(reset: false)
         files()
@@ -1842,8 +1841,7 @@ final class HearthUITests: XCTestCase {
         text.typeText("Echo")
         shot("share", "05-note")
         inShare("capture.save", photos).tap()
-        XCTAssertTrue(inShare("share.done", photos).waitForExistence(timeout: 30), "no outcome after Save")
-        shot("share", "06-saved")
+        XCTAssertTrue(seenInShare("share.done", photos, timeout: 30, shotAs: "06-saved"), "no outcome after Save")
         XCTAssertTrue(text.waitForNonExistence(timeout: 20), "the sheet did not close")
         launch(reset: false)
         files()
@@ -1892,6 +1890,11 @@ final class HearthUITests: XCTestCase {
             whatsNew.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
             _ = whatsNew.waitForNonExistence(timeout: 10)
         }
+        // Photos comes back where it was left (a picture opened by the
+        // share before, Select, a share sheet): back to its grid first.
+        for _ in 0..<3 {
+            if !systemButton(photos, ["Close", "Cancel", "Back", "All Photos"], timeout: 2) { break }
+        }
         // Photos' grid reports pictures under its floating bars as not
         // hittable (a tap there would land on the bar): the newest that
         // can be touched are taken.
@@ -1915,6 +1918,24 @@ final class HearthUITests: XCTestCase {
         if !target.exists { shot("share", "failed-no-target-\(count)") }
         XCTAssertTrue(target.exists, "the share sheet offers no Hearth")
         target.tap()
+    }
+
+    /// Whether an element of the share sheet carrying `id` shows within
+    /// `timeout`, looked for in both trees at once (Save's outcome shows
+    /// for under a second: inShare's wait on the host's tree first would
+    /// miss it).
+    private func seenInShare(_ id: String, _ host: XCUIApplication, timeout: TimeInterval, shotAs step: String) -> Bool {
+        let ext = XCUIApplication(bundleIdentifier: "com.danvics.hearth.share")
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if host.descendants(matching: .any).matching(identifier: id).firstMatch.exists
+                || ext.descendants(matching: .any).matching(identifier: id).firstMatch.exists {
+                shot("share", step)
+                return true
+            }
+            Thread.sleep(forTimeInterval: 0.1)
+        }
+        return false
     }
 
     /// How many elements of the share sheet carry `id`.
