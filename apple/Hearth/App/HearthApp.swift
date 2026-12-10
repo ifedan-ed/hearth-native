@@ -2,7 +2,6 @@
 
 import HearthKit
 import SwiftUI
-import UserNotifications
 
 @main
 struct HearthApp: App {
@@ -52,15 +51,16 @@ struct HearthApp: App {
                     .task(id: UpdateMoment(active: phase == .active, account: app.account?.userId)) {
                         if phase == .active, app.account != nil { await app.updates?.check() }
                     }
-                    // The icon's badge: Hearth's unread notifications
-                    // (the bell's list, NotificationsModel, sets it each
-                    // time it reads them), read at start, at a sign-in and
-                    // whenever the app comes to the front. A push sets it
-                    // only as it is sent, so without this it stood after
-                    // the notifications were read (none when signed out).
+                    // Hearth's notifications. In front and signed in, the
+                    // bell is kept in step with Hearth (NotificationsModel:
+                    // the list read at once, then live), which sets the
+                    // icon's badge and withdraws what the phone shows of
+                    // notifications read or gone; behind, it rests.
                     .task(id: UpdateMoment(active: phase == .active, account: app.account?.userId)) {
-                        app.setBadge = { count in try? await UNUserNotificationCenter.current().setBadgeCount(Int(count)) }
-                        guard phase == .active else { return }
+                        guard phase == .active else {
+                            app.bell?.pause()
+                            return
+                        }
                         #if os(iOS)
                         // Hearth's own notifications: the token given to
                         // Hearth at every start, sign-in and return.
@@ -73,9 +73,10 @@ struct HearthApp: App {
                         }
                         #endif
                         if let bell = app.bell {
-                            await bell.load()
+                            bell.resume()
                         } else if app.account == nil {
-                            try? await UNUserNotificationCenter.current().setBadgeCount(0)
+                            // Signed out: no number on the icon.
+                            await PhoneBell().setBadge(0)
                         }
                     }
             case .server:

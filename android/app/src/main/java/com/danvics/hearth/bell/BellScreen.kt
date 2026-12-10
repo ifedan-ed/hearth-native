@@ -14,8 +14,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -31,6 +34,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -40,6 +46,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.danvics.hearth.R
 import com.danvics.hearth.core.AppNotification
+import com.danvics.hearth.shared.R as SharedR
 import java.time.Instant
 import java.time.format.DateTimeFormatter
 import java.time.ZoneId
@@ -58,59 +65,127 @@ fun BellButton(model: BellModel, onClick: () -> Unit) {
 
 /**
  * Hearth's notifications, as the web's bell lists them: newest first, the
- * unread ones marked; a tap opens what it is about (marked read), a swipe
- * marks it read, and Mark all read clears them. Label and control only.
+ * unread ones marked. A tap opens what it is about (marked read); a row
+ * swiped towards the start is deleted, towards the end marked read; the
+ * menu marks all read or clears all (asked once). The list is the
+ * device's, which the core keeps as Hearth has it, so one deleted on the
+ * web leaves here by itself. Label and control only.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BellSheet(model: BellModel, onOpen: (String) -> Unit, onDismiss: () -> Unit) {
     val state by model.bell.collectAsState()
-    LaunchedEffect(model) { model.load() }
+    // Opened: what is waiting is sent and Hearth's list read now.
+    LaunchedEffect(model) { model.refresh() }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().testTag("bell-sheet")) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(R.string.notifications), style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                TextButton(onClick = model::markAllRead, enabled = state.unread > 0, modifier = Modifier.testTag("bell-read-all")) {
-                    Text(stringResource(R.string.mark_all_read))
-                }
+                BellMenu(state, model)
             }
             state.failure?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(16.dp)) }
             if (state.items.isEmpty() && state.failure == null) {
-                Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
+                Box(Modifier.fillMaxWidth().padding(32.dp).testTag("bell-empty"), contentAlignment = Alignment.Center) {
                     Text(stringResource(R.string.no_notifications), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             LazyColumn(Modifier.fillMaxWidth()) {
                 items(state.items, key = { it.id }) { item ->
-                    BellRow(item, onOpen = {
-                        if (!item.read) model.markRead(item.id)
-                        onOpen(item.link)
-                    }, onRead = { model.markRead(item.id) })
+                    BellRow(
+                        item,
+                        onOpen = {
+                            if (!item.read) model.markRead(item.id)
+                            onOpen(item.link)
+                        },
+                        onRead = { model.markRead(item.id) },
+                        onDelete = { model.delete(item.id) },
+                        modifier = Modifier.animateItem(),
+                    )
                 }
             }
         }
     }
 }
 
-/** One notification: a dot while unread, its line, when; swiped, it is marked read. */
+/** What acts on the whole list: Mark all read, and Clear all after its one question. */
+@Composable
+private fun BellMenu(state: BellState, model: BellModel) {
+    var open by remember { mutableStateOf(false) }
+    var clearing by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { open = true }, modifier = Modifier.testTag("bell-more")) {
+            Icon(painterResource(R.drawable.ic_more), stringResource(R.string.more))
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.mark_all_read)) },
+                onClick = { open = false; model.markAllRead() },
+                enabled = state.unread > 0,
+                modifier = Modifier.testTag("bell-read-all"),
+            )
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.clear_all)) },
+                onClick = { open = false; clearing = true },
+                enabled = state.items.isNotEmpty(),
+                modifier = Modifier.testTag("bell-clear-all"),
+            )
+        }
+    }
+    if (clearing) {
+        AlertDialog(
+            onDismissRequest = { clearing = false },
+            title = { Text(stringResource(R.string.clear_all_confirm)) },
+            confirmButton = {
+                TextButton(onClick = { clearing = false; model.clearAll() }, modifier = Modifier.testTag("bell-clear-ok")) {
+                    Text(stringResource(R.string.clear_all), color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = { TextButton(onClick = { clearing = false }) { Text(stringResource(SharedR.string.cancel)) } },
+        )
+    }
+}
+
+/**
+ * One notification: a dot while unread, its line, when. Swiped towards
+ * the start it is deleted (the row goes with the swipe); towards the end
+ * it is marked read and stays.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun BellRow(item: AppNotification, onOpen: () -> Unit, onRead: () -> Unit) {
+private fun BellRow(item: AppNotification, onOpen: () -> Unit, onRead: () -> Unit, onDelete: () -> Unit, modifier: Modifier = Modifier) {
     val swipe = rememberSwipeToDismissBoxState(confirmValueChange = { v ->
-        if (v != SwipeToDismissBoxValue.Settled && !item.read) onRead()
-        false
+        when (v) {
+            SwipeToDismissBoxValue.EndToStart -> {
+                onDelete()
+                true
+            }
+            SwipeToDismissBoxValue.StartToEnd -> {
+                onRead()
+                false
+            }
+            SwipeToDismissBoxValue.Settled -> true
+        }
     })
     SwipeToDismissBox(
         swipe,
         backgroundContent = {
-            Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.secondaryContainer).padding(horizontal = 24.dp),
-                contentAlignment = Alignment.CenterEnd) {
-                Text(stringResource(R.string.mark_read), color = MaterialTheme.colorScheme.onSecondaryContainer)
+            // What the swipe under the finger will do, on the side it uncovers.
+            val deleting = swipe.dismissDirection == SwipeToDismissBoxValue.EndToStart
+            Box(
+                Modifier.fillMaxSize()
+                    .background(if (deleting) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.secondaryContainer)
+                    .padding(horizontal = 24.dp),
+                contentAlignment = if (deleting) Alignment.CenterEnd else Alignment.CenterStart,
+            ) {
+                Text(
+                    stringResource(if (deleting) R.string.delete else R.string.mark_read),
+                    color = if (deleting) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSecondaryContainer,
+                )
             }
         },
-        enableDismissFromStartToEnd = false,
-        enableDismissFromEndToStart = !item.read,
-        modifier = Modifier.testTag("bell-item:${item.id}"),
+        enableDismissFromStartToEnd = !item.read,
+        enableDismissFromEndToStart = true,
+        modifier = modifier.testTag("bell-item:${item.id}"),
     ) {
         Row(
             Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLow).clickable(onClick = onOpen)

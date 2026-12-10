@@ -36,9 +36,12 @@ public final class AppModel {
     public private(set) var contactsSetup: ContactsSetupModel?
     /// Hearth's notifications (the bar's bell); nil while signed out.
     public private(set) var bell: NotificationsModel?
-    /// Sets the app icon's number (the app hands in the system's; tests
-    /// leave it).
-    @ObservationIgnored public var setBadge: @MainActor (UInt32) async -> Void = { _ in }
+    /// The phone's side of the bell (the app icon's badge, the
+    /// notifications the phone shows), set once at start; each account's
+    /// bell uses it.
+    @ObservationIgnored public var bellSystem: any BellSystem = NoBellSystem() {
+        didSet { bell?.system = bellSystem }
+    }
     /// Hearth needs a newer build of the app.
     public var updateRequired: Bool { session.updateRequired }
     /// The device's store could not be opened (a bug or a full disk).
@@ -311,9 +314,11 @@ public final class AppModel {
         return CopilotModel(core: c, budgets: budgets)
     }
 
-    /// The account's notifications, the unread count also the icon's badge.
+    /// The account's notifications; the last account's bell stops
+    /// listening first.
     private func makeBell() -> NotificationsModel {
-        NotificationsModel(core: core) { [weak self] count in await self?.setBadge(count) }
+        bell?.stop()
+        return NotificationsModel(core: core, system: bellSystem)
     }
 
     /// Another account signed in (or the first): its places.
@@ -354,6 +359,7 @@ public final class AppModel {
         library = nil
         reading = nil
         contactsSetup = nil
+        bell?.stop()
         bell = nil
         sessionChanged(false)
     }

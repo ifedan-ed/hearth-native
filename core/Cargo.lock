@@ -1343,6 +1343,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "hearth-core-bell"
+version = "0.1.0"
+dependencies = [
+ "hearth-core-api",
+ "hearth-core-store",
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "wiremock",
+]
+
+[[package]]
 name = "hearth-core-copilot"
 version = "0.1.0"
 dependencies = [
@@ -1381,6 +1393,7 @@ name = "hearth-core-ffi"
 version = "0.1.0"
 dependencies = [
  "hearth-core-api",
+ "hearth-core-bell",
  "hearth-core-copilot",
  "hearth-core-dav",
  "hearth-core-files",
