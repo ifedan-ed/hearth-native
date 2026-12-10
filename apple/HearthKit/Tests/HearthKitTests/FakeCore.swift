@@ -334,7 +334,7 @@ final class FakeCore: HearthProtocol, @unchecked Sendable {
     }
     func signaturePicture(id: Int64) async throws -> String { throw CoreError.Offline }
     func signCertificates() async throws -> SignCertificates { SignCertificates(hearth: false, own: false, preferred: .picture) }
-    func signPdf(path: String, upload: Int64?, place: SignPlace, signature: Int64?, with: SignWith, reason: String) async throws -> PdfSigned {
+    func signPdf(path: String, upload: Int64?, place: SignPlace, signature: Int64?, with: SignWith, reason: String, nameDate: Bool) async throws -> PdfSigned {
         calls.append("sign \(path)")
         throw CoreError.Offline
     }

@@ -108,7 +108,7 @@ fun PdfScreen(model: PdfModel, core: HearthInterface, onClose: () -> Unit, onWeb
     val bitmaps = remember { PageBitmaps(pictureLimit(context)) }
     val wet = remember { Wet() }
     val snackbar = remember { SnackbarHostState() }
-    val sign = remember { SignState() }
+    val sign = remember { SignState().also { it.load(context) } }
     var foot by remember { mutableStateOf(Foot.None) }
     var sheet by remember { mutableStateOf<String?>(null) }
     // The pages a link inside the PDF (or a Contents entry) moved from,
@@ -249,7 +249,7 @@ fun PdfScreen(model: PdfModel, core: HearthInterface, onClose: () -> Unit, onWeb
                     val mark = sign.signature ?: return@SignBar
                     sign.busy = true
                     scope.launch {
-                        val level = model.sign(place, mark, sign.with)
+                        val level = model.sign(place, mark, sign.with, sign.nameDate)
                         sign.busy = false
                         if (level != null) {
                             foot = Foot.None

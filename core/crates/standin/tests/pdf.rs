@@ -145,11 +145,14 @@ async fn annotate_fill_save_and_sign() {
     doc.save_to(o.local.clone()).unwrap();
     let pending = h.save_edit(FORM.into(), o.local.clone()).unwrap();
     let place = SignPlace { page: 0, x: 72.0, y: 650.0, width: 170.0, height: 56.0, field: None };
-    let signed = h.sign_pdf(FORM.into(), Some(pending), place, None, SignWith::Hearth, String::new()).await.unwrap();
+    let signed =
+        h.sign_pdf(FORM.into(), Some(pending), place, None, SignWith::Hearth, String::new(), false).await.unwrap();
     assert_eq!(signed.level, "B-B");
     let web = web_side(&s.1, FORM).await;
     assert_eq!(web["signed"][0]["markId"], id);
     assert_eq!(web["signed"][0]["box"], serde_json::json!([72.0, 650.0, 170.0, 56.0]));
+    // "Show name and date" off reaches Hearth as hideDetails.
+    assert_eq!(web["signed"][0]["hideDetails"], true);
     // The device's copy is the signed version: the note and the signing's box.
     let after = PdfDocument::open(signed.local, None).unwrap();
     let mut kinds: Vec<String> = after.comments().into_iter().map(|c| c.kind).collect();
@@ -169,13 +172,15 @@ async fn a_save_over_a_moved_version_is_a_conflict() {
     let web = signed_in(&s.1, other.path()).await;
     let mark = web.add_signature(SignatureRole::Signature, SignatureSource::Typed, DOT.to_vec()).await.unwrap();
     let place = SignPlace { page: 0, x: 72.0, y: 650.0, width: 170.0, height: 56.0, field: None };
-    web.sign_pdf(FORM.into(), None, place.clone(), Some(mark), SignWith::Picture, String::new()).await.unwrap();
+    web.sign_pdf(FORM.into(), None, place.clone(), Some(mark), SignWith::Picture, String::new(), true).await.unwrap();
 
     doc.add_note(0, PdfPoint { x: 9.0, y: 9.0 }, "Mine".into(), None, "demo".into()).unwrap();
     doc.save_to(o.local.clone()).unwrap();
     let upload = h.save_edit(FORM.into(), o.local.clone()).unwrap();
-    let err =
-        h.sign_pdf(FORM.into(), Some(upload), place, Some(mark), SignWith::Picture, String::new()).await.unwrap_err();
+    let err = h
+        .sign_pdf(FORM.into(), Some(upload), place, Some(mark), SignWith::Picture, String::new(), true)
+        .await
+        .unwrap_err();
     assert!(matches!(err, CoreError::Refused { status: 409, ref code, .. } if code == "changed"), "{err:?}");
     let web_side = web_side(&s.1, FORM).await;
     let notes = web_side["comments"].as_array().unwrap().iter().filter(|c| c["kind"] == "Text").count();
@@ -223,8 +228,10 @@ async fn a_locked_form_is_filled_and_signed_in_its_field() {
         height: r.y1 - r.y0,
         field: Some(field.name.clone()),
     };
-    let signed =
-        h.sign_pdf(LOCKED.into(), Some(pending), place, Some(mark), SignWith::Picture, String::new()).await.unwrap();
+    let signed = h
+        .sign_pdf(LOCKED.into(), Some(pending), place, Some(mark), SignWith::Picture, String::new(), true)
+        .await
+        .unwrap();
     assert_eq!(signed.level, "picture");
     let web = web_side(&s.1, LOCKED).await;
     assert_eq!(web["fields"]["name"], serde_json::json!(["Ada"]), "the value reached Hearth: {web}");
@@ -237,7 +244,9 @@ async fn a_locked_form_is_filled_and_signed_in_its_field() {
 
     // Drawn on the page instead: Hearth refuses it, as the device said.
     let elsewhere = SignPlace { page: 0, x: 300.0, y: 100.0, width: 170.0, height: 56.0, field: None };
-    let err =
-        h.sign_pdf(LOCKED.into(), None, elsewhere, Some(mark), SignWith::Picture, String::new()).await.unwrap_err();
+    let err = h
+        .sign_pdf(LOCKED.into(), None, elsewhere, Some(mark), SignWith::Picture, String::new(), true)
+        .await
+        .unwrap_err();
     assert!(matches!(err, CoreError::Refused { status: 422, ref code, .. } if code == "not_allowed"), "{err:?}");
 }
