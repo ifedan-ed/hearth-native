@@ -30,6 +30,7 @@ mod signing;
 mod talk;
 mod tasks;
 mod updates;
+pub use breakouts::*;
 pub use copilot::*;
 pub use dav::*;
 pub use files::*;
