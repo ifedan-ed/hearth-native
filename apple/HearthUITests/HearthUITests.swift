@@ -1837,8 +1837,8 @@ final class HearthUITests: XCTestCase {
         #endif
     }
 
-    /// A web page shared from Safari starts on Note; saved, its note on
-    /// Hearth.
+    /// A web page shared from Safari starts on Note (its title and
+    /// address); saved, its note on Hearth.
     func testShareALinkToANote() throws {
         try requireStandin()
         #if os(macOS)
@@ -1853,7 +1853,9 @@ final class HearthUITests: XCTestCase {
         dismissWelcome(safari)
         safari.open(URL(string: "\(env["HN_STANDIN_ORIGIN"] ?? "")/standin/link")!)
         Thread.sleep(forTimeInterval: 3)
-        if !systemButton(safari, ["Share"], timeout: 10) {
+        // Safari's tip about its menu, the first time, covers the bar.
+        systemButton(safari, ["Close", "Dismiss"], timeout: 3)
+        if !systemButton(safari, ["Share"], timeout: 5) {
             systemButton(safari, ["More", "Page Menu"], timeout: 10)
             systemButton(safari, ["Share"], timeout: 10)
         }
@@ -1865,7 +1867,9 @@ final class HearthUITests: XCTestCase {
         shot("share", "08-link")
         inShare("capture.save", safari).tap()
         XCTAssertTrue(linkText.waitForNonExistence(timeout: 30), "the sheet did not close")
-        XCTAssertTrue(poll(seconds: 60) { !self.notePage("Autumn walk in the hills").isEmpty }, "the link's note on Hearth")
+        // Safari hands the page's title with its address: the title names
+        // the note.
+        XCTAssertTrue(poll(seconds: 60) { !self.notePage("Plain title").isEmpty }, "the link's note on Hearth")
         #endif
     }
 
