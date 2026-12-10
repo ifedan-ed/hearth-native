@@ -207,8 +207,11 @@ class CopilotFlowTest {
             compose.waitUntil(20_000) { compose.onAllNodes(chip).fetchSemanticsNodes().size == 1 }
             Device.shot("copilot-camera-photo")
             ask("What is in this?")
-            check(compose.onAllNodes(chip).fetchSemanticsNodes().isEmpty()) { "the photo stayed beside the field after Send" }
+            // ask() can return before the send has gone through (Stop not
+            // shown yet); the chip leaves once the question is sent.
+            compose.waitUntil(WAIT) { compose.onAllNodes(chip).fetchSemanticsNodes().isEmpty() }
             compose.until("copilot-attached")
+            compose.waitUntil(60_000) { !shown("copilot-stop") && shown("copilot-send") }
             Device.shot("copilot-camera-sent")
         }
     }
