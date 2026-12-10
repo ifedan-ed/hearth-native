@@ -11,7 +11,7 @@ import QuartzCore
 @MainActor
 enum FrameMeter {
     #if HEARTH_TEST_SEAMS
-    private static let recorder = ProcessInfo.processInfo.environment["HEARTH_TEST_FRAMES"].map(Recorder.init)
+    private static let recorder = ProcessInfo.processInfo.environment["HEARTH_TEST_FRAMES"].map { Recorder(path: $0) }
     #endif
 
     /// The column scrolled just now: frames count until a quarter of a
