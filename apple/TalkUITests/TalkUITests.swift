@@ -86,7 +86,7 @@ final class TalkUITests: XCTestCase {
         element("message.a4").press(forDuration: 1.2)
         Thread.sleep(forTimeInterval: 0.8)
         shot("chat", "04-menu")
-        app.buttons["Reply"].firstMatch.tap()
+        menuButton("Reply").tap()
         wait("composer.reply.cancel")
         shot("chat", "05-reply")
         press("composer.reply.cancel")
@@ -449,9 +449,13 @@ final class TalkUITests: XCTestCase {
     /// the screen (the largest text sizes).
     private func menuButton(_ name: String) -> XCUIElement {
         let b = app.buttons[name].firstMatch
+        // The menu's own list: the one holding its first actions (the
+        // chat's column and the chats' list are collection views too).
+        let firsts = NSPredicate(format: "label IN %@", ["Open link", "Copy link", "Share link", "Reply", "Reply in thread", "Copy"])
+        let menu = app.collectionViews.matching(NSPredicate(format: "identifier != 'chat.column'")).containing(firsts).firstMatch
+        let list = menu.exists ? menu : app.scrollViews.containing(firsts).firstMatch
         for _ in 0..<8 where !(b.exists && b.isHittable) {
-            // The menu's own list, not the chat's column under it.
-            app.collectionViews.matching(NSPredicate(format: "identifier != 'chat.column'")).firstMatch.swipeUp()
+            list.swipeUp(velocity: .slow)
         }
         XCTAssertTrue(b.waitForExistence(timeout: 5), "\(name) is not in the menu")
         return b
@@ -468,7 +472,7 @@ final class TalkUITests: XCTestCase {
         for round in 1...3 {
             reveal(element("message.a4"), down: true)
             element("message.a4").press(forDuration: 1.2)
-            app.buttons["Reply"].firstMatch.tap()
+            menuButton("Reply").tap()
             wait("composer.reply.cancel")
             if !keyboardShown() { press("composer.field") }
             shot("reply", "0\(round)-quote")
@@ -581,9 +585,7 @@ final class TalkUITests: XCTestCase {
         _ = try await standin("/standin/talk/bots", body: ["name": "Team"])
         XCTAssertTrue(labelled("Copilot is not available right now.").waitForExistence(timeout: 30), "the server's lines")
         // At the largest text the guest's line may be below the fold.
-        let guest = labelled("Hello from the front desk")
-        for _ in 0..<4 where !guest.exists { app.swipeUp() }
-        XCTAssertTrue(guest.exists, "a guest's line")
+        reveal(labelled("Hello from the front desk"), down: true)
         tap("poll.option.1")
         XCTAssertTrue(labelled("Salad, 1").waitForExistence(timeout: 20), "the vote counted")
         try await Task.sleep(for: .milliseconds(600))

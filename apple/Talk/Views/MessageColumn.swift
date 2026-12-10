@@ -140,7 +140,15 @@ struct MessageColumn<Row: View, Epoch: Equatable>: UIViewRepresentable {
         /// is its own wherever it stands.
         private func configuration(_ item: ChatItem) -> (any UIContentConfiguration)? {
             guard let row else { return nil }
-            return UIHostingConfiguration { row(item).ignoresSafeArea() }.margins(.all, 0).minSize(width: 0, height: 0)
+            return UIHostingConfiguration { Self.sized(row(item)) }.margins(.all, 0).minSize(width: 0, height: 0)
+        }
+
+        /// A row as the column sizes it: as tall as its content asks
+        /// (measured with no height limit, a part that takes the height it
+        /// is offered, such as a sideways scroll view, took a screen of
+        /// air), and under the bars without taking their room.
+        private static func sized(_ row: Row) -> some View {
+            row.fixedSize(horizontal: false, vertical: true).ignoresSafeArea()
         }
 
         /// Puts the line's SwiftUI row into its cell.
@@ -158,7 +166,7 @@ struct MessageColumn<Row: View, Epoch: Equatable>: UIViewRepresentable {
             sizer.traitOverrides.preferredContentSizeCategory = traits.preferredContentSizeCategory
             sizer.traitOverrides.layoutDirection = traits.layoutDirection
             sizer.traitOverrides.legibilityWeight = traits.legibilityWeight
-            sizer.rootView = AnyView(row(item).ignoresSafeArea())
+            sizer.rootView = AnyView(Self.sized(row(item)))
             let size = sizer.sizeThatFits(in: CGSize(width: measuredWidth, height: .greatestFiniteMagnitude))
             let measured = ceil(size.height)
             heights[id] = measured

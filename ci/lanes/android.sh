@@ -2,7 +2,7 @@
 # image: native
 # kvm: yes
 #
-# ci/lanes/android.sh [build|test|emulator|attached|maestro|release|play|play-start|live|store|walk|readium|all] - the Android apps
+# ci/lanes/android.sh [build|test|emulator|attached|maestro|release|play|play-start|live|store|walk|readium|talk-scroll|all] - the Android apps
 # (Hearth, android/app; Hearth Talk, android/talk; both over android/shared):
 #   build     the debug, benchmark and test APKs of both apps for the
 #             emulator (x86_64), and lint
@@ -47,6 +47,9 @@
 #             Hearth (HN_LIVE_*; see walk() below)
 #   store     Google Play's listing screenshots of both apps against a
 #             real Hearth's review account (HN_LIVE_*; see store() below)
+#   talk-scroll  the build, then the long chat's scrolling alone on the
+#             tablet and the phone (HN_TRACE=1: with a system trace and
+#             the frames' timelines)
 #   all       (default) build, test, emulator, release, in that order
 #
 # Run on the test machine with `testrun native <checkout> android [step]`, on
@@ -525,14 +528,31 @@ talk_scroll() {
     echo "messages 5000; 40 flings towards older messages; benchmark build"
     # Two rounds of 20 flings, each with its own statistics: the second
     # starts some 1,000 messages in.
+    # HN_TRACE=1: a system trace of the flings (Perfetto: scheduling, the
+    # frames, the views; talk-trace-NAME.pftrace) and each round's frame
+    # timeline (talk-framestats-NAME-rN.txt: each frame's input, animation,
+    # layout and drawing times, the system's framestats).
+    if [ "${HN_TRACE:-}" = 1 ]; then
+      adb shell rm -f /data/misc/perfetto-traces/talk.pftrace
+      adb shell perfetto --background -o /data/misc/perfetto-traces/talk.pftrace -t 40s -b 96mb \
+        -a $talk_pkg sched freq gfx view input am >/dev/null 2>&1 || true
+      sleep 1
+    fi
     for round in 1 2; do
       adb shell dumpsys gfxinfo $talk_pkg reset >/dev/null
       for _ in $(seq 20); do adb shell input swipe $((sw / 2)) $((sh / 3)) $((sw / 2)) $((sh * 3 / 4)) 120; sleep 0.6; done
       sleep 1
+      if [ "${HN_TRACE:-}" = 1 ]; then
+        adb shell dumpsys gfxinfo $talk_pkg framestats | tr -d '\r' > "$out/talk-framestats-$name-r$round.txt"
+      fi
       adb shell dumpsys gfxinfo $talk_pkg | tr -d '\r' \
         | grep -E 'Total frames rendered|Janky frames:|50th percentile|90th percentile|95th percentile|99th percentile|Number Slow UI thread|Number Missed Vsync' \
         | sed "s/^ */round $round: /"
     done
+    if [ "${HN_TRACE:-}" = 1 ]; then
+      sleep 20
+      adb pull /data/misc/perfetto-traces/talk.pftrace "$out/talk-trace-$name.pftrace" >/dev/null 2>&1 || true
+    fi
     adb exec-out screencap -p > "$shots/talk-$name-long-flung.png"
     # The emulator's own floor, the same flings over the system's
     # Settings (a plain native list): a software-drawn emulator's frames
@@ -1416,6 +1436,19 @@ emulator_() {
     emulator_end
     return
   fi
+  # HN_ONLY=talk-scroll: the long chat's scrolling alone, on the tablet
+  # and the phone (talk_scroll; HN_TRACE=1 adds a system trace).
+  if [ "${HN_ONLY:-}" = talk-scroll ]; then
+    for d in tablet:pixel_tablet phone:pixel_7; do
+      boot "${d%%:*}" "${d#*:}"
+      adb install -r -t "$talk_apks/debug/talk-debug.apk" >/dev/null
+      mkdir -p "$shots"
+      talk_scroll "${d%%:*}"
+      halt
+    done
+    emulator_end
+    return
+  fi
   # HN_ONLY=pdf: the PDF screen alone: its flow (PdfFlowTest) on the phone
   # and the tablet in light, dark and large, PdfRenderer and the engine
   # agreeing (PdfAgreementTest), and on both its budgets.
@@ -2234,5 +2267,7 @@ case "${1:-all}" in
   readium) readium_fork ;;
   play-start) play_start ;;
   all) build; unit; emulator_; release ;;
-  *) echo "usage: ci/lanes/android.sh [build|test|emulator|attached|release|play|play-start|live|store|walk|readium|all]" >&2; exit 2 ;;
+  # The build and the long chat's scrolling alone (HN_ONLY=talk-scroll).
+  talk-scroll) build; HN_ONLY=talk-scroll emulator_ ;;
+  *) echo "usage: ci/lanes/android.sh [build|test|emulator|attached|release|play|play-start|live|store|walk|readium|talk-scroll|all]" >&2; exit 2 ;;
 esac
