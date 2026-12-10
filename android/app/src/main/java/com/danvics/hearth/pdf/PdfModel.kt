@@ -367,15 +367,17 @@ class PdfModel(
      *  sign_field), or at [place] with [with]'s certificate or as a picture
      *  drawn there. What the PDF's settings refuse is said first, and
      *  nothing is sent; else the edits go first, then Hearth signs, then
-     *  the signed file is shown. Answers the level reached, or null. */
-    suspend fun sign(place: SignPlace, signature: Long, with: SignWith): String? {
+     *  the signed file is shown. Answers the level reached, or null.
+     *  [nameDate] off leaves the name and date off a certificate
+     *  signature's box (the picture alone). */
+    suspend fun sign(place: SignPlace, signature: Long, with: SignWith, nameDate: Boolean = true): String? {
         signRefusal(place.field != null, with)?.let {
             notice = it
             return null
         }
         val upload = save()
         return try {
-            val signed = coreCall { core.signPdf(entry.path, upload, place, signature, with, "") }
+            val signed = coreCall { core.signPdf(entry.path, upload, place, signature, with, "", nameDate) }
             local = signed.local
             val reopened = withContext(worker) { PdfDocument.open(signed.local, password) }
             show(reopened, File(signed.local))

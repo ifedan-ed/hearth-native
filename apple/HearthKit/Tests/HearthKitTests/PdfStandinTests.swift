@@ -91,9 +91,11 @@ struct PdfStandinTests {
 
         // Sign with a drawn signature saved on Hearth.
         let id = try await core.addSignature(role: .signature, source: .drawn, png: Self.dot)
-        let level = await m.sign(at: SignPlace(page: 0, x: 72, y: 650, width: 170, height: 56, field: nil), signature: id, with: .hearth)
+        let level = await m.sign(at: SignPlace(page: 0, x: 72, y: 650, width: 170, height: 56, field: nil), signature: id, with: .hearth, nameDate: false)
         #expect(level == "B-B")
         #expect(try await webSide(Self.form).contains("\"markId\":\(id)"))
+        // "Show name and date" off reaches Hearth.
+        #expect(try await webSide(Self.form).contains("\"hideDetails\":true"))
         try await eventually { m.phase == .ready }
         m.close()
     }

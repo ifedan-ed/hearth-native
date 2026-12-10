@@ -339,6 +339,7 @@
     <string name="pdf_clear">Clear</string>
     <string name="pdf_use">Use</string>
     <string name="pdf_with_picture">Picture only</string>
+    <string name="pdf_sign_name_date">Show name and date on the signature</string>
     <string name="pdf_with_hearth">Hearth certificate</string>
     <string name="pdf_with_own">Own certificate</string>
     <string name="pdf_signed">Signed</string>

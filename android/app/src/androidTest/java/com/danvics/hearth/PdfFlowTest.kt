@@ -2,6 +2,9 @@ package com.danvics.hearth
 
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
@@ -160,6 +163,11 @@ class PdfFlowTest {
             compose.until("pdf-sign-bar")
             compose.onNodeWithTag("pdf-page-0").performTouchInput { click(Offset(width * 0.3f, height * 0.85f)) }
             compose.until("pdf-sign-box")
+            // A certificate signature (the stand-in's Hearth one): "Show
+            // name and date" is offered; turned off here.
+            val nameDate = compose.onNodeWithTag("pdf-sign-name-date")
+            if (nameDate.fetchSemanticsNode().config[SemanticsProperties.ToggleableState] == ToggleableState.On) nameDate.performClick()
+            nameDate.assertIsOff()
             Device.shot("pdf-sign-place")
             compose.onNodeWithTag("pdf-sign-go").performClick()
             compose.waitUntil(WAIT * 2) { compose.onAllNodes(hasTestTag("pdf-sign-bar")).fetchSemanticsNodes().isEmpty() }
@@ -179,6 +187,7 @@ class PdfFlowTest {
             assertFalse(web, web.contains("\"agree\":[\"Off\"]"))
             assertTrue(web, web.contains("\"size\":[\"large\"]"))
             assertTrue(web, web.contains("\"colour\":[\"Blue\"]"))
+            assertTrue(web, web.contains("\"hideDetails\":true"))
         }
     }
 }
