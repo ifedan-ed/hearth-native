@@ -1,0 +1,151 @@
+# The bell follows Hearth on an Android phone (ci/lanes/android.sh
+# maestro: the debug build started on the stand-in Hearth at ORIGIN, its
+# controls at STANDIN): a notification deleted at the web's bell leaves
+# the open list by itself; one deleted here by a swipe is deleted on
+# Hearth; a new one arrives; one deleted while Hearth cannot be reached
+# stays deleted, is deleted on Hearth once it answers, and does not come
+# back with Hearth's next list; Clear all leaves none, here or on Hearth.
+appId: com.danvics.hearth
+name: The bell follows Hearth (Android)
+---
+- runScript:
+    file: scripts/bell.js
+    env:
+      STEP: reset
+- launchApp:
+    clearState: true
+    arguments:
+      hearth.origin: ${ORIGIN}
+- extendedWaitUntil:
+    visible:
+      id: login
+    timeout: 60000
+- tapOn:
+    id: login
+- inputText: demo
+- tapOn:
+    id: password
+- inputText: demo
+- tapOn:
+    id: sign-in
+- extendedWaitUntil:
+    visible:
+      id: home
+    timeout: 30000
+- tapOn:
+    id: bell
+- extendedWaitUntil:
+    visible:
+      id: "bell-item:3"
+    timeout: 20000
+- assertVisible:
+    id: "bell-item:2"
+- takeScreenshot: android-1-three
+# Deleted at the web's bell: gone from the open list within seconds.
+- runScript:
+    file: scripts/bell.js
+    env:
+      STEP: web-delete
+      ID: 2
+- extendedWaitUntil:
+    notVisible:
+      id: "bell-item:2"
+    timeout: 5000
+- takeScreenshot: android-2-deleted-on-the-web
+# Deleted here by a swipe towards the start: on Hearth too. A swipe
+# across most of the row: past half its width a row goes whatever the
+# speed (Material's threshold); a shorter one goes only if quick, and the
+# emulator's input injection makes a "quick" one slow at times (Maestro's
+# default from the row's middle, 150 ms asked, took a second and left the
+# row in place; probed on the branch bell-probe).
+# The top row (the sheet holds two, its top one at 87% of the height).
+- assertVisible:
+    id: "bell-item:3"
+- swipe:
+    start: "88%, 87%"
+    end: "12%, 87%"
+    duration: 400
+- extendedWaitUntil:
+    notVisible:
+      id: "bell-item:3"
+    timeout: 5000
+- runScript:
+    file: scripts/bell.js
+    env:
+      STEP: hearth-has
+      IDS: "1"
+- takeScreenshot: android-3-deleted-here
+# A new one arrives while the list is open.
+- runScript:
+    file: scripts/bell.js
+    env:
+      STEP: web-add
+      SUBJECT: Ada shared Plans with you
+- extendedWaitUntil:
+    visible:
+      id: "bell-item:4"
+    timeout: 5000
+# Hearth unreachable: deleted here all the same; Hearth still has it.
+- runScript:
+    file: scripts/bell.js
+    env:
+      STEP: network-down
+# The top row (the sheet holds two, its top one at 87% of the height).
+- assertVisible:
+    id: "bell-item:4"
+- swipe:
+    start: "88%, 87%"
+    end: "12%, 87%"
+    duration: 400
+- extendedWaitUntil:
+    notVisible:
+      id: "bell-item:4"
+    timeout: 5000
+- runScript:
+    file: scripts/bell.js
+    env:
+      STEP: hearth-has
+      IDS: "4,1"
+- takeScreenshot: android-4-deleted-offline
+# Hearth is back and a new one arrives: when it shows here, the app has
+# talked to Hearth again, its waiting delete first.
+- runScript:
+    file: scripts/bell.js
+    env:
+      STEP: network-up
+- runScript:
+    file: scripts/bell.js
+    env:
+      STEP: web-add
+      SUBJECT: Ada shared Minutes with you
+- extendedWaitUntil:
+    visible:
+      id: "bell-item:5"
+    timeout: 90000
+- assertNotVisible:
+    id: "bell-item:4"
+- runScript:
+    file: scripts/bell.js
+    env:
+      STEP: hearth-has
+      IDS: "5,1"
+- takeScreenshot: android-5-back-online
+# Clear all, after its one question.
+# (The menu and the question are windows of their own: found by their
+# words.)
+- tapOn:
+    id: bell-more
+- tapOn: Clear all
+- extendedWaitUntil:
+    visible: Clear all notifications\?
+    timeout: 5000
+- tapOn: Clear all
+- extendedWaitUntil:
+    visible: No notifications
+    timeout: 5000
+- runScript:
+    file: scripts/bell.js
+    env:
+      STEP: hearth-has
+      IDS: ""
+- takeScreenshot: android-6-cleared

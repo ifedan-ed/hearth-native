@@ -24,13 +24,15 @@
 //! words), copilot (the Copilot's chats and each opened chat's turns),
 //! tasks (task lists and sections, tasks, the Inbox, the changes waiting)
 //! and reader (the Library's shelf and shelves, opened files' reader
-//! state, chapters' text, places waiting for Hearth).
+//! state, chapters' text, places waiting for Hearth), and bell (Hearth's
+//! notifications as last listed, the person's changes to them waiting).
 
 use rusqlite::Connection;
 use std::path::Path;
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+mod bell;
 mod copies;
 mod copilot;
 mod dav;
@@ -45,6 +47,7 @@ mod talk;
 mod tasks;
 mod transfers;
 
+pub use bell::{BellOp, BellOut, BellRow, BellState};
 pub use copies::Copy;
 pub use copilot::CopilotChatRow;
 pub use dav::{DavItem, DavSaved, DavState};
@@ -75,6 +78,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0013_talk_copilot.sql"),
     include_str!("../migrations/0014_talk_scheduled.sql"),
     include_str!("../migrations/0015_notes_default.sql"),
+    include_str!("../migrations/0016_bell.sql"),
 ];
 
 /// A store error: SQLite's, said plainly.

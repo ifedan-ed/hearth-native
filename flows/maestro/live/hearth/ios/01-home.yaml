@@ -37,6 +37,8 @@ appId: com.danvics.hearth
     timeout: 30000
 - takeScreenshot: 03-bell-one
 - tapOn:
+    id: "bell.more"
+- tapOn:
     id: "bell.readAll"
 - runScript:
     file: ../../api.js

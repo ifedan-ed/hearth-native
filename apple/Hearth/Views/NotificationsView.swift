@@ -1,6 +1,9 @@
 // Hearth's notifications, as the web's bell lists them: newest first, the
-// unread ones marked; a tap opens what it is about (marked read), a swipe
-// marks it read, and Mark all read clears them. Label and control only.
+// unread ones marked. A tap opens what it is about (marked read); a swipe
+// deletes one (the whole way, or its Delete) or marks it read; the menu
+// marks all read or clears all. The list is the core's, which follows
+// Hearth while the sheet is open or not (NotificationsModel), so one
+// deleted on the web leaves here by itself. Label and control only.
 
 import HearthCore
 import HearthKit
@@ -13,6 +16,8 @@ struct NotificationsView: View {
     @Environment(\.openURL) private var openURL
     @Environment(\.colours) private var colours
     @Environment(\.dynamicTypeSize) private var typeSize
+    /// Clear all asks once before every notification goes.
+    @State private var clearing = false
 
     var body: some View {
         List {
@@ -23,13 +28,24 @@ struct NotificationsView: View {
                 Button { open(item) } label: { NotificationRow(item: item) }
                     .accessibilityIdentifier("bell.item.\(item.id)")
                     .swipeActions(edge: .trailing) {
+                        Button("Delete", role: .destructive) { bell.delete(item.id) }
+                            .accessibilityIdentifier("bell.delete.\(item.id)")
                         if !item.read {
-                            Button("Read") { Task { await bell.markRead(item.id) } }
+                            Button("Read") { bell.markRead(item.id) }
                                 .accessibilityIdentifier("bell.read.\(item.id)")
                         }
                     }
+                    // The same two where there is a pointer (the Mac, an
+                    // iPad with a mouse) or a long press.
+                    .contextMenu {
+                        if !item.read {
+                            Button("Mark read") { bell.markRead(item.id) }
+                        }
+                        Button("Delete", role: .destructive) { bell.delete(item.id) }
+                    }
             }
         }
+        .animation(.default, value: bell.items.map(\.id))
         .overlay {
             if bell.items.isEmpty && bell.failure == nil {
                 ContentUnavailableView("No notifications", image: "ic_notifications")
@@ -37,29 +53,42 @@ struct NotificationsView: View {
         }
         .navigationTitle("Notifications")
         #if os(iOS)
-        // Between Done and Mark all read the bar has no room for the title
-        // at the larger text sizes ("Notificati..."): there it goes under
-        // the bar, whole, as a large title.
+        // At the larger text sizes the bar has no room for the title
+        // between its buttons ("Notificati..."): there it goes under the
+        // bar, whole, as a large title.
         .navigationBarTitleDisplayMode(typeSize >= .xxLarge ? .large : .inline)
         #endif
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
                 Button("Done") { dismiss() }.accessibilityIdentifier("bell.done")
             }
-            ToolbarItem(placement: .confirmationAction) {
-                Button("Mark all read") { Task { await bell.markAllRead() } }
-                    .disabled(bell.unread == 0)
-                    .accessibilityIdentifier("bell.readAll")
+            // One menu for what acts on the whole list.
+            ToolbarItem(placement: .primaryAction) {
+                Menu {
+                    Button("Mark all read") { bell.markAllRead() }
+                        .disabled(bell.unread == 0)
+                        .accessibilityIdentifier("bell.readAll")
+                    Button("Clear all", role: .destructive) { clearing = true }
+                        .disabled(bell.items.isEmpty)
+                        .accessibilityIdentifier("bell.clearAll")
+                } label: {
+                    Label { Text("More") } icon: { Image("ic_more_horizontal") }
+                }
+                .accessibilityIdentifier("bell.more")
             }
         }
-        .task { await bell.load() }
-        .refreshable { await bell.load() }
+        .confirmationDialog("Clear all", isPresented: $clearing) {
+            Button("Clear all", role: .destructive) { bell.clearAll() }
+                .accessibilityIdentifier("bell.clearAll.confirm")
+        }
+        .task { await bell.refresh() }
+        .refreshable { await bell.refresh() }
     }
 
     /// Opens what the notification is about (as its link in the app, or
     /// Hearth's page), marked read.
     private func open(_ item: AppNotification) {
-        Task { await bell.markRead(item.id) }
+        bell.markRead(item.id)
         guard let url = app.links.webAddress(item.link) else { return }
         dismiss()
         if !app.open(url) { openURL(url) }
