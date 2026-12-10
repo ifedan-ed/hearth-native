@@ -1910,8 +1910,16 @@ final class HearthUITests: XCTestCase {
             }
         } else {
             XCTAssertTrue(systemButton(photos, ["Select"], timeout: 10), "no Select in Photos")
-            XCTAssertGreaterThanOrEqual(touchable.count, count, "too few pictures on screen")
-            for p in touchable.suffix(count) { p.tap() }
+            // In Select the grid's pictures are not reported hittable: the
+            // newest on screen (by place: last row last) are tapped at
+            // their middles.
+            let screen = photos.frame
+            let shown = pictures.allElementsBoundByIndex
+                .filter { !$0.frame.isEmpty && screen.contains(CGPoint(x: $0.frame.midX, y: $0.frame.midY)) }
+                .sorted { ($0.frame.minY, $0.frame.minX) < ($1.frame.minY, $1.frame.minX) }
+            XCTAssertGreaterThanOrEqual(shown.count, count, "too few pictures on screen")
+            for p in shown.suffix(count) { p.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
+            shot("share", "00-picked-\(count)")
         }
         XCTAssertTrue(systemButton(photos, ["Share"], timeout: 15), "no Share in Photos")
         let target = shareTarget(in: photos)
