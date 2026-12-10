@@ -165,7 +165,7 @@ struct ChatView: View {
             // than a comfortable line on an iPad).
             let bubbleMax = min(geo.size.width * 0.8, 560)
             let opener = MessageLinks.action(origin: origin, joinMeeting: joinMeeting) { browsing = BrowsedLink(url: $0) }
-            MessageColumn(items: chat.items, room: geo.safeAreaInsets, epoch: RowEpoch(bubbleMax: bubbleMax, colours: colours),
+            MessageColumn(items: chat.items, room: geo.safeAreaInsets, epoch: RowEpoch(bubbleMax: bubbleMax, colours: colours, typeSize: typeSize, selecting: chat.selected != nil),
                           hasOlder: chat.hasOlder, loadOlder: { Task { await chat.loadOlder() } }) { item in
                 MessageRow(item: item, chat: chat, openMedia: { shown = $0 }, forward: { forwarding = $0 }, delete: { deleting = $0 },
                         openLink: { opener($0) })
@@ -182,6 +182,10 @@ struct ChatView: View {
     private struct RowEpoch: Equatable {
         let bubbleMax: CGFloat
         let colours: HearthColours
+        /// The rows' heights follow the text size and, while selecting,
+        /// the marks beside them (the column measures its rows).
+        let typeSize: DynamicTypeSize
+        let selecting: Bool
     }
 
     // MARK: The top

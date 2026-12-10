@@ -486,10 +486,11 @@ lays out only the rows on screen (Compose's LazyColumn; on Apple a
 collection view whose cells hold the SwiftUI rows: apple/Talk/Views/
 MessageColumn.swift says why not SwiftUI's lazy stack). It opens at its
 newest message, stays at its foot while its foot is in view, and reads an
-older page of 50 when its top comes near. A row's height is its own,
-wherever it stands: on Apple a row takes no room from the safe area
-(one that did grew as it passed under the bars, moved and shrank again,
-and UIKit's layout never settled).
+older page of 50 when its top comes near. On Apple the column measures
+each row once, when it comes, and again only when its message, the
+width, the text size or selecting changes; the layout knows every height
+(cells that sized themselves under an estimate made UIKit correct the
+offset row by row from the foot up until it gave up and crashed).
 
 Chat list: the large title "Chats"; the pinned chats as a row of three
 large round photos (84 pt iPhone, 76 dp Android) with the name under and

@@ -9,10 +9,20 @@
 // placed them again, for ever: ChatView's history), and the plain stack
 // that replaced it built every row of the chat at once.
 //
+// Why the column measures its rows itself (ColumnLayout) rather than
+// letting the cells size themselves under an estimate: a chat opens at
+// its foot and grows upwards, and UIKit's self-sizing, correcting the
+// offset for every estimated row above as it learnt its height, recursed
+// until it gave up and crashed the app (on opening a chat of 50 rows, and
+// scrolling back through one). A row is measured once, when it comes, at
+// the column's width, and again only when its message, the width or what
+// rows are drawn with changes: the layout always knows every height, so
+// nothing moves on its own and an older page is put above exactly.
+//
 // What the column itself does, and nothing else does:
 // - it stays at its foot while its foot is in view: when a message
-//   comes, when the keyboard or a reply's quote takes room, when a row's
-//   height becomes known (ColumnView.layoutSubviews);
+//   comes, when the keyboard or a reply's quote takes room
+//   (ColumnView.layoutSubviews);
 // - a chat shorter than the screen stands at the screen's foot;
 // - an older page read while scrolled up leaves what is on screen where
 //   it is (the first visible row is held in place);
@@ -35,7 +45,8 @@ struct MessageColumn<Row: View, Epoch: Equatable>: UIViewRepresentable {
     /// the composer, the keyboard): the rows scroll beneath them.
     let room: EdgeInsets
     /// What the rows are drawn with besides their item (the width, the
-    /// colours): when it changes, the rows on screen are drawn again.
+    /// colours, the text size, selecting): when it changes, every row is
+    /// measured and drawn again.
     let epoch: Epoch
     /// More messages before the first may be on Hearth.
     let hasOlder: Bool
@@ -47,17 +58,15 @@ struct MessageColumn<Row: View, Epoch: Equatable>: UIViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeUIView(context: Context) -> ColumnView {
-        // One full-width row per item, as tall as its content.
-        let size = NSCollectionLayoutSize(widthDimension: .fractionalWidth(1), heightDimension: .estimated(52))
-        let group = NSCollectionLayoutGroup.horizontal(layoutSize: size, subitems: [NSCollectionLayoutItem(layoutSize: size)])
-        let section = NSCollectionLayoutSection(group: group)
-        section.contentInsetsReference = .none
-        let view = ColumnView(frame: .zero, collectionViewLayout: UICollectionViewCompositionalLayout(section: section))
+        let view = ColumnView(frame: .zero, collectionViewLayout: ColumnLayout())
         view.backgroundColor = .clear
         // The room is given by the chat (ColumnView.room), not read from
         // the safe area: the same on every system version.
         view.contentInsetAdjustmentBehavior = .never
         view.insetsLayoutMarginsFromSafeArea = false
+        // The layout holds every row's height: a cell never asks to be
+        // sized again.
+        view.selfSizingInvalidation = .disabled
         view.keyboardDismissMode = .interactive
         view.alwaysBounceVertical = true
         view.allowsSelection = false
@@ -94,6 +103,13 @@ struct MessageColumn<Row: View, Epoch: Equatable>: UIViewRepresentable {
         private var order: [String] = []
         private var epoch: Epoch?
         private weak var view: ColumnView?
+        /// Each line's height at `measuredWidth`, by id.
+        private var heights: [String: CGFloat] = [:]
+        private var measuredWidth: CGFloat = 0
+        /// The cell rows are measured in: never shown, inside the column
+        /// so that it has the column's traits (the text size, the reading
+        /// direction).
+        private let sizer = ColumnCell(frame: CGRect(x: 0, y: 0, width: 320, height: 100))
         /// How many lines the column had when an older page was last
         /// asked for: one asking per page, and again after a new drag.
         private var askedAt = -1
@@ -103,7 +119,11 @@ struct MessageColumn<Row: View, Epoch: Equatable>: UIViewRepresentable {
             self.view = view
             view.register(ColumnCell.self, forCellWithReuseIdentifier: Self.cell)
             view.dataSource = self
+            sizer.isHidden = true
+            sizer.accessibilityElementsHidden = true
+            view.addSubview(sizer)
             view.laidOut = { [weak self] in self?.askForOlder() }
+            view.widthChanged = { [weak self] width in self?.remeasure(width: width) }
         }
 
         func collectionView(_ collectionView: UICollectionView, numberOfItemsInSection section: Int) -> Int {
@@ -116,19 +136,52 @@ struct MessageColumn<Row: View, Epoch: Equatable>: UIViewRepresentable {
             return cell
         }
 
+        /// A line's SwiftUI row as a cell's content. The row ignores the
+        /// safe area: the column reaches under the bars, and a row's height
+        /// is its own wherever it stands.
+        private func configuration(_ item: ChatItem) -> (any UIContentConfiguration)? {
+            guard let row else { return nil }
+            return UIHostingConfiguration { row(item).ignoresSafeArea() }.margins(.all, 0).minSize(width: 0, height: 0)
+        }
+
         /// Puts the line's SwiftUI row into its cell.
         private func draw(_ cell: UICollectionViewCell, at path: IndexPath) {
-            guard path.item < order.count, let item = byId[order[path.item]], let row else { return }
-            // The row ignores the safe area: the column reaches under the
-            // bars, and a row that took the safe area's room grew as it
-            // passed under them, moved out and shrank again, without end
-            // (UIKit gave up in the column's layout: a crash).
-            cell.contentConfiguration = UIHostingConfiguration { row(item).ignoresSafeArea() }.margins(.all, 0).minSize(width: 0, height: 0)
+            guard path.item < order.count, let item = byId[order[path.item]], let configuration = configuration(item) else { return }
+            cell.contentConfiguration = configuration
             cell.backgroundConfiguration = .clear()
         }
 
-        /// Shows `items`: the lines that changed are drawn again, new ones
-        /// come in without moving what is on screen.
+        /// The line's height at the measured width, found as UIKit sizes a
+        /// cell, once.
+        private func height(of id: String) -> CGFloat {
+            if let known = heights[id] { return known }
+            guard measuredWidth > 0, let item = byId[id], let configuration = configuration(item) else { return 0 }
+            sizer.contentConfiguration = configuration
+            sizer.bounds.size = CGSize(width: measuredWidth, height: 100)
+            let size = sizer.systemLayoutSizeFitting(CGSize(width: measuredWidth, height: UIView.layoutFittingCompressedSize.height),
+                                                     withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel)
+            let measured = ceil(size.height)
+            heights[id] = measured
+            return measured
+        }
+
+        /// Hands the layout every line's height, in order.
+        private func giveHeights() {
+            guard let layout = view?.collectionViewLayout as? ColumnLayout else { return }
+            layout.heights = order.map(height(of:))
+        }
+
+        /// The column's width changed: every line is measured again.
+        private func remeasure(width: CGFloat) {
+            guard width != measuredWidth else { return }
+            measuredWidth = width
+            heights.removeAll()
+            giveHeights()
+            view?.collectionViewLayout.invalidateLayout()
+        }
+
+        /// Shows `items`: the lines that changed are measured and drawn
+        /// again, new ones come in without moving what is on screen.
         func show(_ items: [ChatItem], epoch: Epoch) {
             guard let view else { return }
             let was = byId
@@ -137,9 +190,16 @@ struct MessageColumn<Row: View, Epoch: Equatable>: UIViewRepresentable {
             let ids = items.map(\.id).filter { seen.insert($0).inserted }
             let redraw = self.epoch != epoch
             self.epoch = epoch
+            // What changed is measured again; with a new epoch, everything.
+            if redraw {
+                heights.removeAll()
+            } else {
+                for (id, item) in byId where was[id].map({ $0 != item }) ?? false { heights[id] = nil }
+            }
             if ids != order {
                 if order.isEmpty || view.window == nil {
                     order = ids
+                    giveHeights()
                     view.reloadData()
                     return
                 }
@@ -149,6 +209,7 @@ struct MessageColumn<Row: View, Epoch: Equatable>: UIViewRepresentable {
                 UIView.performWithoutAnimation {
                     view.performBatchUpdates {
                         order = ids
+                        giveHeights()
                         for change in changes {
                             switch change {
                             case .remove(let at, _, _): view.deleteItems(at: [IndexPath(item: at, section: 0)])
@@ -161,6 +222,9 @@ struct MessageColumn<Row: View, Epoch: Equatable>: UIViewRepresentable {
                     view.layoutIfNeeded()
                     view.put(held, at: IndexPath(item: at, section: 0))
                 }
+            } else {
+                giveHeights()
+                view.collectionViewLayout.invalidateLayout()
             }
             // Drawn again, in place: the lines on screen whose message
             // changed, or all of them when what rows are drawn with did
@@ -203,8 +267,64 @@ struct MessageColumn<Row: View, Epoch: Equatable>: UIViewRepresentable {
     }
 }
 
+/// The column's layout: one full-width row per line, each as tall as the
+/// coordinator measured it, one under the other. It sizes nothing itself.
+final class ColumnLayout: UICollectionViewLayout {
+    /// Every line's height, in order (Coordinator.giveHeights).
+    var heights: [CGFloat] = []
+    /// Where each line starts, and the foot of the last.
+    private var tops: [CGFloat] = []
+    private var total: CGFloat = 0
+
+    override func prepare() {
+        super.prepare()
+        tops.removeAll(keepingCapacity: true)
+        var y: CGFloat = 0
+        for height in heights {
+            tops.append(y)
+            y += height
+        }
+        total = y
+    }
+
+    override var collectionViewContentSize: CGSize {
+        CGSize(width: collectionView?.bounds.width ?? 0, height: total)
+    }
+
+    private func attributes(_ item: Int) -> UICollectionViewLayoutAttributes {
+        let attributes = UICollectionViewLayoutAttributes(forCellWith: IndexPath(item: item, section: 0))
+        attributes.frame = CGRect(x: 0, y: tops[item], width: collectionView?.bounds.width ?? 0, height: heights[item])
+        return attributes
+    }
+
+    override func layoutAttributesForElements(in rect: CGRect) -> [UICollectionViewLayoutAttributes]? {
+        // The first line reaching into `rect`, by halving: a chat may
+        // hold thousands.
+        var low = 0, high = tops.count
+        while low < high {
+            let middle = (low + high) / 2
+            if tops[middle] + heights[middle] <= rect.minY { low = middle + 1 } else { high = middle }
+        }
+        var found: [UICollectionViewLayoutAttributes] = []
+        var item = low
+        while item < tops.count, tops[item] < rect.maxY {
+            found.append(attributes(item))
+            item += 1
+        }
+        return found
+    }
+
+    override func layoutAttributesForItem(at indexPath: IndexPath) -> UICollectionViewLayoutAttributes? {
+        indexPath.item < tops.count ? attributes(indexPath.item) : nil
+    }
+
+    override func shouldInvalidateLayout(forBoundsChange newBounds: CGRect) -> Bool {
+        newBounds.width != collectionView?.bounds.width
+    }
+}
+
 /// A row's cell: its size is its row's alone, wherever it stands under the
-/// bars (no margins from the safe area, see draw).
+/// bars (no margins from the safe area).
 final class ColumnCell: UICollectionViewCell {
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -228,6 +348,10 @@ final class ColumnView: UICollectionView {
 
     /// Told after each layout (the coordinator looks whether the top is near).
     var laidOut: () -> Void = {}
+    /// Told of a new width before the layout at it (the rows are measured
+    /// again).
+    var widthChanged: (CGFloat) -> Void = { _ in }
+    private var width: CGFloat = 0
 
     /// How far the foot of the content is below the foot of the room.
     var footDistance: CGFloat {
@@ -235,6 +359,10 @@ final class ColumnView: UICollectionView {
     }
 
     override func layoutSubviews() {
+        if bounds.width > 0, bounds.width != width {
+            width = bounds.width
+            widthChanged(width)
+        }
         super.layoutSubviews()
         // A chat shorter than its room stands at the room's foot.
         let spare = max(0, bounds.height - room.top - room.bottom - contentSize.height)
