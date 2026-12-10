@@ -38,12 +38,6 @@ class TalkSignInTest {
     /** Signed out, whatever an earlier flow left (one failure never cascades). */
     @org.junit.Before fun clean() = Shots.signedOut()
 
-    /** Whether the system's keyboard is shown (the input method service's own state). */
-    private fun keyboardShown(): Boolean {
-        val fd = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand("dumpsys input_method")
-        return android.os.ParcelFileDescriptor.AutoCloseInputStream(fd).use { it.readBytes().decodeToString() }.contains("mInputShown=true")
-    }
-
     @Test
     fun signsInWithHearthsSignIn() {
         val ctx = InstrumentationRegistry.getInstrumentation().targetContext
@@ -72,7 +66,7 @@ class TalkSignInTest {
             compose.until("row:Ben Okafor")
             compose.waitForIdle()
             Thread.sleep(1_500)
-            check(!keyboardShown()) { "the keyboard is up over the list after a start" }
+            check(!Shots.keyboardShown()) { "the keyboard is up over the list after a start" }
             compose.onNodeWithTag("new-chat-button").assertIsDisplayed()
             Shots.shot("standin-list-restarted")
             compose.onNodeWithTag("row:Ben Okafor").performClick()
@@ -92,11 +86,16 @@ class TalkSignInTest {
             compose.waitUntil(20_000) { Calls.connection.value?.state == android.telecom.Connection.STATE_RINGING }
             Shots.shot("push-ring")
             Calls.connection.value?.onReject()
+            // The keyboard from the send down and the bar at rest first.
+            Shots.keyboardDown(compose, it, "field")
             if (!Shots.wide) {
                 compose.onNodeWithTag("back").performClick()
             }
+            compose.until("nav:Settings")
             compose.onNodeWithTag("nav:Settings").performClick()
+            compose.until("settings-sign-out")
             compose.onNodeWithTag("settings-sign-out").performClick()
+            compose.until("sign-out-confirm")
             compose.onNodeWithTag("sign-out-confirm").performClick()
             compose.until("login")
         } }

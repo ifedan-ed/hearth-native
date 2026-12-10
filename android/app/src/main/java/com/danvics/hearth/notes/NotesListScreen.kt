@@ -83,7 +83,9 @@ private val CARD = 20.dp
  *
  * [onFolders] is the way back to the folders (null when they are shown
  * beside); a search field heads the list (Google Keep's). [bottom] is
- * the room the phones' bar takes.
+ * the room the phones' bar takes. [leadBeside]: the Copilot's button
+ * follows the way back (a tablet's two panes, where the list heads
+ * Notes; a phone's folders hold it instead).
  */
 @Composable
 fun NotesList(
@@ -94,6 +96,7 @@ fun NotesList(
     account: (@Composable () -> Unit)?,
     onProblem: (String) -> Unit,
     onNew: (() -> Unit)? = null,
+    leadBeside: Boolean = false,
 ) {
     val context = LocalContext.current
     var sheet by remember { mutableStateOf<NoteRow?>(null) }
@@ -112,7 +115,7 @@ fun NotesList(
     val fixed = groupNames()
 
     Column(Modifier.fillMaxSize().testTag("notes-list")) {
-        Head(model, onFolders, account, onNew)
+        Head(model, onFolders, account, onNew, leadBeside)
         SearchField(model, Modifier.padding(horizontal = Gutter, vertical = 6.dp))
         if (searching) androidx.activity.compose.BackHandler { model.search(null) }
         if (rows.isEmpty()) {
@@ -301,19 +304,23 @@ private fun NoteRowView(row: NoteRow, h24: Boolean, divider: Boolean, selected: 
     }
 }
 
-/** The list's head: the way back to the folders, the account, New note
- *  (tablets: phones have the shell's round New button); the
- *  folder's name large and how many notes it holds. */
+/** The list's head: the way back to the folders, the Copilot (unless a
+ *  phone's folders hold it), the account, New note (tablets: phones have
+ *  the shell's round New button); the folder's name large and how many
+ *  notes it holds. */
 @Composable
-private fun Head(model: NotesModel, onFolders: (() -> Unit)?, account: (@Composable () -> Unit)?, onNew: (() -> Unit)?) {
+private fun Head(model: NotesModel, onFolders: (() -> Unit)?, account: (@Composable () -> Unit)?, onNew: (() -> Unit)?, leadBeside: Boolean) {
     Column(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = Gutter)) {
         val lead = com.danvics.hearth.ui.LocalLeadButton.current
         if (onFolders != null || account != null || onNew != null || lead != null) {
             Row(Modifier.fillMaxWidth().height(52.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (onFolders != null) {
-                    // Back to the folders (the phones' first screen of Notes);
-                    // the Copilot stays on the folders' bar there.
+                    // Back to the folders. On phones the Copilot stays on
+                    // the folders' bar (their first screen of Notes); on a
+                    // tablet's two panes this bar heads Notes, so it
+                    // follows the arrow.
                     BarIcon(R.drawable.ic_arrow_back, stringResource(R.string.folders), "notes-folders", onClick = onFolders)
+                    if (leadBeside) lead?.invoke()
                 } else {
                     lead?.invoke()
                 }

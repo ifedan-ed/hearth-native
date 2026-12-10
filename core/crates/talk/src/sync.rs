@@ -17,8 +17,9 @@ impl Talk {
         // Asked and taken under one lock (Talk.listing): the list taken
         // last is the one asked for last.
         let _one = self.listing.lock().await;
+        let since = self.call_stamp();
         let list = self.api.talk_rooms(Some(self.keys_to()?)).await?;
-        self.take_list(list).await?;
+        self.take_list(list, since).await?;
         drop(_one);
         // A message to send later whose keys moved on is sealed again now.
         if self.store.talk_rooms()?.iter().any(|r| r.scheduled_stale) {
@@ -27,9 +28,19 @@ impl Talk {
         Ok(())
     }
 
+    /// The live stream's call events so far, taken just before a chat list
+    /// is asked for and handed to [Talk::take_list] with its answer.
+    pub(crate) fn call_stamp(&self) -> u64 {
+        self.lock_live().calls_told
+    }
+
     /// Takes a talk-rooms answer: keys first (so the rooms' last messages
-    /// open), then the rooms, then the members waiting for keys.
-    pub(crate) async fn take_list(&self, list: types::TalkList) -> Result<()> {
+    /// open), then the rooms, then the members waiting for keys. [since]
+    /// is [Talk::call_stamp] from before the list was asked for: a room
+    /// whose call the live stream told of after that keeps the stored
+    /// call (a list read just before a call started would otherwise end
+    /// it here, and the call's banner would go until the next event).
+    pub(crate) async fn take_list(&self, list: types::TalkList, since: u64) -> Result<()> {
         self.take_signers(&list.signers)?;
         let failed = self.take_room_keys(&list.keys)?;
         // The key number is moved on only once every key opened, so a key
@@ -39,7 +50,7 @@ impl Talk {
         }
         let mut people = Vec::new();
         let mut lasts = Vec::new();
-        let rows: Vec<TalkRoomRow> = list
+        let mut rows: Vec<TalkRoomRow> = list
             .rooms
             .iter()
             .map(|r| {
@@ -57,6 +68,17 @@ impl Talk {
                 room_row(r)
             })
             .collect();
+        let newer: Vec<i64> = {
+            let live = self.lock_live();
+            live.call_told.iter().filter(|(_, n)| **n > since).map(|(r, _)| *r).collect()
+        };
+        if !newer.is_empty() {
+            for row in rows.iter_mut().filter(|r| newer.contains(&r.id)) {
+                if let Some(kept) = self.store.talk_room(row.id)? {
+                    row.call = kept.call;
+                }
+            }
+        }
         self.store.put_talk_people(&people)?;
         for p in &people {
             self.store.set_talk_online(p.user, p.online)?;

@@ -42,6 +42,12 @@ pub(crate) struct Live {
     /// call's start to every member's live stream, the starter's own
     /// included, possibly before the start's answer is back.
     pub(crate) starting: HashSet<i64>,
+    /// How many call events the live stream has told, and per room the
+    /// count at its last one: a chat list asked for before a room's last
+    /// call event is older than that event, and its word on the call is
+    /// not taken over the event's ([Talk::call_stamp], take_list).
+    pub(crate) calls_told: u64,
+    pub(crate) call_told: HashMap<i64, u64>,
 }
 
 /// A `talk` event's data (Hearth's internal/talk event).
@@ -230,6 +236,14 @@ impl Talk {
                 let Some(c) = ev.call else { return Ok(()) };
                 let active = c.ended_at.is_none();
                 let json = serde_json::to_string(&c).ok().filter(|_| active);
+                {
+                    // Stamped before the write: a list asked for from now
+                    // on is at least as new as this event.
+                    let mut live = self.lock_live();
+                    live.calls_told += 1;
+                    let n = live.calls_told;
+                    live.call_told.insert(c.room, n);
+                }
                 self.store.set_talk_call(c.room, json.as_deref())?;
                 if ev.ring && active && !self.started_here(&c) {
                     let caller_name = self

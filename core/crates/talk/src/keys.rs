@@ -239,6 +239,7 @@ impl Talk {
     /// for a person who has none; then the chat list. NeedsPasskey when
     /// Hearth keeps no sealed copy and nothing is kept here.
     pub async fn open(&self) -> Result<KeyState> {
+        let since = self.call_stamp();
         let list = match self.api.talk_rooms(Some(self.keys_to()?)).await {
             Ok(l) => l,
             Err(hearth_core_api::Error::Offline) => return Ok(self.key_state()),
@@ -265,9 +266,10 @@ impl Talk {
             }
             // The list asked for before the keys were open named keys
             // after a number this device does not hold: ask from the start.
-            self.take_list(self.api.talk_rooms(Some(0)).await?).await?;
+            let since = self.call_stamp();
+            self.take_list(self.api.talk_rooms(Some(0)).await?, since).await?;
         } else {
-            self.take_list(list).await?;
+            self.take_list(list, since).await?;
         }
         self.flush().await;
         Ok(KeyState::Ready)
@@ -312,7 +314,8 @@ impl Talk {
         };
         let unlock = ct::prf_unwrap(prf_output, &unb64(&w.wrap)?, self.me as u64)?;
         self.keep(&unlock, k.identities.iter().map(kept).collect(), &k.tag)?;
-        self.take_list(self.api.talk_rooms(Some(0)).await?).await?;
+        let since = self.call_stamp();
+        self.take_list(self.api.talk_rooms(Some(0)).await?, since).await?;
         Ok(KeyState::Ready)
     }
 

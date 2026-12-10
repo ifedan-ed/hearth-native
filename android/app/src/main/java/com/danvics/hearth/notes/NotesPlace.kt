@@ -87,7 +87,7 @@ fun NotesPlace(
                     BackHandler { folders = false }
                     FoldersList(model, onPick = { s -> model.show(s); folders = false }, onBack = { folders = false }, account = null)
                 } else {
-                    NotesList(model, open, onFolders = if (three) null else ({ folders = true }), bottom = 0.dp, account = null, onProblem = onProblem, onNew = { model.newNote() })
+                    NotesList(model, open, onFolders = if (three) null else ({ folders = true }), bottom = 0.dp, account = null, onProblem = onProblem, onNew = { model.newNote() }, leadBeside = true)
                 }
             }
             VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
