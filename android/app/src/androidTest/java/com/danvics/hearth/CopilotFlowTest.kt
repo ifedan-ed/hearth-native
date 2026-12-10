@@ -350,6 +350,9 @@ class CopilotFlowTest {
             compose.onNodeWithTag("copilot-save:pdf").performClick()
             compose.waitUntil(WAIT) { compose.onAllNodes(hasText("Saved Answer.pdf")).fetchSemanticsNodes().isNotEmpty() }
             Device.shot("copilot-parity-saved")
+            // The snackbar lies over the field's row on a phone: gone
+            // (its short time) before the next question is typed and sent.
+            compose.waitUntil(WAIT) { compose.onAllNodes(hasText("Saved Answer.pdf")).fetchSemanticsNodes().isEmpty() }
 
             // A presentation and a figure: the slides and the picture.
             ask("Make a presentation with a chart")
@@ -552,6 +555,17 @@ class CopilotFlowTest {
             compose.onNodeWithTag("copilot-send").fetchSemanticsNode().config.getOrNull(SemanticsProperties.Disabled) == null
         }
         compose.onNodeWithTag("copilot-send").performClick()
+        // The question went: the field empties as it is sent. A tap that
+        // fell on something over the button (a snackbar) leaves the words,
+        // and the end below would be read off the answer before.
+        try {
+            compose.waitUntil(WAIT) {
+                compose.onNodeWithTag("copilot-field").fetchSemanticsNode().config.getOrNull(SemanticsProperties.EditableText)?.text.isNullOrEmpty()
+            }
+        } catch (e: androidx.compose.ui.test.ComposeTimeoutException) {
+            Device.shot("failed-copilot-ask")
+            throw AssertionError("'$question' was not sent", e)
+        }
         compose.waitUntil(60_000) { !shown("copilot-stop") && shown("copilot-send") }
     }
 
