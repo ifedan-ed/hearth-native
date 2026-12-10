@@ -149,6 +149,7 @@ class FilesFlowTest {
             compose.onNodeWithTag("new-text", useUnmergedTree = true).performClick()
             compose.until("text-editor")
             compose.onNodeWithTag("text-editor").performTextInput("Shopping list")
+            compose.waitForIdle()
             Device.shot("new-text")
             compose.onNodeWithTag("text-editor-done").performClick()
             compose.until("text-viewer-edit")
