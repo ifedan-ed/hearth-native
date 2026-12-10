@@ -242,7 +242,13 @@ fun ChatScreen(
             if (selected == null && ui.finding == null) TopFade()
         }
         // Measured inside the bars' and the keyboard's padding: the bar alone.
-        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().imePadding().onSizeChanged { barPx = it.height }) {
+        // The column fades into the ground behind the floating composer and
+        // is hidden under the system's bar below it.
+        Column(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                .background(androidx.compose.ui.graphics.Brush.verticalGradient(0f to c.ground.copy(alpha = 0f), 0.5f to c.ground))
+                .navigationBarsPadding().imePadding().onSizeChanged { barPx = it.height },
+        ) {
             ui.editing?.let { EditBar(it, model::cancelEdit) }
             ui.replyTo?.let { ReplyBar(it) { model.replyTo(null) } }
             Composer(ui.draft, model::setDraft, model::send, onAttach, onCamera, recorder, onVoice = { n ->
