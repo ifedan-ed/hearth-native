@@ -512,7 +512,16 @@ Note, on iPhone, iPad and Android:
   own for phone uploads). Each keeps its own name and format: Photos'
   original (HEIC as the camera kept it, never converted), the file's own
   name, else "Photo <date> <time>.<ext>"; two of one name in one share
-  become "Name (2).ext".
+  become "Name (2).ext", and so does a name the folder already has on
+  Hearth (the core's upload_new: a taken name goes on to the next free
+  "Name (n)" when Hearth refuses it; a share never replaces a file and
+  never leaves a conflict to settle).
+- Android: one Hearth in the share sheet. An office document shared
+  alone shows Files with Open in place of Save: brought into the folder
+  (office_import, as Open in Hearth) and opened in Office. MainActivity
+  keeps only VIEW for office files ("Open with"). On iPhone the app's
+  document types still put Hearth's "Open in" beside the extension: an
+  extension cannot open its app.
 - Apple: the files are read once as files (no image is decoded in the
   extension beyond ImageIO thumbnails at the size shown) and moved into
   the core's staging folder in the App Group; Save queues them and hands

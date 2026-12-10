@@ -84,15 +84,16 @@
                 <data android:pathPrefix="/reader/" />
                 <data android:pathPrefix="/app/signin/" />
             </intent-filter>
-            <!-- Open in Hearth: an office document from another app (Mail,
-                 Files) opened or shared to Hearth goes into a folder of
-                 Hearth's and opens in Office (Maintainer, 2026-12-04;
+            <!-- Open in Hearth: an office document another app (Mail,
+                 Files) opens with Hearth goes into a folder of Hearth's
+                 and opens in Office (Maintainer, 2026-12-04;
                  docs/decisions.md). Only the kinds Office edits
-                 (files/Office.kt, OfficeDocs.MIMES): no other file is
-                 taken. -->
+                 (files/Office.kt, OfficeDocs.MIMES). Shared (SEND), one
+                 goes to the share sheet's own target
+                 (notes/CaptureActivity.kt), which opens it the same way:
+                 one Hearth in the share sheet (2026-12-10). -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
-                <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="application/vnd.openxmlformats-officedocument.wordprocessingml.document" />
                 <data android:mimeType="application/vnd.ms-word.document.macroenabled.12" />

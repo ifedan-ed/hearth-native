@@ -261,8 +261,10 @@ Files:
 - Hearth in the share sheet of any app: Files or Note at the top. Files
   (the start for photos and files) uploads each under its own name into
   the folder shown (the one used last, else My files; Change picks
-  another), under the transfers' notification; Note (the start for words
-  and links) is Quick capture.
+  another), under the transfers' notification, never over a file there
+  (a taken name becomes "Name (2)"); one office document shared alone
+  offers Open, into the folder and on in Office. Note (the start for
+  words and links) is Quick capture.
 - Scan: Google's document scanner (edges, crop, filters, several pages),
   then one screen with the pages in a grid (drag to reorder; tap a page to
   rotate, crop or delete it; add pages) above the save form: PDF (the
@@ -762,8 +764,9 @@ iOS 26 and macOS 26, Swift 6 with strict concurrency.
 - Hearth in the share sheet of any app (iPhone and iPad): Files or Note
   at the top. Files (the start for photos and files) uploads each in its
   own format and under its own name into a folder picked (the one used
-  last, else My files); the uploads go on after the sheet closes and show
-  in Transfers. Note (the start for words and links) is Quick capture.
+  last, else My files), never over a file there (a taken name becomes
+  "Name (2)"); the uploads go on after the sheet closes and show in
+  Transfers. Note (the start for words and links) is Quick capture.
   Save shows Uploading or Saved before the sheet closes.
 - New text file in Files' New: Text.txt (Text (2).txt when taken) made in
   the folder and opened in the app's text editor; a .txt opens there too.

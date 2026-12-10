@@ -1777,7 +1777,8 @@ final class HearthUITests: XCTestCase {
     /// Sharing into Hearth from another app, end to end (iPhone and iPad;
     /// Maintainer, 2026-12-10). One photo from Photos: the sheet starts on
     /// Files; into My files, picked; "Uploading" shown; the photo on
-    /// Hearth after the sheet closed. ui-tests.sh puts pictures of its
+    /// Hearth after the sheet closed; shared again, beside it as
+    /// "Name (2)". ui-tests.sh puts pictures of its
     /// own in the simulator's Photos.
     func testShareOnePhotoToFiles() throws {
         try requireStandin()
@@ -1785,6 +1786,21 @@ final class HearthUITests: XCTestCase {
         throw XCTSkip("the share extension is iPhone and iPad's")
         #else
         shareToFiles(1, folder: nil, shots: "01-one-photo")
+        // The same photo again: beside it as "Name (2)", never a conflict
+        // to settle.
+        let before = Set(listed("/"))
+        let photos = XCUIApplication(bundleIdentifier: "com.apple.mobileslideshow")
+        sharePhotos(1, from: photos)
+        XCTAssertTrue(inShare("share.save", photos).waitForExistence(timeout: 30), "the sheet did not open again")
+        inShare("share.save", photos).tap()
+        XCTAssertTrue(inShare("share.files", photos).waitForNonExistence(timeout: 30), "the sheet did not close")
+        launch(reset: false)
+        files()
+        var added: Set<String> = []
+        XCTAssertTrue(poll(seconds: 90) {
+            added = Set(self.listed("/")).subtracting(before)
+            return added.count == 1 && added.first?.contains(" (2).") == true
+        }, "the photo shared again beside the first: \(added)")
         #endif
     }
 

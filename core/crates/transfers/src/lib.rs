@@ -64,7 +64,7 @@ mod meter;
 mod names;
 use meter::Meter;
 pub use meter::Moving;
-use names::keep_both_name;
+use names::{keep_both_name, next_numbered};
 
 #[cfg(test)]
 mod measure;
@@ -196,6 +196,10 @@ pub struct RunReport {
 }
 
 /// What one step led to, for the machine.
+/// The purpose of an upload from [`Transfers::upload_new`]: a taken name
+/// is made free, never a conflict.
+const FREE_NAME: &str = "free-name";
+
 enum Next {
     /// The step committed; the transfer goes on.
     Continue,
@@ -313,6 +317,27 @@ impl Transfers {
             base_etag: base_etag.into(),
             overwrite,
             purpose: String::new(),
+            etag: String::new(),
+        })?)
+    }
+
+    /// Queues an upload of `local` as a new file at `dest` that never
+    /// replaces one and never stops on a taken name: a name Hearth
+    /// already has becomes "Name (2).ext", "Name (3).ext" (as the web
+    /// names a kept copy), with no conflict for the person to settle.
+    /// For files handed over from other apps (the share sheet), which
+    /// know nothing of the folder's names. `owned` as for [`Transfers::upload`].
+    pub fn upload_new(&self, local: &Path, owned: bool, dest: &str) -> Result<i64, Error> {
+        let size = std::fs::metadata(local).map_err(|e| Error::Local(format!("{}: {e}", local.display())))?.len();
+        Ok(self.store.add_transfer(&NewTransfer {
+            kind: TransferKind::Upload,
+            remote: dest.into(),
+            local: local.display().to_string(),
+            owned,
+            size: size as i64,
+            base_etag: String::new(),
+            overwrite: false,
+            purpose: FREE_NAME.into(),
             etag: String::new(),
         })?)
     }
@@ -1187,6 +1212,7 @@ impl Transfers {
                 self.retry_later(t, false)
             }
             Part::Put | Part::Finish if a.status == 412 => self.conflict(t, "changed"),
+            Part::Put | Part::Finish if a.status == 409 && t.purpose == FREE_NAME => self.next_free_name(t),
             Part::Put | Part::Finish if a.status == 409 => self.conflict(t, "exists"),
             _ => {
                 t.state = TransferState::Failed;
@@ -1216,6 +1242,18 @@ impl Transfers {
         self.store.save_transfer(t)?;
         self.ended(t.id)?;
         Ok(Next::Finished(Box::new(Finished { transfer: t.clone(), item })))
+    }
+
+    /// An [`Transfers::upload_new`] whose name Hearth has: the next free
+    /// "Name (n).ext" (past the folder's names the device knows and the
+    /// one just refused), asked for again: a whole file's PUT, or a
+    /// chunked upload's finish, which names the file (its chunks stay).
+    fn next_free_name(&self, t: &mut Transfer) -> Result<Next, Error> {
+        let (dir, name) = split(&t.remote);
+        let mut taken = self.store.names_in(&dir)?;
+        taken.push(name.clone());
+        t.remote = hearth_core_store::join(&dir, &next_numbered(&name, taken.iter().map(String::as_str)));
+        self.commit(t)
     }
 
     /// Hearth no longer knows the chunked upload: it starts again, and

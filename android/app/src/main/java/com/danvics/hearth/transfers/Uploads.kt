@@ -25,11 +25,29 @@ object Uploads {
         uris: List<Uri>,
         dir: String,
         names: List<String> = uris.map { nameOf(context, it) },
+    ): List<Long> = queueWith(context, core, uris, names) { staged, name -> core.upload(staged.path, true, dir, name, false) }
+
+    /** Queues what the share sheet hands over into [dir] as new files:
+     *  never over one there, a taken name becoming "Name (2).ext" with no
+     *  conflict to settle (the core's upload_new). */
+    fun queueShared(context: Context, core: HearthInterface, uris: List<Uri>, dir: String, names: List<String>): List<Long> =
+        queueWith(context, core, uris, names) { staged, name -> core.uploadNew(staged.path, true, dir, name) }
+
+    /** Each of [uris] copied into staging under its name (made distinct
+     *  within the batch) and handed to [send]; the transfers' work
+     *  started. */
+    private fun queueWith(
+        context: Context,
+        core: HearthInterface,
+        uris: List<Uri>,
+        names: List<String>,
+        send: (File, String) -> Long,
     ): List<Long> {
         val ids = uris.zip(ShareTarget.distinct(names)).map { (uri, name) ->
             val staged = stage(core, name)
-            context.contentResolver.openInputStream(uri)!!.use { input -> staged.outputStream().use { input.copyTo(it, 1 shl 20) } }
-            core.upload(staged.path, true, dir, name, false)
+            val input = context.contentResolver.openInputStream(uri) ?: throw java.io.IOException(name)
+            input.use { i -> staged.outputStream().use { i.copyTo(it, 1 shl 20) } }
+            send(staged, name)
         }
         if (ids.isNotEmpty()) Work.transfers(context)
         return ids

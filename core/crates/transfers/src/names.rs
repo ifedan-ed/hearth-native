@@ -24,6 +24,24 @@ pub(crate) fn keep_both_name<'a>(name: &str, taken: impl IntoIterator<Item = &'a
         .expect("an unbounded range has a free name")
 }
 
+/// The next free name after `name` in a folder whose entries are
+/// `taken`, `name` itself among them: as [`keep_both_name`], but a name
+/// already numbered ("IMG (2).jpg") goes on from its number
+/// ("IMG (3).jpg") rather than gaining a second one.
+pub(crate) fn next_numbered<'a>(name: &str, taken: impl IntoIterator<Item = &'a str>) -> String {
+    let (stem, ext) = split_extension(name);
+    let base = numbered_stem(stem).unwrap_or(stem);
+    keep_both_name(&format!("{base}{ext}"), taken)
+}
+
+/// `IMG (3)` -> `IMG`; None for a stem not ending in " (n)", n >= 2.
+fn numbered_stem(stem: &str) -> Option<&str> {
+    let inner = stem.strip_suffix(')')?;
+    let open = inner.rfind(" (")?;
+    let n: u32 = inner[open + 2..].parse().ok()?;
+    (n >= 2).then(|| &stem[..open])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -34,5 +52,13 @@ mod tests {
         assert_eq!(keep_both_name("notes", ["notes", "NOTES (2)"]), "notes (3)");
         assert_eq!(keep_both_name("a.tar.gz", ["a.tar (2).gz"]), "a.tar (3).gz");
         assert_eq!(keep_both_name(".profile", []), ".profile (2)");
+    }
+
+    #[test]
+    fn a_numbered_name_goes_on_from_its_number() {
+        assert_eq!(next_numbered("IMG.jpg", ["IMG.jpg"]), "IMG (2).jpg");
+        assert_eq!(next_numbered("IMG (2).jpg", ["IMG.jpg", "IMG (2).jpg"]), "IMG (3).jpg");
+        assert_eq!(next_numbered("Plan (1).pdf", ["Plan (1).pdf"]), "Plan (1) (2).pdf");
+        assert_eq!(next_numbered("notes (2)", ["notes (2)", "notes (3)"]), "notes (4)");
     }
 }

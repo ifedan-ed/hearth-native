@@ -148,15 +148,17 @@ public final class ShareToFiles {
         items.removeAll { !FileManager.default.fileExists(atPath: $0.file.path) }
     }
 
-    /// Queues every item as an upload into `folder` (the core owns the
-    /// staged files from here and removes each once sent) and remembers
-    /// the folder. Answers the transfers' ids; throws the first refusal,
-    /// with the items before it queued.
+    /// Queues every item as a new file in `folder` (the core owns the
+    /// staged files from here and removes each once sent; a name Hearth
+    /// already has there becomes "Name (2).ext": a share never replaces a
+    /// file and never leaves a conflict to settle) and remembers the
+    /// folder. Answers the transfers' ids; throws the first refusal, with
+    /// the items before it queued.
     @discardableResult
     public func queue() throws -> [Int64] {
         var ids: [Int64] = []
         for item in items {
-            ids.append(try core.upload(local: item.file.path, owned: true, dir: folder, name: item.name, replace: false))
+            ids.append(try core.uploadNew(local: item.file.path, owned: true, dir: folder, name: item.name))
         }
         store.set(folder, lastFolderKey)
         return ids

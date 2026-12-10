@@ -27,6 +27,7 @@ import com.danvics.hearth.files.TestSeams
 import com.danvics.hearth.notes.CaptureActivity
 import java.io.File
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -249,6 +250,14 @@ class CaptureFlowTest {
             compose.onNodeWithTag("share-save").performClick()
         }
         compose.waitUntil(60_000) { (listed("/") - rootBefore) == setOf("FullSizeRender.jpg") }
+        // The same name again: beside it as "Name (2)", never a conflict.
+        ActivityScenario.launch<CaptureActivity>(shareIntent(photos(1))).use {
+            compose.until("share-save")
+            compose.onNodeWithTag("share-save").performClick()
+        }
+        compose.waitUntil(60_000) { (listed("/") - rootBefore) == setOf("FullSizeRender.jpg", "FullSizeRender (2).jpg") }
+        val conflicts = Device.services().hearth.transfers().filter { it.state == com.danvics.hearth.core.TransferState.CONFLICT }
+        assertTrue("a share left a conflict: $conflicts", conflicts.isEmpty())
 
         // Five, two of one name, into Documents picked in the sheet: five
         // files, the second of the name made free.
@@ -290,5 +299,50 @@ class CaptureFlowTest {
             compose.onNodeWithTag("capture-save").performClick()
         }
         compose.waitUntil(60_000) { picturesOnHearth("Echo") == 2 }
+    }
+
+    /** An office document shared from another app: one Hearth in the
+     *  share sheet (the share target; MainActivity takes only VIEW). */
+    @Test
+    fun oneHearthInTheShareSheetForAnOfficeDocument() {
+        val send = Intent(Intent.ACTION_SEND).setType(DOCX).setPackage(context.packageName)
+        val found = context.packageManager.queryIntentActivities(send, 0).map { it.activityInfo.name }
+        assertEquals(listOf(CaptureActivity::class.java.name), found)
+    }
+
+    /** One office document shared alone: Files offers Open, which brings
+     *  it into the folder and opens Hearth on it. */
+    @Test
+    fun anOfficeDocumentSharedOpensInHearth() {
+        Device.launch().use {
+            compose.until("login")
+            compose.password("demo", "demo")
+            compose.until("home")
+        }
+        val dir = File(context.cacheDir, "camera").apply { mkdirs() }
+        val f = File(dir, "Minutes.docx").apply { writeText("minutes") }
+        val uri = androidx.core.content.FileProvider.getUriForFile(context, context.packageName + ".camera", f)
+        val share = Intent(context, CaptureActivity::class.java).setAction(Intent.ACTION_SEND).setType(DOCX)
+            .putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        ActivityScenario.launch<CaptureActivity>(share).use {
+            compose.until("share-files")
+            compose.waitUntilAtLeastOneExists(androidx.compose.ui.test.hasText(context.getString(R.string.open)), WAIT)
+            compose.waitForIdle()
+            Device.shot("share-office")
+            compose.onNodeWithTag("share-save").performClick()
+            compose.waitUntil(30_000) { "Minutes.docx" in listed("/") }
+            compose.waitUntil(30_000) {
+                var front: String? = null
+                InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                    front = androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry.getInstance()
+                        .getActivitiesInStage(androidx.test.runner.lifecycle.Stage.RESUMED).firstOrNull()?.javaClass?.name
+                }
+                front == com.danvics.hearth.app.MainActivity::class.java.name
+            }
+        }
+    }
+
+    private companion object {
+        const val DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
     }
 }

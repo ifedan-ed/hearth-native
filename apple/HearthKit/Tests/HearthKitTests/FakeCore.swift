@@ -263,6 +263,10 @@ final class FakeCore: HearthProtocol, @unchecked Sendable {
     func transferStepsOut() throws -> [String] { stepsOut }
     func transfers() throws -> [TransferInfo] { transferList }
     func unshare(share: ShareEntry) async throws { calls.append("unshare \(share.id)") }
+    func uploadNew(local: String, owned: Bool, dir: String, name: String) throws -> Int64 {
+        calls.append("upload new \(name) \(dir) \(owned)")
+        return 1
+    }
     func upload(local: String, owned: Bool, dir: String, name: String, replace: Bool) throws -> Int64 {
         calls.append("upload \(name) \(dir) \(owned)")
         return 1

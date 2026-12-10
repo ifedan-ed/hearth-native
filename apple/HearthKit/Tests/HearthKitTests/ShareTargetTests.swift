@@ -54,7 +54,7 @@ struct ShareTargetTests {
         first.folder = "/Photos/Trips"
         #expect(first.folderShown == "Photos › Trips")
         try first.queue()
-        #expect(core.calls.filter { $0.hasPrefix("upload") } == (1...5).map { "upload IMG_000\($0).HEIC /Photos/Trips true" })
+        #expect(core.calls.filter { $0.hasPrefix("upload") } == (1...5).map { "upload new IMG_000\($0).HEIC /Photos/Trips true" })
         // The next share offers that folder, for that account only.
         #expect(ShareToFiles(items: [], core: core, store: store, userId: 4).folder == "/Photos/Trips")
         #expect(ShareToFiles(items: [], core: core, store: store, userId: 5).folder == "/")
@@ -65,7 +65,7 @@ struct ShareTargetTests {
         let items = [1, 2].map { StagedShare(file: URL(fileURLWithPath: "/staged/\($0)/FullSizeRender.jpeg"), name: "FullSizeRender.jpeg", kind: .picture) }
         let share = ShareToFiles(items: items, core: core, store: MemoryStore(), userId: 1)
         try share.queue()
-        #expect(core.calls.filter { $0.hasPrefix("upload") } == ["upload FullSizeRender.jpeg / true", "upload FullSizeRender (2).jpeg / true"])
+        #expect(core.calls.filter { $0.hasPrefix("upload") } == ["upload new FullSizeRender.jpeg / true", "upload new FullSizeRender (2).jpeg / true"])
     }
 
     @Test func newTextFileIsMadeAsTheWebNamesItAndSavedAsAnEdit() async throws {
