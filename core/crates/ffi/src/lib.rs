@@ -17,6 +17,7 @@ use hearth_core_transfers::Transfers;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
+mod breakouts;
 mod copilot;
 mod dav;
 mod files;

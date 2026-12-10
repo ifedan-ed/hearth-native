@@ -39,6 +39,8 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
+pub mod board;
+pub mod breakouts;
 pub mod calls;
 pub mod details;
 pub mod events;
@@ -57,6 +59,8 @@ pub mod threads;
 pub mod view;
 pub mod voice;
 
+pub use board::{Board, BoardPoint, BoardScene, BoardShape};
+pub use breakouts::Breakouts;
 pub use calls::{CallInvite, CallJoin};
 pub use details::{MediaKind, Member};
 pub use keys::{KeyState, forget_secrets};
