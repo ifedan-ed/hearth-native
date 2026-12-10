@@ -297,7 +297,7 @@ struct CallModelTests {
         await call.followBreakouts()
         #expect(call.breakoutRoom == 2 && call.breakoutEnds != nil)
         #expect(media.log.suffix(2) == ["move sample://call-r2", #"send hearth.board {"t":"q"}"#])
-        let rect = #"{"t":"e","els":[{"id":"a","type":"rectangle","version":1,"versionNonce":3,"x":0,"y":0,"width":40,"height":20,"strokeColor":"#1e1e1e","index":"a0"}]}"#
+        let rect = ##"{"t":"e","els":[{"id":"a","type":"rectangle","version":1,"versionNonce":3,"x":0,"y":0,"width":40,"height":20,"strokeColor":"#1e1e1e","index":"a0"}]}"##
         media.received?(CallTopic.board, Array(rect.utf8), true)
         #expect(call.board?.shapes.map(\.kind) == ["rectangle"] && call.board?.shown == true)
         media.received?(CallTopic.say, Array(#"{"text":"Two minutes"}"#.utf8), true)
