@@ -30,14 +30,18 @@ impl From<core_talk::Breakouts> for BreakoutPlan {
 /// LiveKit's address and a token for one of the call's rooms.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct CallRoomTicket {
+    /// LiveKit's address.
     pub url: String,
+    /// LiveKit's token for the room.
     pub token: String,
 }
 
 /// One point of a line or stroke, on the board.
 #[derive(Debug, Clone, Copy, PartialEq, uniffi::Record)]
 pub struct BoardPoint {
+    /// Across, board units (a point's, or a shape's left edge).
     pub x: f64,
+    /// Down, board units (a point's, or a shape's top edge).
     pub y: f64,
 }
 
@@ -46,9 +50,13 @@ pub struct BoardPoint {
 pub struct BoardShape {
     /// "rectangle", "ellipse", "diamond", "line", "arrow", "freedraw", "text".
     pub kind: String,
+    /// Across, board units (a point's, or a shape's left edge).
     pub x: f64,
+    /// Down, board units (a point's, or a shape's top edge).
     pub y: f64,
+    /// Width, board units.
     pub width: f64,
+    /// Height, board units.
     pub height: f64,
     /// Turned about its centre, radians.
     pub angle: f64,
@@ -56,19 +64,27 @@ pub struct BoardShape {
     pub stroke: String,
     /// "#rrggbb", "" for none.
     pub fill: String,
+    /// The line's width, board units.
     pub stroke_width: f64,
     pub points: Vec<BoardPoint>,
+    /// A text's words ("" for other shapes).
     pub text: String,
+    /// A text's size, board units.
     pub font_size: f64,
 }
 
 /// The board: its shapes in drawing order and the box they fill.
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct BoardScene {
+    /// The shapes, in drawing order.
     pub shapes: Vec<BoardShape>,
+    /// The box the shapes fill: its left,
     pub min_x: f64,
+    /// top,
     pub min_y: f64,
+    /// right
     pub max_x: f64,
+    /// and bottom (all 0 when empty).
     pub max_y: f64,
     /// Someone in the room opened the board.
     pub shown: bool,
@@ -110,11 +126,18 @@ pub struct CallBoard {
     inner: Mutex<core_talk::Board>,
 }
 
+impl Default for CallBoard {
+    fn default() -> Self {
+        CallBoard { inner: Mutex::new(core_talk::Board::new()) }
+    }
+}
+
 #[uniffi::export]
 impl CallBoard {
+    /// An empty board.
     #[uniffi::constructor]
     pub fn new() -> Self {
-        CallBoard { inner: Mutex::new(core_talk::Board::new()) }
+        Self::default()
     }
 
     /// Takes a packet of the room's data channel on the board's topic;

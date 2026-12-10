@@ -19,7 +19,9 @@ pub const TOPIC: &str = "hearth.board";
 /// One point of a line or stroke, on the board.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct BoardPoint {
+    /// Across, board units (a point's, or a shape's left edge).
     pub x: f64,
+    /// Down, board units (a point's, or a shape's top edge).
     pub y: f64,
 }
 
@@ -29,9 +31,13 @@ pub struct BoardShape {
     /// "rectangle", "ellipse", "diamond", "line", "arrow", "freedraw",
     /// "text" (anything else is left out).
     pub kind: String,
+    /// Across, board units (a point's, or a shape's left edge).
     pub x: f64,
+    /// Down, board units (a point's, or a shape's top edge).
     pub y: f64,
+    /// Width, board units.
     pub width: f64,
+    /// Height, board units.
     pub height: f64,
     /// Turned about its centre, radians.
     pub angle: f64,
@@ -39,20 +45,28 @@ pub struct BoardShape {
     pub stroke: String,
     /// "#rrggbb", or "" for none.
     pub fill: String,
+    /// The line's width, board units.
     pub stroke_width: f64,
     /// A line's, an arrow's or a stroke's points, on the board.
     pub points: Vec<BoardPoint>,
+    /// A text's words ("" for other shapes).
     pub text: String,
+    /// A text's size, board units.
     pub font_size: f64,
 }
 
 /// The whole board: its shapes in drawing order and the box they fill.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct BoardScene {
+    /// The shapes, in drawing order.
     pub shapes: Vec<BoardShape>,
+    /// The box the shapes fill: its left,
     pub min_x: f64,
+    /// top,
     pub min_y: f64,
+    /// right
     pub max_x: f64,
+    /// and bottom (all 0 when empty).
     pub max_y: f64,
     /// Someone in the room opened the board.
     pub shown: bool,
