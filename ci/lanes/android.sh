@@ -533,10 +533,27 @@ talk_scroll() {
         | grep -E 'Total frames rendered|Janky frames:|50th percentile|90th percentile|95th percentile|99th percentile|Number Slow UI thread|Number Missed Vsync' \
         | sed "s/^ */round $round: /"
     done
+    adb exec-out screencap -p > "$shots/talk-$name-long-flung.png"
+    # The emulator's own floor, the same flings over the system's
+    # Settings (a plain native list): a software-drawn emulator's frames
+    # are slow for every app, so the chat's are read against these.
+    adb shell am force-stop com.android.settings
+    adb shell am start -W -a android.settings.SETTINGS >/dev/null
+    sleep 3
+    adb shell dumpsys gfxinfo com.android.settings reset >/dev/null
+    for _ in $(seq 20); do
+      adb shell input swipe $((sw / 2)) $((sh * 3 / 4)) $((sw / 2)) $((sh / 3)) 120; sleep 0.3
+      adb shell input swipe $((sw / 2)) $((sh / 3)) $((sw / 2)) $((sh * 3 / 4)) 120; sleep 0.3
+    done
+    sleep 1
+    adb shell dumpsys gfxinfo com.android.settings | tr -d '\r' \
+      | grep -E 'Total frames rendered|Janky frames:|50th percentile|90th percentile|95th percentile|99th percentile|Number Slow UI thread|Number Missed Vsync' \
+      | sed "s/^ */floor (Settings): /"
+    adb shell am force-stop com.android.settings
   } | tee "$out/talk-long-$name.txt"
-  adb exec-out screencap -p > "$shots/talk-$name-long-flung.png"
-  awk -v dev="$name" '/50th percentile/ { p50 = p50 " " $NF } /95th percentile/ { p95 = p95 " " $NF } /Total frames/ { n = n " " $NF }
-    END { printf "speed-talk-long-chat-frames%s; median%s; 95th%s (%s; two rounds of 20 flings in 5,000 messages; informational)\n", n, p50, p95, dev }' \
+  awk -v dev="$name" '/^floor/ && /50th percentile/ { f50 = $NF; next } /^floor/ && /95th percentile/ { f95 = $NF; next } /^floor/ { next }
+    /50th percentile/ { p50 = p50 " " $NF } /95th percentile/ { p95 = p95 " " $NF } /Total frames/ { n = n " " $NF }
+    END { printf "speed-talk-long-chat-frames%s; median%s; 95th%s; the emulator floor (Settings) median %s 95th %s (%s; two rounds of 20 flings in 5,000 messages; informational)\n", n, p50, p95, f50, f95, dev }' \
     "$out/talk-long-$name.txt" | tee -a "$out/budgets.txt"
   adb shell am force-stop $talk_pkg
   adb install -r -d "$talk_apks/debug/talk-debug.apk" >/dev/null
