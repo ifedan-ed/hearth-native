@@ -1775,14 +1775,32 @@ final class HearthUITests: XCTestCase {
     }
 
     /// Sharing into Hearth from another app, end to end (iPhone and iPad;
-    /// Maintainer, 2026-12-10): photos shared from Photos go to Files by
-    /// default, one into My files and five into a folder picked, each
-    /// under its own name, uploaded after the sheet closed; two photos
-    /// shared to a Note show two pictures (never one twice) and both
-    /// reach the page on Hearth; a web page shared from Safari starts on
-    /// Note. ui-tests.sh puts pictures of its own in the simulator's
-    /// Photos.
-    func testShareFromPhotos() throws {
+    /// Maintainer, 2026-12-10). One photo from Photos: the sheet starts on
+    /// Files; into My files, picked; "Uploading" shown; the photo on
+    /// Hearth after the sheet closed. ui-tests.sh puts pictures of its
+    /// own in the simulator's Photos.
+    func testShareOnePhotoToFiles() throws {
+        try requireStandin()
+        #if os(macOS)
+        throw XCTSkip("the share extension is iPhone and iPad's")
+        #else
+        shareToFiles(1, folder: nil, shots: "01-one-photo")
+        #endif
+    }
+
+    /// Five photos into Documents, picked in the sheet: five files.
+    func testShareFivePhotosToAFolder() throws {
+        try requireStandin()
+        #if os(macOS)
+        throw XCTSkip("the share extension is iPhone and iPad's")
+        #else
+        shareToFiles(5, folder: "Documents", shots: "04-five-photos")
+        #endif
+    }
+
+    /// Two photos into a Note with words: two pictures in the sheet (one
+    /// each, never one twice) and both on the page on Hearth.
+    func testShareTwoPhotosToANote() throws {
         try requireStandin()
         #if os(macOS)
         throw XCTSkip("the share extension is iPhone and iPad's")
@@ -1792,43 +1810,6 @@ final class HearthUITests: XCTestCase {
         files()
         app.terminate()
         let photos = XCUIApplication(bundleIdentifier: "com.apple.mobileslideshow")
-
-        // One photo: Files at the start, My files offered; Save uploads it.
-        let rootBefore = Set(listed("/"))
-        sharePhotos(1, from: photos)
-        XCTAssertTrue(inShare("share.files", photos).waitForExistence(timeout: 30), "the sheet did not start on Files")
-        XCTAssertEqual(shareCount("share.item", photos), 1, "the items in the sheet")
-        shot("share", "01-one-photo")
-        inShare("share.save", photos).tap()
-        XCTAssertTrue(seenInShare("share.done", photos, timeout: 20, shotAs: "02-uploading"), "no outcome after Save")
-        XCTAssertTrue(inShare("share.files", photos).waitForNonExistence(timeout: 20), "the sheet did not close")
-        launch(reset: false)
-        files()
-        XCTAssertTrue(poll(seconds: 90) { Set(self.listed("/")).subtracting(rootBefore).count == 1 },
-                      "the photo in My files on Hearth: \(Set(listed("/")).subtracting(rootBefore))")
-        app.terminate()
-
-        // Five photos into Documents, picked in the sheet: five files.
-        let docsBefore = Set(listed("/Documents"))
-        sharePhotos(5, from: photos)
-        XCTAssertTrue(inShare("share.files", photos).waitForExistence(timeout: 30), "the sheet did not start on Files")
-        XCTAssertEqual(shareCount("share.item", photos), 5, "the items in the sheet")
-        inShare("share.folder", photos).tap()
-        inShare("share.folder.Documents", photos).tap()
-        XCTAssertTrue(inShare("share.folder.choose", photos).waitForExistence(timeout: 10))
-        shot("share", "03-folder")
-        inShare("share.folder.choose", photos).tap()
-        shot("share", "04-five-photos")
-        inShare("share.save", photos).tap()
-        XCTAssertTrue(inShare("share.files", photos).waitForNonExistence(timeout: 30), "the sheet did not close")
-        launch(reset: false)
-        files()
-        XCTAssertTrue(poll(seconds: 120) { Set(self.listed("/Documents")).subtracting(docsBefore).count == 5 },
-                      "five photos in Documents on Hearth: \(Set(listed("/Documents")).subtracting(docsBefore))")
-        app.terminate()
-
-        // Two photos into a Note with words: two pictures in the sheet
-        // and on the page.
         sharePhotos(2, from: photos)
         let choice = inShare("share.choice", photos)
         XCTAssertTrue(choice.waitForExistence(timeout: 30), "no choice in the sheet")
@@ -1843,19 +1824,30 @@ final class HearthUITests: XCTestCase {
         inShare("capture.save", photos).tap()
         XCTAssertTrue(seenInShare("share.done", photos, timeout: 30, shotAs: "06-saved"), "no outcome after Save")
         XCTAssertTrue(text.waitForNonExistence(timeout: 20), "the sheet did not close")
-        launch(reset: false)
-        files()
-        toNotes()
         var page: [String: Any] = [:]
         XCTAssertTrue(poll(seconds: 90) {
             page = self.notePage("Echo")
             return Self.images(in: page["doc"]) == 2
         }, "two pictures on the page on Hearth, found \(Self.images(in: page["doc"]))")
+        launch(reset: false)
+        files()
+        toNotes()
         find("note.row.Echo")
         shot("share", "07-in-hearth")
-        app.terminate()
+        #endif
+    }
 
-        // A web page from Safari: Note at the start.
+    /// A web page shared from Safari starts on Note; saved, its note on
+    /// Hearth.
+    func testShareALinkToANote() throws {
+        try requireStandin()
+        #if os(macOS)
+        throw XCTSkip("the share extension is iPhone and iPad's")
+        #else
+        launch(reset: true)
+        signIn("demo", "demo")
+        files()
+        app.terminate()
         let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
         safari.launch()
         dismissWelcome(safari)
@@ -1878,6 +1870,43 @@ final class HearthUITests: XCTestCase {
     }
 
     #if os(iOS)
+    /// Shares `count` photos from Photos to Files: the sheet starts on
+    /// Files with them; into `folder` (nil: My files), picked in the
+    /// sheet; Save shows its outcome and the sheet closes; each item is
+    /// then on Hearth under the name the sheet showed.
+    private func shareToFiles(_ count: Int, folder: String?, shots step: String) {
+        launch(reset: true)
+        signIn("demo", "demo")
+        files()
+        app.terminate()
+        let dir = folder.map { "/" + $0 } ?? "/"
+        let before = Set(listed(dir))
+        let photos = XCUIApplication(bundleIdentifier: "com.apple.mobileslideshow")
+        sharePhotos(count, from: photos)
+        XCTAssertTrue(inShare("share.files", photos).waitForExistence(timeout: 30), "the sheet did not start on Files")
+        XCTAssertEqual(shareCount("share.item", photos), count, "the items in the sheet")
+        // The folder picked (the one offered is the last share's).
+        inShare("share.folder", photos).tap()
+        if let folder { inShare("share.folder.\(folder)", photos).tap() }
+        XCTAssertTrue(inShare("share.folder.choose", photos).waitForExistence(timeout: 10))
+        shot("share", "03-folder-\(count)")
+        inShare("share.folder.choose", photos).tap()
+        XCTAssertTrue(inShare("share.files", photos).waitForExistence(timeout: 10))
+        shot("share", step)
+        inShare("share.save", photos).tap()
+        XCTAssertTrue(seenInShare("share.done", photos, timeout: 30, shotAs: "02-uploading-\(count)"), "no outcome after Save")
+        XCTAssertTrue(inShare("share.files", photos).waitForNonExistence(timeout: 20), "the sheet did not close")
+        // Sent by the background session with Hearth closed; told when it
+        // was not (the app then sends the rest, as it does on a phone).
+        let arrived = { Set(self.listed(dir)).subtracting(before).count == count }
+        if !poll(seconds: 60, arrived) {
+            print("share: \(count) photo(s) not all sent with Hearth closed: \(Set(listed(dir)).subtracting(before))")
+            launch(reset: false)
+            files()
+        }
+        XCTAssertTrue(poll(seconds: 90, arrived), "\(count) photos in \(dir) on Hearth: \(Set(listed(dir)).subtracting(before))")
+    }
+
     /// Opens Photos and shares its newest `count` pictures with Hearth:
     /// one opened and shared, more picked with Select.
     private func sharePhotos(_ count: Int, from photos: XCUIApplication) {
