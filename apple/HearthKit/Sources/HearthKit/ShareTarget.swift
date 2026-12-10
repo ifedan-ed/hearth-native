@@ -134,7 +134,7 @@ public final class ShareToFiles {
         lastFolderKey = "\(Self.storePrefix)\(userId).lastFolder"
         folder = store.string(lastFolderKey) ?? "/"
         let names = ShareNames.distinct(items.map(\.name))
-        self.items = zip(items, names).map { StagedShare(file: $0.file, name: $1, kind: $0.kind) }
+        self.items = zip(items, names).map { pair in StagedShare(file: pair.0.file, name: pair.1, kind: pair.0.kind) }
     }
 
     /// The folder as the person reads it: "My files", or every folder

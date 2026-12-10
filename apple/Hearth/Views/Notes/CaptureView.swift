@@ -262,15 +262,12 @@ struct PictureThumb: View {
         }
         .frame(width: side, height: side)
         .clipShape(RoundedRectangle(cornerRadius: corner))
-        .task(id: url) {
-            let px = Int(side * scale)
-            let url = url
-            image = await Task.detached(priority: .userInitiated) { Self.thumbnail(url, px: px) }.value
-        }
+        .task(id: url) { image = await Self.thumbnail(url, px: Int(side * scale)) }
     }
 
-    /// The picture at most `px` on its longer side, turned as it was taken.
-    nonisolated static func thumbnail(_ url: URL, px: Int) -> CGImage? {
+    /// The picture at most `px` on its longer side, turned as it was
+    /// taken; made off the main thread (a nonisolated async function).
+    nonisolated static func thumbnail(_ url: URL, px: Int) async -> CGImage? {
         guard let source = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary) else {
             return nil
         }
