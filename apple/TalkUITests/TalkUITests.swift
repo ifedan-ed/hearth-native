@@ -450,7 +450,8 @@ final class TalkUITests: XCTestCase {
     private func menuButton(_ name: String) -> XCUIElement {
         let b = app.buttons[name].firstMatch
         for _ in 0..<4 where !(b.exists && b.isHittable) {
-            app.collectionViews.firstMatch.swipeUp()
+            // The menu's own list, not the chat's column under it.
+            app.collectionViews.matching(NSPredicate(format: "identifier != 'chat.column'")).firstMatch.swipeUp()
         }
         XCTAssertTrue(b.waitForExistence(timeout: 5), "\(name) is not in the menu")
         return b
@@ -574,6 +575,9 @@ final class TalkUITests: XCTestCase {
         try await Task.sleep(for: .milliseconds(600))
         shot("standard", "03-copilot")
 
+        // Back to the foot, which the column then keeps: the lines to come
+        // are made only once they are on screen.
+        for _ in 0..<3 { app.swipeUp() }
         _ = try await standin("/standin/talk/bots", body: ["name": "Team"])
         XCTAssertTrue(labelled("Copilot is not available right now.").waitForExistence(timeout: 30), "the server's lines")
         XCTAssertTrue(labelled("Hello from the front desk").exists, "a guest's line")
@@ -848,10 +852,12 @@ final class TalkUITests: XCTestCase {
             guard e.exists else { return false }
             return e.frame.minY > screen.height * 0.18 && e.frame.minY < screen.height * 0.8
         }
-        for _ in 0..<20 where !shown() {
+        for step in 0..<30 where !shown() {
             // Towards `e` when it is made but off its place (above the
-            // bars or below the fold), else the way asked.
-            let older = e.exists ? e.frame.minY <= screen.height * 0.18 : down
+            // bars or below the fold), else the way asked, and the other
+            // way after a dozen drags (the column was already at that end:
+            // a swipe that lowered the keyboard can carry it to its top).
+            let older = e.exists ? e.frame.minY <= screen.height * 0.18 : (step < 12) == down
             // A short, slow drag: the rows come by one screen's third.
             let from = column.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: older ? 0.4 : 0.6))
             let to = column.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: older ? 0.6 : 0.4))
