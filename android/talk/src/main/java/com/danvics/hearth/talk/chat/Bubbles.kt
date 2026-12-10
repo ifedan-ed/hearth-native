@@ -330,8 +330,9 @@ private fun nameColour(name: String): Color = talkColours.tones[Math.floorMod(Lo
 /**
  * The bubble around [content]: its tint, the tail at the run's foot, in a
  * group the sender's name at the run's head, the quote of a reply at its
- * top ([quoted]). As wide as its widest line (IntrinsicSize.Max): the
- * quote and whatever else fills the width follow the words.
+ * top ([quoted]). As wide as its widest line (IntrinsicSize.Max when
+ * something in it fills the width: the quote and the rest follow the
+ * words).
  */
 @Composable
 private fun Bubble(
@@ -341,8 +342,13 @@ private fun Bubble(
 ) {
     val m = item.message
     val c = talkColours
+    // Words alone (no quote, code, table, rule or card to stretch to the
+    // words' width) wrap to their own width without asking the children
+    // their intrinsic widths first: that asking lays every line out twice,
+    // the cost of each bubble coming into view.
+    val wordsOnly = m.replyTo == null && m.body is Body.Text && item.blocks.isNotEmpty() && item.blocks.all { it.endsInWords }
     Column(
-        Modifier.widthIn(min = minWidth, max = LocalBubbleMax.current).width(IntrinsicSize.Max)
+        Modifier.widthIn(min = minWidth, max = LocalBubbleMax.current).then(if (wordsOnly) Modifier else Modifier.width(IntrinsicSize.Max))
             // Filled, not clipped: a clip to a path is drawn through a
             // layer of its own for every bubble on screen, every frame.
             .background(if (m.own) c.own else c.other, BubbleShape(m.own, item.last)).then(click)
