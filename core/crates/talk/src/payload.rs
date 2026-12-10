@@ -536,7 +536,9 @@ impl Body {
     pub fn plain_line(&self) -> String {
         match self {
             Body::Text { text } => crate::oneline::plain(text),
-            Body::Photo { caption, .. } | Body::Video { caption, .. } | Body::File { caption, .. } if !caption.is_empty() => {
+            Body::Photo { caption, .. } | Body::Video { caption, .. } | Body::File { caption, .. }
+                if !caption.is_empty() =>
+            {
                 crate::oneline::plain(caption)
             }
             other => other.line(),

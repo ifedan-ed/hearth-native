@@ -196,7 +196,11 @@ fn block_start(l: &str) -> usize {
             Some(b'>') => i + 1,
             Some(b'#') if hashes <= 6 && blank(i + hashes) => i + hashes + 1,
             Some(b'-' | b'+' | b'*') if blank(i + 1) => i + 2,
-            Some(_) if (1..=9).contains(&digits) && matches!(b.get(i + digits), Some(b'.' | b')')) && blank(i + digits + 1) => {
+            Some(_)
+                if (1..=9).contains(&digits)
+                    && matches!(b.get(i + digits), Some(b'.' | b')'))
+                    && blank(i + digits + 1) =>
+            {
                 i + digits + 2
             }
             _ => break,
@@ -206,7 +210,10 @@ fn block_start(l: &str) -> usize {
             i += 1;
         }
     }
-    if b.get(i) == Some(&b'[') && matches!(b.get(i + 1), Some(b' ' | b'x' | b'X')) && b.get(i + 2) == Some(&b']') && blank(i + 3)
+    if b.get(i) == Some(&b'[')
+        && matches!(b.get(i + 1), Some(b' ' | b'x' | b'X'))
+        && b.get(i + 2) == Some(&b']')
+        && blank(i + 3)
     {
         i += 4;
     }

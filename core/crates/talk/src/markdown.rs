@@ -55,7 +55,11 @@ pub struct Span {
 
 impl Span {
     fn same_style(&self, o: &Span) -> bool {
-        self.bold == o.bold && self.italic == o.italic && self.code == o.code && self.strike == o.strike && self.link == o.link
+        self.bold == o.bold
+            && self.italic == o.italic
+            && self.code == o.code
+            && self.strike == o.strike
+            && self.link == o.link
     }
 }
 
@@ -130,14 +134,15 @@ pub fn has_marks(text: &str) -> bool {
         match c {
             // "<" and characters with no space up to ">".
             b'<' => {
-                let run = b[i + 1..].iter().take_while(|c| !c.is_ascii_whitespace()).collect::<Vec<_>>();
-                if run.iter().skip(1).any(|c| **c == b'>') {
+                let mut run = b[i + 1..].iter().take_while(|c| !c.is_ascii_whitespace());
+                if run.next().is_some() && run.any(|c| *c == b'>') {
                     return true;
                 }
             }
             // A character reference: "&name;", "&#169;".
             b'&' => {
-                let n = b[i + 1..].iter().take_while(|c| c.is_ascii_alphanumeric() || **c == b'#' || **c == b'_').count();
+                let n =
+                    b[i + 1..].iter().take_while(|c| c.is_ascii_alphanumeric() || **c == b'#' || **c == b'_').count();
                 if n > 0 && b.get(i + 1 + n) == Some(&b';') {
                     return true;
                 }
@@ -166,10 +171,8 @@ pub fn blocks(text: &str) -> Vec<Block> {
     }
     if !has_marks(text) {
         // No reader: the words as typed, their addresses links.
-        let spans = links::parts(text)
-            .into_iter()
-            .map(|p| Span { text: p.text, link: p.link, ..Default::default() })
-            .collect();
+        let spans =
+            links::parts(text).into_iter().map(|p| Span { text: p.text, link: p.link, ..Default::default() }).collect();
         return vec![Block { spans, ..Default::default() }];
     }
     let (source, bare) = set_links_aside(text);
@@ -210,7 +213,9 @@ fn stands_for(c: char) -> Option<usize> {
 /// (`https://example.org/__init__/` is whole), and a stand-in found in a
 /// link's own words, in code or in an address comes back as it was typed.
 /// An address in angle brackets is the reader's own autolink, left as it
-/// is. A text that already holds a stand-in's character keeps its bare
+/// is, and an address ends where a written link's words do (`](`), so the
+/// words and the address of `[see https://a.example](https://b.example)`
+/// are two. A text that already holds a stand-in's character keeps its bare
 /// addresses as words.
 fn set_links_aside(text: &str) -> (String, Vec<Bare>) {
     if text.chars().any(|c| stands_for(c).is_some()) {
@@ -219,7 +224,7 @@ fn set_links_aside(text: &str) -> (String, Vec<Bare>) {
     let mut out = String::with_capacity(text.len());
     let mut bare = Vec::new();
     let mut from = 0;
-    for (range, link) in links::spots(text) {
+    for (range, link) in links::spots_in_markdown(text) {
         let angled = text[..range.start].ends_with('<');
         let Some(stand_in) = char::from_u32(STAND_IN + bare.len() as u32).filter(|_| !angled && bare.len() < STAND_INS)
         else {
@@ -254,7 +259,7 @@ fn defuse(source: &str) -> String {
             out.push('\n');
         }
         let start = content_start(line);
-        let content = start.map(|s| &line[s.at..]).unwrap_or("");
+        let content = start.as_ref().map_or("", |s| &line[s.at..]);
         if let Some((mark, len)) = fence {
             let run = content.bytes().take_while(|c| *c == mark).count();
             if run >= len && content[run..].trim().is_empty() {
@@ -720,8 +725,11 @@ mod tests {
     /// A span as the shared cases write it: its text, a letter for each
     /// style it has, and its link's address.
     fn span_json(s: &Span) -> Value {
-        let style: String =
-            [(s.bold, 'b'), (s.italic, 'i'), (s.code, 'c'), (s.strike, 's')].iter().filter(|(on, _)| *on).map(|(_, c)| c).collect();
+        let style: String = [(s.bold, 'b'), (s.italic, 'i'), (s.code, 'c'), (s.strike, 's')]
+            .iter()
+            .filter(|(on, _)| *on)
+            .map(|(_, c)| c)
+            .collect();
         let mut v = json!({ "t": s.text });
         if !style.is_empty() {
             v["s"] = json!(style);
@@ -761,7 +769,11 @@ mod tests {
             v["quote"] = json!(b.quote);
         }
         if !b.rows.is_empty() {
-            v["rows"] = b.rows.iter().map(|r| r.iter().map(|c| c.iter().map(span_json).collect::<Value>()).collect::<Value>()).collect();
+            v["rows"] = b
+                .rows
+                .iter()
+                .map(|r| r.iter().map(|c| c.iter().map(span_json).collect::<Value>()).collect::<Value>())
+                .collect();
             v["aligns"] = b
                 .aligns
                 .iter()
@@ -796,12 +808,36 @@ mod tests {
 
     #[test]
     fn which_messages_the_reader_sees() {
-        for plain in ["See you at 6 then", "a < b and b > a", "R&D done; ok", "3.5 kg, 10:30", "#hashtag and 1.5", "two\n\nparagraphs"] {
+        for plain in [
+            "See you at 6 then",
+            "a < b and b > a",
+            "R&D done; ok",
+            "3.5 kg, 10:30",
+            "#hashtag and 1.5",
+            "two\n\nparagraphs",
+        ] {
             assert!(!has_marks(plain), "{plain}");
         }
         for marked in [
-            "a *b*", "snake_case", "~x~", "`c`", "a | b", "\\*", "[w](x)", "<b>", "&amp;", "&#169;", "- item", "+ item", "> quote",
-            "# Title", "1. one", "2) two", "\tcode", "    code", "  - nested",
+            "a *b*",
+            "snake_case",
+            "~x~",
+            "`c`",
+            "a | b",
+            "\\*",
+            "[w](x)",
+            "<b>",
+            "&amp;",
+            "&#169;",
+            "- item",
+            "+ item",
+            "> quote",
+            "# Title",
+            "1. one",
+            "2) two",
+            "\tcode",
+            "    code",
+            "  - nested",
         ] {
             assert!(has_marks(marked), "{marked}");
         }
@@ -822,7 +858,10 @@ mod tests {
     fn a_message_without_marks_is_one_paragraph_as_typed() {
         let b = blocks("Hello\n\n\nsee https://example.org/a.\nbye");
         assert_eq!(b.len(), 1);
-        assert_eq!(b[0].spans.iter().map(|s| s.text.as_str()).collect::<String>(), "Hello\n\n\nsee https://example.org/a.\nbye");
+        assert_eq!(
+            b[0].spans.iter().map(|s| s.text.as_str()).collect::<String>(),
+            "Hello\n\n\nsee https://example.org/a.\nbye"
+        );
         assert_eq!(b[0].spans[1].link.as_ref().unwrap().address, "https://example.org/a");
         assert!(blocks("").is_empty());
     }

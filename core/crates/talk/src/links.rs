@@ -89,6 +89,18 @@ pub fn parts(text: &str) -> Vec<Part> {
 /// opens. The Markdown reader ([`crate::markdown`]) sets these ranges
 /// aside before it reads the marks, so no mark is read inside an address.
 pub(crate) fn spots(text: &str) -> Vec<(std::ops::Range<usize>, Link)> {
+    spots_by(text, false)
+}
+
+/// [`spots`] in a text that is read as Markdown: an address also ends
+/// where a written link's words end (`](`), so that the address inside
+/// `[words https://a.example](https://b.example)` is not read on into
+/// the link's own.
+pub(crate) fn spots_in_markdown(text: &str) -> Vec<(std::ops::Range<usize>, Link)> {
+    spots_by(text, true)
+}
+
+fn spots_by(text: &str, markdown: bool) -> Vec<(std::ops::Range<usize>, Link)> {
     let mut out = Vec::new();
     let mut at = 0;
     let mut before: Option<char> = None;
@@ -97,7 +109,7 @@ pub(crate) fn spots(text: &str) -> Vec<(std::ops::Range<usize>, Link)> {
         // A link starts a word, as the web's `\b` reads one (ASCII letters,
         // digits and the underscore): "xhttp://" and "a_www." are not links.
         let starts_word = before.is_none_or(|c| !c.is_ascii_alphanumeric() && c != '_');
-        if starts_word && let Some((written, link)) = link_at(rest) {
+        if starts_word && let Some((written, link)) = link_at(rest, markdown) {
             out.push((at..at + written.len(), link));
             at += written.len();
             before = written.chars().next_back();
@@ -111,14 +123,14 @@ pub(crate) fn spots(text: &str) -> Vec<(std::ops::Range<usize>, Link)> {
 }
 
 /// The link `rest` starts with: its text as written and what it opens.
-fn link_at(rest: &str) -> Option<(&str, Link)> {
+fn link_at(rest: &str, markdown: bool) -> Option<(&str, Link)> {
     let (start, kind) = STARTS
         .iter()
         .find(|(s, _)| rest.len() >= s.len() && rest.as_bytes()[..s.len()].eq_ignore_ascii_case(s.as_bytes()))?;
     let body = &rest[start.len()..];
     let end = match kind {
         Kind::Phone => body.find(|c: char| !(c.is_ascii_digit() || "+-.()".contains(c))).unwrap_or(body.len()),
-        _ => address_end(body),
+        _ => address_end(body, markdown),
     };
     let body = body[..end].trim_end_matches(TRAILING);
     let written = &rest[..start.len() + body.len()];
@@ -148,12 +160,14 @@ fn link_at(rest: &str) -> Option<(&str, Link)> {
 }
 
 /// Where an address ends in `body`: at white space, an angle bracket, or
-/// a closing bracket it did not open.
-fn address_end(body: &str) -> usize {
+/// a closing bracket it did not open; in Markdown also at `](`, the end
+/// of a written link's words.
+fn address_end(body: &str, markdown: bool) -> usize {
     let mut open = 0usize;
     for (i, c) in body.char_indices() {
         match c {
             c if c.is_whitespace() || c.is_control() || c == '<' || c == '>' => return i,
+            ']' if markdown && body[i + 1..].starts_with('(') => return i,
             '(' => open += 1,
             ')' if open == 0 => return i,
             ')' => open -= 1,

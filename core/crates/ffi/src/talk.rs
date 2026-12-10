@@ -799,7 +799,9 @@ fn md_block(b: core_talk::markdown::Block) -> TalkMdBlock {
         rows: b
             .rows
             .into_iter()
-            .map(|r| TalkMdRow { cells: r.into_iter().map(|c| TalkMdCell { spans: c.into_iter().map(md_span).collect() }).collect() })
+            .map(|r| TalkMdRow {
+                cells: r.into_iter().map(|c| TalkMdCell { spans: c.into_iter().map(md_span).collect() }).collect(),
+            })
             .collect(),
         aligns: b
             .aligns
