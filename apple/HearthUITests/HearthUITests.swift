@@ -1707,10 +1707,11 @@ final class HearthUITests: XCTestCase {
         signIn("demo", "demo")
         files()
 
-        // Words and a picture, offline: in Quick Notes at once.
+        // Words and a picture, offline, from Files' New: in Quick Notes at
+        // once.
         _ = standinCall("POST", "/standin/network", #"{"up":false}"#)
-        toNotes()
-        tap("notes.capture")
+        tap("new.menu")
+        choose("new.capture", "Quick capture")
         wait("capture.sheet")
         // The tools stay above the keyboard at every text size.
         #if os(iOS)
@@ -1726,14 +1727,12 @@ final class HearthUITests: XCTestCase {
         tap("capture.save")
         _ = standinCall("POST", "/standin/network", #"{"up":true}"#)
 
-        // A link, from Files' New this time: its page's title becomes the
-        // note's.
-        toFiles()
-        tap("new.menu")
-        choose("new.capture", "Quick capture")
+        // A link, from Notes' own Quick capture this time: its page's
+        // title becomes the note's.
+        toNotes()
+        tap("notes.capture")
         type("capture.text", "\(env["HN_STANDIN_ORIGIN"] ?? "")/standin/link")
         tap("capture.save")
-        toNotes()
         find("note.row.Measure the hall cupboard")
         find("note.row.Autumn walk in the hills")
         shot("capture", "03-listed")
