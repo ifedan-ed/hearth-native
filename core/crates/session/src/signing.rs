@@ -202,6 +202,12 @@ impl Session {
     /// Signs the file `file_id` in `place` with the saved signature `mark`
     /// (none: the default one) and `with`'s certificate, replacing the file
     /// (it stays as a version on Hearth).
+    ///
+    /// `name_date` is the web's "Show name and date on the signature": off,
+    /// a certificate signature's box shows the picture alone, with no
+    /// "Digitally signed by" and date beside it; the certificate and the
+    /// signing time stay in the signature, where a reader's signature panel
+    /// shows them. It does nothing for a picture alone (no words drawn).
     pub async fn sign_pdf(
         &self,
         file_id: i64,
@@ -209,6 +215,7 @@ impl Session {
         mark: Option<i64>,
         with: SignWith,
         reason: &str,
+        name_date: bool,
     ) -> Result<Signed, Error> {
         let certificate = match with {
             SignWith::Picture => "none",
@@ -222,6 +229,8 @@ impl Session {
             mark_id: mark,
             certificate: certificate.into(),
             reason: (!reason.is_empty()).then(|| reason.to_owned()),
+            // Sent only when off, so the request reads as before otherwise.
+            hide_details: (!name_date && with != SignWith::Picture).then_some(true),
             copy: None,
         };
         let r = self.api.signing_sign(&body).await;

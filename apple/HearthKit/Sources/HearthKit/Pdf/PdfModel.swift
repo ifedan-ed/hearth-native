@@ -363,14 +363,17 @@ public final class PdfModel: Identifiable {
     /// picture drawn there. What the PDF's settings refuse is said first,
     /// and nothing is sent; else the edits go first, then Hearth signs,
     /// then the signed file is shown. Answers the level reached, or nil.
-    public func sign(at place: SignPlace, signature: Int64, with: SignWith) async -> String? {
+    /// `nameDate` off leaves the name and date off a certificate
+    /// signature's box (the picture alone; the certificate and time stay
+    /// in the signature).
+    public func sign(at place: SignPlace, signature: Int64, with: SignWith, nameDate: Bool = true) async -> String? {
         if let refusal = await signRefusal(inField: place.field != nil, with: with) {
             notice = refusal
             return nil
         }
         let upload = await save()
         do {
-            let signed = try await core.signPdf(path: entry.path, upload: upload, place: place, signature: signature, with: with, reason: "")
+            let signed = try await core.signPdf(path: entry.path, upload: upload, place: place, signature: signature, with: with, reason: "", nameDate: nameDate)
             local = signed.local
             let password = password
             let doc = try await Task.detached { try PdfDocument.open(path: signed.local, password: password) }.value

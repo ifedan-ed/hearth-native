@@ -914,6 +914,9 @@ final class HearthUITests: XCTestCase {
         tap("pdf.sign.use")
         wait("pdf.sign.bar")
         element("pdf.pages").coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.7)).tap()
+        // A certificate signature (the stand-in's Hearth one): "Show name
+        // and date" is offered.
+        wait("pdf.sign.nameDate")
         shot("pdf", "08-sign-place")
         tap("pdf.sign.go")
         XCTAssertTrue(poll(seconds: 30) { !element("pdf.sign.bar").exists }, "not signed")
