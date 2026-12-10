@@ -370,7 +370,8 @@ as everywhere, the values below are Hearth's blue):
 | Time in a bubble | the bubble's text at 58% (own), 50% (others') | the same |
 | Ticks | sent: the time's colour; read: the accent | read: white |
 | A member's name at a run's head (groups) | their initials' own colour (the table's last row) | the same |
-| Quote, card and code inside a bubble | a wash: black at 6 to 7%; a quote's and a card's bar and name in the accent | white at 6 to 7%; the bar and name in white on one's own bubble, the accent on others' |
+| Quote and card inside a bubble | the bar and the name in the accent, on a wash of the accent at 12% | the bar and name in white on one's own bubble (the accent on others'), on a wash of the same at 12% |
+| Code inside a bubble | a wash: black at 6 to 7% | white at 6 to 7% |
 | Hairlines in a bubble (a rule, a table) | black at 16% | white at 16% |
 | Day's pill | black at 7%, its words #3c3c43 at 75% | white at 7%, #ebebf5 at 75% |
 | Voice note | play: an accent disc with a white glyph; bars the text at 30% (own) / #b4bcc6, played the accent | bars white at 30% / #5d6470, played white (own) / the accent |

@@ -1,7 +1,6 @@
 package com.danvics.hearth.talk
 
 import android.content.Intent
-import android.os.ParcelFileDescriptor
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
@@ -29,8 +28,8 @@ import org.junit.runner.RunWith
  * tail at the foot, a day's pill, a reply's quote, a card, a call, the
  * pinned bar, and Markdown: a heading, a numbered list, tasks, struck
  * words, a quote, a link, a table, code with Copy code), a picture of
- * each part of it; and a chat of 5,000 messages, flung through with the
- * system's own count of the frames it drew.
+ * each part of it; and a chat of 5,000 messages, opened and flung back
+ * through.
  */
 @OptIn(ExperimentalTestApi::class)
 @RunWith(AndroidJUnit4::class)
@@ -54,7 +53,7 @@ class BubblesTest {
             compose.until("row:Grace Bello")
             compose.onNodeWithTag("chat-list").performScrollToNode(hasTestTag("row:Weekend trip"))
             // The list's row: the name, two lines of the last message.
-            compose.onNodeWithTag("preview:Weekend trip").assertExists()
+            assertEquals("the row's two lines of the last message", 1, count("preview:Weekend trip"))
             Shots.shot("bubbles-list")
             compose.onNodeWithTag("row:Weekend trip").performClick()
             compose.until("messages")
@@ -100,47 +99,36 @@ class BubblesTest {
 
     /**
      * A chat of 5,000 messages opens at its newest, and flinging back
-     * through its history draws its frames in time: the system's frame
-     * statistics over the flings (dumpsys gfxinfo) go to long-<run>.txt
-     * beside the pictures.
+     * through its history reads older pages in. (How smoothly is measured
+     * by the lane, in real time: ci/lanes/android.sh, talk_scroll. Here
+     * the frames follow the test's own clock.)
      */
     @Test
-    fun aLongChatScrolls() {
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        val ctx = instrumentation.targetContext
+    fun aLongChatOpensAndPagesBack() {
+        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
         val launch = Intent(ctx, TalkActivity::class.java).putExtra("hearth.talk.samples", true).putExtra("hearth.talk.samples.long", 5000)
         ActivityScenario.launch<TalkActivity>(launch).use { Shots.guard("long") {
             compose.until("row:Kemi Alabi")
             val tapped = System.nanoTime()
             compose.onNodeWithTag("row:Kemi Alabi").performClick()
             compose.until("msg:long-4999")
-            val openedMs = (System.nanoTime() - tapped) / 1_000_000
+            Shots.note("long", "messages 5000; opened in ${(System.nanoTime() - tapped) / 1_000_000} ms")
             Shots.shot("long-newest")
-            shell("dumpsys gfxinfo ${ctx.packageName} reset")
-            val started = System.nanoTime()
             repeat(FLINGS) {
                 compose.onNodeWithTag("messages").performTouchInput { swipeDown(durationMillis = 120) }
                 compose.waitForIdle()
             }
-            val flungMs = (System.nanoTime() - started) / 1_000_000
-            val stats = shell("dumpsys gfxinfo ${ctx.packageName}")
             Shots.shot("long-history")
             assertEquals("the newest message is far below", 0, compose.onAllNodesWithTag("msg:long-4999").fetchSemanticsNodes().size)
-            val kept = stats.lineSequence().map { it.trim() }.filter { line -> FIGURES.any { line.startsWith(it) } }.toList()
-            assertTrue("the system counted the frames: $kept", kept.any { it.startsWith("Total frames rendered") })
-            Shots.note("long", "messages 5000; opened in $openedMs ms; $FLINGS flings in $flungMs ms")
-            kept.forEach { Shots.note("long", it) }
+            // Older pages came: a message from before the first 50 is in the column.
+            val tag = androidx.compose.ui.semantics.SemanticsProperties.TestTag
+            val lines = androidx.compose.ui.test.SemanticsMatcher("a line of the long chat") { tag in it.config && it.config[tag].startsWith("msg:long-") }
+            val oldest = compose.onAllNodes(lines).fetchSemanticsNodes().mapNotNull { it.config[tag].removePrefix("msg:long-").toIntOrNull() }.minOrNull()
+            assertTrue("flinging read older pages (oldest on screen: $oldest)", oldest != null && oldest < 4950)
         } }
     }
 
-    /** A shell command's output, as the test runner's shell runs it. */
-    private fun shell(command: String): String =
-        ParcelFileDescriptor.AutoCloseInputStream(InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(command))
-            .use { it.readBytes().toString(Charsets.UTF_8) }
-
     private companion object {
         const val FLINGS = 30
-        /** The lines of gfxinfo's summary that are kept. */
-        val FIGURES = listOf("Total frames rendered", "Janky frames", "50th percentile", "90th percentile", "95th percentile", "99th percentile", "Number Slow UI thread", "Number Missed Vsync")
     }
 }

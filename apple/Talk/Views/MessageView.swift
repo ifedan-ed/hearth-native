@@ -321,7 +321,8 @@ struct QuoteView: View {
         .padding(.trailing, 8)
         .padding(.vertical, 5)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(own ? TalkTheme.quoteOwn : TalkTheme.quoteOther)
+        // A wash of the bar's own colour, so the quote reads as part of the bubble.
+        .background(mark.opacity(0.12))
         .overlay(alignment: .leading) { Rectangle().fill(mark).frame(width: 3) }
         .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
         .accessibilityElement(children: .combine)
@@ -362,13 +363,13 @@ struct CardView: View {
                 HearthIcon(name: Self.icon(kind), size: thumb * 0.5)
                     .foregroundStyle(mark)
                     .frame(width: thumb, height: thumb)
-                    .background(own ? TalkTheme.quoteOwn : TalkTheme.quoteOther, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .background(mark.opacity(0.12), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             }
             .padding(.leading, 11)
             .padding(.trailing, 8)
             .padding(.vertical, 7)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(own ? TalkTheme.quoteOwn : TalkTheme.quoteOther)
+            .background(mark.opacity(0.12))
             .overlay(alignment: .leading) { Rectangle().fill(mark).frame(width: 3) }
             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             .contentShape(Rectangle())

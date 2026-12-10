@@ -429,7 +429,7 @@ private fun CardBubble(item: ChatItem.Bubble, card: Body.Card, time: String, act
     val c = talkColours
     val ink = if (m.own) c.ownText else c.otherText
     val mark = if (m.own) c.ownMark else c.accent
-    val wash = if (m.own) c.quoteOwn else c.quoteOther
+    val wash = mark.copy(alpha = 0.12f)
     Bubble(item, actions, click, "bubble:${m.key}", padding = PaddingValues(6.dp), minWidth = 220.dp) {
         Row(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(wash)
@@ -531,7 +531,8 @@ private fun Quote(name: String, text: String, quoted: Message?, own: Boolean, ac
     val c = talkColours
     val mark = if (own) c.ownMark else c.accent
     Row(
-        Modifier.fillMaxWidth().padding(bottom = 5.dp).clip(RoundedCornerShape(7.dp)).background(if (own) c.quoteOwn else c.quoteOther)
+        // A wash of the bar's own colour, so the quote reads as part of the bubble.
+        Modifier.fillMaxWidth().padding(bottom = 5.dp).clip(RoundedCornerShape(7.dp)).background(mark.copy(alpha = 0.12f))
             .startBar(mark).testTag("quote"),
         verticalAlignment = Alignment.CenterVertically,
     ) {

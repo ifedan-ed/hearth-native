@@ -493,6 +493,52 @@ talk_tests() {
     use_runner=$talk_runner instrument "talk-$name-$m"
   done
   mode light
+  talk_scroll "$name"
+}
+
+# talk_scroll NAME: how a chat of 5,000 messages scrolls (the samples'
+# long chat), on the benchmark build (not debuggable, compiled as
+# installed) started plainly and flung by the system's own touches, in
+# real time: the open, then 40 flings back through its history, older
+# pages of 50 read on the way. The system's frame statistics over the
+# flings go to talk-long-NAME.txt and budgets.txt. Informational: an
+# emulator draws in software, so its frame times are not a phone's; a
+# column that built every row, or laid out anew each frame, shows as
+# times that grow with each fling. (Under the UI tests the frames follow
+# the test's own clock, so nothing can be read from them there.)
+talk_scroll() {
+  local name=$1
+  step "talk long chat ($name)"
+  adb install -r -d "$talk_apks/benchmark/talk-benchmark.apk" >/dev/null
+  adb shell cmd package compile -f -m speed-profile $talk_pkg >/dev/null
+  adb shell am force-stop $talk_pkg
+  adb shell am start -W -n $talk_pkg/.app.TalkActivity --ez hearth.talk.samples true --ei hearth.talk.samples.long 5000 >/dev/null
+  sleep 5
+  local size sw sh
+  size=$(adb shell wm size | tr -d '\r' | sed -n 's/.*: \([0-9]*\)x\([0-9]*\)$/\1 \2/p' | tail -1)
+  read -r sw sh <<<"$size"
+  if ! tap "Kemi Alabi"; then failed+=("talk-long-$name"); adb install -r -d "$talk_apks/debug/talk-debug.apk" >/dev/null; return 0; fi
+  sleep 4
+  adb exec-out screencap -p > "$shots/talk-$name-long-open.png"
+  {
+    echo "messages 5000; 40 flings towards older messages; benchmark build"
+    # Two rounds of 20 flings, each with its own statistics: the second
+    # starts some 1,000 messages in.
+    for round in 1 2; do
+      adb shell dumpsys gfxinfo $talk_pkg reset >/dev/null
+      for _ in $(seq 20); do adb shell input swipe $((sw / 2)) $((sh / 3)) $((sw / 2)) $((sh * 3 / 4)) 120; sleep 0.6; done
+      sleep 1
+      adb shell dumpsys gfxinfo $talk_pkg | tr -d '\r' \
+        | grep -E 'Total frames rendered|Janky frames:|50th percentile|90th percentile|95th percentile|99th percentile|Number Slow UI thread|Number Missed Vsync' \
+        | sed "s/^ */round $round: /"
+    done
+  } | tee "$out/talk-long-$name.txt"
+  adb exec-out screencap -p > "$shots/talk-$name-long-flung.png"
+  awk -v dev="$name" '/50th percentile/ { p50 = p50 " " $NF } /95th percentile/ { p95 = p95 " " $NF } /Total frames/ { n = n " " $NF }
+    END { printf "speed-talk-long-chat-frames%s; median%s; 95th%s (%s; two rounds of 20 flings in 5,000 messages; informational)\n", n, p50, p95, dev }' \
+    "$out/talk-long-$name.txt" | tee -a "$out/budgets.txt"
+  adb shell am force-stop $talk_pkg
+  adb install -r -d "$talk_apks/debug/talk-debug.apk" >/dev/null
 }
 
 # Milliseconds from am start's "Fully drawn ... +1s23ms" line.
