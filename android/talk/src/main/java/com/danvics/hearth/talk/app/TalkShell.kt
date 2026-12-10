@@ -36,6 +36,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -191,7 +193,16 @@ private fun Shell(parts: TalkParts, server: String, locked: Boolean, onSignOut: 
         }
         val bar = PaddingValues(bottom = 80.dp)
         Row(Modifier.fillMaxSize()) {
-            Box(Modifier.then(if (wide) Modifier.width(380.dp) else Modifier.weight(1f)).fillMaxHeight()) {
+            // Beside a chat, the list is drawn into a layer of its own and
+            // kept: scrolling the chat redraws the chat alone, not the
+            // list's pictures every frame (measured: the drawing, not the
+            // layout, was the tablet's cost).
+            Box(
+                Modifier.then(
+                    if (wide) Modifier.width(380.dp).graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+                    else Modifier.weight(1f),
+                ).fillMaxHeight(),
+            ) {
                 when (place) {
                     Place.Chats -> ChatListScreen(list, parts.accountName, parts.accountPicture, pictures, open, { open = it.id }, { place = Place.Settings }, bar)
                     Place.Calls -> CallsScreen(list, pictures, bar, { r, video -> startCall(r.id, r.name, video) }) { r ->
