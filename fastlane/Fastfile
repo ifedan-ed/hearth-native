@@ -335,7 +335,9 @@ platform :ios do
       app_identifier: app.fetch(:package),
       platform: "ios",
       app_version: version,
-      languages: ["en-US"],
+      # Each language the app's listing holds (Hearth Talk's primary one,
+      # chosen in App Store Connect, is en-GB).
+      languages: Dir.children(File.join(ROOT, "fastlane", "metadata#{own}")).select { |d| d =~ /\A[a-z]{2}-[A-Z]{2}\z/ }.sort,
       metadata_path: File.join(ROOT, "fastlane", "metadata#{own}"),
       screenshots_path: File.join(ROOT, "fastlane", "screenshots#{own}"),
       app_rating_config_path: File.join(ROOT, "fastlane", "rating_config.json"),
