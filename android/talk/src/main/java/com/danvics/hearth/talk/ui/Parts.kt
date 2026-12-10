@@ -113,7 +113,9 @@ fun Avatar(name: String, size: Dp, pictureKey: String?, load: suspend () -> Stri
     val shape = Modifier.size(size).clip(CircleShape)
     val letters: @Composable () -> Unit = {
         Box(shape.background(fill), contentAlignment = Alignment.Center) {
-            Text(initials(name), color = ink, fontSize = (size.value * 0.36f).sp, fontWeight = FontWeight.SemiBold)
+            // The letters keep their share of the circle at every text
+            // size (in sp they outgrew a small one at the largest).
+            Text(initials(name), color = ink, fontSize = with(LocalDensity.current) { (size * 0.36f).toSp() }, fontWeight = FontWeight.SemiBold)
         }
     }
     Box(modifier) {
