@@ -530,6 +530,19 @@ impl Body {
         }
     }
 
+    /// [`Body::line`] as the chat list, a quote and the pinned bar show
+    /// it: what a person wrote (words, a caption) without its Markdown
+    /// marks ([`crate::oneline`]); a file's name and the rest as they are.
+    pub fn plain_line(&self) -> String {
+        match self {
+            Body::Text { text } => crate::oneline::plain(text),
+            Body::Photo { caption, .. } | Body::Video { caption, .. } | Body::File { caption, .. } if !caption.is_empty() => {
+                crate::oneline::plain(caption)
+            }
+            other => other.line(),
+        }
+    }
+
     /// The attachment it carries, if any.
     pub fn media(&self) -> Option<&Media> {
         match self {

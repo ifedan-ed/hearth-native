@@ -159,7 +159,7 @@ struct ChatRowView: View {
                         Spacer(minLength: 0)
                         marks
                     }
-                    RowLineView(line: row.line, lines: 2)
+                    RowLineView(line: row.line, lines: 2, reserves: false)
                 }
             } else {
                 HStack(spacing: 14) {
@@ -170,8 +170,10 @@ struct ChatRowView: View {
                             Spacer(minLength: 4)
                             time
                         }
-                        HStack(spacing: 8) {
-                            RowLineView(line: row.line, lines: 1)
+                        // Two muted lines of the last message, always two
+                        // lines' room, so every row is one height.
+                        HStack(alignment: .top, spacing: 8) {
+                            RowLineView(line: row.line, lines: 2, reserves: true)
                             Spacer(minLength: 0)
                             marks
                         }
@@ -220,8 +222,10 @@ struct ChatRowView: View {
 /// its sender (groups), its kind's icon and one's own ticks.
 struct RowLineView: View {
     let line: RowLine
-    /// At most this many lines (two at the accessibility sizes).
+    /// At most this many lines.
     let lines: Int
+    /// Room for all of them is kept when the words take fewer.
+    let reserves: Bool
     @Environment(\.colours) private var colours
     /// The kind's icon follows the text size (twice at most).
     @ScaledMetric(relativeTo: .callout) private var scaledIcon: CGFloat = 18
@@ -233,9 +237,9 @@ struct RowLineView: View {
             Text(words)
                 .font(.callout)
                 .foregroundStyle(Color(colours.accent))
-                .lineLimit(lines)
+                .lineLimit(lines, reservesSpace: reserves)
         case .message(let sender, let kind, let text, let status):
-            HStack(spacing: 4) {
+            HStack(alignment: .top, spacing: 4) {
                 if let status {
                     Ticks(status: status, colour: .secondary, read: Color(colours.accent), height: icon * 12 / 18)
                 }
@@ -246,7 +250,7 @@ struct RowLineView: View {
                     + Text(text).foregroundStyle(.secondary)
             }
             .font(.callout)
-            .lineLimit(lines)
+            .lineLimit(lines, reservesSpace: reserves)
         case .empty:
             EmptyView()
         }

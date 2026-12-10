@@ -18,6 +18,9 @@
 //!   room;
 //! - [`links`]: the links in a message's text (what is drawn, what opens),
 //!   by one set of rules for both apps;
+//! - [`markdown`]: a message's Markdown as the blocks both apps draw;
+//! - [`oneline`]: a message without its marks, on one line (the chat
+//!   list's last line, a reply's quote, the pinned bar);
 //! - [`pins`]: messages pinned for everyone in a chat;
 //! - [`threads`]: a message's thread of replies;
 //! - [`calls`]: a call's key sealed into the room, LiveKit's token from
@@ -44,8 +47,10 @@ pub mod details;
 pub mod events;
 pub mod keys;
 pub mod links;
+pub mod markdown;
 pub mod media;
 pub mod meeting;
+pub mod oneline;
 pub mod payload;
 pub mod pins;
 pub mod plain;

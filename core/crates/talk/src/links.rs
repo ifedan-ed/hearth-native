@@ -54,8 +54,10 @@ const STARTS: [(&str, Kind); 5] = [
     ("tel:", Kind::Phone),
 ];
 
-/// Punctuation that ends a sentence rather than an address.
-const TRAILING: &[char] = &['.', ',', ';', ':', '!', '?', '\'', '"'];
+/// What ends a sentence rather than an address: punctuation, and a
+/// Markdown mark standing there (`**see https://example.org**` is a bold
+/// link, as on the web: Hearth's docs/talk-markdown.md, Links).
+const TRAILING: &[char] = &['.', ',', ';', ':', '!', '?', '\'', '"', '*', '_', '~', '`'];
 
 /// A link as written is drawn whole up to this many characters.
 const WHOLE: usize = 60;
@@ -70,6 +72,24 @@ const TAIL: usize = 12;
 pub fn parts(text: &str) -> Vec<Part> {
     let mut out = Vec::new();
     let mut plain_from = 0;
+    for (range, link) in spots(text) {
+        if plain_from < range.start {
+            out.push(Part { text: text[plain_from..range.start].to_owned(), link: None });
+        }
+        out.push(Part { text: shorten(&text[range.clone()]), link: Some(link) });
+        plain_from = range.end;
+    }
+    if plain_from < text.len() {
+        out.push(Part { text: text[plain_from..].to_owned(), link: None });
+    }
+    out
+}
+
+/// Where the links of `text` stand (byte ranges, in order) and what each
+/// opens. The Markdown reader ([`crate::markdown`]) sets these ranges
+/// aside before it reads the marks, so no mark is read inside an address.
+pub(crate) fn spots(text: &str) -> Vec<(std::ops::Range<usize>, Link)> {
+    let mut out = Vec::new();
     let mut at = 0;
     let mut before: Option<char> = None;
     while at < text.len() {
@@ -78,21 +98,14 @@ pub fn parts(text: &str) -> Vec<Part> {
         // digits and the underscore): "xhttp://" and "a_www." are not links.
         let starts_word = before.is_none_or(|c| !c.is_ascii_alphanumeric() && c != '_');
         if starts_word && let Some((written, link)) = link_at(rest) {
-            if plain_from < at {
-                out.push(Part { text: text[plain_from..at].to_owned(), link: None });
-            }
-            out.push(Part { text: shorten(written), link: Some(link) });
+            out.push((at..at + written.len(), link));
             at += written.len();
-            plain_from = at;
             before = written.chars().next_back();
             continue;
         }
         let c = rest.chars().next().expect("at is inside text");
         before = Some(c);
         at += c.len_utf8();
-    }
-    if plain_from < text.len() {
-        out.push(Part { text: text[plain_from..].to_owned(), link: None });
     }
     out
 }
@@ -242,6 +255,10 @@ mod tests {
             assert_eq!(one(&format!("is it https://example.com/a{end}")), "https://example.com/a", "{end}");
         }
         assert_eq!(one("HTTPS://Example.com/Path."), "HTTPS://Example.com/Path");
+        // A Markdown mark after an address is the sentence's too.
+        for end in ["**", "_", "~~", "`", "*."] {
+            assert_eq!(one(&format!("**see https://example.com/a_b{end}")), "https://example.com/a_b", "{end}");
+        }
         assert_eq!(one("<https://example.com/a>"), "https://example.com/a");
         assert_eq!(one("two\nlines https://example.com/a\nnext"), "https://example.com/a");
     }

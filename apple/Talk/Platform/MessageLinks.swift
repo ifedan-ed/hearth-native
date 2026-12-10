@@ -21,12 +21,22 @@ extension EnvironmentValues {
     /// Joins the meeting a link names (TalkApp): false when the link is
     /// not a meeting's.
     @Entry var joinMeeting: @MainActor @Sendable (URL) -> Bool = { _ in false }
+    /// The Hearth the app is signed in to: a link to a path of Hearth's
+    /// own (a card's, `[words](/files/…)`) opens there.
+    @Entry var hearthOrigin: URL?
 }
 
 @MainActor
 enum MessageLinks {
-    /// Opens `url`; `browse` shows a web address no app took.
-    static func open(_ url: URL, joinMeeting: @MainActor (URL) -> Bool, browse: @escaping @MainActor @Sendable (URL) -> Void) {
+    /// Opens `url`; `browse` shows a web address no app took. A path
+    /// with no host is Hearth's own, on `origin`.
+    static func open(_ url: URL, origin: URL?, joinMeeting: @MainActor (URL) -> Bool, browse: @escaping @MainActor @Sendable (URL) -> Void) {
+        var url = url
+        if url.scheme == nil {
+            guard let origin, url.relativeString.hasPrefix("/"), !url.relativeString.hasPrefix("//"),
+                  let whole = URL(string: url.relativeString, relativeTo: origin)?.absoluteURL else { return }
+            url = whole
+        }
         guard url.scheme?.lowercased() == "https" || url.scheme?.lowercased() == "http" else {
             UIApplication.shared.open(url)
             return
@@ -38,21 +48,38 @@ enum MessageLinks {
             if !opened { browse(url) }
         }
     }
+
+    /// The chat's way to open a link, as the action its texts call.
+    static func action(origin: URL?, joinMeeting: @escaping @MainActor @Sendable (URL) -> Bool,
+                       browse: @escaping @MainActor @Sendable (URL) -> Void) -> OpenURLAction {
+        OpenURLAction { url in
+            open(url, origin: origin, joinMeeting: joinMeeting, browse: browse)
+            return .handled
+        }
+    }
+}
+
+/// Links in the messages below open through MessageLinks, and a web
+/// address shows in the browser inside Talk over the view.
+private struct OpensMessageLinks: ViewModifier {
+    @Binding var browsing: BrowsedLink?
+    @Environment(\.joinMeeting) private var joinMeeting
+    @Environment(\.hearthOrigin) private var origin
+
+    func body(content: Content) -> some View {
+        content
+            .environment(\.openURL, MessageLinks.action(origin: origin, joinMeeting: joinMeeting) { browsing = BrowsedLink(url: $0) })
+            .fullScreenCover(item: $browsing) { link in
+                InAppBrowser(url: link.url) { browsing = nil }
+                    .ignoresSafeArea()
+                    .accessibilityIdentifier("link.browser")
+            }
+    }
 }
 
 extension View {
-    /// Links in the messages below open through MessageLinks, and a web
-    /// address shows in the browser inside Talk over this view.
-    func opensMessageLinks(_ browsing: Binding<BrowsedLink?>, joinMeeting: @escaping @MainActor @Sendable (URL) -> Bool) -> some View {
-        environment(\.openURL, OpenURLAction { url in
-            MessageLinks.open(url, joinMeeting: joinMeeting) { browsing.wrappedValue = BrowsedLink(url: $0) }
-            return .handled
-        })
-        .fullScreenCover(item: browsing) { link in
-            InAppBrowser(url: link.url) { browsing.wrappedValue = nil }
-                .ignoresSafeArea()
-                .accessibilityIdentifier("link.browser")
-        }
+    func opensMessageLinks(_ browsing: Binding<BrowsedLink?>) -> some View {
+        modifier(OpensMessageLinks(browsing: browsing))
     }
 }
 

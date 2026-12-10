@@ -1,15 +1,31 @@
-// One message in the chat's column, as direction B draws it: text in a
-// bubble (own on the accent's gradient, others' on the fill) with the time
-// and ticks at the end of the last line; a photo alone with its caption as
-// a bubble under it; a voice note with its waveform; a sticker or GIF on
-// its own (a tap opens it full screen); the quote of a reply at the top;
-// the reactions in a chip over the bubble's foot. A message no member wrote
-// (a bot's, a guest's) has its writer's name over its run; a poll is a
-// bubble of answers to vote on; a bot's refusal reads in italics.
+// One message in the chat's column (docs/design.md, Hearth Talk,
+// "Bubbles"): one's own at the trailing side in a tint of the accent,
+// others' at the leading side on the surface colour; as wide as its words
+// need, up to four fifths of the column; the last bubble of a run with a
+// small tail; the time and one's ticks inside, at the end of the last
+// line, which wraps around them. In a group a member's name stands at the
+// head of their run and their picture beside its last bubble. The words
+// are drawn from the core's Markdown blocks (MessageMarkdown). A photo
+// stands alone with its caption as a bubble under it; a voice note has
+// its waveform; a sticker or GIF stands on its own (a tap opens it full
+// screen); a reply's quote sits at the bubble's top; a link to something
+// in Hearth is a card; a call is a compact bubble; the reactions are a
+// chip over the bubble's foot. A message no member wrote (a bot's, a
+// guest's) has its writer's name over its run; a poll is a bubble of
+// answers to vote on; a bot's refusal reads in italics.
+//
+// An Encrypted room's messages and a Standard room's are the same
+// ChatMessage by the time they are here: one set of views draws both.
 
 import HearthKit
 import SwiftUI
 import TalkKit
+
+extension EnvironmentValues {
+    /// The widest a bubble grows: four fifths of the column (the chat
+    /// sets it from its own width).
+    @Entry var bubbleMax: CGFloat = 300
+}
 
 struct MessageView: View {
     let item: MessageItem
@@ -23,41 +39,64 @@ struct MessageView: View {
     let react: (String) -> Void
     @Environment(TalkAppModel.self) private var app
     @Environment(\.colours) private var colours
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.layoutDirection) private var direction
+    @Environment(\.bubbleMax) private var bubbleMax
     @ScaledMetric(relativeTo: .body) private var photoScaled: CGFloat = 236
     @ScaledMetric(relativeTo: .body) private var stickerScaled: CGFloat = 176
+    @ScaledMetric(relativeTo: .subheadline) private var avatarScaled: CGFloat = 30
     /// Pictures grow a little with the text (1.25 times at most): the
     /// column keeps room for the bubbles beside them.
-    private var photoSide: CGFloat { min(photoScaled, 236 * 1.25) }
+    private var photoSide: CGFloat { min(photoScaled, 236 * 1.25, bubbleMax) }
     private var stickerSide: CGFloat { min(stickerScaled, 176 * 1.2) }
+    /// A sender's picture beside their run (1.4 times at most).
+    private var avatar: CGFloat { min(avatarScaled, 30 * 1.4) }
 
     private var message: ChatMessage { item.message }
     private var own: Bool { message.own }
+    private var accent: Color { Color(colours.accent) }
 
     var body: some View {
-        VStack(alignment: own ? .trailing : .leading, spacing: 3) {
-            // No member wrote it: whose it is (the server's, a guest's).
-            if item.startsRun && !own && message.senderId <= 0 && !message.senderName.isEmpty {
-                WriterLine(message: message)
+        HStack(alignment: .bottom, spacing: 6) {
+            if item.inGroup && !own {
+                // The senders' pictures' column: a picture beside the last
+                // bubble of each run, room kept beside the others.
+                Group {
+                    if item.showsAvatar {
+                        Initial(name: message.senderName, tone: Initials.tone(id: message.senderId), size: avatar)
+                            .clipShape(Circle())
+                    } else {
+                        Color.clear
+                    }
+                }
+                .frame(width: avatar, height: item.showsAvatar ? avatar : 0)
+                .accessibilityHidden(true)
             }
-            content
-            if !message.reactions.isEmpty {
-                ReactionChip(reactions: message.reactions)
-                    .padding(own ? .trailing : .leading, 12)
-                    .padding(.top, -11)
+            VStack(alignment: own ? .trailing : .leading, spacing: 3) {
+                // No member wrote it: whose it is (the server's, a guest's).
+                if item.startsRun && !own && message.senderId <= 0 && !message.senderName.isEmpty {
+                    WriterLine(message: message)
+                }
+                content
+                if !message.reactions.isEmpty {
+                    ReactionChip(reactions: message.reactions)
+                        .padding(own ? .trailing : .leading, 14)
+                        .padding(.top, -9)
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: own ? .trailing : .leading)
-        // A bubble reads as one element; a photo or sticker keeps its own
-        // (a button that opens it full screen) inside the message.
-        .accessibilityElement(children: opensMedia ? .contain : .combine)
+        // A bubble reads as one element; one with something to press
+        // inside (a picture, Copy code, a card) keeps its parts.
+        .accessibilityElement(children: holdsControls ? .contain : .combine)
         .accessibilityIdentifier("message.\(message.key)")
     }
 
-    /// The message is a picture that opens full screen on a tap.
-    private var opensMedia: Bool {
+    /// The message holds something pressed by itself.
+    private var holdsControls: Bool {
         switch message.body {
-        case .photo, .video, .sticker, .gif, .xkcd: true
-        default: false
+        case .photo, .video, .sticker, .gif, .xkcd, .card: true
+        default: item.blocks.contains { $0.kind == .code }
         }
     }
 
@@ -65,13 +104,12 @@ struct MessageView: View {
         switch message.body {
         case .photo(_, let caption), .video(_, let caption):
             photo
-            if !caption.isEmpty { bubble { textBody(caption, linked: true) } }
+            if !caption.isEmpty { bubble { words(item.blocks) } }
         case .sticker, .gif, .xkcd:
             sticker
         case .voice(_, let duration, let waveform):
-            bubble(padding: EdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 14)) {
-                VoiceNote(roomId: roomId, key: message.key, duration: duration, waveform: waveform, own: own, time: item.time,
-                          status: own ? message.status : nil)
+            bubble(padding: EdgeInsets(top: 7, leading: 7, bottom: 7, trailing: 12)) {
+                VoiceNote(roomId: roomId, key: message.key, duration: duration, waveform: waveform, own: own) { meta }
             }
         case .notice(let text):
             Text(text)
@@ -79,112 +117,79 @@ struct MessageView: View {
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity)
         case .deleted:
-            bubble { textBody("Deleted", italic: true) }
+            bubble { words(Self.plain("Deleted"), italic: true) }
         case .poll(let question, let options):
             bubble { PollView(question: question, options: options, vote: react) }
-        case .text(let text):
-            bubble { textBody(text, italic: message.refused, linked: true) }
+        case .card(let kind, let title, let sub, let url):
+            bubble(padding: EdgeInsets(top: 6, leading: 6, bottom: 6, trailing: 6)) {
+                CardView(kind: kind, title: title, sub: sub, url: url, own: own).fillsColumn()
+                meta.frame(maxWidth: .infinity, alignment: .trailing).padding(.horizontal, 6).fillsColumn()
+            }
+        case .call(let video):
+            bubble(padding: EdgeInsets(top: 7, leading: 8, bottom: 7, trailing: 12)) {
+                CallLine(video: video, own: own) { meta }
+            }
+        case .text:
+            bubble { words(item.blocks, italic: message.refused) }
         default:
-            bubble { textBody(message.summary) }
+            bubble { words(Self.plain(message.summary)) }
         }
     }
 
+    /// Words that are not a person's (a kind's name): one plain paragraph.
+    private static func plain(_ text: String) -> [MdBlock] { [MdBlock(spans: [MdSpan(text: text)])] }
+
     // MARK: Bubbles
 
-    /// The bubble: B's corners (tight where the run continues), the own
-    /// gradient or the others' fill, the quote of a reply at its top.
-    private func bubble<C: View>(padding: EdgeInsets = EdgeInsets(top: 9, leading: 14, bottom: 9, trailing: 14),
+    /// The bubble: its tint, the tail at the run's foot, in a group the
+    /// sender's name at the run's head, the quote of a reply at its top.
+    private func bubble<C: View>(padding: EdgeInsets = EdgeInsets(top: 7, leading: 12, bottom: 7, trailing: 12),
                                  @ViewBuilder _ inner: () -> C) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
+        WidestColumn(spacing: 5) {
+            if item.showsName {
+                Text(message.senderName)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(TalkTheme.tone(Initials.tone(id: message.senderId)).1)
+                    .lineLimit(1)
+                    .accessibilityIdentifier("sender.\(message.key)")
+            }
             if let quote = message.replyTo {
-                QuoteView(quote: quote, quoted: quoted, roomId: roomId, own: own)
+                QuoteView(quote: quote, quoted: quoted, roomId: roomId, own: own).fillsColumn()
             }
             inner()
         }
         .padding(padding)
         .foregroundStyle(own ? TalkTheme.ownText : TalkTheme.otherText)
-        .background(own ? AnyShapeStyle(TalkTheme.own) : AnyShapeStyle(TalkTheme.other), in: shape)
-        .frame(maxWidth: maxWidth, alignment: own ? .trailing : .leading)
+        .background(own ? TalkTheme.own(accent, scheme) : TalkTheme.other, in: BubbleShape(tail: tail))
+        // The tail's gutter, kept by every bubble of the side.
+        .padding(own ? .trailing : .leading, BubbleShape.tailWidth)
+        .frame(maxWidth: bubbleMax, alignment: own ? .trailing : .leading)
     }
 
-    /// Text with the time and ticks at the end of its last line: the meta
-    /// is drawn over the corner, and the same words in clear reserve its
-    /// room so the last line wraps around it. `linked`: the text is the
-    /// message's own words, drawn with their links (item.parts). A word
-    /// wider than the bubble (a long address, a key) breaks anywhere, as
-    /// Text does when a line has no other place to break.
-    private func textBody(_ text: String, italic: Bool = false, linked: Bool = false) -> some View {
-        ZStack(alignment: .bottomTrailing) {
-            (Text(linked ? words : AttributedString(text)).italic(italic)
-                + Text(verbatim: "   " + metaReserve).font(.caption2).foregroundColor(.clear))
-                .font(.body)
-                // A link's colour is the text's tint: white (underlined) on
-                // one's own blue, the accent on the others' grey, as the web.
-                .tint(own ? TalkTheme.ownText : Color(colours.accent))
-                .fixedSize(horizontal: false, vertical: true)
-            meta.offset(y: 2)
-        }
+    /// The tail's side: the sender's, by the reading direction.
+    private var tail: BubbleShape.Tail {
+        guard item.hasTail else { return .none }
+        return own != (direction == .rightToLeft) ? .right : .left
     }
 
-    /// The message's words with each link a link: a tap opens it through
-    /// the chat's openURL (MessageLinks); a long link reads shortened.
-    private var words: AttributedString {
-        var out = AttributedString()
-        for part in item.parts {
-            var run = AttributedString(Self.breakable(part.text))
-            if let url = part.link?.url {
-                run.link = url
-                if own { run.underlineStyle = .single }
-            }
-            out += run
-        }
-        return out
-    }
-
-    /// A word longer than this may break after any of its letters.
-    private static let longWord = 24
-
-    /// `text` with a zero-width space after each letter of its long words
-    /// (an address, a key), so a line breaks inside them where it ends.
-    /// Text alone breaks such a word with a hyphen, which reads as part
-    /// of an address. Only the drawing has them: copying takes the
-    /// message's own text.
-    private static func breakable(_ text: String) -> String {
-        var out = ""
-        for word in text.split(omittingEmptySubsequences: false, whereSeparator: \.isWhitespace) {
-            let end = word.endIndex < text.endIndex ? String(text[word.endIndex]) : ""
-            out += word.count > longWord ? word.map(String.init).joined(separator: "\u{200B}") : String(word)
-            out += end
-        }
-        return out
+    /// The message's words with the time and ticks at their end.
+    private func words(_ blocks: [MdBlock], italic: Bool = false) -> some View {
+        MessageBlocks(blocks: blocks, own: own, italic: italic, reserve: metaReserve) { meta }
     }
 
     /// The time and one's ticks in a bubble.
     private var meta: some View {
         HStack(spacing: 3) {
             Text(item.time).font(.caption2.monospacedDigit())
-            if own { Ticks(status: message.status, colour: TalkTheme.ownMeta, read: .white, height: 10) }
+            if own { Ticks(status: message.status, colour: TalkTheme.ownMeta, read: TalkTheme.ownMark(accent, scheme), height: 10) }
         }
         .foregroundStyle(own ? TalkTheme.ownMeta : TalkTheme.otherMeta)
+        .lineLimit(1)
+        .fixedSize()
     }
 
     /// Room kept for the meta: the time and, for one's own, the ticks.
     private var metaReserve: String { item.time + (own ? "  ✓✓" : "") }
-
-    /// B's corners: 20, and 6 where the run goes on (the side facing the
-    /// sender's next or previous bubble).
-    private var shape: UnevenRoundedRectangle {
-        let top: CGFloat = item.startsRun ? 20 : 6
-        let bottom: CGFloat = item.endsRun ? 20 : 6
-        return own
-            ? UnevenRoundedRectangle(topLeadingRadius: 20, bottomLeadingRadius: 20, bottomTrailingRadius: bottom,
-                                     topTrailingRadius: top, style: .continuous)
-            : UnevenRoundedRectangle(topLeadingRadius: top, bottomLeadingRadius: bottom, bottomTrailingRadius: 20,
-                                     topTrailingRadius: 20, style: .continuous)
-    }
-
-    /// About three quarters of the column (286 pt on a 390 pt iPhone).
-    private var maxWidth: CGFloat { 286 * max(1, photoSide / 236) }
 
     // MARK: Media
 
@@ -192,7 +197,7 @@ struct MessageView: View {
         Button { openMedia(message) } label: {
             AttachmentImage(roomId: roomId, key: message.key, fill: true)
                 .frame(width: photoSide, height: photoSide)
-                .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: BubbleShape.radius, style: .continuous))
                 .overlay(alignment: .bottomTrailing) {
                     if case .photo(_, let caption) = message.body, caption.isEmpty {
                         meta
@@ -200,11 +205,12 @@ struct MessageView: View {
                             .padding(.horizontal, 8)
                             .padding(.vertical, 4)
                             .background(.black.opacity(0.32), in: Capsule())
-                            .padding(10)
+                            .padding(8)
                     }
                 }
         }
         .buttonStyle(.plain)
+        .padding(own ? .trailing : .leading, BubbleShape.tailWidth)
         .accessibilityLabel("Photo")
     }
 
@@ -218,6 +224,53 @@ struct MessageView: View {
         .accessibilityAddTraits(.isButton)
         .accessibilityLabel("Sticker")
         .accessibilityIdentifier("sticker.\(message.key)")
+    }
+}
+
+/// A column as wide as its widest child, at most the width offered: a
+/// bubble is as wide as its words need. A child marked ``fillsColumn()``
+/// (a reply's quote, a card, a rule) is then given the whole of that
+/// width, so it never widens the bubble past its own ideal and never
+/// stands narrower than the words under it.
+struct WidestColumn: Layout {
+    var spacing: CGFloat = 0
+
+    struct Fills: LayoutValueKey {
+        static let defaultValue = false
+    }
+
+    /// The column's width under `proposal`.
+    private func width(_ proposal: ProposedViewSize, _ subviews: Subviews) -> CGFloat {
+        let limit = proposal.width ?? .infinity
+        var widest: CGFloat = 0
+        for view in subviews {
+            let asked = view[Fills.self] ? ProposedViewSize.unspecified : ProposedViewSize(width: proposal.width, height: nil)
+            widest = max(widest, min(view.sizeThatFits(asked).width, limit))
+        }
+        return widest
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = width(proposal, subviews)
+        let heights = subviews.map { $0.sizeThatFits(ProposedViewSize(width: width, height: nil)).height }
+        return CGSize(width: width, height: heights.reduce(0, +) + spacing * CGFloat(max(0, subviews.count - 1)))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var y = bounds.minY
+        for view in subviews {
+            let size = view.sizeThatFits(ProposedViewSize(width: bounds.width, height: nil))
+            let width = view[Fills.self] ? bounds.width : size.width
+            view.place(at: CGPoint(x: bounds.minX, y: y), anchor: .topLeading, proposal: ProposedViewSize(width: width, height: size.height))
+            y += size.height + spacing
+        }
+    }
+}
+
+extension View {
+    /// In a ``WidestColumn``: as wide as the column, whatever its own width.
+    func fillsColumn() -> some View {
+        frame(maxWidth: .infinity, alignment: .leading).layoutValue(key: WidestColumn.Fills.self, value: true)
     }
 }
 
@@ -238,37 +291,133 @@ struct AttachmentImage: View {
     }
 }
 
-/// A reply's quote at the top of a bubble: a bar, the name, one line, and
-/// the photo's thumbnail when the quoted message is a photo.
+/// A reply's quote at the top of a bubble: a bar in the accent at its
+/// leading edge, the name, one line of the quoted words, and the photo's
+/// thumbnail when the quoted message is a photo.
 struct QuoteView: View {
     let quote: Quote
     let quoted: ChatMessage?
     let roomId: Int64
     let own: Bool
     @Environment(\.colours) private var colours
+    @Environment(\.colorScheme) private var scheme
+
+    private var mark: Color { own ? TalkTheme.ownMark(Color(colours.accent), scheme) : Color(colours.accent) }
 
     var body: some View {
         HStack(spacing: 8) {
-            Capsule()
-                .fill(own ? Color.white : Color(colours.accent))
-                .frame(width: 3)
-                .padding(.vertical, 6)
             VStack(alignment: .leading, spacing: 1) {
-                Text(quote.senderName).font(.subheadline.weight(.semibold))
-                    .foregroundStyle(own ? Color.white : Color(colours.accent))
+                Text(quote.senderName).font(.subheadline.weight(.semibold)).foregroundStyle(mark).lineLimit(1)
                 Text(quote.text).font(.subheadline).lineLimit(1).opacity(0.78)
             }
-            Spacer(minLength: 0)
             if let quoted, case .photo = quoted.body {
+                Spacer(minLength: 0)
                 AttachmentImage(roomId: roomId, key: quoted.key, fill: true)
-                    .frame(width: 44, height: 44)
-                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    .padding(4)
+                    .frame(width: 36, height: 36)
+                    .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
             }
         }
-        .padding(.leading, 6)
-        .frame(minHeight: 52)
-        .background(own ? TalkTheme.quoteOwn : TalkTheme.quoteOther, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .padding(.leading, 10)
+        .padding(.trailing, 8)
+        .padding(.vertical, 5)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(own ? TalkTheme.quoteOwn : TalkTheme.quoteOther)
+        .overlay(alignment: .leading) { Rectangle().fill(mark).frame(width: 3) }
+        .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("quote")
+    }
+}
+
+/// A link to something in Hearth (a file, a note, a document), drawn as a
+/// preview card inside the bubble: what it is in the accent, its title,
+/// a line or two more, and its kind's picture at the trailing end. A tap
+/// opens it (the chat's openURL: Hearth's app when it is installed).
+struct CardView: View {
+    let kind: String
+    let title: String
+    let sub: String
+    /// A path of Hearth's own (`/files/…`).
+    let url: String
+    let own: Bool
+    @Environment(\.colours) private var colours
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.openURL) private var openURL
+    @ScaledMetric(relativeTo: .subheadline) private var thumb: CGFloat = 44
+
+    private var mark: Color { own ? TalkTheme.ownMark(Color(colours.accent), scheme) : Color(colours.accent) }
+
+    var body: some View {
+        Button {
+            if let link = URL(string: url) { openURL(link) }
+        } label: {
+            HStack(alignment: .top, spacing: 10) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(Self.name(kind)).font(.caption.weight(.semibold)).foregroundStyle(mark).lineLimit(1)
+                    Text(title).font(.subheadline.weight(.semibold)).lineLimit(2)
+                    if !sub.isEmpty { Text(sub).font(.subheadline).lineLimit(2).opacity(0.78) }
+                }
+                .multilineTextAlignment(.leading)
+                Spacer(minLength: 0)
+                HearthIcon(name: Self.icon(kind), size: thumb * 0.5)
+                    .foregroundStyle(mark)
+                    .frame(width: thumb, height: thumb)
+                    .background(own ? TalkTheme.quoteOwn : TalkTheme.quoteOther, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            }
+            .padding(.leading, 11)
+            .padding(.trailing, 8)
+            .padding(.vertical, 7)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(own ? TalkTheme.quoteOwn : TalkTheme.quoteOther)
+            .overlay(alignment: .leading) { Rectangle().fill(mark).frame(width: 3) }
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("card")
+    }
+
+    /// What the card is, as Hearth names its places.
+    static func name(_ kind: String) -> String {
+        switch kind {
+        case "file": "File"
+        case "folder": "Folder"
+        case "note": "Note"
+        case "document": "Document"
+        default: "Hearth"
+        }
+    }
+
+    static func icon(_ kind: String) -> String {
+        switch kind {
+        case "folder": "ic_folder"
+        case "file", "document", "note": "ic_document"
+        default: "ic_link"
+        }
+    }
+}
+
+/// A call's line as a compact bubble: a phone or a camera in a round of
+/// the accent, the kind of call, and the time under it.
+struct CallLine<Meta: View>: View {
+    let video: Bool
+    let own: Bool
+    @ViewBuilder let meta: () -> Meta
+    @Environment(\.colours) private var colours
+    @ScaledMetric(relativeTo: .subheadline) private var round: CGFloat = 36
+
+    var body: some View {
+        HStack(spacing: 10) {
+            HearthIcon(name: video ? "ic_video" : "ic_call", size: round * 0.5)
+                .foregroundStyle(.white)
+                .frame(width: round, height: round)
+                .background(Color(colours.accent), in: Circle())
+            VStack(alignment: .leading, spacing: 1) {
+                Text(video ? "Video call" : "Call").font(.body.weight(.semibold))
+                meta()
+            }
+        }
+        .accessibilityIdentifier("call.line")
     }
 }
 
@@ -291,47 +440,42 @@ struct ReactionChip: View {
     }
 }
 
-/// A voice note: play, the waveform filling as it plays, the length.
-struct VoiceNote: View {
+/// A voice note: play, the waveform filling as it plays, the length, and
+/// the time and ticks.
+struct VoiceNote<Meta: View>: View {
     let roomId: Int64
     let key: String
     let duration: Int64
     let waveform: [UInt8]
     let own: Bool
-    let time: String
-    let status: MessageStatus?
+    @ViewBuilder let meta: () -> Meta
     @Environment(TalkAppModel.self) private var app
     @Environment(\.colours) private var colours
+    @Environment(\.colorScheme) private var scheme
     @State private var player = VoicePlayer()
 
     var body: some View {
         HStack(spacing: 10) {
             Button { Task { await toggle() } } label: {
                 HearthIcon(name: player.playing ? "ic_pause" : "ic_play", size: 18)
-                    .foregroundStyle(own ? Color(colours.accent) : .white)
+                    .foregroundStyle(.white)
                     .frame(width: 36, height: 36)
-                    .background(own ? AnyShapeStyle(Color.white) : AnyShapeStyle(Color(colours.accent)), in: Circle())
+                    .background(Color(colours.accent), in: Circle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel(player.playing ? "Pause" : "Play")
             .accessibilityIdentifier("voice.play")
-            // Every second bar of Hearth's 48: B draws 24.
+            // Every second bar of Hearth's 48: 24 are drawn.
             Waveform(bars: stride(from: 0, to: waveform.count, by: 2).map { waveform[$0] }, progress: player.progress,
-                     played: own ? .white : Color(colours.accent), rest: own ? TalkTheme.waveOwn : TalkTheme.waveOther)
+                     played: own ? TalkTheme.ownMark(Color(colours.accent), scheme) : Color(colours.accent),
+                     rest: own ? TalkTheme.waveOwn : TalkTheme.waveOther)
                 .frame(minWidth: 80, maxWidth: 150)
                 .frame(height: 26)
             Text(Durations.clock(ms: duration)).font(.footnote.monospacedDigit())
                 .lineLimit(1)
                 .fixedSize()
                 .foregroundStyle(own ? TalkTheme.ownMeta : TalkTheme.otherMeta)
-            HStack(spacing: 3) {
-                Text(time).font(.caption2.monospacedDigit())
-                if let status { Ticks(status: status, colour: TalkTheme.ownMeta, read: .white, height: 10) }
-            }
-            .foregroundStyle(own ? TalkTheme.ownMeta : TalkTheme.otherMeta)
-            .lineLimit(1)
-            .fixedSize()
-            .padding(.leading, 6)
+            meta().padding(.leading, 4)
         }
     }
 

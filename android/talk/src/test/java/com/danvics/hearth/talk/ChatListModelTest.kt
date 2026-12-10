@@ -18,7 +18,7 @@ class ChatListModelTest {
         val ui = m.ui.value
         assertEquals(listOf("Family", "Ada", "Design"), ui.pinned.map { it.shortName })
         assertEquals(
-            listOf("Grace Bello", "Sam Adeyemi", "Ngozi Eze", "Five-a-side", "Chidi Obi", "Bisi Lawal", "Tunde Bakare"),
+            listOf("Grace Bello", "Sam Adeyemi", "Ngozi Eze", "Five-a-side", "Chidi Obi", "Weekend trip", "Bisi Lawal", "Tunde Bakare"),
             ui.rows.map { it.room.name },
         )
         assertEquals(listOf("Yesterday", "Yesterday"), ui.rows.subList(2, 4).map { if (it.time == When.Yesterday) "Yesterday" else "" })

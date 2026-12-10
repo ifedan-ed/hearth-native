@@ -343,57 +343,152 @@ Every native screen draws from the device's cache in its first frame,
 then refreshes behind; a tap answers within 100 ms; web places are kept
 warm. docs/progress.md records each round's measurements.
 
-## Hearth Talk (direction B, "Airy")
+## Hearth Talk
 
 Hearth Talk is an app of its own (docs/plans/native-everything.md,
-section 1). Maintainer chose direction B of three mockups (2026-12-02:
-"perfect and beautiful, take the time needed"); the screens match those
-pictures. It departs from the rules above in two places, on purpose: the
-chat's ground and the own bubbles carry a soft vertical gradient, and the
-iPhone's top buttons are round floating glass buttons (Liquid Glass) over
-the content rather than a bar.
+section 1). Its screens began as direction B of three mockups (Maintainer,
+2026-12-02); the chat itself was redone on 2026-12-10, when he called
+its bubbles amateur and asked for a chat built the way the mature
+messengers build theirs (Telegram's was the example): the section
+"Bubbles" below is that chat, and is written so the web's Talk can
+follow it. It is Hearth's own look: its tokens, a plain ground, no
+wallpaper, no one else's colours or icons.
+
+Talk departs from the rules above in one place, on purpose: the
+iPhone's top buttons are round floating glass buttons (Liquid Glass)
+over the content rather than a bar. (The gradients of direction B, on
+the ground and on one's own bubbles, are gone.)
 
 Colours (light / dark; the accent follows the account's primary colour
 as everywhere, the values below are Hearth's blue):
 
 | Role | Light | Dark |
 | --- | --- | --- |
-| Chat ground | #f3f8fd to #ffffff (42%) to #eef5fc | #060b11 to #000000 (45%) to #06101a |
-| Own bubble | #2a8ad7 to #0f6cbd, text white | #2e99d3 to #1270bb, text white |
-| Other's bubble | #eceef1, text #0a0a0a | #222326, text white |
-| Time in a bubble | others' 42% text, own 72% white | others' 45% white, own 72% white |
-| Ticks | own: 60% white (sent), white (read) | the same |
-| Quote in a bubble | 18% white (own), 5% black (others'); a 3 dp bar and the name in white (own) or the accent | 18% white, 7% white |
-| Voice note | play: white disc with the accent (own), accent disc with white (others'); bars 45% white / #b4bcc6, played white / accent | bars #5d6470, played the accent |
+| Chat ground | #f5f5f5 (the fill; Android #f2f4f6) | #141414 (the page; Android #111416) |
+| Own bubble | the accent, 82% white (#d1e6f1 for Hearth's blue), text the page's text | the dark accent, 45% black (#195474), text white |
+| Other's bubble | the surface: #ffffff, text the page's text | #292929 (Android #272a2d), text white |
+| Time in a bubble | the bubble's text at 58% (own), 50% (others') | the same |
+| Ticks | sent: the time's colour; read: the accent | read: white |
+| A member's name at a run's head (groups) | their initials' own colour (the table's last row) | the same |
+| Quote, card and code inside a bubble | a wash: black at 6 to 7%; a quote's and a card's bar and name in the accent | white at 6 to 7%; the bar and name in white on one's own bubble, the accent on others' |
+| Hairlines in a bubble (a rule, a table) | black at 16% | white at 16% |
+| Day's pill | black at 7%, its words #3c3c43 at 75% | white at 7%, #ebebf5 at 75% |
+| Voice note | play: an accent disc with a white glyph; bars the text at 30% (own) / #b4bcc6, played the accent | bars white at 30% / #5d6470, played white (own) / the accent |
 | Reaction chip | white on a 2 dp ring of the ground | #2a2b2f |
 | Unread badge | the accent fill (#0f6cbd), muted chats' #aeaeb2 (iOS) / #8b9198 (Android) | #2e99d3, muted #636366 / #5b6168 |
 | Initials avatars | #dbe8f5/#1d4f7a, #e3e0f2/#4a3d7a, #d8ece6/#255a4a, #f2e4d6/#7a4a1d (picked from the name) | #1d3a55/#cfe3f6, #33304f/#ddd8f6, #1f3f36/#cfeee3, #4a3626/#f6e1cc |
 
-Shapes and sizes:
+### Bubbles
 
-- Bubbles: 20 dp corners, 6 dp at the corner facing the next bubble of
-  the same sender (a run reads as one block), 14 x 9 dp padding, at most
-  about 75% of the width (286 pt iPhone, 300 dp Android); 3 dp between
-  bubbles of a run, 12 dp between runs. The time (11.5) and ticks sit at
-  the end of the last line, inside the bubble.
-- A photo stands alone (236 dp square, 20 dp corners) with its caption as
-  a bubble under it; a sticker or GIF stands alone with no bubble.
-- A quoted reply sits at the top of the bubble: 12 dp corners, the bar,
-  the name (semibold), one line of text, a 44 dp thumbnail for a photo.
-- A reaction chip (28 dp high, 14 dp corners) overlaps the bubble's foot
-  by 8 dp at its trailing end (own) or leading end (others').
-- Day separators: the day's name centred, 12.5 semibold, muted, no fill.
-- Ticks: drawn, not icons (Fluent has no double tick): a clock while
+What a chat's column draws, the same in both apps (the grouping is each
+app's ChatModel, tested there; the words are read by the core). A room's
+kind changes none of it: Encrypted and Standard chats are one set of
+views.
+
+Sides and width:
+
+- One's own messages stand at the trailing side in the tint, others' at
+  the leading side on the surface colour. 8 dp from the screen's edge to
+  the bubble's gutter.
+- A bubble is as wide as its words need, and at most four fifths of the
+  column (never more than 560 dp, on a tablet). A quote, a card or a rule
+  inside it is as wide as the bubble, and never widens it past the words.
+- Corners 18 dp. Padding 12 x 7 dp.
+
+Runs. Two neighbours are one run when one sender wrote both (the same
+id and the same name: the server writes for many bots under one id), on
+one day, no more than five minutes apart, and neither is a notice (a
+line about the room, which stands alone, centred and muted).
+
+- A run's bubbles sit tight: 2 dp between them, 8 dp above a run's
+  first.
+- Only the last bubble of a run has the tail: at the foot of the
+  sender's side, the side's edge curves out 6 dp to a point level with
+  the bubble's foot, starting 12 dp up. Every bubble keeps those 6 dp
+  free at its sender's side (the gutter), so bubbles with and without
+  the tail stand in one line. A photo, a sticker or a GIF has no tail.
+- In a group, a member's name stands once, inside the first bubble of
+  their run at its top (13.5, semibold, in their initials' colour), and
+  their round picture (30 dp) once, beside the run's last bubble at its
+  foot; the other bubbles of the run keep the picture's room. One's own
+  bubbles have neither. A direct chat has neither.
+- What no member wrote (a bot's, a guest's message) has its writer's
+  line over the run instead, as before.
+
+Inside a bubble:
+
+- The time (11.5, the caption size) and, for one's own, the ticks sit at
+  the end of the last line, and the words wrap around them: when the last
+  line has room they follow it, else they take the corner of a line of
+  their own. Under something that is not words (code, a table, a rule, a
+  card) they have their own line, at the trailing end.
+- A reply's quote is at the bubble's top: a 3 dp bar in the accent flush
+  with its leading edge, the name (semibold, the accent), one line of the
+  quoted words without their marks, a 36 dp thumbnail when a photo is
+  quoted; 7 dp corners.
+- A link to something in Hearth (a file, a folder, a note, a document)
+  is a preview card: the same bar, what it is in the accent (12,
+  semibold), the title (semibold, two lines at most), a line or two
+  more, and a 44 dp picture of its kind at the trailing end; 12 dp
+  corners; a tap opens it. A web link has no card: nothing in a
+  message's format carries a page's title or picture, and the apps fetch
+  nothing a sender names (docs/decisions.md would have to say who
+  fetches before there is one).
+- A call's line is a compact bubble: a phone or a camera, white in a
+  36 dp round of the accent, "Call" or "Video call" in semibold, the time
+  under it.
+- A photo stands alone (236 dp square, 18 dp corners, the time on a dark
+  chip in its corner) with its caption as a bubble under it; a sticker or
+  GIF stands alone with no bubble.
+- A reaction chip (28 dp high) overlaps the bubble's foot by 8 dp at its
+  trailing end (own) or leading end (others').
+- Ticks are drawn, not icons (Fluent has no double tick): a clock while
   sending, one check for sent, two for read (Hearth has no delivered
-  state), read in full white or the accent; failed is the error icon.
+  state); failed is the error icon.
+
+Markdown (Hearth's docs/talk-markdown.md has every rule; the core's
+`talk_markdown` reads a message once into blocks for both apps, held to
+core/crates/talk/testdata/markdown.json): bold is semibold; inline code
+is the monospaced face on the wash; a link is the accent on others'
+bubbles and the text's colour underlined on one's own; a heading is one
+step over the words for `#` (22 pt / 20 sp), half a step for `##` (20 /
+18), the words' size in semibold below; a list's mark (a bullet, the
+number typed, a task's box drawn 15 dp, filled with the accent and
+ticked when done) hangs in a 20 dp column, nested lists 20 dp deeper; a
+quote stands behind a 3 dp bar in the accent, one bar per level; a code
+block is the monospaced face in a box of the wash with 8 dp corners,
+scrolling sideways, Copy code at its top trailing corner (40 dp); a rule
+is a hairline; a table has its head in semibold, a hairline under each
+row and round its 8 dp corners, columns aligned as typed, a cell's words
+wrapping past 240, the whole scrolling sideways when wider than the
+bubble. A blank line's gap between blocks is 8 dp, 3 dp between a list's
+lines.
+
+Between days there is a pill: the day's name ("Today", "Yesterday", the
+weekday within a week, else the date), 12.5 semibold, centred, in a
+capsule of the day's fill, 12 dp above it and 4 dp under.
+
+The pinned message is a slim bar under the header: a 3 dp bar in the
+accent, "Pinned" (or "Pinned 2 of 3") in the accent over one line of the
+message without its marks, a muted pin at the end; a tap goes on to the
+next.
+
+The column is lazy on both platforms: a chat of any length builds and
+lays out only the rows on screen (Compose's LazyColumn; on Apple a
+collection view whose cells hold the SwiftUI rows: apple/Talk/Views/
+MessageColumn.swift says why not SwiftUI's lazy stack). It opens at its
+newest message, stays at its foot while its foot is in view, and reads an
+older page of 50 when its top comes near.
 
 Chat list: the large title "Chats"; the pinned chats as a row of three
 large round photos (84 pt iPhone, 76 dp Android) with the name under and
-an unread badge on the photo's shoulder; then the rows: a 58 pt / 50 dp
-round photo, the name (17 semibold / 16 medium), the time (the accent
-when unread), the last message in one line (the group's sender first, a
-mic for voice, a sticker or file icon, ticks for one's own, "typing…" in
-the accent), the unread badge or the muted mark at the end. No dividers.
+an unread badge on the photo's shoulder; then the rows: a 58 pt / 56 dp
+round photo, the name in semibold (17), the time (the accent when
+unread), two muted lines of the last message without its marks (the
+group's sender first, a mic for voice, a sticker or file icon, ticks for
+one's own, "typing…" in the accent; two lines' room always, so every row
+is one height), the unread count in a pill or the muted mark at the end.
+No dividers.
 iPhone: round glass buttons (More, New chat) above the title, the tab
 bar (Chats, Calls, Settings) and search as the system's floating bar;
 Android: the search field at the top with the account's photo in it, the
@@ -402,9 +497,10 @@ navigation bar (Chats, Calls, Settings) and a New chat FAB.
 Chat: iPhone, the person's photo and a glass pill with the name and
 "online" (the accent) at the top centre, back on the left, video and call
 in one glass capsule on the right; Android, the platform's bar (back,
-photo, name and status, video, call). One bottom bar: attach (+), the
-field with the camera inside its end, and the microphone, which becomes
-Send while there is text. The field rides on the keyboard.
+photo, name and status, video, call). One bottom bar floating over the
+column, which scrolls beneath it: attach (+) at the leading end, the
+rounded field with the camera inside its end, and the microphone, which
+becomes Send while there is text. The field rides on the keyboard.
 
 Standard rooms (Hearth can read them; docs/plans/talk-core.md, section
 10): a small open lock (Fluent lock_open, muted, 14 to 16) after the name

@@ -39,8 +39,11 @@ public final class FakeTalk: TalkService, @unchecked Sendable {
     /// The sample chats as of `now` (their times are set from it, so the
     /// list reads "09:41", "Yesterday", a weekday and a date whatever the
     /// day the screenshots are taken).
+    /// `long`: also a chat of that many messages (Samples.longRoom), for
+    /// the scrolling measurements; 0 for none.
     public init(now: Date = Date(), calendar: Calendar = .current, events: TalkEvents = TalkEvents(),
-                settleAfter: Duration? = .milliseconds(600), sample: @escaping @Sendable (String) -> URL? = { _ in nil }) {
+                settleAfter: Duration? = .milliseconds(600), long: Int = 0,
+                sample: @escaping @Sendable (String) -> URL? = { _ in nil }) {
         self.events = events
         self.sample = sample
         self.settleAfter = settleAfter
@@ -48,6 +51,15 @@ public final class FakeTalk: TalkService, @unchecked Sendable {
         chats = Dictionary(uniqueKeysWithValues: samples.chats.map { ($0.id, $0) })
         log = samples.messages
         pictures = samples.pictures
+        pinned = samples.pins.mapValues { $0.map { (key: $0, at: ChatTime.ms(now)) } }
+        for (room, keys) in samples.pins {
+            log[room] = log[room]?.map { keys.contains($0.key) ? $0.with(pinned: true) : $0 }
+        }
+        if long > 0 {
+            let history = Samples.long(count: long, now: now)
+            chats[Samples.longRoom] = history.chat
+            log[Samples.longRoom] = history.messages
+        }
     }
 
     /// A list of `count` chats with one message each, for the budgets.
@@ -529,6 +541,9 @@ struct Samples {
                  last: Preview(kind: .file, text: "Holiday budget.xlsx"), lastAtMs: at(4, 16, 10)),
             Chat(id: 25, kind: .direct, name: "Tunde Bakare", picture: 1, peer: person(15),
                  last: Preview(own: true, kind: .text, text: "Ok, I’ll call you later", status: .read), lastAtMs: at(8, 17, 30)),
+            // A group that holds one of everything a chat draws (below).
+            Chat(id: Self.tripRoom, kind: .group, name: "Weekend trip", picture: 0,
+                 last: Preview(own: true, kind: .text, text: Self.tripLast, status: .sent), lastAtMs: at(2, 8, 23), members: 4),
         ]
         let me = FakeTalk.me
         func msg(_ key: String, _ seq: Int64, _ room: Int64, from: Person, _ at: Int64, _ body: MessageBody,
@@ -557,7 +572,32 @@ struct Samples {
         ]
         // Every other chat holds its last message, so each opens to
         // something.
-        for chat in chats where chat.id != Self.adaRoom {
+        // Weekend trip: runs of one sender (the name once, the tail and
+        // the picture at the run's foot), a reply, a card, a call, each
+        // kind of Markdown, a pinned message, over two days.
+        let (grace, sam, tunde) = (person(12), person(13), person(15))
+        let trip = Self.tripRoom
+        messages[trip] = [
+            msg("w1", 1, trip, from: grace, at(3, 18, 2), .text("Who is driving on Saturday?")),
+            msg("w2", 2, trip, from: grace, at(3, 18, 2), .text("We need **two cars** for the seven of us.")),
+            msg("w3", 3, trip, from: sam, at(3, 18, 5), .text("I can take four."),
+                reply: Quote(seq: 1, senderName: "Grace Bello", text: "Who is driving on Saturday?")),
+            msg("w4", 4, trip, from: me, at(3, 18, 6),
+                .card(kind: "file", title: "Trip budget.xlsx", sub: "Files · shared with Weekend trip", url: "/files/42"), status: .read),
+            msg("w5", 5, trip, from: me, at(3, 18, 7), .text("The budget so far, add what you spend."), status: .read),
+            msg("w6", 6, trip, from: tunde, at(3, 18, 20), .call(video: false)),
+            msg("w7", 7, trip, from: tunde, at(2, 8, 10), .text(Self.tripPlan)),
+            msg("w8", 8, trip, from: me, at(2, 8, 12),
+                .text("> Leave at 7:30\n\nToo early for me. The road works are on https://example.org/roads/a1_(north), have a look."),
+                status: .read),
+            msg("w9", 9, trip, from: grace, at(2, 8, 15),
+                .text("| Car | Driver | Seats |\n|:--|:--|--:|\n| Blue | Sam | 4 |\n| Grey | Tunde | 3 |")),
+            msg("w10", 10, trip, from: sam, at(2, 8, 20),
+                .text("For the sheet:\n```\n=SUM(B2:B8) / COUNT(B2:B8)\n```\nPaste it in `C9`.")),
+            msg("w11", 11, trip, from: me, at(2, 8, 22), .text("Perfect, thanks!"), status: .read),
+            msg("w12", 12, trip, from: me, at(2, 8, 23), .text(Self.tripLast), status: .sent),
+        ]
+        for chat in chats where chat.id != Self.adaRoom && chat.id != Self.tripRoom {
             guard let last = chat.last else { continue }
             let from = last.own ? me : (chat.peer ?? Self.people.first { $0.name.hasPrefix(last.senderName ?? "") } ?? Person(userId: 99, name: last.senderName ?? chat.name, username: ""))
             let body: MessageBody = switch last.kind {
@@ -573,7 +613,6 @@ struct Samples {
         // short one, a tracking link of over 300 characters, one inside a
         // sentence, mail and telephone, names with underscores, a long
         // word with no break), before its last message.
-        let tunde = person(15)
         let linked: [(Person, String)] = [
             (tunde, "https://example.com/guide"),
             (me, Self.longLink),
@@ -590,6 +629,47 @@ struct Samples {
             messages[Self.linksRoom]?[linked.count] = last.with(seq: Int64(linked.count + 1))
         }
         self.messages = messages
+    }
+
+    /// The group that holds one of everything a chat draws.
+    static let tripRoom: Int64 = 33
+    /// Its pinned message: headings, a numbered list, struck words, tasks.
+    static let tripPlan = "## Plan\n1. Leave at *7:30*\n2. Breakfast in ~~Ibadan~~ Abeokuta\n3. There by **noon**\n\n- [x] Fuel\n- [ ] Snacks"
+    /// Its last message: long enough for two lines of the chat list.
+    static let tripLast = "See you all on Saturday. I will bring the cool box, the speaker and the big umbrella."
+    /// The messages pinned from the start, per room.
+    let pins: [Int64: [String]] = [Samples.tripRoom: ["w7"]]
+
+    /// The long chat's id (FakeTalk's `long`).
+    static let longRoom: Int64 = 40
+
+    /// A chat of `count` messages between two people, three minutes
+    /// apart: runs of one to three, words of every length, now and then a
+    /// reply, a list or code, so its rows are as uneven as a real chat's.
+    static func long(count: Int, now: Date) -> (chat: Chat, messages: [ChatMessage]) {
+        let other = Person(userId: 41, name: "Kemi Alabi", username: "kemi")
+        let base = ChatTime.ms(now) - Int64(count) * 180_000
+        let words = ["Yes", "On my way", "Did the parcel come? The tracking page says it was left with a neighbour this morning.",
+                     "Call me when you are free", "That works for me, let us say half past four outside the main gate, and bring the forms.",
+                     "Thanks!", "I will check and tell you tonight"]
+        let messages = (0..<count).map { n -> ChatMessage in
+            // Runs of one to three messages.
+            let own = (n / 3 + n / 7) % 2 == 0
+            let text: String
+            switch n % 40 {
+            case 13: text = "To bring:\n- **water**\n- the *blue* folder\n- chargers"
+            case 27: text = "Run this:\n```\nrsync -a notes/ backup/notes/\n```"
+            default: text = "\(words[n % words.count]) (\(n))"
+            }
+            let reply = n % 25 == 24 ? Quote(seq: Int64(n), senderName: own ? other.name : FakeTalk.me.name, text: "\(words[(n - 1) % words.count]) (\(n - 1))") : nil
+            return ChatMessage(key: "h\(n)", seq: Int64(n + 1), roomId: longRoom, senderId: own ? FakeTalk.me.userId : other.userId,
+                               senderName: own ? FakeTalk.me.name : other.name, own: own, sentAtMs: base + Int64(n) * 180_000,
+                               body: .text(text), replyTo: reply, status: own ? .read : .sent, canDeleteForEveryone: own)
+        }
+        let chat = Chat(id: longRoom, kind: .direct, name: other.name, picture: 0, peer: other,
+                        last: Preview(own: messages.last?.own ?? false, kind: .text, text: messages.last?.summary ?? "", status: .read),
+                        lastAtMs: messages.last?.sentAtMs ?? base)
+        return (chat, messages)
     }
 
     /// The chat that also holds the sample links (Design team).

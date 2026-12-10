@@ -39,6 +39,10 @@ import kotlinx.coroutines.flow.asSharedFlow
  * clock), so the pictures show the mockups' times. Not thread-safe: the
  * screens call it from the main thread, as they call the core's reads.
  *
+ * Weekend trip ([TRIP_ROOM]) is a group that holds one of everything a
+ * chat draws: runs of one sender, a reply, a card, a call, each kind of
+ * Markdown, a pinned message, over two days.
+ *
  * [files] turns a sample's name (person_ada, scene_sunset, sticker_sun)
  * into a file on the device: the app copies them from its assets, the
  * JVM tests read design/talk-samples.
@@ -47,6 +51,9 @@ class SampleTalk(
     private val files: (String) -> String?,
     private val zone: ZoneId,
     private val today: LocalDate = LocalDate.of(2026, 12, 3),
+    /** Also a chat of this many messages ([LONG_ROOM]), for the scrolling
+     *  measurements; 0: none. */
+    private val long: Int = 0,
 ) : TalkService {
     private val flow = MutableSharedFlow<TalkEvent>(extraBufferCapacity = 64)
     override val events: Flow<TalkEvent> = flow.asSharedFlow()
@@ -382,7 +389,10 @@ class SampleTalk(
             room(8, RoomKind.Direct, "Chidi Obi", null, PEOPLE[4], preview(Kind.Sticker, "Sticker"), at(LocalDate.of(2026, 12, 1), 14, 10)),
             room(9, RoomKind.Direct, "Bisi Lawal", null, PEOPLE[5], preview(Kind.File, "Holiday budget.xlsx"), at(LocalDate.of(2026, 11, 30), 11, 25)),
             room(10, RoomKind.Direct, "Tunde Bakare", "person_tunde", PEOPLE[6], preview(Kind.Text, "Ok, I’ll call you later", own = true, status = Status.Read), at(LocalDate.of(2026, 11, 28), 19, 5)),
+            room(TRIP_ROOM, RoomKind.Group, "Weekend trip", null, null, preview(Kind.Text, TRIP_LAST, own = true, status = Status.Sent), at(today.minusDays(2), 8, 23), members = 4),
         ).forEach { rooms[it.id] = it }
+        seedTrip()
+        if (long > 0) seedLong(long)
 
         // The open chat of the mockups: Ada.
         var seq = 100L
@@ -423,9 +433,76 @@ class SampleTalk(
         }
     }
 
+    /** Weekend trip: Grace's two messages (one run), Sam's reply, one's
+     *  own card and words (one run), Tunde's call; the next day the plan
+     *  (pinned), a quote with a link, a table, code, one's own last two. */
+    private fun seedTrip() {
+        val (grace, sam, tunde) = Triple(PEOPLE[1], PEOPLE[2], PEOPLE[6])
+        val (first, second) = today.minusDays(3) to today.minusDays(2)
+        var seq = 0L
+        fun msg(from: Person, day: LocalDate, h: Int, m: Int, body: Body, status: Status = Status.Read, reply: Quote? = null): Message {
+            val own = from.userId == ME
+            return Message("trip-${++seq}", seq, TRIP_ROOM, from.userId, from.name, own, false, at(day, h, m), body, reply, emptyList(), status, false, own)
+        }
+        messages[TRIP_ROOM] = mutableListOf(
+            msg(grace, first, 18, 2, Body.Text("Who is driving on Saturday?")),
+            msg(grace, first, 18, 2, Body.Text("We need **two cars** for the seven of us.")),
+            msg(sam, first, 18, 5, Body.Text("I can take four."), reply = Quote(1, grace.name, "Who is driving on Saturday?")),
+            msg(me, first, 18, 6, Body.Card("file", "Trip budget.xlsx", "Files · shared with Weekend trip", "/files/42")),
+            msg(me, first, 18, 7, Body.Text("The budget so far, add what you spend.")),
+            msg(tunde, first, 18, 20, Body.Call(video = false)),
+            msg(tunde, second, 8, 10, Body.Text(TRIP_PLAN)),
+            msg(me, second, 8, 12, Body.Text("> Leave at 7:30\n\nToo early for me. The road works are on https://example.org/roads/a1_(north), have a look.")),
+            msg(grace, second, 8, 15, Body.Text("| Car | Driver | Seats |\n|:--|:--|--:|\n| Blue | Sam | 4 |\n| Grey | Tunde | 3 |")),
+            msg(sam, second, 8, 20, Body.Text("For the sheet:\n```\n=SUM(B2:B8) / COUNT(B2:B8)\n```\nPaste it in `C9`.")),
+            msg(me, second, 8, 22, Body.Text("Perfect, thanks!")),
+            msg(me, second, 8, 23, Body.Text(TRIP_LAST), status = Status.Sent),
+        )
+        pinned[TRIP_ROOM] = mutableListOf("trip-7" to at(second, 8, 30))
+        messages[TRIP_ROOM]?.replaceAll { if (it.key == "trip-7") it.copy(pinned = true) else it }
+    }
+
+    /** A chat of [count] messages with one person, three minutes apart:
+     *  runs of one to three, words of every length, now and then a reply,
+     *  a list or code, so its rows are as uneven as a real chat's. */
+    private fun seedLong(count: Int) {
+        val other = Person(41, "Kemi Alabi", "kemi")
+        val base = at(today, 9, 41) - count * 180_000L
+        val words = listOf(
+            "Yes", "On my way", "Did the parcel come? The tracking page says it was left with a neighbour this morning.",
+            "Call me when you are free", "That works for me, let us say half past four outside the main gate, and bring the forms.",
+            "Thanks!", "I will check and tell you tonight",
+        )
+        val list = ArrayList<Message>(count)
+        for (n in 0 until count) {
+            val own = (n / 3 + n / 7) % 2 == 0
+            val text = when (n % 40) {
+                13 -> "To bring:\n- **water**\n- the *blue* folder\n- chargers"
+                27 -> "Run this:\n```\nrsync -a notes/ backup/notes/\n```"
+                else -> "${words[n % words.size]} ($n)"
+            }
+            val reply = if (n % 25 == 24) Quote(n.toLong(), if (own) other.name else me.name, "${words[(n - 1) % words.size]} (${n - 1})") else null
+            list += Message(
+                "long-$n", n + 1L, LONG_ROOM, if (own) ME else other.userId, if (own) me.name else other.name, own, false,
+                base + n * 180_000L, Body.Text(text), reply, emptyList(), Status.Read, false, own,
+            )
+        }
+        messages[LONG_ROOM] = list
+        val last = list.last()
+        rooms[LONG_ROOM] = room(LONG_ROOM, RoomKind.Direct, other.name, null, other, preview(Kind.Text, previewText(last.body), own = last.own), last.sentAtMs)
+    }
+
     companion object {
         /** The person signed in. */
         const val ME = 1L
+        /** The group that holds one of everything a chat draws. */
+        const val TRIP_ROOM = 11L
+        /** Its pinned message: a heading, a numbered list, struck words, tasks. */
+        const val TRIP_PLAN = "## Plan\n1. Leave at *7:30*\n2. Breakfast in ~~Ibadan~~ Abeokuta\n3. There by **noon**\n\n- [x] Fuel\n- [ ] Snacks"
+        /** Its last message: long enough for two lines of the chat list. */
+        const val TRIP_LAST = "See you all on Saturday. I will bring the cool box, the speaker and the big umbrella."
+        /** The long chat ([long]). */
+        const val LONG_ROOM = 40L
         /** The call address the sample calls give (CallScreen shows the
          *  sample video stills instead of LiveKit for it). */
         const val SAMPLE_CALL_URL = "sample:"

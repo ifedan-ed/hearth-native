@@ -271,7 +271,7 @@ private fun RoomRowView(row: RoomRow, pictures: Pictures, selected: Boolean, onH
     val c = talkColours
     val r = row.room
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 82.dp)
+        Modifier.fillMaxWidth().heightIn(min = 88.dp)
             .background(if (selected) c.indicator else c.page)
             .combinedClickable(onClick = onClick, onLongClick = onHold).padding(horizontal = 20.dp, vertical = 10.dp).testTag(rowTag(r)),
         verticalAlignment = Alignment.CenterVertically,
@@ -285,7 +285,7 @@ private fun RoomRowView(row: RoomRow, pictures: Pictures, selected: Boolean, onH
                 // has a Standard chat with one (told apart, as on the web).
                 Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        r.name, fontSize = 17.sp, fontWeight = FontWeight.Medium, color = c.text,
+                        r.name, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = c.text,
                         maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
                     )
                     if (r.standard) {
@@ -301,7 +301,7 @@ private fun RoomRowView(row: RoomRow, pictures: Pictures, selected: Boolean, onH
                     Text(whenText(it), fontSize = 12.5.sp, letterSpacing = 0.2.sp, color = if (r.unread > 0) c.accent else c.muted)
                 }
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(verticalAlignment = Alignment.Top) {
                 PreviewLine(r, Modifier.weight(1f))
                 if (r.muted) {
                     Spacer(Modifier.width(6.dp))
@@ -316,14 +316,14 @@ private fun RoomRowView(row: RoomRow, pictures: Pictures, selected: Boolean, onH
     }
 }
 
-/** The last message in one line: "typing…" in the accent, the sender in a
- *  group, ticks for one's own, an icon for a voice note, sticker or file. */
+/** The last message in two muted lines: "typing…" in the accent, the sender
+ *  in a group, ticks for one's own, an icon for a voice note, sticker or file. */
 @Composable
 private fun PreviewLine(r: Room, modifier: Modifier) {
     val c = talkColours
-    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier, verticalAlignment = Alignment.Top) {
         if (r.typing.isNotEmpty()) {
-            Text(stringResource(R.string.typing), fontSize = 15.sp, color = c.accent, maxLines = 1)
+            Text(stringResource(R.string.typing), fontSize = 15.sp, lineHeight = 20.sp, color = c.accent, maxLines = 2, minLines = 2)
             return@Row
         }
         val p = r.last ?: return@Row
@@ -335,9 +335,6 @@ private fun PreviewLine(r: Room, modifier: Modifier) {
                 Status.Sent -> Ticks(p.status, c.muted, height = 12.dp)
             }
             Spacer(Modifier.width(4.dp))
-        }
-        if (p.senderName != null && r.kind == RoomKind.Group) {
-            Text("${p.senderName}: ", fontSize = 15.sp, color = c.text, maxLines = 1)
         }
         val icon = when (p.kind) {
             Kind.Voice -> R.drawable.ic_mic
@@ -353,7 +350,21 @@ private fun PreviewLine(r: Room, modifier: Modifier) {
             Icon(painterResource(icon), null, Modifier.size(18.dp), tint = c.muted)
             Spacer(Modifier.width(4.dp))
         }
-        Text(previewText(p), fontSize = 15.sp, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        // Two lines of the last message, the sender first in a group,
+        // always two lines' room, so every row is one height.
+        val words = previewText(p)
+        Text(
+            androidx.compose.ui.text.buildAnnotatedString {
+                if (p.senderName != null && r.kind == RoomKind.Group) {
+                    pushStyle(androidx.compose.ui.text.SpanStyle(color = c.text))
+                    append("${p.senderName}: ")
+                    pop()
+                }
+                append(words)
+            },
+            fontSize = 15.sp, lineHeight = 20.sp, color = c.muted, maxLines = 2, minLines = 2, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.testTag("preview:${r.name}"),
+        )
     }
 }
 

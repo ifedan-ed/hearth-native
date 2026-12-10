@@ -9,6 +9,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.longClick
@@ -104,8 +105,10 @@ class LinksTest {
             try {
                 compose.untilStill("bubble:link-1")
                 // On the link's first letters (the bubble's middle can be
-                // the end of a short second line at the largest text).
-                compose.onNodeWithTag("bubble:link-1").performTouchInput { click(Offset(34.dp.toPx(), 19.dp.toPx())) }
+                // the end of a short second line at the largest text): in
+                // the bubble's words, under its sender's name.
+                compose.onNode(hasTestTag("linked-text") and hasAnyAncestor(hasTestTag("bubble:link-1")), useUnmergedTree = true)
+                    .performTouchInput { click(Offset(16.dp.toPx(), 10.dp.toPx())) }
                 compose.waitUntil(5_000) { monitor.hits > 0 }
                 assertEquals(1, monitor.hits)
             } finally {

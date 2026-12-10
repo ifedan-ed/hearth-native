@@ -132,7 +132,7 @@ pub struct Quote {
     pub seq: i64,
     /// Who wrote it.
     pub sender_name: String,
-    /// The start of its words.
+    /// The start of its words, without their Markdown marks.
     pub text: String,
 }
 
@@ -312,7 +312,7 @@ impl Talk {
             sender_name: (kind == RoomKind::Group && !m.own).then(|| m.sender_name.clone()),
             own: m.own,
             kind: m.body.kind(),
-            text: m.body.line(),
+            text: m.body.plain_line(),
             duration_ms: match &m.body {
                 Body::Voice { duration_ms, .. } => *duration_ms,
                 _ => 0,
@@ -477,7 +477,8 @@ impl Talk {
             reply_to: p.and_then(|p| p.reply.as_ref()).map(|q| Quote {
                 seq: q.seq,
                 sender_name: q.from.clone(),
-                text: q.text.clone(),
+                // The quote was cut from the words as typed: shown without marks.
+                text: crate::oneline::plain(&q.text),
             }),
             reactions,
             body,
@@ -506,7 +507,8 @@ impl Talk {
             reply_to: p.as_ref().and_then(|p| p.reply.as_ref()).map(|q| Quote {
                 seq: q.seq,
                 sender_name: q.from.clone(),
-                text: q.text.clone(),
+                // The quote was cut from the words as typed: shown without marks.
+                text: crate::oneline::plain(&q.text),
             }),
             reactions: Vec::new(),
             status: match &o.failed {

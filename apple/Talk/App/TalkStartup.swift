@@ -40,7 +40,7 @@ enum TalkStartup {
             let samples = Samples.asked
             let app = TalkAppModel(core: core, coreEvents: events.stream) { _ in
                 if samples {
-                    let talk = FakeTalk(sample: Samples.url)
+                    let talk = FakeTalk(long: Samples.long, sample: Samples.url)
                     return (talk, talk.events)
                 }
                 let talk = try CoreTalk(core: core)
@@ -98,6 +98,16 @@ enum Samples {
         ProcessInfo.processInfo.environment["HEARTH_TEST_TALK"] == "samples"
         #else
         false
+        #endif
+    }
+
+    /// How many messages the samples' long chat holds
+    /// (HEARTH_TEST_TALK_LONG, for the scrolling measurements); 0: none.
+    static var long: Int {
+        #if HEARTH_TEST_SEAMS
+        ProcessInfo.processInfo.environment["HEARTH_TEST_TALK_LONG"].flatMap(Int.init) ?? 0
+        #else
+        0
         #endif
     }
 

@@ -104,10 +104,14 @@ internal object OnCall {
 @Composable
 fun TalkShell(parts: TalkParts, server: String, locked: Boolean, onSignOut: () -> Unit) {
     val tone = parts.tone
-    if (tone != null) {
-        androidx.compose.runtime.CompositionLocalProvider(com.danvics.hearth.talk.ui.LocalTone provides tone) { Shell(parts, server, locked, onSignOut) }
-    } else {
-        Shell(parts, server, locked, onSignOut)
+    // Links to Hearth's own paths open on the server signed in to.
+    val origin = if (server.contains("://")) server else "https://$server"
+    androidx.compose.runtime.CompositionLocalProvider(com.danvics.hearth.talk.platform.LocalHearthOrigin provides origin) {
+        if (tone != null) {
+            androidx.compose.runtime.CompositionLocalProvider(com.danvics.hearth.talk.ui.LocalTone provides tone) { Shell(parts, server, locked, onSignOut) }
+        } else {
+            Shell(parts, server, locked, onSignOut)
+        }
     }
 }
 
