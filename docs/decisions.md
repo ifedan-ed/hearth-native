@@ -534,13 +534,14 @@ Note, on iPhone, iPad and Android:
   alert with the sheet left open); Android says "Uploading" or "Added to
   Quick Notes" (or the error) as a toast.
 
-Files' New menu holds nothing of Notes (Maintainer, 2026-12-10: New note did
-nothing when tapped, Quick capture there made a note somewhere else):
-New text file takes their place, Text.txt as the web's New text file
+Files' New menu (Maintainer, 2026-12-10): New note did nothing when tapped,
+and Quick capture there was taken out for a day; with New note working
+again both are back (his second word, the same day), and New text file
+is added beside them: Text.txt as the web's New text file
 names it (Text (2).txt when taken), made on Hearth at once and opened in
 the app's text editor (Apple: a sheet with the system's text view;
 Android: the text viewer's Edit), which saves the words as an edit of
-the file. Quick capture is in Notes' bar. New note did nothing because
+the file. Quick capture is also in Notes' bar. New note did nothing because
 the shell watched the request Notes' place had already taken in the
 same update; the shells now count requests (NoteRequests.asked) instead.
 

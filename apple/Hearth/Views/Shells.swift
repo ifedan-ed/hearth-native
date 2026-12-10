@@ -101,6 +101,12 @@ struct PhoneShell: View {
                 if NoteRequests.shared.takeShow() { tab = .app("notes") }
             }
             .task {
+                if Navigation.hasNotes(account) {
+                    presenter.newNote = openNewNote
+                    homePresenter.newNote = openNewNote
+                    presenter.notes = app.notes
+                    homePresenter.notes = app.notes
+                }
                 presenter.officeFormat = officeFormat(account)
                 homePresenter.officeFormat = officeFormat(account)
                 await prewarm(places, account: account, core: app.core)
@@ -151,6 +157,13 @@ struct TabLabel: View {
     var body: some View {
         Label { Text(title) } icon: { Image(icon) }
     }
+}
+
+/// New note: asked of Notes, which the shell then shows (it opens the
+/// new note).
+@MainActor
+func openNewNote() {
+    NoteRequests.shared.ask(.new)
 }
 
 /// New documents' format when the account has Office, else nil (New then
@@ -278,6 +291,10 @@ struct SplitShell: View {
                 if NoteRequests.shared.takeShow(), notesScope == nil { select.wrappedValue = .notes(.all) }
             }
             .task {
+                if Navigation.hasNotes(account) {
+                    presenter.newNote = openNewNote
+                    presenter.notes = app.notes
+                }
                 presenter.officeFormat = officeFormat(account)
                 await prewarm(places, account: account, core: app.core)
             }
@@ -640,7 +657,7 @@ struct NewNoteButton: View {
 
 /// Notes' Quick capture: its sheet (words or a link, photos, the camera,
 /// a voice note), saved as a page in Quick Notes. In Notes' bar beside
-/// New note; Files' New menu no longer holds it (Maintainer, 2026-12-10).
+/// New note (also in Files' New menu).
 struct QuickCaptureButton: View {
     let notes: NotesModel
     @State private var capturing = false

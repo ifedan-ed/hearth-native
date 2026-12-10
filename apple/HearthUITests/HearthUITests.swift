@@ -85,9 +85,25 @@ final class HearthUITests: XCTestCase {
         toLibrary()
         find("library.row.Harbour Lights")
         shot("demo", "06-reader")
+        // New's New note: Notes with a new note open (it did nothing once
+        // Notes had been shown: the shell missed the request).
+        toFiles()
+        #if os(iOS)
+        if app.navigationBars["Big"].waitForExistence(timeout: 3) { goBack(from: "Big") }
+        #endif
+        tap("new.menu")
+        tap("new.note")
+        wait("note.screen")
+        shot("demo", "06-new-note")
+        #if os(iOS)
+        // An open note covers the tabs, as Apple Notes' editor does: back
+        // to Notes' list first (Done, then the bar's back), so Files'
+        // tab is there to tap.
+        if element("note.done").exists { tap("note.done") }
+        if !split { app.navigationBars.buttons.element(boundBy: 0).tap() }
+        #endif
         // New's New text file: Text.txt made in the folder and open in the
         // app's editor; its words saved to Hearth; a second is Text (2).txt.
-        // Nothing of Notes in Files' New (Maintainer, 2026-12-10).
         toFiles()
         #if os(iOS)
         // The stack may still be in /Big from above (at the largest text
@@ -95,8 +111,8 @@ final class HearthUITests: XCTestCase {
         if app.navigationBars["Big"].waitForExistence(timeout: 3) { goBack(from: "Big") }
         #endif
         tap("new.menu")
-        XCTAssertFalse(element("new.note").exists, "New note in Files' New")
-        XCTAssertFalse(element("new.capture").exists, "Quick capture in Files' New")
+        XCTAssertTrue(element("new.note").waitForExistence(timeout: 5), "New note in Files' New")
+        XCTAssertTrue(element("new.capture").exists, "Quick capture in Files' New")
         shot("demo", "06-new-menu")
         choose("new.text", "New text file")
         wait("text.editor")
@@ -1710,8 +1726,11 @@ final class HearthUITests: XCTestCase {
         tap("capture.save")
         _ = standinCall("POST", "/standin/network", #"{"up":true}"#)
 
-        // A link: its page's title becomes the note's.
-        tap("notes.capture")
+        // A link, from Files' New this time: its page's title becomes the
+        // note's.
+        toFiles()
+        tap("new.menu")
+        choose("new.capture", "Quick capture")
         type("capture.text", "\(env["HN_STANDIN_ORIGIN"] ?? "")/standin/link")
         tap("capture.save")
         toNotes()
@@ -3378,7 +3397,7 @@ final class HearthUITests: XCTestCase {
     /// beside the menu and closed it (testChanges and testUploadConflict,
     /// run 47558709186: "new.folder did not appear" with no menu shown).
     private func openMenuItem() -> XCUIElement? {
-        ["action.open", "new.text", "new.photos"].lazy.map { self.element($0) }.first { $0.exists }
+        ["action.open", "new.note", "new.capture", "new.text", "new.photos"].lazy.map { self.element($0) }.first { $0.exists }
     }
     #endif
 

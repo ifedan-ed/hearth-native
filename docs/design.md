@@ -130,9 +130,9 @@ browser.
   the system's tab bar, New ("+") and the account in the navigation bar,
   search in the navigation bar (searchable). The New button makes things
   where one is: in Files into the folder shown, on Home into one's top
-  folder, in Notes a new note. Files' New holds nothing of Notes (New
-  note and Quick capture are in Notes' bar; Maintainer, 2026-12-10); it
-  starts with New text file. Settings
+  folder, in Notes a new note; its sheet (and Files' New menu on tablets
+  and Apple) starts with New note and Quick capture when the account has
+  Notes, then New text file. Quick capture is also in Notes' bar. Settings
   opens from the account's button in the bars. Bars and New hide while
   the keyboard is up.
 - Tablets (600 dp and wider): a sidebar (264 dp) with Hearth's name, the

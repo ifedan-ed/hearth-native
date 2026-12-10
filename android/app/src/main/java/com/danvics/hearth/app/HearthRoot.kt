@@ -452,7 +452,7 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
             n.newNote()
         }
     }
-    // Quick capture's sheet (Notes' Quick capture).
+    // Quick capture's sheet (New's and Notes' Quick capture).
     var capturing by remember { mutableStateOf(false) }
     val newActions = rememberNewActions(
         files,
@@ -461,6 +461,8 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
         onFolder = { newFolderIn = it },
         onScan = { scan, into -> scanned = scan to into },
         onScanFailed = { m -> if (m.isNotEmpty()) scope.launch { snackbar.showSnackbar(m) } },
+        onNote = newNote,
+        onCapture = notes?.let { { capturing = true } },
         onOffice = if (s.account.office.enabled) ({ kind, into -> newDocument = kind to into }) else null,
         onTypst = { newTypstIn = it },
     )

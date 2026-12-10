@@ -19,6 +19,7 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.danvics.hearth.Flows.WAIT
+import com.danvics.hearth.Flows.files
 import com.danvics.hearth.Flows.toAllNotes
 import com.danvics.hearth.Flows.password
 import com.danvics.hearth.Flows.until
@@ -73,8 +74,19 @@ class CaptureFlowTest {
         return listOf(Uri.fromFile(f))
     }
 
-    /** Notes' Quick capture (in Notes' bar; Files' New no longer holds
-     *  it). */
+    /** Files' New (the round button on phones, Files' own on tablets)
+     *  and its Quick capture. */
+    private fun ComposeTestRule.openCaptureFromNew() {
+        files()
+        waitUntil(WAIT) { listOf("new", "plus").any { onAllNodes(hasTestTag(it), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() } }
+        val tag = if (onAllNodes(hasTestTag("new"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()) "new" else "plus"
+        onNodeWithTag(tag, useUnmergedTree = true).performClick()
+        until("new-capture")
+        onNodeWithTag("new-capture").performClick()
+        until("capture-sheet")
+    }
+
+    /** Notes' Quick capture (in Notes' bar). */
     private fun ComposeTestRule.openCapture() {
         toAllNotes()
         until("notes-capture")
@@ -175,8 +187,8 @@ class CaptureFlowTest {
             Device.shot("capture-voice")
             compose.onNodeWithTag("capture-save").performClick()
 
-            // A link: its page's title becomes the note's.
-            compose.openCapture()
+            // A link, from Files' New: its page's title becomes the note's.
+            compose.openCaptureFromNew()
             compose.onNodeWithTag("capture-text").performTextInput("${Device.origin}/standin/link")
             compose.onNodeWithTag("capture-save").performClick()
             compose.allNotes()

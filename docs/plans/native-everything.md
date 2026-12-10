@@ -90,9 +90,9 @@ native apps.
   (section 7); build 15 has none.
 - Mail is not in either app: phones use their own Mail app over Hearth
   Mail's ActiveSync (the profile's Mail payload); Mail stays on the web.
-- New (the round button): New text file, Scan, folder, photos, files
-  (New note and Quick capture are in Notes' bar, 2026-12-10); in the
-  Library, Add books. In Hearth Talk: a new chat.
+- New (the round button): New note, Quick capture, New text file, Scan,
+  folder, photos, files (Quick capture also in Notes' bar, 2026-12-10);
+  in the Library, Add books. In Hearth Talk: a new chat.
 
 ## 1. Hearth Talk, an app of its own (first)
 
@@ -219,8 +219,8 @@ headings, lists, images, links between pages; ink pages later. Cached,
 edited offline, synced (conflicts merged by steps). New note from New.
 
 Quick capture: an inbox notebook section the app files into later. One
-tap (Notes' Quick capture, a home-screen widget, the share sheet's
-Note from any app) takes text, photos, links (with their title and picture) and
+tap (New's or Notes' Quick capture, a home-screen widget, the share
+sheet's Note from any app) takes text, photos, links (with their title and picture) and
 voice (recorded, kept with the system's transcription); each lands as a
 page in the inbox at once (offline too) and is moved into a notebook
 later with one gesture.
