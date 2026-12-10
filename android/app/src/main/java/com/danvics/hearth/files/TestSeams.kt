@@ -4,7 +4,8 @@ import android.net.Uri
 
 /**
  * What the UI tests hand the app in place of a system screen they cannot
- * drive reliably (the document picker, the photo picker, the scanner). Set by a test, null otherwise:
+ * drive reliably (the document picker, the photo picker, the scanner, the
+ * camera). Set by a test, null otherwise:
  * the app then opens the real picker.
  */
 object TestSeams {
@@ -18,4 +19,9 @@ object TestSeams {
     /** Pictures "picked" for Quick capture (the photo picker is the
      *  system's own screen). */
     @Volatile var pickPictures: (() -> List<Uri>)? = null
+
+    /** A photo "taken" into the file the camera would write (the camera is
+     *  the system's own screen): true when one was written, as the
+     *  camera's result says. The Copilot's Take photo. */
+    @Volatile var takePhoto: ((java.io.File) -> Boolean)? = null
 }

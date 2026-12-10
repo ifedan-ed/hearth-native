@@ -38,6 +38,10 @@ import com.danvics.hearth.Flows.row
 import com.danvics.hearth.Flows.until
 import com.danvics.hearth.app.Timings
 import com.danvics.hearth.copilot.CopilotModel
+import com.danvics.hearth.files.TestSeams
+import android.graphics.Bitmap
+import android.graphics.Color
+import org.junit.After
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -61,6 +65,10 @@ class CopilotFlowTest {
     @Before fun clean() {
         Device.signedOut()
         Device.resetStandin()
+    }
+
+    @After fun seams() {
+        TestSeams.takePhoto = null
     }
 
     private fun shown(tag: String) = compose.onAllNodes(hasTestTag(tag)).fetchSemanticsNodes().isNotEmpty()
@@ -169,6 +177,45 @@ class CopilotFlowTest {
      * answer opens its folder. A longer chat is then scrolled through and
      * back, its janky frames recorded.
      */
+    /**
+     * Attach's Take photo, the camera stood in (TestSeams.takePhoto writes
+     * a JPEG where the camera would): the photo comes in as a picture
+     * beside the field, as a picked one does, and the question carries it
+     * (its turn shows it).
+     */
+    @Test
+    fun takePhotoAttachesAPicture() {
+        TestSeams.takePhoto = { f ->
+            val b = Bitmap.createBitmap(640, 480, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.rgb(140, 190, 230)) }
+            f.outputStream().use { b.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+            true
+        }
+        Device.launch().use {
+            compose.until("login")
+            compose.password("demo", "demo")
+            compose.until("home")
+            compose.until("copilot")
+            compose.onNodeWithTag("copilot").performClick()
+            compose.until("copilot-field")
+            compose.onNodeWithTag("copilot-attach").performClick()
+            compose.until("copilot-attach-camera")
+            Device.shot("copilot-camera-attach")
+            compose.onNodeWithTag("copilot-attach-camera").performClick()
+            val chip = SemanticsMatcher("an attached photo") { n ->
+                n.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.TestTag)?.startsWith("copilot-attached:Photo ") == true
+            }
+            compose.waitUntil(20_000) { compose.onAllNodes(chip).fetchSemanticsNodes().size == 1 }
+            Device.shot("copilot-camera-photo")
+            ask("What is in this?")
+            // ask() can return before the send has gone through (Stop not
+            // shown yet); the chip leaves once the question is sent.
+            compose.waitUntil(WAIT) { compose.onAllNodes(chip).fetchSemanticsNodes().isEmpty() }
+            compose.until("copilot-attached")
+            compose.waitUntil(60_000) { !shown("copilot-stop") && shown("copilot-send") }
+            Device.shot("copilot-camera-sent")
+        }
+    }
+
     /**
      * A long answer streaming: scrolled up mid-stream, the chat stays where
      * the person put it while words keep coming below, and Jump to latest
