@@ -449,7 +449,7 @@ final class TalkUITests: XCTestCase {
     /// the screen (the largest text sizes).
     private func menuButton(_ name: String) -> XCUIElement {
         let b = app.buttons[name].firstMatch
-        for _ in 0..<4 where !(b.exists && b.isHittable) {
+        for _ in 0..<8 where !(b.exists && b.isHittable) {
             // The menu's own list, not the chat's column under it.
             app.collectionViews.matching(NSPredicate(format: "identifier != 'chat.column'")).firstMatch.swipeUp()
         }
@@ -580,7 +580,10 @@ final class TalkUITests: XCTestCase {
         for _ in 0..<3 { app.swipeUp() }
         _ = try await standin("/standin/talk/bots", body: ["name": "Team"])
         XCTAssertTrue(labelled("Copilot is not available right now.").waitForExistence(timeout: 30), "the server's lines")
-        XCTAssertTrue(labelled("Hello from the front desk").exists, "a guest's line")
+        // At the largest text the guest's line may be below the fold.
+        let guest = labelled("Hello from the front desk")
+        for _ in 0..<4 where !guest.exists { app.swipeUp() }
+        XCTAssertTrue(guest.exists, "a guest's line")
         tap("poll.option.1")
         XCTAssertTrue(labelled("Salad, 1").waitForExistence(timeout: 20), "the vote counted")
         try await Task.sleep(for: .milliseconds(600))
@@ -852,12 +855,12 @@ final class TalkUITests: XCTestCase {
             guard e.exists else { return false }
             return e.frame.minY > screen.height * 0.18 && e.frame.minY < screen.height * 0.8
         }
-        for step in 0..<30 where !shown() {
+        for step in 0..<40 where !shown() {
             // Towards `e` when it is made but off its place (above the
             // bars or below the fold), else the way asked, and the other
-            // way after a dozen drags (the column was already at that end:
+            // way after twenty drags (the column was already at that end:
             // a swipe that lowered the keyboard can carry it to its top).
-            let older = e.exists ? e.frame.minY <= screen.height * 0.18 : (step < 12) == down
+            let older = e.exists ? e.frame.minY <= screen.height * 0.18 : (step < 20) == down
             // A short, slow drag: the rows come by one screen's third.
             let from = column.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: older ? 0.4 : 0.6))
             let to = column.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: older ? 0.6 : 0.4))
