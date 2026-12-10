@@ -356,11 +356,12 @@ struct CallModelTests {
 
     @Test func mediaStandsStillAfterTwoAndAHalfSeconds() {
         var s = StallWatch()
-        let t = { (x: TimeInterval) in talkNow.addingTimeInterval(x) }
-        #expect(!s.sample(100, at: t(0)) && !s.sample(100, at: t(2.4)))
-        #expect(s.sample(100, at: t(2.5)))
-        #expect(!s.sample(101, at: t(2.6)) && !s.sample(nil, at: t(9)) && !s.sample(101, at: t(9.5)))
-        #expect(!s.sample(101, at: t(11.9)) && s.sample(101, at: t(12)))
+        // Each sample in turn, then what they said (a mutating call cannot
+        // sit inside #expect).
+        let samples: [(UInt64?, TimeInterval)] = [(100, 0), (100, 2.4), (100, 2.5), (101, 2.6), (nil, 9), (101, 9.5), (101, 11.9), (101, 12)]
+        var said: [Bool] = []
+        for (bytes, at) in samples { said.append(s.sample(bytes, at: talkNow.addingTimeInterval(at))) }
+        #expect(said == [false, false, true, false, false, false, false, true])
     }
 
     @Test func theCallEndingForEveryoneEndsIt() async {
