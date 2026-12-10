@@ -52,14 +52,19 @@ name: The bell follows Hearth (Android)
       id: "bell-item:2"
     timeout: 5000
 - takeScreenshot: android-2-deleted-on-the-web
-# Deleted here by a swipe towards the start: on Hearth too. A quick
-# swipe, as a person flicks a row away (Maestro's default, a 400 ms drag
-# from the row's middle, left it in place on the emulator).
+# Deleted here by a swipe towards the start: on Hearth too. A swipe
+# across most of the row: past half its width a row goes whatever the
+# speed (Material's threshold); a shorter one goes only if quick, and the
+# emulator's input injection makes a "quick" one slow at times (Maestro's
+# default from the row's middle, 150 ms asked, took a second and left the
+# row in place; probed on the branch bell-probe).
+# The top row (the sheet holds two, its top one at 87% of the height).
+- assertVisible:
+    id: "bell-item:3"
 - swipe:
-    from:
-      id: "bell-item:3"
-    direction: LEFT
-    duration: 150
+    start: "88%, 87%"
+    end: "12%, 87%"
+    duration: 400
 - extendedWaitUntil:
     notVisible:
       id: "bell-item:3"
@@ -85,11 +90,13 @@ name: The bell follows Hearth (Android)
     file: scripts/bell.js
     env:
       STEP: network-down
+# The top row (the sheet holds two, its top one at 87% of the height).
+- assertVisible:
+    id: "bell-item:4"
 - swipe:
-    from:
-      id: "bell-item:4"
-    direction: LEFT
-    duration: 150
+    start: "88%, 87%"
+    end: "12%, 87%"
+    duration: 400
 - extendedWaitUntil:
     notVisible:
       id: "bell-item:4"
