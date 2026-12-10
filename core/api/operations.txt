@@ -175,6 +175,7 @@ talk-picture stream
 talk-call-start
 talk-call-join
 talk-call-key
+talk-call-leave
 talk-call-decline
 # Meetings by their link (/meet/<token>): the meeting, a guest's name,
 # its call (the lobby answers 409 while waiting), leaving, and for the

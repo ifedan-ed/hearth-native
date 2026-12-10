@@ -31,6 +31,10 @@ interface CallEngine {
     fun rekey(key: ByteArray, index: Int)
     /** Whether the other side's video is coming. */
     val remoteVideo: StateFlow<Boolean>
+    /** Called when the connection is gone for good and not by [leave]:
+     *  LiveKit gave up mending it, the room closed, or the person joined
+     *  from another device. Set by the call's model. */
+    var onLost: () -> Unit
     suspend fun leave()
 }
 
@@ -79,6 +83,10 @@ class CallModel(
     private var join: CallJoin? = null
 
     init {
+        // A call LiveKit lost is over on this screen too; it once stayed
+        // "live", its clock counting, with no sound. Not a hang-up: the
+        // call may go on for the others, or on the person's other device.
+        engine.onLost = { viewModelScope.launch { end(null) } }
         viewModelScope.launch { connect() }
         viewModelScope.launch {
             talk.events.collect { e ->
@@ -135,17 +143,21 @@ class CallModel(
         state.update { it.copy(frontCamera = !it.frontCamera) }
     }
 
-    /** The person hangs up. */
+    /** The person hangs up: Hearth is told, so the call is over for the
+     *  other side of a direct chat at once. */
     fun hangUp() {
-        viewModelScope.launch { end(null) }
+        viewModelScope.launch { end(null, hungUp = true) }
     }
 
-    private suspend fun end(problem: String?) {
+    /** Ends the call on this screen. [hungUp]: by the person's own press,
+     *  which Hearth is told; otherwise the call ended, failed or was lost,
+     *  and only this device is out of it. */
+    private suspend fun end(problem: String?, hungUp: Boolean = false) {
         if (state.value.phase is CallPhase.Ended) return
         ticking?.cancel()
         state.update { it.copy(phase = CallPhase.Ended(problem)) }
         runCatching { engine.leave() }
-        join?.let { talk.leftCall(it.callId) }
+        join?.let { if (hungUp) talk.hangUpCall(it.callId) else talk.leftCall(it.callId) }
     }
 
     override fun onCleared() {

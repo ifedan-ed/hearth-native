@@ -96,7 +96,10 @@ public final class CallModel {
         guard phase != .ended else { return }
         phase = .ended
         await media.leave()
-        if let callId { talk.leftCall(callId: callId) }
+        // Hearth is told: a direct chat's call is over for both at once,
+        // not when LiveKit notices this device gone (the other side then
+        // waited for it to come back).
+        if let callId { talk.hangUpCall(callId: callId) }
     }
 
     public func toggleMuted() async {
@@ -157,7 +160,10 @@ public final class CallModel {
             if present, case .active = phase { return }
             if present { phase = .active(since: now()) } else if case .active = phase { phase = .calling }
         case .disconnected:
+            // Lost, not hung up: the call may go on for the others or on
+            // the person's other device, so Hearth is told nothing.
             phase = .ended
+            if let callId { talk.leftCall(callId: callId) }
         }
     }
 }

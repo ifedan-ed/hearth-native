@@ -407,6 +407,9 @@ public final class FakeTalk: TalkService, @unchecked Sendable {
 
     public func declineCall(roomId: Int64, callId: Int64) async throws {}
     public func leftCall(callId: Int64) {}
+    /// The calls hung up, in order.
+    public private(set) var hungUp: [Int64] = []
+    public func hangUpCall(callId: Int64) { hungUp.append(callId) }
 
     /// The push tokens registered, in order (the tests read them).
     public private(set) var pushTokens: [String] = []

@@ -121,8 +121,12 @@ interface TalkService {
     suspend fun startCall(roomId: Long, video: Boolean): CallJoin
     suspend fun joinCall(roomId: Long, callId: Long): CallJoin
     suspend fun declineCall(roomId: Long, callId: Long)
-    /** This device left the call (LiveKit disconnected). */
+    /** This device is out of a call the person did not hang up (it ended,
+     *  or its connection was lost). */
     fun leftCall(callId: Long)
+    /** The person hung up: Hearth is told at once (a direct chat's call is
+     *  then over for both, as a phone call). */
+    fun hangUpCall(callId: Long)
 
     // Push.
     /** Gives Hearth this device's push token (FCM), so calls ring a closed app. */

@@ -23,6 +23,7 @@ class SampleCall(private val context: Context) : CallEngine, CallVideo {
     private val remote = MutableStateFlow(false)
     override val remoteVideo: StateFlow<Boolean> = remote
     private var video = false
+    override var onLost: () -> Unit = {}
 
     override suspend fun connect(join: CallJoin, video: Boolean) {
         this.video = video

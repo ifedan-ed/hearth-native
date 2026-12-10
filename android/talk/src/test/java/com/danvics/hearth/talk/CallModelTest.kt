@@ -4,6 +4,7 @@ import com.danvics.hearth.talk.call.CallEngine
 import com.danvics.hearth.talk.call.CallModel
 import com.danvics.hearth.talk.call.CallPhase
 import com.danvics.hearth.talk.model.CallJoin
+import com.danvics.hearth.talk.model.TalkService
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import org.junit.Assert.assertEquals
@@ -20,6 +21,7 @@ class CallModelTest {
         val asked = ArrayList<String>()
         var joined: CallJoin? = null
         override val remoteVideo: StateFlow<Boolean> = MutableStateFlow(false)
+        override var onLost: () -> Unit = {}
         override suspend fun connect(join: CallJoin, video: Boolean) {
             if (fail) error("no route")
             joined = join
@@ -46,6 +48,34 @@ class CallModelTest {
         m.hangUp()
         assertEquals(CallPhase.Ended(null), m.ui.value.phase)
         assertEquals(listOf("connect video=true", "speaker true", "mic false", "speaker false", "flip", "leave"), engine.asked)
+    }
+
+    /** What the model tells Hearth as a call ends, over the samples. */
+    private class Told(private val talk: TalkService) : TalkService by talk {
+        val said = ArrayList<String>()
+        override fun leftCall(callId: Long) { said += "left"; talk.leftCall(callId) }
+        override fun hangUpCall(callId: Long) { said += "hung up"; talk.hangUpCall(callId) }
+    }
+
+    @Test fun hanging_up_tells_hearth_and_a_lost_call_only_ends_here() {
+        // The person's own press is a hang-up Hearth hears of (a direct
+        // chat's call is then over for both at once).
+        val told = Told(Samples.talk())
+        val m = CallModel(told, Recorder(), 2, "Ada Okafor", video = false, callId = null)
+        m.hangUp()
+        assertEquals(listOf("hung up"), told.said)
+
+        // LiveKit giving the call up ends it on the screen (it once stayed
+        // live, counting, without sound) and is no hang-up: the call may
+        // go on for the others or on the person's other device.
+        val lostTold = Told(Samples.talk())
+        val engine = Recorder()
+        val lost = CallModel(lostTold, engine, 2, "Ada Okafor", video = false, callId = null)
+        assertTrue(lost.ui.value.phase is CallPhase.Live)
+        engine.onLost()
+        assertEquals(CallPhase.Ended(null), lost.ui.value.phase)
+        assertEquals(listOf("left"), lostTold.said)
+        assertEquals("leave", engine.asked.last())
     }
 
     @Test fun a_failed_connect_ends_with_its_reason() {

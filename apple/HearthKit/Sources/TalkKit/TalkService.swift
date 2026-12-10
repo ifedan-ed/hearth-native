@@ -129,9 +129,12 @@ public protocol TalkService: AnyObject, Sendable {
     func startCall(roomId: Int64, video: Bool) async throws -> CallTicket
     func joinCall(roomId: Int64, callId: Int64) async throws -> CallTicket
     func declineCall(roomId: Int64, callId: Int64) async throws
-    /// This device left the call (LiveKit's room is left by the app): the
-    /// core stops turning its key.
+    /// This device is out of a call the person did not hang up (it ended,
+    /// or its connection was lost): the core stops turning its key.
     func leftCall(callId: Int64)
+    /// The person hung up: Hearth is told at once (a direct chat's call is
+    /// then over for both, as a phone call).
+    func hangUpCall(callId: Int64)
 
     // MARK: Push
 

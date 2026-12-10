@@ -922,6 +922,22 @@ impl Talk {
                 self.publish(&members, json!({"t": "call", "room": room, "call": c, "declined": user}));
                 Some((204, Value::Null, None))
             }
+            // Hang up: in a direct chat the call is over for both (unless
+            // only the page went, which the apps never say).
+            (Method::Post, ["rooms", room, "calls", call, "leave"]) => {
+                let room: i64 = room.parse().ok()?;
+                let call: i64 = call.parse().ok()?;
+                let r = self.room(room)?;
+                let c = r.call.as_ref().filter(|c| c["id"] == call)?.clone();
+                if r.kind != "direct" {
+                    return ok(c);
+                }
+                let mut c = r.call.take()?;
+                c["endedAt"] = json!(real_text(0));
+                let members = r.members.clone();
+                self.publish(&members, json!({"t": "call", "room": room, "call": c}));
+                ok(c)
+            }
             _ => None,
         }
     }

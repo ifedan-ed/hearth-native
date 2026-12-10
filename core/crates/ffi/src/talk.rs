@@ -1241,8 +1241,15 @@ impl Talk {
         self.check(self.inner.decline_call(room_id, call_id).await)
     }
 
-    /// This device left a call (LiveKit's leave tells Hearth).
+    /// This device is out of a call the person did not hang up (it ended,
+    /// or its connection was lost).
     pub fn left_call(&self, call_id: i64) {
         self.inner.left_call(call_id)
+    }
+
+    /// The person hung up: Hearth is told at once (in a direct chat the
+    /// call is then over for both).
+    pub fn hang_up_call(&self, call_id: i64) {
+        self.inner.hang_up_call(call_id)
     }
 }

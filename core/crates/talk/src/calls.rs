@@ -118,9 +118,25 @@ impl Talk {
         Ok(())
     }
 
-    /// Leaves a call on this device (LiveKit's own leave tells Hearth).
+    /// This device is out of a call without the person hanging up (the
+    /// call ended, the connection was lost, it moved to their other
+    /// device): only forgotten here. LiveKit tells Hearth who is gone.
     pub fn left_call(&self, call: i64) {
         self.lock_live().joined.remove(&call);
+    }
+
+    /// The person hung up: out of the call here, and Hearth is told at
+    /// once, as the web's Hang up tells it. In a direct chat that ends the
+    /// call for both; left to LiveKit's notice of someone gone, the other
+    /// side waited for this one to come back and the call's line stayed
+    /// "going on". Not waited for: the call screen closes now, and a word
+    /// that does not arrive leaves LiveKit's notice, as before.
+    pub fn hang_up_call(self: &Arc<Self>, call: i64) {
+        let Some((room, _, _)) = self.lock_live().joined.remove(&call) else { return };
+        let me = self.clone();
+        self.rt.spawn(async move {
+            let _ = me.api.talk_call_leave(room, call, None).await;
+        });
     }
 
     /// The key of the call notice at `seq`: kept, in the store, or that

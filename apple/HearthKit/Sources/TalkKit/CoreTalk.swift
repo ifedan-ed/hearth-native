@@ -160,6 +160,7 @@ public final class CoreTalk: TalkService, @unchecked Sendable {
         try await talk.declineCall(roomId: roomId, callId: callId)
     }
     public func leftCall(callId: Int64) { talk.leftCall(callId: callId) }
+    public func hangUpCall(callId: Int64) { talk.hangUpCall(callId: callId) }
 
     // MARK: Push
 

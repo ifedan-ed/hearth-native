@@ -69,12 +69,20 @@ class LiveKitEngine(context: Context) : CallEngine, CallVideo {
      *  (the Connection's audio route). */
     var route: (speaker: Boolean) -> Unit = {}
 
+    override var onLost: () -> Unit = {}
+    /** [leave] was asked: the disconnect that follows is not a loss. */
+    private var leaving = false
+
     override suspend fun connect(join: CallJoin, video: Boolean) {
         keys.rtcKeyProvider.setSharedKey(join.keyIndex, join.key)
         scope.launch {
             room.events.collect { e ->
                 when (e) {
                     is RoomEvent.TrackSubscribed, is RoomEvent.TrackUnsubscribed, is RoomEvent.ParticipantDisconnected -> findRemote()
+                    // LiveKit mends a broken connection itself and says
+                    // Disconnected only when it gave up (or the room
+                    // closed, or the person joined elsewhere).
+                    is RoomEvent.Disconnected -> if (!leaving) onLost()
                     else -> Unit
                 }
             }
@@ -120,6 +128,7 @@ class LiveKitEngine(context: Context) : CallEngine, CallVideo {
     }
 
     override suspend fun leave() {
+        leaving = true
         room.disconnect()
         room.release()
         scope.cancel()
