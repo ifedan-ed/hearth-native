@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import com.danvics.hearth.R
 import com.danvics.hearth.core.AppNotification
 import com.danvics.hearth.shared.R as SharedR
+import com.danvics.hearth.ui.tagsAsIds
 import java.time.Instant
 import java.time.format.DateTimeFormatter
 import java.time.ZoneId
@@ -78,7 +79,9 @@ fun BellSheet(model: BellModel, onOpen: (String) -> Unit, onDismiss: () -> Unit)
     // Opened: what is waiting is sent and Hearth's list read now.
     LaunchedEffect(model) { model.refresh() }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        Column(Modifier.fillMaxWidth().testTag("bell-sheet")) {
+        // The sheet is a window of its own: its tags are ids there too
+        // (the flows that drive the app from outside find rows by them).
+        Column(Modifier.fillMaxWidth().tagsAsIds().testTag("bell-sheet")) {
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(R.string.notifications), style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
                 BellMenu(state, model)

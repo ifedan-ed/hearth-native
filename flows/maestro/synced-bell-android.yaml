@@ -120,12 +120,15 @@ name: The bell follows Hearth (Android)
       IDS: "5,1"
 - takeScreenshot: android-5-back-online
 # Clear all, after its one question.
+# (The menu and the question are windows of their own: found by their
+# words.)
 - tapOn:
     id: bell-more
-- tapOn:
-    id: bell-clear-all
-- tapOn:
-    id: bell-clear-ok
+- tapOn: Clear all
+- extendedWaitUntil:
+    visible: Clear all notifications\?
+    timeout: 5000
+- tapOn: Clear all
 - extendedWaitUntil:
     visible: No notifications
     timeout: 5000
