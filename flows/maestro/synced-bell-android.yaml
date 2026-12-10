@@ -52,42 +52,26 @@ name: The bell follows Hearth (Android)
       id: "bell-item:2"
     timeout: 5000
 - takeScreenshot: android-2-deleted-on-the-web
-# PROBE: which swipe reaches the row.
+# PROBE 2: slow drags.
 - swipe:
     from:
       id: "bell-item:3"
     direction: LEFT
-    duration: 150
-- takeScreenshot: probe-a-element-150
+    duration: 1000
+- takeScreenshot: probe-a-element-1000
 - assertNotVisible:
     id: "bell-item:3"
     optional: true
 - swipe:
-    start: "97%, 87%"
-    end: "3%, 87%"
+    start: "88%, 87%"
+    end: "20%, 87%"
     duration: 400
-- takeScreenshot: probe-b-full-400
+- takeScreenshot: probe-b-mid-400
 - assertNotVisible:
     id: "bell-item:3"
     optional: true
 - swipe:
-    from:
-      id: "bell-unread:1"
-    direction: RIGHT
-- takeScreenshot: probe-c-right-read
-- assertVisible:
-    id: "bell-read:1"
-    optional: true
-- swipe:
-    start: "97%, 94%"
-    end: "3%, 94%"
-    duration: 150
-- takeScreenshot: probe-d-full-150-row2
-- assertNotVisible:
-    id: "bell-item:1"
-    optional: true
-- swipe:
-    from:
-      id: "bell-sheet"
-    direction: LEFT
-- takeScreenshot: probe-e-end
+    start: "88%, 94%"
+    end: "20%, 94%"
+    duration: 400
+- takeScreenshot: probe-c-mid-400-row2
