@@ -9,6 +9,7 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import androidx.test.core.app.ActivityScenario
@@ -55,7 +56,9 @@ class BubblesTest {
             // The list's row: the name, two lines of the last message.
             assertEquals("the row's two lines of the last message", 1, count("preview:Weekend trip"))
             Shots.shot("bubbles-list")
-            compose.onNodeWithTag("row:Weekend trip").performClick()
+            // The row's own click: at the list's foot the New chat button
+            // can stand over the place a touch would land.
+            compose.onNodeWithTag("row:Weekend trip").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
             compose.until("messages")
             if (!Shots.wide) compose.waitUntilDoesNotExist(hasTestTag("chat-list"), 5_000)
             // The newest messages: one's own run, the pinned bar under the header.
@@ -83,16 +86,25 @@ class BubblesTest {
             reveal("trip-7")
             Shots.shot("bubbles-markdown")
 
-            // The first day: the day's pill, a run under its sender's name
-            // with the picture at its foot, a reply, the card, the call.
+            // The first day, from its end back (at the largest text only a
+            // few of its lines are in the column at once): the call, the
+            // card, the reply's quote, then a run under its sender's name
+            // with the picture at its foot, and the day's pill.
+            reveal("trip-6")
+            assertEquals("the call is a bubble", 1, count("call:trip-6"))
+            reveal("trip-4")
+            assertEquals("the card is drawn", 1, count("card"))
+            reveal("trip-3")
+            assertTrue("the reply's quote is drawn", count("quote") > 0)
+            reveal("trip-2")
+            assertTrue("the picture stands by the run's last bubble", bounds("avatar:trip-2").height > 0f)
             reveal("trip-1")
             assertEquals("the run's first bubble has its sender's name", 1, count("sender:trip-1"))
             assertEquals("the run's second bubble has no name", 0, count("sender:trip-2"))
-            assertEquals("the picture stands by the run's last bubble alone", 0f, bounds("avatar:trip-1").height)
-            assertTrue("the picture stands by the run's last bubble", bounds("avatar:trip-2").height > 0f)
+            assertEquals("no picture beside the run's first bubble", 0f, bounds("avatar:trip-1").height)
             val theirs = bounds("bubble:trip-1")
             assertTrue("others' bubbles stand at the start: $theirs in $column", theirs.left - column.left < column.width * 0.2f)
-            for (tag in listOf("quote", "card", "call:trip-6", "day")) assertTrue("$tag is drawn", count(tag) > 0)
+            assertTrue("a day's pill", count("day") > 0)
             Shots.shot("bubbles-first-day")
         } }
     }
