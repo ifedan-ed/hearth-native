@@ -176,10 +176,11 @@ struct SharedItems: Sendable {
         }
     }
 
-    /// Note's draft: the words and links, and every picture.
+    /// Note's draft: the words and links, and every picture still staged
+    /// (one taken out in Note before is gone).
     var draft: NoteCapture {
         var d = NoteCapture.shared(words + links)
-        d.pictures = files.filter { $0.kind == .picture }.map(\.file)
+        d.pictures = files.filter { $0.kind == .picture && FileManager.default.fileExists(atPath: $0.file.path) }.map(\.file)
         return d
     }
 
