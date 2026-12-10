@@ -51,7 +51,7 @@ enum Startup {
             if let updater = try settings.makeUpdater(core: core) {
                 app.updates = UpdateModel(updater: updater) { url in await SystemLinks.open(url) }
             }
-            let runner = TransferRunner(core: core)
+            let runner = TransferRunner(core: core, group: settings.appGroup)
             TransferRunner.shared = runner
             // The system's search and quick actions (Spotlight's index of
             // the recent and favourite files, the App Intents' way in).

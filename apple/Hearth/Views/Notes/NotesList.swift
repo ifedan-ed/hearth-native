@@ -165,6 +165,7 @@ struct NotesList: View {
     /// Files' bar holds New and the account.
     @ToolbarContentBuilder private var bar: some ToolbarContent {
         if !pushed { CopilotToolbarButton() }
+        ToolbarItem(placement: .primaryAction) { QuickCaptureButton(notes: notes) }
         ToolbarItem(placement: .primaryAction) { compose }
         #if os(iOS)
         if let account {
@@ -283,6 +284,7 @@ struct NotesFolders: View {
                     .accessibilityLabel("New Notebook")
                     .accessibilityIdentifier("notes.folders.new")
             }
+            ToolbarItem(placement: .primaryAction) { QuickCaptureButton(notes: notes) }
             ToolbarItem(placement: .primaryAction) { NewNoteButton(action: compose) }
             #if os(iOS)
             SettingsButton(shown: account.shown, account: account.account)

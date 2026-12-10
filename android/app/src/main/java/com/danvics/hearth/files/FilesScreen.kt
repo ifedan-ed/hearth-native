@@ -182,6 +182,7 @@ fun CollectOpenings(
                     runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link))) }
                 }
             },
+            onSave = { words -> model.saveText(t.entry, words) },
             onClose = { text = null },
         )
     }
@@ -563,6 +564,7 @@ private fun NewButton(actions: NewActions) {
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             actions.note?.let { note -> NewItem(R.string.new_note, R.drawable.ic_app_notes, "new-note") { open = false; note() } }
             actions.capture?.let { capture -> NewItem(R.string.quick_capture, R.drawable.ic_note_quick, "new-capture") { open = false; capture() } }
+            NewItem(R.string.new_text_file, R.drawable.ic_file_document, "new-text") { open = false; actions.text() }
             actions.office?.let { office ->
                 for (c in OfficeChoice.ALL) NewItem(c.title, c.icon, c.tag) { open = false; office(c.kind) }
             }

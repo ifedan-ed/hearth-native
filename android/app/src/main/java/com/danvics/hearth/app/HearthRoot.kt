@@ -463,7 +463,7 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
             n.newNote()
         }
     }
-    // Quick capture's sheet (New's Quick capture).
+    // Quick capture's sheet (New's and Notes' Quick capture).
     var capturing by remember { mutableStateOf(false) }
     val newActions = rememberNewActions(
         files,
@@ -791,6 +791,7 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
                     bottom = if (wide) 0.dp else 88.dp,
                     account = if (wide) null else accountButton,
                     onProblem = { m -> scope.launch { snackbar.showSnackbar(m) } },
+                    onCapture = { capturing = true },
                 )
             } else {
                 // The account lost Notes while it was open.

@@ -35,7 +35,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
-import androidx.core.content.IntentCompat
 import com.danvics.hearth.R
 import com.danvics.hearth.core.CoreException
 import com.danvics.hearth.core.FileEntry
@@ -125,14 +124,12 @@ object OfficeDocs {
         // and the manifest's filter are written so).
         name?.substringAfterLast('.', "")?.lowercase() in WebKind.OFFICE || mime?.lowercase() in MIMES
 
-    /** The document another app opened (VIEW) or shared (SEND) with
-     *  Hearth, or null for any other intent. */
+    /** The document another app opened (VIEW) with Hearth, or null for
+     *  any other intent (one shared goes to the share sheet's target,
+     *  notes/CaptureActivity.kt). */
     fun handedOver(context: Context, intent: Intent): Uri? {
-        val uri = when (intent.action) {
-            Intent.ACTION_VIEW -> intent.data?.takeIf { it.scheme == "content" || it.scheme == "file" }
-            Intent.ACTION_SEND -> IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
-            else -> null
-        } ?: return null
+        val uri = intent.takeIf { it.action == Intent.ACTION_VIEW }?.data
+            ?.takeIf { it.scheme == "content" || it.scheme == "file" } ?: return null
         val name = runCatching { Uploads.nameOf(context, uri) }.getOrNull()
         val mime = intent.type ?: runCatching { context.contentResolver.getType(uri) }.getOrNull()
         return uri.takeIf { accepts(name, mime) }

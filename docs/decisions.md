@@ -497,3 +497,51 @@ web's rule); the app's bar has the rest. New Typst documents
 start from Hearth's templates, copied into the core
 (core/crates/files/typst) at Hearth commit 135420ae.
 
+## The share sheet: Files or Note (Maintainer, 2026-12-10)
+
+Hearth in another app's share sheet offered only Quick capture, which
+made a note; Maintainer shared photos from Photos meaning to upload them and
+could not. The sheet now has one segmented choice at the top, Files or
+Note, on iPhone, iPad and Android:
+
+- Files starts for anything that is a file (photos, films, documents);
+  Note (Quick capture) for words and links alone. Either can be picked.
+- Files uploads each item into a folder: the one the last share went to
+  (per account on Apple, the App Group's shared values; the "share"
+  preferences on Android), else My files (Hearth has no folder of its
+  own for phone uploads). Each keeps its own name and format: Photos'
+  original (HEIC as the camera kept it, never converted), the file's own
+  name, else "Photo <date> <time>.<ext>"; two of one name in one share
+  become "Name (2).ext", and so does a name the folder already has on
+  Hearth (the core's upload_new: a taken name goes on to the next free
+  "Name (n)" when Hearth refuses it; a share never replaces a file and
+  never leaves a conflict to settle).
+- Android: one Hearth in the share sheet. An office document shared
+  alone shows Files with Open in place of Save: brought into the folder
+  (office_import, as Open in Hearth) and opened in Office. MainActivity
+  keeps only VIEW for office files ("Open with"). On iPhone the app's
+  document types still put Hearth's "Open in" beside the extension: an
+  extension cannot open its app.
+- Apple: the files are read once as files (no image is decoded in the
+  extension beyond ImageIO thumbnails at the size shown) and moved into
+  the core's staging folder in the App Group; Save queues them and hands
+  the first steps to a background session of the App Group's container
+  (com.danvics.hearth.share), which the app reconnects to for the answers
+  and the rest. Android: copied into staging as uploads, sent by
+  WorkManager under the transfers' notification.
+- Save says what happened before the sheet closes: Apple shows a tick
+  with "Uploading" or "Saved" (a spinner while it works, the error in an
+  alert with the sheet left open); Android says "Uploading" or "Added to
+  Quick Notes" (or the error) as a toast.
+
+Files' New menu (Maintainer, 2026-12-10): New note did nothing when tapped,
+and Quick capture there was taken out for a day; with New note working
+again both are back (his second word, the same day), and New text file
+is added beside them: Text.txt as the web's New text file
+names it (Text (2).txt when taken), made on Hearth at once and opened in
+the app's text editor (Apple: a sheet with the system's text view;
+Android: the text viewer's Edit), which saves the words as an edit of
+the file. Quick capture is also in Notes' bar. New note did nothing because
+the shell watched the request Notes' place had already taken in the
+same update; the shells now count requests (NoteRequests.asked) instead.
+

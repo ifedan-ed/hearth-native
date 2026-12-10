@@ -536,6 +536,54 @@ async fn captures_land_at_once_and_complete_online() {
     h.notes_send_pending().await.unwrap();
 }
 
+/// Every picture of a capture reaches Hearth: one, two and five shared
+/// at once (Maintainer, 2026-12-10: of two photos shared into a note with
+/// its words, one arrived), two of them under the same name (edited
+/// photos all leave Photos as FullSizeRender.jpeg). Read back on a
+/// second device, from Hearth itself.
+#[tokio::test(flavor = "multi_thread")]
+async fn every_picture_of_a_capture_arrives() {
+    let s = standin();
+    let dir = tempfile::tempdir().unwrap();
+    let other = tempfile::tempdir().unwrap();
+    let (h, _) = device(&s.1, dir.path(), false).await;
+    let (h2, _) = device(&s.1, other.path(), true).await;
+    for count in [1usize, 2, 5] {
+        let pictures: Vec<String> = (0..count)
+            .map(|i| {
+                let folder = tempfile::tempdir().unwrap().keep();
+                let name = if i < 2 { "FullSizeRender.jpeg".to_string() } else { format!("IMG_{i:04}.HEIC") };
+                file_of(&folder, &name, format!("\u{FF}picture {i}").as_bytes())
+            })
+            .collect();
+        let title = format!("Echo {count}");
+        h.notes_capture(NoteCaptureInput {
+            text: title.clone(),
+            links: vec![],
+            pictures,
+            voice: String::new(),
+            transcript: String::new(),
+            now_ms: now(),
+            utc_offset_min: 0,
+        })
+        .unwrap();
+        h.notes_send_pending().await.unwrap();
+        h2.notes_refresh().await.unwrap();
+        let rows = h2.notes_list(NoteScopeArg::All, 500, 0, now(), 0).unwrap();
+        let row = rows.iter().find(|r| r.title == title).unwrap_or_else(|| panic!("{title} on Hearth"));
+        let (e, run) = open(&h2, &row.id);
+        until(&format!("{count} pictures"), || {
+            e.lines().iter().filter(|l| l.kind == NoteLineKind::Image).count() == count
+        })
+        .await;
+        let srcs: std::collections::HashSet<String> =
+            e.lines().iter().filter(|l| l.kind == NoteLineKind::Image).map(|l| l.src.clone()).collect();
+        assert_eq!(srcs.len(), count, "each picture stored on its own");
+        e.close();
+        finish(run).await;
+    }
+}
+
 /// A capture moved out of the inbox with one gesture goes with its
 /// pictures still to come; deleting one drops what waited.
 #[tokio::test(flavor = "multi_thread")]

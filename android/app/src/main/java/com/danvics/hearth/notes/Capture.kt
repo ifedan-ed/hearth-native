@@ -140,11 +140,19 @@ object Captures {
  * pictures added, a recording; Photos, Camera and Record in its bar (no
  * Record in the share sheet's capture: [voice] false); Save files the
  * capture into Quick Notes and closes at once ([onSave]); closed without
- * saving, its pictures and recording are thrown away.
+ * saving, its pictures and recording are thrown away. [title]: what the
+ * head shows in place of "Quick capture" (the share sheet's choice of
+ * Files or Note).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun CaptureSheet(initial: CaptureDraft, voice: Boolean, onSave: (CaptureDraft) -> Unit, onDismiss: () -> Unit) {
+fun CaptureSheet(
+    initial: CaptureDraft,
+    voice: Boolean,
+    onSave: (CaptureDraft) -> Unit,
+    onDismiss: () -> Unit,
+    title: (@Composable () -> Unit)? = null,
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var draft by remember { mutableStateOf(initial) }
@@ -197,7 +205,9 @@ fun CaptureSheet(initial: CaptureDraft, voice: Boolean, onSave: (CaptureDraft) -
         Column(Modifier.navigationBarsPadding().imePadding().testTag("capture-sheet")) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = ::cancel, modifier = Modifier.testTag("capture-cancel")) { Text(stringResource(SharedR.string.cancel)) }
-                Text(stringResource(R.string.quick_capture), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f), maxLines = 1)
+                Box(Modifier.weight(1f)) {
+                    if (title != null) title() else Text(stringResource(R.string.quick_capture), style = MaterialTheme.typography.titleMedium, maxLines = 1)
+                }
                 TextButton(
                     onClick = { onSave(draft) },
                     enabled = !draft.empty && !recording,
