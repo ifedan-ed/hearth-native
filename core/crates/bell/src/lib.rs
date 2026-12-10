@@ -220,9 +220,9 @@ impl Bell {
                 Ok(()) => {}
                 // Not now: the change waits (offline), or the session is
                 // gone and the app signs out.
-                Err(
-                    e @ (ApiError::Offline | ApiError::SignedOut | ApiError::Wiped | ApiError::UpdateRequired),
-                ) => return Err(e.into()),
+                Err(e @ (ApiError::Offline | ApiError::SignedOut | ApiError::Wiped | ApiError::UpdateRequired)) => {
+                    return Err(e.into());
+                }
                 // Refused for good (Hearth does not know the notification,
                 // or the call): dropped, and Hearth's list shows again.
                 Err(_) => reread = true,
