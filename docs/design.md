@@ -422,7 +422,10 @@ Inside a bubble:
   the end of the last line, and the words wrap around them: when the last
   line has room they follow it, else they take the corner of a line of
   their own. Under something that is not words (code, a table, a rule, a
-  card) they have their own line, at the trailing end.
+  card) they have their own line, at the trailing end. The time grows
+  with the text to the largest ordinary size and stops there (at the
+  accessibility sizes it took a line as large as the words); the ticks
+  grow with it.
 - A reply's quote is at the bubble's top: a 3 dp bar in the accent flush
   with its leading edge, the name (semibold, the accent), one line of the
   quoted words without their marks, a 36 dp thumbnail when a photo is
@@ -458,7 +461,8 @@ number typed, a task's box drawn 15 dp, filled with the accent and
 ticked when done) hangs in a 20 dp column, nested lists 20 dp deeper; a
 quote stands behind a 3 dp bar in the accent, one bar per level; a code
 block is the monospaced face in a box of the wash with 8 dp corners,
-scrolling sideways, Copy code at its top trailing corner (40 dp); a rule
+scrolling sideways, Copy code at its top trailing corner (40 dp) in a
+column of its own, so a long line scrolls under nothing; a rule
 is a hairline; a table has its head in semibold, a hairline under each
 row and round its 8 dp corners, columns aligned as typed, a cell's words
 wrapping past 240, the whole scrolling sideways when wider than the
@@ -472,14 +476,20 @@ capsule of the day's fill, 12 dp above it and 4 dp under.
 The pinned message is a slim bar under the header: a 3 dp bar in the
 accent, "Pinned" (or "Pinned 2 of 3") in the accent over one line of the
 message without its marks, a muted pin at the end; a tap goes on to the
-next.
+next. It meets the header with no gap, and grows with the text to the
+largest ordinary size only, as the title does. The column slips under
+the top bars and the floating composer through a short fade into the
+ground; nothing of it shows under the system's own bar at the foot.
 
 The column is lazy on both platforms: a chat of any length builds and
 lays out only the rows on screen (Compose's LazyColumn; on Apple a
 collection view whose cells hold the SwiftUI rows: apple/Talk/Views/
 MessageColumn.swift says why not SwiftUI's lazy stack). It opens at its
 newest message, stays at its foot while its foot is in view, and reads an
-older page of 50 when its top comes near.
+older page of 50 when its top comes near. A row's height is its own,
+wherever it stands: on Apple a row takes no room from the safe area
+(one that did grew as it passed under the bars, moved and shrank again,
+and UIKit's layout never settled).
 
 Chat list: the large title "Chats"; the pinned chats as a row of three
 large round photos (84 pt iPhone, 76 dp Android) with the name under and
