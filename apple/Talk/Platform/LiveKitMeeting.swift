@@ -32,6 +32,8 @@ final class LiveKitMeeting: MeetingMedia, CallStage {
 
     var remoteVideo: AnyView? { remoteTrack.map { AnyView(SwiftUIVideoView($0, layoutMode: .fill)) } }
     var localVideo: AnyView? { localTrack.map { AnyView(SwiftUIVideoView($0, layoutMode: .fill, mirrorMode: .mirror)) } }
+    /// A meeting's screen (MeetingView) shows one other person: no grid's tiles.
+    func video(for id: String) -> AnyView? { nil }
 
     func connect(url: String, token: String, video: Bool) async throws {
         let room = Room(delegate: listener)
