@@ -66,7 +66,9 @@ class FilesFlowTest {
             compose.onNodeWithTag("bell-more").performClick()
             compose.onNodeWithTag("bell-read-all").performClick()
             compose.waitUntilExactlyOneExists(hasTestTag("bell-read:1"), WAIT)
-            check(Device.web("GET", "/api/v1/notifications").second.contains("\"unread\":0")) { "Hearth still has unread notifications" }
+            // The marks are the device's at once and reach Hearth through the
+            // bell's outbox a moment later: Hearth is waited for, not read once.
+            compose.waitUntil(20_000) { Device.web("GET", "/api/v1/notifications").second.contains("\"unread\":0") }
             Device.shot("bell-read")
             androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
             compose.waitUntilDoesNotExist(hasTestTag("bell-sheet"), WAIT)
