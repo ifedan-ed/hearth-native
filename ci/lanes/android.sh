@@ -528,10 +528,8 @@ talk_scroll() {
     echo "messages 5000; 40 flings towards older messages; benchmark build"
     # Two rounds of 20 flings, each with its own statistics: the second
     # starts some 1,000 messages in.
-    # HN_TRACE=1: a system trace of the flings (Perfetto: scheduling, the
-    # frames, the views; talk-trace-NAME.pftrace) and each round's frame
-    # timeline (talk-framestats-NAME-rN.txt: each frame's input, animation,
-    # layout and drawing times, the system's framestats).
+    # HN_TRACE=1: a system trace of the flings as well (Perfetto:
+    # scheduling, the frames, the views; talk-trace-NAME.pftrace).
     if [ "${HN_TRACE:-}" = 1 ]; then
       adb shell rm -f /data/misc/perfetto-traces/talk.pftrace
       adb shell perfetto --background -o /data/misc/perfetto-traces/talk.pftrace -t 40s -b 96mb \
@@ -542,9 +540,8 @@ talk_scroll() {
       adb shell dumpsys gfxinfo $talk_pkg reset >/dev/null
       for _ in $(seq 20); do adb shell input swipe $((sw / 2)) $((sh / 3)) $((sw / 2)) $((sh * 3 / 4)) 120; sleep 0.6; done
       sleep 1
-      if [ "${HN_TRACE:-}" = 1 ]; then
-        adb shell dumpsys gfxinfo $talk_pkg framestats | tr -d '\r' > "$out/talk-framestats-$name-r$round.txt"
-      fi
+      # Each frame's timeline (its input, animation, layout and drawing).
+      adb shell dumpsys gfxinfo $talk_pkg framestats | tr -d '\r' > "$out/talk-framestats-$name-r$round.txt"
       adb shell dumpsys gfxinfo $talk_pkg | tr -d '\r' \
         | grep -E 'Total frames rendered|Janky frames:|50th percentile|90th percentile|95th percentile|99th percentile|Number Slow UI thread|Number Missed Vsync' \
         | sed "s/^ */round $round: /"
