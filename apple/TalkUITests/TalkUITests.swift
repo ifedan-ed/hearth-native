@@ -83,7 +83,7 @@ final class TalkUITests: XCTestCase {
         // (The column holds only the rows on screen: an older message is
         // scrolled to before it is touched.)
         reveal(element("message.a4"), down: true)
-        element("message.a4").press(forDuration: 1.2)
+        inView(element("message.a4")).press(forDuration: 1.2)
         Thread.sleep(forTimeInterval: 0.8)
         shot("chat", "04-menu")
         menuButton("Reply").tap()
@@ -295,11 +295,11 @@ final class TalkUITests: XCTestCase {
         XCTAssertTrue(copy.waitForNonExistence(timeout: 5), "the menu closed")
 
         // Tapped: the browser inside Talk (the system's, with its Done).
-        // On the link's own line, the bubble's last: its middle is the
-        // gap under the sender's name.
+        // On the link's lines, under the sender's name and clear of the
+        // time (the bubble's middle is the gap under the name).
         _ = inView(first)
         let bubble = settledFrame(first)
-        point(bubble.minX + bubble.width * 0.3, bubble.maxY - min(24, bubble.height * 0.3)).tap()
+        point(bubble.minX + bubble.width * 0.35, bubble.maxY - bubble.height * 0.35).tap()
         let browser = element("link.browser")
         let opened = eventually(timeout: 15) { browser.exists || self.app.webViews.firstMatch.exists || self.app.buttons["Done"].exists }
         Thread.sleep(forTimeInterval: 1.5)
@@ -471,7 +471,7 @@ final class TalkUITests: XCTestCase {
         openAda()
         for round in 1...3 {
             reveal(element("message.a4"), down: true)
-            element("message.a4").press(forDuration: 1.2)
+            inView(element("message.a4")).press(forDuration: 1.2)
             menuButton("Reply").tap()
             wait("composer.reply.cancel")
             if !keyboardShown() { press("composer.field") }

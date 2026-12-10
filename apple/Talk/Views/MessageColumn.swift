@@ -17,9 +17,7 @@
 // scrolling back through one). A row is measured once, when it comes, at
 // the column's width, and again only when its message, the width or what
 // rows are drawn with changes: the layout always knows every height, so
-// nothing moves on its own and an older page is put above exactly. As a
-// row first shows, its cell's own size is read once and a disagreeing
-// height put right (at most once per row, so nothing can oscillate).
+// nothing moves on its own and an older page is put above exactly.
 //
 // What the column itself does, and nothing else does:
 // - it stays at its foot while its foot is in view: when a message
@@ -109,8 +107,9 @@ struct MessageColumn<Row: View, Epoch: Equatable>: UIViewRepresentable {
         private var heights: [String: CGFloat] = [:]
         private var measuredWidth: CGFloat = 0
         /// What rows are measured in: SwiftUI's own sizing of the row at
-        /// the column's width, with the column's text size and reading
-        /// direction (ColumnView.traitCollection). Never shown.
+        /// the column's width. Its view stands hidden inside the column, so
+        /// the row is measured with everything a cell's row has from there
+        /// (the text size, the reading direction).
         private let sizer = UIHostingController(rootView: AnyView(EmptyView()))
         /// How many lines the column had when an older page was last
         /// asked for: one asking per page, and again after a new drag.
@@ -121,6 +120,9 @@ struct MessageColumn<Row: View, Epoch: Equatable>: UIViewRepresentable {
             self.view = view
             view.register(ColumnCell.self, forCellWithReuseIdentifier: Self.cell)
             view.dataSource = self
+            sizer.view.isHidden = true
+            sizer.view.accessibilityElementsHidden = true
+            view.addSubview(sizer.view)
             view.laidOut = { [weak self] in self?.askForOlder() }
             view.widthChanged = { [weak self] width in self?.remeasure(width: width) }
         }
@@ -173,30 +175,6 @@ struct MessageColumn<Row: View, Epoch: Equatable>: UIViewRepresentable {
             return measured
         }
 
-        /// Lines whose height was corrected from their cell this epoch: one
-        /// correction each, so a row can never make the column oscillate.
-        private var corrected: Set<String> = []
-
-        /// A line about to show: its cell's own SwiftUI size is read once,
-        /// and a measured height it disagrees with is put right (the
-        /// measuring host and a cell in the window can differ by a wrapped
-        /// line at the largest text sizes, which clipped the time).
-        func collectionView(_ collectionView: UICollectionView, willDisplay cell: UICollectionViewCell, forItemAt indexPath: IndexPath) {
-            guard indexPath.item < order.count, measuredWidth > 0 else { return }
-            let id = order[indexPath.item]
-            guard !corrected.contains(id), let known = heights[id] else { return }
-            corrected.insert(id)
-            let fits = ceil(cell.contentView.sizeThatFits(CGSize(width: measuredWidth, height: .greatestFiniteMagnitude)).height)
-            guard fits > 0, abs(fits - known) > 1 else { return }
-            heights[id] = fits
-            // After this layout pass, not inside it.
-            DispatchQueue.main.async { [weak self] in
-                guard let self, let view = self.view else { return }
-                self.giveHeights()
-                view.collectionViewLayout.invalidateLayout()
-            }
-        }
-
         /// Hands the layout every line's height, in order.
         private func giveHeights() {
             guard let layout = view?.collectionViewLayout as? ColumnLayout else { return }
@@ -208,7 +186,6 @@ struct MessageColumn<Row: View, Epoch: Equatable>: UIViewRepresentable {
             guard width != measuredWidth else { return }
             measuredWidth = width
             heights.removeAll()
-            corrected.removeAll()
             giveHeights()
             view?.collectionViewLayout.invalidateLayout()
         }
@@ -226,12 +203,8 @@ struct MessageColumn<Row: View, Epoch: Equatable>: UIViewRepresentable {
             // What changed is measured again; with a new epoch, everything.
             if redraw {
                 heights.removeAll()
-                corrected.removeAll()
             } else {
-                for (id, item) in byId where was[id].map({ $0 != item }) ?? false {
-                    heights[id] = nil
-                    corrected.remove(id)
-                }
+                for (id, item) in byId where was[id].map({ $0 != item }) ?? false { heights[id] = nil }
             }
             if ids != order {
                 if order.isEmpty || view.window == nil {
