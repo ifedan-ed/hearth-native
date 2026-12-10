@@ -66,6 +66,7 @@ pub struct BoardShape {
     pub fill: String,
     /// The line's width, board units.
     pub stroke_width: f64,
+    /// A line's, an arrow's or a stroke's points, on the board.
     pub points: Vec<BoardPoint>,
     /// A text's words ("" for other shapes).
     pub text: String,
