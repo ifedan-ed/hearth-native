@@ -340,6 +340,19 @@ class ChatModel(
                 presence = if (it.presence is Presence.Typing && room?.typing?.isNotEmpty() == true) it.presence else presence(room, room?.typing.orEmpty()),
             )
         }
+        readWordsAhead(state.value.items)
+    }
+
+    /**
+     * The new lines' words read by the core off the main thread, before
+     * the column draws them (Bubble.blocks is read once, by whoever comes
+     * first): a page flung into view then lays its lines out and nothing
+     * more.
+     */
+    private fun readWordsAhead(items: List<ChatItem>) {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.Default) {
+            for (line in items) (line as? ChatItem.Bubble)?.blocks
+        }
     }
 
     private fun presence(room: Room?, typing: List<String>): Presence = when {
