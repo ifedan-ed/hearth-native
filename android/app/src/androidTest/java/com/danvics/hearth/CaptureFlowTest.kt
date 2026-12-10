@@ -339,7 +339,10 @@ class CaptureFlowTest {
         ActivityScenario.launch<CaptureActivity>(share).use {
             compose.until("share-files")
             compose.waitUntilAtLeastOneExists(androidx.compose.ui.test.hasText(context.getString(R.string.open)), WAIT)
+            compose.waitUntil(WAIT) { compose.onAllNodes(hasTestTag("share-item")).fetchSemanticsNodes().size == 1 }
             compose.waitForIdle()
+            // The sheet's slide in is over before its picture.
+            Thread.sleep(800)
             Device.shot("share-office")
             compose.onNodeWithTag("share-save").performClick()
             compose.waitUntil(30_000) { "Minutes.docx" in listed("/") }
