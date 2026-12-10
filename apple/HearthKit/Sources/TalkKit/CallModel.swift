@@ -179,7 +179,7 @@ public final class CallModel {
             try await media.connect(join, microphone: !muted, camera: camera)
             media.setSpeaker(speaker)
             if phase == .connecting { phase = .calling }
-            await media.send(boardAsk(), topic: CallTopic.board)
+            await media.send([UInt8](boardAsk()), topic: CallTopic.board)
             await refollow().value
         } catch {
             self.error = CoreErrors.message(error)
@@ -228,7 +228,7 @@ public final class CallModel {
         breakoutRoom = target
         boardModel = CallBoard()
         board = nil
-        await media.send(boardAsk(), topic: CallTopic.board)
+        await media.send([UInt8](boardAsk()), topic: CallTopic.board)
     }
 
     /// Follows the plan again after any reading under way, so two moves
