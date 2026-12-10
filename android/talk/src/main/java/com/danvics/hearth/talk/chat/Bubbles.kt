@@ -116,6 +116,12 @@ private class BubbleShape(private val own: Boolean, private val tail: Boolean) :
         fun x(v: Float) = if (right) v else size.width - v
         val edge = size.width - gutter
         val r = minOf(with(density) { BubbleRadius.toPx() }, size.height / 2, edge / 2)
+        // No tail: a rounded rectangle beside the gutter, which is drawn
+        // as one (no path to fill).
+        if (!tail) {
+            val left = if (right) 0f else gutter
+            return Outline.Rounded(androidx.compose.ui.geometry.RoundRect(left, 0f, left + edge, size.height, androidx.compose.ui.geometry.CornerRadius(r)))
+        }
         // A quarter circle as one curve: the control points this far along.
         val k = r * 0.5523f
         val h = size.height
@@ -254,7 +260,10 @@ fun BubbleItem(
 @Composable
 private fun BubbleBody(item: ChatItem.Bubble, playing: Pair<String, Float>?, actions: BubbleActions, time: String, selecting: Boolean) {
     val m = item.message
+    // No ripple: it would fill the bubble's box, tail's gutter and all,
+    // rather than its shape; the hold opens the menu at once.
     val click = if (selecting) Modifier.clickable { actions.onToggle(m) } else Modifier.combinedClickable(
+        interactionSource = null, indication = null,
         onClick = { if (m.body is Body.Photo || m.body is Body.Sticker || m.body is Body.Gif || m.body is Body.Xkcd) actions.onView(m) else if (m.status is Status.Failed) actions.onRetry(m) },
         onLongClick = { actions.onLongPress(item) },
     )
@@ -334,7 +343,9 @@ private fun Bubble(
     val c = talkColours
     Column(
         Modifier.widthIn(min = minWidth, max = LocalBubbleMax.current).width(IntrinsicSize.Max)
-            .clip(BubbleShape(m.own, item.last)).background(if (m.own) c.own else c.other).then(click)
+            // Filled, not clipped: a clip to a path is drawn through a
+            // layer of its own for every bubble on screen, every frame.
+            .background(if (m.own) c.own else c.other, BubbleShape(m.own, item.last)).then(click)
             // The tail's gutter, then the bubble's own padding.
             .padding(start = if (m.own) 0.dp else TailWidth, end = if (m.own) TailWidth else 0.dp).padding(padding).testTag(tag),
     ) {
