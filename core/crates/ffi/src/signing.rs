@@ -184,6 +184,9 @@ impl Hearth {
     /// A conflict on the upload is `Refused` with code `changed` (the
     /// transfer waits for the person's choice in Transfers); offline,
     /// `Offline`.
+    // The apps' one call for signing: each argument is a choice on the
+    // signing screen, flat as the bindings take them.
+    #[allow(clippy::too_many_arguments)]
     pub async fn sign_pdf(
         &self,
         path: String,
