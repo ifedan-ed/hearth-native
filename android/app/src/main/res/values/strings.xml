@@ -296,6 +296,11 @@
     <string name="blank">Blank</string>
     <string name="open_in_hearth">Open in Hearth</string>
     <string name="new_typst">New Typst document</string>
+    <string name="new_text_file">New text file</string>
+    <string name="edit">Edit</string>
+    <string name="note">Note</string>
+    <string name="choose">Choose</string>
+    <string name="saved">Saved</string>
     <string name="typst_letter">Letter</string>
     <string name="typst_report">Report</string>
     <string name="typst_cv">CV</string>

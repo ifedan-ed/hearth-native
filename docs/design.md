@@ -130,8 +130,9 @@ browser.
   the system's tab bar, New ("+") and the account in the navigation bar,
   search in the navigation bar (searchable). The New button makes things
   where one is: in Files into the folder shown, on Home into one's top
-  folder, in Notes a new note; its sheet (and Files' New menu on tablets
-  and Apple) starts with New note when the account has Notes. Settings
+  folder, in Notes a new note. Files' New holds nothing of Notes (New
+  note and Quick capture are in Notes' bar; Maintainer, 2026-12-10); it
+  starts with New text file. Settings
   opens from the account's button in the bars. Bars and New hide while
   the keyboard is up.
 - Tablets (600 dp and wider): a sidebar (264 dp) with Hearth's name, the
@@ -270,8 +271,9 @@ nothing is on the device).
   Home, Files and Notes ("+"; Notes' is the compose glyph); none on the
   Library (it comes with the native Library). Android's New is the
   standard 56 dp floating button, 16 dp above the bottom bar, on the
-  same three. No share target: documents reach Hearth through the File
-  Provider and the DocumentsProvider only. Android
+  same three. The share sheet (Maintainer, 2026-12-10): Hearth's sheet has
+  Files and Note as one segmented choice at the top, Files for photos and
+  files, Note (Quick capture) for words and links. Android
   phones search from the floating field alone; the bar's search button is
   the tablets'.
 - Haptics (Apple): a tick as a swipe crosses its threshold either way, a

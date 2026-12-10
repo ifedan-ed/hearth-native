@@ -262,8 +262,12 @@ impl Notes {
     }
 
     /// Stores `local` beside `page` as `name` and adds its line at the
-    /// end; the file is moved into the device's copies of the page's
-    /// files, so showing it never fetches it.
+    /// end; the file is linked into the device's copies of the page's
+    /// files, so showing it never fetches it. `local` itself stays until
+    /// the caller has taken the item off the outbox: moved here, a
+    /// process ended before the page's change was kept (a share
+    /// extension the system closes) found no file on the next try and
+    /// dropped the picture as gone.
     async fn attach(&self, api: &Client, page: &str, local: &Path, name: &str, picture: bool) -> Result<(), Error> {
         let src = self.add_file(api, page, local, name).await?;
         let (s, mine) = self.session_for(page)?;
@@ -276,7 +280,10 @@ impl Notes {
         s.append(vec![lines::block_of(&line)])?;
         let path = s.path();
         if !path.is_empty() {
-            let _ = std::fs::rename(local, self.cached(&crate::sync::resolve_src(&path, &src))?);
+            let cached = self.cached(&crate::sync::resolve_src(&path, &src))?;
+            if std::fs::hard_link(local, &cached).is_err() {
+                let _ = std::fs::copy(local, &cached);
+            }
         }
         self.done_with(api, s, mine).await
     }

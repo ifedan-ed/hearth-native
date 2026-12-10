@@ -5,6 +5,7 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import com.danvics.hearth.core.CoreException
 import com.danvics.hearth.core.HearthInterface
+import com.danvics.hearth.share.ShareTarget
 import java.io.File
 
 /**
@@ -15,10 +16,17 @@ import java.io.File
  * when done.
  */
 object Uploads {
-    /** Queues [uris] for upload into [dir]; answers the transfers' ids. */
-    fun queue(context: Context, core: HearthInterface, uris: List<Uri>, dir: String): List<Long> {
-        val ids = uris.map { uri ->
-            val name = nameOf(context, uri)
+    /** Queues [uris] for upload into [dir] as [names] (their own, by
+     *  default), made distinct within the batch so two of one name never
+     *  ask for the same file; answers the transfers' ids. */
+    fun queue(
+        context: Context,
+        core: HearthInterface,
+        uris: List<Uri>,
+        dir: String,
+        names: List<String> = uris.map { nameOf(context, it) },
+    ): List<Long> {
+        val ids = uris.zip(ShareTarget.distinct(names)).map { (uri, name) ->
             val staged = stage(core, name)
             context.contentResolver.openInputStream(uri)!!.use { input -> staged.outputStream().use { input.copyTo(it, 1 shl 20) } }
             core.upload(staged.path, true, dir, name, false)

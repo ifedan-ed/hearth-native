@@ -85,7 +85,9 @@ final class HearthUITests: XCTestCase {
         toLibrary()
         find("library.row.Harbour Lights")
         shot("demo", "06-reader")
-        // New's New note: Notes with a new note open.
+        // New's New text file: Text.txt made in the folder and open in the
+        // app's editor; its words saved to Hearth; a second is Text (2).txt.
+        // Nothing of Notes in Files' New (Maintainer, 2026-12-10).
         toFiles()
         #if os(iOS)
         // The stack may still be in /Big from above (at the largest text
@@ -93,16 +95,25 @@ final class HearthUITests: XCTestCase {
         if app.navigationBars["Big"].waitForExistence(timeout: 3) { goBack(from: "Big") }
         #endif
         tap("new.menu")
-        tap("new.note")
-        wait("note.screen")
-        shot("demo", "06-new-note")
-        #if os(iOS)
-        // An open note covers the tabs, as Apple Notes' editor does: back
-        // to Notes' list first (Done, then the bar's back), so Files'
-        // tab is there to tap.
-        if element("note.done").exists { tap("note.done") }
-        if !split { app.navigationBars.buttons.element(boundBy: 0).tap() }
-        #endif
+        XCTAssertFalse(element("new.note").exists, "New note in Files' New")
+        XCTAssertFalse(element("new.capture").exists, "Quick capture in Files' New")
+        shot("demo", "06-new-menu")
+        choose("new.text", "New text file")
+        wait("text.editor")
+        type("text.editor", "Shopping list")
+        shot("demo", "06-new-text")
+        tap("text.done")
+        XCTAssertTrue(element("text.editor").waitForNonExistence(timeout: 10), "the editor did not close")
+        find("file.Text.txt")
+        XCTAssertTrue(poll(seconds: 40) {
+            String(decoding: standinCall("GET", "/api/v1/files/content?path=/Text.txt"), as: UTF8.self) == "Shopping list"
+        }, "the text file's words on Hearth")
+        tap("new.menu")
+        choose("new.text", "New text file")
+        wait("text.editor")
+        tap("text.done")
+        find("file.Text (2).txt")
+        shot("demo", "06-new-text-listed")
         // An office document opens in Hearth Office, full screen with its
         // name in the bar; Done returns to Files (its top: on iOS the stack
         // is still in /Big from above).
@@ -1682,8 +1693,8 @@ final class HearthUITests: XCTestCase {
 
         // Words and a picture, offline: in Quick Notes at once.
         _ = standinCall("POST", "/standin/network", #"{"up":false}"#)
-        tap("new.menu")
-        choose("new.capture", "Quick capture")
+        toNotes()
+        tap("notes.capture")
         wait("capture.sheet")
         // The tools stay above the keyboard at every text size.
         #if os(iOS)
@@ -1700,8 +1711,7 @@ final class HearthUITests: XCTestCase {
         _ = standinCall("POST", "/standin/network", #"{"up":true}"#)
 
         // A link: its page's title becomes the note's.
-        tap("new.menu")
-        choose("new.capture", "Quick capture")
+        tap("notes.capture")
         type("capture.text", "\(env["HN_STANDIN_ORIGIN"] ?? "")/standin/link")
         tap("capture.save")
         toNotes()
@@ -1764,12 +1774,14 @@ final class HearthUITests: XCTestCase {
         #endif
     }
 
-    /// Sharing into Hearth from another app, end to end (iPhone and iPad):
-    /// a photo shared from Photos into the Hearth Notes extension with
-    /// a typed title, saved while Hearth cannot be reached; the app then
-    /// shows the page in Quick Notes from the App Group's store (the
-    /// extension's own), sends it, and the server holds the page with its
-    /// picture. ui-tests.sh puts a picture in the simulator's Photos.
+    /// Sharing into Hearth from another app, end to end (iPhone and iPad;
+    /// Maintainer, 2026-12-10): photos shared from Photos go to Files by
+    /// default, one into My files and five into a folder picked, each
+    /// under its own name, uploaded after the sheet closed; two photos
+    /// shared to a Note show two pictures (never one twice) and both
+    /// reach the page on Hearth; a web page shared from Safari starts on
+    /// Note. ui-tests.sh puts pictures of its own in the simulator's
+    /// Photos.
     func testShareFromPhotos() throws {
         try requireStandin()
         #if os(macOS)
@@ -1779,84 +1791,155 @@ final class HearthUITests: XCTestCase {
         signIn("demo", "demo")
         files()
         app.terminate()
-
-        // Saved offline: only the shared store holds it.
-        _ = standinCall("POST", "/standin/network", #"{"up":false}"#)
         let photos = XCUIApplication(bundleIdentifier: "com.apple.mobileslideshow")
-        photos.launch()
-        dismissWelcome(photos)
-        // Photos' "What's New" sheet comes up only once its library has
-        // loaded, later than the welcome check looks (59a649ca: it stayed
-        // over the grid and the tap went under it): waited for and closed.
-        let whatsNew = photos.buttons["Continue"].firstMatch
-        if whatsNew.waitForExistence(timeout: 10) {
-            shot("share", "00-photos-whats-new")
-            whatsNew.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-            XCTAssertTrue(whatsNew.waitForNonExistence(timeout: 10), "Photos' What's New did not close")
-        }
-        // A picture opened: the newest one that can be touched. Photos'
-        // grid reports pictures under its floating bars as not hittable
-        // (a tap there would land on the bar), so the last hittable one is
-        // taken; failing that, the newest by its middle point.
-        let pictures = photos.images.matching(NSPredicate(format: "label BEGINSWITH 'Photo'"))
-        if !pictures.firstMatch.waitForExistence(timeout: 20) { shot("share", "failed-no-photo") }
-        XCTAssertTrue(pictures.firstMatch.exists, "Photos shows no picture")
-        let all = pictures.allElementsBoundByIndex
-        if let touchable = all.last(where: { $0.isHittable }) {
-            touchable.tap()
-        } else if let newest = all.last {
-            newest.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-        }
-        XCTAssertTrue(systemButton(photos, ["Share"], timeout: 15), "no Share in Photos")
 
-        // The extension in the share sheet's row of apps, or under More.
-        // iOS names a share extension by its app (since iOS 13: "Hearth",
-        // with the app's icon), not by the extension's own display name;
-        // the app itself is no target for a photo (its document types are
-        // office files), and the sheet that opens below proves it is ours.
-        let target = shareTarget(in: photos)
-        if !target.exists { shot("share", "failed-no-target") }
-        XCTAssertTrue(target.exists, "the share sheet offers no Hearth")
-        shot("share", "01-sheet")
-        target.tap()
-
-        // The extension's sheet, with the picture.
-        let text = inShare("capture.text", photos)
-        if !text.waitForExistence(timeout: 30) { shot("share", "failed-no-capture") }
-        XCTAssertTrue(text.exists, "the extension's sheet did not open")
-        XCTAssertTrue(inShare("capture.picture", photos).waitForExistence(timeout: 10), "the shared picture is not in the sheet")
-        text.tap()
-        text.typeText("Shared from Photos")
-        shot("share", "02-capture")
-        inShare("capture.save", photos).tap()
-        XCTAssertTrue(text.waitForNonExistence(timeout: 20), "the extension's sheet did not close")
-        XCTAssertTrue(notePage("Shared from Photos").isEmpty, "the page reached the server while it was offline")
-
-        // In the app, from the App Group's store; then sent.
+        // One photo: Files at the start, My files offered; Save uploads it.
+        let rootBefore = Set(listed("/"))
+        sharePhotos(1, from: photos)
+        XCTAssertTrue(inShare("share.files", photos).waitForExistence(timeout: 30), "the sheet did not start on Files")
+        XCTAssertEqual(shareCount("share.item", photos), 1, "the items in the sheet")
+        shot("share", "01-one-photo")
+        inShare("share.save", photos).tap()
+        XCTAssertTrue(inShare("share.done", photos).waitForExistence(timeout: 20), "no outcome after Save")
+        shot("share", "02-uploading")
+        XCTAssertTrue(inShare("share.files", photos).waitForNonExistence(timeout: 20), "the sheet did not close")
         launch(reset: false)
         files()
-        toNotes()
-        find("note.row.Shared from Photos")
-        shot("share", "03-in-hearth")
-        _ = standinCall("POST", "/standin/network", #"{"up":true}"#)
-        // Notes' refresh sends what waits.
+        XCTAssertTrue(poll(seconds: 90) { Set(self.listed("/")).subtracting(rootBefore).count == 1 },
+                      "the photo in My files on Hearth: \(Set(listed("/")).subtracting(rootBefore))")
         app.terminate()
+
+        // Five photos into Documents, picked in the sheet: five files.
+        let docsBefore = Set(listed("/Documents"))
+        sharePhotos(5, from: photos)
+        XCTAssertTrue(inShare("share.files", photos).waitForExistence(timeout: 30), "the sheet did not start on Files")
+        XCTAssertEqual(shareCount("share.item", photos), 5, "the items in the sheet")
+        inShare("share.folder", photos).tap()
+        inShare("share.folder.Documents", photos).tap()
+        XCTAssertTrue(inShare("share.folder.choose", photos).waitForExistence(timeout: 10))
+        shot("share", "03-folder")
+        inShare("share.folder.choose", photos).tap()
+        shot("share", "04-five-photos")
+        inShare("share.save", photos).tap()
+        XCTAssertTrue(inShare("share.files", photos).waitForNonExistence(timeout: 30), "the sheet did not close")
+        launch(reset: false)
+        files()
+        XCTAssertTrue(poll(seconds: 120) { Set(self.listed("/Documents")).subtracting(docsBefore).count == 5 },
+                      "five photos in Documents on Hearth: \(Set(listed("/Documents")).subtracting(docsBefore))")
+        app.terminate()
+
+        // Two photos into a Note with words: two pictures in the sheet
+        // and on the page.
+        sharePhotos(2, from: photos)
+        let choice = inShare("share.choice", photos)
+        XCTAssertTrue(choice.waitForExistence(timeout: 30), "no choice in the sheet")
+        choice.buttons["Note"].tap()
+        let text = inShare("capture.text", photos)
+        XCTAssertTrue(text.waitForExistence(timeout: 10), "Note did not open Quick capture")
+        XCTAssertTrue(inShare("capture.picture", photos).waitForExistence(timeout: 10), "no picture in the sheet")
+        XCTAssertEqual(shareCount("capture.picture", photos), 2, "two photos shared, two pictures shown")
+        text.tap()
+        text.typeText("Echo")
+        shot("share", "05-note")
+        inShare("capture.save", photos).tap()
+        XCTAssertTrue(inShare("share.done", photos).waitForExistence(timeout: 30), "no outcome after Save")
+        shot("share", "06-saved")
+        XCTAssertTrue(text.waitForNonExistence(timeout: 20), "the sheet did not close")
         launch(reset: false)
         files()
         toNotes()
         var page: [String: Any] = [:]
-        let deadline = Date().addingTimeInterval(60)
-        while Date() < deadline {
-            page = notePage("Shared from Photos")
-            if String(describing: page["doc"] ?? "").contains("image") { break }
-            Thread.sleep(forTimeInterval: 2)
+        XCTAssertTrue(poll(seconds: 90) {
+            page = self.notePage("Echo")
+            return Self.images(in: page["doc"]) == 2
+        }, "two pictures on the page on Hearth, found \(Self.images(in: page["doc"]))")
+        find("note.row.Echo")
+        shot("share", "07-in-hearth")
+        app.terminate()
+
+        // A web page from Safari: Note at the start.
+        let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
+        safari.launch()
+        dismissWelcome(safari)
+        safari.open(URL(string: "\(env["HN_STANDIN_ORIGIN"] ?? "")/standin/link")!)
+        Thread.sleep(forTimeInterval: 3)
+        if !systemButton(safari, ["Share"], timeout: 10) {
+            systemButton(safari, ["More", "Page Menu"], timeout: 10)
+            systemButton(safari, ["Share"], timeout: 10)
         }
-        XCTAssertEqual((page["section"] as? [String: Any])?["name"] as? String, "Quick Notes", "the page on the server")
-        XCTAssertTrue(String(describing: page["doc"] ?? "").contains("image"), "the page's picture on the server")
+        let target = shareTarget(in: safari)
+        if !target.exists { shot("share", "failed-no-target-safari") }
+        target.tap()
+        let linkText = inShare("capture.text", safari)
+        XCTAssertTrue(linkText.waitForExistence(timeout: 30), "a link did not start on Note")
+        shot("share", "08-link")
+        inShare("capture.save", safari).tap()
+        XCTAssertTrue(linkText.waitForNonExistence(timeout: 30), "the sheet did not close")
+        XCTAssertTrue(poll(seconds: 60) { !self.notePage("Autumn walk in the hills").isEmpty }, "the link's note on Hearth")
         #endif
     }
 
     #if os(iOS)
+    /// Opens Photos and shares its newest `count` pictures with Hearth:
+    /// one opened and shared, more picked with Select.
+    private func sharePhotos(_ count: Int, from photos: XCUIApplication) {
+        photos.launch()
+        dismissWelcome(photos)
+        // Photos' "What's New" sheet comes up only once its library has
+        // loaded, later than the welcome check looks (59a649ca).
+        let whatsNew = photos.buttons["Continue"].firstMatch
+        if whatsNew.waitForExistence(timeout: 5) {
+            whatsNew.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            _ = whatsNew.waitForNonExistence(timeout: 10)
+        }
+        // Photos' grid reports pictures under its floating bars as not
+        // hittable (a tap there would land on the bar): the newest that
+        // can be touched are taken.
+        let pictures = photos.images.matching(NSPredicate(format: "label BEGINSWITH 'Photo'"))
+        if !pictures.firstMatch.waitForExistence(timeout: 20) { shot("share", "failed-no-photo") }
+        XCTAssertTrue(pictures.firstMatch.exists, "Photos shows no picture")
+        let touchable = pictures.allElementsBoundByIndex.filter(\.isHittable)
+        if count == 1 {
+            if let newest = touchable.last {
+                newest.tap()
+            } else {
+                pictures.allElementsBoundByIndex.last?.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            }
+        } else {
+            XCTAssertTrue(systemButton(photos, ["Select"], timeout: 10), "no Select in Photos")
+            XCTAssertGreaterThanOrEqual(touchable.count, count, "too few pictures on screen")
+            for p in touchable.suffix(count) { p.tap() }
+        }
+        XCTAssertTrue(systemButton(photos, ["Share"], timeout: 15), "no Share in Photos")
+        let target = shareTarget(in: photos)
+        if !target.exists { shot("share", "failed-no-target-\(count)") }
+        XCTAssertTrue(target.exists, "the share sheet offers no Hearth")
+        target.tap()
+    }
+
+    /// How many elements of the share sheet carry `id`.
+    private func shareCount(_ id: String, _ host: XCUIApplication) -> Int {
+        let hosted = host.descendants(matching: .any).matching(identifier: id)
+        if hosted.count > 0 { return hosted.count }
+        return XCUIApplication(bundleIdentifier: "com.danvics.hearth.share").descendants(matching: .any)
+            .matching(identifier: id).count
+    }
+
+    /// The names in a folder on Hearth (the stand-in's list).
+    private func listed(_ dir: String) -> [String] {
+        let q = dir.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? dir
+        let json = try? JSONSerialization.jsonObject(with: standinCall("GET", "/api/v1/files/list?path=\(q)")) as? [String: Any]
+        return (json?["children"] as? [[String: Any]])?.compactMap { $0["name"] as? String } ?? []
+    }
+
+    /// The pictures in a page's document (its image nodes).
+    private static func images(in doc: Any?) -> Int {
+        if let node = doc as? [String: Any] {
+            return (node["type"] as? String == "image" ? 1 : 0) + images(in: node["content"])
+        }
+        if let list = doc as? [Any] { return list.reduce(0) { $0 + images(in: $1) } }
+        return 0
+    }
     /// The share sheet's Hearth (the extension, named by its app): in its
     /// row of apps (swiped along),
     /// else in More's list.
@@ -3217,7 +3300,7 @@ final class HearthUITests: XCTestCase {
     /// beside the menu and closed it (testChanges and testUploadConflict,
     /// run 47558709186: "new.folder did not appear" with no menu shown).
     private func openMenuItem() -> XCUIElement? {
-        ["action.open", "new.note", "new.capture", "new.photos"].lazy.map { self.element($0) }.first { $0.exists }
+        ["action.open", "new.text", "new.photos"].lazy.map { self.element($0) }.first { $0.exists }
     }
     #endif
 

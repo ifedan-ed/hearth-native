@@ -30,20 +30,20 @@ import java.time.format.DateTimeFormatter
 
 /**
  * What can be made or added, wherever it is offered (Home's round
- * actions, the New button's sheet, Files' New button on tablets): a note
- * and a Quick capture (in Notes, when the account has it: [note] and
- * [capture] are null otherwise), a scan, a photo taken now, photos and
- * videos, files, a folder. Each file adds to the folder [into] answers
- * when it is started.
+ * actions, the New button's sheet, Files' New button on tablets): a text
+ * file (opened in the text editor), a scan, a photo taken now, photos
+ * and videos, files, a folder. Nothing of Notes: New note and Quick
+ * capture made a page in Notes, not a file here, and are in Notes alone
+ * (Maintainer, 2026-12-10). Each file adds to the folder [into] answers when
+ * it is started.
  */
 class NewActions internal constructor(
-    val note: (() -> Unit)?,
+    val text: () -> Unit,
     val scan: () -> Unit,
     val photo: () -> Unit,
     val media: () -> Unit,
     val files: () -> Unit,
     val folder: () -> Unit,
-    val capture: (() -> Unit)? = null,
     /** A new document, spreadsheet or presentation (in Office, when the
      *  account has it: null otherwise). */
     val office: ((com.danvics.hearth.core.OfficeKind) -> Unit)? = null,
@@ -56,9 +56,7 @@ class NewActions internal constructor(
  * pickers and camera, their results uploaded into [into]'s answer at the
  * time each was started. [onFolder] asks for the new folder's name and
  * [onScan] for a scan's name and place (their dialogs belong to the
- * screen), each with the folder it goes into. [onNote] shows Notes with a
- * new page and [onCapture] Quick capture's sheet (null: the account has
- * no Notes). [onOffice] asks for a new document's name with the folder it
+ * screen), each with the folder it goes into. [onOffice] asks for a new document's name with the folder it
  * goes into (null: no Office).
  */
 @Composable
@@ -68,8 +66,6 @@ fun rememberNewActions(
     onFolder: (String) -> Unit,
     onScan: (Scan, String) -> Unit,
     onScanFailed: (String) -> Unit,
-    onNote: (() -> Unit)? = null,
-    onCapture: (() -> Unit)? = null,
     onOffice: ((com.danvics.hearth.core.OfficeKind, String) -> Unit)? = null,
     onTypst: ((String) -> Unit)? = null,
 ): NewActions {
@@ -97,9 +93,9 @@ fun rememberNewActions(
     val photos = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { model.upload(it, target) }
     val files = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { model.upload(it, target) }
     val scanner = rememberScanner(onScanned = { onScan(it, target) }, onFailed = onScanFailed)
-    return remember(model, onNote != null, onCapture != null, onOffice != null, onTypst != null) {
+    return remember(model, onOffice != null, onTypst != null) {
         NewActions(
-            note = onNote,
+            text = { model.newTextFile(into()) },
             scan = {
                 target = into()
                 scanner()
@@ -120,27 +116,21 @@ fun rememberNewActions(
                 if (seam != null) model.upload(seam(), target) else files.launch(arrayOf("*/*"))
             },
             folder = { onFolder(into()) },
-            capture = onCapture,
             office = onOffice?.let { o -> { kind -> o(kind, into()) } },
             typst = onTypst?.let { t -> { t(into()) } },
         )
     }
 }
 
-/** The New button's sheet: the [actions] as rows, New note and Quick
- *  capture first, then Office's documents. */
+/** The New button's sheet: the [actions] as rows, New text file first,
+ *  then Office's documents. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NewSheet(actions: NewActions, onDismiss: () -> Unit) {
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet, containerColor = MaterialTheme.colorScheme.surfaceContainer) {
         Column(Modifier.navigationBarsPadding().padding(bottom = 8.dp).testTag("new-sheet")) {
-            actions.note?.let { note ->
-                NavRow(R.drawable.ic_app_notes, stringResource(R.string.new_note), "new-note") { onDismiss(); note() }
-            }
-            actions.capture?.let { capture ->
-                NavRow(R.drawable.ic_note_quick, stringResource(R.string.quick_capture), "new-capture") { onDismiss(); capture() }
-            }
+            NavRow(R.drawable.ic_file_document, stringResource(R.string.new_text_file), "new-text") { onDismiss(); actions.text() }
             actions.office?.let { office ->
                 for (c in OfficeChoice.ALL) {
                     NavRow(c.icon, stringResource(c.title), c.tag) { onDismiss(); office(c.kind) }

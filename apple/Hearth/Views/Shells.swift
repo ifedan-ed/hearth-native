@@ -97,16 +97,10 @@ struct PhoneShell: View {
             }
             // A note asked for (New, a shortcut, a control): to Notes,
             // which opens it.
-            .onChange(of: NoteRequests.shared.pending, initial: true) {
-                if NoteRequests.shared.pending != nil { tab = .app("notes") }
+            .onChange(of: NoteRequests.shared.asked, initial: true) {
+                if NoteRequests.shared.takeShow() { tab = .app("notes") }
             }
             .task {
-                if Navigation.hasNotes(account) {
-                    presenter.newNote = openNewNote
-                    homePresenter.newNote = openNewNote
-                    presenter.notes = app.notes
-                    homePresenter.notes = app.notes
-                }
                 presenter.officeFormat = officeFormat(account)
                 homePresenter.officeFormat = officeFormat(account)
                 await prewarm(places, account: account, core: app.core)
@@ -157,13 +151,6 @@ struct TabLabel: View {
     var body: some View {
         Label { Text(title) } icon: { Image(icon) }
     }
-}
-
-/// New note: asked of Notes, which the shell then shows (it opens the
-/// new note).
-@MainActor
-func openNewNote() {
-    NoteRequests.shared.ask(.new)
 }
 
 /// New documents' format when the account has Office, else nil (New then
@@ -287,14 +274,10 @@ struct SplitShell: View {
             }
             // A note asked for (New, a shortcut, a control): to Notes,
             // which opens it.
-            .onChange(of: NoteRequests.shared.pending, initial: true) {
-                if NoteRequests.shared.pending != nil, notesScope == nil { select.wrappedValue = .notes(.all) }
+            .onChange(of: NoteRequests.shared.asked, initial: true) {
+                if NoteRequests.shared.takeShow(), notesScope == nil { select.wrappedValue = .notes(.all) }
             }
             .task {
-                if Navigation.hasNotes(account) {
-                    presenter.newNote = openNewNote
-                    presenter.notes = app.notes
-                }
                 presenter.officeFormat = officeFormat(account)
                 await prewarm(places, account: account, core: app.core)
             }
@@ -652,6 +635,27 @@ struct NewNoteButton: View {
             Label { Text("New note") } icon: { Image("ic_compose") }
         }
         .accessibilityIdentifier("notes.new")
+    }
+}
+
+/// Notes' Quick capture: its sheet (words or a link, photos, the camera,
+/// a voice note), saved as a page in Quick Notes. In Notes' bar beside
+/// New note; Files' New menu no longer holds it (Maintainer, 2026-12-10).
+struct QuickCaptureButton: View {
+    let notes: NotesModel
+    @State private var capturing = false
+
+    var body: some View {
+        Button { capturing = true } label: {
+            Label { Text("Quick capture") } icon: { Image("ic_note_quick") }
+        }
+        .accessibilityIdentifier("notes.capture")
+        .sheet(isPresented: $capturing) {
+            CaptureView(full: true, save: { draft in
+                notes.capture(draft)
+                capturing = false
+            }, cancel: { capturing = false })
+        }
     }
 }
 

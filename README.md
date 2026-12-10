@@ -215,7 +215,7 @@ Hearth Office) and books opened full screen, PDFs on the PDF screen (native), an
 Hearth in the Files app, offline files: storage used, only on Wi-Fi,
 remove all downloads; connecting the device for sync, signing out). On
 phones a floating bar with Home, Files, Notes, Talk and Library, the
-round New button (New note among its choices) and the search field; on
+round New button and the search field; on
 tablets a sidebar with the same places, Files' places in a column and the file's details beside the list (a narrow tablet, such as a 7-inch one upright: a rail of icons, and each place laid out as on a phone until two panes fit). Hearth appears in the system's
 Files app and pickers as soon as one signs in. docs/design.md has the
 look. The session is kept in a file sealed
@@ -252,9 +252,17 @@ Files:
 - Home: the recent files and the favourites.
 - Favourites are Hearth's own: a star made in the app shows on the web
   and the other way round.
-- New: a note, Quick capture, a folder, a scan, a photo from the camera,
-  photos and videos (the document picker's Images and Videos, which hand
-  each file under its own name), files (the document picker).
+- New: a text file (Text.txt, made at once and opened in the text
+  editor), a folder, a scan, a photo from the camera, photos and videos
+  (the document picker's Images and Videos, which hand each file under
+  its own name), files (the document picker).
+- Text files (.txt) open in the app's viewer with Edit; Done saves the
+  words back to the file.
+- Hearth in the share sheet of any app: Files or Note at the top. Files
+  (the start for photos and files) uploads each under its own name into
+  the folder shown (the one used last, else My files; Change picks
+  another), under the transfers' notification; Note (the start for words
+  and links) is Quick capture.
 - Scan: Google's document scanner (edges, crop, filters, several pages),
   then one screen with the pages in a grid (drag to reorder; tap a page to
   rotate, crop or delete it; add pages) above the save form: PDF (the
@@ -437,7 +445,7 @@ Notes (native, over hearth-core-notes; the same notes as Hearth's web):
   and the eraser that cuts, the web's colours and widths, undo and redo.
   Saved a moment after drawing stops, merged by stroke with what others
   drew; a drawing made offline is kept on the device and sent later.
-- Quick capture (New, and Android's share sheet from any app): words, a
+- Quick capture (Notes' bar, and the share sheet's Note): words, a
   link (the page's title and picture added once online), photos, and a
   voice note with the phone's on-device transcription. Each lands as a
   page in Quick Notes at once, offline too; a swipe to the end files it
@@ -701,7 +709,7 @@ iOS 26 and macOS 26, Swift 6 with strict concurrency.
 - Opens on Home: round quick actions (upload photos, upload files, scan,
   new folder), Hearth in the Files app, recent files, favourites.
 - iPhone: tabs for Home, Files, Notes, Talk and Library; Settings from
-  the account button; New note in Files' New menu. iPad and Mac: a
+  the account button. iPad and Mac: a
   sidebar with the same places, Files' places and Settings (on the Mac,
   its Settings window). Mail is the phone's own app (a /mail link opens
   in the browser); the rest of Hearth stays in the browser.
@@ -751,7 +759,15 @@ iOS 26 and macOS 26, Swift 6 with strict concurrency.
   highlighter, eraser and lasso in Hearth's colours and widths; saved as
   Hearth's ink files (merged by stroke id), shown exactly as the web
   draws them.
-- Quick capture (New, and the share sheet from any app on iPhone and
+- Hearth in the share sheet of any app (iPhone and iPad): Files or Note
+  at the top. Files (the start for photos and files) uploads each in its
+  own format and under its own name into a folder picked (the one used
+  last, else My files); the uploads go on after the sheet closes and show
+  in Transfers. Note (the start for words and links) is Quick capture.
+  Save shows Uploading or Saved before the sheet closes.
+- New text file in Files' New: Text.txt (Text (2).txt when taken) made in
+  the folder and opened in the app's text editor; a .txt opens there too.
+- Quick capture (Notes' bar, and the share sheet's Note on iPhone and
   iPad): words, a link (the page's title and picture added once online),
   photos, and a voice note with the on-device transcription. Each lands
   as a page in Quick Notes at once, offline too; a swipe to the end files
