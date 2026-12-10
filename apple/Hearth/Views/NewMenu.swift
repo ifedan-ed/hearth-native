@@ -76,7 +76,7 @@ struct NewChoices: View {
         Button { presenter.photosInto = dir } label: { Label { Text("Upload photos") } icon: { Image("ic_image_add") } }
             .accessibilityIdentifier("new.photos")
         #if os(iOS)
-        if UIImagePickerController.isSourceTypeAvailable(.camera) {
+        if CameraPicker.supported {
             Button { presenter.cameraInto = dir } label: { Label { Text("Take photo") } icon: { Image("ic_camera") } }
                 .accessibilityIdentifier("new.camera")
         }

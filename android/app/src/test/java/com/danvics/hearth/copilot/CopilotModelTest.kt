@@ -32,6 +32,34 @@ class CopilotModelTest {
 
     private suspend fun <T> onMain(block: () -> T): T = withContext(Dispatchers.Main) { block() }
 
+    /** A photo taken attaches as a picked photo does (the same upload),
+     *  named by the time it was taken to the second; the camera's file is
+     *  gone after, and the question carries the picture. */
+    @Test
+    fun aPhotoTakenAttachesAsAPicture() = runBlocking {
+        StandIn().use { s ->
+            val core = testCore(s.origin, tmp.root)
+            core.signIn("demo", "demo")
+            val m = onMain { CopilotModel(core.copilot(), onTaken = {}) }
+            val shot = java.io.File(tmp.newFolder("camera"), "copilot-1.jpg")
+            shot.writeBytes(byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xD9.toByte()))
+            val name = DevicePick.takenName("Photo %s", java.time.LocalDateTime.of(2026, 12, 10, 9, 30, 12))
+            assertEquals("Photo 2026-12-10 09.30.12.jpg", name)
+            onMain { m.newChat() }
+            onMain { m.upload(shot, name, "image/jpeg") }
+            until { onMain { m.attached.size == 1 && m.uploading.isEmpty() } }
+            val a = onMain { m.attached.single() }
+            assertEquals(name, a.name)
+            assertEquals("picture", a.kind)
+            assertFalse("the camera's file is kept", shot.exists())
+
+            onMain { m.send("What is in this?") }
+            until { !onMain { m.writing } && (onMain { m.chat } ?: 0L) > 0L }
+            assertEquals(listOf(name), onMain { m.turns.last().attachments.map { it.name } })
+            assertTrue(onMain { m.attached.isEmpty() })
+        }
+    }
+
     @Test
     fun chatsStreamSettleAndSteps() = runBlocking {
         StandIn().use { s ->

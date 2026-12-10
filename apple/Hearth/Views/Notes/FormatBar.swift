@@ -85,7 +85,9 @@ struct AttachMenu: View {
         Button { attach = .photos } label: { Label { Text("Choose Photo") } icon: { Image("ic_image") } }
             .accessibilityIdentifier("note.attach.photos")
         #if os(iOS)
-        Button { attach = .camera } label: { Label { Text("Take Photo") } icon: { Image("ic_camera") } }
+        if CameraPicker.supported {
+            Button { attach = .camera } label: { Label { Text("Take Photo") } icon: { Image("ic_camera") } }
+        }
         if DocumentCamera.supported {
             Button { attach = .scan } label: { Label { Text("Scan Documents") } icon: { Image("ic_scan") } }
         }

@@ -368,8 +368,8 @@ Copilot (native, over hearth-core-copilot; when the account has it):
   the Archive; each chat's menu renames, pins, moves to a folder,
   archives, shares by link (the link copied) or stops sharing, and
   deletes (Undo for a few seconds).
-- The field: attach from Files, Photos or the device's files (pictures
-  as previews in the question), the model (those that see pictures
+- The field: attach from Files, Photos, the camera (Take photo) or the
+  device's files (pictures as previews in the question), the model (those that see pictures
   marked; the field says when the one chosen does not), Make pictures
   when an image model is offered, Send and Stop; a question written
   while an answer comes waits above the field and goes after it. A
@@ -711,8 +711,9 @@ iOS 26 and macOS 26, Swift 6 with strict concurrency.
   live line of dots and the running step until it is written, the
   Summary as a sheet (a dialog on iPad and the Mac), sources as chips
   that open the file, result cards (pages in a web view with no network
-  and nothing kept), proposals, attach from Files, Photos or the device,
-  the model, Stop, Answer again; Edit, Branch from here and the arrows
+  and nothing kept), proposals, attach from Files, Photos, the camera
+  (Take photo), a scan (Scan document: its pages as pictures) or the
+  device, the model, Stop, Answer again; Edit, Branch from here and the arrows
   between versions and answers, Save as, Read aloud, the chats' folders,
   projects, search, archive and sharing, as on Android; Settings >
   Copilot as the web's. On iPhone and iPad a finished
