@@ -15,7 +15,8 @@ class RingWatchTest {
         val schedule = { ms: Long, block: () -> Unit ->
             val t = ms to block
             due += t
-            { due.remove(t); Unit }
+            val cancel: () -> Unit = { due.remove(t) }
+            cancel
         }
         fun fire() = due.toList().forEach { (_, b) -> due.removeAll { it.second === b }; b() }
     }

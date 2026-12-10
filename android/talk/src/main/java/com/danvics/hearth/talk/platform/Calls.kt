@@ -85,7 +85,8 @@ object Calls {
             schedule = { ms, block ->
                 val r = Runnable(block)
                 main.postDelayed(r, ms)
-                { main.removeCallbacks(r) }
+                val cancel: () -> Unit = { main.removeCallbacks(r) }
+                cancel
             },
             stop = { callId -> disconnectRinging(app, callId, DisconnectCause.MISSED) },
         ).also { rings = it }
