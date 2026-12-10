@@ -154,6 +154,8 @@
     <string name="notifications">Notifications</string>
     <string name="mark_all_read">Mark all read</string>
     <string name="mark_read">Read</string>
+    <string name="clear_all">Clear all</string>
+    <string name="clear_all_confirm">Clear all notifications?</string>
     <string name="no_notifications">No notifications</string>
     <string name="report_problem">Report a problem</string>
     <string name="report_sent">Sent</string>

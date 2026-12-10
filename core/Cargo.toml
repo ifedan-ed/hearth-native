@@ -27,6 +27,9 @@ members = [
     # Tasks: task lists and sections, the views, quick add, offline
     # changes and their sync.
     "crates/tasks",
+    # The bell: Hearth's notifications as it last listed them, changes
+    # to them made offline and sent, what the phone shows withdrawn.
+    "crates/bell",
     # The Library and the reader: the shelf, shelves, a file opened,
     # chapters' text, places, read aloud's pieces.
     "crates/reader",
@@ -74,6 +77,7 @@ hearth-core-theme = { path = "crates/theme" }
 hearth-core-dav = { path = "crates/dav" }
 hearth-core-notes = { path = "crates/notes" }
 hearth-core-tasks = { path = "crates/tasks" }
+hearth-core-bell = { path = "crates/bell" }
 hearth-core-reader = { path = "crates/reader" }
 hearth-core-updates = { path = "crates/updates" }
 hearth-core-talk = { path = "crates/talk" }

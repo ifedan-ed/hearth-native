@@ -106,17 +106,58 @@ final class FakeCore: HearthProtocol, @unchecked Sendable {
         return try signInAnswer.get()
     }
     func nativeInfo() async throws -> NativeInfo { NativeInfo(api: 1, minIos: 0, minMacos: 0, minAndroid: 0) }
-    /// Hearth's notifications; marks are recorded in `calls`.
+    /// The bell as the device has it; changes are recorded in `calls`
+    /// and told to the observer, as the core tells them.
     @Locked var bellItems: [AppNotification] = []
-    func notifications() async throws -> NotificationsPage {
+    /// What Hearth lists at the next refresh or run (nil: what the device
+    /// has), as when something was read or deleted elsewhere.
+    @Locked var bellOnHearth: [AppNotification]?
+    /// What the next refresh answers instead of reading Hearth.
+    @Locked var bellRefreshError: CoreError?
+    @Locked private(set) var bellObserver: (any BellObserver)?
+    func bellObserve(observer: any BellObserver) { bellObserver = observer }
+    func bell() throws -> NotificationsPage {
         NotificationsPage(items: bellItems, unread: UInt32(bellItems.filter { !$0.read }.count))
     }
-    func markNotificationsRead(id: Int64?) async throws {
+    func bellMarkRead(id: Int64?) throws {
         calls.append("read \(id.map(String.init) ?? "all")")
         bellItems = bellItems.map { n in
             guard id == nil || n.id == id else { return n }
             return AppNotification(id: n.id, kind: n.kind, subject: n.subject, link: n.link, createdAt: n.createdAt, read: true)
         }
+        bellObserver?.bellChanged()
+    }
+    func bellDelete(id: Int64) throws {
+        calls.append("delete \(id)")
+        bellItems.removeAll { $0.id == id }
+        bellObserver?.bellChanged()
+    }
+    func bellClear() throws {
+        calls.append("clear")
+        bellItems = []
+        bellObserver?.bellChanged()
+    }
+    func bellRefresh() async throws {
+        calls.append("bell refresh")
+        if let bellRefreshError { throw bellRefreshError }
+        takeHearthsBell()
+    }
+    /// The run reads Hearth once, as the core's does at its start, and
+    /// ends (the fake has no live events).
+    func bellRun() async throws {
+        calls.append("bell run")
+        takeHearthsBell()
+    }
+    func bellStop() { calls.append("bell stop") }
+    func bellWaiting() throws -> UInt32 { 0 }
+    /// Read ones and ones the list no longer holds (the core's own rule
+    /// is tested in the core).
+    func bellWithdrawn(shown: [ShownNotification]) throws -> [Int64] {
+        shown.map(\.id).filter { id in bellItems.first { $0.id == id }?.read ?? true }
+    }
+    private func takeHearthsBell() {
+        if let bellOnHearth { bellItems = bellOnHearth }
+        bellObserver?.bellChanged()
     }
     func registerPush(token: String, apnsEnvironment: String?) async throws {
         calls.append("push \(token) \(apnsEnvironment ?? "-")")

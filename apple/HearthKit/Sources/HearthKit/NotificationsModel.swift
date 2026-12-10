@@ -1,11 +1,58 @@
-// Hearth's notifications in the app (Maintainer, 2026-12-07: "no way to clear
-// Hearth's notifications"): the web bell's list, opened from the bar, each
-// one opened by a tap, marked read by a swipe, or all at once. The unread
-// count is the app icon's badge, set whenever it changes here.
+// Hearth's notifications in the app (the web's bell), kept by the core
+// (hearth-core-bell): Hearth's list is the truth and the device follows
+// it. Maintainer, 2026-12-10: a notification could not be deleted here, and
+// ones deleted on the web still showed. Now each one is deleted by a
+// swipe or all at once, read the same way, offline too (the core queues
+// it); while the app is in front the core listens to Hearth, so what is
+// read or deleted on the web or another device changes here within a
+// moment, and at the next open otherwise. After every change the app
+// icon's badge is the unread count, and what the phone still shows of a
+// notification that is read or gone is taken off it (BellSystem).
 
 import Foundation
 import HearthCore
 import Observation
+
+/// The system's side of the bell: the app icon's badge and the
+/// notifications the phone shows (UNUserNotificationCenter in the app).
+public protocol BellSystem: Sendable {
+    /// Sets the app icon's number.
+    func setBadge(_ count: UInt32) async
+    /// Hearth's notifications the phone shows now, each with Hearth's id
+    /// (the push carried it) and when it was shown.
+    func shown() async -> [ShownNotification]
+    /// Takes the shown notifications with these ids off the phone.
+    func withdraw(_ ids: [Int64]) async
+}
+
+/// No phone behind the bell: the models' tests, and an app model before
+/// the app has set its own (``AppModel/bellSystem``).
+public struct NoBellSystem: BellSystem {
+    public init() {}
+    public func setBadge(_ count: UInt32) async {}
+    public func shown() async -> [ShownNotification] { [] }
+    public func withdraw(_ ids: [Int64]) async {}
+}
+
+/// The core's `BellObserver` as a stream read on the main actor: the core
+/// calls it from any thread, and it only passes each call on (the same
+/// shape as ``NotesEvents``).
+final class BellEvents: BellObserver, @unchecked Sendable {
+    let stream: AsyncStream<Void>
+    private let continuation: AsyncStream<Void>.Continuation
+
+    init() {
+        // Only that something changed matters: a run of changes waiting
+        // is one read.
+        let (stream, continuation) = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
+        self.stream = stream
+        self.continuation = continuation
+    }
+
+    func bellChanged() {
+        continuation.yield(())
+    }
+}
 
 @MainActor
 @Observable
@@ -18,49 +65,142 @@ public final class NotificationsModel {
     public private(set) var failure: String?
 
     @ObservationIgnored private let core: any HearthProtocol
-    @ObservationIgnored private let badge: @MainActor (UInt32) async -> Void
+    /// The phone's badge and shown notifications (the app sets it once).
+    @ObservationIgnored public var system: any BellSystem
+    /// Reads the core's changes (from the first line of init on).
+    @ObservationIgnored private var listening: Task<Void, Never>?
+    /// The core's run with Hearth while the app is in front.
+    @ObservationIgnored private var running: Task<Void, Never>?
+    /// The last follow of a change (``follow()`` runs them in order).
+    @ObservationIgnored private var following: Task<Void, Never>?
+    /// The app is in front (``resume()`` was called, ``pause()`` not since).
+    @ObservationIgnored private var inFront = false
 
-    /// `badge` sets the app icon's number (the system's, in the app).
-    public init(core: any HearthProtocol, badge: @escaping @MainActor (UInt32) async -> Void) {
+    /// `system` is the phone's badge and shown notifications.
+    public init(core: any HearthProtocol, system: any BellSystem) {
         self.core = core
-        self.badge = badge
+        self.system = system
+        let events = BellEvents()
+        core.bellObserve(observer: events)
+        let stream = events.stream
+        listening = Task { [weak self] in
+            for await _ in stream {
+                guard let self else { return }
+                await self.follow()
+            }
+        }
+        // The device's list at the first frame, with no network.
+        read()
     }
 
-    /// Asks Hearth for the list and the count; the badge follows.
-    public func load() async {
-        do {
-            let page = try await core.notifications()
-            items = page.items
-            unread = page.unread
-            failure = nil
-            await badge(unread)
-        } catch CoreError.Offline {
-            return
-        } catch {
-            failure = CoreErrors.message(error)
+    /// The app is in front: the core keeps the bell in step with Hearth
+    /// (it reads the list at once, so this is also "at the next open")
+    /// until ``pause()``. A second call while in front does nothing.
+    public func resume() {
+        guard !inFront else { return }
+        inFront = true
+        let ending = running
+        running = Task { [weak self, core] in
+            // A run that pause() ended is still on its way out: the core
+            // runs one at a time, so the new one waits for it.
+            await ending?.value
+            guard self?.inFront == true else { return }
+            // Ends at pause, or when the session is gone (the app then
+            // signs out by the core's own word).
+            try? await core.bellRun()
         }
     }
 
-    /// Marks one read (a swipe, or a tap that opens it), then reads the
-    /// list again.
-    public func markRead(_ id: Int64) async {
-        await mark(id)
+    /// The app went behind: the core stops listening. What is queued
+    /// stays queued.
+    public func pause() {
+        inFront = false
+        core.bellStop()
+    }
+
+    /// Signed out: nothing more is read.
+    public func stop() {
+        pause()
+        listening?.cancel()
+    }
+
+    /// Sends what is waiting and reads Hearth's list now (the bell
+    /// opened or pulled down; Hearth's silent push with the app behind).
+    /// Offline, the device's list stays. Answers whether Hearth answered.
+    @discardableResult
+    public func refresh() async -> Bool {
+        do {
+            try await core.bellRefresh()
+            failure = nil
+            await follow()
+            return true
+        } catch CoreError.Offline {
+            return false
+        } catch {
+            failure = CoreErrors.message(error)
+            return false
+        }
+    }
+
+    /// Marks one read (a swipe, or a tap that opens it).
+    public func markRead(_ id: Int64) {
+        change { try core.bellMarkRead(id: id) }
     }
 
     /// Marks every one read.
-    public func markAllRead() async {
-        await mark(nil)
+    public func markAllRead() {
+        change { try core.bellMarkRead(id: nil) }
     }
 
-    private func mark(_ id: Int64?) async {
+    /// Deletes one (a swipe): gone here at once, and on Hearth.
+    public func delete(_ id: Int64) {
+        change { try core.bellDelete(id: id) }
+    }
+
+    /// Deletes every one (Clear all).
+    public func clearAll() {
+        change { try core.bellClear() }
+    }
+
+    /// A change the person made: applied on the device by the core (it
+    /// queues it for Hearth), shown in the same frame.
+    private func change(_ apply: () throws -> Void) {
         do {
-            try await core.markNotificationsRead(id: id)
-        } catch CoreError.Offline {
-            return
+            try apply()
+            failure = nil
         } catch {
             failure = CoreErrors.message(error)
-            return
         }
-        await load()
+        read()
+    }
+
+    /// The list and the count from the device.
+    private func read() {
+        guard let page = try? core.bell() else { return }
+        items = page.items
+        unread = page.unread
+    }
+
+    /// After any change, here or on Hearth: the list, the icon's badge,
+    /// and off the phone what it still shows of read or gone ones. One
+    /// at a time, in order (a change heard while another is followed
+    /// would otherwise ask the phone about the same notifications
+    /// twice); returns when this one is done.
+    private func follow() async {
+        let before = following
+        let mine = Task { [weak self] in
+            await before?.value
+            await self?.followOnce()
+        }
+        following = mine
+        await mine.value
+    }
+
+    private func followOnce() async {
+        read()
+        await system.setBadge(unread)
+        let shown = await system.shown()
+        guard !shown.isEmpty, let gone = try? core.bellWithdrawn(shown: shown), !gone.isEmpty else { return }
+        await system.withdraw(gone)
     }
 }

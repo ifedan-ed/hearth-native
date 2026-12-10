@@ -158,14 +158,14 @@ final class HearthUITests: XCTestCase {
     }
 
     /// Home's bell: Hearth's three notifications, one marked read by a
-    /// swipe, then all; Hearth has none unread after.
+    /// swipe, then all from the menu; Hearth has none unread after.
     private func bell() {
         tap("bell.open")
         wait("bell.item.3")
         shot("demo", "02-bell")
         #if os(iOS)
-        // At the largest text the title has no room between Done and Mark
-        // all read: it sits under the bar's buttons, whole.
+        // At the largest text the title has no room between the bar's
+        // buttons: it sits under them, whole.
         if env["HN_TEXT"] == "xxxl" {
             let title = app.staticTexts["Notifications"].firstMatch
             XCTAssertTrue(title.exists && title.frame.minY >= element("bell.done").frame.maxY - 1,
@@ -176,18 +176,122 @@ final class HearthUITests: XCTestCase {
         element("bell.item.3").swipeLeft()
         tap("bell.read.3")
         #endif
+        tap("bell.more")
         tap("bell.readAll")
-        XCTAssertTrue(poll(seconds: 10) {
-            String(decoding: self.standinCall("GET", "/api/v1/notifications"), as: UTF8.self).contains("\"unread\":0")
-        }, "Hearth still has unread notifications")
-        // The list shows none unread (a toolbar button's enabled state is
-        // not always reported, so the rows are read).
-        XCTAssertTrue(poll(seconds: 10) {
-            self.app.descendants(matching: .any).matching(NSPredicate(format: "value == 'Unread'")).count == 0
-        }, "rows still unread")
+        XCTAssertTrue(poll(seconds: 10) { self.hearthsBell().unread == 0 }, "Hearth still has unread notifications")
+        XCTAssertTrue(poll(seconds: 10) { self.unreadRows() == 0 }, "rows still unread")
         shot("demo", "02-bell-read")
         tap("bell.done")
         wait("home")
+    }
+
+    /// The bell follows Hearth, and what is done in it reaches Hearth: a
+    /// notification deleted on the web leaves the open list by itself,
+    /// one read there loses its mark, a new one arrives; a swipe deletes
+    /// one and Clear all the rest, on Hearth too; one deleted while
+    /// Hearth cannot be reached stays deleted and is deleted on Hearth
+    /// once it answers; and the app started again shows Hearth's list,
+    /// with nothing that was deleted in it.
+    func testBell() throws {
+        try requireStandin()
+        launch(reset: true)
+        signIn("demo", "demo")
+        wait("home")
+        tap("bell.open")
+        wait("bell.item.3")
+        // At the largest text sizes the oldest is below the sheet's fold
+        // (the list makes its rows as they scroll in): looked for there,
+        // then back to the top.
+        for _ in 0..<3 where !element("bell.item.1").exists { app.swipeUp() }
+        XCTAssertTrue(element("bell.item.2").exists && element("bell.item.1").exists, "Hearth's three are not listed")
+        for _ in 0..<3 where !(element("bell.item.3").exists && element("bell.item.3").isHittable) { app.swipeDown() }
+        shot("bell", "01-three")
+
+        // On the web: 2 deleted, 1 read. The open list follows by itself.
+        _ = standinCall("POST", "/standin/bell/web", #"{"delete":2}"#)
+        XCTAssertTrue(element("bell.item.2").waitForNonExistence(timeout: 5), "deleted on the web, still listed after 5 s")
+        _ = standinCall("POST", "/standin/bell/web", #"{"read":1}"#)
+        XCTAssertTrue(poll(seconds: 5) { self.unreadRows() == 1 }, "read on the web, still marked unread after 5 s")
+        shot("bell", "02-web-deleted-one-read-one")
+
+        // Deleted here: gone at once, and on Hearth.
+        #if os(iOS)
+        element("bell.item.3").swipeLeft()
+        tap("bell.delete.3")
+        #else
+        element("bell.item.3").rightClick()
+        app.menuItems["Delete"].firstMatch.click()
+        #endif
+        XCTAssertTrue(element("bell.item.3").waitForNonExistence(timeout: 5), "the deleted notification is still listed")
+        XCTAssertTrue(poll(seconds: 10) { self.hearthsBell().ids == [1] }, "Hearth still has it: \(hearthsBell())")
+        shot("bell", "03-deleted-here")
+
+        // A new one arrives while the list is open.
+        _ = standinCall("POST", "/standin/bell/web", #"{"add":"Ada shared Plans with you"}"#)
+        wait("bell.item.4", timeout: 5)
+        _ = standinCall("POST", "/standin/bell/web", #"{"add":"Ada shared Minutes with you"}"#)
+        wait("bell.item.5", timeout: 5)
+        shot("bell", "04-new-ones")
+
+        // Hearth unreachable: a delete shows at once and waits.
+        _ = standinCall("POST", "/standin/network", #"{"up":false}"#)
+        #if os(iOS)
+        element("bell.item.5").swipeLeft()
+        tap("bell.delete.5")
+        #else
+        element("bell.item.5").rightClick()
+        app.menuItems["Delete"].firstMatch.click()
+        #endif
+        XCTAssertTrue(element("bell.item.5").waitForNonExistence(timeout: 5), "deleted offline, still listed")
+        XCTAssertEqual(hearthsBell().ids, [5, 4, 1], "Hearth cannot have heard of it yet")
+        shot("bell", "05-deleted-offline")
+        // Back: the delete reaches Hearth (the core tries again by
+        // itself), and the list Hearth then gives does not bring 5 back.
+        _ = standinCall("POST", "/standin/network", #"{"up":true}"#)
+        XCTAssertTrue(poll(seconds: 90) { self.hearthsBell().ids == [4, 1] }, "the offline delete never reached Hearth: \(hearthsBell())")
+        XCTAssertFalse(element("bell.item.5").exists, "the notification deleted offline came back")
+
+        // Clear all, after its one question: none here, none on Hearth.
+        tap("bell.more")
+        tap("bell.clearAll")
+        alertAction(app, "bell.clearAll.confirm").tap()
+        XCTAssertTrue(element("bell.item.4").waitForNonExistence(timeout: 5) && !element("bell.item.1").exists, "Clear all left some")
+        XCTAssertTrue(poll(seconds: 10) { self.hearthsBell().ids.isEmpty }, "Hearth still has some: \(hearthsBell())")
+        shot("bell", "06-cleared")
+        tap("bell.done")
+        wait("home")
+
+        // The app closed; meanwhile two arrive and one of them is deleted
+        // on the web. Started again, the bell is Hearth's: the one left.
+        app.terminate()
+        _ = standinCall("POST", "/standin/bell/web", #"{"add":"Ben shared Notes with you"}"#)
+        _ = standinCall("POST", "/standin/bell/web", #"{"add":"Ben shared Photos with you"}"#)
+        _ = standinCall("POST", "/standin/bell/web", #"{"delete":6}"#)
+        launch(reset: false)
+        wait("home")
+        tap("bell.open")
+        wait("bell.item.7")
+        XCTAssertFalse(element("bell.item.6").exists, "deleted on the web while the app was closed, listed at the next open")
+        shot("bell", "07-next-open")
+        tap("bell.done")
+    }
+
+    /// Hearth's own list of notifications (the stand-in's): the ids,
+    /// newest first, and how many are unread.
+    private func hearthsBell() -> (ids: [Int64], unread: Int) {
+        struct Bell: Decodable {
+            struct Item: Decodable { let id: Int64 }
+            let items: [Item]
+            let unread: Int
+        }
+        guard let bell = try? JSONDecoder().decode(Bell.self, from: standinCall("GET", "/standin/bell")) else { return ([], -1) }
+        return (bell.items.map(\.id), bell.unread)
+    }
+
+    /// How many of the bell's rows are marked unread (their
+    /// accessibility value).
+    private func unreadRows() -> Int {
+        app.descendants(matching: .any).matching(NSPredicate(format: "value == 'Unread'")).count
     }
 
     /// Settings' Sync row (iPad, Mac): Connect this device, approved by

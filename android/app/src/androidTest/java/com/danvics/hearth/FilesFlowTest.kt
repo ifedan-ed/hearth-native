@@ -14,7 +14,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeRight
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -56,12 +56,14 @@ class FilesFlowTest {
             Device.shot("home")
 
             // The bell: Hearth's three notifications; one marked read by a
-            // swipe, then all; Hearth has none unread after.
+            // swipe towards the end, then all from the menu; Hearth has
+            // none unread after (BellFlowTest has the rest).
             compose.onNodeWithTag("bell").performClick()
             compose.waitUntilExactlyOneExists(hasTestTag("bell-unread:3"), WAIT)
             Device.shot("bell")
-            compose.onNodeWithTag("bell-item:3").performTouchInput { swipeLeft() }
+            compose.onNodeWithTag("bell-item:3").performTouchInput { swipeRight() }
             compose.waitUntilExactlyOneExists(hasTestTag("bell-read:3"), WAIT)
+            compose.onNodeWithTag("bell-more").performClick()
             compose.onNodeWithTag("bell-read-all").performClick()
             compose.waitUntilExactlyOneExists(hasTestTag("bell-read:1"), WAIT)
             check(Device.web("GET", "/api/v1/notifications").second.contains("\"unread\":0")) { "Hearth still has unread notifications" }
