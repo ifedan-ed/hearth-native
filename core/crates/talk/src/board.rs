@@ -84,7 +84,9 @@ fn newer(a: &serde_json::Value, b: Option<&serde_json::Value>) -> bool {
 /// A colour as the apps take it: "#rrggbb", "" for none or anything else.
 fn colour(v: &serde_json::Value, k: &str) -> String {
     match v.get(k).and_then(serde_json::Value::as_str) {
-        Some(c) if c.len() == 7 && c.starts_with('#') && c[1..].chars().all(|x| x.is_ascii_hexdigit()) => c.to_ascii_lowercase(),
+        Some(c) if c.len() == 7 && c.starts_with('#') && c[1..].chars().all(|x| x.is_ascii_hexdigit()) => {
+            c.to_ascii_lowercase()
+        }
         _ => String::new(),
     }
 }
@@ -123,10 +125,26 @@ impl Board {
     /// The shapes to draw: not deleted, in Excalidraw's order (its
     /// fractional index, then the id), with the box they fill.
     pub fn scene(&self) -> BoardScene {
-        let mut els: Vec<&serde_json::Value> = self.els.values().filter(|e| !e.get("isDeleted").and_then(serde_json::Value::as_bool).unwrap_or(false)).collect();
-        let key = |e: &serde_json::Value| (e.get("index").and_then(serde_json::Value::as_str).unwrap_or("").to_string(), e.get("id").and_then(serde_json::Value::as_str).unwrap_or("").to_string());
+        let mut els: Vec<&serde_json::Value> = self
+            .els
+            .values()
+            .filter(|e| !e.get("isDeleted").and_then(serde_json::Value::as_bool).unwrap_or(false))
+            .collect();
+        let key = |e: &serde_json::Value| {
+            (
+                e.get("index").and_then(serde_json::Value::as_str).unwrap_or("").to_string(),
+                e.get("id").and_then(serde_json::Value::as_str).unwrap_or("").to_string(),
+            )
+        };
         els.sort_by_key(|e| key(e));
-        let mut out = BoardScene { shown: self.shown, min_x: f64::MAX, min_y: f64::MAX, max_x: f64::MIN, max_y: f64::MIN, ..Default::default() };
+        let mut out = BoardScene {
+            shown: self.shown,
+            min_x: f64::MAX,
+            min_y: f64::MAX,
+            max_x: f64::MIN,
+            max_y: f64::MIN,
+            ..Default::default()
+        };
         for e in els {
             let kind = e.get("type").and_then(serde_json::Value::as_str).unwrap_or("");
             if !matches!(kind, "rectangle" | "ellipse" | "diamond" | "line" | "arrow" | "freedraw" | "text") {
@@ -177,7 +195,9 @@ mod tests {
     use super::*;
 
     fn el(id: &str, kind: &str, version: u32, nonce: u32, extra: &str) -> String {
-        format!(r##"{{"id":"{id}","type":"{kind}","version":{version},"versionNonce":{nonce},"x":10,"y":20,"width":30,"height":40,"strokeColor":"#1E1E1E","backgroundColor":"transparent","strokeWidth":2,"index":"a{version}"{extra}}}"##)
+        format!(
+            r##"{{"id":"{id}","type":"{kind}","version":{version},"versionNonce":{nonce},"x":10,"y":20,"width":30,"height":40,"strokeColor":"#1E1E1E","backgroundColor":"transparent","strokeWidth":2,"index":"a{version}"{extra}}}"##
+        )
     }
 
     #[test]
@@ -202,7 +222,11 @@ mod tests {
     fn strokes_points_and_bounds() {
         let mut board = Board::new();
         assert!(!board.scene().shown);
-        let p = format!(r#"{{"t":"s","els":[{},{}]}}"#, el("f", "freedraw", 1, 1, r#","points":[[0,0],[50,60]]"#), el("i", "image", 1, 1, ""));
+        let p = format!(
+            r#"{{"t":"s","els":[{},{}]}}"#,
+            el("f", "freedraw", 1, 1, r#","points":[[0,0],[50,60]]"#),
+            el("i", "image", 1, 1, "")
+        );
         assert!(board.take(p.as_bytes()));
         // A board handed over is not opened by it; an "o" opens it.
         assert!(!board.scene().shown);

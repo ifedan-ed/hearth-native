@@ -1243,7 +1243,12 @@ impl Talk {
 
     /// LiveKit's address and a token into breakout room `room` of the
     /// call (0: the main room); the key stays the call's.
-    pub async fn breakout_join(&self, room_id: i64, call_id: i64, room: u32) -> Result<crate::breakouts::CallRoomTicket, CoreError> {
+    pub async fn breakout_join(
+        &self,
+        room_id: i64,
+        call_id: i64,
+        room: u32,
+    ) -> Result<crate::breakouts::CallRoomTicket, CoreError> {
         let (url, token) = self.check(self.inner.breakout_join(room_id, call_id, room).await)?;
         Ok(crate::breakouts::CallRoomTicket { url, token })
     }
