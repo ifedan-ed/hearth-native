@@ -239,6 +239,7 @@ fun ChatScreen(
                     model.nextPin()
                 }
             }
+            if (selected == null && ui.finding == null) TopFade()
         }
         // Measured inside the bars' and the keyboard's padding: the bar alone.
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().imePadding().onSizeChanged { barPx = it.height }) {
@@ -481,8 +482,7 @@ private fun navBarHeight() = with(androidx.compose.ui.platform.LocalDensity.curr
 private fun Header(ui: ChatUi, pictures: Pictures, showBack: Boolean, onBack: () -> Unit, onCall: (Boolean) -> Unit, onDetails: () -> Unit, onFind: () -> Unit) {
     val c = talkColours
     val room = ui.room ?: return
-    // Solid at the top, then a short fade, so the column slips under the
-    // header softly (the mockups' mask) rather than showing through it.
+    // Solid; TopFade follows the last of the top bars.
     Column(Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().background(c.header)) {
             Spacer(Modifier.windowInsetsTopHeight(WindowInsets.statusBars))
@@ -531,8 +531,16 @@ private fun Header(ui: ChatUi, pictures: Pictures, showBack: Boolean, onBack: ()
                 }
             }
         }
-        Box(Modifier.fillMaxWidth().height(24.dp).background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(c.header, c.header.copy(alpha = 0f)))))
     }
+}
+
+/** Under the bars at the top (the header, and the pinned bar when there is
+ *  one): a short fade, so the column slips under them softly (the mockups'
+ *  mask) rather than showing through, with no gap between the two bars. */
+@Composable
+private fun TopFade() {
+    val c = talkColours
+    Box(Modifier.fillMaxWidth().height(24.dp).background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(c.header, c.header.copy(alpha = 0f)))))
 }
 
 @Composable

@@ -314,14 +314,16 @@ private fun CodeBlock(text: String, look: WordsLook) {
             copied = false
         }
     }
-    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(look.code).testTag("code-block")) {
+    // The code scrolls in its own column, the button in the next: a long
+    // line never runs under the button.
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(look.code).testTag("code-block")) {
         Text(
             text, color = look.ink, fontFamily = FontFamily.Monospace, fontSize = 14.sp, lineHeight = 19.sp, softWrap = false,
-            modifier = Modifier.horizontalScroll(rememberScrollState()).padding(start = 10.dp, top = 9.dp, bottom = 9.dp, end = 44.dp).testTag("code"),
+            modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()).padding(start = 10.dp, top = 9.dp, bottom = 9.dp, end = 4.dp).testTag("code"),
         )
         IconButton(
             onClick = { clipboard.setText(AnnotatedString(text)); copied = true },
-            modifier = Modifier.align(Alignment.TopEnd).size(40.dp).testTag("code-copy"),
+            modifier = Modifier.size(40.dp).testTag("code-copy"),
         ) {
             Icon(
                 painterResource(if (copied) R.drawable.ic_selected else R.drawable.ic_copy),

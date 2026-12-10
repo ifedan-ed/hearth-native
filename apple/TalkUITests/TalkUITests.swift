@@ -843,9 +843,12 @@ final class TalkUITests: XCTestCase {
             return e.frame.minY > screen.height * 0.18 && e.frame.minY < screen.height * 0.8
         }
         for _ in 0..<20 where !shown() {
+            // Towards `e` when it is made but off its place (above the
+            // bars or below the fold), else the way asked.
+            let older = e.exists ? e.frame.minY <= screen.height * 0.18 : down
             // A short, slow drag: the rows come by one screen's third.
-            let from = column.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: down ? 0.4 : 0.6))
-            let to = column.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: down ? 0.6 : 0.4))
+            let from = column.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: older ? 0.4 : 0.6))
+            let to = column.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: older ? 0.6 : 0.4))
             from.press(forDuration: 0.05, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.1)
             Thread.sleep(forTimeInterval: 0.3)
         }

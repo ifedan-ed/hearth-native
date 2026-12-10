@@ -115,7 +115,19 @@ fun Avatar(name: String, size: Dp, pictureKey: String?, load: suspend () -> Stri
         Box(shape.background(fill), contentAlignment = Alignment.Center) {
             // The letters keep their share of the circle at every text
             // size (in sp they outgrew a small one at the largest).
-            Text(initials(name), color = ink, fontSize = with(LocalDensity.current) { (size * 0.36f).toSp() }, fontWeight = FontWeight.SemiBold)
+            // A line exactly the letters' size, centred: the theme's line
+            // height (in sp) grows with the text size and pushed them low.
+            val letterSize = with(LocalDensity.current) { (size * 0.36f).toSp() }
+            Text(
+                initials(name), color = ink, fontSize = letterSize, fontWeight = FontWeight.SemiBold, maxLines = 1,
+                style = androidx.compose.ui.text.TextStyle(
+                    lineHeight = letterSize,
+                    lineHeightStyle = androidx.compose.ui.text.style.LineHeightStyle(
+                        androidx.compose.ui.text.style.LineHeightStyle.Alignment.Center,
+                        androidx.compose.ui.text.style.LineHeightStyle.Trim.Both,
+                    ),
+                ),
+            )
         }
     }
     Box(modifier) {

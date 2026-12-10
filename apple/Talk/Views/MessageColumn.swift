@@ -57,6 +57,7 @@ struct MessageColumn<Row: View, Epoch: Equatable>: UIViewRepresentable {
         // The room is given by the chat (ColumnView.room), not read from
         // the safe area: the same on every system version.
         view.contentInsetAdjustmentBehavior = .never
+        view.insetsLayoutMarginsFromSafeArea = false
         view.keyboardDismissMode = .interactive
         view.alwaysBounceVertical = true
         view.allowsSelection = false
@@ -100,7 +101,7 @@ struct MessageColumn<Row: View, Epoch: Equatable>: UIViewRepresentable {
 
         func attach(_ view: ColumnView) {
             self.view = view
-            view.register(UICollectionViewCell.self, forCellWithReuseIdentifier: Self.cell)
+            view.register(ColumnCell.self, forCellWithReuseIdentifier: Self.cell)
             view.dataSource = self
             view.laidOut = { [weak self] in self?.askForOlder() }
         }
@@ -118,7 +119,11 @@ struct MessageColumn<Row: View, Epoch: Equatable>: UIViewRepresentable {
         /// Puts the line's SwiftUI row into its cell.
         private func draw(_ cell: UICollectionViewCell, at path: IndexPath) {
             guard path.item < order.count, let item = byId[order[path.item]], let row else { return }
-            cell.contentConfiguration = UIHostingConfiguration { row(item) }.margins(.all, 0).minSize(width: 0, height: 0)
+            // The row ignores the safe area: the column reaches under the
+            // bars, and a row that took the safe area's room grew as it
+            // passed under them, moved out and shrank again, without end
+            // (UIKit gave up in the column's layout: a crash).
+            cell.contentConfiguration = UIHostingConfiguration { row(item).ignoresSafeArea() }.margins(.all, 0).minSize(width: 0, height: 0)
             cell.backgroundConfiguration = .clear()
         }
 
@@ -196,6 +201,19 @@ struct MessageColumn<Row: View, Epoch: Equatable>: UIViewRepresentable {
             view?.atFoot = (view?.footDistance ?? 0) < 24
         }
     }
+}
+
+/// A row's cell: its size is its row's alone, wherever it stands under the
+/// bars (no margins from the safe area, see draw).
+final class ColumnCell: UICollectionViewCell {
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        insetsLayoutMarginsFromSafeArea = false
+        contentView.insetsLayoutMarginsFromSafeArea = false
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("not from a storyboard") }
 }
 
 /// The collection view under the column: it keeps its foot in view.

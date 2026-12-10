@@ -54,8 +54,9 @@ struct MessageBlocks<Meta: View>: View {
                         .padding(.top, inQuote > 0 ? top : 0)
                         .quoted(block.quote, bar: Color(colours.accent).opacity(0.7))
                         .padding(.top, inQuote > 0 ? 0 : top)
-                        // A rule is as wide as the words around it.
-                        .layoutValue(key: WidestColumn.Fills.self, value: block.kind == .rule)
+                        // A rule, and code's box, are as wide as the words
+                        // around them (code asks for its own width first).
+                        .layoutValue(key: WidestColumn.Fills.self, value: block.kind == .rule || block.kind == .code)
                 }
                 if !endsInWords {
                     // The meta's own line.
@@ -191,11 +192,14 @@ private struct CodeBlock: View {
     @ScaledMetric(relativeTo: .callout) private var button: CGFloat = 40
 
     var body: some View {
-        ZStack(alignment: .topTrailing) {
+        // The code in its own column, the button in the next: a long line
+        // scrolls under nothing.
+        HStack(alignment: .top, spacing: 0) {
             ViewThatFits(in: .horizontal) {
                 code
                 ScrollView(.horizontal, showsIndicators: false) { code }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             Button {
                 UIPasteboard.general.string = text
                 copied = true
@@ -219,14 +223,14 @@ private struct CodeBlock: View {
         .accessibilityIdentifier("code.block")
     }
 
-    /// The code on lines as long as typed, clear of the button.
+    /// The code on lines as long as typed.
     private var code: some View {
         Text(verbatim: text)
             .font(.callout.monospaced())
             .fixedSize()
             .padding(.leading, 10)
             .padding(.vertical, 9)
-            .padding(.trailing, button + 2)
+            .padding(.trailing, 2)
     }
 }
 

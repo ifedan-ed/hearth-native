@@ -10,7 +10,9 @@
 #     (testHandoff signs Talk in through Hearth's app);
 #   - runs them light and dark, at the default and the largest text size,
 #     a fresh stand-in for each, and keeps the screen at the end of each;
-#   - samples the app when it stalls (watch_stalls: logs/stall-*).
+#   - samples the app when it stalls (watch_stalls: logs/stall-*);
+#   - keeps the app's crash reports beside the screenshots, the crashing
+#     thread's frames in the log (crash_reports: shots/talk-crash-*).
 #
 # A narrower run, for diagnosis (ci/eas-run.sh passes them to the EAS
 # talk-iphone and talk-ipad jobs): HN_UI_MODES the modes ("light:default
@@ -106,6 +108,28 @@ watch_stalls() {
   done
 }
 
+# crash_reports NAME: the app's crash reports written during mode NAME
+# (a simulator's are written on the host), moved beside the screenshots
+# as talk-crash-NAME-N.ips, with each one's crashing thread's first frames
+# in the log.
+crash_reports() {
+  local name=$1 n=0 f
+  for f in "$HOME"/Library/Logs/DiagnosticReports/HearthTalk*.ips; do
+    [ -f "$f" ] || continue
+    n=$((n + 1))
+    mv "$f" "$out/shots/talk-crash-$name-$n.ips"
+    echo "  the app crashed: talk-crash-$name-$n.ips"
+    python3 - "$out/shots/talk-crash-$name-$n.ips" <<'PY' 2>/dev/null | sed 's/^/    /'
+import json, sys
+report = json.loads(open(sys.argv[1]).read().partition("\n")[2])
+print(report.get("exception", {}).get("type"), report.get("termination", {}).get("indicator"))
+images = report["usedImages"]
+for frame in report["threads"][report.get("faultingThread", 0)]["frames"][:25]:
+    print(images[frame["imageIndex"]].get("name"), frame.get("symbol"), frame.get("sourceFile", ""), frame.get("sourceLine", ""))
+PY
+  done
+}
+
 rc=0
 for c in ${HN_UI_MODES:-light:default dark:default light:xxxl dark:xxxl}; do
   theme=${c%%:*} text=${c##*:}
@@ -126,6 +150,7 @@ for c in ${HN_UI_MODES:-light:default dark:default light:xxxl dark:xxxl}; do
   ls "$out/logs" | grep "^stall-$name-.*-sample" | sed 's/^/  the app stalled: /'
   grep -E "Test Case .*(passed|failed|skipped)|error:" "$out/logs/$name.log" | sed 's/^/  /'
   [ $r = 0 ] || { echo "  FAILED ($name)"; rc=1; }
+  crash_reports "$name"
   xcrun simctl io "$udid" screenshot "$out/shots/talk-end-$name.png" >/dev/null 2>&1
 done
 ls "$out/shots" | sed 's/^/  /'
