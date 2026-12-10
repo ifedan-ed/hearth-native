@@ -4,10 +4,13 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -15,9 +18,15 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -43,7 +52,9 @@ private sealed interface TextPage {
 }
 
 /**
- * A text or Markdown file opened from Files, shown in the app: Markdown
+ * A text or Markdown file opened from Files, shown in the app (a .txt
+ * file edited too: Edit, then Done, as the web's text editor; New text
+ * file opens its file straight in the editor): Markdown
  * drawn as the Copilot's answers are (headings, lists, code, tables,
  * links that open), anything else as its lines in a fixed-width face;
  * the text can be selected and copied. Share sends the file through the
@@ -57,26 +68,66 @@ private sealed interface TextPage {
  * view.
  */
 @Composable
-fun TextViewer(opened: Opening.Text, onShare: () -> Unit, onDownload: () -> Unit, onLink: (String) -> Unit, onClose: () -> Unit) {
-    val page by produceState<TextPage?>(null, opened.local) {
-        value = withContext(Dispatchers.IO) {
-            val text = runCatching { readText(File(opened.local)) }.getOrDefault("")
-            if (Opening.isMarkdown(opened.entry)) TextPage.Markdown(copilotMarkdown(text)) else TextPage.Plain(text.lines())
-        }
+fun TextViewer(
+    opened: Opening.Text,
+    onShare: () -> Unit,
+    onDownload: () -> Unit,
+    onLink: (String) -> Unit,
+    onSave: (String) -> Unit,
+    onClose: () -> Unit,
+) {
+    val editable = Opening.isEditableText(opened.entry)
+    // The file's words as read, then as last saved.
+    var saved by remember(opened.local) { mutableStateOf<String?>(null) }
+    var editing by remember(opened.local) { mutableStateOf(editable && opened.editing) }
+    var draft by remember(opened.local) { mutableStateOf("") }
+    LaunchedEffect(opened.local) {
+        val text = withContext(Dispatchers.IO) { runCatching { readText(File(opened.local)) }.getOrDefault("") }
+        saved = text
+        draft = text
     }
-    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        BackHandler(onBack = onClose)
-        Surface(Modifier.fillMaxSize().testTag("text-viewer"), color = MaterialTheme.colorScheme.background) {
+    val page = remember(saved) {
+        saved?.let { if (Opening.isMarkdown(opened.entry)) TextPage.Markdown(copilotMarkdown(it)) else TextPage.Plain(it.lines()) }
+    }
+    // Done: the words saved when they changed; the viewer again.
+    fun done() {
+        if (draft != saved) onSave(draft)
+        saved = draft
+        editing = false
+    }
+    // Leaving while editing keeps the words.
+    fun close() {
+        if (editing) done()
+        onClose()
+    }
+    Dialog(onDismissRequest = ::close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        BackHandler(onBack = ::close)
+        Surface(Modifier.fillMaxSize().imePadding().testTag("text-viewer"), color = MaterialTheme.colorScheme.background) {
             Column(Modifier.statusBarsPadding().navigationBarsPadding()) {
-                HearthTopBar(opened.entry.name, onBack = onClose, backTag = "text-viewer-close") {
-                    IconButton(onClick = onShare, modifier = Modifier.testTag("text-viewer-share")) {
-                        Icon(painterResource(R.drawable.ic_share), stringResource(R.string.share))
-                    }
-                    IconButton(onClick = onDownload, modifier = Modifier.testTag("text-viewer-download")) {
-                        Icon(painterResource(R.drawable.ic_download), stringResource(R.string.download))
+                HearthTopBar(opened.entry.name, onBack = ::close, backTag = "text-viewer-close") {
+                    if (editing) {
+                        IconButton(onClick = ::done, modifier = Modifier.testTag("text-editor-done")) {
+                            Icon(painterResource(R.drawable.ic_check), stringResource(R.string.done))
+                        }
+                    } else {
+                        if (editable && saved != null) {
+                            IconButton(onClick = { editing = true }, modifier = Modifier.testTag("text-viewer-edit")) {
+                                Icon(painterResource(R.drawable.ic_edit), stringResource(R.string.edit))
+                            }
+                        }
+                        IconButton(onClick = onShare, modifier = Modifier.testTag("text-viewer-share")) {
+                            Icon(painterResource(R.drawable.ic_share), stringResource(R.string.share))
+                        }
+                        IconButton(onClick = onDownload, modifier = Modifier.testTag("text-viewer-download")) {
+                            Icon(painterResource(R.drawable.ic_download), stringResource(R.string.download))
+                        }
                     }
                 }
                 val padding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)
+                if (editing && saved != null) {
+                    TextEditorField(draft, { draft = it }, Modifier.fillMaxSize().padding(padding))
+                    return@Column
+                }
                 when (val p = page) {
                     null -> Unit
                     is TextPage.Markdown -> LazyColumn(Modifier.fillMaxSize().testTag("text-viewer-text"), contentPadding = padding) {
@@ -94,6 +145,19 @@ fun TextViewer(opened: Opening.Text, onShare: () -> Unit, onDownload: () -> Unit
             }
         }
     }
+}
+
+/** The editor: the words in a fixed-width face, the keyboard up at once. */
+@Composable
+private fun TextEditorField(text: String, onChange: (String) -> Unit, modifier: Modifier) {
+    val focus = remember { FocusRequester() }
+    BasicTextField(
+        text, onChange,
+        textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurface),
+        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+        modifier = modifier.focusRequester(focus).testTag("text-editor"),
+    )
+    LaunchedEffect(Unit) { focus.requestFocus() }
 }
 
 /** The most of a file the viewer reads. */

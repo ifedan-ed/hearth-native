@@ -30,11 +30,12 @@ struct NewMenu: View {
     }
 }
 
-/// The things one can make or add into `dir`: a note and a quick capture
-/// (in Notes, when the account has it), a document, spreadsheet or
-/// presentation (in Office, when the account has it), a Typst document, a
-/// scan, a folder, photos, a photo taken now (iPhone
-/// and iPad), files. Each choice only says what it is
+/// The things one can make or add into `dir`: a text file (opened in the
+/// app's editor), a document, spreadsheet or presentation (in Office,
+/// when the account has it), a Typst document, a scan, a folder, photos,
+/// a photo taken now (iPhone and iPad), files. Nothing of Notes: New note
+/// and Quick capture made a page in Notes, not a file here, and are in
+/// Notes alone (Maintainer, 2026-12-10). Each choice only says what it is
 /// for; the pickers belong to the Presenter's presentations
 /// (NewPresentations), so Home's round actions start the same ones.
 struct NewChoices: View {
@@ -43,14 +44,12 @@ struct NewChoices: View {
     let presenter: Presenter
 
     var body: some View {
-        if let newNote = presenter.newNote {
-            Button(action: newNote) { Label { Text("New note") } icon: { Image("ic_app_notes") } }
-                .accessibilityIdentifier("new.note")
+        Button {
+            Task { if let made = await files.newTextFile(in: dir) { presenter.editingText = TextFileModel(entry: made, files: files) } }
+        } label: {
+            Label { Text("New text file") } icon: { Image("ic_file_document") }
         }
-        if presenter.notes != nil {
-            Button { presenter.capturing = true } label: { Label { Text("Quick capture") } icon: { Image("ic_note_quick") } }
-                .accessibilityIdentifier("new.capture")
-        }
+        .accessibilityIdentifier("new.text")
         if let format = presenter.officeFormat {
             ForEach(OfficeKind.all, id: \.self) { kind in
                 Button { presenter.newDocument = files.newDocument(kind, in: dir, format: format) } label: {
@@ -131,14 +130,6 @@ struct NewPresentations: ViewModifier {
                     let scoped = url.startAccessingSecurityScopedResource()
                     files.upload(copyOf: url, into: dir)
                     if scoped { url.stopAccessingSecurityScopedResource() }
-                }
-            }
-            .sheet(isPresented: $presenter.capturing) {
-                if let notes = presenter.notes {
-                    CaptureView(full: true, save: { draft in
-                        notes.capture(draft)
-                        presenter.capturing = false
-                    }, cancel: { presenter.capturing = false })
                 }
             }
             .sheet(item: $presenter.scanned) { scan in

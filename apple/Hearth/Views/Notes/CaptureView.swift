@@ -6,14 +6,17 @@
 
 import AVFoundation
 import HearthKit
+import ImageIO
 import PhotosUI
 import Speech
 import SwiftUI
 
 /// The capture sheet. `full`: the app's, with the camera and recording
-/// (the share sheet's has neither).
+/// (the share sheet's has neither). `principal`: what the bar shows in
+/// place of the title (the share sheet's choice of Files or Note).
 struct CaptureView: View {
     let full: Bool
+    let principal: AnyView?
     let save: (NoteCapture) -> Void
     let cancel: () -> Void
     @State private var draft: NoteCapture
@@ -22,9 +25,11 @@ struct CaptureView: View {
     @State private var voice = VoiceNote()
     @FocusState private var typing: Bool
 
-    init(_ draft: NoteCapture = NoteCapture(), full: Bool, save: @escaping (NoteCapture) -> Void, cancel: @escaping () -> Void) {
+    init(_ draft: NoteCapture = NoteCapture(), full: Bool, principal: AnyView? = nil,
+         save: @escaping (NoteCapture) -> Void, cancel: @escaping () -> Void) {
         _draft = State(initialValue: draft)
         self.full = full
+        self.principal = principal
         self.save = save
         self.cancel = cancel
     }
@@ -70,11 +75,14 @@ struct CaptureView: View {
                 }
                 .background(.bar)
             }
-            .navigationTitle("Quick capture")
+            .navigationTitle(principal == nil ? "Quick capture" : "")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
             .toolbar {
+                if let principal {
+                    ToolbarItem(placement: .principal) { principal }
+                }
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { discard(); cancel() }.accessibilityIdentifier("capture.cancel")
                 }
@@ -170,9 +178,7 @@ struct CaptureView: View {
 
     private func thumb(_ picture: URL) -> some View {
         ZStack(alignment: .topTrailing) {
-            AsyncImage(url: picture) { $0.resizable().scaledToFill() } placeholder: { Color.secondary.opacity(0.15) }
-                .frame(width: 84, height: 84)
-                .clipShape(RoundedRectangle(cornerRadius: 8))
+            PictureThumb(url: picture, side: 84, corner: 8)
             Button {
                 draft.pictures.removeAll { $0 == picture }
                 try? FileManager.default.removeItem(at: picture)
@@ -234,6 +240,45 @@ struct CaptureView: View {
         #endif
     }
     #endif
+}
+
+/// A picture's small copy, drawn from its file by ImageIO at the size
+/// shown: the full picture is never decoded (a 12-megapixel photo takes
+/// about 48 MB decoded, and a share extension has little more than 100 MB
+/// in all; full-size previews of two shared photos were enough to end it).
+struct PictureThumb: View {
+    let url: URL
+    let side: CGFloat
+    let corner: CGFloat
+    @Environment(\.displayScale) private var scale
+    @State private var image: CGImage?
+
+    var body: some View {
+        ZStack {
+            Color.secondary.opacity(0.15)
+            if let image {
+                Image(decorative: image, scale: scale).resizable().scaledToFill()
+            }
+        }
+        .frame(width: side, height: side)
+        .clipShape(RoundedRectangle(cornerRadius: corner))
+        .task(id: url) { image = await Self.thumbnail(url, px: Int(side * scale)) }
+    }
+
+    /// The picture at most `px` on its longer side, turned as it was
+    /// taken; made off the main thread (a nonisolated async function).
+    nonisolated static func thumbnail(_ url: URL, px: Int) async -> CGImage? {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary) else {
+            return nil
+        }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceThumbnailMaxPixelSize: px,
+        ]
+        return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+    }
 }
 
 /// Where a capture's files wait until the core takes them.

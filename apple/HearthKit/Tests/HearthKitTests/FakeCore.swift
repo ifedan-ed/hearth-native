@@ -258,14 +258,19 @@ final class FakeCore: HearthProtocol, @unchecked Sendable {
         stepsOut += out.map(\.step)
         return out
     }
-    func openFile(path: String) async throws -> OpenedFile { OpenedFile(local: "/tmp\(path)", etag: "e", stale: false) }
+    /// Where openFile says a file's copy is (nil: "/tmp" and its path).
+    var openFileLocal: String?
+    func openFile(path: String) async throws -> OpenedFile { OpenedFile(local: openFileLocal ?? "/tmp\(path)", etag: "e", stale: false) }
     func pendingChanges() throws -> [PendingChange] { pendingList }
     func refreshList(list: FileList) async throws -> Bool { calls.append("list \(list)"); return false }
     func rename(path: String, name: String) async throws { calls.append("rename \(path) \(name)") }
     func resolveConflict(id: Int64, how: Resolution) throws { calls.append("resolve \(id) \(how)") }
     func retryTransfer(id: Int64) throws { calls.append("retry \(id)") }
     func runTransfers(budgetMs: UInt64, only: [Int64]?) async throws -> TransfersRun { TransfersRun(finished: 0, offline: false, more: false, waiting: false) }
-    func saveEdit(path: String, local: String) throws -> Int64 { 1 }
+    func saveEdit(path: String, local: String) throws -> Int64 {
+        calls.append("save edit \(path) \((try? String(contentsOfFile: local, encoding: .utf8)) ?? "-")")
+        return 1
+    }
     func saveOlderEdit(path: String, local: String) throws -> Int64 { 1 }
     func searchHearth(q: String) async throws -> Bool { calls.append("search \(q)"); return true }
     func searchHere(q: String, sort: FileSort, limit: UInt64) throws -> [FileEntry] { found }

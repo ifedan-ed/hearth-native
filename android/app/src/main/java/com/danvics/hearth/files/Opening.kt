@@ -27,8 +27,9 @@ sealed interface Opening {
 
     /** A text or Markdown file, in the app's own viewer (TextViewer.kt),
      *  from its copy at [local]: phones have no app of their own for
-     *  plain text (a chooser of browsers) and none at all for Markdown. */
-    data class Text(val entry: FileEntry, val local: String) : Opening
+     *  plain text (a chooser of browsers) and none at all for Markdown.
+     *  [editing]: open in its editor (a .txt made by New text file). */
+    data class Text(val entry: FileEntry, val local: String, val editing: Boolean = false) : Opening
 
     companion object {
         /** Whether [e] is Markdown (by its type or its name). */
@@ -43,6 +44,10 @@ sealed interface Opening {
             isMarkdown(e) || e.mime == "text/plain" ||
                 e.name.substringAfterLast('.', "").lowercase() in TEXT
             )
+
+        /** Whether [e] is a .txt file, which the viewer also edits (as
+         *  the web's text editor does). */
+        fun isEditableText(e: FileEntry): Boolean = !e.isDir && e.name.endsWith(".txt", ignoreCase = true)
 
         /** Names' endings read as plain text whatever type Hearth gave. */
         private val TEXT = setOf("txt", "text", "log", "json", "xml", "yaml", "yml", "toml", "ini", "conf", "cfg")
@@ -111,11 +116,16 @@ interface FilesPlatform {
     /** Starts catching up in the background (a pin's files). */
     fun catchUp()
 
+    /** Hands the core [draft] (a file in staging) as an edit of [path]
+     *  and sends it. */
+    fun saveEdit(path: String, draft: java.io.File)
+
     /** Nothing: the JVM tests. */
     object None : FilesPlatform {
         override fun saveToDownloads(e: FileEntry) = Unit
         override fun upload(uris: List<android.net.Uri>, dir: String) = Unit
         override fun uploadStaged(file: java.io.File, dir: String, name: String) = Unit
         override fun catchUp() = Unit
+        override fun saveEdit(path: String, draft: java.io.File) = Unit
     }
 }

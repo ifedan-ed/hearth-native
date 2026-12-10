@@ -52,9 +52,8 @@ targets:
       - package: HearthKit
         products: [HearthKit, HearthCore, HearthDesign]
       # iPhone and iPad only: the Files app's provider (the Mac ships
-      # without Finder integration in N1, plan D2), and the share sheet's
-      # capture into Notes (a note page, never a file import: documents
-      # reach Hearth through the File Provider only; plan sections 4, 7b).
+      # without Finder integration in N1, plan D2), and the share sheet
+      # (into Files or a note; Maintainer, 2026-12-10).
       - target: HearthFiles
         destinationFilters: [iOS]
       # iPhone and iPad only, as the target itself is: without the filter
@@ -125,8 +124,10 @@ targets:
         CODE_SIGN_ENTITLEMENTS: FileProvider/FileProvider.entitlements
         TARGETED_DEVICE_FAMILY: "1,2"
         SKIP_INSTALL: YES
-  # The share sheet's capture into Notes: Quick capture's sheet over the
-  # shared words, link and pictures, the page made in the App Group's store.
+  # The share sheet: shared photos and files uploaded into a folder of
+  # Files (through a background session of the App Group's container),
+  # or Quick capture's sheet over the shared words, links and pictures,
+  # the page made in the App Group's store.
   HearthCapture:
     type: app-extension
     supportedDestinations: [iOS]
@@ -145,7 +146,7 @@ targets:
         PRODUCT_NAME: HearthCapture
         INFOPLIST_FILE: CaptureExtension/Info.plist
         GENERATE_INFOPLIST_FILE: YES
-        INFOPLIST_KEY_CFBundleDisplayName: Hearth Notes
+        INFOPLIST_KEY_CFBundleDisplayName: Hearth
         CODE_SIGN_ENTITLEMENTS: CaptureExtension/CaptureExtension.entitlements
         TARGETED_DEVICE_FAMILY: "1,2"
         SKIP_INSTALL: YES

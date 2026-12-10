@@ -418,6 +418,32 @@ class FilesModel(
         viewModelScope.launch { call { withContext(Dispatchers.IO) { platform.upload(uris, dir) } } }
     }
 
+    /** New text file: an empty "Text.txt" (the web's name; "Text (2).txt"
+     *  when taken, Hearth's rule) made in [into] on Hearth now, then open
+     *  in the text editor. */
+    fun newTextFile(into: String = current) {
+        viewModelScope.launch {
+            val made = call {
+                withContext(Dispatchers.IO) {
+                    val staged = com.danvics.hearth.transfers.Uploads.stage(core, NEW_TEXT)
+                    staged.writeBytes(ByteArray(0))
+                    core.officeImport(staged.path, into, NEW_TEXT)
+                }
+            } ?: return@launch
+            fetch(made) { Opening.Text(made, it, editing = true) }
+        }
+    }
+
+    /** The text editor's words saved as an edit of [e] (sent in the
+     *  background, as every edit is). */
+    fun saveText(e: FileEntry, text: String) = act {
+        withContext(Dispatchers.IO) {
+            val draft = com.danvics.hearth.transfers.Uploads.stage(core, e.name)
+            draft.writeText(text)
+            platform.saveEdit(e.path, draft)
+        }
+    }
+
     /** Uploads a file already in staging (the camera's picture). */
     fun uploadStaged(file: java.io.File, name: String, into: String = current) {
         call { platform.uploadStaged(file, into, name) }
@@ -584,6 +610,8 @@ class FilesModel(
         /** The person's top folder. */
         const val ROOT = "/"
         private const val FIND_PAGE = 500
+        /** A new text file's name, as the web's New text file names one. */
+        const val NEW_TEXT = "Text.txt"
 
         /** The folder holding [path] ("/" for the root's children). */
         fun parentOf(path: String): String = path.substringBeforeLast('/', "").ifEmpty { ROOT }

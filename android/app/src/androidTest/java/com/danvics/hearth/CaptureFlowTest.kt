@@ -19,7 +19,6 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.danvics.hearth.Flows.WAIT
-import com.danvics.hearth.Flows.files
 import com.danvics.hearth.Flows.toAllNotes
 import com.danvics.hearth.Flows.password
 import com.danvics.hearth.Flows.until
@@ -35,11 +34,14 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * Quick capture, signed in as demo against the stand-in: New's Quick
- * capture with words and a picture (a stand-in for the photo picker),
- * offline, landing in Notes at once; a voice note recorded; a link whose
- * page gives the note its title; the share sheet's capture over another
- * app; and a capture filed out of Quick Notes with one swipe.
+ * Quick capture and the share sheet, signed in as demo against the
+ * stand-in: Notes' Quick capture with words and a picture (a stand-in for
+ * the photo picker), offline, landing in Notes at once; a voice note
+ * recorded; a link whose page gives the note its title; a capture filed
+ * out of Quick Notes with one swipe. The share sheet over another app:
+ * words and a link start on Note; one photo and five (two of one name)
+ * start on Files and arrive on Hearth, the five in a folder picked; two
+ * photos to a Note show two pictures and both reach the page on Hearth.
  */
 @OptIn(ExperimentalTestApi::class)
 @RunWith(AndroidJUnit4::class)
@@ -70,16 +72,55 @@ class CaptureFlowTest {
         return listOf(Uri.fromFile(f))
     }
 
-    /** New (the round button on phones, Files' own on tablets) and its
-     *  Quick capture. */
+    /** Notes' Quick capture (in Notes' bar; Files' New no longer holds
+     *  it). */
     private fun ComposeTestRule.openCapture() {
-        files()
-        waitUntil(WAIT) { listOf("new", "plus").any { onAllNodes(hasTestTag(it), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() } }
-        val tag = if (onAllNodes(hasTestTag("new"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()) "new" else "plus"
-        onNodeWithTag(tag, useUnmergedTree = true).performClick()
-        until("new-capture")
-        onNodeWithTag("new-capture").performClick()
+        toAllNotes()
+        until("notes-capture")
+        onNodeWithTag("notes-capture").performClick()
         until("capture-sheet")
+    }
+
+    /** [n] photos as another app shares them: small JPEGs of their own
+     *  colours (the first two of one name, as edited photos are). */
+    private fun photos(n: Int): ArrayList<Uri> = ArrayList((1..n).map { i ->
+        val dir = File(context.cacheDir, "share-test/$i-${System.nanoTime()}").apply { mkdirs() }
+        val f = File(dir, if (i <= 2) "FullSizeRender.jpg" else "IMG_000$i.jpg")
+        val b = Bitmap.createBitmap(64, 48, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.rgb(40 * i, 120, 200 - 30 * i)) }
+        f.outputStream().use { b.compress(Bitmap.CompressFormat.JPEG, 85, it) }
+        Uri.fromFile(f)
+    })
+
+    /** The share sheet over [uris], as Photos or a gallery sends them. */
+    private fun shareIntent(uris: ArrayList<Uri>): Intent =
+        Intent(context, CaptureActivity::class.java).setType("image/jpeg").apply {
+            if (uris.size == 1) {
+                action = Intent.ACTION_SEND
+                putExtra(Intent.EXTRA_STREAM, uris[0])
+            } else {
+                action = Intent.ACTION_SEND_MULTIPLE
+                putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+            }
+        }
+
+    /** The names in a folder on Hearth (the stand-in's list). */
+    private fun listed(dir: String): Set<String> {
+        val body = Device.web("GET", "/api/v1/files/list?path=" + Uri.encode(dir)).second
+        val kids = org.json.JSONObject(body).optJSONArray("children") ?: return emptySet()
+        return (0 until kids.length()).map { kids.getJSONObject(it).getString("name") }.toSet()
+    }
+
+    /** The pictures on the page titled [title] on Hearth (its image nodes). */
+    private fun picturesOnHearth(title: String): Int {
+        val hits = org.json.JSONObject(Device.web("GET", "/api/v1/notes/search?q=" + Uri.encode(title)).second).optJSONArray("pages") ?: return -1
+        val id = (0 until hits.length()).map { hits.getJSONObject(it) }.firstOrNull { it.optString("title") == title }?.getString("id") ?: return -1
+        val doc = org.json.JSONObject(Device.web("GET", "/api/v1/notes/pages/$id").second).opt("doc")
+        fun count(node: Any?): Int = when (node) {
+            is org.json.JSONObject -> (if (node.optString("type") == "image") 1 else 0) + count(node.opt("content"))
+            is org.json.JSONArray -> (0 until node.length()).sumOf { count(node.get(it)) }
+            else -> 0
+        }
+        return count(doc)
     }
 
     /** The note [title] in the list shown, waited for (scrolled to). */
@@ -179,6 +220,8 @@ class CaptureFlowTest {
             .putExtra(Intent.EXTRA_TEXT, "${Device.origin}/standin/link")
         ActivityScenario.launch<CaptureActivity>(share).use {
             compose.until("capture-sheet")
+            // Words and a link start on Note.
+            compose.until("share-choice")
             compose.waitForIdle()
             Device.shot("capture-share")
             compose.onNodeWithTag("capture-save").performClick()
@@ -187,5 +230,65 @@ class CaptureFlowTest {
             Device.services().hearth.notesList(NoteScopeArg.All, 200u, 0u, System.currentTimeMillis(), 0)
                 .any { it.title == "Bread recipe" && !it.id.startsWith("local-") }
         }
+    }
+
+    @Test
+    fun theShareSheetUploadsPhotosToFiles() {
+        Device.launch().use {
+            compose.until("login")
+            compose.password("demo", "demo")
+            compose.until("home")
+        }
+        // One photo: Files at the start, My files offered.
+        val rootBefore = listed("/")
+        ActivityScenario.launch<CaptureActivity>(shareIntent(photos(1))).use {
+            compose.until("share-files")
+            compose.waitUntil(WAIT) { compose.onAllNodes(hasTestTag("share-item")).fetchSemanticsNodes().size == 1 }
+            compose.waitForIdle()
+            Device.shot("share-one-photo")
+            compose.onNodeWithTag("share-save").performClick()
+        }
+        compose.waitUntil(60_000) { (listed("/") - rootBefore) == setOf("FullSizeRender.jpg") }
+
+        // Five, two of one name, into Documents picked in the sheet: five
+        // files, the second of the name made free.
+        val docsBefore = listed("/Documents")
+        ActivityScenario.launch<CaptureActivity>(shareIntent(photos(5))).use {
+            compose.until("share-files")
+            compose.waitUntil(WAIT) { compose.onAllNodes(hasTestTag("share-item")).fetchSemanticsNodes().size == 5 }
+            compose.onNodeWithTag("share-folder-change").performClick()
+            compose.until("pick:Documents")
+            compose.onNodeWithTag("pick:Documents").performClick()
+            compose.until("picker-ok")
+            compose.onNodeWithTag("picker-ok").performClick()
+            compose.waitUntil(WAIT) { compose.onAllNodes(hasTestTag("share-folder")).fetchSemanticsNodes().isNotEmpty() }
+            compose.waitForIdle()
+            Device.shot("share-five-photos")
+            compose.onNodeWithTag("share-save").performClick()
+        }
+        compose.waitUntil(90_000) {
+            (listed("/Documents") - docsBefore) ==
+                setOf("FullSizeRender.jpg", "FullSizeRender (2).jpg", "IMG_0003.jpg", "IMG_0004.jpg", "IMG_0005.jpg")
+        }
+    }
+
+    @Test
+    fun twoPhotosSharedToANoteBothArrive() {
+        Device.launch().use {
+            compose.until("login")
+            compose.password("demo", "demo")
+            compose.until("home")
+        }
+        ActivityScenario.launch<CaptureActivity>(shareIntent(photos(2))).use {
+            compose.until("share-choice-note")
+            compose.onNodeWithTag("share-choice-note").performClick()
+            compose.until("capture-sheet")
+            compose.waitUntil(WAIT) { compose.onAllNodes(hasTestTag("capture-picture")).fetchSemanticsNodes().size == 2 }
+            compose.onNodeWithTag("capture-text").performTextInput("Echo")
+            compose.waitForIdle()
+            Device.shot("share-two-to-note")
+            compose.onNodeWithTag("capture-save").performClick()
+        }
+        compose.waitUntil(60_000) { picturesOnHearth("Echo") == 2 }
     }
 }

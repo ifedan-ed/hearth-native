@@ -136,18 +136,28 @@ class FilesFlowTest {
             compose.onNode(hasContentDescription(back)).performClick()
             compose.webPage("/calendar")
             compose.onNode(hasContentDescription(back)).performClick()
-            // New note: Notes with a new note in the native editor (the New
-            // button's sheet on phones, Files' New menu on tablets).
+            // New text file (the New button's sheet on phones, Files' New
+            // menu on tablets): Text.txt made in My files and open in the
+            // editor; its words on Hearth after Done; nothing of Notes in
+            // Files' New (Maintainer, 2026-12-10).
             compose.files()
             compose.row("Documents")
             val newTag = if (compose.onAllNodes(hasTestTag("new"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()) "new" else "plus"
             compose.onNodeWithTag(newTag, useUnmergedTree = true).performClick()
-            compose.until("new-note")
-            compose.onNodeWithTag("new-note", useUnmergedTree = true).performClick()
-            compose.until("note-editor")
-            Device.shot("new-note")
-            // Left empty, the new note is dropped (Apple Notes' way).
-            compose.backIfShown()
+            compose.until("new-text")
+            assertTrue("New note in Files' New", compose.onAllNodes(hasTestTag("new-note"), useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
+            assertTrue("Quick capture in Files' New", compose.onAllNodes(hasTestTag("new-capture"), useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
+            Device.shot("new-menu")
+            compose.onNodeWithTag("new-text", useUnmergedTree = true).performClick()
+            compose.until("text-editor")
+            compose.onNodeWithTag("text-editor").performTextInput("Shopping list")
+            compose.waitForIdle()
+            Device.shot("new-text")
+            compose.onNodeWithTag("text-editor-done").performClick()
+            compose.until("text-viewer-edit")
+            compose.waitUntil(40_000) { Device.web("GET", "/api/v1/files/content?path=/Text.txt").second == "Shopping list" }
+            compose.onNodeWithTag("text-viewer-close").performClick()
+            compose.row("Text.txt")
             // An office document opens in Hearth Office, full screen, with
             // its name in the bar; back returns to Files.
             compose.files()

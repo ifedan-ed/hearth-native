@@ -137,14 +137,15 @@
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity>
 
-        <!-- Capture into Notes from the share sheet: words, links and
-             pictures become a page in Quick Notes (never a file import:
-             notes/CaptureActivity.kt). Its sheet over the app that
-             shared, gone from recents once saved. -->
+        <!-- Hearth in the share sheet (notes/CaptureActivity.kt): shared
+             photos and files uploaded into a folder of Files, or words,
+             links and pictures made a page in Quick Notes, one choice at
+             the top. Its sheet over the app that shared, gone from
+             recents once saved. -->
         <activity
             android:name=".notes.CaptureActivity"
             android:exported="true"
-            android:label="@string/notes"
+            android:label="@string/app_name"
             android:theme="@style/Theme.Hearth.Handoff"
             android:excludeFromRecents="true"
             android:taskAffinity=""
@@ -158,7 +159,7 @@
                 <action android:name="android.intent.action.SEND" />
                 <action android:name="android.intent.action.SEND_MULTIPLE" />
                 <category android:name="android.intent.category.DEFAULT" />
-                <data android:mimeType="image/*" />
+                <data android:mimeType="*/*" />
             </intent-filter>
         </activity>
         <!-- The Library's reader (reader/ReaderActivity.kt): Readium's
