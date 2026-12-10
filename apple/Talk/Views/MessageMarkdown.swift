@@ -61,6 +61,7 @@ struct MessageBlocks<Meta: View>: View {
                 if !endsInWords {
                     // The meta's own line.
                     Text(verbatim: reserve).font(.caption2).hidden().padding(.top, 2).accessibilityHidden(true)
+                        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 }
             }
             meta().offset(y: 2)
@@ -95,6 +96,7 @@ private struct BlockView: View {
     /// The clear words after the block's last line (the meta's room).
     let reserve: String?
     @Environment(\.colours) private var colours
+    @Environment(\.dynamicTypeSize) private var typeSize
     /// A list's indentation per level, growing with the text.
     @ScaledMetric(relativeTo: .body) private var indent: CGFloat = 20
 
@@ -120,6 +122,15 @@ private struct BlockView: View {
         }
     }
 
+    /// The meta's font, as large as the meta grows (MessageView.meta stops
+    /// at the largest ordinary size): its room after the words is the
+    /// meta's own width.
+    private var metaFont: Font {
+        let size = UIContentSizeCategory(min(typeSize, .xxxLarge))
+        let point = UIFont.preferredFont(forTextStyle: .caption2, compatibleWith: UITraitCollection(preferredContentSizeCategory: size)).pointSize
+        return .system(size: point).monospacedDigit()
+    }
+
     /// "#" a step over the words, "##" half a step, the rest the words'
     /// size in semibold (docs/talk-markdown.md, in the system's styles).
     private static func heading(_ level: Int) -> Font {
@@ -134,7 +145,7 @@ private struct BlockView: View {
     private func words(_ base: Font) -> some View {
         let text = Text(MessageRuns.attributed(block.spans, base: base, underlineLinks: own,
                                                code: own ? TalkTheme.quoteOwn : TalkTheme.quoteOther))
-        let whole = reserve.map { text + Text(verbatim: "   " + $0).font(.caption2).foregroundColor(.clear) } ?? text
+        let whole = reserve.map { text + Text(verbatim: "   " + $0).font(metaFont).foregroundColor(.clear) } ?? text
         return whole
             .font(base)
             .italic(italic)

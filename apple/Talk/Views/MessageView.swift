@@ -51,6 +51,9 @@ struct MessageView: View {
     private var stickerSide: CGFloat { min(stickerScaled, 176 * 1.2) }
     /// A sender's picture beside their run (1.4 times at most).
     private var avatar: CGFloat { min(avatarScaled, 30 * 1.4) }
+    @ScaledMetric(relativeTo: .caption2) private var ticksScaled: CGFloat = 10
+    /// The ticks beside the time, growing with it (as far as it grows).
+    private var ticks: CGFloat { min(ticksScaled, 10 * 1.3) }
 
     private var message: ChatMessage { item.message }
     private var own: Bool { message.own }
@@ -181,11 +184,15 @@ struct MessageView: View {
     private var meta: some View {
         HStack(spacing: 3) {
             Text(item.time).font(.caption2.monospacedDigit())
-            if own { Ticks(status: message.status, colour: TalkTheme.ownMeta, read: TalkTheme.ownMark(accent, scheme), height: 10) }
+            if own { Ticks(status: message.status, colour: TalkTheme.ownMeta, read: TalkTheme.ownMark(accent, scheme), height: ticks) }
         }
         .foregroundStyle(own ? TalkTheme.ownMeta : TalkTheme.otherMeta)
         .lineLimit(1)
         .fixedSize()
+        // The time grows with the text only to the largest ordinary size:
+        // at the accessibility sizes it took a line of its own as large as
+        // the words and dwarfed the ticks.
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     }
 
     /// Room kept for the meta: the time and, for one's own, the ticks.

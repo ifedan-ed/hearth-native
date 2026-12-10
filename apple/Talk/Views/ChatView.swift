@@ -472,6 +472,9 @@ struct PinnedBar: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            // As the title above it: it grows to the largest ordinary size
+            // only, so it never takes a third of the screen.
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
             .glass(RoundedRectangle(cornerRadius: 12, style: .continuous))
             .padding(.horizontal, 12)
             // Clear of the photo and the name's capsule, which hang below
