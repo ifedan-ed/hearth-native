@@ -106,10 +106,10 @@ struct MessageColumn<Row: View, Epoch: Equatable>: UIViewRepresentable {
         /// Each line's height at `measuredWidth`, by id.
         private var heights: [String: CGFloat] = [:]
         private var measuredWidth: CGFloat = 0
-        /// The cell rows are measured in: never shown, inside the column
-        /// so that it has the column's traits (the text size, the reading
-        /// direction).
-        private let sizer = ColumnCell(frame: CGRect(x: 0, y: 0, width: 320, height: 100))
+        /// What rows are measured in: SwiftUI's own sizing of the row at
+        /// the column's width, with the column's text size and reading
+        /// direction (ColumnView.traitCollection). Never shown.
+        private let sizer = UIHostingController(rootView: AnyView(EmptyView()))
         /// How many lines the column had when an older page was last
         /// asked for: one asking per page, and again after a new drag.
         private var askedAt = -1
@@ -119,9 +119,6 @@ struct MessageColumn<Row: View, Epoch: Equatable>: UIViewRepresentable {
             self.view = view
             view.register(ColumnCell.self, forCellWithReuseIdentifier: Self.cell)
             view.dataSource = self
-            sizer.isHidden = true
-            sizer.accessibilityElementsHidden = true
-            view.addSubview(sizer)
             view.laidOut = { [weak self] in self?.askForOlder() }
             view.widthChanged = { [weak self] width in self?.remeasure(width: width) }
         }
@@ -151,15 +148,16 @@ struct MessageColumn<Row: View, Epoch: Equatable>: UIViewRepresentable {
             cell.backgroundConfiguration = .clear()
         }
 
-        /// The line's height at the measured width, found as UIKit sizes a
-        /// cell, once.
+        /// The line's height at the measured width, measured once.
         private func height(of id: String) -> CGFloat {
             if let known = heights[id] { return known }
-            guard measuredWidth > 0, let item = byId[id], let configuration = configuration(item) else { return 0 }
-            sizer.contentConfiguration = configuration
-            sizer.bounds.size = CGSize(width: measuredWidth, height: 100)
-            let size = sizer.systemLayoutSizeFitting(CGSize(width: measuredWidth, height: UIView.layoutFittingCompressedSize.height),
-                                                     withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel)
+            guard measuredWidth > 0, let view, let item = byId[id], let row else { return 0 }
+            let traits = view.traitCollection
+            sizer.traitOverrides.preferredContentSizeCategory = traits.preferredContentSizeCategory
+            sizer.traitOverrides.layoutDirection = traits.layoutDirection
+            sizer.traitOverrides.legibilityWeight = traits.legibilityWeight
+            sizer.rootView = AnyView(row(item).ignoresSafeArea())
+            let size = sizer.sizeThatFits(in: CGSize(width: measuredWidth, height: .greatestFiniteMagnitude))
             let measured = ceil(size.height)
             heights[id] = measured
             return measured

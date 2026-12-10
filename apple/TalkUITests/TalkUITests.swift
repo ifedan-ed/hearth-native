@@ -157,13 +157,15 @@ final class TalkUITests: XCTestCase {
         XCTAssertTrue(element("sender.w1").exists, "the run's first bubble has its sender's name")
         XCTAssertFalse(element("sender.w2").exists, "the run's next bubble has none")
         shot("bubbles", "04-first-day")
-        for id in ["quote", "card", "call.line"] {
-            XCTAssertTrue(element(id).exists, "\(id) is drawn")
-        }
         // One's own stand at the trailing side, others' at the leading.
         let (theirs, mine) = (element("message.w3").label, element("message.w5").label)
         XCTAssertTrue(theirs.contains("I can take four"), "a reply reads with its words: \(theirs)")
         XCTAssertTrue(mine.contains("The budget so far"), mine)
+        // Under the day's first run, each scrolled to (the column holds
+        // only the rows on screen).
+        for id in ["quote", "card", "call.line"] {
+            reveal(element(id), down: false)
+        }
     }
 
     /// A chat of 5,000 messages (the samples' long chat): it opens at its
@@ -293,7 +295,11 @@ final class TalkUITests: XCTestCase {
         XCTAssertTrue(copy.waitForNonExistence(timeout: 5), "the menu closed")
 
         // Tapped: the browser inside Talk (the system's, with its Done).
-        inView(first).tap()
+        // On the link's own line, the bubble's last: its middle is the
+        // gap under the sender's name.
+        _ = inView(first)
+        let bubble = settledFrame(first)
+        point(bubble.minX + bubble.width * 0.3, bubble.maxY - min(24, bubble.height * 0.3)).tap()
         let browser = element("link.browser")
         let opened = eventually(timeout: 15) { browser.exists || self.app.webViews.firstMatch.exists || self.app.buttons["Done"].exists }
         Thread.sleep(forTimeInterval: 1.5)
