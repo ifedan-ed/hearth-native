@@ -25,21 +25,27 @@ pub(crate) fn keep_both_name<'a>(name: &str, taken: impl IntoIterator<Item = &'a
 }
 
 /// The next free name after `name` in a folder whose entries are
-/// `taken`, `name` itself among them: as [`keep_both_name`], but a name
-/// already numbered ("IMG (2).jpg") goes on from its number
-/// ("IMG (3).jpg") rather than gaining a second one.
+/// `taken`, `name` itself having just been refused: as [`keep_both_name`],
+/// but a name already numbered ("IMG (2).jpg") goes on from past its
+/// number ("IMG (3).jpg"), never back to a lower one (the device may not
+/// know every name Hearth has: going back would ask for one refused
+/// before, again and again).
 pub(crate) fn next_numbered<'a>(name: &str, taken: impl IntoIterator<Item = &'a str>) -> String {
+    let taken: HashSet<String> = taken.into_iter().map(str::to_lowercase).collect();
     let (stem, ext) = split_extension(name);
-    let base = numbered_stem(stem).unwrap_or(stem);
-    keep_both_name(&format!("{base}{ext}"), taken)
+    let (base, from) = numbered_stem(stem).map(|(b, n)| (b, n + 1)).unwrap_or((stem, 2));
+    (from..)
+        .map(|i| format!("{base} ({i}){ext}"))
+        .find(|c| !taken.contains(&c.to_lowercase()))
+        .expect("an unbounded range has a free name")
 }
 
-/// `IMG (3)` -> `IMG`; None for a stem not ending in " (n)", n >= 2.
-fn numbered_stem(stem: &str) -> Option<&str> {
+/// `IMG (3)` -> (`IMG`, 3); None for a stem not ending in " (n)", n >= 2.
+fn numbered_stem(stem: &str) -> Option<(&str, u32)> {
     let inner = stem.strip_suffix(')')?;
     let open = inner.rfind(" (")?;
     let n: u32 = inner[open + 2..].parse().ok()?;
-    (n >= 2).then(|| &stem[..open])
+    (n >= 2).then(|| (&stem[..open], n))
 }
 
 #[cfg(test)]
@@ -60,5 +66,7 @@ mod tests {
         assert_eq!(next_numbered("IMG (2).jpg", ["IMG.jpg", "IMG (2).jpg"]), "IMG (3).jpg");
         assert_eq!(next_numbered("Plan (1).pdf", ["Plan (1).pdf"]), "Plan (1) (2).pdf");
         assert_eq!(next_numbered("notes (2)", ["notes (2)", "notes (3)"]), "notes (4)");
+        // Never back to a lower number the device does not know is taken.
+        assert_eq!(next_numbered("IMG (3).jpg", ["IMG (3).jpg"]), "IMG (4).jpg");
     }
 }
