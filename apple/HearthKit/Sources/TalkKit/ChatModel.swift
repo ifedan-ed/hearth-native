@@ -35,12 +35,12 @@ public struct MessageItem: Sendable, Equatable {
     /// The message's own words (MessageBody.words) as the blocks to draw,
     /// read once (ChatModel's cache) rather than at every drawing; empty
     /// for a message with no words of its own.
-    public let blocks: [MdBlock]
+    public let blocks: [MessageBlock]
     /// The chat is a group: others' bubbles stand beside a column for
     /// their senders' pictures.
     public let inGroup: Bool
 
-    public init(message: ChatMessage, startsRun: Bool, endsRun: Bool, time: String, blocks: [MdBlock], inGroup: Bool) {
+    public init(message: ChatMessage, startsRun: Bool, endsRun: Bool, time: String, blocks: [MessageBlock], inGroup: Bool) {
         self.message = message
         self.startsRun = startsRun
         self.endsRun = endsRun
@@ -71,9 +71,9 @@ public struct MessageItem: Sendable, Equatable {
 /// change (a tick, a reaction), and only the messages whose words changed
 /// are read by the Markdown reader again.
 final class BlockCache {
-    private var held: [String: (words: String, blocks: [MdBlock])] = [:]
+    private var held: [String: (words: String, blocks: [MessageBlock])] = [:]
 
-    func blocks(_ message: ChatMessage) -> [MdBlock] {
+    func blocks(_ message: ChatMessage) -> [MessageBlock] {
         guard let words = message.body.words else { return [] }
         if let hit = held[message.key], hit.words == words { return hit.blocks }
         let blocks = MessageText.blocks(words)
@@ -432,7 +432,7 @@ public final class ChatModel {
     /// chat is a group (names and pictures stand by the runs). `blocks`
     /// reads a message's words (a model passes its cache).
     static func items(_ messages: [ChatMessage], time: ChatTime, now: Date, group: Bool,
-                      blocks: (ChatMessage) -> [MdBlock] = { $0.body.words.map(MessageText.blocks) ?? [] }) -> [ChatItem] {
+                      blocks: (ChatMessage) -> [MessageBlock] = { $0.body.words.map(MessageText.blocks) ?? [] }) -> [ChatItem] {
         var out: [ChatItem] = []
         out.reserveCapacity(messages.count + 4)
         for (i, m) in messages.enumerated() {

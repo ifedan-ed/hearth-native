@@ -80,6 +80,9 @@ final class TalkUITests: XCTestCase {
             app.swipeDown()
             Thread.sleep(forTimeInterval: 0.6)
         }
+        // (The column holds only the rows on screen: an older message is
+        // scrolled to before it is touched.)
+        reveal(element("message.a4"), down: true)
         element("message.a4").press(forDuration: 1.2)
         Thread.sleep(forTimeInterval: 0.8)
         shot("chat", "04-menu")
@@ -95,6 +98,7 @@ final class TalkUITests: XCTestCase {
         // 749373f5, bd753325, 22242b4a).
         lowerKeyboard()
         let sticker = element("sticker.a6")
+        reveal(sticker, down: true)
         XCTAssertTrue(sticker.waitForExistence(timeout: 10), "sticker.a6 did not appear")
         inView(sticker).tap()
         wait("media.viewer")
@@ -455,6 +459,7 @@ final class TalkUITests: XCTestCase {
     func testReplyAndCancel() throws {
         openAda()
         for round in 1...3 {
+            reveal(element("message.a4"), down: true)
             element("message.a4").press(forDuration: 1.2)
             app.buttons["Reply"].firstMatch.tap()
             wait("composer.reply.cancel")

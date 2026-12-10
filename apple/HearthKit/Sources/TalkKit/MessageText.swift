@@ -32,7 +32,7 @@ public struct MessageLink: Sendable, Equatable, Identifiable {
 }
 
 /// A run of a message's words with one style.
-public struct MdSpan: Sendable, Equatable {
+public struct MessageSpan: Sendable, Equatable {
     /// The words to draw; a line break in them is a line break drawn.
     public let text: String
     public let bold: Bool
@@ -55,12 +55,12 @@ public struct MdSpan: Sendable, Equatable {
 }
 
 /// How a table's column is aligned.
-public enum MdAlign: Sendable, Equatable {
+public enum MessageAlign: Sendable, Equatable {
     case start, left, center, right
 }
 
 /// What a block of a message is.
-public enum MdBlockKind: Sendable, Equatable {
+public enum MessageBlockKind: Sendable, Equatable {
     case paragraph
     /// A heading, level 1 to 6.
     case heading(Int)
@@ -70,25 +70,25 @@ public enum MdBlockKind: Sendable, Equatable {
     /// A code block: its text as typed, in one span.
     case code
     case rule
-    /// A table: ``MdBlock/rows``, the header first.
+    /// A table: ``MessageBlock/rows``, the header first.
     case table
 }
 
 /// One block of a message's words.
-public struct MdBlock: Sendable, Equatable {
-    public let kind: MdBlockKind
-    public let spans: [MdSpan]
+public struct MessageBlock: Sendable, Equatable {
+    public let kind: MessageBlockKind
+    public let spans: [MessageSpan]
     /// How deep in lists it sits (0: not in a list).
     public let depth: Int
     /// How many quotes it is inside.
     public let quote: Int
     /// A table's rows: each row's cells, each cell's spans.
-    public let rows: [[[MdSpan]]]
+    public let rows: [[[MessageSpan]]]
     /// A table's columns' alignment.
-    public let aligns: [MdAlign]
+    public let aligns: [MessageAlign]
 
-    public init(kind: MdBlockKind = .paragraph, spans: [MdSpan] = [], depth: Int = 0, quote: Int = 0,
-                rows: [[[MdSpan]]] = [], aligns: [MdAlign] = []) {
+    public init(kind: MessageBlockKind = .paragraph, spans: [MessageSpan] = [], depth: Int = 0, quote: Int = 0,
+                rows: [[[MessageSpan]]] = [], aligns: [MessageAlign] = []) {
         self.kind = kind
         self.spans = spans
         self.depth = depth
@@ -107,9 +107,9 @@ public struct MdBlock: Sendable, Equatable {
 
 public enum MessageText {
     /// `text` as the blocks to draw.
-    public static func blocks(_ text: String) -> [MdBlock] {
+    public static func blocks(_ text: String) -> [MessageBlock] {
         talkMarkdown(text: text).map { b in
-            MdBlock(kind: kind(b.kind), spans: b.spans.map(span), depth: Int(b.depth), quote: Int(b.quote),
+            MessageBlock(kind: kind(b.kind), spans: b.spans.map(span), depth: Int(b.depth), quote: Int(b.quote),
                     rows: b.rows.map { $0.cells.map { $0.spans.map(span) } }, aligns: b.aligns.map(align))
         }
     }
@@ -125,12 +125,12 @@ public enum MessageText {
         count == 1 ? "1 member" : "\(count) members"
     }
 
-    private static func span(_ s: TalkMdSpan) -> MdSpan {
-        MdSpan(text: s.text, bold: s.bold, italic: s.italic, code: s.code, strike: s.strike,
+    private static func span(_ s: TalkMdSpan) -> MessageSpan {
+        MessageSpan(text: s.text, bold: s.bold, italic: s.italic, code: s.code, strike: s.strike,
                link: s.address.map { MessageLink(address: $0, copy: s.copy, shown: s.text) })
     }
 
-    private static func kind(_ k: TalkMdKind) -> MdBlockKind {
+    private static func kind(_ k: TalkMdKind) -> MessageBlockKind {
         switch k {
         case .paragraph: .paragraph
         case .heading(let level): .heading(Int(level))
@@ -141,7 +141,7 @@ public enum MessageText {
         }
     }
 
-    private static func align(_ a: TalkMdAlign) -> MdAlign {
+    private static func align(_ a: TalkMdAlign) -> MessageAlign {
         switch a {
         case .start: .start
         case .left: .left

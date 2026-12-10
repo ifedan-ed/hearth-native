@@ -137,7 +137,7 @@ struct MessageView: View {
     }
 
     /// Words that are not a person's (a kind's name): one plain paragraph.
-    private static func plain(_ text: String) -> [MdBlock] { [MdBlock(spans: [MdSpan(text: text)])] }
+    private static func plain(_ text: String) -> [MessageBlock] { [MessageBlock(spans: [MessageSpan(text: text)])] }
 
     // MARK: Bubbles
 
@@ -173,7 +173,7 @@ struct MessageView: View {
     }
 
     /// The message's words with the time and ticks at their end.
-    private func words(_ blocks: [MdBlock], italic: Bool = false) -> some View {
+    private func words(_ blocks: [MessageBlock], italic: Bool = false) -> some View {
         MessageBlocks(blocks: blocks, own: own, italic: italic, reserve: metaReserve) { meta }
     }
 

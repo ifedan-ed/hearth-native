@@ -236,7 +236,7 @@ struct ChatModelTests {
         let items = chat.items.compactMap { if case .message(let m) = $0 { m } else { nil } }
         func item(_ key: String) -> MessageItem { items.first { $0.message.key == key }! }
         func words(_ key: String) -> [String] { item(key).blocks.flatMap(\.spans).map(\.text) }
-        #expect(item("l1").blocks == [MdBlock(spans: [MdSpan(text: "https://example.com/guide",
+        #expect(item("l1").blocks == [MessageBlock(spans: [MessageSpan(text: "https://example.com/guide",
                                                              link: MessageLink(address: "https://example.com/guide", copy: "https://example.com/guide",
                                                                                shown: "https://example.com/guide"))])])
         #expect(Samples.longLink.count > 300)
@@ -299,7 +299,7 @@ struct ChatModelTests {
     @Test func aMessagesMarkdownIsItsBlocksAndItsOneLineHasNoMarks() {
         let chat = ChatModel(talk: samples(), roomId: Samples.tripRoom, time: talkTime, now: { talkNow })
         let items = chat.items.compactMap { if case .message(let m) = $0 { m } else { nil } }
-        func kinds(_ key: String) -> [MdBlockKind] { items.first { $0.message.key == key }!.blocks.map(\.kind) }
+        func kinds(_ key: String) -> [MessageBlockKind] { items.first { $0.message.key == key }!.blocks.map(\.kind) }
         #expect(kinds("w7") == [.heading(2), .item(number: 1, checked: nil), .item(number: 2, checked: nil), .item(number: 3, checked: nil),
                                 .item(number: nil, checked: true), .item(number: nil, checked: false)])
         #expect(kinds("w9") == [.table])

@@ -1,4 +1,4 @@
-// A message's words drawn from the core's blocks (TalkKit's MdBlock:
+// A message's words drawn from the core's blocks (TalkKit's MessageBlock:
 // Hearth's docs/talk-markdown.md read once for both apps): paragraphs,
 // headings, lists with their marks and tasks' boxes, quotes behind a bar,
 // code in its own box with Copy code, rules and tables. Everything is
@@ -16,7 +16,7 @@ import TalkKit
 import UIKit
 
 struct MessageBlocks<Meta: View>: View {
-    let blocks: [MdBlock]
+    let blocks: [MessageBlock]
     let own: Bool
     /// The whole message in italics (a bot's refusal).
     var italic = false
@@ -27,7 +27,7 @@ struct MessageBlocks<Meta: View>: View {
 
     /// The gap between two blocks: a blank line's worth, less between a
     /// list's own items.
-    private static func gap(_ above: MdBlock, _ below: MdBlock) -> CGFloat {
+    private static func gap(_ above: MessageBlock, _ below: MessageBlock) -> CGFloat {
         if case .item = below.kind, above.depth > 0 { return 3 }
         if below.depth > 0, above.depth > 0 { return 3 }
         return 8
@@ -88,7 +88,7 @@ private extension View {
 
 /// One block.
 private struct BlockView: View {
-    let block: MdBlock
+    let block: MessageBlock
     let own: Bool
     let italic: Bool
     /// The clear words after the block's last line (the meta's room).
@@ -234,8 +234,8 @@ private struct CodeBlock: View {
 /// as wide as its widest cell (a cell's words wrap past 240 points) and
 /// aligned as typed. Wider than the bubble, it scrolls sideways inside it.
 private struct TableBlock: View {
-    let rows: [[[MdSpan]]]
-    let aligns: [MdAlign]
+    let rows: [[[MessageSpan]]]
+    let aligns: [MessageAlign]
     let own: Bool
     /// The widest a cell's words run before they wrap.
     @ScaledMetric(relativeTo: .subheadline) private var widest: CGFloat = 240
@@ -261,8 +261,8 @@ private struct TableBlock: View {
                         Text(MessageRuns.attributed(cell, base: base, underlineLinks: own,
                                                     code: own ? TalkTheme.quoteOwn : TalkTheme.quoteOther))
                             .font(base)
-                            .multilineTextAlignment(text(c))
-                            .frame(maxWidth: widest, alignment: frame(c))
+                            .multilineTextAlignment(lines(c))
+                            .frame(maxWidth: widest, alignment: side(c))
                             .fixedSize(horizontal: false, vertical: true)
                             .padding(.horizontal, 10)
                             .padding(.vertical, 7)
@@ -275,9 +275,9 @@ private struct TableBlock: View {
         .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(TalkTheme.line, lineWidth: 1))
     }
 
-    private func align(_ column: Int) -> MdAlign { column < aligns.count ? aligns[column] : .start }
+    private func align(_ column: Int) -> MessageAlign { column < aligns.count ? aligns[column] : .start }
 
-    private func text(_ c: Int) -> TextAlignment {
+    private func lines(_ c: Int) -> TextAlignment {
         switch align(c) {
         case .center: .center
         case .right: .trailing
@@ -285,7 +285,7 @@ private struct TableBlock: View {
         }
     }
 
-    private func frame(_ c: Int) -> Alignment {
+    private func side(_ c: Int) -> Alignment {
         switch align(c) {
         case .center: .center
         case .right: .trailing
@@ -307,7 +307,7 @@ enum MessageRuns {
     /// `spans` with their styles on `base`: bold in semibold (as the
     /// web's 600), code in the system's monospaced face on a wash, a link
     /// a link (a tap opens it through the chat's openURL, MessageLinks).
-    static func attributed(_ spans: [MdSpan], base: Font, underlineLinks: Bool, code: Color) -> AttributedString {
+    static func attributed(_ spans: [MessageSpan], base: Font, underlineLinks: Bool, code: Color) -> AttributedString {
         var out = AttributedString()
         for span in spans {
             var run = AttributedString(span.code ? span.text : breakable(span.text))
