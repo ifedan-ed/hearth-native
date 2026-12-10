@@ -2,7 +2,11 @@
 // full screen (their photo, dimmed, while there is none), the name and the
 // call's time at the top left, switch camera at the top right, one's own
 // camera in a rounded tile, and one dark glass bar at the foot: mute
-// (white while muted), speaker, video, end (red).
+// (white while muted), speaker, video, end (red). In a call split into
+// breakout rooms (by the host, on the web) the room and its time left
+// stand under the call's time, a host's broadcast over the video, and
+// the room's whiteboard, once someone opens it, between the top and the
+// controls (hidden and shown again by its own button).
 
 import HearthKit
 import SwiftUI
@@ -10,6 +14,8 @@ import TalkKit
 
 struct CallView: View {
     let call: CallModel
+    /// The person hid the board (it shows again by its button).
+    @State private var boardHidden = false
     @Environment(TalkAppModel.self) private var app
     @Environment(\.calls) private var calls
     @ScaledMetric(relativeTo: .body) private var scaled: CGFloat = 62
@@ -20,9 +26,15 @@ struct CallView: View {
     var body: some View {
         // The name, the time and the controls inside the safe area; the
         // video and its shades full-bleed behind, never sizing the screen.
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: 12) {
             top
-            Spacer()
+            if let said = call.said.last { saidBanner(said) }
+            if let scene = call.board, scene.shown, !boardHidden {
+                BoardView(scene: scene)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                Spacer()
+            }
             controls
         }
         .padding(.horizontal, 16)
@@ -75,10 +87,20 @@ struct CallView: View {
                         .opacity(0.85)
                 }
                 .accessibilityIdentifier("call.time")
+                if call.breakoutRoom > 0 { roomLine }
             }
             .shadow(color: .black.opacity(0.3), radius: 6, y: 1)
             Spacer()
             VStack(alignment: .trailing, spacing: 12) {
+                if call.board?.shown == true {
+                    Button { boardHidden.toggle() } label: {
+                        HearthIcon(name: "ic_whiteboard", size: 24).frame(width: 44, height: 44)
+                    }
+                    .buttonStyle(.plain)
+                    .glass(Circle())
+                    .accessibilityLabel(boardHidden ? "Show the whiteboard" : "Hide the whiteboard")
+                    .accessibilityIdentifier("call.boardToggle")
+                }
                 if call.camera {
                     Button { Task { await call.switchCamera() } } label: {
                         HearthIcon(name: "ic_camera_switch", size: 24).frame(width: 44, height: 44)
@@ -99,6 +121,36 @@ struct CallView: View {
             }
         }
         .padding(.top, 8)
+    }
+
+    /// The breakout room this device is in, and the time left on the
+    /// host's timer.
+    private var roomLine: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { context in
+            let left = call.breakoutEnds.map { Durations.clock(seconds: max(0, Int($0.timeIntervalSince(context.date)))) }
+            Text(["Room \(call.breakoutRoom)", left].compactMap { $0 }.joined(separator: " · "))
+                .font(.subheadline.weight(.semibold).monospacedDigit())
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("call.room")
+    }
+
+    /// A host's broadcast to every room, until dismissed.
+    private func saidBanner(_ text: String) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            Text(text)
+                .font(.body)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Button { call.dismissSaid() } label: {
+                HearthIcon(name: "ic_close", size: 18).frame(width: 44, height: 44)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Dismiss")
+        }
+        .padding(.leading, 16)
+        .glass(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("call.said")
     }
 
     private var phaseLabel: String {

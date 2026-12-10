@@ -3,6 +3,8 @@ package com.danvics.hearth.talk
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
@@ -28,6 +30,34 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class TalkFlowTest {
     @get:Rule val compose = createEmptyComposeRule()
+
+    /**
+     * A group call the host split into breakout rooms on the web: the app
+     * moves into the room Hearth places it in (Room 2 and its time left),
+     * shows the host's broadcast and the room's whiteboard as the web drew
+     * it (a box, a stroke, a word), and hides the board on its button. The
+     * sample call hands over the web's packets.
+     */
+    @Test
+    fun breakoutAndBoard() {
+        Shots.samples(breakout = 2).use { Shots.guard("breakoutAndBoard") {
+            compose.until("pinned:Family")
+            compose.onNodeWithTag("pinned:Family").performClick()
+            compose.until("voice-call")
+            compose.onNodeWithTag("voice-call").performClick()
+            compose.until("call")
+            compose.until("call-room")
+            compose.onNode(hasTestTag("call-room") and hasText("Room 2", substring = true)).assertExists()
+            compose.until("call-board")
+            compose.onNode(hasTestTag("call-board") and hasStateDescription("3 shapes")).assertExists()
+            compose.waitUntilAtLeastOneExists(hasTestTag("call-said") and hasAnyDescendant(hasText("Five minutes left")), 10_000)
+            Shots.shot("call-breakout-board")
+            compose.onNodeWithTag("call-board-toggle").performClick()
+            compose.waitUntilDoesNotExist(hasTestTag("call-board"), 5_000)
+            compose.onNodeWithTag("call-end").performClick()
+            compose.waitUntilDoesNotExist(hasTestTag("call"), 5_000)
+        } }
+    }
 
     @Test
     fun everyScreen() {

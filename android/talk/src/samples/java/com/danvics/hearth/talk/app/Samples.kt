@@ -20,15 +20,20 @@ internal object Samples {
     const val ASKS = false
 
     const val EXTRA = "hearth.talk.samples"
+    /** The breakout room a sample call is placed in (an Int extra;
+     *  TalkFlowTest's breakout flow), with the web's board there. */
+    const val BREAKOUT = "hearth.talk.samples.breakout"
     private val TONES = mapOf("Sam Adeyemi" to 0, "Chidi Obi" to 1, "Design team" to 2, "Bisi Lawal" to 3)
 
     /** The samples, when this launch asks for them. */
     fun of(context: Context, intent: Intent): TalkParts? {
         if (!intent.getBooleanExtra(EXTRA, false)) return null
         val talk = SampleTalk({ name -> file(context, name) }, ZoneId.systemDefault())
+        val breakout = intent.getIntExtra(BREAKOUT, 0)
+        talk.breakoutRoom = breakout
         return TalkParts(
             talk, talk.me.name, { file(context, "person_me") },
-            newCall = { SampleCall(context).let { it to it } },
+            newCall = { SampleCall(context, breakout).let { it to it } },
             // The mockups' own tones (data.mjs): SA 0, CO 1, DT 2, BL 3.
             tone = { name -> TONES[name] ?: name.hashCode() },
         )

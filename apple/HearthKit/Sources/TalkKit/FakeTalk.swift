@@ -408,6 +408,18 @@ public final class FakeTalk: TalkService, @unchecked Sendable {
     public func declineCall(roomId: Int64, callId: Int64) async throws {}
     public func leftCall(callId: Int64) {}
 
+    /// The breakout room a sample call places this person in (0: never
+    /// split): test builds set it (HEARTH_TEST_BREAKOUT), and so do tests.
+    public var breakoutRoom: UInt32 = 0
+
+    public func breakouts(roomId: Int64, callId: Int64) async throws -> CallBreakouts {
+        breakoutRoom == 0 ? .none : CallBreakouts(open: true, room: breakoutRoom, endsAt: Date().addingTimeInterval(300))
+    }
+
+    public func breakoutJoin(roomId: Int64, callId: Int64, room: UInt32) async throws -> (url: String, token: String) {
+        ("sample://call-r\(room)", "")
+    }
+
     /// The push tokens registered, in order (the tests read them).
     public private(set) var pushTokens: [String] = []
     public func registerPush(token: String, apnsEnvironment: String) async throws {

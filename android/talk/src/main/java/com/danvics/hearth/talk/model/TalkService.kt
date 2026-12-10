@@ -123,6 +123,11 @@ interface TalkService {
     suspend fun declineCall(roomId: Long, callId: Long)
     /** This device left the call (LiveKit disconnected). */
     fun leftCall(callId: Long)
+    /** The call's breakout rooms as this person follows them. */
+    suspend fun breakouts(roomId: Long, callId: Long): CallBreakouts
+    /** LiveKit's address and a token into room [room] of the call (0: the
+     *  main room); the key stays the call's. */
+    suspend fun breakoutJoin(roomId: Long, callId: Long, room: Int): Pair<String, String>
 
     // Push.
     /** Gives Hearth this device's push token (FCM), so calls ring a closed app. */

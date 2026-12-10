@@ -377,6 +377,35 @@ final class TalkUITests: XCTestCase {
         XCTAssertTrue(element("call.end").waitForNonExistence(timeout: 5), "the call screen closes")
     }
 
+    /// A group call the host split into breakout rooms on the web: the app
+    /// moves into the room Hearth places it in (Room 2, with the time
+    /// left), shows the host's broadcast and the room's whiteboard as the
+    /// web drew it (a box, a stroke, a word), and hides the board on
+    /// its button. The sample call's media hands over the web's packets.
+    func testBreakoutAndBoard() throws {
+        launch(reset: true, breakout: 2)
+        wait("signin.login")
+        type("signin.login", "demo")
+        type("signin.password", "demo")
+        tap("signin.submit")
+        tap("pinned.Family")
+        wait("composer.field")
+        tap("chat.call")
+        wait("call.end")
+        let room = element("call.room")
+        XCTAssertTrue(room.waitForExistence(timeout: 15), "the breakout room's line")
+        XCTAssertTrue(room.label.hasPrefix("Room 2"), "the room: \(room.label)")
+        let board = element("call.board")
+        XCTAssertTrue(board.waitForExistence(timeout: 15), "the room's whiteboard")
+        XCTAssertEqual(board.value as? String, "3 shapes")
+        XCTAssertTrue(labelled("Five minutes left").waitForExistence(timeout: 10), "the host's broadcast")
+        shot("call", "03-breakout-board")
+        tap("call.boardToggle")
+        XCTAssertTrue(board.waitForNonExistence(timeout: 5), "the board hides")
+        tap("call.end")
+        XCTAssertTrue(element("call.end").waitForNonExistence(timeout: 5), "the call screen closes")
+    }
+
     /// A call started here never rings here: Hearth tells the call's start
     /// to every member's live stream, the caller's own included (the
     /// stand-in does the same), and CallKit is told of no incoming call.
@@ -706,10 +735,11 @@ final class TalkUITests: XCTestCase {
 
     /// Starts the app on the stand-in; `samples`: the mockups' chats
     /// instead of the core's Talk.
-    private func launch(reset: Bool, samples: Bool = true) {
+    private func launch(reset: Bool, samples: Bool = true, breakout: Int = 0) {
         app = XCUIApplication()
         app.launchEnvironment["HEARTH_TEST_ORIGIN"] = env["HN_STANDIN_ORIGIN"]
         if samples { app.launchEnvironment["HEARTH_TEST_TALK"] = "samples" }
+        if breakout > 0 { app.launchEnvironment["HEARTH_TEST_BREAKOUT"] = String(breakout) }
         if reset { app.launchEnvironment["HEARTH_TEST_RESET"] = "1" }
         if env["HN_TEXT"] == "xxxl" {
             app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]

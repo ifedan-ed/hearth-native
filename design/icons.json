@@ -251,7 +251,8 @@
     "ic_unselected": "circle_24_regular",
     "ic_video": "video_24_regular",
     "ic_video_off": "video_off_24_filled",
-    "ic_video_on": "video_24_filled"
+    "ic_video_on": "video_24_filled",
+    "ic_whiteboard": "whiteboard_24_regular"
   },
   "_about_shared": "Android's shared module (android/shared: sign-in and the Server field, used by Hearth and Hearth Talk) draws these; Android only, as the Apple apps compile the sign-in into each app.",
   "shared": {

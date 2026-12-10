@@ -41,6 +41,7 @@ enum TalkStartup {
             let app = TalkAppModel(core: core, coreEvents: events.stream) { _ in
                 if samples {
                     let talk = FakeTalk(sample: Samples.url)
+                    talk.breakoutRoom = Samples.breakoutRoom
                     return (talk, talk.events)
                 }
                 let talk = try CoreTalk(core: core)
@@ -51,7 +52,7 @@ enum TalkStartup {
             // (TalkWipe; a wiped device loses everything).
             app.onSignedOut = { wiped in TalkWipe.sessionEnded(wiped: wiped) }
             let calls = CallCenter(app: app, useCallKit: !samples) { () -> any CallMedia & CallStage in
-                if samples { return SampleMedia(sample: Samples.url) }
+                if samples { return SampleMedia(sample: Samples.url, breakout: Samples.breakoutRoom > 0) }
                 return LiveKitMedia()
             }
             if !samples { Badge.ask() }
@@ -98,6 +99,16 @@ enum Samples {
         ProcessInfo.processInfo.environment["HEARTH_TEST_TALK"] == "samples"
         #else
         false
+        #endif
+    }
+
+    /// The breakout room a sample call is placed in (HEARTH_TEST_BREAKOUT,
+    /// TalkUITests.testBreakoutAndBoard); 0: none.
+    static var breakoutRoom: UInt32 {
+        #if HEARTH_TEST_SEAMS
+        UInt32(ProcessInfo.processInfo.environment["HEARTH_TEST_BREAKOUT"] ?? "") ?? 0
+        #else
+        0
         #endif
     }
 
