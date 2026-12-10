@@ -86,6 +86,7 @@ impl TalkObserver for Told {
         self.invites.lock().unwrap().push(invite);
     }
     fn call_changed(&self, _: i64, _: i64, _: bool) {}
+    fn ring_stopped(&self, _: i64, _: i64) {}
     fn call_key(&self, _: i64, _: Vec<u8>, _: u32) {}
     fn key_state(&self, _: TalkKeyState) {}
 }

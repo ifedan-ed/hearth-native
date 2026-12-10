@@ -2,6 +2,7 @@ package com.danvics.hearth.talk.app
 
 import android.content.Context
 import android.content.Intent
+import com.danvics.hearth.talk.model.RoomKind
 import com.danvics.hearth.talk.samples.SampleCall
 import com.danvics.hearth.talk.samples.SampleTalk
 import java.io.File
@@ -28,7 +29,7 @@ internal object Samples {
         val talk = SampleTalk({ name -> file(context, name) }, ZoneId.systemDefault())
         return TalkParts(
             talk, talk.me.name, { file(context, "person_me") },
-            newCall = { SampleCall(context).let { it to it } },
+            newCall = { SampleCall(context) { id -> talk.room(id)?.kind == RoomKind.Group }.let { it to it } },
             // The mockups' own tones (data.mjs): SA 0, CO 1, DT 2, BL 3.
             tone = { name -> TONES[name] ?: name.hashCode() },
         )

@@ -768,6 +768,9 @@ pub trait TalkObserver: Send + Sync {
     fn call_incoming(&self, invite: CallInvite);
     /// A room's call started, changed or ended.
     fn call_changed(&self, room_id: i64, call_id: i64, active: bool);
+    /// A call stops ringing here: over, answered on another device of the
+    /// person, or declined on another. Stop the system's ring.
+    fn ring_stopped(&self, room_id: i64, call_id: i64);
     /// The call this device is in has a new key: give it to LiveKit.
     fn call_key(&self, call_id: i64, key: Vec<u8>, key_index: u32);
     /// The keys' state changed.
@@ -799,6 +802,9 @@ impl core_talk::Observer for Observer {
     }
     fn call_changed(&self, room: i64, call: i64, active: bool) {
         self.0.call_changed(room, call, active)
+    }
+    fn ring_stopped(&self, room: i64, call: i64) {
+        self.0.ring_stopped(room, call)
     }
     fn call_key(&self, call: i64, key: Vec<u8>, index: u32) {
         self.0.call_key(call, key, index)

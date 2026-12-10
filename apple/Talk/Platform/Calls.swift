@@ -282,24 +282,45 @@ final class VoipPush: NSObject, PKPushRegistryDelegate {
 }
 
 /// A test build's sample call: the mockups' video stills stand for both
-/// sides, the other side "joins" at once.
+/// sides, the other side "joins" at once. A group's call has five others
+/// (two pages of the grid), the last of them speaking, so the grid brings
+/// them onto the first page.
 @MainActor
 @Observable
 final class SampleMedia: CallMedia, CallStage {
     @ObservationIgnored var changed: (@MainActor (CallMediaChange) -> Void)?
     private var camera = false
     private let sample: (String) -> URL?
+    private let group: @MainActor (Int64) -> Bool
+    @ObservationIgnored private var bytes: UInt64 = 0
 
-    init(sample: @escaping (String) -> URL?) {
+    init(sample: @escaping (String) -> URL?, group: @escaping @MainActor (Int64) -> Bool = { _ in false }) {
         self.sample = sample
+        self.group = group
     }
 
     var remoteVideo: AnyView? { sample("video_ada").map { AnyView(FileImage(url: $0, fill: true)) } }
     var localVideo: AnyView? { camera ? sample("video_me").map { AnyView(FileImage(url: $0, fill: true)) } : nil }
+    func video(for id: String) -> AnyView? { remoteVideo }
 
     func connect(_ join: CallTicket, microphone: Bool, camera: Bool) async throws {
         self.camera = camera
         changed?(.remote(present: true, video: true))
+        if group(join.roomId) {
+            changed?(.people([
+                CallPerson(id: "s1", name: "Mum", video: camera, lastSpokeAt: Date(timeIntervalSince1970: 1)),
+                CallPerson(id: "s2", name: "Chidi Obi", video: false),
+                CallPerson(id: "s3", name: "Bisi Lawal", video: camera),
+                CallPerson(id: "s4", name: "Sam Adeyemi", video: false),
+                CallPerson(id: "s5", name: "Tolu Bello", video: false, speaking: true, lastSpokeAt: Date(timeIntervalSince1970: 2)),
+            ]))
+        }
+    }
+
+    /// Media always arriving: a sample call never says Reconnecting.
+    func receivedBytes() async -> UInt64? {
+        bytes += 1
+        return bytes
     }
     func leave() async {}
     func setMicrophone(_ on: Bool) async {}

@@ -2,6 +2,7 @@ package com.danvics.hearth.talk
 
 import com.danvics.hearth.talk.call.CallEngine
 import com.danvics.hearth.talk.call.CallModel
+import com.danvics.hearth.talk.call.CallPerson
 import com.danvics.hearth.talk.call.CallPhase
 import com.danvics.hearth.talk.model.CallJoin
 import com.danvics.hearth.talk.model.TalkService
@@ -21,6 +22,11 @@ class CallModelTest {
         val asked = ArrayList<String>()
         var joined: CallJoin? = null
         override val remoteVideo: StateFlow<Boolean> = MutableStateFlow(false)
+        override val people = MutableStateFlow<List<CallPerson>>(emptyList())
+        override val reconnecting = MutableStateFlow(false)
+        /** What the next sample of received bytes says. */
+        var bytes: Long? = 0
+        override suspend fun receivedBytes(): Long? = bytes
         override var onLost: () -> Unit = {}
         override suspend fun connect(join: CallJoin, video: Boolean) {
             if (fail) error("no route")
@@ -81,6 +87,58 @@ class CallModelTest {
     @Test fun a_failed_connect_ends_with_its_reason() {
         val m = CallModel(Samples.talk(), Recorder(fail = true), 2, "Ada Okafor", video = false, callId = null)
         assertEquals(CallPhase.Ended("no route"), m.ui.value.phase)
+    }
+
+    @Test fun reconnecting_is_said_while_nothing_arrives_and_while_livekit_mends() {
+        val engine = Recorder()
+        var clock = 0L
+        val m = CallModel(Samples.talk(), engine, 2, "Ada Okafor", video = false, callId = null) { clock }
+        suspend fun at(ms: Long, bytes: Long?) {
+            clock = ms
+            engine.bytes = bytes
+            m.checkMedia()
+        }
+        kotlinx.coroutines.runBlocking {
+            at(0, 100)
+            at(1_000, 200)
+            at(3_000, 200)
+            assertFalse(m.ui.value.reconnecting)
+            at(3_500, 200)
+            assertTrue("2.5 s of nothing", m.ui.value.reconnecting)
+            at(4_000, 260)
+            assertFalse("media again", m.ui.value.reconnecting)
+            // Nothing expected (everyone silent): never said.
+            at(10_000, null)
+            at(20_000, null)
+            assertFalse(m.ui.value.reconnecting)
+        }
+        // LiveKit's own word, whatever the bytes say.
+        engine.reconnecting.value = true
+        assertTrue(m.ui.value.reconnecting)
+        engine.reconnecting.value = false
+        assertFalse(m.ui.value.reconnecting)
+    }
+
+    @Test fun a_group_call_keeps_places_and_brings_the_speaker_to_the_first_page() {
+        val engine = Recorder()
+        val m = CallModel(Samples.talk(), engine, 1, "Family", video = false, callId = null)
+        val five = (1..5).map { CallPerson("p$it", "P$it", video = false) }
+        engine.people.value = five
+        assertEquals(listOf("p1", "p2", "p3", "p4", "p5"), m.ui.value.people.map { it.id })
+        // p5 (page two) speaks: on page one now, in the place of who spoke
+        // longest ago (p2 spoke at 5, the others never: p1, the first of them).
+        engine.people.value = five.map {
+            when (it.id) {
+                "p2" -> it.copy(lastSpokeAtMs = 5)
+                "p5" -> it.copy(speaking = true, lastSpokeAtMs = 9)
+                else -> it
+            }
+        }
+        assertEquals(listOf("p5", "p2", "p3", "p4", "p1"), m.ui.value.people.map { it.id })
+        // They stop: nothing moves. Someone leaves, someone comes: the
+        // rest keep their places, the newcomer at the end.
+        engine.people.value = engine.people.value.map { it.copy(speaking = false) }.filter { it.id != "p3" } + CallPerson("p6", "P6", video = true)
+        assertEquals(listOf("p5", "p2", "p4", "p1", "p6"), m.ui.value.people.map { it.id })
     }
 
     @Test fun durations() {

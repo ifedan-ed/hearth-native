@@ -131,7 +131,15 @@ private fun Shell(parts: TalkParts, server: String, locked: Boolean, onSignOut: 
     // The core's incoming calls ring in the system; its answers come back.
     LaunchedEffect(talk) {
         Calls.register(context)
-        talk.events.collect { e -> if (e is TalkEvent.CallIncoming) Calls.incoming(context, e.invite) }
+        talk.events.collect { e ->
+            when (e) {
+                is TalkEvent.CallIncoming -> Calls.incoming(context, e.invite)
+                // The live stream's word beside the push's: answered or
+                // declined on another device, or over.
+                is TalkEvent.RingStopped -> Calls.ringStopped(context, e.callId, answered = talk.room(e.roomId)?.call?.active == true)
+                else -> Unit
+            }
+        }
     }
     val request by Calls.requests.collectAsState()
     LaunchedEffect(request) {

@@ -193,6 +193,8 @@ sealed interface TalkEvent {
     data class Typing(val roomId: Long, val names: List<String>) : TalkEvent
     data class CallIncoming(val invite: CallInvite) : TalkEvent
     data class CallChanged(val roomId: Long, val callId: Long, val active: Boolean) : TalkEvent
+    /** A call stops ringing on this device (over, answered or declined on another). */
+    data class RingStopped(val roomId: Long, val callId: Long) : TalkEvent
     class CallKey(val callId: Long, val key: ByteArray, val keyIndex: Int) : TalkEvent
     data class KeyChanged(val state: KeyState) : TalkEvent
 }

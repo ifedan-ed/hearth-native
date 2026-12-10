@@ -6,6 +6,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.border
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -30,6 +34,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -45,6 +50,8 @@ import com.danvics.hearth.talk.ui.Avatar
  */
 interface CallVideo {
     @Composable fun Remote(modifier: Modifier)
+    /** One of the others' cameras, by LiveKit identity (a group call's grid). */
+    @Composable fun Person(id: String, modifier: Modifier)
     @Composable fun Self(modifier: Modifier)
 }
 
@@ -54,6 +61,8 @@ interface CallVideo {
  * the name and the call's length at the top, the person's own camera as a
  * rounded tile at the top right, and one row of large round controls at
  * the foot: microphone (white while muted), speaker, camera, end (red).
+ * With two or more others (a group's call), a grid of them in pages of
+ * four ([CallGrid]: whoever speaks is on the first page), swiped through.
  */
 @Composable
 fun CallScreen(model: CallModel, video: CallVideo, pictureKey: String?, picture: suspend () -> String?, onEnded: () -> Unit) {
@@ -61,7 +70,9 @@ fun CallScreen(model: CallModel, video: CallVideo, pictureKey: String?, picture:
     val remote by model.remoteVideo.collectAsState()
     LaunchedEffect(ui.phase) { if (ui.phase is CallPhase.Ended) onEnded() }
     Box(Modifier.fillMaxSize().background(Color(0xFF101214)).testTag("call")) {
-        if (remote && ui.video) {
+        if (ui.people.size >= 2) {
+            Grid(ui.people, video)
+        } else if (remote && ui.video) {
             video.Remote(Modifier.fillMaxSize())
         } else {
             Avatar(ui.name, 160.dp, pictureKey, picture, Modifier.align(Alignment.Center))
@@ -77,7 +88,7 @@ fun CallScreen(model: CallModel, video: CallVideo, pictureKey: String?, picture:
             Text(
                 when (ui.phase) {
                     CallPhase.Connecting -> stringResource(R.string.connecting)
-                    is CallPhase.Live -> CallModel.duration(ui.elapsedS)
+                    is CallPhase.Live -> if (ui.reconnecting) stringResource(R.string.reconnecting) else CallModel.duration(ui.elapsedS)
                     is CallPhase.Ended -> stringResource(R.string.call_ended)
                 },
                 color = Color.White.copy(alpha = 0.85f), fontSize = 15.sp, letterSpacing = 0.3.sp,
@@ -113,6 +124,56 @@ fun CallScreen(model: CallModel, video: CallVideo, pictureKey: String?, picture:
                 Icon(painterResource(R.drawable.ic_call_end), stringResource(R.string.end_call), Modifier.size(30.dp), tint = Color.White)
             }
         }
+    }
+}
+
+/**
+ * The others in pages of [CallGrid.PAGE], two by two, between the top
+ * line and the controls; a page's dots under it when there are more.
+ * Each tile is the person's camera, or their initials; the one speaking
+ * has a white ring.
+ */
+@Composable
+private fun Grid(people: List<CallPerson>, video: CallVideo) {
+    val pages = CallGrid.pages(people)
+    val pager = rememberPagerState { pages.size }
+    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(top = 84.dp, bottom = 132.dp).testTag("call-grid")) {
+        HorizontalPager(pager, Modifier.weight(1f).fillMaxWidth()) { page ->
+            val on = pages[page]
+            Column(Modifier.fillMaxSize().padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (row in on.chunked(2)) {
+                    Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        for (p in row) Tile(p, video, Modifier.weight(1f).fillMaxHeight())
+                        if (row.size == 1 && on.size > 1) Box(Modifier.weight(1f))
+                    }
+                }
+            }
+        }
+        if (pages.size > 1) {
+            Row(Modifier.align(Alignment.CenterHorizontally).padding(top = 10.dp).testTag("call-pages"), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                repeat(pages.size) { i ->
+                    Box(Modifier.size(7.dp).clip(RoundedCornerShape(4.dp)).background(Color.White.copy(alpha = if (i == pager.currentPage) 1f else 0.4f)))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Tile(p: CallPerson, video: CallVideo, modifier: Modifier) {
+    val shape = RoundedCornerShape(18.dp)
+    Box(
+        modifier.clip(shape).background(Color(0xFF26292C))
+            .then(if (p.speaking) Modifier.border(2.dp, Color.White, shape) else Modifier)
+            .testTag("call-tile-${p.id}").semantics { contentDescription = p.name },
+        contentAlignment = Alignment.Center,
+    ) {
+        if (p.video) video.Person(p.id, Modifier.fillMaxSize()) else Avatar(p.name, 72.dp, null, { null })
+        Text(
+            p.name, color = Color.White, fontSize = 13.sp, maxLines = 1,
+            modifier = Modifier.align(Alignment.BottomStart).padding(8.dp)
+                .background(Color.Black.copy(alpha = 0.45f), RoundedCornerShape(8.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
+        )
     }
 }
 

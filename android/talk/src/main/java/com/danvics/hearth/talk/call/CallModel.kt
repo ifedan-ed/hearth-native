@@ -31,6 +31,13 @@ interface CallEngine {
     fun rekey(key: ByteArray, index: Int)
     /** Whether the other side's video is coming. */
     val remoteVideo: StateFlow<Boolean>
+    /** Everyone else in the call, in LiveKit's order (a group call's grid). */
+    val people: StateFlow<List<CallPerson>>
+    /** LiveKit is mending the connection (its own word). */
+    val reconnecting: StateFlow<Boolean>
+    /** The bytes the call received so far (media and the server's
+     *  reports), or null while nothing is expected: [StallWatch]. */
+    suspend fun receivedBytes(): Long?
     /** Called when the connection is gone for good and not by [leave]:
      *  LiveKit gave up mending it, the room closed, or the person joined
      *  from another device. Set by the call's model. */
@@ -59,6 +66,11 @@ data class CallUi(
     val speaker: Boolean = video,
     val frontCamera: Boolean = true,
     val elapsedS: Long = 0,
+    /** Said in place of the time: LiveKit mending the connection, or
+     *  nothing received for a few seconds ([StallWatch]). */
+    val reconnecting: Boolean = false,
+    /** Everyone else, in the grid's order ([CallGrid.arrange]). */
+    val people: List<CallPerson> = emptyList(),
 )
 
 /**
@@ -80,7 +92,10 @@ class CallModel(
     /** Whether the other side's video is coming (else their photo shows). */
     val remoteVideo: StateFlow<Boolean> get() = engine.remoteVideo
     private var ticking: Job? = null
+    private var watching: Job? = null
     private var join: CallJoin? = null
+    private val stall = StallWatch()
+    private var stalled = false
 
     init {
         // A call LiveKit lost is over on this screen too; it once stayed
@@ -88,6 +103,12 @@ class CallModel(
         // call may go on for the others, or on the person's other device.
         engine.onLost = { viewModelScope.launch { end(null) } }
         viewModelScope.launch { connect() }
+        viewModelScope.launch {
+            engine.people.collect { people ->
+                state.update { it.copy(people = CallGrid.arrange(it.people.map(CallPerson::id), people)) }
+            }
+        }
+        viewModelScope.launch { engine.reconnecting.collect { say() } }
         viewModelScope.launch {
             talk.events.collect { e ->
                 when (e) {
@@ -114,10 +135,27 @@ class CallModel(
                     delay(1000)
                 }
             }
+            watching = viewModelScope.launch {
+                while (state.value.phase is CallPhase.Live) {
+                    checkMedia()
+                    delay(StallWatch.POLL_MS)
+                }
+            }
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) throw e
             end(e.message ?: "")
         }
+    }
+
+    /** One sample of what the call received ([StallWatch]). */
+    internal suspend fun checkMedia() {
+        stalled = stall.sample(engine.receivedBytes(), clock())
+        say()
+    }
+
+    private fun say() {
+        val now = engine.reconnecting.value || stalled
+        if (state.value.reconnecting != now) state.update { it.copy(reconnecting = now) }
     }
 
     fun toggleMicrophone() {
@@ -155,7 +193,8 @@ class CallModel(
     private suspend fun end(problem: String?, hungUp: Boolean = false) {
         if (state.value.phase is CallPhase.Ended) return
         ticking?.cancel()
-        state.update { it.copy(phase = CallPhase.Ended(problem)) }
+        watching?.cancel()
+        state.update { it.copy(phase = CallPhase.Ended(problem), reconnecting = false) }
         runCatching { engine.leave() }
         join?.let { if (hungUp) talk.hangUpCall(it.callId) else talk.leftCall(it.callId) }
     }

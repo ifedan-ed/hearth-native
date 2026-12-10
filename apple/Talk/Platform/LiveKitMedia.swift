@@ -15,6 +15,8 @@ protocol CallStage: AnyObject {
     var remoteVideo: AnyView? { get }
     /// One's own camera (nil while it is off).
     var localVideo: AnyView? { get }
+    /// One of the others' cameras, by LiveKit identity (a group call's grid).
+    func video(for id: String) -> AnyView?
 }
 
 @MainActor
@@ -23,12 +25,15 @@ final class LiveKitMedia: CallMedia, CallStage {
     @ObservationIgnored var changed: (@MainActor (CallMediaChange) -> Void)?
     private var remoteTrack: VideoTrack?
     private var localTrack: VideoTrack?
+    /// Each other person's camera by identity.
+    private var cameras: [String: VideoTrack] = [:]
     @ObservationIgnored private var room: Room?
     @ObservationIgnored private var keys: BaseKeyProvider?
     @ObservationIgnored private lazy var listener = Listener(owner: self)
 
     var remoteVideo: AnyView? { remoteTrack.map { AnyView(SwiftUIVideoView($0, layoutMode: .fill)) } }
     var localVideo: AnyView? { localTrack.map { AnyView(SwiftUIVideoView($0, layoutMode: .fill, mirrorMode: .mirror)) } }
+    func video(for id: String) -> AnyView? { cameras[id].map { AnyView(SwiftUIVideoView($0, layoutMode: .fill)) } }
 
     func connect(_ join: CallTicket, microphone: Bool, camera: Bool) async throws {
         let keys = BaseKeyProvider(options: KeyProviderOptions(sharedKey: true))
@@ -41,6 +46,32 @@ final class LiveKitMedia: CallMedia, CallStage {
         if camera { try await setCameraOn(true) }
         // Someone already there (answering a call): shown at once.
         if let other = room.remoteParticipants.values.first { remoteChanged(other) }
+    }
+
+    /// What came in so far: the others' tracks (a few: any of them moving
+    /// shows the connection alive) and the transports' own, which carry
+    /// the server's reports on what this phone sends, so the others'
+    /// network failing is not taken for this phone's. LiveKit reads each
+    /// track's statistics once a second once asked to. Nil while nothing
+    /// is expected: nobody else, or nobody sending and nothing sent.
+    func receivedBytes() async -> UInt64? {
+        guard let room, !room.remoteParticipants.isEmpty else { return nil }
+        let theirs = room.remoteParticipants.values.flatMap { $0.trackPublications.values }
+            .filter { $0.isSubscribed && !$0.isMuted }
+            .sorted { $0.kind == .audio && $1.kind != .audio }
+            .prefix(4).compactMap(\.track)
+        let mine = room.localParticipant.trackPublications.values.filter { $0.source == .microphone || $0.source == .camera }.compactMap(\.track)
+        let tracks = Array(theirs) + mine
+        guard !tracks.isEmpty, !(theirs.isEmpty && !room.localParticipant.isMicrophoneEnabled()) else { return nil }
+        var bytes: UInt64 = 0
+        var transports = Set<String>()
+        for track in tracks {
+            await track.set(reportStatistics: true)
+            guard let stats = track.statistics else { continue }
+            bytes += stats.inboundRtpStream.reduce(0) { $0 + ($1.bytesReceived ?? 0) }
+            if let t = stats.transportStats, transports.insert(t.id).inserted { bytes += t.bytesReceived ?? 0 }
+        }
+        return bytes
     }
 
     func leave() async {
@@ -76,11 +107,32 @@ final class LiveKitMedia: CallMedia, CallStage {
         localTrack = on ? publication?.track as? VideoTrack : nil
     }
 
-    /// The other side joined, left, or turned their camera on or off.
+    /// The other side joined, left, or turned their camera on or off;
+    /// and everyone else, for a group call's grid.
     fileprivate func remoteChanged(_ participant: RemoteParticipant?) {
         let video = participant?.videoTracks.first { $0.isSubscribed && !$0.isMuted }?.track as? VideoTrack
         remoteTrack = video
         changed?(.remote(present: participant != nil, video: video != nil))
+        peopleChanged()
+    }
+
+    fileprivate func peopleChanged() {
+        guard let room else { return }
+        let others = Array(room.remoteParticipants.values)
+        var found: [String: VideoTrack] = [:]
+        let people = others.map { p in
+            let id = p.identity?.stringValue ?? ""
+            let camera = p.videoTracks.first { $0.source == .camera && $0.isSubscribed && !$0.isMuted }?.track as? VideoTrack
+            if let camera { found[id] = camera }
+            return CallPerson(id: id, name: p.name.flatMap { $0.isEmpty ? nil : $0 } ?? id, video: camera != nil,
+                              speaking: p.isSpeaking, lastSpokeAt: p.lastSpokeAt)
+        }
+        cameras = found
+        changed?(.people(people))
+    }
+
+    fileprivate func reconnecting(_ on: Bool) {
+        changed?(.reconnecting(on))
     }
 
     fileprivate func disconnected() {
@@ -105,6 +157,18 @@ final class LiveKitMedia: CallMedia, CallStage {
         }
         func room(_ room: Room, didDisconnectWithError error: LiveKitError?) {
             Task { @MainActor [weak owner] in owner?.disconnected() }
+        }
+        func room(_ room: Room, didStartReconnectWithMode reconnectMode: ReconnectMode) {
+            Task { @MainActor [weak owner] in owner?.reconnecting(true) }
+        }
+        func room(_ room: Room, didCompleteReconnectWithMode reconnectMode: ReconnectMode) {
+            Task { @MainActor [weak owner] in owner?.reconnecting(false) }
+        }
+        func room(_ room: Room, didUpdateSpeakingParticipants participants: [Participant]) {
+            Task { @MainActor [weak owner] in owner?.peopleChanged() }
+        }
+        func room(_ room: Room, participant: Participant, didUpdateName name: String) {
+            Task { @MainActor [weak owner] in owner?.peopleChanged() }
         }
 
         private func report(_ participant: RemoteParticipant) {

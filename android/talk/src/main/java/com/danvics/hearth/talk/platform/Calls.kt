@@ -26,6 +26,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import com.danvics.hearth.talk.R
 import com.danvics.hearth.talk.app.TalkActivity
+import com.danvics.hearth.talk.call.RingWatch
 import com.danvics.hearth.talk.model.CallInvite
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -40,7 +41,11 @@ import kotlinx.coroutines.flow.asStateFlow
  * headset) is the system's.
  *
  * Calls arrive from the core's call_incoming while the app runs. Ringing
- * a closed app waits on Hearth's call push ([CallPush]).
+ * a closed app waits on Hearth's call push ([CallPush]). A ring stops by
+ * itself after [RingWatch.RING_FOR_MS], and at once on word that the call
+ * was answered or declined on another device or is over: the push's, or
+ * the live stream's while the app runs (the core's ring_stopped), so a
+ * lost push never leaves the phone ringing.
  */
 object Calls {
     private const val TAG = "talk.calls"
@@ -69,6 +74,46 @@ object Calls {
      *  or live; null once it is over (the lock screen rule reads this). */
     private val current = MutableStateFlow<TalkConnection?>(null)
     val connection: StateFlow<TalkConnection?> = current.asStateFlow()
+
+    /** The ring's own end and its stop on word from elsewhere (one ring at a time). */
+    private var rings: RingWatch? = null
+    private fun rings(context: Context): RingWatch {
+        rings?.let { return it }
+        val app = context.applicationContext
+        val main = android.os.Handler(android.os.Looper.getMainLooper())
+        return RingWatch(
+            schedule = { ms, block ->
+                val r = Runnable(block)
+                main.postDelayed(r, ms)
+                { main.removeCallbacks(r) }
+            },
+            stop = { callId -> disconnectRinging(app, callId, DisconnectCause.MISSED) },
+        ).also { rings = it }
+    }
+
+    /** [callId] rings here from now: it stops by itself in time. */
+    internal fun ringing(context: Context, callId: Long) = rings(context).started(callId)
+
+    /**
+     * Word that [callId] stops ringing (a push, or the live stream):
+     * answered elsewhere when [answered], else missed (over, declined on
+     * another device). Nothing when that call does not ring here.
+     */
+    fun ringStopped(context: Context, callId: Long, answered: Boolean) {
+        val ringsHere = current.value?.let { it.callId == callId && it.state == Connection.STATE_RINGING } == true
+        if (!ringsHere) return
+        rings(context).done()
+        disconnectRinging(context, callId, if (answered) DisconnectCause.ANSWERED_ELSEWHERE else DisconnectCause.MISSED)
+    }
+
+    /** The ringing call [callId] goes: its notification and the system's call. */
+    private fun disconnectRinging(context: Context, callId: Long, cause: Int) {
+        stopRinging(context)
+        current.value?.takeIf { it.callId == callId && it.state == Connection.STATE_RINGING }?.let {
+            it.setDisconnected(DisconnectCause(cause))
+            it.destroy()
+        }
+    }
 
     private fun handle(context: Context) = PhoneAccountHandle(ComponentName(context, TalkConnectionService::class.java), ACCOUNT)
 
@@ -203,8 +248,10 @@ object Calls {
         }
     }
 
-    /** The ringing call's notification goes (answered or declined). */
+    /** The ringing call's notification goes (answered or declined), and
+     *  its timer with it. */
     fun stopRinging(context: Context) {
+        rings?.done()
         context.getSystemService(NotificationManager::class.java)?.cancel(RING_ID)
     }
 
@@ -327,7 +374,7 @@ class TalkConnectionService : ConnectionService() {
     override fun onCreateIncomingConnection(account: PhoneAccountHandle?, request: ConnectionRequest): Connection {
         val x = request.extras?.getBundle(TelecomManager.EXTRA_INCOMING_CALL_EXTRAS) ?: request.extras ?: Bundle.EMPTY
         return TalkConnection(applicationContext, x.getLong(Calls.EXTRA_ROOM), x.getLong(Calls.EXTRA_CALL), x.getString(Calls.EXTRA_NAME).orEmpty(), x.getBoolean(Calls.EXTRA_VIDEO))
-            .also { it.setRinging(); Calls.created(it) }
+            .also { it.setRinging(); Calls.created(it); Calls.ringing(applicationContext, it.callId) }
     }
 
     override fun onCreateOutgoingConnectionFailed(account: PhoneAccountHandle?, request: ConnectionRequest?) {
@@ -400,13 +447,8 @@ object CallPush {
         when (p.state) {
             com.danvics.hearth.core.CallPushState.RING ->
                 Calls.incoming(context, CallInvite(p.callId, p.roomId, 0, p.callerName, p.video))
-            com.danvics.hearth.core.CallPushState.ANSWERED, com.danvics.hearth.core.CallPushState.END -> {
-                Calls.stopRinging(context)
-                Calls.connection.value?.takeIf { it.callId == p.callId && it.state == Connection.STATE_RINGING }?.let {
-                    it.setDisconnected(DisconnectCause(if (p.state == com.danvics.hearth.core.CallPushState.END) DisconnectCause.MISSED else DisconnectCause.ANSWERED_ELSEWHERE))
-                    it.destroy()
-                }
-            }
+            com.danvics.hearth.core.CallPushState.ANSWERED, com.danvics.hearth.core.CallPushState.END ->
+                Calls.ringStopped(context, p.callId, answered = p.state == com.danvics.hearth.core.CallPushState.ANSWERED)
         }
         return true
     }

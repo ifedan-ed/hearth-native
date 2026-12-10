@@ -137,6 +137,7 @@
     <string name="camera_on">Camera</string>
     <string name="flip_camera">Flip camera</string>
     <string name="connecting">Connecting…</string>
+    <string name="reconnecting">Reconnecting…</string>
     <string name="call_ended">Call ended</string>
     <string name="incoming_call">Incoming call</string>
     <string name="incoming_video_call">Incoming video call</string>

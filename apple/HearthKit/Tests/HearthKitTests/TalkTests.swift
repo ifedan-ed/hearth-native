@@ -276,6 +276,9 @@ final class FakeMedia: CallMedia {
     func setSpeaker(_ on: Bool) { log.append("speaker \(on)") }
     func switchCamera() async { log.append("switch") }
     func setKey(_ key: [UInt8], index: UInt32) { log.append("key \(index)") }
+    /// What the next sample of received bytes says.
+    var bytes: UInt64? = 0
+    func receivedBytes() async -> UInt64? { bytes }
 }
 
 @MainActor
@@ -298,6 +301,66 @@ struct CallModelTests {
         await call.hangUp()
         #expect(media.log.suffix(5) == ["mic false", "speaker false", "switch", "key 2", "leave"])
         #expect(call.phase == .ended)
+    }
+
+    @Test func reconnectingIsSaidWhileNothingArrivesAndWhileLiveKitMends() async {
+        let media = FakeMedia()
+        var clock = talkNow
+        let call = CallModel(talk: samples(), media: media, roomId: 5, title: "Ada", video: false, now: { clock })
+        await call.start()
+        func at(_ s: TimeInterval, _ bytes: UInt64?) async {
+            clock = talkNow.addingTimeInterval(s)
+            media.bytes = bytes
+            await call.checkMedia()
+        }
+        await at(0, 100)
+        await at(1, 200)
+        await at(3, 200)
+        #expect(!call.reconnecting)
+        await at(3.5, 200)
+        #expect(call.reconnecting, "2.5 s of nothing")
+        await at(4, 260)
+        #expect(!call.reconnecting, "media again")
+        await at(10, nil)
+        await at(20, nil)
+        #expect(!call.reconnecting, "nothing expected: never said")
+        media.changed?(.reconnecting(true))
+        #expect(call.reconnecting)
+        media.changed?(.reconnecting(false))
+        #expect(!call.reconnecting)
+        await call.hangUp()
+        #expect(!call.reconnecting)
+    }
+
+    @Test func aGroupCallKeepsPlacesAndBringsTheSpeakerToTheFirstPage() async {
+        let media = FakeMedia()
+        let call = CallModel(talk: samples(), media: media, roomId: 1, title: "Family", video: false)
+        await call.start()
+        let five = (1...5).map { CallPerson(id: "p\($0)", name: "P\($0)", video: false) }
+        media.changed?(.people(five))
+        #expect(call.people.map(\.id) == ["p1", "p2", "p3", "p4", "p5"])
+        // p5 (page two) speaks: on page one now, in the place of who spoke
+        // longest ago (p2 spoke, the others never: p1, the first of them).
+        let spoke = five.map { p in
+            p.id == "p2" ? CallPerson(id: p.id, name: p.name, video: false, lastSpokeAt: talkNow)
+                : p.id == "p5" ? CallPerson(id: p.id, name: p.name, video: false, speaking: true, lastSpokeAt: talkNow.addingTimeInterval(9))
+                : p
+        }
+        media.changed?(.people(spoke))
+        #expect(call.people.map(\.id) == ["p5", "p2", "p3", "p4", "p1"])
+        #expect(CallGrid.pages(call.people).map { $0.map(\.id) } == [["p5", "p2", "p3", "p4"], ["p1"]])
+        // Someone leaves, someone comes: the rest keep their places.
+        media.changed?(.people(spoke.filter { $0.id != "p3" } + [CallPerson(id: "p6", name: "P6", video: true)]))
+        #expect(call.people.map(\.id) == ["p5", "p2", "p4", "p1", "p6"])
+    }
+
+    @Test func mediaStandsStillAfterTwoAndAHalfSeconds() {
+        var s = StallWatch()
+        let t = { (x: TimeInterval) in talkNow.addingTimeInterval(x) }
+        #expect(!s.sample(100, at: t(0)) && !s.sample(100, at: t(2.4)))
+        #expect(s.sample(100, at: t(2.5)))
+        #expect(!s.sample(101, at: t(2.6)) && !s.sample(nil, at: t(9)) && !s.sample(101, at: t(9.5)))
+        #expect(!s.sample(101, at: t(11.9)) && s.sample(101, at: t(12)))
     }
 
     @Test func theCallEndingForEveryoneEndsIt() async {
@@ -371,6 +434,34 @@ struct TalkAppModelTests {
         #expect(model.incoming?.callId == 40 && rang.count == 1)
         model.pushed(PushedCall(roomId: 5, callId: 40, callerName: "Ada Okafor", video: true, state: .answered))
         #expect(model.incoming == nil && ended == [40])
+    }
+
+    @Test func aRingStopsOnTheLiveStreamsWordAndByItself() async throws {
+        let core = FakeCore()
+        core.kept = account()
+        let talk = samples()
+        let model = app(core, talk)
+        var ended: [Int64] = []
+        model.onRingEnded = { ended.append($0) }
+        // Answered on another device: the live stream says so (a lost
+        // push then changes nothing).
+        talk.events.yield(.callIncoming(IncomingCall(callId: 51, roomId: 5, callerId: 11, callerName: "Ada Okafor", video: false)))
+        try await until { model.incoming != nil }
+        talk.events.yield(.ringStopped(roomId: 5, callId: 51))
+        try await until { model.incoming == nil }
+        #expect(ended == [51])
+        // Nobody stops it: it ends by itself after ringFor (45 s; short here).
+        model.ringFor = .milliseconds(200)
+        model.pushed(PushedCall(roomId: 1, callId: 52, callerName: "Mum", video: false, state: .ring))
+        #expect(model.incoming?.callId == 52)
+        try await until { model.incoming == nil }
+        #expect(ended == [51, 52])
+        // Answered here: the timer goes with the ring.
+        model.pushed(PushedCall(roomId: 1, callId: 53, callerName: "Mum", video: false, state: .ring))
+        await model.answer(media: FakeMedia())
+        try await Task.sleep(for: .milliseconds(400))
+        #expect(ended == [51, 52])
+        #expect(model.call != nil)
     }
 
     @Test func aCallComingInIsToldAndCanBeAnswered() async throws {

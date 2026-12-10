@@ -153,6 +153,9 @@ public enum TalkEvent: Sendable, Equatable {
     case typing(roomId: Int64, names: [String])
     case callIncoming(IncomingCall)
     case callChanged(roomId: Int64, callId: Int64, active: Bool)
+    /// A call stops ringing on this device: over, or answered or
+    /// declined on another device of the person.
+    case ringStopped(roomId: Int64, callId: Int64)
     /// A call's media key changed (someone left: the key turns).
     case callKey(callId: Int64, key: [UInt8], keyIndex: UInt32)
     case keyState(KeyState)

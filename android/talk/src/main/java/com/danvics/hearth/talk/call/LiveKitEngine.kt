@@ -31,6 +31,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
+import livekit.org.webrtc.RTCStatsReport
+import kotlin.coroutines.resume
 
 /**
  * A call over LiveKit (Hearth's calls are LiveKit rooms; docs/plans/
@@ -64,6 +68,12 @@ class LiveKitEngine(context: Context) : CallEngine, CallVideo {
     private val local = MutableStateFlow<LocalVideoTrack?>(null)
     private val hasRemote = MutableStateFlow(false)
     override val remoteVideo: StateFlow<Boolean> = hasRemote.asStateFlow()
+    private val others = MutableStateFlow<List<CallPerson>>(emptyList())
+    override val people: StateFlow<List<CallPerson>> = others.asStateFlow()
+    /** Each other person's camera by LiveKit identity (the grid's tiles). */
+    private val cameras = MutableStateFlow<Map<String, VideoTrack>>(emptyMap())
+    private val mending = MutableStateFlow(false)
+    override val reconnecting: StateFlow<Boolean> = mending.asStateFlow()
 
     /** Set by the screen's owner: told when the speaker should change
      *  (the Connection's audio route). */
@@ -78,11 +88,18 @@ class LiveKitEngine(context: Context) : CallEngine, CallVideo {
         scope.launch {
             room.events.collect { e ->
                 when (e) {
-                    is RoomEvent.TrackSubscribed, is RoomEvent.TrackUnsubscribed, is RoomEvent.ParticipantDisconnected -> findRemote()
+                    is RoomEvent.TrackSubscribed, is RoomEvent.TrackUnsubscribed, is RoomEvent.ParticipantDisconnected,
+                    is RoomEvent.ParticipantConnected, is RoomEvent.TrackMuted, is RoomEvent.TrackUnmuted,
+                    is RoomEvent.ActiveSpeakersChanged, is RoomEvent.ParticipantNameChanged -> findRemote()
+                    is RoomEvent.Reconnecting -> mending.value = true
+                    is RoomEvent.Reconnected -> mending.value = false
                     // LiveKit mends a broken connection itself and says
                     // Disconnected only when it gave up (or the room
                     // closed, or the person joined elsewhere).
-                    is RoomEvent.Disconnected -> if (!leaving) onLost()
+                    is RoomEvent.Disconnected -> {
+                        mending.value = false
+                        if (!leaving) onLost()
+                    }
                     else -> Unit
                 }
             }
@@ -93,13 +110,42 @@ class LiveKitEngine(context: Context) : CallEngine, CallVideo {
         findRemote()
     }
 
-    /** The first remote participant's camera, if one is coming. */
+    /** Everyone else and their cameras; the first camera coming is the
+     *  one a call of two shows full screen. */
     private fun findRemote() {
-        val track = room.remoteParticipants.values.firstNotNullOfOrNull { p ->
-            p.videoTrackPublications.firstOrNull { (pub, _) -> pub.source == Track.Source.CAMERA }?.second as? VideoTrack
+        val camera = { p: io.livekit.android.room.participant.Participant ->
+            p.videoTrackPublications.firstOrNull { (pub, _) -> pub.source == Track.Source.CAMERA && !pub.muted }?.second as? VideoTrack
         }
+        val list = room.remoteParticipants.values.toList()
+        cameras.value = list.mapNotNull { p -> camera(p)?.let { (p.identity?.value ?: "") to it } }.toMap()
+        others.value = list.map { p ->
+            val id = p.identity?.value ?: ""
+            CallPerson(id, p.name?.takeIf { it.isNotBlank() } ?: id, id in cameras.value, p.isSpeaking, p.lastSpokeAt)
+        }
+        val track = list.firstNotNullOfOrNull(camera)
         remote.value = track
         hasRemote.value = track != null
+    }
+
+    /**
+     * What came in so far: the bytes of both of LiveKit's connections
+     * (the others' media, and the server's reports on what this phone
+     * sends), so the others' network failing is not taken for this
+     * phone's. Null while nothing is expected: nobody else, or nobody
+     * sending and nothing sent.
+     */
+    override suspend fun receivedBytes(): Long? {
+        val others = room.remoteParticipants.values
+        if (others.isEmpty()) return null
+        val sending = others.any { p -> p.trackPublications.values.any { it.subscribed && !it.muted } }
+        if (!sending && !room.localParticipant.isMicrophoneEnabled) return null
+        suspend fun bytesOf(get: (livekit.org.webrtc.RTCStatsCollectorCallback) -> Unit): Long =
+            withTimeoutOrNull(1_000) {
+                suspendCancellableCoroutine<RTCStatsReport> { c -> get { r -> if (c.isActive) c.resume(r) } }
+            }?.statsMap?.values?.sumOf { s ->
+                if (s.type == "transport" || s.type == "inbound-rtp") (s.members["bytesReceived"] as? Number)?.toLong() ?: 0L else 0L
+            } ?: 0L
+        return bytesOf(room::getSubscriberRTCStats) + bytesOf(room::getPublisherRTCStats)
     }
 
     private suspend fun setCameraNow(on: Boolean) {
@@ -138,6 +184,12 @@ class LiveKitEngine(context: Context) : CallEngine, CallVideo {
     override fun Remote(modifier: Modifier) {
         val track by remote.collectAsState()
         track?.let { Renderer(it, modifier) }
+    }
+
+    @Composable
+    override fun Person(id: String, modifier: Modifier) {
+        val all by cameras.collectAsState()
+        all[id]?.let { Renderer(it, modifier) }
     }
 
     @Composable

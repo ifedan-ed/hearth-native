@@ -293,6 +293,9 @@ public final class CoreTalk: TalkService, @unchecked Sendable {
         func callChanged(roomId: Int64, callId: Int64, active: Bool) {
             events.yield(.callChanged(roomId: roomId, callId: callId, active: active))
         }
+        func ringStopped(roomId: Int64, callId: Int64) {
+            events.yield(.ringStopped(roomId: roomId, callId: callId))
+        }
         func callKey(callId: Int64, key: Data, keyIndex: UInt32) {
             events.yield(.callKey(callId: callId, key: Array(key), keyIndex: keyIndex))
         }

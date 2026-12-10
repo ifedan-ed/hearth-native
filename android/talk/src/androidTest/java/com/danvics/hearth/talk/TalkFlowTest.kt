@@ -2,6 +2,7 @@ package com.danvics.hearth.talk
 
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -125,6 +126,32 @@ class TalkFlowTest {
             compose.until("new-chat")
             compose.until("person:Ada Okafor")
             Shots.shot("new-chat")
+        } }
+    }
+
+    /**
+     * A group's call: the others in a grid of pages of four, whoever
+     * speaks on the first page (the sample's fifth person, who speaks,
+     * takes the place of one who has not), the rest a swipe away.
+     */
+    @Test
+    fun groupCallGrid() {
+        Shots.samples().use { Shots.guard("groupCallGrid") {
+            compose.until("pinned:Family")
+            compose.onNodeWithTag("pinned:Family").performClick()
+            compose.until("chat")
+            compose.onNodeWithTag("video-call").performClick()
+            compose.until("call-grid")
+            compose.until("call-tile-s5")
+            compose.onNodeWithTag("call-tile-s5").assertIsDisplayed()
+            compose.until("call-pages")
+            Shots.shot("call-group")
+            compose.onNodeWithTag("call-grid").performTouchInput { swipeLeft() }
+            compose.until("call-tile-s2")
+            compose.waitUntil(5_000) { runCatching { compose.onNodeWithTag("call-tile-s2").assertIsDisplayed() }.isSuccess }
+            Shots.shot("call-group-page-two")
+            compose.onNodeWithTag("call-end").performClick()
+            compose.until("chat")
         } }
     }
 }
