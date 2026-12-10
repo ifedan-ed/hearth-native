@@ -14,7 +14,10 @@ name: The bell follows Hearth (iPhone)
       STEP: reset
 - launchApp
 # Signed in already by an earlier flow of the run, or the Server screen:
-# the stand-in's address, as a person types theirs, then demo.
+# the stand-in's address, as a person types theirs, then demo. An earlier
+# flow that stopped part way may have left the address kept (the sign-in
+# fields then show at once) or typed into a field: each field is emptied
+# before it is typed into.
 - extendedWaitUntil:
     visible:
       id: "signin.server|home"
@@ -23,9 +26,12 @@ name: The bell follows Hearth (iPhone)
     when:
       visible:
         id: signin.server
+      notVisible:
+        id: signin.login
     commands:
       - tapOn:
           id: signin.server
+      - eraseText
       - inputText: ${ORIGIN}
       - tapOn:
           id: signin.server.continue
@@ -33,16 +39,22 @@ name: The bell follows Hearth (iPhone)
           visible:
             id: signin.login
           timeout: 30000
+- runFlow:
+    when:
+      visible:
+        id: signin.login
+    commands:
       - tapOn:
           id: signin.login
+      - eraseText
       - inputText: demo
       - tapOn:
           id: signin.password
+      - eraseText
       - inputText: demo
-      # The keyboard covers Sign in on a phone.
-      - hideKeyboard
-      - tapOn:
-          id: signin.submit
+      # The password's Go signs in (the keyboard covers Sign in on a
+      # phone, and Maestro cannot always hide the password's keyboard).
+      - pressKey: Enter
 - extendedWaitUntil:
     visible:
       id: home

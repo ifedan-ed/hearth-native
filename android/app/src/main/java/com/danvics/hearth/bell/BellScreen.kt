@@ -36,6 +36,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -151,24 +152,29 @@ private fun BellMenu(state: BellState, model: BellModel) {
 /**
  * One notification: a dot while unread, its line, when. Swiped towards
  * the start it is deleted (the row goes with the swipe); towards the end
- * it is marked read and stays.
+ * it is marked read and springs back.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun BellRow(item: AppNotification, onOpen: () -> Unit, onRead: () -> Unit, onDelete: () -> Unit, modifier: Modifier = Modifier) {
-    val swipe = rememberSwipeToDismissBoxState(confirmValueChange = { v ->
-        when (v) {
-            SwipeToDismissBoxValue.EndToStart -> {
-                onDelete()
-                true
-            }
+    val swipe = rememberSwipeToDismissBoxState()
+    // The row's actions as they are now (the effect below outlives this
+    // composition).
+    val read by rememberUpdatedState(onRead)
+    val delete by rememberUpdatedState(onDelete)
+    // Once per swipe that went past the threshold (keyed on where it
+    // settled, as Files' rows: the box's own onDismiss runs again on every
+    // recomposition while the row is swiped away). A deleted row leaves
+    // with the list; a read one comes back in place, its dot gone.
+    LaunchedEffect(swipe.settledValue) {
+        when (swipe.settledValue) {
+            SwipeToDismissBoxValue.EndToStart -> delete()
             SwipeToDismissBoxValue.StartToEnd -> {
-                onRead()
-                false
+                read()
+                swipe.snapTo(SwipeToDismissBoxValue.Settled)
             }
-            SwipeToDismissBoxValue.Settled -> true
+            SwipeToDismissBoxValue.Settled -> Unit
         }
-    })
+    }
     SwipeToDismissBox(
         swipe,
         backgroundContent = {
