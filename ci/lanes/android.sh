@@ -517,6 +517,7 @@ talk_scroll() {
   local size sw sh
   size=$(adb shell wm size | tr -d '\r' | sed -n 's/.*: \([0-9]*\)x\([0-9]*\)$/\1 \2/p' | tail -1)
   read -r sw sh <<<"$size"
+  mkdir -p "$shots"
   if ! tap "Kemi Alabi"; then failed+=("talk-long-$name"); adb install -r -d "$talk_apks/debug/talk-debug.apk" >/dev/null; return 0; fi
   sleep 4
   adb exec-out screencap -p > "$shots/talk-$name-long-open.png"
