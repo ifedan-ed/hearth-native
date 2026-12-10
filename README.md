@@ -639,8 +639,12 @@ docs/design.md (Hearth Talk) has the look.
 - Calls: LiveKit, end-to-end encrypted with the call's key from the core,
   in the system's own call handling (a self-managed ConnectionService:
   the full-screen incoming call, headsets, the audio route); the other
-  person full screen, one's own camera in the corner, microphone,
-  speaker, camera and end.
+  person full screen, or in a group's call the others in a grid of four
+  a page (whoever speaks on the first), one's own camera in the corner,
+  microphone, speaker, camera and end; Reconnecting while the connection
+  is mended or nothing has come in for a few seconds. A ring stops after
+  45 s, or at once when the call is answered or declined on another
+  device or is over (the push, or the live stream while the app runs).
   Over the lock screen the app shows only for a call, ringing (the
   caller, Answer, Decline) or live, and only the call: chats and
   settings wait for the unlock. Only the ringing call's own Answer
@@ -1022,7 +1026,12 @@ and sign-in screens. The apps share no group: Talk's settings and data
   the system's Files picker).
 - Calls: audio and video over LiveKit (2.20.1), end-to-end encrypted with
   the call's key, shown as the phone's own calls (CallKit) with
-  mute, speaker, video and switch camera. Calls ring a closed app: the
+  mute, speaker, video and switch camera; a group's call shows the others
+  in a grid of four a page (whoever speaks on the first); Reconnecting
+  while the connection is mended or nothing has come in for a few
+  seconds. A ring stops after 45 s, or at once when the call is answered
+  or declined on another device or is over (the push, or the live
+  stream while the app runs). Calls ring a closed app: the
   VoIP token goes to Hearth after each sign-in (register_push, with the
   build's APNs environment), and each VoIP push, read by the core
   (call_push), is reported to CallKit at once.
