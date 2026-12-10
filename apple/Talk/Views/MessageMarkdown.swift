@@ -208,7 +208,10 @@ private struct CodeBlock: View {
         HStack(alignment: .top, spacing: 0) {
             ViewThatFits(in: .horizontal) {
                 code
+                // As tall as the code: a scroll view takes all the height
+                // it is offered, and the column measures with no limit.
                 ScrollView(.horizontal, showsIndicators: false) { code }
+                    .fixedSize(horizontal: false, vertical: true)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             Button {
@@ -258,7 +261,9 @@ private struct TableBlock: View {
     var body: some View {
         ViewThatFits(in: .horizontal) {
             grid
+            // As tall as the table (see CodeBlock).
             ScrollView(.horizontal, showsIndicators: false) { grid }
+                .fixedSize(horizontal: false, vertical: true)
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("table")
