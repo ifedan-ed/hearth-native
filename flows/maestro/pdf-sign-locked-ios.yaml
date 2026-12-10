@@ -36,7 +36,8 @@ name: Locked form signed in its field (iPhone)
 - pressKey: Enter
 - extendedWaitUntil:
     visible:
-      id: home
+      # Home, or the offer after sign-in over it.
+      id: "home|offer.notnow"
     timeout: 30000
 # The offers after sign-in (contacts and calendars), and the system's
 # notifications question, when they come.

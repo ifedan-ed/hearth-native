@@ -199,7 +199,12 @@ final class HearthUITests: XCTestCase {
         wait("home")
         tap("bell.open")
         wait("bell.item.3")
+        // At the largest text sizes the oldest is below the sheet's fold
+        // (the list makes its rows as they scroll in): looked for there,
+        // then back to the top.
+        for _ in 0..<3 where !element("bell.item.1").exists { app.swipeUp() }
         XCTAssertTrue(element("bell.item.2").exists && element("bell.item.1").exists, "Hearth's three are not listed")
+        for _ in 0..<3 where !(element("bell.item.3").exists && element("bell.item.3").isHittable) { app.swipeDown() }
         shot("bell", "01-three")
 
         // On the web: 2 deleted, 1 read. The open list follows by itself.
