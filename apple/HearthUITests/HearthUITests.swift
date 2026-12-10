@@ -1086,6 +1086,55 @@ final class HearthUITests: XCTestCase {
         #endif
     }
 
+    /// Attach's Take photo and Scan document, the camera and the document
+    /// camera stood in (HEARTH_TEST_CAMERA, HEARTH_TEST_SCAN): a photo and
+    /// a scan's two pages come in as pictures beside the field, and the
+    /// question carries them (its turn shows the three).
+    func testCopilotCamera() throws {
+        try requireStandin()
+        #if os(macOS)
+        throw XCTSkip("the camera and the document camera are iPhone and iPad's")
+        #else
+        continueAfterFailure = true
+        app = XCUIApplication()
+        app.launchEnvironment["HEARTH_TEST_CAMERA"] = "1"
+        app.launchEnvironment["HEARTH_TEST_SCAN"] = "1"
+        launchPrepared(reset: true)
+        signIn("demo", "demo")
+        wait("home")
+        tap("copilot.open")
+        wait("copilot.field")
+        tap("copilot.attach")
+        wait("copilot.attach.camera")
+        XCTAssertTrue(element("copilot.attach.scan").exists, "Attach has no Scan document")
+        shot("copilot-camera", "01-attach")
+        choose("copilot.attach.camera", "Take photo")
+        let chips = { (prefix: String) in
+            self.app.descendants(matching: .any)
+                .matching(NSPredicate(format: "identifier BEGINSWITH %@", "copilot.attached.\(prefix)")).count
+        }
+        XCTAssertTrue(poll(seconds: 20) { chips("Photo ") == 1 }, "the photo taken was not attached")
+        shot("copilot-camera", "02-photo")
+        tap("copilot.attach")
+        choose("copilot.attach.scan", "Scan document")
+        XCTAssertTrue(poll(seconds: 20) { chips("Scan ") == 2 }, "the scan's two pages were not attached")
+        shot("copilot-camera", "03-scan")
+        let field = element("copilot.field")
+        field.tap()
+        field.typeText("What is in these?")
+        tap("copilot.send")
+        // The question's pictures, each a button named by its file; the
+        // chips beside the field are gone.
+        wait("copilot.attached", timeout: 30)
+        XCTAssertTrue(poll(seconds: 10) { chips("") == 0 }, "the pictures stayed beside the field after Send")
+        XCTAssertTrue(poll(seconds: 10) {
+            self.app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Photo ' OR label BEGINSWITH 'Scan '")).count == 3
+        }, "the question does not show the photo and the scan's pages")
+        wait("copilot.answer", timeout: 90)
+        shot("copilot-camera", "04-sent")
+        #endif
+    }
+
     /// The long answer as selectable text keeps its link: a tap opens its
     /// folder in Files, over which the Copilot closes. Then a chat of
     /// three long answers is scrolled up and down, the scrolling measured

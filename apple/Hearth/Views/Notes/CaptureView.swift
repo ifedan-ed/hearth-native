@@ -122,7 +122,7 @@ struct CaptureView: View {
             }
             #endif
             #if os(iOS)
-            if full && UIImagePickerController.isSourceTypeAvailable(.camera) {
+            if full && CameraPicker.supported {
                 Button { camera = true } label: { Image("ic_camera").accessibilityLabel("Take photo") }
                     .accessibilityIdentifier("capture.camera")
             }
