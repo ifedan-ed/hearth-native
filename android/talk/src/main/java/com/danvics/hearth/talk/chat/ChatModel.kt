@@ -324,9 +324,15 @@ class ChatModel(
         val messages = talk.messages(roomId, null, window)
         val pins = talk.pins(roomId)
         state.update {
+            // A line that is the same as before keeps its object: its words
+            // stay read (Bubble.blocks) and the column sees it unchanged,
+            // so an older page drawn in redraws none of the lines shown.
+            val before = it.items.associateBy(ChatItem::id)
+            val items = fold(messages, times, group = room?.kind == com.danvics.hearth.talk.model.RoomKind.Group)
+                .map { line -> before[line.id]?.takeIf { old -> old == line } ?: line }
             it.copy(
                 room = room,
-                items = fold(messages, times, group = room?.kind == com.danvics.hearth.talk.model.RoomKind.Group),
+                items = items,
                 pins = pins,
                 pinShown = if (it.pinShown < pins.size) it.pinShown else 0,
                 // An open thread's root follows its changes (its count).
