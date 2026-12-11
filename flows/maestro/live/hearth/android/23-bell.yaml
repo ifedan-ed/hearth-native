@@ -39,8 +39,8 @@ appId: com.danvics.hearth
     timeout: 15000
 - takeScreenshot: 02-deleted-on-the-web
 - swipe:
-    start: "88%, 87%"
-    end: "12%, 87%"
+    from: ".*Bell two ${RUN}.*"
+    direction: LEFT
     duration: 400
 - extendedWaitUntil:
     notVisible: ".*Bell two ${RUN}.*"

@@ -12,20 +12,16 @@ appId: com.danvics.hearth
 - assertVisible: "Quick capture"
 - takeScreenshot: 01-new-sheet
 - tapOn: "New text file"
+# The editor (its tags are not ids here): Text.txt in the bar, typed
+# into, then the bar's tick.
 - extendedWaitUntil:
-    visible:
-      id: "text-editor"
+    visible: "Text.txt"
     timeout: 20000
-- tapOn:
-    id: "text-editor"
 - inputText: "Walk list"
 - takeScreenshot: 02-text-editor
 - tapOn:
-    id: "text-editor-done"
-- extendedWaitUntil:
-    visible:
-      id: "text-viewer-edit"
-    timeout: 20000
+    point: "93%,9%"
+- waitForAnimationToEnd
 - takeScreenshot: 03-text-saved
 - runScript:
     file: ../../api.js
@@ -33,8 +29,7 @@ appId: com.danvics.hearth
       CHECK: file-says
       FILE: "/Walk/Text.txt"
       TEXT: "Walk list"
-- tapOn:
-    id: "text-viewer-close"
+- back
 - extendedWaitUntil:
     visible:
       id: "row:Text.txt"
@@ -44,10 +39,7 @@ appId: com.danvics.hearth
 - tapOn:
     id: "plus"
 - tapOn: "New note"
-- extendedWaitUntil:
-    visible:
-      id: "note-editor"
-    timeout: 20000
+- waitForAnimationToEnd
 - takeScreenshot: 05-new-note
 - back
 # Quick capture.
