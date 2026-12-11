@@ -71,7 +71,8 @@ fun CallScreen(model: CallModel, video: CallVideo, pictureKey: String?, picture:
     LaunchedEffect(ui.phase) { if (ui.phase is CallPhase.Ended) onEnded() }
     Box(Modifier.fillMaxSize().background(Color(0xFF101214)).testTag("call")) {
         if (ui.people.size >= 2) {
-            Grid(ui.people, video)
+            // Under the self view when the camera is on, so it covers no one.
+            Grid(ui.people, video, top = if (ui.camera) 196.dp else 84.dp)
         } else if (remote && ui.video) {
             video.Remote(Modifier.fillMaxSize())
         } else {
@@ -134,17 +135,18 @@ fun CallScreen(model: CallModel, video: CallVideo, pictureKey: String?, picture:
  * has a white ring.
  */
 @Composable
-private fun Grid(people: List<CallPerson>, video: CallVideo) {
+private fun Grid(people: List<CallPerson>, video: CallVideo, top: androidx.compose.ui.unit.Dp) {
     val pages = CallGrid.pages(people)
     val pager = rememberPagerState { pages.size }
-    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(top = 84.dp, bottom = 132.dp).testTag("call-grid")) {
+    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(top = top, bottom = 132.dp).testTag("call-grid")) {
         HorizontalPager(pager, Modifier.weight(1f).fillMaxWidth()) { page ->
             val on = pages[page]
             Column(Modifier.fillMaxSize().padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                for (row in on.chunked(2)) {
+                // Always two by two: a page with fewer keeps the tiles' size.
+                for (row in on.chunked(2) + List(2 - (on.size + 1) / 2) { emptyList<CallPerson>() }) {
                     Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         for (p in row) Tile(p, video, Modifier.weight(1f).fillMaxHeight())
-                        if (row.size == 1 && on.size > 1) Box(Modifier.weight(1f))
+                        repeat(2 - row.size) { Box(Modifier.weight(1f)) }
                     }
                 }
             }
