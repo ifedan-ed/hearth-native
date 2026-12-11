@@ -294,3 +294,28 @@ public struct LibraryFormat: Sendable {
             .day().month(.abbreviated).year())
     }
 }
+
+/// Where a Library file opens, decided in one place for the shelf and
+/// Continue reading: an EPUB in the app's own reader, a PDF on the PDF
+/// screen, and a kind this build has no reader of its own for (an
+/// audiobook, since Hearth's Library plays them) in Hearth's web reader,
+/// which opens every kind the Library holds.
+public enum BookOpening: Equatable, Sendable {
+    case reader
+    case pdf
+    case web(path: String)
+
+    /// Where a file of `kind` opens.
+    public static func of(_ kind: BookKind, fileId: Int64) -> BookOpening {
+        switch kind {
+        case .epub: .reader
+        case .pdf: .pdf
+        case .other: .web(path: "/reader/\(fileId)")
+        }
+    }
+}
+
+extension LibraryBook {
+    /// Where this file opens.
+    public var opening: BookOpening { .of(kind, fileId: fileId) }
+}

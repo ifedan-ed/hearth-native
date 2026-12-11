@@ -17,12 +17,30 @@ import SwiftUI
 enum BookOpener {
     /// Opens a Library file.
     static func open(_ book: LibraryBook, app: AppModel) async {
-        switch book.kind {
-        case .epub: await openBook(fileId: book.fileId, title: book.title, app: app)
+        switch book.opening {
+        case .reader: await openBook(fileId: book.fileId, title: book.title, app: app)
         case .pdf: await PdfOpener.open(fileId: book.fileId, title: book.title, folder: parent(of: book.path), app: app)
-        // A kind this build has no reader of its own for (an audiobook):
-        // Hearth's web reader opens every kind Hearth's Library holds.
-        case .other: await app.openWeb("/reader/\(book.fileId)", title: book.title)
+        case .web(let path): await app.openWeb(path, title: book.title)
+        }
+    }
+
+    /// Opens a link to a Library file (/reader/<id>): its kind from the
+    /// shelf, else from Hearth's reader, so a file with no reader here (an
+    /// audiobook) opens Hearth's web reader rather than the EPUB reader.
+    static func openLink(fileId: Int64, app: AppModel) async {
+        let kind: BookKind
+        if let known = app.library?.books.first(where: { $0.fileId == fileId }) {
+            kind = known.kind
+        } else if let opened = try? await app.core.readerOpen(fileId: fileId) {
+            kind = opened.kind
+        } else {
+            // Not readable from here now: the reader says why.
+            kind = .epub
+        }
+        switch BookOpening.of(kind, fileId: fileId) {
+        case .reader: await openBook(fileId: fileId, title: "", app: app)
+        case .pdf: await PdfOpener.open(fileId: fileId, title: "", app: app)
+        case .web(let path): await app.openWeb(path)
         }
     }
 

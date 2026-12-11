@@ -35,6 +35,16 @@ class LibraryModelTest {
 
     private suspend fun <T> onMain(block: () -> T): T = withContext(Dispatchers.Main) { block() }
 
+    /** An EPUB opens in the app's reader, a PDF on the PDF screen, and an
+     *  audiobook (a kind with no reader here) in Hearth's web reader: it
+     *  opened on the PDF screen. */
+    @Test
+    fun eachKindOpensWhereItCanBeRead() {
+        assertEquals(BookOpening.Reader, BookOpening.of(book("Harbour Lights", id = 60)))
+        assertEquals(BookOpening.Pdf, BookOpening.of(book("Field Guide", kind = BookKind.PDF, id = 61)))
+        assertEquals(BookOpening.Web("/reader/63"), BookOpening.of(book("Tale", kind = BookKind.OTHER, id = 63)))
+    }
+
     @Test
     fun shelfContinueShelvesAndActions() = runBlocking {
         StandIn().use { s ->

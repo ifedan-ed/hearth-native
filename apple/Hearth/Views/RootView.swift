@@ -229,7 +229,7 @@ struct SignedInView: View {
             .onChange(of: app.route, initial: true) {
                 guard case .book(let id) = app.route else { return }
                 app.routeOpened()
-                Task { await BookOpener.openBook(fileId: id, title: "", app: app) }
+                Task { await BookOpener.openLink(fileId: id, app: app) }
             }
             // Signed out: the web session goes with the app's.
             .onDisappear {
