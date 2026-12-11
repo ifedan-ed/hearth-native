@@ -141,7 +141,9 @@ final class TalkUITests: XCTestCase {
         let copy = element("code.copy")
         reveal(copy, down: true)
         XCTAssertEqual(copy.label, "Copy code")
-        copy.tap()
+        // Where it shows clear of the bars (at the largest text it can
+        // stand under the title after the scrolling).
+        inView(copy).tap()
         XCTAssertTrue(app.buttons["Copied"].waitForExistence(timeout: 3), "Copy code says it copied")
         XCTAssertTrue(app.buttons["Copy code"].waitForExistence(timeout: 5), "and is Copy code again")
         // The table's message (w9): at the largest text its table is wider
