@@ -58,6 +58,11 @@ if [ -n "$sim" ]; then
   # (it shares one, five and two): the icon and five copies of other
   # sizes, so no two are the same picture.
   pics=$(mktemp -d)
+  # A film first (older than the pictures, so the photo tests' newest
+  # are still pictures), for testShareAVideoAndAPhotoToFiles: several
+  # upload chunks, as a phone's are.
+  swift "$root/ci/apple/make-video.swift" "$pics/share-video.mov" &&
+    xcrun simctl addmedia "$udid" "$pics/share-video.mov"
   for px in 900 800 700 600 500; do
     sips -z "$px" "$px" "$root/apple/Hearth/Assets.xcassets/AppIcon.appiconset/icon-1024.png" --out "$pics/share-$px.png" >/dev/null
   done

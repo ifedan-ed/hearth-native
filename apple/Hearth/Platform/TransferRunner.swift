@@ -28,30 +28,34 @@ final class TransferRunner {
     private var loop: Task<Void, Never>?
     private let log = Logger(subsystem: "com.danvics.hearth", category: "transfers")
     /// Test builds: every transfer through the background session
-    /// (HEARTH_TEST_TRANSFERS=background), for its budget.
+    /// (HEARTH_TEST_TRANSFERS=background, for its budget; stall-once, whose
+    /// first upload task the session never starts: testStalledUploadRecovers).
     let backgroundOnly: Bool
 
     init(core: any HearthProtocol, group: String?) {
         self.core = core
-        session = BackgroundTransfers(identifier: BackgroundTransfers.appSession)
+        session = BackgroundTransfers.named(BackgroundTransfers.appSession)
         pump = StepPump(core: core, sender: session)
         session.attach(pump)
-        shareSession = BackgroundTransfers(identifier: BackgroundTransfers.shareSession, group: group)
+        shareSession = BackgroundTransfers.named(BackgroundTransfers.shareSession, group: group)
         shareSession.attach(StepPump(core: core, sender: shareSession))
         #if HEARTH_TEST_SEAMS
-        backgroundOnly = ProcessInfo.processInfo.environment["HEARTH_TEST_TRANSFERS"] == "background"
+        backgroundOnly = ["background", "stall-once"].contains(ProcessInfo.processInfo.environment["HEARTH_TEST_TRANSFERS"] ?? "")
         #else
         backgroundOnly = false
         #endif
     }
 
-    /// Signed in and the app in front: steps the session lost go back,
-    /// then the core sends until there is nothing left, looking again
-    /// every few seconds (a new upload, the network back).
+    /// Signed in and the app in front (at launch too): steps the sessions
+    /// lost or have not started go back to the core (StepPump.reconcile:
+    /// an upload handed over while the app was behind is never left at
+    /// nought waiting for the system), then the core sends until there
+    /// is nothing left, looking again every few seconds (a new upload,
+    /// the network back).
     func foreground() {
         guard loop == nil else { return }
-        loop = Task { [core, pump, backgroundOnly, log] in
-            await pump.reconcile()
+        loop = Task { [core, pump, shareSession, backgroundOnly, log] in
+            await pump.reconcile(alongside: [shareSession])
             // A catch-up (changes made offline sent, kept folders checked)
             // at the start, after Hearth was out of reach, and every few
             // minutes; transfers alone in between.

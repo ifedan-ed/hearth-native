@@ -251,8 +251,11 @@ struct ShareSheet: View {
                 phase = .failed(CoreErrors.message(error))
                 return
             }
-            let session = BackgroundTransfers(identifier: BackgroundTransfers.shareSession,
-                                              group: (try? LaunchSettings.read())?.appGroup)
+            // The process's one session of that identifier: the
+            // extension's process is kept for the next share, and a
+            // second session of one identifier is not run.
+            let session = BackgroundTransfers.named(BackgroundTransfers.shareSession,
+                                                    group: (try? LaunchSettings.read())?.appGroup)
             let pump = StepPump(core: core, sender: session)
             session.attach(pump)
             await pump.pump()

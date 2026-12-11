@@ -2063,6 +2063,85 @@ final class HearthUITests: XCTestCase {
         #endif
     }
 
+    /// A film and a photo from Photos to Files (Maintainer's 20.8 MB upload
+    /// stuck at nought under a made-up name, 2026-12-11): both reach
+    /// Hearth whole once the app is opened, the film in several chunks,
+    /// and neither is named by a UUID (Photos' name, else "Video <date>").
+    /// ui-tests.sh puts the film in Photos (ci/apple/make-video.swift).
+    func testShareAVideoAndAPhotoToFiles() throws {
+        try requireStandin()
+        #if os(macOS)
+        throw XCTSkip("the share extension is iPhone and iPad's")
+        #else
+        launch(reset: true)
+        signIn("demo", "demo")
+        files()
+        app.terminate()
+        let before = Set(listed("/"))
+        let photos = XCUIApplication(bundleIdentifier: "com.apple.mobileslideshow")
+        shareVideoAndPhoto(from: photos)
+        XCTAssertTrue(inShare("share.files", photos).waitForExistence(timeout: 60), "the sheet did not start on Files")
+        XCTAssertEqual(shareCount("share.item", photos), 2, "the film and the photo in the sheet")
+        inShare("share.folder", photos).tap()
+        XCTAssertTrue(inShare("share.folder.choose", photos).waitForExistence(timeout: 10))
+        inShare("share.folder.choose", photos).tap()
+        XCTAssertTrue(inShare("share.files", photos).waitForExistence(timeout: 10))
+        shot("share", "09-video-and-photo")
+        inShare("share.save", photos).tap()
+        XCTAssertTrue(seenInShare("share.done", photos, timeout: 30, shotAs: "10-uploading-video"), "no outcome after Save")
+        XCTAssertTrue(inShare("share.files", photos).waitForNonExistence(timeout: 20), "the sheet did not close")
+        // Opened as a person would to see Transfers: whatever the sessions
+        // hold, the app sends it now.
+        launch(reset: false)
+        files()
+        var added: [String: Int] = [:]
+        let arrived = poll(seconds: 180) {
+            added = self.sizes("/").filter { !before.contains($0.key) }
+            return added.count == 2 && added.values.allSatisfy { $0 > 0 }
+        }
+        shot("share", "11-video-in-hearth")
+        XCTAssertTrue(arrived, "the film and the photo on Hearth: \(added)")
+        let film = added.first { ["mov", "mp4", "m4v"].contains(($0.key as NSString).pathExtension.lowercased()) }
+        XCTAssertNotNil(film, "a film among \(added)")
+        XCTAssertGreaterThan(film?.value ?? 0, 10 * 1024 * 1024, "the film whole, more than one chunk: \(added)")
+        for name in added.keys {
+            let stem = (name as NSString).deletingPathExtension
+            XCTAssertNil(UUID(uuidString: String(stem.prefix(36))), "a made-up name: \(name)")
+        }
+        #endif
+    }
+
+    /// An upload whose background task the system never starts (as it
+    /// may hold one made while the app was behind) is taken back when the
+    /// app comes to the front, and sent (Maintainer's upload stuck at "Zero KB
+    /// of 20.8 MB", 2026-12-11). HEARTH_TEST_TRANSFERS=stall-once: every
+    /// transfer goes through the background session, whose first upload
+    /// task is never started.
+    func testStalledUploadRecovers() throws {
+        try requireStandin()
+        #if os(macOS)
+        throw XCTSkip("the background session's stall is iPhone and iPad's")
+        #else
+        app = XCUIApplication()
+        app.launchEnvironment["HEARTH_TEST_TRANSFERS"] = "stall-once"
+        launchPrepared(reset: true, upload: true)
+        signIn("demo", "demo")
+        files()
+        tap("new.menu")
+        choose("new.testfile", "Test file")
+        Thread.sleep(forTimeInterval: 5)
+        XCTAssertFalse(listed("/").contains("Test upload.txt"), "the stalled upload was sent")
+        shot("upload", "05-stalled")
+        XCUIDevice.shared.press(.home)
+        Thread.sleep(forTimeInterval: 2)
+        app.activate()
+        XCTAssertTrue(poll(seconds: 60) { self.listed("/").contains("Test upload.txt") },
+                      "the stalled upload was not sent after the app came back")
+        find("file.Test upload.txt")
+        shot("upload", "06-recovered")
+        #endif
+    }
+
     #if os(iOS)
     /// Shares `count` photos from Photos to Files: the sheet starts on
     /// Files with them; into `folder` (nil: My files), picked in the
@@ -2149,6 +2228,54 @@ final class HearthUITests: XCTestCase {
         if !target.exists { shot("share", "failed-no-target-\(count)") }
         XCTAssertTrue(target.exists, "the share sheet offers no Hearth")
         target.tap()
+    }
+
+    /// Opens Photos and shares its film (ui-tests.sh's) and its newest
+    /// photo with Hearth, picked with Select.
+    private func shareVideoAndPhoto(from photos: XCUIApplication) {
+        photos.launch()
+        dismissWelcome(photos)
+        let whatsNew = photos.buttons["Continue"].firstMatch
+        if whatsNew.waitForExistence(timeout: 5) {
+            whatsNew.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            _ = whatsNew.waitForNonExistence(timeout: 10)
+        }
+        for _ in 0..<3 {
+            if !systemButton(photos, ["Close", "Cancel", "Back", "All Photos"], timeout: 2) { break }
+        }
+        let pictures = photos.images.matching(NSPredicate(format: "label BEGINSWITH 'Photo'"))
+        let films = photos.images.matching(NSPredicate(format: "label BEGINSWITH[c] 'Video' OR label CONTAINS[c] 'video,'"))
+        if !films.firstMatch.waitForExistence(timeout: 20) { shot("share", "failed-no-video") }
+        XCTAssertTrue(films.firstMatch.exists, "Photos shows no film")
+        XCTAssertTrue(systemButton(photos, ["Select"], timeout: 10), "no Select in Photos")
+        let screen = photos.frame
+        let onScreen = { (q: XCUIElementQuery) in
+            q.allElementsBoundByIndex.filter { !$0.frame.isEmpty && screen.contains(CGPoint(x: $0.frame.midX, y: $0.frame.midY)) }
+                .sorted { ($0.frame.minY, $0.frame.minX) < ($1.frame.minY, $1.frame.minX) }
+        }
+        let film = onScreen(films).last
+        let photo = onScreen(pictures).last
+        XCTAssertNotNil(film, "the film is not on screen")
+        XCTAssertNotNil(photo, "no photo on screen")
+        film?.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        photo?.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        shot("share", "00-picked-video")
+        XCTAssertTrue(systemButton(photos, ["Share"], timeout: 15), "no Share in Photos")
+        let target = shareTarget(in: photos)
+        if !target.exists { shot("share", "failed-no-target-video") }
+        XCTAssertTrue(target.exists, "the share sheet offers no Hearth")
+        target.tap()
+    }
+
+    /// The files in a folder on Hearth with their sizes (the stand-in's list).
+    private func sizes(_ dir: String) -> [String: Int] {
+        let q = dir.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? dir
+        let json = try? JSONSerialization.jsonObject(with: standinCall("GET", "/api/v1/files/list?path=\(q)")) as? [String: Any]
+        var out: [String: Int] = [:]
+        for c in json?["children"] as? [[String: Any]] ?? [] {
+            if let name = c["name"] as? String { out[name] = (c["size"] as? NSNumber)?.intValue ?? 0 }
+        }
+        return out
     }
 
     /// Whether an element of the share sheet carrying `id` shows within

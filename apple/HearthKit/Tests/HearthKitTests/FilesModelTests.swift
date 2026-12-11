@@ -121,12 +121,20 @@ struct FilesModelTests {
     }
 }
 
-/// A sender that records the steps it was given.
+/// A sender that records the steps it was given; `waiting` are its
+/// tasks that moved no byte yet.
 final class RecordingSender: StepSender, @unchecked Sendable {
     var sent: [StepRequest] = []
     var live: Set<String> = []
+    var waiting: Set<String> = []
+    var cancelled: Set<String> = []
     func send(_ step: StepRequest) { sent.append(step); live.insert(step.step) }
     func running() async -> Set<String> { live }
+    func idle() async -> Set<String> { waiting.intersection(live) }
+    func cancel(_ steps: Set<String>) async {
+        cancelled.formUnion(steps.intersection(live))
+        live.subtract(steps)
+    }
 }
 
 @MainActor
@@ -185,6 +193,27 @@ struct StepPumpTests {
         sender.live = ["live"]
         await StepPump(core: core, sender: sender).reconcile()
         #expect(core.lost == ["gone"])
+        #expect(sender.sent.isEmpty, "in front the core sends: nothing handed out")
+    }
+
+    /// Maintainer's upload stuck at nought (2026-12-11): a step handed to the
+    /// session that the system has not started goes back to the core and
+    /// its task is cancelled; a step moving bytes stays; a step running
+    /// in the process's other session (the share extension's) is not
+    /// lost, and one waiting there is taken back too.
+    @Test func stepsNotStartedAreTakenBack() async {
+        let core = FakeCore()
+        core.stepsOut = ["held", "moving", "shared", "sharedHeld"]
+        let app = RecordingSender()
+        app.live = ["held", "moving"]
+        app.waiting = ["held"]
+        let share = RecordingSender()
+        share.live = ["shared", "sharedHeld"]
+        share.waiting = ["sharedHeld"]
+        await StepPump(core: core, sender: app).reconcile(alongside: [share])
+        #expect(Set(core.lost) == ["held", "sharedHeld"])
+        #expect(app.cancelled == ["held"] && share.cancelled == ["sharedHeld"])
+        #expect(app.live == ["moving"] && share.live == ["shared"])
     }
 
     @Test func anchorsRoundTrip() {
