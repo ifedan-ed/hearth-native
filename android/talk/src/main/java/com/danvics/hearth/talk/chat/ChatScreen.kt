@@ -88,6 +88,7 @@ import com.danvics.hearth.talk.list.pictureKey
 import com.danvics.hearth.talk.model.Body
 import com.danvics.hearth.talk.model.Link
 import com.danvics.hearth.talk.model.Message
+import com.danvics.hearth.talk.model.plainText
 import com.danvics.hearth.talk.model.Room
 import com.danvics.hearth.talk.model.Times
 import com.danvics.hearth.talk.platform.VoicePlayer
@@ -147,7 +148,8 @@ fun ChatScreen(
     androidx.compose.runtime.DisposableEffect(Unit) { onDispose { player.stop() } }
 
     var forwardingSelected by remember { mutableStateOf(false) }
-    val actions = remember(model) {
+    val origin = com.danvics.hearth.talk.platform.LocalHearthOrigin.current
+    val actions = remember(model, origin) {
         BubbleActions(
             onLongPress = { acting = it },
             onReply = model::replyTo,
@@ -158,7 +160,7 @@ fun ChatScreen(
             picture = { m -> runCatching { model.attachment(m) }.getOrNull() },
             onThread = model::openThread,
             onToggle = model::toggleSelect,
-            onLink = { link -> Links.open(context, link) },
+            onLink = { link -> Links.open(context, link, origin) },
         )
     }
     val list = rememberLazyListState()
@@ -196,8 +198,13 @@ fun ChatScreen(
         val i = ui.items.asReversed().indexOfFirst { it.id == m.key }
         if (i >= 0) scope.launch { list.animateScrollToItem(i) }
     }
-    Box(Modifier.fillMaxSize().background(c.ground).testTag("chat")) {
+    // A bubble is at most four fifths of the column (and no wider than a
+    // comfortable line on a tablet).
+    var columnPx by remember { mutableIntStateOf(0) }
+    val bubbleMax = with(density) { if (columnPx == 0) 300.dp else minOf(columnPx * 0.8f, 560.dp.toPx()).toDp() }
+    Box(Modifier.fillMaxSize().background(c.ground).onSizeChanged { columnPx = it.width }.testTag("chat")) {
         val reversed = remember(ui.items) { ui.items.asReversed() }
+        androidx.compose.runtime.CompositionLocalProvider(LocalBubbleMax provides bubbleMax) {
         LazyColumn(
             Modifier.fillMaxSize().imePadding().testTag("messages"),
             state = list,
@@ -206,13 +213,11 @@ fun ChatScreen(
         ) {
             items(reversed, key = { it.id }, contentType = { it::class }) { item ->
                 when (item) {
-                    is ChatItem.DayLine -> Text(
-                        dayText(item.day), fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = c.dayText, letterSpacing = 0.1.sp,
-                        textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 4.dp),
-                    )
+                    is ChatItem.DayLine -> DayPill(dayText(item.day))
                     is ChatItem.Bubble -> BubbleItem(item, playing, actions, times::clock, selected = ui.selected?.let { item.id in it })
                 }
             }
+        }
         }
         Column(Modifier.fillMaxWidth().onSizeChanged { headerPx = it.height }) {
             val selected = ui.selected
@@ -234,9 +239,16 @@ fun ChatScreen(
                     model.nextPin()
                 }
             }
+            if (selected == null && ui.finding == null) TopFade()
         }
         // Measured inside the bars' and the keyboard's padding: the bar alone.
-        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().imePadding().onSizeChanged { barPx = it.height }) {
+        // The column fades into the ground behind the floating composer and
+        // is hidden under the system's bar below it.
+        Column(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                .background(androidx.compose.ui.graphics.Brush.verticalGradient(0f to c.ground.copy(alpha = 0f), 0.5f to c.ground))
+                .navigationBarsPadding().imePadding().onSizeChanged { barPx = it.height },
+        ) {
             ui.editing?.let { EditBar(it, model::cancelEdit) }
             ui.replyTo?.let { ReplyBar(it) { model.replyTo(null) } }
             Composer(ui.draft, model::setDraft, model::send, onAttach, onCamera, recorder, onVoice = { n ->
@@ -296,7 +308,7 @@ fun ChatScreen(
             ActionsSheet(
                 m,
                 links = held.links,
-                onOpenLink = { link -> Links.open(context, link); acting = null },
+                onOpenLink = { link -> Links.open(context, link, origin); acting = null },
                 onCopyLink = { link -> clipboard.setText(AnnotatedString(link.copy)); acting = null },
                 onShareLink = { link -> Links.share(context, link); acting = null },
                 inThread = ui.thread != null,
@@ -392,39 +404,52 @@ private fun SelectionBar(count: Int, onClose: () -> Unit, onCopy: () -> Unit, on
     }
 }
 
-/** The chat's pinned messages: the one shown, "Pinned n of m" when there
- *  are several; a tap goes to it and on to the next. */
+/** A day's name between two days' messages: a small centred pill. */
+@Composable
+internal fun DayPill(label: String) {
+    val c = talkColours
+    Box(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 4.dp), contentAlignment = Alignment.Center) {
+        Text(
+            label, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = c.dayText, letterSpacing = 0.1.sp,
+            modifier = Modifier.background(c.dayFill, RoundedCornerShape(50)).padding(horizontal = 10.dp, vertical = 4.dp).testTag("day"),
+        )
+    }
+}
+
+/** The chat's pinned messages as a slim bar under the header: a bar in the
+ *  accent, "Pinned" ("Pinned n of m" when there are several) over the shown
+ *  one's first line, a pin at the end; a tap goes to it and on to the next. */
 @Composable
 private fun PinnedBar(pins: List<com.danvics.hearth.talk.model.Pinned>, shown: Int, onTap: () -> Unit) {
     val c = talkColours
     val p = pins.getOrNull(shown) ?: return
     Row(
-        // Grows with the text size (two lines at font scale 2 did not fit 56 dp).
-        Modifier.fillMaxWidth().heightIn(min = 56.dp).background(c.header).clickable(onClick = onTap)
-            .padding(horizontal = 16.dp, vertical = 6.dp).testTag("pinned-bar"),
+        // Grows with the text size (two lines at font scale 2 need more than 44 dp).
+        Modifier.fillMaxWidth().heightIn(min = 44.dp).background(c.header).clickable(onClick = onTap)
+            .padding(horizontal = 16.dp, vertical = 4.dp).testTag("pinned-bar"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.width(3.dp).height(36.dp).background(c.accent, RoundedCornerShape(3.dp)))
-        Icon(painterResource(R.drawable.ic_pin), null, Modifier.padding(start = 10.dp).size(18.dp), tint = c.accent)
+        Box(Modifier.width(3.dp).height(30.dp).background(c.accent, RoundedCornerShape(3.dp)))
         Column(Modifier.weight(1f).padding(start = 10.dp)) {
             Text(
                 if (pins.size > 1) stringResource(R.string.pinned_of, shown + 1, pins.size) else stringResource(R.string.pinned),
-                fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = c.accent, maxLines = 1,
+                fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold, color = c.accent, maxLines = 1,
             )
             Text(
-                pinnedLine(p.message), fontSize = 14.sp, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                pinnedLine(p.message), fontSize = 13.5.sp, lineHeight = 18.sp, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.testTag("pinned-text"),
             )
         }
+        Icon(painterResource(R.drawable.ic_pin), null, Modifier.padding(start = 10.dp).size(16.dp), tint = c.muted)
     }
 }
 
-/** A pinned message's one line. */
+/** A pinned message's one line: a person's words without their Markdown marks. */
 @Composable
 private fun pinnedLine(m: Message): String = when (val b = m.body) {
-    is Body.Text -> b.text
-    is Body.Photo -> b.caption.ifEmpty { stringResource(R.string.photo) }
-    is Body.Video -> b.caption.ifEmpty { stringResource(R.string.video) }
+    is Body.Text -> plainText(b.text)
+    is Body.Photo -> if (b.caption.isEmpty()) stringResource(R.string.photo) else plainText(b.caption)
+    is Body.Video -> if (b.caption.isEmpty()) stringResource(R.string.video) else plainText(b.caption)
     is Body.File -> b.media.name
     is Body.Voice -> stringResource(R.string.voice_message)
     is Body.Sticker -> stringResource(R.string.sticker)
@@ -463,8 +488,7 @@ private fun navBarHeight() = with(androidx.compose.ui.platform.LocalDensity.curr
 private fun Header(ui: ChatUi, pictures: Pictures, showBack: Boolean, onBack: () -> Unit, onCall: (Boolean) -> Unit, onDetails: () -> Unit, onFind: () -> Unit) {
     val c = talkColours
     val room = ui.room ?: return
-    // Solid at the top, then a short fade, so the column slips under the
-    // header softly (the mockups' mask) rather than showing through it.
+    // Solid; TopFade follows the last of the top bars.
     Column(Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().background(c.header)) {
             Spacer(Modifier.windowInsetsTopHeight(WindowInsets.statusBars))
@@ -513,8 +537,16 @@ private fun Header(ui: ChatUi, pictures: Pictures, showBack: Boolean, onBack: ()
                 }
             }
         }
-        Box(Modifier.fillMaxWidth().height(24.dp).background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(c.header, c.header.copy(alpha = 0f)))))
     }
+}
+
+/** Under the bars at the top (the header, and the pinned bar when there is
+ *  one): a short fade, so the column slips under them softly (the mockups'
+ *  mask) rather than showing through, with no gap between the two bars. */
+@Composable
+private fun TopFade() {
+    val c = talkColours
+    Box(Modifier.fillMaxWidth().height(24.dp).background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(c.header, c.header.copy(alpha = 0f)))))
 }
 
 @Composable
@@ -538,7 +570,7 @@ private fun ReplyBar(m: Message, onCancel: () -> Unit) {
         Column(Modifier.weight(1f).padding(start = 10.dp)) {
             Text(m.senderName, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = c.accent, maxLines = 1)
             Text(
-                (m.body as? Body.Text)?.text ?: (m.body as? Body.Photo)?.caption?.ifEmpty { stringResource(R.string.photo) } ?: stringResource(R.string.message),
+                (m.body as? Body.Text)?.text?.let(::plainText) ?: (m.body as? Body.Photo)?.caption?.ifEmpty { stringResource(R.string.photo) } ?: stringResource(R.string.message),
                 fontSize = 14.sp, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }

@@ -382,12 +382,13 @@ public struct ChatMessage: Sendable, Equatable, Identifiable {
                     pinned: pinned ?? self.pinned)
     }
 
-    /// One line of what the message says, for a quote or a preview.
+    /// One line of what the message says, for a quote, the pinned bar or
+    /// a preview: a person's words without their Markdown marks.
     public var summary: String {
         switch body {
-        case .text(let t): t
-        case .photo(_, let c): c.isEmpty ? "Photo" : c
-        case .video(_, let c): c.isEmpty ? "Video" : c
+        case .text(let t): MessageText.plain(t)
+        case .photo(_, let c): c.isEmpty ? "Photo" : MessageText.plain(c)
+        case .video(_, let c): c.isEmpty ? "Video" : MessageText.plain(c)
         case .file(let m, _): m.name
         case .voice(_, let d, _): Durations.clock(ms: d)
         case .sticker: "Sticker"

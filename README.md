@@ -35,7 +35,7 @@ changing PDFs with Hearth's own PDF engine.
 | hearth-core-bell | Hearth's notifications on the device (the web's bell): Hearth's list kept in the store and replaced whole at every read, so what was read or deleted on the web or another device changes here and nothing stays because the device once had it; read one or all, delete one, clear all (up to the newest one listed, so one that arrives meanwhile is not deleted unseen) applied at once and sent in order through an outbox that survives the app stopping, a list read while changes wait having them applied over it (nothing deleted here comes back); Hearth's live events (`notification`, `notifications`) brought in while the app is in front; the unread count with the ones the list is too short to hold; which of the notifications the phone still shows are read or gone and should be taken off it |
 | hearth-core-reader | The Library and the reader on the device: the shelf (Continue reading, the person's shelves) and each opened book's state kept in the store and drawn from it first, then brought up to date; an EPUB chapter's text counted as the web counts it (UTF-16 offsets into the text of Hearth's clean HTML), so places and highlights are the same on the web and the apps; quotes (the words with what is around them) that carry a place between that text and the page Readium draws; places saved on the device at once and sent when Hearth answers; read aloud's pieces (the web's sentences, cut by Unicode's sentence rules) run chapter after chapter |
 | hearth-crypt | Hearth's own crypto crate (Talk's and end-to-end folders' formats), kept as an unchanged copy of Hearth's `crypt/core` at the commit in `core/crates/crypt/HEARTH_REV`: refreshed only with `tools/crypt/sync.sh`, checked with `ci/crypt-check.sh` |
-| hearth-core-talk | Hearth Talk on the device: the person's keys opened as the web opens them (a passkey's PRF output, or Hearth's sealed copy, or new keys) and kept in the platform's secret store; rooms, members, messages, reactions, read marks, typing and presence kept in the store with messages sealed as Hearth sends them (never their clear text) and room keys sealed under a device key; the chat list and pages opened and folded on reading; sends shown at once through an outbox that survives the app stopping and the network going, each sealed in the room's key generation (a new one made when due); files, photos, voice notes and comics sealed into the chat and opened from it (the web's older WebM voice notes repackaged as CAF for Apple's players, no decoding); Hearth's live event stream into the store; calls' keys sealed into the room and LiveKit's token from Hearth; Standard rooms (Hearth can read them): their messages (magic HRTC, byte for byte as Hearth writes them) read and sent unsealed with no keys, bots', the Copilot's and guests' messages shown under their names, polls with their votes counted from reactions; messages pinned for everyone in a chat (Hearth's list kept, each pinned message opened from it); threads (a root's count kept from pages and the stream, its replies read and sent under it); leaving a group; a chat's details (members, adding and taking out people, name, picture, its media from Hearth), mute kept by Hearth per person, finding words among the messages held, the Copilot's draft of a reply; the links in a message's text (web, `www.`, mail and telephone addresses found by one set of rules for both apps, a long address drawn shortened in its middle, nothing fetched); meetings by their link (the token read from it, the meeting, a guest's name, the lobby's knock, Admit, Deny, the door, End) |
+| hearth-core-talk | Hearth Talk on the device: the person's keys opened as the web opens them (a passkey's PRF output, or Hearth's sealed copy, or new keys) and kept in the platform's secret store; rooms, members, messages, reactions, read marks, typing and presence kept in the store with messages sealed as Hearth sends them (never their clear text) and room keys sealed under a device key; the chat list and pages opened and folded on reading; sends shown at once through an outbox that survives the app stopping and the network going, each sealed in the room's key generation (a new one made when due); files, photos, voice notes and comics sealed into the chat and opened from it (the web's older WebM voice notes repackaged as CAF for Apple's players, no decoding); Hearth's live event stream into the store; calls' keys sealed into the room and LiveKit's token from Hearth; Standard rooms (Hearth can read them): their messages (magic HRTC, byte for byte as Hearth writes them) read and sent unsealed with no keys, bots', the Copilot's and guests' messages shown under their names, polls with their votes counted from reactions; messages pinned for everyone in a chat (Hearth's list kept, each pinned message opened from it); threads (a root's count kept from pages and the stream, its replies read and sent under it); leaving a group; a chat's details (members, adding and taking out people, name, picture, its media from Hearth), mute kept by Hearth per person, finding words among the messages held, the Copilot's draft of a reply; a message's Markdown read into blocks both apps draw natively (CommonMark with tables, strikethrough and task lists as Hearth's docs/talk-markdown.md sets it for a chat: a typed line break is one, no raw HTML, no pictures, no Setext headings or link definitions; held to `crates/talk/testdata/markdown.json`) and its plain one-line version for the chat list, quotes and the pinned bar (held to the cases the web and the server share, `testdata/plaintext.json`); the links in a message's text (web, `www.`, mail and telephone addresses found by one set of rules for both apps, a long address drawn shortened in its middle, no mark read inside an address, nothing fetched); meetings by their link (the token read from it, the meeting, a guest's name, the lobby's knock, Admit, Deny, the door, End) |
 | hearth-core-theme | The accent colours of an instance's primary colour, derived as the web derives them |
 | hearth-core-updates | Updates of a build installed from Hearth rather than a store: Hearth's manifest of the newest build, taken only when its Ed25519 signature verifies with the key built into the app, it names this platform and app, and its build is higher than the running one; the build's file kept only when its size and SHA-256 are the signed ones |
 | hearth-core-pdf | PDFs with Hearth's PDF engine (projects/hearth-pdfcraft at `core/crates/pdf/ENGINE_REV`, the commit Hearth's server and web run): page sizes, each page's text with its glyphs' boxes, selection, search over every page with hits handed out in page order as they are found, comments (highlight, underline, ink, note, shapes, text boxes) and form fields read, added, deleted or filled as the server's edits make them, undo and redo until a save, the outline with its places, saved as an incremental update; what the PDF's security settings allow (filling and signing, comments, content changes), its empty signature fields and the one a press means, and why a signature placed there is refused, before anything is sent. The apps draw the pages with the platform's renderer |
@@ -623,9 +623,10 @@ one-time code for a session of its own; Hearth's sign-out ends it.
 docs/design.md (Hearth Talk) has the look.
 
 - Chats: the search field with the account's photo, the pinned chats as
-  large photos, then every chat with its photo, last message (the group's
+  large photos, then every chat with its photo, its name in semibold, two
+  lines of the last message without its Markdown marks (the group's
   sender, a voice note's length, ticks for one's own), time, unread count
-  or muted mark; swipe towards the end for Read, towards the start for Pin
+  in a pill or muted mark; swipe towards the end for Read, towards the start for Pin
   and Mute; touch and hold a chat for Pin, Mute, Read and, for a group,
   Leave. Mute is Hearth's (the person's, on every device). The chat's
   photo and name open its details: Mute, a group's name and picture, the
@@ -637,10 +638,22 @@ docs/design.md (Hearth Talk) has the look.
   then has a closed lock beside its name in the list.
 - Standard rooms: bots' and the Copilot's messages under their names with
   a bot mark, guests' with "Guest", polls to vote on.
-- A chat: bubbles with ticks (sent, read), day lines, quoted replies,
-  photos standing alone with their caption under them, voice notes with
-  their waveform, reactions, stickers and comics full screen on a tap
-  (a tap closes them); pull a bubble to reply; hold it to react, Reply,
+- A chat: one's own bubbles at the end in a tint of the accent, others'
+  at the start, each as wide as its words (four fifths of the column at
+  most), the time and ticks (sent, read) inside at the end of the last
+  line; one sender's messages close together sit tight as a run, its
+  last bubble with a small tail, and in a group the sender's name once at
+  its head and their picture once at its foot; a pill between days;
+  replies with the quoted message at the bubble's top; a link to
+  something in Hearth as a card; a call as a compact bubble; photos
+  standing alone with their caption under them, voice notes with their
+  waveform, reactions, stickers and comics full screen on a tap (a tap
+  closes them). Messages are drawn with their Markdown: bold, italic,
+  struck through, inline code, code blocks with Copy code, lists and
+  tasks, quotes, links, headings, rules and tables (the core reads it
+  once for both apps, by the web's rules; no raw HTML, nothing fetched).
+  A chat of any length builds only the rows on screen. Pull a bubble to
+  reply; hold it to react, Reply,
   Reply in thread, Copy, Edit (one's own words), Pin or Unpin (for
   everyone in the chat), Forward, Select (several to copy, forward or
   delete together) or Delete. Pinned messages show in a bar under the
@@ -1037,7 +1050,9 @@ and sign-in screens. The apps share no group: Talk's settings and data
 ("Talk") stay in its own container.
 
 - Chats: the pinned chats as large round photos, then the others with
-  the last message, time, unread count, muted mark and one's own ticks;
+  the name in semibold, two lines of the last message without its
+  Markdown marks, time, unread count in a pill, muted mark and one's own
+  ticks;
   swipes to pin, mute and mark read; touch and hold a chat for Pin, Mute,
   Read and, for a group, Leave (mute is Hearth's: the person's, on every
   device); the photo and name in a chat open its details (Mute, a group's
@@ -1052,9 +1067,22 @@ and sign-in screens. The apps share no group: Talk's settings and data
   in the list).
 - Standard rooms: bots' and the Copilot's messages under their names with
   a bot mark, guests' with "Guest", polls to vote on.
-- A chat: bubbles in runs, day names, quoted replies, photos, voice notes
-  with their waveform, reactions, stickers and GIFs shown full screen on
-  a tap (a tap closes them); swipe a bubble to reply; touch and hold to
+- A chat: one's own bubbles at the trailing side in a tint of the
+  accent, others' at the leading side, each as wide as its words (four
+  fifths of the column at most), the time and ticks inside at the end of
+  the last line; one sender's messages close together sit tight as a
+  run, its last bubble with a small tail, and in a group the sender's
+  name once at its head and their picture once at its foot; a pill
+  between days; replies with the quoted message at the bubble's top; a
+  link to something in Hearth as a card; a call as a compact bubble;
+  photos, voice notes with their waveform, reactions, stickers and GIFs
+  shown full screen on a tap (a tap closes them). Messages are drawn with
+  their Markdown: bold, italic, struck through, inline code, code blocks
+  with Copy code, lists and tasks, quotes, links, headings, rules and
+  tables (the core reads it once for both apps, by the web's rules; no
+  raw HTML, nothing fetched). The column is a collection view holding
+  the SwiftUI rows, so a chat of any length builds only the rows on
+  screen. Swipe a bubble to reply; touch and hold to
   react, Reply, Reply in thread, Copy, Edit (one's own words), Pin or
   Unpin (for everyone in the chat), Forward, Select (several to copy,
   forward or delete together) or Delete; pinned messages in a bar under

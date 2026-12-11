@@ -10,6 +10,10 @@ import androidx.browser.customtabs.CustomTabsIntent
 import com.danvics.hearth.talk.R
 import com.danvics.hearth.talk.model.Link
 
+/** The Hearth the app is signed in to: a link to a path of Hearth's own
+ *  (a card's, `[words](/files/…)`) opens there. Empty: none (the samples). */
+val LocalHearthOrigin = androidx.compose.runtime.staticCompositionLocalOf { "" }
+
 /**
  * What a link in a message does (the chat's and a thread's bubbles, and a
  * held message's sheet). Nothing is fetched to show a link: Talk's chats
@@ -19,10 +23,13 @@ object Links {
     /**
      * Opens [link]: a web address in the app that owns it when one does (a
      * meeting in Talk, a file in Hearth, a video app), else in a browser
-     * tab over Talk; mail, telephone and the rest go to the system.
+     * tab over Talk; mail, telephone and the rest go to the system. A path
+     * with no host is Hearth's own, on [origin].
      */
-    fun open(context: Context, link: Link) {
-        val uri = Uri.parse(link.address)
+    fun open(context: Context, link: Link, origin: String) {
+        val own = link.address.startsWith("/") && !link.address.startsWith("//")
+        if (own && origin.isEmpty()) return notOpened(context)
+        val uri = Uri.parse(if (own) origin.trimEnd('/') + link.address else link.address)
         val web = uri.scheme.equals("https", ignoreCase = true) || uri.scheme.equals("http", ignoreCase = true)
         val view = Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         try {
@@ -34,9 +41,11 @@ object Links {
                 else -> CustomTabsIntent.Builder().setShowTitle(true).build().launchUrl(context, uri)
             }
         } catch (_: ActivityNotFoundException) {
-            Toast.makeText(context, R.string.link_not_opened, Toast.LENGTH_SHORT).show()
+            notOpened(context)
         }
     }
+
+    private fun notOpened(context: Context) = Toast.makeText(context, R.string.link_not_opened, Toast.LENGTH_SHORT).show()
 
     /** Starts the app that owns [view]'s address, when one that is not a
      *  browser does. */

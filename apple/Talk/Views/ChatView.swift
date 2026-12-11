@@ -1,8 +1,9 @@
-// A chat (direction B): the person's photo and a glass pill with the name
-// and "online" at the top centre, video and call in one glass capsule,
-// the messages on the soft ground, and one bottom bar that rides on the
-// keyboard: attach, the field with the camera inside its end, and the
-// microphone (held to record) or Send.
+// A chat: the person's photo and a glass pill with the name and "online"
+// at the top centre, video and call in one glass capsule, the pinned
+// message as a slim bar under them, the messages on the plain ground (a
+// lazy column, MessageColumn), and one bottom bar floating over them that
+// rides on the keyboard: attach, the field with the camera inside its
+// end, and the microphone (held to record) or Send.
 
 import HearthKit
 import SwiftUI
@@ -22,8 +23,6 @@ struct ChatView: View {
     @State private var deleting: ChatMessage?
     @State private var forwardingSelected = false
     @State private var showingDetails = false
-    /// Where the column is scrolled to: its foot at first.
-    @State private var position = ScrollPosition(edge: .bottom)
     /// Details' Scheduled messages: the list opens once details closed.
     @State private var listAfterDetails = false
     @Environment(\.dismiss) private var close
@@ -31,13 +30,14 @@ struct ChatView: View {
     /// A message's web link open in the browser inside Talk.
     @State private var browsing: BrowsedLink?
     @Environment(\.joinMeeting) private var joinMeeting
+    @Environment(\.hearthOrigin) private var origin
     /// How far the title's photo and capsule hang below the bar (ChatTitle;
     /// fixed, as the title barely grows with the text).
     static let titleOverhang: CGFloat = 52
 
     var body: some View {
         column
-            .opensMessageLinks($browsing, joinMeeting: joinMeeting)
+            .opensMessageLinks($browsing)
             .background(TalkTheme.ground.ignoresSafeArea())
             // A soft wash of the ground under the floating top, so the photo,
             // the name and the buttons read over any message behind them.
@@ -154,149 +154,38 @@ struct ChatView: View {
 
     // MARK: The column
 
-    /// The messages in a plain VStack, not a LazyVStack: at the largest
-    /// text sizes a lazy stack under the bottom anchor never settled when
-    /// the composer changed height (a reply's quote shown or cancelled):
-    /// SwiftUI placed its rows, re-estimated their heights, moved the
-    /// anchor and placed them again, for ever, with the main thread at
-    /// 100% (sampled in Expo d15e1d79; any lazy stack froze in 8e6fc7d3,
-    /// whatever its anchor roles, the plain stack never did). The column
-    /// holds what the model has read, a page of 50 at first and one more
-    /// page each time its top is scrolled into view.
+    /// The messages, lazily: only the rows on screen exist (MessageColumn
+    /// says why it is a collection view and not SwiftUI's lazy stack). The
+    /// column holds what the model has read, a page of 50 at first and one
+    /// more page each time its top comes near. It reaches under the bars
+    /// (the title, the composer), whose room it is told.
     private var column: some View {
-        ScrollView {
-            VStack(spacing: 0) {
-                if chat.hasOlder {
-                    // Every row of a plain stack "appears" at once, so the
-                    // next page waits until this mark is on the screen.
-                    Color.clear.frame(height: 1).onScrollVisibilityChange { shown in
-                        if shown { Task { await chat.loadOlder() } }
-                    }
-                }
-                ForEach(chat.items) { item in
-                    row(item)
-                }
+        GeometryReader { geo in
+            // A bubble is at most four fifths of the column (and no wider
+            // than a comfortable line on an iPad).
+            let bubbleMax = min(geo.size.width * 0.8, 560)
+            let opener = MessageLinks.action(origin: origin, joinMeeting: joinMeeting) { browsing = BrowsedLink(url: $0) }
+            MessageColumn(items: chat.items, room: geo.safeAreaInsets, epoch: RowEpoch(bubbleMax: bubbleMax, colours: colours, typeSize: typeSize, selecting: chat.selected != nil),
+                          hasOlder: chat.hasOlder, loadOlder: { Task { await chat.loadOlder() } }) { item in
+                MessageRow(item: item, chat: chat, openMedia: { shown = $0 }, forward: { forwarding = $0 }, delete: { deleting = $0 },
+                        openLink: { opener($0) })
+                    .environment(app)
+                    .environment(\.colours, colours)
+                    .environment(\.bubbleMax, bubbleMax)
+                    .environment(\.openURL, opener)
             }
-            .padding(.horizontal, 16)
-            .padding(.bottom, 8)
-        }
-        .defaultScrollAnchor(.bottom)
-        .scrollPosition($position)
-        // The newest message stays above the composer: when the column
-        // grows (a message, an older page read while the chat is short)
-        // or its room shrinks (the keyboard, a reply's quote over the
-        // field) while its foot was in view, it goes to its foot again.
-        // "Was" is the reading before the change: after it, the foot is
-        // already out of view.
-        .onScrollGeometryChange(for: ColumnFoot.self) { ColumnFoot($0) } action: { was, now in
-            if was.inView && (was.content != now.content || was.room != now.room) { position.scrollTo(edge: .bottom) }
-        }
-        .scrollDismissesKeyboard(.interactively)
-    }
-
-    /// The column's height, the room it has between the top and the
-    /// composer, and whether its foot is in that room.
-    private struct ColumnFoot: Equatable {
-        let content: CGFloat
-        let room: CGFloat
-        let inView: Bool
-
-        init(_ g: ScrollGeometry) {
-            content = g.contentSize.height.rounded()
-            room = (g.containerSize.height - g.contentInsets.top - g.contentInsets.bottom).rounded()
-            inView = g.contentOffset.y + g.containerSize.height - g.contentInsets.bottom >= g.contentSize.height - 24
+            .ignoresSafeArea()
         }
     }
 
-    @ViewBuilder private func row(_ item: ChatItem) -> some View {
-        switch item {
-        case .day(let label, _):
-            Text(label)
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(TalkTheme.day)
-                .frame(maxWidth: .infinity)
-                .padding(.top, 18)
-                .padding(.bottom, 4)
-        case .message(let m):
-            if let selected = chat.selected {
-                // Selecting: the whole line chooses, its mark at the start.
-                HStack(spacing: 10) {
-                    HearthIcon(name: selected.contains(m.message.key) ? "ic_selected" : "ic_unselected", size: 22)
-                        .foregroundStyle(selected.contains(m.message.key) ? Color(colours.accent) : .secondary)
-                    MessageView(item: m, roomId: chat.roomId, quoted: quoted(m.message), openMedia: { _ in }, react: { _ in })
-                        .allowsHitTesting(false)
-                }
-                .padding(.top, m.startsRun ? 12 : 3)
-                .contentShape(Rectangle())
-                .onTapGesture { chat.toggleSelected(m.message) }
-                .accessibilityElement(children: .combine)
-                .accessibilityAddTraits(selected.contains(m.message.key) ? [.isButton, .isSelected] : .isButton)
-                .accessibilityIdentifier("select.\(m.message.key)")
-            } else {
-                VStack(alignment: m.message.own ? .trailing : .leading, spacing: 4) {
-                    SwipeToReply(own: m.message.own) { chat.reply(to: m.message) } content: {
-                        MessageView(item: m, roomId: chat.roomId, quoted: quoted(m.message), openMedia: { shown = $0 },
-                                    react: { chat.react(m.message, $0) })
-                    }
-                    .contextMenu { menu(m.message, links: m.links) }
-                    if m.message.replies > 0 { ThreadChip(message: m.message) { chat.thread = m.message } }
-                }
-                .frame(maxWidth: .infinity, alignment: m.message.own ? .trailing : .leading)
-                .padding(.top, m.startsRun ? 12 : 3)
-            }
-        }
-    }
-
-    /// The message a reply quotes, when it is loaded.
-    private func quoted(_ message: ChatMessage) -> ChatMessage? {
-        guard let seq = message.replyTo?.seq else { return nil }
-        for item in chat.items {
-            if case .message(let m) = item, m.message.seq == seq { return m.message }
-        }
-        return nil
-    }
-
-    /// Touch and hold: react (a row of emoji), a link's Open, Copy and
-    /// Share, Reply, Reply in thread, Copy, Edit (one's own words), Pin or
-    /// Unpin, Forward, Select, Delete. A message still sending has only
-    /// what needs no number.
-    @ViewBuilder private func menu(_ message: ChatMessage, links: [MessageLink]) -> some View {
-        let numbered = message.seq > 0 && message.body != .deleted
-        ControlGroup {
-            ForEach(ChatModel.quickReactions, id: \.self) { emoji in
-                Button(emoji) { chat.react(message, emoji) }
-            }
-        }
-        .controlGroupStyle(.palette)
-        if !links.isEmpty {
-            LinkActions(links: links) { url in
-                MessageLinks.open(url, joinMeeting: joinMeeting) { browsing = BrowsedLink(url: $0) }
-            }
-        }
-        Button { chat.reply(to: message) } label: { Label("Reply", image: "ic_reply") }
-        if numbered && message.body.threadable {
-            Button { chat.thread = message } label: { Label("Reply in thread", image: "ic_thread") }
-        }
-        if numbered, !message.own, case .text = message.body, chat.chat?.standard == true, chat.chat?.copilot == true {
-            Button { Task { await chat.draft(message) } } label: { Label("Draft reply", image: "ic_compose") }
-        }
-        if let text = message.body.copyText {
-            Button { UIPasteboard.general.string = text } label: { Label("Copy", image: "ic_copy") }
-        }
-        if numbered && message.own, case .text = message.body {
-            Button { chat.edit(message) } label: { Label("Edit", image: "ic_edit") }
-        }
-        if numbered {
-            Button { Task { await chat.pin(message, !message.pinned) } } label: {
-                Label(message.pinned ? "Unpin" : "Pin", image: message.pinned ? "ic_pin_off" : "ic_pin")
-            }
-        }
-        Button { forwarding = message } label: { Label("Forward", image: "ic_forward") }
-        Button { chat.startSelecting(message) } label: { Label("Select", image: "ic_select") }
-        if case .failed = message.status {
-            Button { chat.retry(message) } label: { Label("Send again", image: "ic_send") }
-        }
-        Button(role: .destructive) { deleting = message } label: { Label("Delete", image: "ic_delete") }
+    /// What every row is drawn with besides its message.
+    private struct RowEpoch: Equatable {
+        let bubbleMax: CGFloat
+        let colours: HearthColours
+        /// The rows' heights follow the text size and, while selecting,
+        /// the marks beside them (the column measures its rows).
+        let typeSize: DynamicTypeSize
+        let selecting: Bool
     }
 
     // MARK: The top
@@ -335,6 +224,128 @@ struct ChatView: View {
     private func call(video: Bool) {
         guard let name = chat.chat?.name else { return }
         calls?.start(roomId: chat.roomId, title: name, video: video)
+    }
+}
+
+/// One line of the column: a day's pill, or a message with its gestures
+/// (a swipe replies, touch and hold opens its menu, selecting chooses).
+/// A view of its own, so that what it reads of the chat (the selection)
+/// redraws it inside its cell.
+struct MessageRow: View {
+    let item: ChatItem
+    let chat: ChatModel
+    let openMedia: (ChatMessage) -> Void
+    let forward: (ChatMessage) -> Void
+    let delete: (ChatMessage) -> Void
+    /// Opens a link the chat's way (a menu is drawn outside the chat's
+    /// environment).
+    let openLink: (URL) -> Void
+    @Environment(\.colours) private var colours
+
+    var body: some View {
+        switch item {
+        case .day(let label, _):
+            DayPill(label: label)
+        case .message(let m):
+            Group {
+                if let selected = chat.selected {
+                    // Selecting: the whole line chooses, its mark at the start.
+                    HStack(spacing: 10) {
+                        HearthIcon(name: selected.contains(m.message.key) ? "ic_selected" : "ic_unselected", size: 22)
+                            .foregroundStyle(selected.contains(m.message.key) ? Color(colours.accent) : .secondary)
+                        MessageView(item: m, roomId: chat.roomId, quoted: chat.quoted(by: m.message), openMedia: { _ in }, react: { _ in })
+                            .allowsHitTesting(false)
+                    }
+                    .contentShape(Rectangle())
+                    .onTapGesture { chat.toggleSelected(m.message) }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityAddTraits(selected.contains(m.message.key) ? [.isButton, .isSelected] : .isButton)
+                    .accessibilityIdentifier("select.\(m.message.key)")
+                } else {
+                    VStack(alignment: m.message.own ? .trailing : .leading, spacing: 4) {
+                        SwipeToReply(own: m.message.own) { chat.reply(to: m.message) } content: {
+                            MessageView(item: m, roomId: chat.roomId, quoted: chat.quoted(by: m.message), openMedia: openMedia,
+                                        react: { chat.react(m.message, $0) })
+                        }
+                        .contextMenu { menu(m.message, links: m.links) }
+                        if m.message.replies > 0 { ThreadChip(message: m.message) { chat.thread = m.message } }
+                    }
+                    .frame(maxWidth: .infinity, alignment: m.message.own ? .trailing : .leading)
+                }
+            }
+            .padding(.top, m.startsRun ? MessageSpacing.betweenRuns : MessageSpacing.inRun)
+            .padding(.horizontal, MessageSpacing.side)
+        }
+    }
+
+    /// Touch and hold: react (a row of emoji), a link's Open, Copy and
+    /// Share, Reply, Reply in thread, Copy, Edit (one's own words), Pin or
+    /// Unpin, Forward, Select, Delete. A message still sending has only
+    /// what needs no number.
+    @ViewBuilder private func menu(_ message: ChatMessage, links: [MessageLink]) -> some View {
+        let numbered = message.seq > 0 && message.body != .deleted
+        ControlGroup {
+            ForEach(ChatModel.quickReactions, id: \.self) { emoji in
+                Button(emoji) { chat.react(message, emoji) }
+            }
+        }
+        .controlGroupStyle(.palette)
+        if !links.isEmpty {
+            LinkActions(links: links, open: openLink)
+        }
+        Button { chat.reply(to: message) } label: { Label("Reply", image: "ic_reply") }
+        if numbered && message.body.threadable {
+            Button { chat.thread = message } label: { Label("Reply in thread", image: "ic_thread") }
+        }
+        if numbered, !message.own, case .text = message.body, chat.chat?.standard == true, chat.chat?.copilot == true {
+            Button { Task { await chat.draft(message) } } label: { Label("Draft reply", image: "ic_compose") }
+        }
+        if let text = message.body.copyText {
+            Button { UIPasteboard.general.string = text } label: { Label("Copy", image: "ic_copy") }
+        }
+        if numbered && message.own, case .text = message.body {
+            Button { chat.edit(message) } label: { Label("Edit", image: "ic_edit") }
+        }
+        if numbered {
+            Button { Task { await chat.pin(message, !message.pinned) } } label: {
+                Label(message.pinned ? "Unpin" : "Pin", image: message.pinned ? "ic_pin_off" : "ic_pin")
+            }
+        }
+        Button { forward(message) } label: { Label("Forward", image: "ic_forward") }
+        Button { chat.startSelecting(message) } label: { Label("Select", image: "ic_select") }
+        if case .failed = message.status {
+            Button { chat.retry(message) } label: { Label("Send again", image: "ic_send") }
+        }
+        Button(role: .destructive) { delete(message) } label: { Label("Delete", image: "ic_delete") }
+    }
+
+}
+
+/// The gaps of the column (docs/design.md, Hearth Talk, "Bubbles").
+enum MessageSpacing {
+    /// Between two bubbles of one run: they sit tight.
+    static let inRun: CGFloat = 2
+    /// Above a run's first bubble.
+    static let betweenRuns: CGFloat = 8
+    /// From the screen's edge to a bubble's gutter.
+    static let side: CGFloat = 8
+}
+
+/// A day's name between two days' messages: a small centred pill.
+struct DayPill: View {
+    let label: String
+
+    var body: some View {
+        Text(label)
+            .font(.footnote.weight(.semibold))
+            .foregroundStyle(TalkTheme.day)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 4)
+            .background(TalkTheme.dayFill, in: Capsule())
+            .frame(maxWidth: .infinity)
+            .padding(.top, 12)
+            .padding(.bottom, 4)
+            .accessibilityIdentifier("day")
     }
 }
 
@@ -429,9 +440,9 @@ struct MediaViewer: View {
     }
 }
 
-/// The chat's pinned messages under its top: the one shown ("Pinned", or
-/// "Pinned 2 of 3" when there are several) and its first line; a tap shows
-/// the next.
+/// The chat's pinned messages as a slim bar under its top: a bar in the
+/// accent, "Pinned" (or "Pinned 2 of 3" when there are several) over the
+/// shown one's first line, a pin at the end; a tap shows the next.
 struct PinnedBar: View {
     let chat: ChatModel
     @Environment(\.colours) private var colours
@@ -443,30 +454,37 @@ struct PinnedBar: View {
     var body: some View {
         if let pin = chat.pins[safe: chat.pinShown] {
             Button { chat.nextPin() } label: {
-                HStack(spacing: 10) {
-                    RoundedRectangle(cornerRadius: 2).fill(Color(colours.accent)).frame(width: 3, height: 34)
-                    HearthIcon(name: "ic_pin", size: 18).foregroundStyle(Color(colours.accent))
-                    VStack(alignment: .leading, spacing: 1) {
+                HStack(spacing: 9) {
+                    VStack(alignment: .leading, spacing: 0) {
                         Text(chat.pins.count > 1 ? "Pinned \(chat.pinShown + 1) of \(chat.pins.count)" : "Pinned")
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(Color(colours.accent))
                         Text(pin.message.summary)
-                            .font(.subheadline)
+                            .font(.footnote)
                             .foregroundStyle(.primary)
                             .lineLimit(1)
                     }
                     Spacer(minLength: 0)
+                    HearthIcon(name: "ic_pin", size: 16).foregroundStyle(.secondary)
                 }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 8)
+                .padding(.leading, 12)
+                .padding(.trailing, 12)
+                .padding(.vertical, 5)
+                .overlay(alignment: .leading) {
+                    Capsule().fill(Color(colours.accent)).frame(width: 3).padding(.vertical, 6).padding(.leading, 3)
+                }
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .glass(RoundedRectangle(cornerRadius: 18))
+            // As the title above it: it grows to the largest ordinary size
+            // only, so it never takes a third of the screen.
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+            .glass(RoundedRectangle(cornerRadius: 12, style: .continuous))
             .padding(.horizontal, 12)
             // Clear of the photo and the name's capsule, which hang below
             // the bar's own height (ChatTitle).
             .padding(.top, titleOverhang)
+            .padding(.bottom, 4)
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("chat.pinned")
         }

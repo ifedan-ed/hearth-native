@@ -20,12 +20,15 @@ internal object Samples {
     const val ASKS = false
 
     const val EXTRA = "hearth.talk.samples"
+    /** With [EXTRA]: also a chat of this many messages (SampleTalk.LONG_ROOM),
+     *  for the scrolling measurements. */
+    const val EXTRA_LONG = "hearth.talk.samples.long"
     private val TONES = mapOf("Sam Adeyemi" to 0, "Chidi Obi" to 1, "Design team" to 2, "Bisi Lawal" to 3)
 
     /** The samples, when this launch asks for them. */
     fun of(context: Context, intent: Intent): TalkParts? {
         if (!intent.getBooleanExtra(EXTRA, false)) return null
-        val talk = SampleTalk({ name -> file(context, name) }, ZoneId.systemDefault())
+        val talk = SampleTalk({ name -> file(context, name) }, ZoneId.systemDefault(), long = intent.getIntExtra(EXTRA_LONG, 0))
         return TalkParts(
             talk, talk.me.name, { file(context, "person_me") },
             newCall = { SampleCall(context).let { it to it } },

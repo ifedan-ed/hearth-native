@@ -53,6 +53,14 @@
     <string name="send">Send</string>
     <string name="reply">Reply</string>
     <string name="copy">Copy</string>
+    <string name="copy_code">Copy code</string>
+    <string name="card_file">File</string>
+    <string name="card_folder">Folder</string>
+    <string name="card_note">Note</string>
+    <string name="card_document">Document</string>
+    <string name="card_hearth">Hearth</string>
+    <string name="task_done">Done</string>
+    <string name="task_open">Not done</string>
     <string name="forward">Forward</string>
     <string name="delete">Delete</string>
     <string name="delete_for_me">Delete for me</string>

@@ -80,10 +80,13 @@ final class TalkUITests: XCTestCase {
             app.swipeDown()
             Thread.sleep(forTimeInterval: 0.6)
         }
-        element("message.a4").press(forDuration: 1.2)
+        // (The column holds only the rows on screen: an older message is
+        // scrolled to before it is touched.)
+        reveal(element("message.a4"), down: true)
+        inView(element("message.a4")).press(forDuration: 1.2)
         Thread.sleep(forTimeInterval: 0.8)
         shot("chat", "04-menu")
-        app.buttons["Reply"].firstMatch.tap()
+        menuButton("Reply").tap()
         wait("composer.reply.cancel")
         shot("chat", "05-reply")
         press("composer.reply.cancel")
@@ -95,6 +98,7 @@ final class TalkUITests: XCTestCase {
         // 749373f5, bd753325, 22242b4a).
         lowerKeyboard()
         let sticker = element("sticker.a6")
+        reveal(sticker, down: true)
         XCTAssertTrue(sticker.waitForExistence(timeout: 10), "sticker.a6 did not appear")
         inView(sticker).tap()
         wait("media.viewer")
@@ -107,6 +111,116 @@ final class TalkUITests: XCTestCase {
         tap("attach.recent.food")
         Thread.sleep(forTimeInterval: 0.8)
         shot("attach", "01-attach")
+    }
+
+    /// The chat's column as docs/design.md draws it (Hearth Talk,
+    /// "Bubbles"), in the samples' Weekend trip, a group that holds one
+    /// of everything: runs of one sender with the name at the head and
+    /// the picture and the tail at the foot, a day's pill, a reply's
+    /// quote, a card, a call, the pinned bar, and Markdown (a heading, a
+    /// numbered list, tasks, struck words, a quote, a link, a table, code
+    /// with Copy code). A picture of each part of the chat.
+    func testBubbles() throws {
+        launch(reset: true)
+        wait("signin.login")
+        type("signin.login", "demo")
+        type("signin.password", "demo")
+        tap("signin.submit")
+        wait("pinned.Ada")
+        let row = element("chat.Weekend trip")
+        reveal(row, in: app)
+        shot("bubbles", "00-list")
+        row.tap()
+        wait("composer.field")
+        Thread.sleep(forTimeInterval: 1)
+        // The newest messages: one's own run (the tail on its last
+        // bubble), code, the table; the pinned bar under the title.
+        shot("bubbles", "01-newest")
+        XCTAssertTrue(element("chat.pinned").exists, "the pinned bar")
+        XCTAssertTrue(element("message.w12").exists, "the newest message is on screen")
+        let copy = element("code.copy")
+        reveal(copy, down: true)
+        XCTAssertEqual(copy.label, "Copy code")
+        // Where it shows clear of the bars (at the largest text it can
+        // stand under the title after the scrolling).
+        inView(copy).tap()
+        XCTAssertTrue(app.buttons["Copied"].waitForExistence(timeout: 3), "Copy code says it copied")
+        XCTAssertTrue(app.buttons["Copy code"].waitForExistence(timeout: 5), "and is Copy code again")
+        // The table's message (w9): at the largest text its table is wider
+        // than the screen, so the message is scrolled to by its key.
+        reveal(element("message.w9"), down: true)
+        XCTAssertTrue(element("table").exists, "the table")
+        shot("bubbles", "02-table-code")
+        // Further up: the plan (a heading, a numbered list, tasks) and a
+        // quote with a link.
+        reveal(element("message.w7"), down: true)
+        shot("bubbles", "03-markdown")
+        // The first day: the day's pill, a run under its sender's name, a
+        // reply, the card, the call.
+        reveal(element("message.w1"), down: true)
+        XCTAssertTrue(element("day").exists, "a day's pill")
+        XCTAssertTrue(element("sender.w1").exists, "the run's first bubble has its sender's name")
+        XCTAssertFalse(element("sender.w2").exists, "the run's next bubble has none")
+        shot("bubbles", "04-first-day")
+        // One's own stand at the trailing side, others' at the leading.
+        // (At the largest text they are further down: each scrolled to.)
+        reveal(element("message.w3"), down: false)
+        let theirs = element("message.w3").label
+        reveal(element("message.w5"), down: false)
+        let mine = element("message.w5").label
+        XCTAssertTrue(theirs.contains("I can take four"), "a reply reads with its words: \(theirs)")
+        XCTAssertTrue(mine.contains("The budget so far"), mine)
+        // Under the day's first run, each scrolled to (the column holds
+        // only the rows on screen).
+        for id in ["quote", "card", "call.line"] {
+            reveal(element(id), down: false)
+        }
+    }
+
+    /// A chat of 5,000 messages (the samples' long chat): it opens at its
+    /// newest message, and flinging back through its history keeps the
+    /// frames coming. The app's own frame meter (FrameMeter, test builds)
+    /// writes the time between frames while the column scrolls; the
+    /// figures go beside the screenshots. One mode is enough for them.
+    func testLongChat() throws {
+        try XCTSkipIf(env["HN_THEME"] == "dark" || env["HN_TEXT"] == "xxxl", "measured once, in light at the default size")
+        let frames = env["HN_SHOTS"].map { "\($0)/talk-long-frames-\(device).txt" }
+        app = XCUIApplication()
+        app.launchEnvironment["HEARTH_TEST_ORIGIN"] = env["HN_STANDIN_ORIGIN"]
+        app.launchEnvironment["HEARTH_TEST_TALK"] = "samples"
+        app.launchEnvironment["HEARTH_TEST_TALK_LONG"] = "5000"
+        app.launchEnvironment["HEARTH_TEST_RESET"] = "1"
+        if let frames { app.launchEnvironment["HEARTH_TEST_FRAMES"] = frames }
+        app.launch()
+        wait("signin.login")
+        type("signin.login", "demo")
+        type("signin.password", "demo")
+        tap("signin.submit")
+        wait("pinned.Ada")
+        let row = element("chat.Kemi Alabi")
+        reveal(row, in: app)
+        let tapped = Date()
+        row.tap()
+        XCTAssertTrue(element("message.h4999").waitForExistence(timeout: 10), "the long chat opens at its newest message")
+        let opened = Date().timeIntervalSince(tapped)
+        shot("long", "01-newest")
+        // Back through the history: each fling brings older pages in.
+        let column = app.collectionViews["chat.column"]
+        let started = Date()
+        for _ in 0..<40 { column.swipeDown(velocity: .fast) }
+        let flung = Date().timeIntervalSince(started)
+        Thread.sleep(forTimeInterval: 1)
+        shot("long", "02-history")
+        XCTAssertFalse(element("message.h4999").exists, "the newest message is far below")
+        // And down again to the foot.
+        for _ in 0..<6 { column.swipeUp(velocity: .fast) }
+        Thread.sleep(forTimeInterval: 1)
+        guard let frames else { return }
+        let figures = (try? String(contentsOfFile: frames, encoding: .utf8)) ?? ""
+        XCTAssertTrue(figures.contains("frames "), "the frame meter wrote its figures")
+        let summary = figures + String(format: "open_s %.2f\nflings 40\nflings_s %.1f\n", opened, flung)
+        try summary.write(toFile: frames, atomically: true, encoding: .utf8)
+        add(XCTAttachment(string: summary))
     }
 
     /// Links in messages (Maintainer, 2026-12-09: "Can't even display links
@@ -152,7 +266,10 @@ final class TalkUITests: XCTestCase {
 
         // Every bubble within the screen's width; the tracking link takes
         // a few lines, not the screen.
-        for key in (1...7).map({ "message.l\($0)" }) {
+        // (The column holds only the rows on screen: each is scrolled to,
+        // from the newest back.)
+        for key in (1...7).reversed().map({ "message.l\($0)" }) {
+            reveal(element(key), down: true)
             let frame = element(key).frame
             XCTAssertTrue(frame.minX >= app.frame.minX && frame.maxX <= app.frame.maxX, "\(key) is within the screen: \(frame)")
         }
@@ -187,7 +304,11 @@ final class TalkUITests: XCTestCase {
         XCTAssertTrue(copy.waitForNonExistence(timeout: 5), "the menu closed")
 
         // Tapped: the browser inside Talk (the system's, with its Done).
-        inView(first).tap()
+        // On the link's lines, under the sender's name and clear of the
+        // time (the bubble's middle is the gap under the name).
+        _ = inView(first)
+        let bubble = settledFrame(first)
+        point(bubble.minX + bubble.width * 0.35, bubble.maxY - bubble.height * 0.35).tap()
         let browser = element("link.browser")
         let opened = eventually(timeout: 15) { browser.exists || self.app.webViews.firstMatch.exists || self.app.buttons["Done"].exists }
         Thread.sleep(forTimeInterval: 1.5)
@@ -337,8 +458,15 @@ final class TalkUITests: XCTestCase {
     /// the screen (the largest text sizes).
     private func menuButton(_ name: String) -> XCUIElement {
         let b = app.buttons[name].firstMatch
-        for _ in 0..<4 where !(b.exists && b.isHittable) {
-            app.collectionViews.firstMatch.swipeUp()
+        // The menu's own list: the one holding its first actions (the
+        // chat's column and the chats' list are collection views too).
+        let firsts = NSPredicate(format: "label IN %@", ["Open link", "Copy link", "Share link", "Reply", "Reply in thread", "Copy"])
+        let menu = app.collectionViews.matching(NSPredicate(format: "identifier != 'chat.column'")).containing(firsts).firstMatch
+        let list = menu.exists ? menu : app.scrollViews.containing(firsts).firstMatch
+        var swipes = 0
+        while swipes < 8, !(b.exists && b.isHittable) {
+            list.swipeUp(velocity: .slow)
+            swipes += 1
         }
         XCTAssertTrue(b.waitForExistence(timeout: 5), "\(name) is not in the menu")
         return b
@@ -353,8 +481,9 @@ final class TalkUITests: XCTestCase {
     func testReplyAndCancel() throws {
         openAda()
         for round in 1...3 {
-            element("message.a4").press(forDuration: 1.2)
-            app.buttons["Reply"].firstMatch.tap()
+            reveal(element("message.a4"), down: true)
+            inView(element("message.a4")).press(forDuration: 1.2)
+            menuButton("Reply").tap()
             wait("composer.reply.cancel")
             if !keyboardShown() { press("composer.field") }
             shot("reply", "0\(round)-quote")
@@ -461,9 +590,13 @@ final class TalkUITests: XCTestCase {
         try await Task.sleep(for: .milliseconds(600))
         shot("standard", "03-copilot")
 
+        // Back to the foot, which the column then keeps: the lines to come
+        // are made only once they are on screen.
+        for _ in 0..<3 { app.swipeUp() }
         _ = try await standin("/standin/talk/bots", body: ["name": "Team"])
         XCTAssertTrue(labelled("Copilot is not available right now.").waitForExistence(timeout: 30), "the server's lines")
-        XCTAssertTrue(labelled("Hello from the front desk").exists, "a guest's line")
+        // At the largest text the guest's line may be below the fold.
+        reveal(labelled("Hello from the front desk"), down: true)
         tap("poll.option.1")
         XCTAssertTrue(labelled("Salad, 1").waitForExistence(timeout: 20), "the vote counted")
         try await Task.sleep(for: .milliseconds(600))
@@ -474,12 +607,18 @@ final class TalkUITests: XCTestCase {
         if !(row.exists && row.isHittable) { app.navigationBars.buttons.firstMatch.tap() }
         XCTAssertTrue(row.waitForExistence(timeout: 10))
         XCTAssertTrue(row.label.contains("Standard"), "the list's mark: \(row.label)")
-        XCTAssertFalse(element("chat.Ben Okafor").label.contains("Standard"), "an Encrypted chat has none")
         shot("standard", "05-list")
+        // (At the largest text the other chats' rows are below the fold.)
+        let ben = element("chat.Ben Okafor")
+        reveal(ben, in: app)
+        XCTAssertFalse(ben.label.contains("Standard"), "an Encrypted chat has none")
 
         // Leaving from the chat's details is asked first; Leave then
         // leaves, and the group is gone from the list.
-        if !element("composer.field").exists { row.tap() }
+        if !element("composer.field").exists {
+            if !(row.exists && row.isHittable) { for _ in 0..<6 where !(row.exists && row.isHittable) { app.swipeDown() } }
+            row.tap()
+        }
         wait("composer.field", timeout: 20)
         press("chat.title")
         wait("details.mute")
@@ -724,6 +863,35 @@ final class TalkUITests: XCTestCase {
 
     private func element(_ id: String) -> XCUIElement {
         app.descendants(matching: .any).matching(identifier: id).firstMatch
+    }
+
+    /// Scrolls the chat's column towards its older messages (`down`: the
+    /// finger moves down) until `e` is on screen, clear of the bars.
+    private func reveal(_ e: XCUIElement, down: Bool, file: StaticString = #filePath, line: UInt = #line) {
+        let column = app.collectionViews["chat.column"]
+        let screen = app.windows.firstMatch.frame
+        func shown() -> Bool {
+            guard e.exists else { return false }
+            return e.frame.minY > screen.height * 0.18 && e.frame.minY < screen.height * 0.8
+        }
+        // (A while, not a for-where: the condition is a query of the
+        // screen, asked again only after each drag.)
+        var step = 0
+        while step < 40, !shown() {
+            defer { step += 1 }
+            // Towards `e` when it is made but off its place (above the
+            // bars or below the fold), else the way asked, and the other
+            // way after twenty drags (the column was already at that end:
+            // a swipe that lowered the keyboard can carry it to its top).
+            let older = e.exists ? e.frame.minY <= screen.height * 0.18 : (step < 20) == down
+            // A short, slow drag: the rows come by one screen's third.
+            let from = column.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: older ? 0.4 : 0.6))
+            let to = column.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: older ? 0.6 : 0.4))
+            from.press(forDuration: 0.05, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.1)
+            Thread.sleep(forTimeInterval: 0.3)
+        }
+        if !shown() { shot("failed", "reveal") }
+        XCTAssertTrue(shown(), "\(e) is on screen", file: file, line: line)
     }
 
     /// Scrolls `app`'s list up until `e` exists and can be tapped (a row

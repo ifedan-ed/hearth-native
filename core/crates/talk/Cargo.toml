@@ -26,6 +26,9 @@ serde_json.workspace = true
 thiserror.workspace = true
 url.workspace = true
 tokio.workspace = true
+# The Markdown reader for messages (src/markdown.rs), the one the
+# Copilot's answers are read by: events only, no HTML output.
+pulldown-cmark = { version = "0.13", default-features = false }
 time = { version = "0.3", default-features = false, features = ["parsing", "formatting", "std"] }
 
 [dev-dependencies]

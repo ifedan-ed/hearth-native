@@ -12,27 +12,30 @@ struct ThreadView: View {
     let chatName: String
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colours) private var colours
-    @Environment(\.joinMeeting) private var joinMeeting
     /// A message's web link open in the browser inside Talk.
     @State private var browsing: BrowsedLink?
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(spacing: 0) {
-                    ForEach(model.items) { item in
-                        if case .message(let m) = item {
-                            MessageView(item: m, roomId: model.roomId, quoted: nil, openMedia: { _ in }, react: { _ in })
-                                .padding(.top, m.startsRun ? 12 : 3)
+            // A thread is short: its rows in a plain stack.
+            GeometryReader { geo in
+                ScrollView {
+                    VStack(spacing: 0) {
+                        ForEach(model.items) { item in
+                            if case .message(let m) = item {
+                                MessageView(item: m, roomId: model.roomId, quoted: nil, openMedia: { _ in }, react: { _ in })
+                                    .padding(.top, m.startsRun ? MessageSpacing.betweenRuns : MessageSpacing.inRun)
+                            }
                         }
                     }
+                    .padding(.horizontal, MessageSpacing.side)
+                    .padding(.bottom, 8)
                 }
-                .padding(.horizontal, 16)
-                .padding(.bottom, 8)
+                .defaultScrollAnchor(.bottom)
+                .environment(\.bubbleMax, min(geo.size.width * 0.8, 560))
             }
-            .defaultScrollAnchor(.bottom)
             .scrollDismissesKeyboard(.interactively)
-            .opensMessageLinks($browsing, joinMeeting: joinMeeting)
+            .opensMessageLinks($browsing)
             .background(TalkTheme.ground.ignoresSafeArea())
             .safeAreaInset(edge: .bottom, spacing: 0) { field }
             .navigationBarTitleDisplayMode(.inline)

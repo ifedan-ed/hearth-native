@@ -20,26 +20,65 @@ public enum ChatItem: Sendable, Equatable, Identifiable {
     }
 }
 
-/// A message with where it stands in its run: a run (one sender, close
-/// in time) reads as one block, its inner corners tight (docs/design.md,
-/// Hearth Talk).
+/// A message with where it stands in its run. A run is one sender's
+/// messages close in time: they sit tight, only the last has the bubble's
+/// tail, and in a group the sender's name stands once at its head and
+/// their picture once at its foot (docs/design.md, Hearth Talk, "Bubbles").
 public struct MessageItem: Sendable, Equatable {
     public let message: ChatMessage
-    /// The first of its run (the gap above is wider; its top corner round).
+    /// The first of its run (the gap above is wider).
     public let startsRun: Bool
-    /// The last of its run (its bottom corner round).
+    /// The last of its run: its bubble has the tail.
     public let endsRun: Bool
     /// The time in the bubble.
     public let time: String
-    /// The message's own words (MessageBody.words) as runs of plain text
-    /// and links, read once here rather than at every drawing; empty for
-    /// a message with no words of its own.
-    public let parts: [TextPart]
+    /// The message's own words (MessageBody.words) as the blocks to draw,
+    /// read once (ChatModel's cache) rather than at every drawing; empty
+    /// for a message with no words of its own.
+    public let blocks: [MessageBlock]
+    /// The chat is a group: others' bubbles stand beside a column for
+    /// their senders' pictures.
+    public let inGroup: Bool
+
+    public init(message: ChatMessage, startsRun: Bool, endsRun: Bool, time: String, blocks: [MessageBlock], inGroup: Bool) {
+        self.message = message
+        self.startsRun = startsRun
+        self.endsRun = endsRun
+        self.time = time
+        self.blocks = blocks
+        self.inGroup = inGroup
+    }
+
+    /// The bubble has the tail: the last of its run.
+    public var hasTail: Bool { endsRun }
+    /// A member's name stands at the head of their run in a group. (What
+    /// no member wrote has its writer's line over the run instead.)
+    public var showsName: Bool { inGroup && startsRun && !message.own && message.senderId > 0 }
+    /// The sender's picture stands beside the last bubble of their run in
+    /// a group.
+    public var showsAvatar: Bool { inGroup && endsRun && !message.own }
 
     /// The links in the message's words, in order, each once.
     public var links: [MessageLink] {
         var seen = Set<String>()
-        return parts.compactMap(\.link).filter { seen.insert($0.address).inserted }
+        let spans = blocks.flatMap { $0.spans + $0.rows.flatMap { $0.flatMap { $0 } } }
+        return spans.compactMap(\.link).filter { seen.insert($0.address).inserted }
+    }
+}
+
+/// Messages' words read into blocks, kept by the message's key while
+/// its words stay the same: a chat is read again from the store at every
+/// change (a tick, a reaction), and only the messages whose words changed
+/// are read by the Markdown reader again.
+final class BlockCache {
+    private var held: [String: (words: String, blocks: [MessageBlock])] = [:]
+
+    func blocks(_ message: ChatMessage) -> [MessageBlock] {
+        guard let words = message.body.words else { return [] }
+        if let hit = held[message.key], hit.words == words { return hit.blocks }
+        let blocks = MessageText.blocks(words)
+        held[message.key] = (words, blocks)
+        return blocks
     }
 }
 
@@ -87,6 +126,9 @@ public final class ChatModel {
     @ObservationIgnored private let talk: any TalkService
     @ObservationIgnored private let time: ChatTime
     @ObservationIgnored private let now: () -> Date
+    @ObservationIgnored private let read = BlockCache()
+    /// The messages shown, by their number (a reply finds what it quotes).
+    @ObservationIgnored private var bySeq: [Int64: ChatMessage] = [:]
 
     /// A page of messages (plan: a chat's last 50 within 100 ms).
     public static let page: UInt32 = 50
@@ -124,7 +166,8 @@ public final class ChatModel {
             chat = try talk.room(id: roomId)
             if let typing = chat?.typing, typingNames.isEmpty { typingNames = typing }
             let messages = try talk.messages(roomId: roomId, beforeSeq: nil, limit: limit)
-            items = Self.items(messages, time: time, now: now())
+            bySeq = Dictionary(messages.lazy.filter { $0.seq > 0 }.map { ($0.seq, $0) }, uniquingKeysWith: { _, newer in newer })
+            items = Self.items(messages, time: time, now: now(), group: chat?.kind == .group, blocks: read.blocks)
             pins = try talk.pins(roomId: roomId)
             if pinShown >= pins.count { pinShown = 0 }
             // An open thread's root follows its changes (its count).
@@ -145,6 +188,11 @@ public final class ChatModel {
             self.error = CoreErrors.message(error)
         }
         reload()
+    }
+
+    /// The message a reply quotes, when it is among those shown.
+    public func quoted(by message: ChatMessage) -> ChatMessage? {
+        message.replyTo.flatMap { bySeq[$0.seq] }
     }
 
     /// The top of the column came into view: one more page.
@@ -380,8 +428,11 @@ public final class ChatModel {
     // MARK: Grouping
 
     /// The messages as the column draws them: a day's name before each
-    /// day's first, each message with its place in its run.
-    static func items(_ messages: [ChatMessage], time: ChatTime, now: Date) -> [ChatItem] {
+    /// day's first, each message with its place in its run. `group`: the
+    /// chat is a group (names and pictures stand by the runs). `blocks`
+    /// reads a message's words (a model passes its cache).
+    static func items(_ messages: [ChatMessage], time: ChatTime, now: Date, group: Bool,
+                      blocks: (ChatMessage) -> [MessageBlock] = { $0.body.words.map(MessageText.blocks) ?? [] }) -> [ChatItem] {
         var out: [ChatItem] = []
         out.reserveCapacity(messages.count + 4)
         for (i, m) in messages.enumerated() {
@@ -391,7 +442,7 @@ public final class ChatModel {
             if newDay { out.append(.day(time.dayLabel(m.sentAtMs, now: now), at: m.sentAtMs)) }
             out.append(.message(MessageItem(message: m, startsRun: newDay || !sameRun(prev, m, time),
                                             endsRun: !sameRun(m, next, time), time: time.time(m.sentAtMs),
-                                            parts: m.body.words.map(MessageText.parts) ?? [])))
+                                            blocks: blocks(m), inGroup: group)))
         }
         return out
     }

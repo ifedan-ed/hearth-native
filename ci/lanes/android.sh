@@ -2,7 +2,7 @@
 # image: native
 # kvm: yes
 #
-# ci/lanes/android.sh [build|test|emulator|attached|maestro|release|play|play-start|live|store|walk|readium|all] - the Android apps
+# ci/lanes/android.sh [build|test|emulator|attached|maestro|release|play|play-start|live|store|walk|readium|talk-scroll|all] - the Android apps
 # (Hearth, android/app; Hearth Talk, android/talk; both over android/shared):
 #   build     the debug, benchmark and test APKs of both apps for the
 #             emulator (x86_64), and lint
@@ -47,6 +47,9 @@
 #             Hearth (HN_LIVE_*; see walk() below)
 #   store     Google Play's listing screenshots of both apps against a
 #             real Hearth's review account (HN_LIVE_*; see store() below)
+#   talk-scroll  the build, then the long chat's scrolling alone on the
+#             tablet and the phone (HN_TRACE=1: with a system trace and
+#             the frames' timelines)
 #   all       (default) build, test, emulator, release, in that order
 #
 # Run on the test machine with `testrun native <checkout> android [step]`, on
@@ -515,6 +518,84 @@ talk_tests() {
     use_runner=$talk_runner instrument "talk-$name-$m"
   done
   mode light
+  talk_scroll "$name"
+}
+
+# talk_scroll NAME: how a chat of 5,000 messages scrolls (the samples'
+# long chat), on the benchmark build (not debuggable, compiled as
+# installed) started plainly and flung by the system's own touches, in
+# real time: the open, then 40 flings back through its history, older
+# pages of 50 read on the way. The system's frame statistics over the
+# flings go to talk-long-NAME.txt and budgets.txt. Informational: an
+# emulator draws in software, so its frame times are not a phone's; a
+# column that built every row, or laid out anew each frame, shows as
+# times that grow with each fling. (Under the UI tests the frames follow
+# the test's own clock, so nothing can be read from them there.)
+talk_scroll() {
+  local name=$1
+  step "talk long chat ($name)"
+  adb install -r -d "$talk_apks/benchmark/talk-benchmark.apk" >/dev/null
+  adb shell cmd package compile -f -m speed-profile $talk_pkg >/dev/null
+  adb shell am force-stop $talk_pkg
+  adb shell am start -W -n $talk_pkg/.app.TalkActivity --ez hearth.talk.samples true --ei hearth.talk.samples.long 5000 >/dev/null
+  sleep 5
+  local size sw sh
+  size=$(adb shell wm size | tr -d '\r' | sed -n 's/.*: \([0-9]*\)x\([0-9]*\)$/\1 \2/p' | tail -1)
+  read -r sw sh <<<"$size"
+  mkdir -p "$shots"
+  if ! tap "Kemi Alabi"; then failed+=("talk-long-$name"); adb install -r -d "$talk_apks/debug/talk-debug.apk" >/dev/null; return 0; fi
+  sleep 4
+  adb exec-out screencap -p > "$shots/talk-$name-long-open.png"
+  {
+    echo "messages 5000; 40 flings towards older messages; benchmark build"
+    # Two rounds of 20 flings, each with its own statistics: the second
+    # starts some 1,000 messages in.
+    # HN_TRACE=1: a system trace of the flings as well (Perfetto:
+    # scheduling, the frames, the views; talk-trace-NAME.pftrace).
+    if [ "${HN_TRACE:-}" = 1 ]; then
+      adb shell rm -f /data/misc/perfetto-traces/talk.pftrace
+      adb shell perfetto --background -o /data/misc/perfetto-traces/talk.pftrace -t 40s -b 96mb \
+        -a $talk_pkg sched freq gfx view input am >/dev/null 2>&1 || true
+      sleep 1
+    fi
+    for round in 1 2; do
+      adb shell dumpsys gfxinfo $talk_pkg reset >/dev/null
+      for _ in $(seq 20); do adb shell input swipe $((sw / 2)) $((sh / 3)) $((sw / 2)) $((sh * 3 / 4)) 120; sleep 0.6; done
+      sleep 1
+      # Each frame's timeline (its input, animation, layout and drawing).
+      adb shell dumpsys gfxinfo $talk_pkg framestats | tr -d '\r' > "$out/talk-framestats-$name-r$round.txt"
+      adb shell dumpsys gfxinfo $talk_pkg | tr -d '\r' \
+        | grep -E 'Total frames rendered|Janky frames:|50th percentile|90th percentile|95th percentile|99th percentile|Number Slow UI thread|Number Missed Vsync' \
+        | sed "s/^ */round $round: /"
+    done
+    if [ "${HN_TRACE:-}" = 1 ]; then
+      sleep 20
+      adb pull /data/misc/perfetto-traces/talk.pftrace "$out/talk-trace-$name.pftrace" >/dev/null 2>&1 || true
+    fi
+    adb exec-out screencap -p > "$shots/talk-$name-long-flung.png"
+    # The emulator's own floor, the same flings over the system's
+    # Settings (a plain native list): a software-drawn emulator's frames
+    # are slow for every app, so the chat's are read against these.
+    adb shell am force-stop com.android.settings
+    adb shell am start -W -a android.settings.SETTINGS >/dev/null
+    sleep 3
+    adb shell dumpsys gfxinfo com.android.settings reset >/dev/null
+    for _ in $(seq 20); do
+      adb shell input swipe $((sw / 2)) $((sh * 3 / 4)) $((sw / 2)) $((sh / 3)) 120; sleep 0.3
+      adb shell input swipe $((sw / 2)) $((sh / 3)) $((sw / 2)) $((sh * 3 / 4)) 120; sleep 0.3
+    done
+    sleep 1
+    adb shell dumpsys gfxinfo com.android.settings | tr -d '\r' \
+      | grep -E 'Total frames rendered|Janky frames:|50th percentile|90th percentile|95th percentile|99th percentile|Number Slow UI thread|Number Missed Vsync' \
+      | sed "s/^ */floor (Settings): /"
+    adb shell am force-stop com.android.settings
+  } | tee "$out/talk-long-$name.txt"
+  awk -v dev="$name" '/^floor/ && /50th percentile/ { f50 = $NF; next } /^floor/ && /95th percentile/ { f95 = $NF; next } /^floor/ { next }
+    /50th percentile/ { p50 = p50 " " $NF } /95th percentile/ { p95 = p95 " " $NF } /Total frames/ { n = n " " $NF }
+    END { printf "speed-talk-long-chat-frames%s; median%s; 95th%s; the emulator floor (Settings) median %s 95th %s (%s; two rounds of 20 flings in 5,000 messages; informational)\n", n, p50, p95, f50, f95, dev }' \
+    "$out/talk-long-$name.txt" | tee -a "$out/budgets.txt"
+  adb shell am force-stop $talk_pkg
+  adb install -r -d "$talk_apks/debug/talk-debug.apk" >/dev/null
 }
 
 # Milliseconds from am start's "Fully drawn ... +1s23ms" line.
@@ -1374,6 +1455,19 @@ emulator_() {
     emulator_end
     return
   fi
+  # HN_ONLY=talk-scroll: the long chat's scrolling alone, on the tablet
+  # and the phone (talk_scroll; HN_TRACE=1 adds a system trace).
+  if [ "${HN_ONLY:-}" = talk-scroll ]; then
+    for d in tablet:pixel_tablet phone:pixel_7; do
+      boot "${d%%:*}" "${d#*:}"
+      adb install -r -t "$talk_apks/debug/talk-debug.apk" >/dev/null
+      mkdir -p "$shots"
+      talk_scroll "${d%%:*}"
+      halt
+    done
+    emulator_end
+    return
+  fi
   # HN_ONLY=pdf: the PDF screen alone: its flow (PdfFlowTest) on the phone
   # and the tablet in light, dark and large, PdfRenderer and the engine
   # agreeing (PdfAgreementTest), and on both its budgets.
@@ -2192,5 +2286,7 @@ case "${1:-all}" in
   readium) readium_fork ;;
   play-start) play_start ;;
   all) build; unit; emulator_; release ;;
-  *) echo "usage: ci/lanes/android.sh [build|test|emulator|attached|release|play|play-start|live|store|walk|readium|all]" >&2; exit 2 ;;
+  # The build and the long chat's scrolling alone (HN_ONLY=talk-scroll).
+  talk-scroll) build; HN_ONLY=talk-scroll emulator_ ;;
+  *) echo "usage: ci/lanes/android.sh [build|test|emulator|attached|release|play|play-start|live|store|walk|readium|talk-scroll|all]" >&2; exit 2 ;;
 esac

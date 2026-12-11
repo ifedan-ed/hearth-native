@@ -10,8 +10,8 @@ import com.danvics.hearth.talk.model.Pinned
 import com.danvics.hearth.talk.model.Room
 import com.danvics.hearth.talk.model.TalkEvent
 import com.danvics.hearth.talk.model.TalkService
-import com.danvics.hearth.talk.model.TextPart
-import com.danvics.hearth.talk.model.textParts
+import com.danvics.hearth.talk.model.MdBlock
+import com.danvics.hearth.talk.model.markdownBlocks
 import com.danvics.hearth.talk.model.words
 import com.danvics.hearth.talk.model.Times
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -28,26 +28,35 @@ sealed interface ChatItem {
     data class DayLine(val day: Day, override val id: String) : ChatItem
 
     /**
-     * A message. [first] and [last] place it in its run (the same sender's
-     * messages close together): the corner facing a neighbour of the run is
-     * small, so a run reads as one block, and only a run's first message
-     * has the space above it. [quoted] is the message the reply quotes,
-     * when it is loaded (its photo's thumbnail is drawn in the quote).
+     * A message. [first] and [last] place it in its run (one sender's
+     * messages close together): a run's bubbles sit tight, only its last
+     * has the tail, and in a [group] a member's name stands once at its
+     * head and their picture once at its foot (docs/design.md, Hearth
+     * Talk, "Bubbles"). [quoted] is the message the reply quotes, when it
+     * is loaded (its photo's thumbnail is drawn in the quote).
      */
-    data class Bubble(val message: Message, val first: Boolean, val last: Boolean, val quoted: Message?) : ChatItem {
+    data class Bubble(val message: Message, val first: Boolean, val last: Boolean, val quoted: Message?, val group: Boolean) : ChatItem {
         override val id: String get() = message.key
 
+        /** A member's name stands at the head of their run in a group.
+         *  (What no member wrote has its writer's line over the run.) */
+        val showsName: Boolean get() = group && first && !message.own && message.senderId > 0
+
+        /** The sender's picture stands beside the last bubble of their run in a group. */
+        val showsAvatar: Boolean get() = group && last && !message.own
+
         /**
-         * The message's own words (Body.words) as runs of plain text and
-         * links; empty for a message with no words of its own. Read from
-         * the core when the bubble is first drawn and kept, not while
-         * folding: a 10,000-message window folds inside its budget, and
-         * only the bubbles on screen ask.
+         * The message's own words (Body.words) as the blocks to draw;
+         * empty for a message with no words of its own. Read by the core
+         * when the bubble is first drawn and kept, not while folding: a
+         * 10,000-message window folds inside its budget, and only the
+         * bubbles on screen ask.
          */
-        val parts: List<TextPart> by lazy(LazyThreadSafetyMode.PUBLICATION) { message.body.words?.let(::textParts).orEmpty() }
+        val blocks: List<MdBlock> by lazy(LazyThreadSafetyMode.PUBLICATION) { message.body.words?.let(::markdownBlocks).orEmpty() }
 
         /** The links in the message's words, in order, each once. */
-        val links: List<Link> get() = parts.mapNotNull { it.link }.distinctBy { it.address }
+        val links: List<Link>
+            get() = blocks.flatMap { b -> b.spans + b.rows.flatten().flatten() }.mapNotNull { it.link }.distinctBy { it.address }
     }
 }
 
@@ -315,15 +324,34 @@ class ChatModel(
         val messages = talk.messages(roomId, null, window)
         val pins = talk.pins(roomId)
         state.update {
+            // A line that is the same as before keeps its object: its words
+            // stay read (Bubble.blocks) and the column sees it unchanged,
+            // so an older page drawn in redraws none of the lines shown.
+            val before = it.items.associateBy(ChatItem::id)
+            val items = fold(messages, times, group = room?.kind == com.danvics.hearth.talk.model.RoomKind.Group)
+                .map { line -> before[line.id]?.takeIf { old -> old == line } ?: line }
             it.copy(
                 room = room,
-                items = fold(messages, times),
+                items = items,
                 pins = pins,
                 pinShown = if (it.pinShown < pins.size) it.pinShown else 0,
                 // An open thread's root follows its changes (its count).
                 thread = it.thread?.let { t -> messages.firstOrNull { m -> m.key == t.key } ?: t },
                 presence = if (it.presence is Presence.Typing && room?.typing?.isNotEmpty() == true) it.presence else presence(room, room?.typing.orEmpty()),
             )
+        }
+        readWordsAhead(state.value.items)
+    }
+
+    /**
+     * The new lines' words read by the core off the main thread, before
+     * the column draws them (Bubble.blocks is read once, by whoever comes
+     * first): a page flung into view then lays its lines out and nothing
+     * more.
+     */
+    private fun readWordsAhead(items: List<ChatItem>) {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.Default) {
+            for (line in items) (line as? ChatItem.Bubble)?.blocks
         }
     }
 
@@ -340,14 +368,15 @@ class ChatModel(
         const val PAGE = 50
 
         /** Two messages of one sender further apart than this start a new run. */
-        const val RUN_GAP_MS = 10 * 60 * 1000L
+        const val RUN_GAP_MS = 5 * 60 * 1000L
 
         /**
          * The store's messages (newest last) as the column's lines: a day
          * line before each day's first message, each message placed in its
          * run, and each reply given the message it quotes when loaded.
+         * [group]: the chat is a group (names and pictures stand by the runs).
          */
-        fun fold(messages: List<Message>, times: Times): List<ChatItem> {
+        fun fold(messages: List<Message>, times: Times, group: Boolean): List<ChatItem> {
             val bySeq = HashMap<Long, Message>(messages.size)
             for (m in messages) if (m.seq > 0) bySeq[m.seq] = m
             val out = ArrayList<ChatItem>(messages.size + 8)
@@ -365,20 +394,21 @@ class ChatModel(
                     first = prev == null || !sameRun(prev, m, times),
                     last = next == null || !sameRun(m, next, times),
                     quoted = m.replyTo?.let { bySeq[it.seq] },
+                    group = group,
                 )
             }
             return out
         }
 
         /** [b] follows [a] in one run: one sender, one day, close in time,
-         *  and neither stands alone (a notice or a call line). The server
-         *  writes as one sender (0) under many names (bots, the Copilot), so
-         *  the name must match too. */
+         *  and neither is a notice (which stands alone, centred). The
+         *  server writes as one sender (0) under many names (bots, the
+         *  Copilot), so the name must match too. */
         private fun sameRun(a: Message, b: Message, times: Times): Boolean =
             a.senderId == b.senderId && a.senderName == b.senderName && a.own == b.own &&
                 times.dateOf(a.sentAtMs) == times.dateOf(b.sentAtMs) &&
                 b.sentAtMs - a.sentAtMs <= RUN_GAP_MS &&
-                a.body !is Body.Notice && b.body !is Body.Notice && a.body !is Body.Call && b.body !is Body.Call
+                a.body !is Body.Notice && b.body !is Body.Notice
     }
 }
 

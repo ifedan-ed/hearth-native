@@ -685,30 +685,152 @@ pub fn voice_playable(webm_path: String) -> Result<String, CoreError> {
     Ok(core_talk::media::voice_playable(&webm_path)?)
 }
 
-/// A run of a message's text: plain words, or a link (`address` set).
+/// A run of a message's text with one style; a link when `address` is
+/// set.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
-pub struct TalkTextPart {
-    /// The words to draw: as written, a long link shortened in its middle.
+pub struct TalkMdSpan {
+    /// The words to draw (a line break in them is one drawn); a long bare
+    /// address shortened in its middle.
     pub text: String,
-    /// The address a link opens (`https://` put before `www.`); None for
-    /// plain words.
+    /// Strong.
+    pub bold: bool,
+    /// Emphasis.
+    pub italic: bool,
+    /// Inline code.
+    pub code: bool,
+    /// Struck through.
+    pub strike: bool,
+    /// The address a link opens (`https://` put before `www.`; a path of
+    /// Hearth's own starts with `/`); None for words.
     pub address: Option<String>,
     /// What "Copy link" copies (the address; a mailbox or number alone);
-    /// empty for plain words.
+    /// empty for words.
     pub copy: String,
 }
 
-/// A message's text as runs of plain words and links, by the one set of
-/// rules both apps draw with (core_talk::links). Needs no Talk object.
+/// How a table's column is aligned.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum TalkMdAlign {
+    /// Not said: the text's own start.
+    Start,
+    /// To the left.
+    Left,
+    /// Centred.
+    Center,
+    /// To the right.
+    Right,
+}
+
+/// A table's cell.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct TalkMdCell {
+    /// Its text.
+    pub spans: Vec<TalkMdSpan>,
+}
+
+/// A table's row.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct TalkMdRow {
+    /// Its cells.
+    pub cells: Vec<TalkMdCell>,
+}
+
+/// What a block of a message is.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum TalkMdKind {
+    /// A paragraph.
+    Paragraph,
+    /// A heading.
+    Heading {
+        /// 1 to 6.
+        level: u8,
+    },
+    /// A list item's first block.
+    Item {
+        /// Its number in an ordered list.
+        number: Option<u64>,
+        /// A task's box.
+        checked: Option<bool>,
+    },
+    /// A code block: its text as typed, in one span.
+    Code,
+    /// A rule.
+    Rule,
+    /// A table (its rows: the header first).
+    Table,
+}
+
+/// One block of a message's text.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct TalkMdBlock {
+    /// What it is.
+    pub kind: TalkMdKind,
+    /// Its text.
+    pub spans: Vec<TalkMdSpan>,
+    /// How deep in lists (0: none).
+    pub depth: u8,
+    /// How many quotes it is inside.
+    pub quote: u8,
+    /// A table's rows.
+    pub rows: Vec<TalkMdRow>,
+    /// A table's columns' alignment.
+    pub aligns: Vec<TalkMdAlign>,
+}
+
+fn md_span(s: core_talk::markdown::Span) -> TalkMdSpan {
+    let (address, copy) = s.link.map_or((None, String::new()), |l| (Some(l.address), l.copy));
+    TalkMdSpan { text: s.text, bold: s.bold, italic: s.italic, code: s.code, strike: s.strike, address, copy }
+}
+
+fn md_block(b: core_talk::markdown::Block) -> TalkMdBlock {
+    use core_talk::markdown::{Align, BlockKind};
+    TalkMdBlock {
+        kind: match b.kind {
+            BlockKind::Paragraph => TalkMdKind::Paragraph,
+            BlockKind::Heading(level) => TalkMdKind::Heading { level },
+            BlockKind::Item { number, checked } => TalkMdKind::Item { number, checked },
+            BlockKind::Code => TalkMdKind::Code,
+            BlockKind::Rule => TalkMdKind::Rule,
+            BlockKind::Table => TalkMdKind::Table,
+        },
+        spans: b.spans.into_iter().map(md_span).collect(),
+        depth: b.depth,
+        quote: b.quote,
+        rows: b
+            .rows
+            .into_iter()
+            .map(|r| TalkMdRow {
+                cells: r.into_iter().map(|c| TalkMdCell { spans: c.into_iter().map(md_span).collect() }).collect(),
+            })
+            .collect(),
+        aligns: b
+            .aligns
+            .into_iter()
+            .map(|a| match a {
+                Align::None => TalkMdAlign::Start,
+                Align::Left => TalkMdAlign::Left,
+                Align::Center => TalkMdAlign::Center,
+                Align::Right => TalkMdAlign::Right,
+            })
+            .collect(),
+    }
+}
+
+/// A message's text as the blocks both apps draw: its Markdown read by
+/// the one set of rules (core_talk::markdown; Hearth's
+/// docs/talk-markdown.md), its addresses links. A message with no marks
+/// is one paragraph. Needs no Talk object.
 #[uniffi::export]
-pub fn talk_text_parts(text: String) -> Vec<TalkTextPart> {
-    core_talk::links::parts(&text)
-        .into_iter()
-        .map(|p| {
-            let (address, copy) = p.link.map_or((None, String::new()), |l| (Some(l.address), l.copy));
-            TalkTextPart { text: p.text, address, copy }
-        })
-        .collect()
+pub fn talk_markdown(text: String) -> Vec<TalkMdBlock> {
+    core_talk::markdown::blocks(&text).into_iter().map(md_block).collect()
+}
+
+/// A message's text without its Markdown marks, on one line: what a
+/// line of the chat list, a quote or the pinned bar shows
+/// (core_talk::oneline). Needs no Talk object.
+#[uniffi::export]
+pub fn talk_plain_text(text: String) -> String {
+    core_talk::oneline::plain(&text)
 }
 
 /// What a call push says happened.

@@ -34,7 +34,8 @@ public final class ThreadModel {
     /// Reads the thread again from the store.
     public func reload() {
         do {
-            items = ChatModel.items(try talk.thread(roomId: roomId, rootKey: rootKey), time: time, now: now())
+            let group = try talk.room(id: roomId)?.kind == .group
+            items = ChatModel.items(try talk.thread(roomId: roomId, rootKey: rootKey), time: time, now: now(), group: group)
         } catch {
             self.error = CoreErrors.message(error)
         }

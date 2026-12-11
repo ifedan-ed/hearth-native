@@ -98,7 +98,8 @@ class ThreadModel(
 
     private fun reload() {
         val messages = talk.thread(roomId, rootKey)
-        state.update { it.copy(items = ChatModel.fold(messages, times)) }
+        val group = talk.room(roomId)?.kind == com.danvics.hearth.talk.model.RoomKind.Group
+        state.update { it.copy(items = ChatModel.fold(messages, times, group)) }
     }
 }
 

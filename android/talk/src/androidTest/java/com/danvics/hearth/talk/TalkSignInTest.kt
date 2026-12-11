@@ -6,6 +6,7 @@ import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ActivityScenario
@@ -94,7 +95,8 @@ class TalkSignInTest {
             compose.until("nav:Settings")
             compose.onNodeWithTag("nav:Settings").performClick()
             compose.until("settings-sign-out")
-            compose.onNodeWithTag("settings-sign-out").performClick()
+            // At the largest text on a tablet Sign out is below the fold.
+            compose.onNodeWithTag("settings-sign-out").performScrollTo().performClick()
             compose.until("sign-out-confirm")
             compose.onNodeWithTag("sign-out-confirm").performClick()
             compose.until("login")

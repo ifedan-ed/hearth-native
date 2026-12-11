@@ -54,8 +54,10 @@ const STARTS: [(&str, Kind); 5] = [
     ("tel:", Kind::Phone),
 ];
 
-/// Punctuation that ends a sentence rather than an address.
-const TRAILING: &[char] = &['.', ',', ';', ':', '!', '?', '\'', '"'];
+/// What ends a sentence rather than an address: punctuation, and a
+/// Markdown mark standing there (`**see https://example.org**` is a bold
+/// link, as on the web: Hearth's docs/talk-markdown.md, Links).
+const TRAILING: &[char] = &['.', ',', ';', ':', '!', '?', '\'', '"', '*', '_', '~', '`'];
 
 /// A link as written is drawn whole up to this many characters.
 const WHOLE: usize = 60;
@@ -70,26 +72,12 @@ const TAIL: usize = 12;
 pub fn parts(text: &str) -> Vec<Part> {
     let mut out = Vec::new();
     let mut plain_from = 0;
-    let mut at = 0;
-    let mut before: Option<char> = None;
-    while at < text.len() {
-        let rest = &text[at..];
-        // A link starts a word, as the web's `\b` reads one (ASCII letters,
-        // digits and the underscore): "xhttp://" and "a_www." are not links.
-        let starts_word = before.is_none_or(|c| !c.is_ascii_alphanumeric() && c != '_');
-        if starts_word && let Some((written, link)) = link_at(rest) {
-            if plain_from < at {
-                out.push(Part { text: text[plain_from..at].to_owned(), link: None });
-            }
-            out.push(Part { text: shorten(written), link: Some(link) });
-            at += written.len();
-            plain_from = at;
-            before = written.chars().next_back();
-            continue;
+    for (range, link) in spots(text) {
+        if plain_from < range.start {
+            out.push(Part { text: text[plain_from..range.start].to_owned(), link: None });
         }
-        let c = rest.chars().next().expect("at is inside text");
-        before = Some(c);
-        at += c.len_utf8();
+        out.push(Part { text: shorten(&text[range.clone()]), link: Some(link) });
+        plain_from = range.end;
     }
     if plain_from < text.len() {
         out.push(Part { text: text[plain_from..].to_owned(), link: None });
@@ -97,15 +85,52 @@ pub fn parts(text: &str) -> Vec<Part> {
     out
 }
 
+/// Where the links of `text` stand (byte ranges, in order) and what each
+/// opens. The Markdown reader ([`crate::markdown`]) sets these ranges
+/// aside before it reads the marks, so no mark is read inside an address.
+pub(crate) fn spots(text: &str) -> Vec<(std::ops::Range<usize>, Link)> {
+    spots_by(text, false)
+}
+
+/// [`spots`] in a text that is read as Markdown: an address also ends
+/// where a written link's words end (`](`), so that the address inside
+/// `[words https://a.example](https://b.example)` is not read on into
+/// the link's own.
+pub(crate) fn spots_in_markdown(text: &str) -> Vec<(std::ops::Range<usize>, Link)> {
+    spots_by(text, true)
+}
+
+fn spots_by(text: &str, markdown: bool) -> Vec<(std::ops::Range<usize>, Link)> {
+    let mut out = Vec::new();
+    let mut at = 0;
+    let mut before: Option<char> = None;
+    while at < text.len() {
+        let rest = &text[at..];
+        // A link starts a word, as the web's `\b` reads one (ASCII letters,
+        // digits and the underscore): "xhttp://" and "a_www." are not links.
+        let starts_word = before.is_none_or(|c| !c.is_ascii_alphanumeric() && c != '_');
+        if starts_word && let Some((written, link)) = link_at(rest, markdown) {
+            out.push((at..at + written.len(), link));
+            at += written.len();
+            before = written.chars().next_back();
+            continue;
+        }
+        let c = rest.chars().next().expect("at is inside text");
+        before = Some(c);
+        at += c.len_utf8();
+    }
+    out
+}
+
 /// The link `rest` starts with: its text as written and what it opens.
-fn link_at(rest: &str) -> Option<(&str, Link)> {
+fn link_at(rest: &str, markdown: bool) -> Option<(&str, Link)> {
     let (start, kind) = STARTS
         .iter()
         .find(|(s, _)| rest.len() >= s.len() && rest.as_bytes()[..s.len()].eq_ignore_ascii_case(s.as_bytes()))?;
     let body = &rest[start.len()..];
     let end = match kind {
-        Kind::Phone => body.find(|c: char| !(c.is_ascii_digit() || "+-.()".contains(c))).unwrap_or(body.len()),
-        _ => address_end(body),
+        Kind::Phone => phone_end(body),
+        _ => address_end(body, markdown),
     };
     let body = body[..end].trim_end_matches(TRAILING);
     let written = &rest[..start.len() + body.len()];
@@ -135,16 +160,36 @@ fn link_at(rest: &str) -> Option<(&str, Link)> {
 }
 
 /// Where an address ends in `body`: at white space, an angle bracket, or
-/// a closing bracket it did not open.
-fn address_end(body: &str) -> usize {
+/// a closing bracket it did not open; in Markdown also at `](`, the end
+/// of a written link's words.
+fn address_end(body: &str, markdown: bool) -> usize {
     let mut open = 0usize;
     for (i, c) in body.char_indices() {
         match c {
             c if c.is_whitespace() || c.is_control() || c == '<' || c == '>' => return i,
+            ']' if markdown && body[i + 1..].starts_with('(') => return i,
             '(' => open += 1,
             ')' if open == 0 => return i,
             ')' => open -= 1,
             _ => {}
+        }
+    }
+    body.len()
+}
+
+/// Where a telephone number ends in `body`: at the first character that
+/// is not a digit, a sign or a bracket of its own. A closing bracket the
+/// number did not open is the sentence's (or a written link's), as with
+/// an address.
+fn phone_end(body: &str) -> usize {
+    let mut open = 0usize;
+    for (i, c) in body.char_indices() {
+        match c {
+            '(' => open += 1,
+            ')' if open == 0 => return i,
+            ')' => open -= 1,
+            c if c.is_ascii_digit() || "+-.".contains(c) => {}
+            _ => return i,
         }
     }
     body.len()
@@ -242,6 +287,10 @@ mod tests {
             assert_eq!(one(&format!("is it https://example.com/a{end}")), "https://example.com/a", "{end}");
         }
         assert_eq!(one("HTTPS://Example.com/Path."), "HTTPS://Example.com/Path");
+        // A Markdown mark after an address is the sentence's too.
+        for end in ["**", "_", "~~", "`", "*."] {
+            assert_eq!(one(&format!("**see https://example.com/a_b{end}")), "https://example.com/a_b", "{end}");
+        }
         assert_eq!(one("<https://example.com/a>"), "https://example.com/a");
         assert_eq!(one("two\nlines https://example.com/a\nnext"), "https://example.com/a");
     }
@@ -270,6 +319,8 @@ mod tests {
         let l = p[1].link.as_ref().unwrap();
         assert_eq!((l.address.as_str(), l.copy.as_str()), ("tel:+234-800-555-0100", "+234-800-555-0100"));
         assert!(links("tel: and tel:12 and hotel:12345").is_empty());
+        // A number's own brackets stay; the sentence's do not.
+        assert_eq!(one("(call tel:+234(0)800-555-0100)"), "tel:+234(0)800-555-0100");
     }
 
     #[test]

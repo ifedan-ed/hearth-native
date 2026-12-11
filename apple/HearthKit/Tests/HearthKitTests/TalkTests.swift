@@ -28,9 +28,9 @@ struct ChatListModelTests {
     @Test func pinnedChatsLeadAndTheRestFollowNewestFirst() {
         let list = ChatListModel(talk: samples(), time: talkTime, now: { talkNow })
         #expect(list.pinned.map(\.shortName) == ["Family", "Ada", "Design"])
-        #expect(list.rows.map(\.chat.name) == ["Grace Bello", "Sam Adeyemi", "Ngozi Eze", "Five-a-side", "Chidi Obi",
-                                               "Bisi Lawal", "Tunde Bakare"])
-        #expect(list.rows.map(\.time) == ["08:55", "08:31", "Yesterday", "Yesterday", "Monday", "Sunday", "25/11"])
+        #expect(list.rows.map(\.chat.name) == ["Grace Bello", "Sam Adeyemi", "Ngozi Eze", "Five-a-side", "Weekend trip",
+                                               "Chidi Obi", "Bisi Lawal", "Tunde Bakare"])
+        #expect(list.rows.map(\.time) == ["08:55", "08:31", "Yesterday", "Yesterday", "Tuesday", "Monday", "Sunday", "25/11"])
     }
 
     @Test func rowsSayWhatTheLastMessageIs() {
@@ -208,7 +208,7 @@ struct ChatModelTests {
                         body: .text("x"))
         }
         let items = ChatModel.items([bot("b1", "CI", 0), bot("b2", "CI", 1000), bot("b3", "Copilot", 2000)], time: talkTime,
-                                    now: talkNow)
+                                    now: talkNow, group: true)
         let runs = items.compactMap { item -> String? in
             guard case .message(let m) = item else { return nil }
             return "\(m.message.key)\(m.startsRun ? "<" : "")\(m.endsRun ? ">" : "")"
@@ -229,24 +229,91 @@ struct ChatModelTests {
 
     /// The chat with the sample links: each message's words are runs of
     /// plain text and links by the core's rules; a tracking link is drawn
-    /// shortened and opens whole; names with underscores stay words.
+    /// shortened and opens whole; names with underscores stay words, and
+    /// what is typed between two pairs of underscores is bold.
     @Test func aMessagesLinksAreFoundAndLongOnesShortened() {
         let chat = ChatModel(talk: samples(), roomId: Samples.linksRoom, time: talkTime, now: { talkNow })
         let items = chat.items.compactMap { if case .message(let m) = $0 { m } else { nil } }
         func item(_ key: String) -> MessageItem { items.first { $0.message.key == key }! }
-        #expect(item("l1").parts == [TextPart(text: "https://example.com/guide",
-                                              link: MessageLink(address: "https://example.com/guide", copy: "https://example.com/guide",
-                                                                shown: "https://example.com/guide"))])
+        func words(_ key: String) -> [String] { item(key).blocks.flatMap(\.spans).map(\.text) }
+        #expect(item("l1").blocks == [MessageBlock(spans: [MessageSpan(text: "https://example.com/guide",
+                                                             link: MessageLink(address: "https://example.com/guide", copy: "https://example.com/guide",
+                                                                               shown: "https://example.com/guide"))])])
         #expect(Samples.longLink.count > 300)
         #expect(item("l2").links.map(\.address) == [Samples.longLink])
-        #expect(item("l2").parts.map(\.text) == ["shop.example.com/track/click…9f8e7d6c5b4a"])
-        #expect(item("l3").parts.map(\.text) == ["The notes are at ", "https://example.com/wiki/Trip_(2026)?tab=plan&day=2", ", have a look."])
+        #expect(words("l2") == ["shop.example.com/track/click…9f8e7d6c5b4a"])
+        #expect(words("l3") == ["The notes are at ", "https://example.com/wiki/Trip_(2026)?tab=plan&day=2", ", have a look."])
         #expect(item("l4").links.map(\.address) == ["mailto:ada@example.com", "https://www.example.org/contact"])
         #expect(item("l4").links.map(\.copy) == ["ada@example.com", "https://www.example.org/contact"])
-        #expect(item("l5").links.isEmpty && item("l5").parts.map(\.text) == ["Rename trip_plan_final_v2.txt to trip_plan.txt, not __draft__"])
+        #expect(item("l5").links.isEmpty && words("l5") == ["Rename trip_plan_final_v2.txt to trip_plan.txt, not ", "draft"])
+        #expect(item("l5").blocks[0].spans.map(\.bold) == [false, true])
         #expect(item("l7").links.map(\.copy) == ["+234-800-555-0100"])
         // A photo with no caption has no words of its own.
-        #expect(items.last?.parts.isEmpty == true)
+        #expect(items.last?.blocks.isEmpty == true)
+    }
+
+    /// The rules of a run (docs/design.md, Hearth Talk, "Bubbles"), in
+    /// the samples' group that holds one of everything: a member's name
+    /// once at the head of their run, their picture and the tail once at
+    /// its foot; one's own bubbles have the tail alone; a direct chat has
+    /// neither names nor pictures; a pill for each day.
+    @Test func aRunHasOneNameOnePictureAndOneTail() {
+        let chat = ChatModel(talk: samples(), roomId: Samples.tripRoom, time: talkTime, now: { talkNow })
+        let items = chat.items.compactMap { if case .message(let m) = $0 { m } else { nil } }
+        func marks(_ key: String) -> String {
+            let m = items.first { $0.message.key == key }!
+            return (m.showsName ? "name " : "") + (m.showsAvatar ? "picture " : "") + (m.hasTail ? "tail" : "")
+        }
+        // Grace's two (one run), Sam's reply, one's own card and words
+        // (one run), Tunde's call.
+        #expect(["w1", "w2", "w3", "w4", "w5", "w6"].map(marks) == ["name ", "picture tail", "name picture tail", "", "tail", "name picture tail"])
+        let days = chat.items.compactMap { if case .day(let label, _) = $0 { label } else { nil } }
+        #expect(days == ["Monday", "Tuesday"])
+        // The day's first message starts a run whoever wrote the last one.
+        #expect(marks("w7") == "name picture tail")
+
+        let direct = ChatModel(talk: samples(), roomId: 5, time: talkTime, now: { talkNow })
+        let theirs = direct.items.compactMap { if case .message(let m) = $0 { m } else { nil } }
+        #expect(theirs.allSatisfy { !$0.showsName && !$0.showsAvatar })
+        #expect(theirs.map(\.hasTail) == [true, true, true, true, false, true, false, true])
+    }
+
+    /// Messages further apart than five minutes are two runs, each with
+    /// its own tail, though one person wrote both.
+    @Test func aPauseEndsARun() {
+        let at = ChatTime.ms(talkNow)
+        let said = { (key: String, ms: Int64) in
+            ChatMessage(key: key, seq: 1, roomId: 1, senderId: 12, senderName: "Grace Bello", own: false, sentAtMs: at + ms, body: .text("x"))
+        }
+        let items = ChatModel.items([said("p1", 0), said("p2", 4 * 60_000), said("p3", 10 * 60_000)], time: talkTime, now: talkNow, group: true)
+        let tails = items.compactMap { item -> String? in
+            guard case .message(let m) = item else { return nil }
+            return "\(m.message.key)\(m.showsName ? " name" : "")\(m.hasTail ? " tail" : "")"
+        }
+        #expect(tails == ["p1 name", "p2 tail", "p3 name tail"])
+    }
+
+    /// A message's Markdown is the core's blocks (one reader for both
+    /// apps), and where a message shows as one line it has no marks: the
+    /// pinned bar, a preview.
+    @Test func aMessagesMarkdownIsItsBlocksAndItsOneLineHasNoMarks() {
+        let chat = ChatModel(talk: samples(), roomId: Samples.tripRoom, time: talkTime, now: { talkNow })
+        let items = chat.items.compactMap { if case .message(let m) = $0 { m } else { nil } }
+        func kinds(_ key: String) -> [MessageBlockKind] { items.first { $0.message.key == key }!.blocks.map(\.kind) }
+        #expect(kinds("w7") == [.heading(2), .item(number: 1, checked: nil), .item(number: 2, checked: nil), .item(number: 3, checked: nil),
+                                .item(number: nil, checked: true), .item(number: nil, checked: false)])
+        #expect(kinds("w9") == [.table])
+        #expect(kinds("w10") == [.paragraph, .code, .paragraph])
+        let code = items.first { $0.message.key == "w10" }!.blocks[1]
+        #expect(code.text == "=SUM(B2:B8) / COUNT(B2:B8)")
+        let quote = items.first { $0.message.key == "w8" }!
+        #expect(quote.blocks.map(\.quote) == [1, 0])
+        #expect(quote.links.map(\.address) == ["https://example.org/roads/a1_(north)"])
+        let table = items.first { $0.message.key == "w9" }!.blocks[0]
+        #expect(table.rows.count == 3 && table.aligns == [.left, .left, .right])
+        #expect(chat.pins.map(\.message.key) == ["w7"])
+        #expect(chat.pins.first?.message.summary == "Plan Leave at 7:30 Breakfast in Ibadan Abeokuta There by noon Fuel Snacks")
+        #expect(MessageText.plain("**bold** and `code` in [a link](https://example.org)") == "bold and code in a link")
     }
 
     @Test func aGroupOfOneHasOneMember() {

@@ -1540,6 +1540,7 @@ dependencies = [
  "hearth-core-session",
  "hearth-core-store",
  "hearth-crypt",
+ "pulldown-cmark",
  "rand 0.9.5",
  "serde",
  "serde_json",

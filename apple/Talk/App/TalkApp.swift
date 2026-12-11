@@ -41,6 +41,7 @@ struct TalkApp: App {
                 switch startup {
                 case .ready(let ready):
                     TalkRootView(origin: ready.origin, handoffWait: handoffWait)
+                        .environment(\.hearthOrigin, ready.origin)
                         .environment(ready.app)
                         .environment(\.calls, ready.calls)
                         .environment(\.photoSource, ready.photos)

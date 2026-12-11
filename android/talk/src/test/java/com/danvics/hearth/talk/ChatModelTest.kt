@@ -8,7 +8,12 @@ import com.danvics.hearth.talk.model.Day
 import com.danvics.hearth.talk.model.Link
 import com.danvics.hearth.talk.model.Message
 import com.danvics.hearth.talk.model.Status
-import com.danvics.hearth.talk.model.TextPart
+import com.danvics.hearth.talk.model.MdAlign
+import com.danvics.hearth.talk.model.MdBlock
+import com.danvics.hearth.talk.model.MdKind
+import com.danvics.hearth.talk.model.MdSpan
+import com.danvics.hearth.talk.model.plainText
+import java.time.DayOfWeek
 import com.danvics.hearth.talk.samples.SampleTalk
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -42,24 +47,78 @@ class ChatModelTest {
 
     /** The chat with the sample links: each message's words are runs of
      *  plain text and links by the core's rules; a tracking link is drawn
-     *  shortened and opens whole; names with underscores stay words. */
+     *  shortened and opens whole; names with underscores stay words, and
+     *  what is typed between two pairs of underscores is bold. */
     @Test fun links_are_found_and_long_ones_shortened() {
         val m = ChatModel(Samples.talk(), Samples.times, SampleTalk.LINKS_ROOM)
         val b = bubbles(m).associateBy { it.message.key }
-        assertEquals(listOf(TextPart("https://example.com/guide", Link("https://example.com/guide", "https://example.com/guide", "https://example.com/guide"))), b.getValue("link-1").parts)
+        fun words(key: String) = b.getValue(key).blocks.flatMap { it.spans }.map { it.text }
+        val guide = Link("https://example.com/guide", "https://example.com/guide", "https://example.com/guide")
+        assertEquals(listOf(MdBlock(spans = listOf(MdSpan("https://example.com/guide", link = guide)))), b.getValue("link-1").blocks)
         assertTrue(SampleTalk.LONG_LINK.length > 300)
         assertEquals(listOf(SampleTalk.LONG_LINK), b.getValue("link-2").links.map { it.address })
-        assertEquals(listOf("shop.example.com/track/click…9f8e7d6c5b4a"), b.getValue("link-2").parts.map { it.text })
-        assertEquals(
-            listOf("The notes are at ", "https://example.com/wiki/Trip_(2026)?tab=plan&day=2", ", have a look."),
-            b.getValue("link-3").parts.map { it.text },
-        )
+        assertEquals(listOf("shop.example.com/track/click…9f8e7d6c5b4a"), words("link-2"))
+        assertEquals(listOf("The notes are at ", "https://example.com/wiki/Trip_(2026)?tab=plan&day=2", ", have a look."), words("link-3"))
         assertEquals(listOf("mailto:ada@example.com", "https://www.example.org/contact"), b.getValue("link-4").links.map { it.address })
         assertEquals(listOf("ada@example.com", "https://www.example.org/contact"), b.getValue("link-4").links.map { it.copy })
         assertTrue(b.getValue("link-5").links.isEmpty())
-        assertEquals(listOf("Rename trip_plan_final_v2.txt to trip_plan.txt, not __draft__"), b.getValue("link-5").parts.map { it.text })
+        assertEquals(listOf("Rename trip_plan_final_v2.txt to trip_plan.txt, not ", "draft"), words("link-5"))
+        assertEquals(listOf(false, true), b.getValue("link-5").blocks[0].spans.map { it.bold })
         assertEquals(listOf("+234-800-555-0100"), b.getValue("link-7").links.map { it.copy })
         assertEquals(Presence.Members(5), m.ui.value.presence)
+    }
+
+    /** The rules of a run (docs/design.md, Hearth Talk, "Bubbles"), in the
+     *  samples' group that holds one of everything: a member's name once
+     *  at the head of their run, their picture and the tail once at its
+     *  foot; one's own bubbles have the tail alone; a direct chat has
+     *  neither names nor pictures; a pill for each day. */
+    @Test fun a_run_has_one_name_one_picture_and_one_tail() {
+        val m = ChatModel(Samples.talk(), Samples.times, SampleTalk.TRIP_ROOM)
+        val b = bubbles(m).associateBy { it.message.key }
+        fun marks(n: Int) = b.getValue("trip-$n").let { (if (it.showsName) "name " else "") + (if (it.showsAvatar) "picture " else "") + (if (it.last) "tail" else "") }
+        // Grace's two (one run), Sam's reply, one's own card and words
+        // (one run), Tunde's call.
+        assertEquals(listOf("name ", "picture tail", "name picture tail", "", "tail", "name picture tail"), (1..6).map(::marks))
+        assertEquals(listOf(Day.Weekday(DayOfWeek.MONDAY), Day.Weekday(DayOfWeek.TUESDAY)), m.ui.value.items.filterIsInstance<ChatItem.DayLine>().map { it.day })
+        // The day's first message starts a run whoever wrote the last one.
+        assertEquals("name picture tail", marks(7))
+
+        val direct = bubbles(ChatModel(Samples.talk(), Samples.times, ada))
+        assertTrue(direct.none { it.showsName || it.showsAvatar })
+        assertEquals(listOf(true, true, true, true, false, true, false, true), direct.map { it.last })
+    }
+
+    /** Messages further apart than five minutes are two runs, each with
+     *  its own tail, though one person wrote both. */
+    @Test fun a_pause_ends_a_run() {
+        val said = { key: String, minutes: Int ->
+            Message(key, 1, 1, 3, "Grace Bello", false, false, Samples.now + minutes * 60_000L, Body.Text("x"), null, emptyList(), Status.Read, false, false)
+        }
+        val items = ChatModel.fold(listOf(said("p1", 0), said("p2", 4), said("p3", 10)), Samples.times, group = true).filterIsInstance<ChatItem.Bubble>()
+        assertEquals(listOf("p1 name", "p2 tail", "p3 name tail"), items.map { it.message.key + (if (it.showsName) " name" else "") + (if (it.last) " tail" else "") })
+    }
+
+    /** A message's Markdown is the core's blocks (one reader for both
+     *  apps), and where a message shows as one line it has no marks. */
+    @Test fun markdown_is_blocks_and_one_line_has_no_marks() {
+        val m = ChatModel(Samples.talk(), Samples.times, SampleTalk.TRIP_ROOM)
+        val b = bubbles(m).associateBy { it.message.key }
+        assertEquals(
+            listOf(MdKind.Heading(2), MdKind.Item(1, null), MdKind.Item(2, null), MdKind.Item(3, null), MdKind.Item(null, true), MdKind.Item(null, false)),
+            b.getValue("trip-7").blocks.map { it.kind },
+        )
+        assertEquals(listOf<MdKind>(MdKind.Table), b.getValue("trip-9").blocks.map { it.kind })
+        assertEquals(listOf(MdKind.Paragraph, MdKind.Code, MdKind.Paragraph), b.getValue("trip-10").blocks.map { it.kind })
+        assertEquals("=SUM(B2:B8) / COUNT(B2:B8)", b.getValue("trip-10").blocks[1].text)
+        assertEquals(listOf(1, 0), b.getValue("trip-8").blocks.map { it.quote })
+        assertEquals(listOf("https://example.org/roads/a1_(north)"), b.getValue("trip-8").links.map { it.address })
+        val table = b.getValue("trip-9").blocks[0]
+        assertEquals(3, table.rows.size)
+        assertEquals(listOf(MdAlign.Left, MdAlign.Left, MdAlign.Right), table.aligns)
+        assertEquals(listOf("trip-7"), m.ui.value.pins.map { it.message.key })
+        assertEquals("Plan Leave at 7:30 Breakfast in Ibadan Abeokuta There by noon Fuel Snacks", plainText(SampleTalk.TRIP_PLAN))
+        assertEquals("bold and code in a link", plainText("**bold** and `code` in [a link](https://example.org)"))
     }
 
     @Test fun sending_shows_at_once_and_clears_the_reply() {
@@ -106,13 +165,13 @@ class ChatModelTest {
                 Samples.now - (10_000 - i) * 60_000L, Body.Text("message $i"), null, emptyList(), Status.Read, false, true,
             )
         }
-        repeat(20) { ChatModel.fold(messages.takeLast(50), Samples.times) } // warm up
+        repeat(20) { ChatModel.fold(messages.takeLast(50), Samples.times, group = false) } // warm up
         val t50 = System.nanoTime()
-        ChatModel.fold(messages.takeLast(50), Samples.times)
+        ChatModel.fold(messages.takeLast(50), Samples.times, group = false)
         val ms50 = (System.nanoTime() - t50) / 1e6
         assertTrue("50 messages folded in $ms50 ms (budget 16)", ms50 < 16)
         val t10k = System.nanoTime()
-        val folded = ChatModel.fold(messages, Samples.times)
+        val folded = ChatModel.fold(messages, Samples.times, group = false)
         val ms10k = (System.nanoTime() - t10k) / 1e6
         assertTrue("10,000 messages folded in $ms10k ms (budget 100)", ms10k < 100)
         assertEquals(10_000, folded.count { it is ChatItem.Bubble })
