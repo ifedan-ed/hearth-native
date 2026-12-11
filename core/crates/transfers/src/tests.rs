@@ -260,9 +260,13 @@ async fn a_new_upload_of_a_taken_name_goes_beside_it_with_no_conflict() {
     }
     let h = fake.0.lock().unwrap();
     assert_eq!(h.files["/a.txt"].0, b"hello", "Hearth's file is never replaced");
-    assert_eq!(h.files["/a (2).txt"].0, b"other");
-    assert_eq!(h.files["/a (3).txt"].0, b"third");
-    assert_eq!(h.files["/a (4).txt"].0, big);
+    // The three run at once: each takes the next name free when it
+    // arrives, so which of them is "(2)" is the order they reached Hearth.
+    let mut got: Vec<Vec<u8>> = ["/a (2).txt", "/a (3).txt", "/a (4).txt"].iter().map(|n| h.files[*n].0.clone()).collect();
+    let mut want = vec![b"other".to_vec(), b"third".to_vec(), big];
+    got.sort();
+    want.sort();
+    assert_eq!(got, want, "each beside it under a name of its own");
 }
 
 #[tokio::test]
