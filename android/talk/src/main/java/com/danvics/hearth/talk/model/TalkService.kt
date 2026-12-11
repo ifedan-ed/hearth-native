@@ -127,6 +127,11 @@ interface TalkService {
     /** The person hung up: Hearth is told at once (a direct chat's call is
      *  then over for both, as a phone call). */
     fun hangUpCall(callId: Long)
+    /** The call's breakout rooms as this person follows them. */
+    suspend fun breakouts(roomId: Long, callId: Long): CallBreakouts
+    /** LiveKit's address and a token into room [room] of the call (0: the
+     *  main room); the key stays the call's. */
+    suspend fun breakoutJoin(roomId: Long, callId: Long, room: Int): Pair<String, String>
 
     // Push.
     /** Gives Hearth this device's push token (FCM), so calls ring a closed app. */

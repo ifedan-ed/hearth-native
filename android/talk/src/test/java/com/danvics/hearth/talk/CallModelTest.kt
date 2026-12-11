@@ -3,9 +3,12 @@ package com.danvics.hearth.talk
 import com.danvics.hearth.talk.call.CallEngine
 import com.danvics.hearth.talk.call.CallModel
 import com.danvics.hearth.talk.call.CallPerson
+import com.danvics.hearth.talk.call.CallPacket
 import com.danvics.hearth.talk.call.CallPhase
+import com.danvics.hearth.talk.call.CallTopic
 import com.danvics.hearth.talk.model.CallJoin
 import com.danvics.hearth.talk.model.TalkService
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import org.junit.Assert.assertEquals
@@ -39,6 +42,40 @@ class CallModelTest {
         override fun setSpeaker(on: Boolean) { asked += "speaker $on" }
         override fun rekey(key: ByteArray, index: Int) { asked += "rekey $index" }
         override suspend fun leave() { asked += "leave" }
+        val packets = MutableSharedFlow<CallPacket>(extraBufferCapacity = 8)
+        override val received = packets
+        override suspend fun move(url: String, token: String) { asked += "move $url" }
+        override suspend fun send(data: ByteArray, topic: String) { asked += "send $topic ${String(data)}" }
+    }
+
+    /**
+     * Breakout rooms: Hearth's word moves the call into the room the plan
+     * gives, a new board asked of it; the room's board packets draw; a
+     * broadcast counts only from a hidden relay; the plan closed brings
+     * the call back to the main room.
+     */
+    @Test fun a_call_follows_its_breakout_room_and_shows_the_board() {
+        val engine = Recorder()
+        val talk = Samples.talk()
+        val m = CallModel(talk, engine, 1, "Family", video = false, callId = null)
+        assertEquals(0, m.ui.value.breakoutRoom)
+        talk.breakoutRoom = 2
+        engine.packets.tryEmit(CallPacket(CallTopic.BREAKOUTS, """{"v":1}""".toByteArray(), false))
+        assertEquals(2, m.ui.value.breakoutRoom)
+        assertTrue(m.ui.value.breakoutEndsMs != null)
+        assertEquals(listOf("move sample:-r2", """send hearth.board {"t":"q"}"""), engine.asked.takeLast(2))
+        val rect = """{"t":"e","els":[{"id":"a","type":"rectangle","version":1,"versionNonce":3,"x":0,"y":0,"width":40,"height":20,"strokeColor":"#1e1e1e","index":"a0"}]}"""
+        engine.packets.tryEmit(CallPacket(CallTopic.BOARD, rect.toByteArray(), true))
+        assertEquals(listOf("rectangle"), m.ui.value.board?.shapes?.map { it.kind })
+        engine.packets.tryEmit(CallPacket(CallTopic.SAY, """{"text":"Two minutes"}""".toByteArray(), true))
+        assertEquals(null, m.ui.value.said)
+        engine.packets.tryEmit(CallPacket(CallTopic.SAY, """{"text":"Two minutes"}""".toByteArray(), false))
+        assertEquals("Two minutes", m.ui.value.said)
+        talk.breakoutRoom = 0
+        engine.packets.tryEmit(CallPacket(CallTopic.BREAKOUTS, """{"v":2}""".toByteArray(), false))
+        assertEquals(0, m.ui.value.breakoutRoom)
+        assertEquals(null, m.ui.value.board)
+        m.hangUp()
     }
 
     @Test fun a_call_connects_switches_and_hangs_up() {
@@ -53,7 +90,10 @@ class CallModelTest {
         m.flipCamera()
         m.hangUp()
         assertEquals(CallPhase.Ended(null), m.ui.value.phase)
-        assertEquals(listOf("connect video=true", "speaker true", "mic false", "speaker false", "flip", "leave"), engine.asked)
+        assertEquals(
+            listOf("connect video=true", "speaker true", """send hearth.board {"t":"q"}""", "mic false", "speaker false", "flip", "leave"),
+            engine.asked,
+        )
     }
 
     /** What the model tells Hearth as a call ends, over the samples. */

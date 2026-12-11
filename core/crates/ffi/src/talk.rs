@@ -1364,6 +1364,23 @@ impl Talk {
         Ok(self.check(self.inner.join_call(room_id, call_id).await)?.into())
     }
 
+    /// The plan of a chat's call's breakout rooms.
+    pub async fn breakouts(&self, room_id: i64, call_id: i64) -> Result<crate::breakouts::BreakoutPlan, CoreError> {
+        Ok(self.check(self.inner.breakouts(room_id, call_id).await)?.into())
+    }
+
+    /// LiveKit's address and a token into breakout room `room` of the
+    /// call (0: the main room); the key stays the call's.
+    pub async fn breakout_join(
+        &self,
+        room_id: i64,
+        call_id: i64,
+        room: u32,
+    ) -> Result<crate::breakouts::CallRoomTicket, CoreError> {
+        let (url, token) = self.check(self.inner.breakout_join(room_id, call_id, room).await)?;
+        Ok(crate::breakouts::CallRoomTicket { url, token })
+    }
+
     /// Says no to a call.
     pub async fn decline_call(&self, room_id: i64, call_id: i64) -> Result<(), CoreError> {
         self.check(self.inner.decline_call(room_id, call_id).await)

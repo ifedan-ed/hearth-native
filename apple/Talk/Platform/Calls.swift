@@ -284,19 +284,26 @@ final class VoipPush: NSObject, PKPushRegistryDelegate {
 /// A test build's sample call: the mockups' video stills stand for both
 /// sides, the other side "joins" at once. A group's call has five others
 /// (two pages of the grid), the last of them speaking, so the grid brings
-/// them onto the first page.
+/// them onto the first page. A sample split call (``breakout``) hears
+/// Hearth's word, moves and gets the room's board and a broadcast.
 @MainActor
 @Observable
 final class SampleMedia: CallMedia, CallStage {
     @ObservationIgnored var changed: (@MainActor (CallMediaChange) -> Void)?
+    @ObservationIgnored var received: (@MainActor (String, [UInt8], Bool) -> Void)?
     private var camera = false
     private let sample: (String) -> URL?
     private let group: @MainActor (Int64) -> Bool
     @ObservationIgnored private var bytes: UInt64 = 0
+    /// A sample split call: Hearth's word that the plan changed comes
+    /// after joining, and the breakout room's board and a host's broadcast
+    /// after the move, in the web's packets.
+    private let breakout: Bool
 
-    init(sample: @escaping (String) -> URL?, group: @escaping @MainActor (Int64) -> Bool = { _ in false }) {
+    init(sample: @escaping (String) -> URL?, breakout: Bool = false, group: @escaping @MainActor (Int64) -> Bool = { _ in false }) {
         self.sample = sample
         self.group = group
+        self.breakout = breakout
     }
 
     var remoteVideo: AnyView? { sample("video_ada").map { AnyView(FileImage(url: $0, fill: true)) } }
@@ -315,6 +322,7 @@ final class SampleMedia: CallMedia, CallStage {
                 CallPerson(id: "s5", name: "Tolu Bello", video: false, speaking: true, lastSpokeAt: Date(timeIntervalSince1970: 2)),
             ]))
         }
+        if breakout { deliver(CallTopic.breakouts, #"{"v":1}"#, fromSomeone: false) }
     }
 
     /// Media always arriving: a sample call never says Reconnecting.
@@ -322,6 +330,31 @@ final class SampleMedia: CallMedia, CallStage {
         bytes += 1
         return bytes
     }
+
+    func move(url: String, token: String) async throws {
+        guard breakout, url.hasSuffix("-r\(Samples.breakoutRoom)") else { return }
+        deliver(CallTopic.board, Self.board, fromSomeone: true)
+        deliver(CallTopic.say, #"{"text":"Five minutes left","at":1}"#, fromSomeone: false)
+    }
+    func send(_ data: [UInt8], topic: String) async {}
+
+    /// A packet from the room, a moment later (as the network would).
+    private func deliver(_ topic: String, _ json: String, fromSomeone: Bool) {
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(300))
+            self?.received?(topic, Array(json.utf8), fromSomeone)
+        }
+    }
+
+    /// A breakout room's board as the web sends it: a box, a pen stroke
+    /// and a word.
+    private static let board = #"""
+    {"t":"e","els":[
+    {"id":"b1","type":"rectangle","version":2,"versionNonce":11,"index":"a0","x":40,"y":40,"width":260,"height":150,"angle":0,"strokeColor":"#1971c2","backgroundColor":"#a5d8ff","strokeWidth":2},
+    {"id":"b2","type":"freedraw","version":5,"versionNonce":12,"index":"a1","x":60,"y":240,"width":220,"height":60,"angle":0,"strokeColor":"#e03131","backgroundColor":"transparent","strokeWidth":2,"points":[[0,30],[40,0],[80,50],[120,10],[160,60],[220,20]]},
+    {"id":"b3","type":"text","version":1,"versionNonce":13,"index":"a2","x":70,"y":95,"width":200,"height":36,"angle":0,"strokeColor":"#1e1e1e","backgroundColor":"transparent","strokeWidth":1,"text":"Ideas","fontSize":28}
+    ]}
+    """#
     func leave() async {}
     func setMicrophone(_ on: Bool) async {}
     func setCamera(_ on: Bool) async { camera = on }

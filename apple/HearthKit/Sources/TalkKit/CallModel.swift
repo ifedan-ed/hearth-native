@@ -4,6 +4,7 @@
 // tests fake; the system's call screen (CallKit) is the app's too.
 
 import Foundation
+import HearthCore
 import HearthKit
 import Observation
 
@@ -26,6 +27,24 @@ public protocol CallMedia: AnyObject {
     func receivedBytes() async -> UInt64?
     /// Told when the other side's presence changes, or the room is lost.
     var changed: (@MainActor (CallMediaChange) -> Void)? { get set }
+    /// Moves to another of the call's LiveKit rooms (a breakout room, or
+    /// back to the main room): a new connection with the same key, the
+    /// microphone and camera as they are.
+    func move(url: String, token: String) async throws
+    /// Sends a packet to the room on a data channel topic.
+    func send(_ data: [UInt8], topic: String) async
+    /// Told of each data packet from the room: its topic, its bytes, and
+    /// whether someone in the room sent it (false: Hearth itself, or a
+    /// host's hidden broadcast relay).
+    var received: (@MainActor (_ topic: String, _ data: [UInt8], _ fromSomeone: Bool) -> Void)? { get set }
+}
+
+/// The data channel topics of a call (Hearth's call/breakouts.ts and
+/// board.ts): the breakout plan changed, a host's broadcast, the board.
+public enum CallTopic {
+    public static let breakouts = "hearth.breakouts"
+    public static let say = "hearth.say"
+    public static let board = "hearth.board"
 }
 
 /// What LiveKit's room reports.
@@ -70,6 +89,16 @@ public final class CallModel {
     public private(set) var reconnecting = false
     /// Everyone else, in the grid's order (``CallGrid/arrange(previous:people:size:)``).
     public private(set) var people: [CallPerson] = []
+    /// The breakout room this device is in (0: the main room), and when
+    /// the host's timer brings everyone back (Hearth's breakout rooms:
+    /// the web splits a call, the apps follow).
+    public private(set) var breakoutRoom: UInt32 = 0
+    public private(set) var breakoutEnds: Date?
+    /// The host's broadcasts heard in this call, newest last.
+    public private(set) var said: [String] = []
+    /// The whiteboard of the room this device is in (nil while nobody has
+    /// opened or drawn on it).
+    public private(set) var board: BoardScene?
 
     @ObservationIgnored private let talk: any TalkService
     @ObservationIgnored private let media: any CallMedia
@@ -78,6 +107,10 @@ public final class CallModel {
     @ObservationIgnored private var stalled = false
     @ObservationIgnored private var mending = false
     @ObservationIgnored private var watching: Task<Void, Never>?
+    /// The room's board as its packets come (the core settles it).
+    @ObservationIgnored private var boardModel = CallBoard()
+    @ObservationIgnored private var following: Task<Void, Never>?
+    @ObservationIgnored private var timer: Task<Void, Never>?
 
     /// A call with `title`'s chat; `video` starts with the camera on (and
     /// the loudspeaker, as phones do for video).
@@ -91,6 +124,7 @@ public final class CallModel {
         camera = video
         speaker = video
         media.changed = { [weak self] change in self?.mediaChanged(change) }
+        media.received = { [weak self] topic, data, fromSomeone in self?.received(topic, data, fromSomeone: fromSomeone) }
     }
 
     /// Starts a new call in the chat.
@@ -173,10 +207,73 @@ public final class CallModel {
                     try? await Task.sleep(for: StallWatch.poll)
                 }
             }
+            await media.send([UInt8](boardAsk()), topic: CallTopic.board)
+            await refollow().value
         } catch {
             self.error = CoreErrors.message(error)
             phase = .ended
         }
+    }
+
+    /// A packet from the room's data channel.
+    private func received(_ topic: String, _ data: [UInt8], fromSomeone: Bool) {
+        switch topic {
+        case CallTopic.breakouts:
+            refollow()
+        case CallTopic.board:
+            if boardModel.take(data: Data(data)) { board = boardModel.scene() }
+        case CallTopic.say:
+            // Only a host's relay (never someone in the room) broadcasts.
+            if !fromSomeone, let text = breakoutSaid(data: Data(data)) { said = Array((said + [text]).suffix(5)) }
+        default:
+            break
+        }
+    }
+
+    /// Reads the plan and moves into the room Hearth places this person
+    /// in (back to the main room once closed); a new room's board starts
+    /// empty and is asked of the room. At the timer's end the plan is read
+    /// again (Hearth closes the rooms then).
+    public func followBreakouts() async {
+        guard let callId, phase != .ended, let plan = try? await talk.breakouts(roomId: roomId, callId: callId) else { return }
+        breakoutEnds = plan.open ? plan.endsAt : nil
+        timer?.cancel()
+        if let ends = breakoutEnds {
+            let wait = max(0, ends.timeIntervalSince(now())) + 0.5
+            timer = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(wait))
+                if !Task.isCancelled { self?.refollow() }
+            }
+        }
+        let target = plan.open ? plan.room : 0
+        guard target != breakoutRoom,
+              let ticket = try? await talk.breakoutJoin(roomId: roomId, callId: callId, room: target) else { return }
+        do {
+            try await media.move(url: ticket.url, token: ticket.token)
+        } catch {
+            return
+        }
+        breakoutRoom = target
+        boardModel = CallBoard()
+        board = nil
+        await media.send([UInt8](boardAsk()), topic: CallTopic.board)
+    }
+
+    /// Follows the plan again after any reading under way, so two moves
+    /// never overlap.
+    @discardableResult private func refollow() -> Task<Void, Never> {
+        let before = following
+        let next = Task { [weak self] in
+            await before?.value
+            await self?.followBreakouts()
+        }
+        following = next
+        return next
+    }
+
+    /// Takes a broadcast off the screen.
+    public func dismissSaid() {
+        said = []
     }
 
     private func mediaChanged(_ change: CallMediaChange) {
@@ -212,10 +309,12 @@ public final class CallModel {
         if reconnecting != on { reconnecting = on }
     }
 
-    /// The call is over here: no more sampling, nothing said.
+    /// The call is over here: no more sampling, nothing said, no breakout
+    /// timer.
     private func stopWatching() {
         watching?.cancel()
         watching = nil
+        timer?.cancel()
         phase = .ended
         reconnecting = false
     }

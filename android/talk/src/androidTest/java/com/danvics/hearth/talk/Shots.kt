@@ -27,9 +27,11 @@ object Shots {
     private val prefix: String get() = args.getString("shots") ?: "shot"
 
     /** Hearth Talk over the sample chats (no Hearth). */
-    fun samples(): ActivityScenario<TalkActivity> {
+    fun samples(breakout: Int = 0): ActivityScenario<TalkActivity> {
         val ctx = instrumentation.targetContext
-        return ActivityScenario.launch(Intent(ctx, TalkActivity::class.java).putExtra("hearth.talk.samples", true))
+        return ActivityScenario.launch(
+            Intent(ctx, TalkActivity::class.java).putExtra("hearth.talk.samples", true).putExtra("hearth.talk.samples.breakout", breakout),
+        )
     }
 
     /** The whole screen, system bars and all, as files/shots/<prefix>-<name>.png. */

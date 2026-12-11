@@ -24,6 +24,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -63,16 +66,23 @@ interface CallVideo {
  * the foot: microphone (white while muted), speaker, camera, end (red).
  * With two or more others (a group's call), a grid of them in pages of
  * four ([CallGrid]: whoever speaks is on the first page), swiped through.
+ * In a call split into breakout rooms (by the host, on the web) the room
+ * and its time left stand under the call's length, a host's broadcast
+ * under them, and the room's whiteboard, once someone opens it, between
+ * the top and the controls, hidden and shown again by its own button.
  */
 @Composable
 fun CallScreen(model: CallModel, video: CallVideo, pictureKey: String?, picture: suspend () -> String?, onEnded: () -> Unit) {
     val ui by model.ui.collectAsState()
     val remote by model.remoteVideo.collectAsState()
     LaunchedEffect(ui.phase) { if (ui.phase is CallPhase.Ended) onEnded() }
+    var boardHidden by remember { mutableStateOf(false) }
     Box(Modifier.fillMaxSize().background(Color(0xFF101214)).testTag("call")) {
         if (ui.people.size >= 2) {
-            // Under the self view when the camera is on, so it covers no one.
-            Grid(ui.people, video, top = if (ui.camera) 196.dp else 84.dp)
+            // Under the self view when the camera is on, so it covers no one,
+            // and under the breakout room's line and a host's broadcast.
+            val words = 84.dp + (if (ui.breakoutRoom > 0) 24.dp else 0.dp) + (if (ui.said != null) 64.dp else 0.dp)
+            Grid(ui.people, video, top = if (ui.camera) maxOf(196.dp, words) else words)
         } else if (remote && ui.video) {
             video.Remote(Modifier.fillMaxSize())
         } else {
@@ -95,6 +105,29 @@ fun CallScreen(model: CallModel, video: CallVideo, pictureKey: String?, picture:
                 color = Color.White.copy(alpha = 0.85f), fontSize = 15.sp, letterSpacing = 0.3.sp,
                 modifier = Modifier.padding(top = 4.dp).testTag("call-time"),
             )
+            if (ui.breakoutRoom > 0) RoomLine(ui.breakoutRoom, ui.breakoutEndsMs)
+            ui.said?.let { Said(it, model::dismissSaid) }
+        }
+        val board = ui.board
+        if (board != null && board.shown) {
+            Box(
+                Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = if (ui.camera) 188.dp else 16.dp, end = 16.dp).size(48.dp)
+                    .clip(RoundedCornerShape(24.dp)).background(Color.White.copy(alpha = 0.2f)).clickable { boardHidden = !boardHidden }
+                    .testTag("call-board-toggle").semantics { role = Role.Button },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    painterResource(R.drawable.ic_whiteboard),
+                    stringResource(if (boardHidden) R.string.show_whiteboard else R.string.hide_whiteboard), Modifier.size(24.dp), tint = Color.White,
+                )
+            }
+            if (!boardHidden) {
+                BoardCanvas(
+                    board,
+                    Modifier.fillMaxWidth().statusBarsPadding().navigationBarsPadding()
+                        .padding(start = 16.dp, end = 16.dp, top = 260.dp, bottom = 132.dp).fillMaxSize(),
+                )
+            }
         }
         if (ui.camera) {
             Box(
@@ -176,6 +209,38 @@ private fun Tile(p: CallPerson, video: CallVideo, modifier: Modifier) {
             modifier = Modifier.align(Alignment.BottomStart).padding(8.dp)
                 .background(Color.Black.copy(alpha = 0.45f), RoundedCornerShape(8.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
         )
+    }
+}
+
+/** The breakout room this device is in, and the time left on the host's timer. */
+@Composable
+private fun RoomLine(room: Int, endsMs: Long?) {
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(endsMs) {
+        while (endsMs != null) {
+            now = System.currentTimeMillis()
+            kotlinx.coroutines.delay(1000)
+        }
+    }
+    val left = endsMs?.let { CallModel.duration(((it - now) / 1000).coerceAtLeast(0)) }
+    Text(
+        listOfNotNull(stringResource(R.string.breakout_room, room), left).joinToString(" · "),
+        color = Color.White, fontSize = 15.sp, modifier = Modifier.padding(top = 4.dp).testTag("call-room"),
+    )
+}
+
+/** A host's broadcast to every room, until dismissed. */
+@Composable
+private fun Said(text: String, onDismiss: () -> Unit) {
+    Row(
+        Modifier.padding(top = 12.dp, end = 20.dp).clip(RoundedCornerShape(18.dp)).background(Color.Black.copy(alpha = 0.55f))
+            .padding(start = 16.dp).testTag("call-said"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(text, color = Color.White, fontSize = 16.sp, modifier = Modifier.weight(1f, fill = false))
+        Box(Modifier.size(48.dp).clickable(onClick = onDismiss).semantics { role = Role.Button }, contentAlignment = Alignment.Center) {
+            Icon(painterResource(R.drawable.ic_close), stringResource(R.string.dismiss), Modifier.size(20.dp), tint = Color.White)
+        }
     }
 }
 

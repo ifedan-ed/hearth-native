@@ -18,6 +18,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 mod bell;
+mod breakouts;
 mod copilot;
 mod dav;
 mod files;
@@ -31,6 +32,7 @@ mod talk;
 mod tasks;
 mod updates;
 pub use bell::*;
+pub use breakouts::*;
 pub use copilot::*;
 pub use dav::*;
 pub use files::*;

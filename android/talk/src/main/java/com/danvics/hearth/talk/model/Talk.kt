@@ -179,6 +179,19 @@ class CallJoin(
     val video: Boolean,
 )
 
+/**
+ * A call's breakout rooms as this device follows them (Hearth's
+ * breakouts.go; the web splits a call, the apps follow): open or not, the
+ * room this person belongs in (0: the main room), and when the host's
+ * timer brings everyone back (Unix ms).
+ */
+data class CallBreakouts(val open: Boolean, val room: Int, val endsAtMs: Long?) {
+    companion object {
+        /** Never split. */
+        val None = CallBreakouts(false, 0, null)
+    }
+}
+
 /** Someone is calling. */
 data class CallInvite(val callId: Long, val roomId: Long, val callerId: Long, val callerName: String, val video: Boolean)
 

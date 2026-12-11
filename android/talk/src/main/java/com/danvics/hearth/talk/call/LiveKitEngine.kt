@@ -27,7 +27,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
@@ -46,6 +48,11 @@ import kotlin.coroutines.resume
  *
  * Audio routing is the system's call service's (ConnectionService, through
  * the Connection's audio route), so LiveKit's own audio handling is off.
+ *
+ * The call's data channel brings Hearth's word that the breakout plan
+ * changed, a host's broadcast and the room's whiteboard (CallModel); a
+ * move to a breakout room is the same room object connected anew with the
+ * room's token, the key unchanged.
  */
 class LiveKitEngine(context: Context) : CallEngine, CallVideo {
     private val app = context.applicationContext
@@ -74,6 +81,11 @@ class LiveKitEngine(context: Context) : CallEngine, CallVideo {
     private val cameras = MutableStateFlow<Map<String, VideoTrack>>(emptyMap())
     private val mending = MutableStateFlow(false)
     override val reconnecting: StateFlow<Boolean> = mending.asStateFlow()
+    private val packets = MutableSharedFlow<CallPacket>(extraBufferCapacity = 64)
+    override val received: SharedFlow<CallPacket> = packets
+    /** The microphone and camera as last set, for a move to another room. */
+    private var microphoneOn = true
+    private var cameraOn = false
 
     /** Set by the screen's owner: told when the speaker should change
      *  (the Connection's audio route). */
@@ -82,6 +94,9 @@ class LiveKitEngine(context: Context) : CallEngine, CallVideo {
     override var onLost: () -> Unit = {}
     /** [leave] was asked: the disconnect that follows is not a loss. */
     private var leaving = false
+    /** Disconnects [move] made and the room has not reported yet: they
+     *  are not a loss either (a breakout move would otherwise end the call). */
+    private var moves = 0
 
     override suspend fun connect(join: CallJoin, video: Boolean) {
         keys.rtcKeyProvider.setSharedKey(join.keyIndex, join.key)
@@ -98,16 +113,42 @@ class LiveKitEngine(context: Context) : CallEngine, CallVideo {
                     // closed, or the person joined elsewhere).
                     is RoomEvent.Disconnected -> {
                         mending.value = false
-                        if (!leaving) onLost()
+                        when {
+                            // A move's own disconnect from the room it leaves.
+                            moves > 0 -> moves--
+                            !leaving -> onLost()
+                        }
                     }
+                    // participant is null for Hearth's own packets and a
+                    // host's hidden broadcast relay.
+                    is RoomEvent.DataReceived -> e.topic?.let { packets.tryEmit(CallPacket(it, e.data, e.participant != null)) }
                     else -> Unit
                 }
             }
         }
-        room.connect(join.url, join.token)
-        room.localParticipant.setMicrophoneEnabled(true)
-        if (video) setCameraNow(true)
+        enter(join.url, join.token, microphone = true, camera = video)
+    }
+
+    /** Connects the room to one of the call's LiveKit rooms. */
+    private suspend fun enter(url: String, token: String, microphone: Boolean, camera: Boolean) {
+        room.connect(url, token)
+        microphoneOn = microphone
+        room.localParticipant.setMicrophoneEnabled(microphone)
+        if (camera) setCameraNow(true)
         findRemote()
+    }
+
+    override suspend fun move(url: String, token: String) {
+        val mic = microphoneOn
+        val cam = cameraOn
+        moves++
+        room.disconnect()
+        local.value = null
+        enter(url, token, mic, cam)
+    }
+
+    override suspend fun send(data: ByteArray, topic: String) {
+        room.localParticipant.publishData(data, topic = topic)
     }
 
     /** Everyone else and their cameras; the first camera coming is the
@@ -149,11 +190,13 @@ class LiveKitEngine(context: Context) : CallEngine, CallVideo {
     }
 
     private suspend fun setCameraNow(on: Boolean) {
+        cameraOn = on
         room.localParticipant.setCameraEnabled(on)
         local.value = if (on) room.localParticipant.getTrackPublication(Track.Source.CAMERA)?.track as? LocalVideoTrack else null
     }
 
     override fun setMicrophone(on: Boolean) {
+        microphoneOn = on
         scope.launch { room.localParticipant.setMicrophoneEnabled(on) }
     }
 

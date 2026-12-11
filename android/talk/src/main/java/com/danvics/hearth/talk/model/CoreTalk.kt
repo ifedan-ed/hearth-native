@@ -151,6 +151,10 @@ class CoreTalk private constructor(private val talk: TalkInterface, private val 
     override suspend fun declineCall(roomId: Long, callId: Long) = talk.declineCall(roomId, callId)
     override fun leftCall(callId: Long) = talk.leftCall(callId)
     override fun hangUpCall(callId: Long) = talk.hangUpCall(callId)
+    override suspend fun breakouts(roomId: Long, callId: Long) =
+        talk.breakouts(roomId, callId).let { CallBreakouts(it.open, it.room.toInt(), it.endsAtMs) }
+    override suspend fun breakoutJoin(roomId: Long, callId: Long, room: Int) =
+        talk.breakoutJoin(roomId, callId, room.toUInt()).let { it.url to it.token }
     // Android passes no APNs environment.
     override suspend fun registerPush(token: String) = talk.registerPush(token, null)
 }

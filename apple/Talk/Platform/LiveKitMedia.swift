@@ -2,6 +2,10 @@
 // Hearth's token, end-to-end encrypted with the call's media key (the raw
 // 32 bytes as LiveKit's shared key, ratchet salt "LKFrameEncryptionKey",
 // as the web's calls are), the microphone and camera, the loudspeaker.
+// The data channel is under the same key (LiveKit's encryption options,
+// as the web's), so the call's whiteboard and a host's broadcasts from
+// the web open here; a move to a breakout room is a new room with the
+// same key (CallModel.followBreakouts).
 
 import LiveKit
 import Observation
@@ -23,6 +27,10 @@ protocol CallStage: AnyObject {
 @Observable
 final class LiveKitMedia: CallMedia, CallStage {
     @ObservationIgnored var changed: (@MainActor (CallMediaChange) -> Void)?
+    @ObservationIgnored var received: (@MainActor (String, [UInt8], Bool) -> Void)?
+    /// The microphone and camera as last set, for a move to another room.
+    @ObservationIgnored private var microphoneOn = true
+    @ObservationIgnored private var cameraOn = false
     private var remoteTrack: VideoTrack?
     private var localTrack: VideoTrack?
     /// Each other person's camera by identity.
@@ -39,13 +47,35 @@ final class LiveKitMedia: CallMedia, CallStage {
         let keys = BaseKeyProvider(options: KeyProviderOptions(sharedKey: true))
         keys.setKey(keyData: Data(join.key), index: Int32(join.keyIndex))
         self.keys = keys
-        let room = Room(delegate: listener, roomOptions: RoomOptions(e2eeOptions: E2EEOptions(keyProvider: keys)))
+        try await open(url: join.url, token: join.token, microphone: microphone, camera: camera)
+    }
+
+    /// Joins one LiveKit room of the call with the keys held.
+    private func open(url: String, token: String, microphone: Bool, camera: Bool) async throws {
+        guard let keys else { return }
+        let room = Room(delegate: listener, roomOptions: RoomOptions(encryptionOptions: EncryptionOptions(keyProvider: keys)))
         self.room = room
-        try await room.connect(url: join.url, token: join.token)
+        microphoneOn = microphone
+        cameraOn = camera
+        try await room.connect(url: url, token: token)
         try await room.localParticipant.setMicrophone(enabled: microphone)
         if camera { try await setCameraOn(true) }
         // Someone already there (answering a call): shown at once.
-        if let other = room.remoteParticipants.values.first { remoteChanged(other) }
+        remoteChanged(room.remoteParticipants.values.first)
+    }
+
+    func move(url: String, token: String) async throws {
+        // The old room is let go first, so its leaving is not the call's
+        // end here (the listener hears only the room held).
+        let was = room
+        room = nil
+        localTrack = nil
+        await was?.disconnect()
+        try await open(url: url, token: token, microphone: microphoneOn, camera: cameraOn)
+    }
+
+    func send(_ data: [UInt8], topic: String) async {
+        _ = try? await room?.localParticipant.publish(data: Data(data), options: DataPublishOptions(topic: topic, reliable: true))
     }
 
     /// What came in so far: the others' tracks (a few: any of them moving
@@ -82,6 +112,7 @@ final class LiveKitMedia: CallMedia, CallStage {
     }
 
     func setMicrophone(_ on: Bool) async {
+        microphoneOn = on
         _ = try? await room?.localParticipant.setMicrophone(enabled: on)
     }
 
@@ -103,6 +134,7 @@ final class LiveKitMedia: CallMedia, CallStage {
     }
 
     private func setCameraOn(_ on: Bool) async throws {
+        cameraOn = on
         let publication = try await room?.localParticipant.setCamera(enabled: on)
         localTrack = on ? publication?.track as? VideoTrack : nil
     }
@@ -135,8 +167,14 @@ final class LiveKitMedia: CallMedia, CallStage {
         changed?(.reconnecting(on))
     }
 
-    fileprivate func disconnected() {
+    fileprivate func disconnected(_ which: Room) {
+        guard which === room else { return }
         changed?(.disconnected)
+    }
+
+    fileprivate func data(_ which: Room, topic: String, _ bytes: Data, fromSomeone: Bool) {
+        guard which === room else { return }
+        received?(topic, [UInt8](bytes), fromSomeone)
     }
 
     /// LiveKit's delegate: it calls from its own queues; each report is
@@ -156,7 +194,13 @@ final class LiveKitMedia: CallMedia, CallStage {
             report(remote)
         }
         func room(_ room: Room, didDisconnectWithError error: LiveKitError?) {
-            Task { @MainActor [weak owner] in owner?.disconnected() }
+            Task { @MainActor [weak owner] in owner?.disconnected(room) }
+        }
+        /// A data packet: participant is nil for Hearth's own and for a
+        /// host's hidden broadcast relay (never someone in the room).
+        func room(_ room: Room, participant: RemoteParticipant?, didReceiveData data: Data, forTopic topic: String, encryptionType: EncryptionType) {
+            let someone = participant != nil
+            Task { @MainActor [weak owner] in owner?.data(room, topic: topic, data, fromSomeone: someone) }
         }
         func room(_ room: Room, didStartReconnectWithMode reconnectMode: ReconnectMode) {
             Task { @MainActor [weak owner] in owner?.reconnecting(true) }

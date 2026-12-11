@@ -129,6 +129,11 @@ public protocol TalkService: AnyObject, Sendable {
     func startCall(roomId: Int64, video: Bool) async throws -> CallTicket
     func joinCall(roomId: Int64, callId: Int64) async throws -> CallTicket
     func declineCall(roomId: Int64, callId: Int64) async throws
+    /// The call's breakout rooms as this person follows them.
+    func breakouts(roomId: Int64, callId: Int64) async throws -> CallBreakouts
+    /// LiveKit's address and a token into room `room` of the call (0: the
+    /// main room); the key stays the call's.
+    func breakoutJoin(roomId: Int64, callId: Int64, room: UInt32) async throws -> (url: String, token: String)
     /// This device is out of a call the person did not hang up (it ended,
     /// or its connection was lost): the core stops turning its key.
     func leftCall(callId: Int64)

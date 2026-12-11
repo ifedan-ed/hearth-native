@@ -3,6 +3,7 @@ package com.danvics.hearth.talk.samples
 import com.danvics.hearth.talk.model.Body
 import com.danvics.hearth.talk.model.Later
 import com.danvics.hearth.talk.model.Call
+import com.danvics.hearth.talk.model.CallBreakouts
 import com.danvics.hearth.talk.model.CallJoin
 import com.danvics.hearth.talk.model.KeyState
 import com.danvics.hearth.talk.model.Kind
@@ -270,6 +271,15 @@ class SampleTalk(
     override suspend fun declineCall(roomId: Long, callId: Long) = update(roomId) { it.copy(call = null) }
 
     override suspend fun registerPush(token: String) = Unit
+
+    /** The breakout room a sample call places this person in (0: never
+     *  split): the UI tests' launch sets it (Samples.BREAKOUT), and tests. */
+    var breakoutRoom = 0
+
+    override suspend fun breakouts(roomId: Long, callId: Long) =
+        if (breakoutRoom == 0) CallBreakouts.None else CallBreakouts(true, breakoutRoom, System.currentTimeMillis() + 300_000)
+
+    override suspend fun breakoutJoin(roomId: Long, callId: Long, room: Int) = "$SAMPLE_CALL_URL-r$room" to "sample"
 
     override fun leftCall(callId: Long) {
         rooms.values.firstOrNull { it.call?.id == callId }?.let { r -> update(r.id) { it.copy(call = null) } }

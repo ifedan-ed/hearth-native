@@ -346,16 +346,46 @@ final class FakeMedia: CallMedia {
     /// What the next sample of received bytes says.
     var bytes: UInt64? = 0
     func receivedBytes() async -> UInt64? { bytes }
+    var received: (@MainActor (String, [UInt8], Bool) -> Void)?
+    func move(url: String, token: String) async throws { log.append("move \(url)") }
+    func send(_ data: [UInt8], topic: String) async { log.append("send \(topic) \(String(decoding: data, as: UTF8.self))") }
 }
 
 @MainActor
 struct CallModelTests {
+    /// Breakout rooms: Hearth's word moves the call into the room the plan
+    /// gives, a new board asked of it; the room's board packets draw; a
+    /// broadcast counts only from a hidden relay; the plan closed brings
+    /// the call back to the main room.
+    @Test func aCallFollowsItsBreakoutRoomAndShowsTheBoard() async throws {
+        let media = FakeMedia()
+        let talk = samples()
+        let call = CallModel(talk: talk, media: media, roomId: 17, title: "Workshop", video: false)
+        await call.start()
+        #expect(call.breakoutRoom == 0 && !media.log.contains { $0.hasPrefix("move") })
+        talk.breakoutRoom = 2
+        await call.followBreakouts()
+        #expect(call.breakoutRoom == 2 && call.breakoutEnds != nil)
+        #expect(media.log.suffix(2) == ["move sample://call-r2", #"send hearth.board {"t":"q"}"#])
+        let rect = ##"{"t":"e","els":[{"id":"a","type":"rectangle","version":1,"versionNonce":3,"x":0,"y":0,"width":40,"height":20,"strokeColor":"#1e1e1e","index":"a0"}]}"##
+        media.received?(CallTopic.board, Array(rect.utf8), true)
+        #expect(call.board?.shapes.map(\.kind) == ["rectangle"] && call.board?.shown == true)
+        media.received?(CallTopic.say, Array(#"{"text":"Two minutes"}"#.utf8), true)
+        #expect(call.said.isEmpty)
+        media.received?(CallTopic.say, Array(#"{"text":"Two minutes"}"#.utf8), false)
+        #expect(call.said == ["Two minutes"])
+        talk.breakoutRoom = 0
+        await call.followBreakouts()
+        #expect(call.breakoutRoom == 0 && call.board == nil && call.breakoutEnds == nil)
+        #expect(media.log.suffix(2) == ["move sample://call-r0", #"send hearth.board {"t":"q"}"#])
+    }
+
     @Test func aVideoCallJoinsWithTheCameraAndCountsFromTheOtherSide() async {
         let media = FakeMedia()
         var clock = talkNow
         let call = CallModel(talk: samples(), media: media, roomId: 5, title: "Ada Okafor", video: true, now: { clock })
         await call.start()
-        #expect(call.phase == .calling && media.log == ["connect 905 mic=true cam=true key=32", "speaker true"])
+        #expect(call.phase == .calling && media.log == ["connect 905 mic=true cam=true key=32", "speaker true", #"send hearth.board {"t":"q"}"#])
         media.changed?(.remote(present: true, video: true))
         #expect(call.remoteVideo && call.phase == .active(since: talkNow))
         clock = talkNow.addingTimeInterval(768)

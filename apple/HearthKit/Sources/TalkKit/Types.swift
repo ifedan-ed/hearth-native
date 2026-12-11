@@ -414,6 +414,24 @@ public enum KeyState: Sendable, Equatable {
     case unavailable
 }
 
+/// A call's breakout rooms as this device follows them (Hearth's
+/// breakouts.go): open or not, the room this person belongs in (0: the
+/// main room), and when the host's timer brings everyone back.
+public struct CallBreakouts: Sendable, Equatable {
+    public let open: Bool
+    public let room: UInt32
+    public let endsAt: Date?
+
+    public init(open: Bool, room: UInt32, endsAt: Date?) {
+        self.open = open
+        self.room = room
+        self.endsAt = endsAt
+    }
+
+    /// Never split.
+    public static let none = CallBreakouts(open: false, room: 0, endsAt: nil)
+}
+
 /// What joining a call needs: LiveKit's room and the media key.
 public struct CallTicket: Sendable, Equatable {
     public let callId: Int64
