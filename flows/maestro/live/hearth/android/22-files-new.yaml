@@ -30,10 +30,10 @@ appId: com.danvics.hearth
       FILE: "/Walk/Text.txt"
       TEXT: "Walk list"
 - back
-- extendedWaitUntil:
-    visible:
-      id: "row:Text.txt"
-    timeout: 20000
+- runFlow:
+    file: parts/find.yaml
+    env:
+      ID: "row:Text.txt"
 - takeScreenshot: 04-text-listed
 # New note.
 - tapOn:
