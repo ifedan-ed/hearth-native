@@ -115,12 +115,25 @@ object Shots {
      * to rest: a tap made while the keyboard slides moves the screen
      * between the touch's down and up, and lands on what slid under it (a
      * tablet's Calls instead of Settings, a photo scrolled away).
+     * One request to hide it was at times ignored on the test machine's emulator
+     * (the keyboard still up 10 s later, 2026-12-11), so the field's focus
+     * is cleared with it and both are asked again every half second
+     * until the input method says it is down.
      */
     fun keyboardDown(compose: ComposeTestRule, scenario: ActivityScenario<TalkActivity>, still: String) {
-        scenario.onActivity { a ->
-            androidx.core.view.WindowCompat.getInsetsController(a.window, a.window.decorView).hide(androidx.core.view.WindowInsetsCompat.Type.ime())
+        var asked = 0L
+        compose.waitUntil(10_000) {
+            val shown = keyboardShown()
+            val now = android.os.SystemClock.uptimeMillis()
+            if (shown && now - asked >= 500) {
+                asked = now
+                scenario.onActivity { a ->
+                    a.currentFocus?.clearFocus()
+                    androidx.core.view.WindowCompat.getInsetsController(a.window, a.window.decorView).hide(androidx.core.view.WindowInsetsCompat.Type.ime())
+                }
+            }
+            !shown
         }
-        compose.waitUntil(10_000) { !keyboardShown() }
         compose.untilStill(still, quietMs = 400)
     }
 
