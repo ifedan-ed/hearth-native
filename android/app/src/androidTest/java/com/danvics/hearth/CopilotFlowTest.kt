@@ -601,7 +601,9 @@ class CopilotFlowTest {
         compose.waitUntil(WAIT) {
             compose.onNodeWithTag("copilot-send").fetchSemanticsNode().config.getOrNull(SemanticsProperties.Disabled) == null
         }
-        compose.onNodeWithTag("copilot-send").performClick()
+        // Pressed by its own action: at the largest text the bar was still
+        // moving with the keyboard as the touch went in, and it missed.
+        compose.onNodeWithTag("copilot-send").press()
         // The question went: the field empties as it is sent. A tap that
         // fell on something over the button (a snackbar) leaves the words,
         // and the end below would be read off the answer before.
