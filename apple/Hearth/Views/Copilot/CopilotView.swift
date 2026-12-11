@@ -308,8 +308,8 @@ private struct Banner: View {
 }
 
 /// The field: what the next question carries (files, a branch, a queued
-/// question), Attach (Files, photos, the device's files), the model,
-/// Make pictures, Send (Stop while it writes).
+/// question), Attach (Files, photos, the camera, a scan, the device's
+/// files), the model, Make pictures, Send (Stop while it writes).
 private struct Composer: View {
     let model: CopilotModel
     let core: any HearthProtocol
@@ -319,6 +319,9 @@ private struct Composer: View {
     @State private var importing = false
     @State private var photos: [PhotosPickerItem] = []
     @State private var choosingPhotos = false
+    /// The camera's and the document scanner's covers (iPhone and iPad).
+    @State private var shooting = false
+    @State private var scanning = false
     @Environment(\.colours) private var colours
 
     var body: some View {
@@ -414,6 +417,15 @@ private struct Composer: View {
             photos = []
             for (i, item) in items.enumerated() { Task { await upload(item, i) } }
         }
+        #if os(iOS)
+        // The photo or the scan's pages go up as a picked photo does.
+        .fullScreenCover(isPresented: $shooting) {
+            CameraPicker(photosOnly: true) { file in Task { await model.upload(taken: file) } }.ignoresSafeArea()
+        }
+        .fullScreenCover(isPresented: $scanning) {
+            DocumentCamera { pages in Task { await model.upload(scan: pages) } }.ignoresSafeArea()
+        }
+        #endif
     }
 
     private func send() {
@@ -474,6 +486,16 @@ private struct Composer: View {
                 .accessibilityIdentifier("copilot.attach.files")
             Button { choosingPhotos = true } label: { Label { Text("Photos") } icon: { Image("ic_image") } }
                 .accessibilityIdentifier("copilot.attach.photos")
+            #if os(iOS)
+            if CameraPicker.supported {
+                Button { shooting = true } label: { Label { Text("Take photo") } icon: { Image("ic_camera") } }
+                    .accessibilityIdentifier("copilot.attach.camera")
+            }
+            if DocumentCamera.supported {
+                Button { scanning = true } label: { Label { Text("Scan document") } icon: { Image("ic_scan") } }
+                    .accessibilityIdentifier("copilot.attach.scan")
+            }
+            #endif
             Button { importing = true } label: { Label { Text("Device") } icon: { Image("ic_upload") } }
                 .accessibilityIdentifier("copilot.attach.device")
         } label: {

@@ -155,6 +155,7 @@ impl Tree {
         n.version += 1;
         self.signing.signed.push(json!({
             "path": path, "page": page, "box": [x, y, w, h], "markId": mark.id, "source": mark.source, "certificate": certificate,
+            "hideDetails": json["hideDetails"].as_bool().unwrap_or(false),
         }));
         json_answer(200, &json!({ "fileId": id, "path": path, "level": level }))
     }

@@ -1,0 +1,22 @@
+[package]
+name = "hearth-core-bell"
+description = "Hearth's notifications on the device: the bell's list kept as Hearth has it, changes (read, delete, clear all) made offline and sent, what the phone still shows of ones that are gone"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+hearth-core-api.workspace = true
+hearth-core-store.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+tokio.workspace = true
+wiremock.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

@@ -115,14 +115,31 @@ object Shots {
      * to rest: a tap made while the keyboard slides moves the screen
      * between the touch's down and up, and lands on what slid under it (a
      * tablet's Calls instead of Settings, a photo scrolled away).
+     * One request to hide it was at times ignored on the test machine's emulator
+     * (the keyboard still up 10 s later, 2026-12-11; with the focused
+     * Compose field it came straight back in five runs of six), so the
+     * field's focus is cleared with it, and from the second ask on Back is
+     * sent too (the input method takes it first: sent only while the
+     * keyboard is up, it never leaves the chat), every half second until
+     * the input method says it is down.
      */
-    fun keyboardDown(compose: ComposeTestRule, still: String) {
-        // Back puts the keyboard away (the input method takes it first);
-        // asked only while the keyboard is up, so it never leaves the chat.
-        // The window's own hide was not enough: the focused field brought
-        // the keyboard straight back (the test machine, 2026-12-11).
-        if (keyboardShown()) instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
-        compose.waitUntil(10_000) { !keyboardShown() }
+    fun keyboardDown(compose: ComposeTestRule, scenario: ActivityScenario<TalkActivity>, still: String) {
+        var asked = 0L
+        var asks = 0
+        compose.waitUntil(10_000) {
+            val shown = keyboardShown()
+            val now = android.os.SystemClock.uptimeMillis()
+            if (shown && now - asked >= 500) {
+                asked = now
+                asks++
+                scenario.onActivity { a ->
+                    a.currentFocus?.clearFocus()
+                    androidx.core.view.WindowCompat.getInsetsController(a.window, a.window.decorView).hide(androidx.core.view.WindowInsetsCompat.Type.ime())
+                }
+                if (asks > 1 && keyboardShown()) instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+            }
+            !shown
+        }
         compose.untilStill(still, quietMs = 400)
     }
 

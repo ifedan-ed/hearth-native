@@ -1,5 +1,6 @@
 // The system's camera as a picker (New's Take photo, a note's camera,
-// Quick capture's), its photo or video written to a file of its own.
+// Quick capture's, the Copilot's Take photo), its photo or video written
+// to a file of its own.
 
 import SwiftUI
 import UniformTypeIdentifiers
@@ -10,12 +11,27 @@ import UIKit
 #if os(iOS)
 /// The camera, for a photo or a video (handed on as a file); with
 /// `photosOnly`, photos alone (Quick capture's).
+/// Test builds may stand in a photo of their own (TestCamera), as the
+/// simulator has no camera.
 struct CameraPicker: UIViewControllerRepresentable {
     var photosOnly = false
     let taken: (URL) -> Void
     @Environment(\.dismiss) private var dismiss
 
-    func makeUIViewController(context: Context) -> UIImagePickerController {
+    /// Whether this device has a camera to take a photo with.
+    static var supported: Bool { UIImagePickerController.isSourceTypeAvailable(.camera) || TestCamera.on }
+
+    func makeUIViewController(context: Context) -> UIViewController {
+        #if HEARTH_TEST_SEAMS
+        if TestCamera.on {
+            // Handed on once the cover is up, as the camera's photo is.
+            Task { @MainActor in
+                dismiss()
+                if let file = TestCamera.photo() { taken(file) }
+            }
+            return UIViewController()
+        }
+        #endif
         let p = UIImagePickerController()
         p.sourceType = .camera
         p.mediaTypes = photosOnly ? [UTType.image.identifier] : [UTType.image.identifier, UTType.movie.identifier]
@@ -23,7 +39,7 @@ struct CameraPicker: UIViewControllerRepresentable {
         return p
     }
 
-    func updateUIViewController(_ controller: UIImagePickerController, context: Context) {}
+    func updateUIViewController(_ controller: UIViewController, context: Context) {}
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -59,3 +75,35 @@ struct CameraPicker: UIViewControllerRepresentable {
     }
 }
 #endif
+
+/// The UI tests' stand-in for the camera (which the simulator does not
+/// have): a photo drawn here and written as the camera's is, under the
+/// camera's name.
+enum TestCamera {
+    static var on: Bool {
+        #if HEARTH_TEST_SEAMS
+        ProcessInfo.processInfo.environment["HEARTH_TEST_CAMERA"] == "1"
+        #else
+        false
+        #endif
+    }
+
+    #if HEARTH_TEST_SEAMS && os(iOS)
+    @MainActor static func photo() -> URL? {
+        let size = CGSize(width: 800, height: 600)
+        let image = UIGraphicsImageRenderer(size: size).image { ctx in
+            UIColor(red: 0.55, green: 0.75, blue: 0.9, alpha: 1).setFill()
+            ctx.fill(CGRect(origin: .zero, size: size))
+            UIColor(red: 0.3, green: 0.6, blue: 0.35, alpha: 1).setFill()
+            ctx.fill(CGRect(x: 0, y: 380, width: 800, height: 220))
+            UIColor(red: 0.98, green: 0.85, blue: 0.3, alpha: 1).setFill()
+            ctx.cgContext.fillEllipse(in: CGRect(x: 560, y: 70, width: 140, height: 140))
+        }
+        guard let data = image.jpegData(compressionQuality: 0.9) else { return nil }
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let file = dir.appendingPathComponent("Photo \(CameraPicker.Coordinator.stamp.string(from: Date())).jpg")
+        return (try? data.write(to: file)) == nil ? nil : file
+    }
+    #endif
+}

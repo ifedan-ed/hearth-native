@@ -52,6 +52,11 @@
 //!     complete, change, move, delete, sections), each told to demo's
 //!     event streams as `pim.object`; `POST /standin/tasks/web-add` adds
 //!     one as the web would;
+//!   - the bell (bell.rs): three notifications, read, dismissed and
+//!     cleared as Hearth does it, each change told to the event streams
+//!     (`notification`, `notifications`); `POST /standin/bell/web` does
+//!     what the person does on the web or another device, and
+//!     `GET /standin/bell` lists what Hearth has;
 //!   - native releases for the in-app updater (releases.rs): nothing until
 //!     a test offers a build with `POST /standin/release` (and nothing
 //!     again after `{"case":"none"}`; `/standin/reset` leaves the offer, so
@@ -119,6 +124,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use tiny_http::{Header, Method, Request, Response, Server};
 
+mod bell;
 mod copilot;
 mod dav;
 mod files;
@@ -194,19 +200,6 @@ fn main() {
 }
 
 /// One request: the body read and the answer written outside the lock.
-/// The bell's fixed notifications, newest first, all unread: a share, a
-/// mention in a chat and a comment on a file.
-fn bell_seed() -> Vec<Value> {
-    vec![
-        json!({"id": 3, "kind": "share", "subject": "Ben Okafor shared Budget 2026.xlsx with you",
-               "link": "/files/all/Documents", "createdAt": talk::real_text(0)}),
-        json!({"id": 2, "kind": "mention", "subject": "Grace Hopper mentioned you in Weekend trip",
-               "link": "/talk/r/2", "createdAt": talk::real_text(0)}),
-        json!({"id": 1, "kind": "comment", "subject": "Ben Okafor commented on Welcome.txt",
-               "link": "/files/all", "createdAt": talk::real_text(0)}),
-    ]
-}
-
 /// Hearth's refusal of a sync API call without its version header (the
 /// hello alone is exempt), as Hearth's syncCommon answers it.
 fn sync_api_refusal(path: &str, headers: &[(String, String)]) -> Option<(u16, Value)> {
@@ -257,6 +250,7 @@ fn handle(shared: &Mutex<State>, mut req: Request) {
             if user == "demo" {
                 state.tasks.add_stream(tx.clone());
             }
+            state.bell.add_stream(tx.clone());
             state.notes.add_stream(&bearer, tx);
             drop(state);
             if std::env::var_os("HEARTH_STANDIN_TRACE").is_some() {
@@ -486,9 +480,8 @@ struct State {
     releases: releases::Releases,
     /// Problem reports the apps sent (`GET /standin/reports` lists them).
     reports: Vec<Value>,
-    /// The bell's notifications (None: the fixed three, made at first use
-    /// and again after a reset).
-    bell: Option<Vec<Value>>,
+    /// The bell: the notifications, their changes and the event stream.
+    bell: bell::Bell,
     /// Talk: people with keys, rooms, sealed messages, streams.
     talk: talk::Talk,
     /// The Talk meeting reached by its link (meet.rs).
@@ -591,7 +584,7 @@ impl State {
             self.talk = talk::Talk::seeded();
             self.meet = meet::Meetings::default();
             self.copilot = copilot::Copilot::seeded();
-            self.bell = None;
+            self.bell.reset();
             self.sessions.extend(web_session());
             return json_answer(204, &Value::Null);
         }
@@ -666,6 +659,9 @@ impl State {
         if ((bearer == "s-demo" && signed_in) || url.path().starts_with("/standin/tasks/"))
             && let Some(res) = self.tasks.route(m, url, &body)
         {
+            return res;
+        }
+        if let Some(res) = self.bell.route(m, url, &body, signed_in) {
             return res;
         }
         let host = headers.iter().find(|(k, _)| k == "host").map(|(_, v)| v.as_str()).unwrap_or("127.0.0.1");
@@ -917,21 +913,6 @@ impl State {
                     return problem(400, "bad_device", "Unknown platform, environment, kind or token");
                 }
                 self.talk.register_push(kind, body["token"].as_str().unwrap_or(""));
-                (204, Value::Null)
-            }
-            // The bell: the fixed notifications, read one by one or all.
-            (Method::Get, "/api/v1/notifications") if signed_in => {
-                let items = self.bell.get_or_insert_with(bell_seed).clone();
-                let unread = items.iter().filter(|n| n["readAt"].is_null()).count();
-                (200, json!({"items": items, "unread": unread}))
-            }
-            (Method::Post, "/api/v1/notifications/read") if signed_in => {
-                let id = body["id"].as_i64();
-                for n in self.bell.get_or_insert_with(bell_seed).iter_mut() {
-                    if n["readAt"].is_null() && id.is_none_or(|id| n["id"].as_i64() == Some(id)) {
-                        n["readAt"] = json!(talk::real_text(0));
-                    }
-                }
                 (204, Value::Null)
             }
             // The person's time zone (Settings): Send later's times.

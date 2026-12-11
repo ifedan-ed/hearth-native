@@ -218,6 +218,17 @@ final class PdfSignState {
     var certificates: SignCertificates?
     var with: SignWith = .picture
     var busy = false
+    /// "Show name and date on the signature": the name and date beside the
+    /// picture in a certificate signature's box, or the picture alone. The
+    /// person's last choice, kept on the device (on at first).
+    private(set) var nameDate = UserDefaults.standard.object(forKey: PdfSignState.nameDateKey) as? Bool ?? true
+    static let nameDateKey = "signing.nameDate"
+
+    /// Sets "Show name and date" and remembers it for the next signing.
+    func setNameDate(_ on: Bool) {
+        nameDate = on
+        UserDefaults.standard.set(on, forKey: Self.nameDateKey)
+    }
 
     /// The signature's size, in points (as the web's).
     static let width = 170.0
@@ -256,6 +267,11 @@ struct PdfSignBar: View {
                     .accessibilityAddTraits(state.with == w ? .isSelected : [])
                     .accessibilityIdentifier("pdf.sign.with.\(label)")
                 }
+            }
+            if state.with != .picture {
+                Toggle("Show name and date on the signature", isOn: Binding(get: { state.nameDate }, set: { state.setNameDate($0) }))
+                    .font(.subheadline)
+                    .accessibilityIdentifier("pdf.sign.nameDate")
             }
             HStack {
                 Button("Cancel", action: onCancel)

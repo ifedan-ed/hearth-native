@@ -19,7 +19,7 @@ Hearth's side first or is queued behind the above.
 | Fully native, SwiftUI and Compose over one Rust core | Done for Files, Home, Settings, sign-in; Notes in build 15; Library, PDF and Copilot screens next. Office editing stays the editor's web view |
 | Files: offline copies, favourites, sort, sharing, transfers | Done (build 14) |
 | Hearth in the phone's Files app and every app's picker (File Provider, DocumentsProvider) | Done |
-| No share target that imports files into Hearth | Build 15 (the share extension and Android's share target removed) |
+| No share target that imports files into Hearth | Build 15 (the share extension and Android's share target removed); reversed 2026-12-10: the share sheet offers Files or Note (decisions.md, "The share sheet: Files or Note") |
 | Open in Hearth for office documents only (Maintainer, 2026-12-04: into a folder picked, then Office; decisions.md) | Build 16 (branch b16-office) |
 | New document, spreadsheet, presentation and Typst document from New, opened in their editors; .typ files in the Typst editor | Build 16 (branch b16-office) |
 | Contacts, Calendar, Tasks and Hearth Mail set up in the phone's own apps; Mail not in the app | Done |
@@ -90,8 +90,9 @@ native apps.
   (section 7); build 15 has none.
 - Mail is not in either app: phones use their own Mail app over Hearth
   Mail's ActiveSync (the profile's Mail payload); Mail stays on the web.
-- New (the round button): New note, Quick capture, Scan, folder,
-  photos, files; in the Library, Add books. In Hearth Talk: a new chat.
+- New (the round button): New note, Quick capture, New text file, Scan,
+  folder, photos, files (Quick capture also in Notes' bar, 2026-12-10);
+  in the Library, Add books. In Hearth Talk: a new chat.
 
 ## 1. Hearth Talk, an app of its own (first)
 
@@ -218,8 +219,8 @@ headings, lists, images, links between pages; ink pages later. Cached,
 edited offline, synced (conflicts merged by steps). New note from New.
 
 Quick capture: an inbox notebook section the app files into later. One
-tap (New's Quick capture, a home-screen widget, the share sheet from
-any app) takes text, photos, links (with their title and picture) and
+tap (New's or Notes' Quick capture, a home-screen widget, the share
+sheet's Note from any app) takes text, photos, links (with their title and picture) and
 voice (recorded, kept with the system's transcription); each lands as a
 page in the inbox at once (offline too) and is moved into a notebook
 later with one gesture.
@@ -281,10 +282,11 @@ nowhere else for documents: the iOS File Provider extension (Hearth in
 the Files app and in every app's picker, WhatsApp's and Mail's
 included) and Android's DocumentsProvider. Edits made in other apps save
 back to Hearth (the providers' writes, as the core's conditional
-uploads). No "Open in Hearth" and no share target that imports new files
-into the app (office documents excepted, Maintainer 2026-12-04: they go into
-a folder picked and open in Office; decisions.md): the share extension (apple/ShareExtension) and Android's
-share target (ShareActivity) are gone (polish-15, 2026-12-03); sending
+uploads). No "Open in Hearth" (office documents excepted, Maintainer
+2026-12-04: they go into a folder picked and open in Office;
+decisions.md). The share target that imported files went (polish-15,
+2026-12-03) and came back on 2026-12-10 as the share sheet's Files
+(decisions.md, "The share sheet: Files or Note"); sending
 a file out of Hearth (the item's Send a copy) stays. In Hearth Talk the attach sheet is Camera, Photo
 library and Files (Hearth reached through Files). Queued after the Talk
 design directions, with the native Files, Notes, Library, PDF and

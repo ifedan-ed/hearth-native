@@ -32,12 +32,14 @@ import java.time.format.DateTimeFormatter
  * What can be made or added, wherever it is offered (Home's round
  * actions, the New button's sheet, Files' New button on tablets): a note
  * and a Quick capture (in Notes, when the account has it: [note] and
- * [capture] are null otherwise), a scan, a photo taken now, photos and
- * videos, files, a folder. Each file adds to the folder [into] answers
- * when it is started.
+ * [capture] are null otherwise), a text file (opened in the text
+ * editor), a scan, a photo taken now, photos and videos, files, a
+ * folder. Each file adds to the folder [into] answers when it is
+ * started.
  */
 class NewActions internal constructor(
     val note: (() -> Unit)?,
+    val text: () -> Unit,
     val scan: () -> Unit,
     val photo: () -> Unit,
     val media: () -> Unit,
@@ -100,6 +102,7 @@ fun rememberNewActions(
     return remember(model, onNote != null, onCapture != null, onOffice != null, onTypst != null) {
         NewActions(
             note = onNote,
+            text = { model.newTextFile(into()) },
             scan = {
                 target = into()
                 scanner()
@@ -128,7 +131,7 @@ fun rememberNewActions(
 }
 
 /** The New button's sheet: the [actions] as rows, New note and Quick
- *  capture first, then Office's documents. */
+ *  capture first, New text file, then Office's documents. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NewSheet(actions: NewActions, onDismiss: () -> Unit) {
@@ -141,6 +144,7 @@ fun NewSheet(actions: NewActions, onDismiss: () -> Unit) {
             actions.capture?.let { capture ->
                 NavRow(R.drawable.ic_note_quick, stringResource(R.string.quick_capture), "new-capture") { onDismiss(); capture() }
             }
+            NavRow(R.drawable.ic_file_document, stringResource(R.string.new_text_file), "new-text") { onDismiss(); actions.text() }
             actions.office?.let { office ->
                 for (c in OfficeChoice.ALL) {
                     NavRow(c.icon, stringResource(c.title), c.tag) { onDismiss(); office(c.kind) }

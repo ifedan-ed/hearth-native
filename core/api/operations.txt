@@ -29,9 +29,12 @@ app-handoff-exchange
 apps-native
 apps-native-report
 # The person's notifications (the web bell): the list with the unread
-# count (also the app icon's badge), marked read one by one or all
+# count (also the app icon's badge), marked read one by one or all,
+# deleted one by one or all (up to the newest one listed)
 notifications
 notifications-read
+notification-delete
+notifications-clear
 
 # Connecting the device for sync (docs/sync-api.md in Hearth, section 3)
 sync-hello

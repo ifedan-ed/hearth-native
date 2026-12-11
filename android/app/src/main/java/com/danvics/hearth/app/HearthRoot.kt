@@ -285,16 +285,27 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
         }
         LaunchedEffect(updates) { SystemInstaller.Ended.events.collect { updates.installEnded() } }
     }
-    // Hearth's notifications (the bell on Home's bar), read again each time
-    // the app comes to the front; none left unread clears Hearth's from the
-    // shade (and the launcher's dot with them).
+    // Hearth's notifications (the bell on Home's bar). The core keeps them
+    // in step with Hearth while the app is in front: the list read at
+    // once (so what was read or deleted elsewhere meanwhile shows at
+    // every return), then live, and changes made here sent as made. The
+    // shade follows for the whole process (HearthApplication).
     val bell: com.danvics.hearth.bell.BellModel = viewModel(key = "bell-${services.origin}-${s.epoch}") {
-        com.danvics.hearth.bell.BellModel(services.hearth) { unread -> com.danvics.hearth.push.Notifications.badge(context.applicationContext, unread) }
+        com.danvics.hearth.bell.BellModel(services.hearth, services.bell.changed)
     }
     var bellShown by rememberSaveable(s.epoch) { mutableStateOf(false) }
     LifecycleResumeEffect(bell) {
-        bell.load()
-        onPauseOrDispose {}
+        val run = services.bell.work.launch {
+            try {
+                services.hearth.bellRun()
+            } catch (e: com.danvics.hearth.core.CoreException) {
+                // Signed out or wiped: the session's own events end the shell.
+            }
+        }
+        onPauseOrDispose {
+            services.hearth.bellStop()
+            run.cancel()
+        }
     }
     // Home's one-time offer of Hearth's contacts and calendars on the device.
     var contactsCard by remember(s.epoch) { mutableStateOf(accounts.offerDue()) }
@@ -452,7 +463,7 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
             n.newNote()
         }
     }
-    // Quick capture's sheet (New's Quick capture).
+    // Quick capture's sheet (New's and Notes' Quick capture).
     var capturing by remember { mutableStateOf(false) }
     val newActions = rememberNewActions(
         files,
@@ -780,6 +791,7 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
                     bottom = if (wide) 0.dp else 88.dp,
                     account = if (wide) null else accountButton,
                     onProblem = { m -> scope.launch { snackbar.showSnackbar(m) } },
+                    onCapture = { capturing = true },
                 )
             } else {
                 // The account lost Notes while it was open.

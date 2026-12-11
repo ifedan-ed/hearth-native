@@ -173,6 +173,10 @@ impl Respond for Fake {
                 {
                     return problem(412, "changed");
                 }
+                // A new file never replaces one (overwrite false), as a PUT.
+                if b["overwrite"] == serde_json::json!(false) && h.files.contains_key(&dest) {
+                    return problem(409, "exists");
+                }
                 let mut keys: Vec<_> = chunks.keys().copied().collect();
                 keys.sort();
                 let bytes: Vec<u8> = keys.iter().flat_map(|k| chunks[k].clone()).collect();
@@ -228,6 +232,37 @@ async fn a_small_upload_is_one_put_and_a_new_name_never_replaces() {
     assert_eq!(h.files["/a.txt"].0, b"hello");
     assert_eq!(h.files["/a (2).txt"].0, b"other", "kept beside it as the web names a copy");
     assert!(g.exists(), "a file not handed over stays");
+}
+
+/// A share's upload (upload_new) never stops on a taken name: Hearth's
+/// file stays and the new one goes beside it as "a (2).txt", the next as
+/// "a (3).txt"; a chunked one too (its finish names the file).
+#[tokio::test]
+async fn a_new_upload_of_a_taken_name_goes_beside_it_with_no_conflict() {
+    let (_s, fake, api, t, dir) = setup().await;
+    let send = |name: &str, data: &[u8]| {
+        let f = dir.path().join(name);
+        std::fs::write(&f, data).unwrap();
+        f
+    };
+    t.upload(&send("first", b"hello"), true, "/a.txt", "", false).unwrap();
+    t.run(&api, Duration::from_secs(10), None, &none).await.unwrap();
+    let second = t.upload_new(&send("second", b"other"), true, "/a.txt").unwrap();
+    let third = t.upload_new(&send("third", b"third"), true, "/a.txt").unwrap();
+    let big = bytes(CHUNK as usize + 10);
+    let chunked = t.upload_new(&send("big", &big), true, "/a.txt").unwrap();
+    for _ in 0..6 {
+        t.run(&api, Duration::from_secs(10), None, &none).await.unwrap();
+    }
+    for id in [second, third, chunked] {
+        let row = t.store.transfer(id).unwrap().unwrap();
+        assert_eq!(row.state, TransferState::Done, "{} {}", row.remote, row.error);
+    }
+    let h = fake.0.lock().unwrap();
+    assert_eq!(h.files["/a.txt"].0, b"hello", "Hearth's file is never replaced");
+    assert_eq!(h.files["/a (2).txt"].0, b"other");
+    assert_eq!(h.files["/a (3).txt"].0, b"third");
+    assert_eq!(h.files["/a (4).txt"].0, big);
 }
 
 #[tokio::test]

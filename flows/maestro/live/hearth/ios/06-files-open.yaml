@@ -1,5 +1,6 @@
-# Opening each kind of file from Files: text, Markdown, a picture and a
-# drawing in the preview; a PDF on the PDF screen; a book in the reader;
+# Opening each kind of file from Files: text in the app's text editor;
+# Markdown, a picture and a drawing in the preview; a PDF on the PDF
+# screen; a book in the reader;
 # Office's three kinds in Hearth's editor; a new document made here.
 appId: com.danvics.hearth
 ---
@@ -12,12 +13,12 @@ appId: com.danvics.hearth
     id: "file.Readme.txt"
 - extendedWaitUntil:
     visible:
-      id: "QLOverlayDoneButtonAccessibilityIdentifier"
+      id: "text.editor"
     timeout: 30000
 - waitForAnimationToEnd
 - takeScreenshot: 01-text
 - tapOn:
-    id: "QLOverlayDoneButtonAccessibilityIdentifier"
+    id: "text.done"
 - runFlow:
     file: parts/find.yaml
     env:

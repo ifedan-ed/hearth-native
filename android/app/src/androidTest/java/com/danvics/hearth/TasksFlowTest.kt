@@ -152,7 +152,16 @@ class TasksFlowTest {
             compose.until("section-to:Phone")
             compose.onNodeWithTag("section-to:Phone").performClick()
             waitFor("section-picked") { gone("section-sheet") }
-            Device.readShell("input keyevent 4")
+            // Back closes the task's sheet. The section picker leaves the
+            // tree before its window has gone, and a Back sent in between
+            // goes to that window (the test machine's phone, 2026-12-11: the task's
+            // sheet stayed open with the section picked); so Back is sent
+            // again, while the sheet is still open, at most twice more.
+            for (attempt in 0 until 3) {
+                Device.readShell("input keyevent 4")
+                val closed = runCatching { compose.waitUntil(3_000) { gone("task-sheet") } }.isSuccess
+                if (closed) break
+            }
             waitFor("sheet-closed") { gone("task-sheet") }
             compose.task("Buy stamps")
             // The list regroups as the section is picked (the core's store

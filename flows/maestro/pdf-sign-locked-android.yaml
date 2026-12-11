@@ -13,10 +13,7 @@ name: Locked form signed in its field (Android)
     clearState: true
     arguments:
       hearth.origin: ${ORIGIN}
-- extendedWaitUntil:
-    visible:
-      id: login
-    timeout: 60000
+- runFlow: common/login-past-anr.yaml
 - tapOn:
     id: login
 - inputText: demo

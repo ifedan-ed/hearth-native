@@ -96,6 +96,7 @@ fun NotesList(
     account: (@Composable () -> Unit)?,
     onProblem: (String) -> Unit,
     onNew: (() -> Unit)? = null,
+    onCapture: (() -> Unit)? = null,
     leadBeside: Boolean = false,
 ) {
     val context = LocalContext.current
@@ -115,7 +116,7 @@ fun NotesList(
     val fixed = groupNames()
 
     Column(Modifier.fillMaxSize().testTag("notes-list")) {
-        Head(model, onFolders, account, onNew, leadBeside)
+        Head(model, onFolders, account, onNew, onCapture, leadBeside)
         SearchField(model, Modifier.padding(horizontal = Gutter, vertical = 6.dp))
         if (searching) androidx.activity.compose.BackHandler { model.search(null) }
         if (rows.isEmpty()) {
@@ -305,14 +306,21 @@ private fun NoteRowView(row: NoteRow, h24: Boolean, divider: Boolean, selected: 
 }
 
 /** The list's head: the way back to the folders, the Copilot (unless a
- *  phone's folders hold it), the account, New note (tablets: phones have
- *  the shell's round New button); the folder's name large and how many
- *  notes it holds. */
+ *  phone's folders hold it), Quick capture, the account, New note
+ *  (tablets: phones have the shell's round New button); the folder's name
+ *  large and how many notes it holds. */
 @Composable
-private fun Head(model: NotesModel, onFolders: (() -> Unit)?, account: (@Composable () -> Unit)?, onNew: (() -> Unit)?, leadBeside: Boolean) {
+private fun Head(
+    model: NotesModel,
+    onFolders: (() -> Unit)?,
+    account: (@Composable () -> Unit)?,
+    onNew: (() -> Unit)?,
+    onCapture: (() -> Unit)?,
+    leadBeside: Boolean,
+) {
     Column(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = Gutter)) {
         val lead = com.danvics.hearth.ui.LocalLeadButton.current
-        if (onFolders != null || account != null || onNew != null || lead != null) {
+        if (onFolders != null || account != null || onNew != null || onCapture != null || lead != null) {
             Row(Modifier.fillMaxWidth().height(52.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (onFolders != null) {
                     // Back to the folders. On phones the Copilot stays on
@@ -325,6 +333,7 @@ private fun Head(model: NotesModel, onFolders: (() -> Unit)?, account: (@Composa
                     lead?.invoke()
                 }
                 Spacer(Modifier.weight(1f))
+                if (onCapture != null) BarIcon(R.drawable.ic_note_quick, stringResource(R.string.quick_capture), "notes-capture", onClick = onCapture)
                 account?.invoke()
                 if (onNew != null) BarIcon(R.drawable.ic_compose, stringResource(R.string.new_note), "notes-new", onClick = onNew)
             }
@@ -390,6 +399,7 @@ fun FoldersList(
     account: (@Composable () -> Unit)?,
     root: Boolean = false,
     onNew: (() -> Unit)? = null,
+    onCapture: (() -> Unit)? = null,
 ) {
     // The open folder is marked where the list is beside (tablets); the
     // phones' first screen marks none, as Apple Notes' folders.
@@ -403,6 +413,7 @@ fun FoldersList(
                 if (root) com.danvics.hearth.ui.LocalLeadButton.current?.invoke()
                 Spacer(Modifier.weight(1f))
                 BarIcon(R.drawable.ic_folder_plus, stringResource(R.string.new_notebook), "folders-new") { model.editing = FolderEdit.NewNotebook }
+                if (onCapture != null) BarIcon(R.drawable.ic_note_quick, stringResource(R.string.quick_capture), "notes-capture", onClick = onCapture)
                 account?.invoke()
                 if (onNew != null) BarIcon(R.drawable.ic_compose, stringResource(R.string.new_note), "notes-new", onClick = onNew)
             }

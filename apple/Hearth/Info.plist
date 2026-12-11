@@ -42,6 +42,9 @@
 		<string>fetch</string>
 		<!-- Read aloud goes on with the screen locked (Library). -->
 		<string>audio</string>
+		<!-- Hearth's silent push when notifications were read or removed
+		     elsewhere: the app withdraws what the phone shows of them. -->
+		<string>remote-notification</string>
 	</array>
 	<!-- The camera for uploads (iPhone and iPad). -->
 	<key>NSCameraUsageDescription</key>
