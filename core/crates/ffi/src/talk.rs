@@ -338,7 +338,7 @@ pub enum TalkBody {
         /// Loudness, 48 steps of 0 to 255.
         waveform: Vec<u8>,
     },
-    /// A sticker sealed into the chat.
+    /// A sticker: sealed into the chat, or a pack's the server keeps.
     Sticker {
         /// The picture.
         media: TalkMedia,

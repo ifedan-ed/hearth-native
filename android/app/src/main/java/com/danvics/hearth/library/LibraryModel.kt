@@ -6,9 +6,9 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.danvics.hearth.app.words
-import com.danvics.hearth.core.BookKind
 import com.danvics.hearth.core.CoreException
 import com.danvics.hearth.core.HearthInterface
+import com.danvics.hearth.core.BookKind
 import com.danvics.hearth.core.LibraryBook
 import com.danvics.hearth.core.LibraryShelf
 import kotlinx.coroutines.Dispatchers
@@ -242,8 +242,25 @@ class LibraryModel(val core: HearthInterface) : ViewModel() {
         /** A book's tap to Readium telling its first place (the open plus
          *  Readium's 100 ms debounce of places): measured, not budgeted. */
         const val PLACED_SPAN = "library-book-placed"
+    }
+}
 
-        /** Whether [b] opens in the native EPUB reader (else the PDF seam). */
-        fun isEpub(b: LibraryBook) = b.kind == BookKind.EPUB
+/** Where a Library file opens, decided in one place: an EPUB in the app's
+ *  own reader, a PDF on the PDF screen, and a kind this build has no
+ *  reader of its own for (an audiobook, since Hearth's Library plays them)
+ *  in Hearth's web reader, which opens every kind the Library holds. */
+sealed interface BookOpening {
+    data object Reader : BookOpening
+    data object Pdf : BookOpening
+    data class Web(val path: String) : BookOpening
+
+    companion object {
+        fun of(b: LibraryBook): BookOpening = of(b.kind, b.fileId)
+
+        fun of(kind: BookKind, fileId: Long): BookOpening = when (kind) {
+            BookKind.EPUB -> Reader
+            BookKind.PDF -> Pdf
+            BookKind.OTHER -> Web("/reader/$fileId")
+        }
     }
 }

@@ -6,6 +6,8 @@
 //   opens in Hearth's web reader for now (a stated limit of build 16).
 // - PDFs: the PDF seam (PdfOpener below): the PDF screen, as Files opens
 //   them.
+// - Any other kind (audiobooks, since Hearth's Library plays them): Hearth's
+//   web reader in the app's web view.
 
 import HearthCore
 import HearthKit
@@ -15,11 +17,30 @@ import SwiftUI
 enum BookOpener {
     /// Opens a Library file.
     static func open(_ book: LibraryBook, app: AppModel) async {
-        switch book.kind {
-        case .epub: await openBook(fileId: book.fileId, title: book.title, app: app)
+        switch book.opening {
+        case .reader: await openBook(fileId: book.fileId, title: book.title, app: app)
         case .pdf: await PdfOpener.open(fileId: book.fileId, title: book.title, folder: parent(of: book.path), app: app)
-        // A kind of a newer Hearth's: this build has no reader for it.
-        case .other: app.library?.notice = "Update Hearth"
+        case .web(let path): await app.openWeb(path, title: book.title)
+        }
+    }
+
+    /// Opens a link to a Library file (/reader/<id>): its kind from the
+    /// shelf, else from Hearth's reader, so a file with no reader here (an
+    /// audiobook) opens Hearth's web reader rather than the EPUB reader.
+    static func openLink(fileId: Int64, app: AppModel) async {
+        let kind: BookKind
+        if let known = app.library?.books.first(where: { $0.fileId == fileId }) {
+            kind = known.kind
+        } else if let opened = try? await app.core.readerOpen(fileId: fileId) {
+            kind = opened.kind
+        } else {
+            // Not readable from here now: the reader says why.
+            kind = .epub
+        }
+        switch BookOpening.of(kind, fileId: fileId) {
+        case .reader: await openBook(fileId: fileId, title: "", app: app)
+        case .pdf: await PdfOpener.open(fileId: fileId, title: "", app: app)
+        case .web(let path): await app.openWeb(path)
         }
     }
 

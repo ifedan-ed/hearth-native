@@ -251,6 +251,13 @@ def seed(env_file):
     upload(a, "/Walk/Movable.txt", b"This file is moved by the walk.\n")
     upload(a, "/Walk/Renamable.txt", b"This file is renamed by the walk.\n")
     upload(a, "/Walk/Deletable.txt", b"This file is deleted by the walk.\n")
+    # An audiobook in the Library (Hearth's reader plays them since
+    # 2026-12-11; fixtures/tale.m4b, two seconds of a tone): opened in the
+    # reader as the web would, so the Library lists it.
+    with open(os.path.join(here, "fixtures", "tale.m4b"), "rb") as f:
+        upload(a, "/Walk/Tale.m4b", f.read())
+    tale = next(c for c in call("GET", "/files/list", a, query={"path": "/Walk"})["children"] if c["name"] == "Tale.m4b")
+    call("POST", f"/reader/{tale['id']}/open", a, body={})
     for kind, name in (("document", "Report"), ("spreadsheet", "Budget"), ("presentation", "Slides")):
         try:
             call("POST", "/office/new", a, body={"folder": "/Walk", "kind": kind, "name": name})
@@ -300,11 +307,15 @@ def sweep():
     for user, password in ((os.environ["HN_LIVE_USER"], os.environ["HN_LIVE_PASSWORD"]),
                            (os.environ["HN_LIVE_USER_B"], os.environ["HN_LIVE_PASSWORD_B"])):
         t, me, _ = sign_in(user, password)
-        # Every top-level item but /Notebooks, which holds Notes' default
-        # folder (403 kept_folder): the notes are swept below.
+        # Every top-level item but the folders Hearth keeps (403
+        # kept_folder): /Notebooks, which holds Notes' default folder (the
+        # notes are swept below), and the Copilot's folder (2026-12-11).
         for item in call("GET", "/files/list", t, query={"path": "/"})["children"]:
-            if item["path"] != "/Notebooks":
+            try:
                 call("DELETE", "/files", t, query={"path": item["path"]})
+            except Refused as e:
+                if e.status != 403 or "kept_folder" not in str(e):
+                    raise
         call("DELETE", "/trash", t)
         # Every notebook but Hearth's default one (it cannot be deleted:
         # 409 default_folder); in that one its other folders, and the

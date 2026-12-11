@@ -232,6 +232,9 @@ impl Session {
             // Sent only when off, so the request reads as before otherwise.
             hide_details: (!name_date && with != SignWith::Picture).then_some(true),
             copy: None,
+            // A form's own signature field: the apps place the signature
+            // by its box.
+            field: None,
         };
         let r = self.api.signing_sign(&body).await;
         let out = self.guard(r)?;

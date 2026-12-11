@@ -885,6 +885,12 @@ impl Talk {
                 self.room(room.parse().ok()?)?.attachments.insert(id, raw.to_vec());
                 ok(json!({"id": id}))
             }
+            // A pack's sticker (Hearth keeps a pack's pictures once for
+            // everybody): any id answers the same small picture.
+            (Method::Get, ["sticker-sets", "stickers", id]) => {
+                let _: i64 = id.parse().ok()?;
+                Some((200, Value::Null, Some(crate::png::picture(256, 256, [250, 200, 40], [240, 90, 60]))))
+            }
             (Method::Get, ["rooms", room, "attachments", id]) => {
                 let bytes = self.room(room.parse().ok()?)?.attachments.get(&id.parse().ok()?)?.clone();
                 Some((200, Value::Null, Some(bytes)))
@@ -1181,6 +1187,27 @@ impl Talk {
                 );
                 self.server_says(room, kind::MESSAGE, 0, json!({"v": 1, "text": "Copilot is not available right now.", "bot": "copilot", "botName": "Copilot", "failed": true}), 4);
                 Some((204, Value::Null))
+            }
+            // Ben sends a sticker of a pack, as Hearth's web writes it
+            // (docs/talk-format.md, "A sticker from a pack").
+            "/standin/talk/pack-sticker" => {
+                let room = body["room"].as_i64().unwrap_or(1);
+                let m = self.say_at(
+                    room,
+                    BEN,
+                    kind::MESSAGE,
+                    0,
+                    json!({"v": 1, "pic": {"id": 0, "key": "", "mime": "image/webp", "w": 256, "h": 256, "name": "\u{1F7E6}"},
+                           "sticker": {"id": 302, "set": 12, "animated": true}}),
+                    real_text(0),
+                );
+                let members = self.room(room)?.members.clone();
+                let signer = self.signer(BEN);
+                self.publish(
+                    &members,
+                    json!({"t": "message", "room": room, "message": Self::message_json(room, &m), "signer": signer}),
+                );
+                Some((200, json!({"seq": m.seq})))
             }
             "/standin/talk/typing" => {
                 let room = body["room"].as_i64().unwrap_or(1);

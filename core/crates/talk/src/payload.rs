@@ -74,9 +74,11 @@ pub struct Payload {
     /// An xkcd comic's card (its picture is `pic`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub xkcd: Option<Xkcd>,
-    /// `pic` is a sticker.
+    /// `pic` is a sticker: `true` for a picture sealed into the chat, or
+    /// the pack's sticker it names (docs/talk-format.md, "A sticker from a
+    /// pack").
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub sticker: Option<bool>,
+    pub sticker: Option<StickerMark>,
     /// A file sealed into the chat.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub file: Option<FileRef>,
@@ -86,6 +88,55 @@ pub struct Payload {
     /// A link to something in Hearth.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub card: Option<Card>,
+}
+
+/// What a payload's `sticker` says. Two shapes share the member: the
+/// first format's `true` (the picture in `pic` is sealed into the chat and
+/// drawn as a sticker) and a pack's sticker, an object naming it (its
+/// picture is the server's, not the chat's). Read untagged, so either
+/// shape opens the message; one the core does not know yet is kept as
+/// `Other` rather than making the whole message unreadable.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum StickerMark {
+    /// `true` or `false`.
+    Sealed(bool),
+    /// A sticker of a pack the server keeps.
+    Pack(PackSticker),
+    /// A shape of a later format.
+    Other(serde_json::Value),
+}
+
+/// A pack's sticker, as a message names it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PackSticker {
+    /// The sticker (GET /talk/sticker-sets/stickers/{id}).
+    pub id: i64,
+    /// The pack it is from.
+    #[serde(default)]
+    pub set: i64,
+    /// An animated WebP.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub animated: Option<bool>,
+}
+
+impl Payload {
+    /// `pic` is drawn as a sticker (sealed or a pack's).
+    pub fn is_sticker(&self) -> bool {
+        match &self.sticker {
+            Some(StickerMark::Sealed(on)) => *on,
+            Some(StickerMark::Pack(_)) => true,
+            Some(StickerMark::Other(_)) | None => false,
+        }
+    }
+
+    /// The pack's sticker `pic` stands for, if any.
+    pub fn pack_sticker(&self) -> Option<i64> {
+        match &self.sticker {
+            Some(StickerMark::Pack(s)) if s.id > 0 => Some(s.id),
+            _ => None,
+        }
+    }
 }
 
 /// A quoted message, as the sender saw it.
@@ -292,6 +343,10 @@ pub struct Media {
     pub width: u32,
     /// Height.
     pub height: u32,
+    /// A pack's sticker: its picture is the server's
+    /// (GET /talk/sticker-sets/stickers/{id}), plain, not an attachment
+    /// of the room; `id` and `key` are then empty.
+    pub pack_sticker: Option<i64>,
 }
 
 impl From<&FileRef> for Media {
@@ -304,6 +359,7 @@ impl From<&FileRef> for Media {
             size: f.size,
             width: f.w.unwrap_or(0),
             height: f.h.unwrap_or(0),
+            pack_sticker: None,
         }
     }
 }
@@ -429,6 +485,7 @@ impl Body {
                 size: 0,
                 width: 0,
                 height: 0,
+                pack_sticker: None,
             };
             return Body::Voice { media, duration_ms: (v.dur * 1000.0).round() as i64, waveform: wave(&v.wave) };
         }
@@ -436,8 +493,10 @@ impl Body {
             return Body::Xkcd { media: pic.into(), num: x.num, title: x.title.clone(), alt: x.alt.clone() };
         }
         if let Some(pic) = &p.pic {
-            return if p.sticker == Some(true) {
-                Body::Sticker { media: pic.into() }
+            return if p.is_sticker() {
+                let mut media: Media = pic.into();
+                media.pack_sticker = p.pack_sticker();
+                Body::Sticker { media }
             } else {
                 Body::Photo { media: pic.into(), caption }
             };
@@ -550,7 +609,7 @@ impl Body {
         if p.voice.is_some() {
             return "voice";
         }
-        if p.pic.is_some() && p.sticker != Some(true) && p.xkcd.is_none() {
+        if p.pic.is_some() && !p.is_sticker() && p.xkcd.is_none() {
             return "media";
         }
         if let Some(f) = &p.file {
@@ -565,4 +624,60 @@ impl Body {
 fn wave(b64: &str) -> Vec<u8> {
     use base64::Engine;
     base64::engine::general_purpose::STANDARD.decode(b64).unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn body(json: &str) -> Body {
+        Body::of(hearth_crypt::talk::kind::MESSAGE, &serde_json::from_str(json).expect("the payload opens"))
+    }
+
+    /// A pack's sticker as Hearth's web writes it (docs/talk-format.md,
+    /// "A sticker from a pack"): a sticker whose picture is the server's.
+    /// Read as `"sticker": bool` alone, the whole message was Unreadable.
+    #[test]
+    fn a_packs_sticker_is_a_sticker() {
+        let b = body(
+            r#"{"v":1,"pic":{"id":0,"key":"","mime":"image/webp","w":256,"h":256,"name":"🟦"},
+                "sticker":{"id":302,"set":12,"animated":true}}"#,
+        );
+        let Body::Sticker { media } = &b else { panic!("{b:?}") };
+        assert_eq!((media.pack_sticker, media.width, media.height), (Some(302), 256, 256));
+        let p: Payload = serde_json::from_str(
+            r#"{"v":1,"pic":{"id":0,"key":"","mime":"image/webp"},"sticker":{"id":302,"set":12}}"#,
+        )
+        .unwrap();
+        assert_eq!(Body::section(&p), "", "not listed with the chat's media");
+    }
+
+    /// The first format's mark: a picture sealed into the chat.
+    #[test]
+    fn a_sealed_sticker_stays_one() {
+        let b = body(
+            r#"{"v":1,"pic":{"id":7,"key":"a2V5","mime":"image/png","w":128,"h":128,"name":"Wave"},"sticker":true}"#,
+        );
+        let Body::Sticker { media } = &b else { panic!("{b:?}") };
+        assert_eq!((media.id, media.pack_sticker), (7, None));
+        let b = body(r#"{"v":1,"pic":{"id":7,"key":"a2V5","mime":"image/png"},"sticker":false}"#);
+        assert!(matches!(b, Body::Photo { .. }), "{b:?}");
+    }
+
+    /// A `sticker` of a shape this core does not know yet keeps the
+    /// message readable: its picture is shown as a picture.
+    #[test]
+    fn an_unknown_sticker_shape_keeps_the_message() {
+        let b = body(r#"{"v":1,"pic":{"id":7,"key":"a2V5","mime":"image/png"},"sticker":"later"}"#);
+        assert!(matches!(b, Body::Photo { .. }), "{b:?}");
+    }
+
+    /// Written back as it was read (a draft or a forward keeps it).
+    #[test]
+    fn a_sticker_mark_is_written_back_as_read() {
+        for json in [r#"{"sticker":true}"#, r#"{"sticker":{"id":302,"set":12,"animated":true}}"#] {
+            let p: Payload = serde_json::from_str(json).unwrap();
+            assert_eq!(serde_json::to_value(&p).unwrap(), serde_json::from_str::<serde_json::Value>(json).unwrap());
+        }
+    }
 }

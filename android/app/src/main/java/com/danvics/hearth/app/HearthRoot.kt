@@ -70,7 +70,7 @@ import com.danvics.hearth.files.Place
 import com.danvics.hearth.files.rememberNewActions
 import com.danvics.hearth.home.HomeScreen
 import com.danvics.hearth.notes.NotesModel
-import com.danvics.hearth.core.BookKind
+import com.danvics.hearth.library.BookOpening
 import com.danvics.hearth.library.LibraryModel
 import com.danvics.hearth.library.LibraryPlace
 import com.danvics.hearth.library.PdfOpening
@@ -522,14 +522,16 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
             ReaderActivity.open(context, id, title)
         }
     }
+    // Hearth's web screen at a path, in the app's web view.
+    val openWeb: suspend (String, String?) -> Unit = { next, name ->
+        webKept = kept.open(next)
+        web = next
+        webName = name
+    }
     CollectOpenings(
         files, snackbar, pdf,
         onBook = { e -> openBook(e.id, e.path, e.name.substringBeforeLast('.'), false) },
-        onWeb = { next, name ->
-            webKept = kept.open(next)
-            web = next
-            webName = name
-        },
+        onWeb = { next, name -> openWeb(next, name) },
     )
     // The launcher's shortcuts to the recent files follow Recent: once the
     // first screen has settled, and whenever the list is read again from
@@ -616,22 +618,23 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
                     val id = l.fileId
                     scope.launch {
                         val known = library.items.firstOrNull { it.fileId == id }
-                        val (path, title, isPdf) = if (known != null) {
-                            Triple(known.path, known.title, known.kind == BookKind.PDF)
+                        val (path, title, kind) = if (known != null) {
+                            Triple(known.path, known.title, known.kind)
                         } else {
                             val b = try {
                                 withContext(Dispatchers.IO) { services.hearth.readerOpen(id) }
                             } catch (e: com.danvics.hearth.core.CoreException) {
-                                null
-                            }
-                            if (b == null) {
                                 snackbar.showSnackbar(cannotOpenBook)
                                 return@launch
                             }
                             library.opened()
-                            Triple(b.path, b.title, b.kind == BookKind.PDF)
+                            Triple(b.path, b.title, b.kind)
                         }
-                        openBook(id, path, title, isPdf)
+                        when (val o = BookOpening.of(kind, id)) {
+                            BookOpening.Reader -> openBook(id, path, title, false)
+                            BookOpening.Pdf -> openBook(id, path, title, true)
+                            is BookOpening.Web -> openWeb(o.path, title)
+                        }
                     }
                 }
                 links.done(l)
@@ -814,7 +817,13 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
                     library, wide,
                     bottom = if (wide) 0.dp else 88.dp,
                     account = if (wide) null else accountButton,
-                    onOpen = { b -> openBook(b.fileId, b.path, b.title, !LibraryModel.isEpub(b)) },
+                    onOpen = { b ->
+                        when (val o = BookOpening.of(b)) {
+                            BookOpening.Reader -> openBook(b.fileId, b.path, b.title, false)
+                            BookOpening.Pdf -> openBook(b.fileId, b.path, b.title, true)
+                            is BookOpening.Web -> scope.launch { openWeb(o.path, b.title) }
+                        }
+                    },
                     onShowInFiles = { b -> place = Places.FILES; files.showFolder(b.path) },
                     onProblem = { m -> scope.launch { snackbar.showSnackbar(m) } },
                 )

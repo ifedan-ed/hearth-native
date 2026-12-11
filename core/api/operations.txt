@@ -173,6 +173,7 @@ talk-put-attachment stream
 talk-attachment stream
 talk-xkcd
 talk-xkcd-picture stream
+talk-set-sticker stream
 talk-picture stream
 # Calls (LiveKit's address and token from Hearth; the key from the room)
 talk-call-start

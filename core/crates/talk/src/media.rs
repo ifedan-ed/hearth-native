@@ -156,6 +156,9 @@ impl Talk {
     pub async fn attachment(&self, room: i64, key: &str) -> Result<String> {
         let m = self.message(room, key)?.ok_or(Error::Missing("the message"))?;
         let media = m.body.media().ok_or(Error::Missing("a file"))?.clone();
+        if let Some(sticker) = media.pack_sticker {
+            return self.pack_sticker(sticker).await;
+        }
         let plain = self.dir.join("cache").join(format!("{room}-{}{}", media.id, extension(&media.mime, &media.name)));
         if plain.exists() {
             let caf = plain.with_extension("caf");
@@ -179,6 +182,26 @@ impl Talk {
         if media.mime.starts_with("audio/webm") && !self.plays_webm {
             return voice_playable(&plain.to_string_lossy());
         }
+        Ok(plain.to_string_lossy().into_owned())
+    }
+
+    /// A pack's sticker as a plain WebP file: the server keeps the
+    /// pack's pictures once for everybody, so it is fetched as it is (no
+    /// file key) and kept once per sticker, whichever chat shows it.
+    async fn pack_sticker(&self, sticker: i64) -> Result<String> {
+        let plain = self.dir.join("cache").join(format!("sticker-{sticker}.webp"));
+        if plain.exists() {
+            return Ok(plain.to_string_lossy().into_owned());
+        }
+        // Fetched beside its place and moved there whole, so a stopped
+        // fetch never leaves half a picture that would be taken as kept.
+        let part = plain.with_extension("part");
+        let ans = self.api.fetch_to(&self.api.talk_set_sticker_request(sticker), &part).await?;
+        if let Some(e) = ans.refusal() {
+            let _ = std::fs::remove_file(&part);
+            return Err(e.into());
+        }
+        std::fs::rename(&part, &plain).map_err(|e| Error::Local(e.to_string()))?;
         Ok(plain.to_string_lossy().into_owned())
     }
 

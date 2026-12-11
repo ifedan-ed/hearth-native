@@ -126,12 +126,13 @@ function talkMessages(room) {
 }
 // A Standard chat's message written as the caller (the other person
 // answering from elsewhere): the 54-byte header, then the payload's JSON.
-function talkSay(room, sender, text) {
+function talkSay(room, sender, text, payload) {
   var bytes = [72, 82, 84, 67, 1, 1];
   function be(n, width) { var out = []; for (var i = width - 1; i >= 0; i--) out.push(Math.floor(n / Math.pow(256, i)) % 256); return out; }
   bytes = bytes.concat(be(room, 8), be(0, 4), be(sender, 8), be(0, 4), be(0, 8));
   for (var i = 0; i < 16; i++) bytes.push(Math.floor(Math.random() * 256));
-  var body = JSON.stringify({ v: 1, text: text });
+  // ASCII only: the body's bytes are its characters' codes.
+  var body = JSON.stringify(payload || { v: 1, text: text });
   for (var j = 0; j < body.length; j++) bytes.push(body.charCodeAt(j));
   return send('POST', '/talk/rooms/' + room + '/messages', { body: b64encode(bytes) });
 }
@@ -141,6 +142,11 @@ switch (CHECK) {
   // --- Files ---
   case 'file-exists':
     until(FILE + ' exists', function () { return stat(FILE); }, function (r) { return r.status === 200; });
+    break;
+  case 'file-says':
+    // FILE's words are TEXT.
+    until(FILE + ' says "' + TEXT + '"', function () { return http.get(ORIGIN + '/api/v1/files/content?path=' + encodeURIComponent(FILE), { headers: headers }); },
+      function (r) { return r.status === 200 && r.body === TEXT; });
     break;
   case 'file-gone':
     until(FILE + ' is gone', function () { return stat(FILE); }, function (r) { return r.status === 404; });
@@ -292,6 +298,23 @@ switch (CHECK) {
     send('POST', '/files/folder', { path: FILE });
     send('POST', '/shares', { path: FILE, type: 'user', withId: Number(WANT), permissions: 1 });
     break;
+  case 'bell-count':
+    // The account's bell holds WANT notifications on Hearth.
+    // With TEXT: only those whose words hold it.
+    until(WANT + ' notifications', function () { return get('/notifications').json; },
+      function (r) {
+        if (!r) return false;
+        var items = typeof TEXT === 'undefined' ? r.items : r.items.filter(function (n) { return JSON.stringify(n).indexOf(TEXT) >= 0; });
+        return items.length === Number(WANT);
+      });
+    break;
+  case 'bell-web-delete':
+    // Deleted at the web's bell: the newest one whose words hold TEXT.
+    var bl = get('/notifications').json;
+    var hit = bl.items.filter(function (n) { return JSON.stringify(n).indexOf(TEXT) >= 0; });
+    if (!hit.length) throw new Error('no notification with ' + TEXT + ': ' + JSON.stringify(bl));
+    send('DELETE', '/notifications/' + hit[0].id);
+    break;
   case 'unread-at-least':
     until('at least ' + WANT + ' unread notifications', function () { return get('/notifications').json; },
       function (r) { return r && r.unread >= Number(WANT); });
@@ -341,6 +364,14 @@ switch (CHECK) {
     var room = talkRoom(NAME, 'standard');
     if (!room) throw new Error('no Standard chat with ' + NAME);
     talkSay(room.id, Number(WANT), TEXT);
+    break;
+  case 'talk-say-sticker':
+    // The other person sends a sticker of a pack, as Hearth's web writes
+    // it (docs/talk-format.md, "A sticker from a pack"); TEXT its emoji's
+    // stand-in name.
+    var sroom = talkRoom(NAME, 'standard');
+    if (!sroom) throw new Error('no Standard chat with ' + NAME);
+    talkSay(sroom.id, Number(WANT), '', { v: 1, pic: { id: 0, key: '', mime: 'image/webp', w: 256, h: 256, name: TEXT }, sticker: { id: 1, set: 1 } });
     break;
   case 'talk-muted':
     until(NAME + ' muted ' + WANT, function () { return talkRoom(NAME, kindOf()); },

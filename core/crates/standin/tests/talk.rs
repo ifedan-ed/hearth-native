@@ -227,6 +227,26 @@ async fn talk_end_to_end() {
     let opened = talk.attachment(room, m.key.clone()).await.unwrap();
     assert_eq!(std::fs::read(&opened).unwrap(), bytes);
 
+    // A sticker of a pack from Ben, as Hearth's web writes it since
+    // 2026-12-11 (`sticker` an object, not `true`): drawn as a sticker,
+    // never Unreadable; its picture is the server's, opened as it is.
+    post(&s.1, "/standin/talk/pack-sticker", &format!("{{\"room\":{room}}}"));
+    until("Ben's sticker", || {
+        talk.messages(room, None, 50).unwrap().iter().any(|x| matches!(x.body, TalkBody::Sticker { .. }))
+    })
+    .await;
+    let sticker = talk
+        .messages(room, None, 50)
+        .unwrap()
+        .into_iter()
+        .rfind(|x| !x.own && matches!(x.body, TalkBody::Sticker { .. }))
+        .unwrap();
+    assert!(matches!(sticker.body, TalkBody::Sticker { ref media } if media.width == 256), "{:?}", sticker.body);
+    let last = talk.room(room).unwrap().unwrap().last.unwrap();
+    assert_eq!((last.kind, last.text.as_str()), (TalkKind::Sticker, "Sticker"));
+    let picture = talk.attachment(room, sticker.key.clone()).await.unwrap();
+    assert!(std::fs::read(&picture).unwrap().starts_with(b"\x89PNG"), "the stand-in's picture");
+
     // A reaction from the person, folded in after it is numbered.
     talk.react(room, page[0].key.clone(), "❤️".into()).unwrap();
     until("the reaction", || {

@@ -1441,6 +1441,18 @@ final class HearthUITests: XCTestCase {
     The keeper wrote by lamplight, one line for each ship, and never missed a night.
     """
 
+    /// Asks the Copilot `question` and waits until the answer is done
+    /// (Stop gives way to Send).
+    private func ask(_ question: String) {
+        wait("copilot.field")
+        let field = element("copilot.field")
+        field.tap()
+        field.typeText(question)
+        tap("copilot.send")
+        XCTAssertTrue(poll(seconds: 90) { !element("copilot.stop").exists && element("copilot.send").exists },
+                      "the answer to \(question) did not finish")
+    }
+
     #if os(iOS)
     /// Signed in as demo, the Copilot asked for the stand-in's long
     /// answer (written fast); its first text, its top in view.
@@ -1457,18 +1469,6 @@ final class HearthUITests: XCTestCase {
         XCTAssertTrue(text.waitForExistence(timeout: 60), "the long answer is not selectable text")
         showTop(text)
         return text
-    }
-
-    /// Asks the Copilot `question` and waits until the answer is done
-    /// (Stop gives way to Send).
-    private func ask(_ question: String) {
-        wait("copilot.field")
-        let field = element("copilot.field")
-        field.tap()
-        field.typeText(question)
-        tap("copilot.send")
-        XCTAssertTrue(poll(seconds: 90) { !element("copilot.stop").exists && element("copilot.send").exists },
-                      "the answer to \(question) did not finish")
     }
 
     /// Taps one of the system's edit menu's items. A missing item fails

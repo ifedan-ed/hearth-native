@@ -23,6 +23,15 @@ struct LibraryModelTests {
         return library
     }
 
+    /// An EPUB opens in the app's reader, a PDF on the PDF screen, and an
+    /// audiobook (a kind with no reader here) in Hearth's web reader: it
+    /// said "Update Hearth" though no newer build reads it.
+    @Test func eachKindOpensWhereItCanBeRead() {
+        #expect(libraryBook(60, "Harbour Lights").opening == .reader)
+        #expect(libraryBook(61, "Field Guide", kind: .pdf).opening == .pdf)
+        #expect(libraryBook(63, "Tale", kind: .other).opening == .web(path: "/reader/63"))
+    }
+
     @Test func theShelfIsNarrowedByKindShelfAndWords() {
         let library = model(FakeCore())
         #expect(library.shown.map(\.fileId) == [60, 61, 62])
