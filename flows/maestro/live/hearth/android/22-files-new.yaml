@@ -6,16 +6,12 @@ appId: com.danvics.hearth
 - tapOn:
     id: "plus"
 - extendedWaitUntil:
-    visible:
-      id: "new-text"
+    visible: "New text file"
     timeout: 10000
-- assertVisible:
-    id: "new-note"
-- assertVisible:
-    id: "new-capture"
+- assertVisible: "New note"
+- assertVisible: "Quick capture"
 - takeScreenshot: 01-new-sheet
-- tapOn:
-    id: "new-text"
+- tapOn: "New text file"
 - extendedWaitUntil:
     visible:
       id: "text-editor"
@@ -47,8 +43,7 @@ appId: com.danvics.hearth
 # New note.
 - tapOn:
     id: "plus"
-- tapOn:
-    id: "new-note"
+- tapOn: "New note"
 - extendedWaitUntil:
     visible:
       id: "note-editor"
@@ -59,8 +54,7 @@ appId: com.danvics.hearth
 - runFlow: parts/walk-folder.yaml
 - tapOn:
     id: "plus"
-- tapOn:
-    id: "new-capture"
+- tapOn: "Quick capture"
 - waitForAnimationToEnd
 - takeScreenshot: 06-quick-capture
 - back

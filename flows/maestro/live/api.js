@@ -300,8 +300,13 @@ switch (CHECK) {
     break;
   case 'bell-count':
     // The account's bell holds WANT notifications on Hearth.
+    // With TEXT: only those whose words hold it.
     until(WANT + ' notifications', function () { return get('/notifications').json; },
-      function (r) { return r && r.items.length === Number(WANT); });
+      function (r) {
+        if (!r) return false;
+        var items = typeof TEXT === 'undefined' ? r.items : r.items.filter(function (n) { return JSON.stringify(n).indexOf(TEXT) >= 0; });
+        return items.length === Number(WANT);
+      });
     break;
   case 'bell-web-delete':
     // Deleted at the web's bell: the newest one whose words hold TEXT.

@@ -51,6 +51,7 @@ appId: com.danvics.hearth
     file: ../../api.js
     env:
       CHECK: bell-count
+      TEXT: "${RUN}"
       WANT: "0"
 - takeScreenshot: 03-deleted-here
 - runScript:
