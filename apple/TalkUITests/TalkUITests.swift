@@ -631,7 +631,10 @@ final class TalkUITests: XCTestCase {
         XCTAssertTrue(title.label.contains("Standard"), "the header's mark: \(title.label)")
         shot("standard", "02-chat")
 
-        type("composer.field", "@Copilot when does the train leave?")
+        // The composer by a finger's tap, as the other chats' tests (on an
+        // iPad beside the list XCUIElement.tap() leaves it without focus).
+        press("composer.field")
+        element("composer.field").typeText("@Copilot when does the train leave?")
         tap("composer.send")
         let answer = labelled("The train leaves at 9:40.")
         XCTAssertTrue(answer.waitForExistence(timeout: 30), "the Copilot answers")
