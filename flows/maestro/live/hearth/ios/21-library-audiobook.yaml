@@ -8,7 +8,7 @@ appId: com.danvics.hearth
 - tapOn: "Library"
 - extendedWaitUntil:
     visible:
-      id: "library.row.*"
+      id: "library.add|library.empty.add"
     timeout: 60000
 - extendedWaitUntil:
     visible:
