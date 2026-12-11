@@ -488,8 +488,7 @@ MessageColumn.swift says why not SwiftUI's lazy stack). It opens at its
 newest message, stays at its foot while its foot is in view, and reads an
 older page of 50 when its top comes near. On Apple the column measures
 each row once, when it comes, and again only when its message, the
-width, the text size or selecting changes (as a row first shows, its
-cell's own height is taken once if it differs); the layout knows every height
+width, the text size or selecting changes; the layout knows every height
 (cells that sized themselves under an estimate made UIKit correct the
 offset row by row from the foot up until it gave up and crashed).
 
