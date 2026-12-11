@@ -6,7 +6,6 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.danvics.hearth.app.words
-import com.danvics.hearth.core.BookKind
 import com.danvics.hearth.core.CoreException
 import com.danvics.hearth.core.HearthInterface
 import com.danvics.hearth.core.LibraryBook
@@ -242,8 +241,5 @@ class LibraryModel(val core: HearthInterface) : ViewModel() {
         /** A book's tap to Readium telling its first place (the open plus
          *  Readium's 100 ms debounce of places): measured, not budgeted. */
         const val PLACED_SPAN = "library-book-placed"
-
-        /** Whether [b] opens in the native EPUB reader (else the PDF seam). */
-        fun isEpub(b: LibraryBook) = b.kind == BookKind.EPUB
     }
 }

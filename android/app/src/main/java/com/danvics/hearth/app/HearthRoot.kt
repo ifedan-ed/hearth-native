@@ -522,14 +522,16 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
             ReaderActivity.open(context, id, title)
         }
     }
+    // Hearth's web screen at a path, in the app's web view.
+    val openWeb: (String, String?) -> Unit = { next, name ->
+        webKept = kept.open(next)
+        web = next
+        webName = name
+    }
     CollectOpenings(
         files, snackbar, pdf,
         onBook = { e -> openBook(e.id, e.path, e.name.substringBeforeLast('.'), false) },
-        onWeb = { next, name ->
-            webKept = kept.open(next)
-            web = next
-            webName = name
-        },
+        onWeb = { next, name -> openWeb(next, name) },
     )
     // The launcher's shortcuts to the recent files follow Recent: once the
     // first screen has settled, and whenever the list is read again from
@@ -814,7 +816,16 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
                     library, wide,
                     bottom = if (wide) 0.dp else 88.dp,
                     account = if (wide) null else accountButton,
-                    onOpen = { b -> openBook(b.fileId, b.path, b.title, !LibraryModel.isEpub(b)) },
+                    onOpen = { b ->
+                        when (b.kind) {
+                            BookKind.EPUB -> openBook(b.fileId, b.path, b.title, false)
+                            BookKind.PDF -> openBook(b.fileId, b.path, b.title, true)
+                            // A kind this build has no reader for (an
+                            // audiobook): Hearth's web reader plays or
+                            // shows every kind Hearth's Library holds.
+                            BookKind.OTHER -> openWeb("/reader/${b.fileId}", b.title)
+                        }
+                    },
                     onShowInFiles = { b -> place = Places.FILES; files.showFolder(b.path) },
                     onProblem = { m -> scope.launch { snackbar.showSnackbar(m) } },
                 )

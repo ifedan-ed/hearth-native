@@ -6,6 +6,8 @@
 //   opens in Hearth's web reader for now (a stated limit of build 16).
 // - PDFs: the PDF seam (PdfOpener below): the PDF screen, as Files opens
 //   them.
+// - Any other kind (audiobooks, since Hearth's Library plays them): Hearth's
+//   web reader in the app's web view.
 
 import HearthCore
 import HearthKit
@@ -18,8 +20,9 @@ enum BookOpener {
         switch book.kind {
         case .epub: await openBook(fileId: book.fileId, title: book.title, app: app)
         case .pdf: await PdfOpener.open(fileId: book.fileId, title: book.title, folder: parent(of: book.path), app: app)
-        // A kind of a newer Hearth's: this build has no reader for it.
-        case .other: app.library?.notice = "Update Hearth"
+        // A kind this build has no reader of its own for (an audiobook):
+        // Hearth's web reader opens every kind Hearth's Library holds.
+        case .other: await app.openWeb("/reader/\(book.fileId)", title: book.title)
         }
     }
 
