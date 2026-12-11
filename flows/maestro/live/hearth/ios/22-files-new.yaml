@@ -27,9 +27,13 @@ appId: com.danvics.hearth
 - tapOn:
     id: "text.done"
 - extendedWaitUntil:
-    visible:
-      id: "file.Text.txt"
+    notVisible:
+      id: "text.editor"
     timeout: 20000
+- runFlow:
+    file: parts/find.yaml
+    env:
+      ID: "file.Text.txt"
 - takeScreenshot: 03-text-listed
 - runScript:
     file: ../../api.js
