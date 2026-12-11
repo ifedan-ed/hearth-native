@@ -77,12 +77,17 @@ fun CallScreen(model: CallModel, video: CallVideo, pictureKey: String?, picture:
     val remote by model.remoteVideo.collectAsState()
     LaunchedEffect(ui.phase) { if (ui.phase is CallPhase.Ended) onEnded() }
     var boardHidden by remember { mutableStateOf(false) }
+    // The room's board, while shown, takes the grid's place (as on Apple):
+    // drawn over it, the tiles showed around its edges.
+    val boardShown = ui.board?.shown == true && !boardHidden
     Box(Modifier.fillMaxSize().background(Color(0xFF101214)).testTag("call")) {
         if (ui.people.size >= 2) {
-            // Under the self view when the camera is on, so it covers no one,
-            // and under the breakout room's line and a host's broadcast.
-            val words = 84.dp + (if (ui.breakoutRoom > 0) 24.dp else 0.dp) + (if (ui.said != null) 64.dp else 0.dp)
-            Grid(ui.people, video, top = if (ui.camera) maxOf(196.dp, words) else words)
+            if (!boardShown) {
+                // Under the self view when the camera is on, so it covers no one,
+                // and under the breakout room's line and a host's broadcast.
+                val words = 84.dp + (if (ui.breakoutRoom > 0) 24.dp else 0.dp) + (if (ui.said != null) 64.dp else 0.dp)
+                Grid(ui.people, video, top = if (ui.camera) maxOf(196.dp, words) else words)
+            }
         } else if (remote && ui.video) {
             video.Remote(Modifier.fillMaxSize())
         } else {
