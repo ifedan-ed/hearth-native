@@ -506,6 +506,30 @@ final class TalkUITests: XCTestCase {
         XCTAssertTrue(element("call.end").waitForNonExistence(timeout: 5), "the call screen closes")
     }
 
+    /// A group's call: the others in a grid of pages of four, whoever
+    /// speaks on the first page (the sample's fifth person, who speaks,
+    /// takes the place of one who has not), the rest a swipe away.
+    func testGroupCallGrid() throws {
+        launch(reset: true)
+        wait("signin.login")
+        type("signin.login", "demo")
+        type("signin.password", "demo")
+        tap("signin.submit")
+        tap("pinned.Family")
+        wait("composer.field")
+        tap("chat.video")
+        wait("call.grid")
+        wait("call.tile.s5")
+        XCTAssertTrue(element("call.tile.s5").isHittable, "the one speaking is on the first page")
+        shot("call", "03-group-grid")
+        element("call.grid").swipeLeft()
+        XCTAssertTrue(element("call.tile.s2").waitForExistence(timeout: 5) && element("call.tile.s2").isHittable,
+                      "the one whose place they took is on the second page")
+        shot("call", "04-group-grid-page-two")
+        tap("call.end")
+        XCTAssertTrue(element("call.end").waitForNonExistence(timeout: 5), "the call screen closes")
+    }
+
     /// A call started here never rings here: Hearth tells the call's start
     /// to every member's live stream, the caller's own included (the
     /// stand-in does the same), and CallKit is told of no incoming call.

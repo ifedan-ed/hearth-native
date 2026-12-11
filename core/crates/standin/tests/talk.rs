@@ -86,6 +86,7 @@ impl TalkObserver for Told {
         self.invites.lock().unwrap().push(invite);
     }
     fn call_changed(&self, _: i64, _: i64, _: bool) {}
+    fn ring_stopped(&self, _: i64, _: i64) {}
     fn call_key(&self, _: i64, _: Vec<u8>, _: u32) {}
     fn key_state(&self, _: TalkKeyState) {}
 }
@@ -260,6 +261,14 @@ async fn talk_end_to_end() {
     assert!(call.video && call.url.starts_with("wss://") && !call.token.is_empty());
     talk.left_call(call.call_id);
     talk.decline_call(room, call.call_id).await.unwrap();
+
+    // Hanging up tells Hearth: a direct chat's call is over at once, for
+    // both sides, rather than when LiveKit notices this device gone.
+    until("the declined call gone", || talk.room(room).unwrap().unwrap().call.is_none()).await;
+    let call = talk.start_call(room, false).await.unwrap();
+    until("the call going on", || talk.room(room).unwrap().unwrap().call.is_some()).await;
+    talk.hang_up_call(call.call_id);
+    until("the call over after the hang-up", || talk.room(room).unwrap().unwrap().call.is_none()).await;
 
     // Talk's VoIP token, registered (an Android build here: no APNs
     // environment), so Ben's call is pushed to it as Hearth would.

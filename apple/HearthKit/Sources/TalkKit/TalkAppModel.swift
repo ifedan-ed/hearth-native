@@ -42,8 +42,14 @@ public final class TalkAppModel {
     @ObservationIgnored public var onIncoming: @MainActor (IncomingCall) -> Void = { _ in }
     /// Told when the unread count changes (the app's badge).
     @ObservationIgnored public var onUnread: @MainActor (UInt32) -> Void = { _ in }
-    /// Told when a pushed call stops ringing (answered elsewhere, or over).
+    /// Told when a call stops ringing here: answered or declined
+    /// elsewhere, over (the push's word or the live stream's), or rung
+    /// for ``ringFor`` unanswered.
     @ObservationIgnored public var onRingEnded: @MainActor (_ callId: Int64) -> Void = { _ in }
+    /// How long a call rings here before it stops by itself, as the web's
+    /// ring: a lost "stop" never leaves a phone ringing.
+    @ObservationIgnored public var ringFor: Duration = .seconds(45)
+    @ObservationIgnored private var ringTimer: Task<Void, Never>?
     /// The device's VoIP token and APNs environment, once the system gave
     /// them: registered with Hearth now and after every sign-in.
     @ObservationIgnored private var pushToken: (token: String, environment: String)?
@@ -119,6 +125,7 @@ public final class TalkAppModel {
     public func answer(media: any CallMedia) async {
         guard let talk, let invite = incoming else { return }
         incoming = nil
+        ringTimer?.cancel()
         let title = (try? talk.room(id: invite.roomId))?.name ?? invite.callerName
         let model = CallModel(talk: talk, media: media, roomId: invite.roomId, title: title, video: invite.video)
         call = model
@@ -128,6 +135,7 @@ public final class TalkAppModel {
     public func decline() async {
         guard let talk, let invite = incoming else { return }
         incoming = nil
+        ringTimer?.cancel()
         try? await talk.declineCall(roomId: invite.roomId, callId: invite.callId)
     }
 
@@ -153,12 +161,32 @@ public final class TalkAppModel {
             guard self.call == nil, incoming?.callId != call.callId else { return }
             let invite = IncomingCall(callId: call.callId, roomId: call.roomId, callerId: 0, callerName: call.callerName,
                                       video: call.video)
-            incoming = invite
-            onIncoming(invite)
+            ring(invite)
         case .answered, .end:
-            if incoming?.callId == call.callId { incoming = nil }
-            onRingEnded(call.callId)
+            ringStopped(call.callId)
         }
+    }
+
+    /// A call rings here (the live stream or a push): the system's call
+    /// screen, and its own end after ``ringFor``.
+    private func ring(_ invite: IncomingCall) {
+        incoming = invite
+        onIncoming(invite)
+        ringTimer?.cancel()
+        ringTimer = Task { [weak self, ringFor] in
+            try? await Task.sleep(for: ringFor)
+            guard !Task.isCancelled, let self, self.incoming?.callId == invite.callId else { return }
+            self.ringStopped(invite.callId)
+        }
+    }
+
+    /// `callId` stops ringing here (the system's call screen is told).
+    private func ringStopped(_ callId: Int64) {
+        if incoming?.callId == callId {
+            incoming = nil
+            ringTimer?.cancel()
+        }
+        onRingEnded(callId)
     }
 
     private func registerPush() async {
@@ -258,11 +286,14 @@ public final class TalkAppModel {
             list?.reload()
         case .callIncoming(let invite):
             guard call == nil else { return }
-            incoming = invite
-            onIncoming(invite)
+            ring(invite)
         case .callChanged(_, let callId, let active):
-            if !active, incoming?.callId == callId { incoming = nil }
+            if !active, incoming?.callId == callId { ringStopped(callId) }
             Task { await call?.callChanged(callId: callId, active: active) }
+        case .ringStopped(_, let callId):
+            // The live stream's word beside the push's: answered or
+            // declined on another device, or over.
+            ringStopped(callId)
         case .callKey(let callId, let key, let index):
             call?.keyChanged(callId: callId, key: key, index: index)
         case .keyState(let state):

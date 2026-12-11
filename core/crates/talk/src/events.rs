@@ -72,6 +72,10 @@ pub(crate) struct TalkEvent {
     pub(crate) ring: bool,
     #[serde(default)]
     pub(crate) rekey: bool,
+    /// With `call`: the person who declined it (their other devices stop
+    /// ringing).
+    #[serde(default)]
+    pub(crate) declined: i64,
     /// With `typing`: the one writing is the server's ("copilot", in a
     /// Standard room) rather than a person; `user` is then 0.
     #[serde(default)]
@@ -86,6 +90,13 @@ pub(crate) struct TalkEvent {
     /// With a reply's deletion, and `thread_read`: the thread's root.
     #[serde(default)]
     pub(crate) root: i64,
+}
+
+/// Whether a call event ends its ring on this person's devices: the call
+/// is over, the person is in it (answered elsewhere, or started it), or
+/// they declined it on another device.
+pub(crate) fn ring_over(c: &types::TalkCall, active: bool, declined: i64, me: i64) -> bool {
+    !active || declined == me || c.people.contains(&me)
 }
 
 /// The typing line's name for the Copilot answering in a Standard room
@@ -267,6 +278,14 @@ impl Talk {
                     self.spawn_rekey(c.room, c.id);
                 }
                 self.observer.call_changed(c.room, c.id, active);
+                // The ring stops on every device of the person once the
+                // call is over, they are in it (answered on another
+                // device) or they said no on another: the live stream's
+                // word, beside the push's, so a lost push never leaves a
+                // phone ringing.
+                if ring_over(&c, active, ev.declined, self.me) {
+                    self.observer.ring_stopped(c.room, c.id);
+                }
                 self.observer.rooms_changed();
             }
             // A message to send later kept, changed, sent or gone stale:

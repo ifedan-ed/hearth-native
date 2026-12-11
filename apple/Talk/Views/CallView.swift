@@ -2,7 +2,9 @@
 // full screen (their photo, dimmed, while there is none), the name and the
 // call's time at the top left, switch camera at the top right, one's own
 // camera in a rounded tile, and one dark glass bar at the foot: mute
-// (white while muted), speaker, video, end (red).
+// (white while muted), speaker, video, end (red). With two or more others
+// (a group's call), a grid of them in pages of four (CallGrid: whoever
+// speaks is on the first page), swiped through.
 
 import HearthKit
 import SwiftUI
@@ -22,7 +24,11 @@ struct CallView: View {
         // video and its shades full-bleed behind, never sizing the screen.
         VStack(alignment: .leading, spacing: 0) {
             top
-            Spacer()
+            if call.people.count >= 2 {
+                grid.padding(.vertical, 12)
+            } else {
+                Spacer()
+            }
             controls
         }
         .padding(.horizontal, 16)
@@ -49,9 +55,55 @@ struct CallView: View {
 
     // MARK: Parts
 
+    /// The others in pages of four, two by two; the page's dots under
+    /// them when there are more.
+    private var grid: some View {
+        let pages = CallGrid.pages(call.people)
+        return TabView {
+            ForEach(Array(pages.enumerated()), id: \.offset) { _, page in
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
+                    ForEach(page) { person in tile(person) }
+                }
+                .frame(maxHeight: .infinity, alignment: .top)
+            }
+        }
+        .tabViewStyle(.page(indexDisplayMode: pages.count > 1 ? .always : .never))
+        .accessibilityIdentifier("call.grid")
+    }
+
+    /// One of the others: their camera, or their initials; a white ring
+    /// while they speak.
+    private func tile(_ person: CallPerson) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
+        return ZStack(alignment: .bottomLeading) {
+            Color(white: 0.15)
+            if person.video, let video = calls?.stage?.video(for: person.id) {
+                video
+            } else {
+                Initial(name: person.name, tone: Initials.tone(id: Int64(person.name.unicodeScalars.reduce(UInt32(0)) { $0 &+ $1.value })), size: 72)
+                    .clipShape(Circle())
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            Text(person.name)
+                .font(.footnote)
+                .lineLimit(1)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .background(.black.opacity(0.45), in: RoundedRectangle(cornerRadius: 8))
+                .padding(8)
+        }
+        .aspectRatio(0.8, contentMode: .fit)
+        .clipShape(shape)
+        .overlay { if person.speaking { shape.stroke(.white, lineWidth: 2) } }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("call.tile.\(person.id)")
+    }
+
     /// The other side's video, else their picture dimmed and blurred.
     @ViewBuilder private var backdrop: some View {
-        if call.remoteVideo, let video = calls?.stage?.remoteVideo {
+        if call.people.count >= 2 {
+            Color.black
+        } else if call.remoteVideo, let video = calls?.stage?.remoteVideo {
             video
         } else if let chat = try? app.talk?.room(id: call.roomId) {
             ChatAvatar(chat: chat, size: 600)
@@ -70,7 +122,7 @@ struct CallView: View {
                     .font(.title2.weight(.semibold))
                     .lineLimit(1)
                 TimelineView(.periodic(from: .now, by: 1)) { context in
-                    Text(call.elapsed(at: context.date) ?? phaseLabel)
+                    Text(call.reconnecting ? "Reconnecting…" : call.elapsed(at: context.date) ?? phaseLabel)
                         .font(.subheadline.monospacedDigit())
                         .opacity(0.85)
                 }

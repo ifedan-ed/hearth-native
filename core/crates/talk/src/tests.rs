@@ -47,6 +47,9 @@ impl Observer for Told {
     fn typing(&self, _: i64, _: Vec<String>) {}
     fn call_incoming(&self, _: crate::CallInvite) {}
     fn call_changed(&self, _: i64, _: i64, _: bool) {}
+    fn ring_stopped(&self, room: i64, call: i64) {
+        self.0.lock().unwrap().push(format!("ring stopped {room} {call}"));
+    }
     fn call_key(&self, _: i64, _: Vec<u8>, _: u32) {}
     fn key_state(&self, _: KeyState) {}
     fn session_ended(&self, _: bool) {}
@@ -494,4 +497,32 @@ fn two_direct_chats_with_one_person_are_twins() {
     assert!(!twin(3), "a single direct chat is not a twin");
     assert!(!twin(4), "a group is not a twin");
     assert!(f.talk.room(1).unwrap().unwrap().twin, "one room read alone knows it too");
+}
+
+/// A ring stops on every device of the person from the live stream as
+/// well as the push: when the call ends, when the person is in it
+/// (answered on another device), and when they declined it on another;
+/// someone else answering a group call leaves it ringing here.
+#[test]
+fn the_live_stream_stops_a_ring() {
+    let mut f = Fixture::new();
+    f.room(3, "group", "Trip");
+    let call = |people: Value, ended: bool, declined: i64| {
+        let mut c = json!({"id": 9, "room": 3, "startSeq": 1, "keySeq": 1, "video": false, "startedBy": BEN,
+            "startedAt": "2026-12-10T10:00:00Z", "people": people, "joined": people});
+        if ended {
+            c["endedAt"] = json!("2026-12-10T10:01:00Z");
+        }
+        let ev: crate::events::TalkEvent =
+            serde_json::from_value(json!({"t": "call", "room": 3, "call": c, "declined": declined})).unwrap();
+        f.told.0.lock().unwrap().clear();
+        f.talk.take_event(ev).unwrap();
+        f.told.0.lock().unwrap().contains(&"ring stopped 3 9".to_string())
+    };
+    assert!(!call(json!([BEN]), false, 0), "still ringing: only the caller is in it");
+    assert!(!call(json!([BEN, 5]), false, 0), "someone else answered a group call: still ringing here");
+    assert!(call(json!([BEN, ME]), false, 0), "answered on another device");
+    assert!(call(json!([BEN]), false, ME), "declined on another device");
+    assert!(!call(json!([BEN]), false, 5), "someone else declined");
+    assert!(call(json!([]), true, 0), "over");
 }

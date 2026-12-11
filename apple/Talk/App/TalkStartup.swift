@@ -51,7 +51,9 @@ enum TalkStartup {
             // (TalkWipe; a wiped device loses everything).
             app.onSignedOut = { wiped in TalkWipe.sessionEnded(wiped: wiped) }
             let calls = CallCenter(app: app, useCallKit: !samples) { () -> any CallMedia & CallStage in
-                if samples { return SampleMedia(sample: Samples.url) }
+                if samples {
+                    return SampleMedia(sample: Samples.url) { id in (try? app.talk?.room(id: id))?.kind == .group }
+                }
                 return LiveKitMedia()
             }
             if !samples { Badge.ask() }

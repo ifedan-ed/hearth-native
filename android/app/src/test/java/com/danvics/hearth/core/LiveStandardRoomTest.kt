@@ -130,6 +130,7 @@ class LiveStandardRoomTest {
         override fun typing(roomId: Long, names: List<String>) {}
         override fun callIncoming(invite: CallInvite) {}
         override fun callChanged(roomId: Long, callId: Long, active: Boolean) {}
+        override fun ringStopped(roomId: Long, callId: Long) {}
         override fun callKey(callId: Long, key: ByteArray, keyIndex: UInt) {}
         override fun keyState(state: TalkKeyState) {}
     }

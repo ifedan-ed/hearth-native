@@ -20,6 +20,10 @@ public protocol CallMedia: AnyObject {
     func switchCamera() async
     /// The media key turned (someone left).
     func setKey(_ key: [UInt8], index: UInt32)
+    /// The bytes the call received so far (the others' media and the
+    /// server's reports on what this device sends), nil while nothing is
+    /// expected: ``StallWatch``.
+    func receivedBytes() async -> UInt64?
     /// Told when the other side's presence changes, or the room is lost.
     var changed: (@MainActor (CallMediaChange) -> Void)? { get set }
 }
@@ -30,6 +34,10 @@ public enum CallMediaChange: Sendable, Equatable {
     case remote(present: Bool, video: Bool)
     /// The connection is gone and will not come back.
     case disconnected
+    /// LiveKit is mending the connection (true) or mended it (false).
+    case reconnecting(Bool)
+    /// Everyone else, in LiveKit's order (a group call's grid).
+    case people([CallPerson])
 }
 
 @MainActor
@@ -57,10 +65,19 @@ public final class CallModel {
     public private(set) var error: String?
     /// Hearth's id of the call, once started or joined.
     public private(set) var callId: Int64?
+    /// Said in place of the time: LiveKit mending the connection, or
+    /// nothing received for a few seconds (``StallWatch``).
+    public private(set) var reconnecting = false
+    /// Everyone else, in the grid's order (``CallGrid/arrange(previous:people:size:)``).
+    public private(set) var people: [CallPerson] = []
 
     @ObservationIgnored private let talk: any TalkService
     @ObservationIgnored private let media: any CallMedia
     @ObservationIgnored private let now: () -> Date
+    @ObservationIgnored private var stall = StallWatch()
+    @ObservationIgnored private var stalled = false
+    @ObservationIgnored private var mending = false
+    @ObservationIgnored private var watching: Task<Void, Never>?
 
     /// A call with `title`'s chat; `video` starts with the camera on (and
     /// the loudspeaker, as phones do for video).
@@ -94,9 +111,12 @@ public final class CallModel {
 
     public func hangUp() async {
         guard phase != .ended else { return }
-        phase = .ended
+        stopWatching()
         await media.leave()
-        if let callId { talk.leftCall(callId: callId) }
+        // Hearth is told: a direct chat's call is over for both at once,
+        // not when LiveKit notices this device gone (the other side then
+        // waited for it to come back).
+        if let callId { talk.hangUpCall(callId: callId) }
     }
 
     public func toggleMuted() async {
@@ -144,6 +164,15 @@ public final class CallModel {
             try await media.connect(join, microphone: !muted, camera: camera)
             media.setSpeaker(speaker)
             if phase == .connecting { phase = .calling }
+            watching = Task { [weak self] in
+                while !Task.isCancelled {
+                    do {
+                        guard let model = self else { return }
+                        await model.checkMedia()
+                    }
+                    try? await Task.sleep(for: StallWatch.poll)
+                }
+            }
         } catch {
             self.error = CoreErrors.message(error)
             phase = .ended
@@ -157,7 +186,37 @@ public final class CallModel {
             if present, case .active = phase { return }
             if present { phase = .active(since: now()) } else if case .active = phase { phase = .calling }
         case .disconnected:
-            phase = .ended
+            // Lost, not hung up: the call may go on for the others or on
+            // the person's other device, so Hearth is told nothing.
+            stopWatching()
+            if let callId { talk.leftCall(callId: callId) }
+        case .reconnecting(let on):
+            mending = on
+            say()
+        case .people(let list):
+            people = CallGrid.arrange(previous: people.map(\.id), people: list)
         }
+    }
+
+    /// One sample of what the call received (``StallWatch``); the loop
+    /// started at connecting calls it every ``StallWatch/poll``.
+    public func checkMedia() async {
+        guard phase != .ended else { return }
+        let bytes = await media.receivedBytes()
+        stalled = stall.sample(bytes, at: now())
+        say()
+    }
+
+    private func say() {
+        let on = phase != .ended && (mending || stalled)
+        if reconnecting != on { reconnecting = on }
+    }
+
+    /// The call is over here: no more sampling, nothing said.
+    private func stopWatching() {
+        watching?.cancel()
+        watching = nil
+        phase = .ended
+        reconnecting = false
     }
 }

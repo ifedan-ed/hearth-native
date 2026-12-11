@@ -66,6 +66,7 @@ class CoreTalk private constructor(private val talk: TalkInterface, private val 
             flow.tryEmit(TalkEvent.CallIncoming(CallInvite(invite.callId, invite.roomId, invite.callerId, invite.callerName, invite.video)))
         }
         override fun callChanged(roomId: Long, callId: Long, active: Boolean) { flow.tryEmit(TalkEvent.CallChanged(roomId, callId, active)) }
+        override fun ringStopped(roomId: Long, callId: Long) { flow.tryEmit(TalkEvent.RingStopped(roomId, callId)) }
         override fun callKey(callId: Long, key: ByteArray, keyIndex: UInt) { flow.tryEmit(TalkEvent.CallKey(callId, key, keyIndex.toInt())) }
         override fun keyState(state: TalkKeyState) { flow.tryEmit(TalkEvent.KeyChanged(state.app())) }
     }
@@ -149,6 +150,7 @@ class CoreTalk private constructor(private val talk: TalkInterface, private val 
     override suspend fun joinCall(roomId: Long, callId: Long) = talk.joinCall(roomId, callId).app()
     override suspend fun declineCall(roomId: Long, callId: Long) = talk.declineCall(roomId, callId)
     override fun leftCall(callId: Long) = talk.leftCall(callId)
+    override fun hangUpCall(callId: Long) = talk.hangUpCall(callId)
     // Android passes no APNs environment.
     override suspend fun registerPush(token: String) = talk.registerPush(token, null)
 }

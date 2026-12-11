@@ -118,6 +118,9 @@ pub trait Observer: Send + Sync {
     fn call_incoming(&self, invite: CallInvite);
     /// A room's call started, changed or ended.
     fn call_changed(&self, room: i64, call: i64, active: bool);
+    /// A call ringing (or that may ring) on this device stops ringing:
+    /// over, answered on another device, or declined on another.
+    fn ring_stopped(&self, room: i64, call: i64);
     /// The call this device is in has a new media key.
     fn call_key(&self, call: i64, key: Vec<u8>, index: u32);
     /// The person's keys changed state (opened, need a passkey).
