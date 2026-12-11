@@ -67,47 +67,68 @@ struct CallView: View {
     // MARK: Parts
 
     /// The others in pages of four, two by two; the page's dots under
-    /// them when there are more.
+    /// them when there are more. Every tile is a quarter of the page,
+    /// whatever its camera's picture or the text size: a page with fewer
+    /// keeps the tiles' size (a tile sized by its content overlapped the
+    /// next and ran under the controls).
     private var grid: some View {
         let pages = CallGrid.pages(call.people)
+        let dots = pages.count > 1
         return TabView {
             ForEach(Array(pages.enumerated()), id: \.offset) { _, page in
-                LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
-                    ForEach(page) { person in tile(person) }
+                GeometryReader { box in
+                    let gap: CGFloat = 8
+                    let size = CGSize(width: (box.size.width - gap) / 2, height: (box.size.height - gap) / 2)
+                    VStack(spacing: gap) {
+                        ForEach(0..<2, id: \.self) { row in
+                            HStack(spacing: gap) {
+                                ForEach(0..<2, id: \.self) { column in
+                                    let at = row * 2 + column
+                                    if at < page.count {
+                                        tile(page[at]).frame(width: size.width, height: size.height)
+                                    } else {
+                                        Color.clear.frame(width: size.width, height: size.height)
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
-                .frame(maxHeight: .infinity, alignment: .top)
+                // Room for the page's dots under the tiles.
+                .padding(.bottom, dots ? 28 : 0)
             }
         }
-        .tabViewStyle(.page(indexDisplayMode: pages.count > 1 ? .always : .never))
+        .tabViewStyle(.page(indexDisplayMode: dots ? .always : .never))
         .accessibilityIdentifier("call.grid")
     }
 
     /// One of the others: their camera, or their initials; a white ring
-    /// while they speak.
+    /// while they speak. The ground sizes the tile; the camera and the
+    /// name are laid over it, so neither can make it larger.
     private func tile(_ person: CallPerson) -> some View {
         let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
-        return ZStack(alignment: .bottomLeading) {
-            Color(white: 0.15)
-            if person.video, let video = calls?.stage?.video(for: person.id) {
-                video
-            } else {
-                Initial(name: person.name, tone: Initials.tone(id: Int64(person.name.unicodeScalars.reduce(UInt32(0)) { $0 &+ $1.value })), size: 72)
-                    .clipShape(Circle())
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+        return Color(white: 0.15)
+            .overlay {
+                if person.video, let video = calls?.stage?.video(for: person.id) {
+                    video
+                } else {
+                    Initial(name: person.name, tone: Initials.tone(id: Int64(person.name.unicodeScalars.reduce(UInt32(0)) { $0 &+ $1.value })), size: 72)
+                        .clipShape(Circle())
+                }
             }
-            Text(person.name)
-                .font(.footnote)
-                .lineLimit(1)
-                .padding(.horizontal, 6)
-                .padding(.vertical, 2)
-                .background(.black.opacity(0.45), in: RoundedRectangle(cornerRadius: 8))
-                .padding(8)
-        }
-        .aspectRatio(0.8, contentMode: .fit)
-        .clipShape(shape)
-        .overlay { if person.speaking { shape.stroke(.white, lineWidth: 2) } }
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("call.tile.\(person.id)")
+            .overlay(alignment: .bottomLeading) {
+                Text(person.name)
+                    .font(.footnote)
+                    .lineLimit(1)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(.black.opacity(0.45), in: RoundedRectangle(cornerRadius: 8))
+                    .padding(8)
+            }
+            .clipShape(shape)
+            .overlay { if person.speaking { shape.stroke(.white, lineWidth: 2) } }
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("call.tile.\(person.id)")
     }
 
     /// The other side's video, else their picture dimmed and blurred.
