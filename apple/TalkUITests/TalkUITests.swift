@@ -463,8 +463,10 @@ final class TalkUITests: XCTestCase {
         let firsts = NSPredicate(format: "label IN %@", ["Open link", "Copy link", "Share link", "Reply", "Reply in thread", "Copy"])
         let menu = app.collectionViews.matching(NSPredicate(format: "identifier != 'chat.column'")).containing(firsts).firstMatch
         let list = menu.exists ? menu : app.scrollViews.containing(firsts).firstMatch
-        for _ in 0..<8 where !(b.exists && b.isHittable) {
+        var swipes = 0
+        while swipes < 8, !(b.exists && b.isHittable) {
             list.swipeUp(velocity: .slow)
+            swipes += 1
         }
         XCTAssertTrue(b.waitForExistence(timeout: 5), "\(name) is not in the menu")
         return b
@@ -872,7 +874,11 @@ final class TalkUITests: XCTestCase {
             guard e.exists else { return false }
             return e.frame.minY > screen.height * 0.18 && e.frame.minY < screen.height * 0.8
         }
-        for step in 0..<40 where !shown() {
+        // (A while, not a for-where: the condition is a query of the
+        // screen, asked again only after each drag.)
+        var step = 0
+        while step < 40, !shown() {
+            defer { step += 1 }
             // Towards `e` when it is made but off its place (above the
             // bars or below the fold), else the way asked, and the other
             // way after twenty drags (the column was already at that end:
