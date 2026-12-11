@@ -89,8 +89,9 @@ struct MessageView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: own ? .trailing : .leading)
-        // A bubble reads as one element; one with something to press
-        // inside (a picture, Copy code, a card) keeps its parts.
+        // A bubble reads as one element; one with something to press or
+        // scroll inside (a picture, Copy code, a card, a table) keeps its
+        // parts.
         .accessibilityElement(children: holdsControls ? .contain : .combine)
         .accessibilityIdentifier("message.\(message.key)")
     }
@@ -99,7 +100,9 @@ struct MessageView: View {
     private var holdsControls: Bool {
         switch message.body {
         case .photo, .video, .sticker, .gif, .xkcd, .card: true
-        default: item.blocks.contains { $0.kind == .code }
+        // A table scrolls sideways (a scroll view cannot be merged into
+        // one element: its cells would go unread), code has Copy code.
+        default: item.blocks.contains { $0.kind == .code || $0.kind == .table }
         }
     }
 

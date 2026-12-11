@@ -144,10 +144,10 @@ final class TalkUITests: XCTestCase {
         copy.tap()
         XCTAssertTrue(app.buttons["Copied"].waitForExistence(timeout: 3), "Copy code says it copied")
         XCTAssertTrue(app.buttons["Copy code"].waitForExistence(timeout: 5), "and is Copy code again")
-        // The table's message (w9): at the largest text its table scrolls
-        // sideways inside it, and the message reads as one element.
+        // The table's message (w9): at the largest text its table is wider
+        // than the screen, so the message is scrolled to by its key.
         reveal(element("message.w9"), down: true)
-        XCTAssertTrue(element("table").exists || element("message.w9").label.contains("Driver"), "the table")
+        XCTAssertTrue(element("table").exists, "the table")
         shot("bubbles", "02-table-code")
         // Further up: the plan (a heading, a numbered list, tasks) and a
         // quote with a link.

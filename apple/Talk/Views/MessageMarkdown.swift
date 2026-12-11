@@ -73,6 +73,19 @@ struct MessageBlocks<Meta: View>: View {
 }
 
 private extension View {
+    /// Wider than the room: as wide as the room and exactly as tall as
+    /// itself, scrolling sideways inside. The size comes from a hidden copy,
+    /// not from the scroll view (which takes whatever height it is offered,
+    /// so a row measured once and drawn in its cell came out different).
+    func scrollingSideways() -> some View {
+        hidden()
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .overlay(alignment: .leading) {
+                ScrollView(.horizontal, showsIndicators: false) { self }
+            }
+    }
+
+
     /// The bars of `depth` quotes at the leading edge.
     @ViewBuilder func quoted(_ depth: Int, bar: Color) -> some View {
         if depth > 0 {
@@ -208,10 +221,7 @@ private struct CodeBlock: View {
         HStack(alignment: .top, spacing: 0) {
             ViewThatFits(in: .horizontal) {
                 code
-                // As tall as the code: a scroll view takes all the height
-                // it is offered, and the column measures with no limit.
-                ScrollView(.horizontal, showsIndicators: false) { code }
-                    .fixedSize(horizontal: false, vertical: true)
+                code.scrollingSideways()
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             Button {
@@ -261,9 +271,7 @@ private struct TableBlock: View {
     var body: some View {
         ViewThatFits(in: .horizontal) {
             grid
-            // As tall as the table (see CodeBlock).
-            ScrollView(.horizontal, showsIndicators: false) { grid }
-                .fixedSize(horizontal: false, vertical: true)
+            grid.scrollingSideways()
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("table")
