@@ -174,7 +174,10 @@ struct ChatView: View {
                     .environment(\.bubbleMax, bubbleMax)
                     .environment(\.openURL, opener)
             }
-            .ignoresSafeArea()
+            // Under the bars above and below (their room is the column's
+            // inset), never beside it: on an iPad the chat list floats over
+            // the chat's leading edge, and the others' bubbles stood under it.
+            .ignoresSafeArea(.all, edges: .vertical)
         }
     }
 
