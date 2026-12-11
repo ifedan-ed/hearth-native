@@ -2139,6 +2139,15 @@ final class HearthUITests: XCTestCase {
                       "the stalled upload was not sent after the app came back")
         find("file.Test upload.txt")
         shot("upload", "06-recovered")
+        // Clear takes the finished upload off Transfers.
+        tap("transfers.open")
+        wait("transfers.clear", timeout: 20)
+        shot("upload", "07-finished")
+        tap("transfers.clear")
+        XCTAssertTrue(element("transfers.clear").waitForNonExistence(timeout: 10), "Clear left finished transfers")
+        XCTAssertFalse(element("transfer.figures").exists, "a cleared transfer still listed")
+        shot("upload", "08-cleared")
+        tap("transfers.done")
         #endif
     }
 

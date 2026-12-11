@@ -77,6 +77,27 @@ struct FilesModelTests {
         #expect(!entry("/p.pdf").isOffice && !entry("/Docs.docx", dir: true).isOffice)
     }
 
+    /// Clear takes finished and failed transfers off the list (a failed
+    /// one given up), never one under way or a conflict; a swipe one.
+    @Test func finishedTransfersAreCleared() {
+        let core = FakeCore()
+        func info(_ id: Int64, _ state: TransferState) -> TransferInfo {
+            TransferInfo(id: id, kind: .upload, remote: "/\(id)", name: "\(id)", size: 1, done: 0, state: state, error: "", purpose: "")
+        }
+        core.transferList = [info(1, .done), info(2, .failed), info(3, .queued), info(4, .conflict), info(5, .done)]
+        let t = FilesModel(core: core, budgets: budgets()).transfers
+        #expect(t.finished.map(\.id) == [1, 2, 5])
+        t.clear(t.items[0])
+        #expect(t.items.map(\.id) == [2, 3, 4, 5])
+        t.clearFinished()
+        #expect(t.items.map(\.id) == [3, 4])
+        #expect(core.calls.contains("cancel 2") && !core.calls.contains("cancel 1"))
+        t.reload()
+        #expect(t.items.map(\.id) == [3, 4], "cleared ones stay off while the core still lists them")
+        t.clear(t.items[0])
+        #expect(t.items.count == 2, "one under way is not cleared")
+    }
+
     @Test func transfersSayWhatHappened() {
         let core = FakeCore()
         core.transferList = [
@@ -157,6 +178,22 @@ struct StepPumpTests {
         #expect(sender.sent[1].beginAt == Date(timeIntervalSince1970: 1_795_861_805))
         pump.sent(step: "now", bytes: 4096)
         #expect(core.stepsSent.map(\.1) == [4096])
+    }
+
+    /// In front nothing goes to the session (the core sends at once);
+    /// behind, the steps go.
+    @Test func inFrontNothingIsHandedOut() async {
+        let core = FakeCore()
+        core.steps = [step("a")]
+        let sender = RecordingSender()
+        let pump = StepPump(core: core, sender: sender)
+        pump.setInFront(true)
+        await pump.pump()
+        await pump.finished(step: "x", status: 200, headers: [:], body: Data(), downloaded: nil, saveTo: nil)
+        #expect(sender.sent.isEmpty)
+        pump.setInFront(false)
+        await pump.pump()
+        #expect(sender.sent.map(\.step) == ["a"])
     }
 
     @Test func aWindowOfStepsAndAnswersBack() async {

@@ -25,6 +25,8 @@ final class TransferRunner {
     /// The share extension's session, for the answers to what it started
     /// (the sheet is gone by then); its pump hands out the rest.
     let shareSession: BackgroundTransfers
+    /// The pump of the share extension's session's answers in this process.
+    let sharePump: StepPump
     private var loop: Task<Void, Never>?
     private let log = Logger(subsystem: "com.danvics.hearth", category: "transfers")
     /// Test builds: every transfer through the background session
@@ -38,7 +40,8 @@ final class TransferRunner {
         pump = StepPump(core: core, sender: session)
         session.attach(pump)
         shareSession = BackgroundTransfers.named(BackgroundTransfers.shareSession, group: group)
-        shareSession.attach(StepPump(core: core, sender: shareSession))
+        sharePump = StepPump(core: core, sender: shareSession)
+        shareSession.attach(sharePump)
         #if HEARTH_TEST_SEAMS
         backgroundOnly = ["background", "stall-once"].contains(ProcessInfo.processInfo.environment["HEARTH_TEST_TRANSFERS"] ?? "")
         #else
@@ -54,6 +57,10 @@ final class TransferRunner {
     /// the network back).
     func foreground() {
         guard loop == nil else { return }
+        // In front the core sends (StepPump.setInFront); the test mode
+        // that sends everything through the session keeps handing out.
+        pump.setInFront(!backgroundOnly)
+        sharePump.setInFront(!backgroundOnly)
         loop = Task { [core, pump, shareSession, backgroundOnly, log] in
             await pump.reconcile(alongside: [shareSession])
             // A catch-up (changes made offline sent, kept folders checked)
@@ -93,6 +100,8 @@ final class TransferRunner {
     func background() {
         loop?.cancel()
         loop = nil
+        pump.setInFront(false)
+        sharePump.setInFront(false)
         #if os(iOS)
         let id = UIApplication.shared.beginBackgroundTask(withName: "transfers")
         Task { [pump] in
@@ -111,6 +120,8 @@ final class TransferRunner {
     func stop() {
         loop?.cancel()
         loop = nil
+        pump.setInFront(false)
+        sharePump.setInFront(false)
     }
 
     #if os(iOS)

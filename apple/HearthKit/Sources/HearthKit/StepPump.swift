@@ -69,14 +69,28 @@ public final class StepPump: Sendable {
 
     private let core: any HearthProtocol
     private let sender: any StepSender
+    private let front = FrontFlag()
 
     public init(core: any HearthProtocol, sender: any StepSender) {
         self.core = core
         self.sender = sender
     }
 
-    /// Hands due steps to the sender (as many as free places in the window).
+    /// The app is in front (true) or behind. In front nothing is handed
+    /// to the sender: the core sends every transfer itself, at once. A
+    /// task handed to a background session is started when the system
+    /// chooses, and one made while the app is behind at its discretion
+    /// (Apple's isDiscretionary): uploads sat at "Zero KB" with the app
+    /// open while their steps waited there (Maintainer, 2026-12-11). The
+    /// share extension's pump is never in front: its sheet closes.
+    public func setInFront(_ inFront: Bool) {
+        front.set(inFront)
+    }
+
+    /// Hands due steps to the sender (as many as free places in the
+    /// window); nothing while the app is in front.
     public func pump() async {
+        guard !front.get() else { return }
         let out = (try? core.transferStepsOut().count) ?? 0
         let free = Int(Self.window) - out
         guard free > 0, let steps = try? core.nextTransferSteps(max: UInt32(free)) else { return }
@@ -144,4 +158,13 @@ public final class StepPump: Sendable {
         try? core.transferStepsLost(steps: back)
         for s in senders { await s.cancel(Set(back)) }
     }
+}
+
+/// Whether the app is in front, read and set from any thread.
+private final class FrontFlag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value = false
+
+    func get() -> Bool { lock.withLock { value } }
+    func set(_ v: Bool) { lock.withLock { value = v } }
 }
