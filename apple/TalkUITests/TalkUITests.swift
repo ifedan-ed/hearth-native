@@ -144,7 +144,10 @@ final class TalkUITests: XCTestCase {
         copy.tap()
         XCTAssertTrue(app.buttons["Copied"].waitForExistence(timeout: 3), "Copy code says it copied")
         XCTAssertTrue(app.buttons["Copy code"].waitForExistence(timeout: 5), "and is Copy code again")
-        reveal(element("table"), down: true)
+        // The table's message (w9): at the largest text its table scrolls
+        // sideways inside it, and the message reads as one element.
+        reveal(element("message.w9"), down: true)
+        XCTAssertTrue(element("table").exists || element("message.w9").label.contains("Driver"), "the table")
         shot("bubbles", "02-table-code")
         // Further up: the plan (a heading, a numbered list, tasks) and a
         // quote with a link.
@@ -596,12 +599,18 @@ final class TalkUITests: XCTestCase {
         if !(row.exists && row.isHittable) { app.navigationBars.buttons.firstMatch.tap() }
         XCTAssertTrue(row.waitForExistence(timeout: 10))
         XCTAssertTrue(row.label.contains("Standard"), "the list's mark: \(row.label)")
-        XCTAssertFalse(element("chat.Ben Okafor").label.contains("Standard"), "an Encrypted chat has none")
         shot("standard", "05-list")
+        // (At the largest text the other chats' rows are below the fold.)
+        let ben = element("chat.Ben Okafor")
+        reveal(ben, in: app)
+        XCTAssertFalse(ben.label.contains("Standard"), "an Encrypted chat has none")
 
         // Leaving from the chat's details is asked first; Leave then
         // leaves, and the group is gone from the list.
-        if !element("composer.field").exists { row.tap() }
+        if !element("composer.field").exists {
+            if !(row.exists && row.isHittable) { for _ in 0..<6 where !(row.exists && row.isHittable) { app.swipeDown() } }
+            row.tap()
+        }
         wait("composer.field", timeout: 20)
         press("chat.title")
         wait("details.mute")
