@@ -307,11 +307,15 @@ def sweep():
     for user, password in ((os.environ["HN_LIVE_USER"], os.environ["HN_LIVE_PASSWORD"]),
                            (os.environ["HN_LIVE_USER_B"], os.environ["HN_LIVE_PASSWORD_B"])):
         t, me, _ = sign_in(user, password)
-        # Every top-level item but /Notebooks, which holds Notes' default
-        # folder (403 kept_folder): the notes are swept below.
+        # Every top-level item but the folders Hearth keeps (403
+        # kept_folder): /Notebooks, which holds Notes' default folder (the
+        # notes are swept below), and the Copilot's folder (2026-12-11).
         for item in call("GET", "/files/list", t, query={"path": "/"})["children"]:
-            if item["path"] != "/Notebooks":
+            try:
                 call("DELETE", "/files", t, query={"path": item["path"]})
+            except Refused as e:
+                if e.status != 403 or "kept_folder" not in str(e):
+                    raise
         call("DELETE", "/trash", t)
         # Every notebook but Hearth's default one (it cannot be deleted:
         # 409 default_folder); in that one its other folders, and the
