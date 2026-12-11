@@ -163,7 +163,11 @@ final class TalkUITests: XCTestCase {
         XCTAssertFalse(element("sender.w2").exists, "the run's next bubble has none")
         shot("bubbles", "04-first-day")
         // One's own stand at the trailing side, others' at the leading.
-        let (theirs, mine) = (element("message.w3").label, element("message.w5").label)
+        // (At the largest text they are further down: each scrolled to.)
+        reveal(element("message.w3"), down: false)
+        let theirs = element("message.w3").label
+        reveal(element("message.w5"), down: false)
+        let mine = element("message.w5").label
         XCTAssertTrue(theirs.contains("I can take four"), "a reply reads with its words: \(theirs)")
         XCTAssertTrue(mine.contains("The budget so far"), mine)
         // Under the day's first run, each scrolled to (the column holds
