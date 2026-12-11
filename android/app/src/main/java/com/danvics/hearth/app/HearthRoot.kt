@@ -523,7 +523,7 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
         }
     }
     // Hearth's web screen at a path, in the app's web view.
-    val openWeb: (String, String?) -> Unit = { next, name ->
+    val openWeb: suspend (String, String?) -> Unit = { next, name ->
         webKept = kept.open(next)
         web = next
         webName = name
@@ -821,7 +821,7 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
                         when (val o = BookOpening.of(b)) {
                             BookOpening.Reader -> openBook(b.fileId, b.path, b.title, false)
                             BookOpening.Pdf -> openBook(b.fileId, b.path, b.title, true)
-                            is BookOpening.Web -> openWeb(o.path, b.title)
+                            is BookOpening.Web -> scope.launch { openWeb(o.path, b.title) }
                         }
                     },
                     onShowInFiles = { b -> place = Places.FILES; files.showFolder(b.path) },
