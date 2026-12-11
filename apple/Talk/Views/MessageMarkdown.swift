@@ -73,18 +73,17 @@ struct MessageBlocks<Meta: View>: View {
 }
 
 private extension View {
-    /// Wider than the room: as wide as the room and exactly as tall as
-    /// itself, scrolling sideways inside. The size comes from a hidden copy,
-    /// not from the scroll view (which takes whatever height it is offered,
-    /// so a row measured once and drawn in its cell came out different).
+    /// As wide as itself, at most the room, and exactly as tall as itself,
+    /// scrolling sideways inside when it is wider than the room
+    /// (SidewaysFit: the size is read from the content, never from the
+    /// scroll view, which takes whatever height it is offered).
     func scrollingSideways() -> some View {
-        hidden()
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .overlay(alignment: .leading) {
-                ScrollView(.horizontal, showsIndicators: false) { self }
-            }
+        SidewaysFit {
+            hidden()
+            ScrollView(.horizontal, showsIndicators: false) { self }
+                .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+        }
     }
-
 
     /// The bars of `depth` quotes at the leading edge.
     @ViewBuilder func quoted(_ depth: Int, bar: Color) -> some View {
@@ -219,11 +218,8 @@ private struct CodeBlock: View {
         // The code in its own column, the button in the next: a long line
         // scrolls under nothing.
         HStack(alignment: .top, spacing: 0) {
-            ViewThatFits(in: .horizontal) {
-                code
-                code.scrollingSideways()
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            code.scrollingSideways()
+                .frame(maxWidth: .infinity, alignment: .leading)
             Button {
                 UIPasteboard.general.string = text
                 copied = true
@@ -269,10 +265,7 @@ private struct TableBlock: View {
     @ScaledMetric(relativeTo: .subheadline) private var widest: CGFloat = 240
 
     var body: some View {
-        ViewThatFits(in: .horizontal) {
-            grid
-            grid.scrollingSideways()
-        }
+        grid.scrollingSideways()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("table")
     }
@@ -373,5 +366,22 @@ enum MessageRuns {
             out += end
         }
         return out
+    }
+}
+
+/// Its first subview's own size, no wider than offered, given to the
+/// second: a sideways scroll view sized by its content (the first, a
+/// hidden copy), the same whatever height the row is measured with.
+private struct SidewaysFit: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let content = subviews.first else { return .zero }
+        let own = content.sizeThatFits(.unspecified)
+        return CGSize(width: min(own.width, proposal.width ?? own.width), height: own.height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for view in subviews {
+            view.place(at: bounds.origin, anchor: .topLeading, proposal: ProposedViewSize(bounds.size))
+        }
     }
 }
