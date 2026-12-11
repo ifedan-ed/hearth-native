@@ -89,12 +89,7 @@ class CopilotFlowTest {
             compose.until("copilot-field")
             Device.shot("copilot-new-chat")
             compose.onNodeWithTag("copilot-field").performTextInput("Make a page from my welcome file")
-            // Send turns on with the words; a slow first frame can lag the
-            // typing, and a tap on it still off does nothing.
-            compose.waitUntil(WAIT) {
-                compose.onNodeWithTag("copilot-send").fetchSemanticsNode().config.getOrNull(SemanticsProperties.Disabled) == null
-            }
-            compose.onNodeWithTag("copilot-send").performClick()
+            send("Make a page from my welcome file")
             compose.until("copilot-working")
             Device.shot("copilot-working")
             // The Summary, live: it moves on while open.
@@ -189,10 +184,7 @@ class CopilotFlowTest {
             Device.web("POST", "/standin/copilot", """{"delay_ms":250}""")
             compose.until("copilot-field")
             compose.onNodeWithTag("copilot-field").performTextInput("One more long note")
-            compose.waitUntil(WAIT) {
-                compose.onNodeWithTag("copilot-send").fetchSemanticsNode().config.getOrNull(SemanticsProperties.Disabled) == null
-            }
-            compose.onNodeWithTag("copilot-send").performClick()
+            send("One more long note")
             compose.until("copilot-stop")
             Thread.sleep(2_000)
             compose.onNodeWithTag("copilot-turns").performTouchInput { swipeDown() }
@@ -551,22 +543,47 @@ class CopilotFlowTest {
     private fun ask(question: String) {
         compose.until("copilot-field")
         compose.onNodeWithTag("copilot-field").performTextInput(question)
+        send(question)
+        compose.waitUntil(60_000) { !shown("copilot-stop") && shown("copilot-send") }
+    }
+
+    /**
+     * Sends the words typed in the field ([question], for the failure's
+     * words) and checks they went: the field empties as they are sent.
+     * Send turns on with the words (a slow first frame can lag the typing,
+     * and a tap on it still off does nothing) and is waited on until it
+     * stands still: the keyboard coming up with the typing moves the
+     * field's row, and a tap made while it slides misses the button (a
+     * tablet, the test machine, 2026-12-11). Should the touch still miss (a
+     * snackbar over the row), the button's own click action sends.
+     */
+    private fun send(question: String) {
         compose.waitUntil(WAIT) {
             compose.onNodeWithTag("copilot-send").fetchSemanticsNode().config.getOrNull(SemanticsProperties.Disabled) == null
         }
-        compose.onNodeWithTag("copilot-send").performClick()
-        // The question went: the field empties as it is sent. A tap that
-        // fell on something over the button (a snackbar) leaves the words,
-        // and the end below would be read off the answer before.
-        try {
-            compose.waitUntil(WAIT) {
-                compose.onNodeWithTag("copilot-field").fetchSemanticsNode().config.getOrNull(SemanticsProperties.EditableText)?.text.isNullOrEmpty()
-            }
-        } catch (e: androidx.compose.ui.test.ComposeTimeoutException) {
-            Device.shot("failed-copilot-ask")
-            throw AssertionError("'$question' was not sent", e)
+        var last: androidx.compose.ui.geometry.Rect? = null
+        var since = 0L
+        compose.waitUntil(WAIT) {
+            val now = compose.onNodeWithTag("copilot-send").fetchSemanticsNode().boundsInRoot
+            val clock = android.os.SystemClock.uptimeMillis()
+            if (now != last) since = clock
+            last = now
+            clock - since >= 400
         }
-        compose.waitUntil(60_000) { !shown("copilot-stop") && shown("copilot-send") }
+        val empty = {
+            compose.onNodeWithTag("copilot-field").fetchSemanticsNode().config.getOrNull(SemanticsProperties.EditableText)?.text.isNullOrEmpty()
+        }
+        compose.onNodeWithTag("copilot-send").performClick()
+        val touched = runCatching { compose.waitUntil(3_000) { empty() } }.isSuccess
+        if (!touched) {
+            compose.onNodeWithTag("copilot-send").performSemanticsAction(SemanticsActions.OnClick)
+            try {
+                compose.waitUntil(WAIT) { empty() }
+            } catch (e: androidx.compose.ui.test.ComposeTimeoutException) {
+                Device.shot("failed-copilot-ask")
+                throw AssertionError("'$question' was not sent", e)
+            }
+        }
     }
 
     /** The text's layout as drawn, for the places of its characters. */

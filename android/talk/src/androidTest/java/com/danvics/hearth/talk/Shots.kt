@@ -116,10 +116,12 @@ object Shots {
      * between the touch's down and up, and lands on what slid under it (a
      * tablet's Calls instead of Settings, a photo scrolled away).
      */
-    fun keyboardDown(compose: ComposeTestRule, scenario: ActivityScenario<TalkActivity>, still: String) {
-        scenario.onActivity { a ->
-            androidx.core.view.WindowCompat.getInsetsController(a.window, a.window.decorView).hide(androidx.core.view.WindowInsetsCompat.Type.ime())
-        }
+    fun keyboardDown(compose: ComposeTestRule, still: String) {
+        // Back puts the keyboard away (the input method takes it first);
+        // asked only while the keyboard is up, so it never leaves the chat.
+        // The window's own hide was not enough: the focused field brought
+        // the keyboard straight back (the test machine, 2026-12-11).
+        if (keyboardShown()) instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
         compose.waitUntil(10_000) { !keyboardShown() }
         compose.untilStill(still, quietMs = 400)
     }

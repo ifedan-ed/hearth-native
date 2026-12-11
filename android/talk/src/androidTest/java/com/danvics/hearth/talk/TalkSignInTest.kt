@@ -87,7 +87,7 @@ class TalkSignInTest {
             Shots.shot("push-ring")
             Calls.connection.value?.onReject()
             // The keyboard from the send down and the bar at rest first.
-            Shots.keyboardDown(compose, it, "field")
+            Shots.keyboardDown(compose, "field")
             if (!Shots.wide) {
                 compose.onNodeWithTag("back").performClick()
             }

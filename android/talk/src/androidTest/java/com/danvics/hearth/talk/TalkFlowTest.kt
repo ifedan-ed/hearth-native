@@ -75,7 +75,7 @@ class TalkFlowTest {
             // away, GitHub 2026-12-10): it is put away and waited on until
             // down and the list still, then the list is scrolled to the
             // photo, which is waited on until still, and tapped once.
-            Shots.keyboardDown(compose, it, "messages")
+            Shots.keyboardDown(compose, "messages")
             compose.onNodeWithTag("messages").performScrollToNode(hasTestTag("picture:ada-103"))
             compose.untilStill("picture:ada-103")
             // At the largest text the photo can sit partly under the chat's
