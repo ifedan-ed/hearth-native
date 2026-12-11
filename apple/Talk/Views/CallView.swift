@@ -212,6 +212,9 @@ struct CallView: View {
         HStack(alignment: .top, spacing: 8) {
             Text(text)
                 .font(.body)
+                // A line's height short of the button's 44: a single line
+                // stands level with the close mark, more lines go down.
+                .padding(.vertical, 11)
                 .frame(maxWidth: .infinity, alignment: .leading)
             Button { call.dismissSaid() } label: {
                 HearthIcon(name: "ic_close", size: 18).frame(width: 44, height: 44)
