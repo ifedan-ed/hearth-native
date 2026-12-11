@@ -1,0 +1,80 @@
+# The bell against Hearth: two notifications arrive (the other person
+# shares folders), one deleted at the web's bell goes from the open list,
+# one deleted here by a swipe goes from Hearth, then Clear all.
+appId: com.danvics.hearth
+---
+- runFlow: parts/start.yaml
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: notify
+      AS: B
+      FILE: "/Bell one ${RUN}"
+      WANT: ${ID_A}
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: notify
+      AS: B
+      FILE: "/Bell two ${RUN}"
+      WANT: ${ID_A}
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: unread-at-least
+      WANT: "2"
+- tapOn:
+    id: bell.open
+- extendedWaitUntil:
+    visible: ".*Bell two ${RUN}.*"
+    timeout: 30000
+- takeScreenshot: 01-bell-two
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: bell-web-delete
+      TEXT: "Bell one ${RUN}"
+- extendedWaitUntil:
+    notVisible: ".*Bell one ${RUN}.*"
+    timeout: 15000
+- takeScreenshot: 02-deleted-on-the-web
+- swipe:
+    from: ".*Bell two ${RUN}.*"
+    direction: LEFT
+- tapOn:
+    id: "bell.delete.*"
+    optional: true
+- extendedWaitUntil:
+    notVisible: ".*Bell two ${RUN}.*"
+    timeout: 10000
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: bell-count
+      WANT: "0"
+- takeScreenshot: 03-deleted-here
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: notify
+      AS: B
+      FILE: "/Bell three ${RUN}"
+      WANT: ${ID_A}
+- extendedWaitUntil:
+    visible: ".*Bell three ${RUN}.*"
+    timeout: 30000
+- tapOn:
+    id: bell.more
+- tapOn:
+    id: bell.clearAll
+- tapOn:
+    id: bell.clearAll.confirm
+- extendedWaitUntil:
+    visible: No notifications
+    timeout: 10000
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: bell-count
+      WANT: "0"
+- takeScreenshot: 04-cleared

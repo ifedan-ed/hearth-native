@@ -251,6 +251,13 @@ def seed(env_file):
     upload(a, "/Walk/Movable.txt", b"This file is moved by the walk.\n")
     upload(a, "/Walk/Renamable.txt", b"This file is renamed by the walk.\n")
     upload(a, "/Walk/Deletable.txt", b"This file is deleted by the walk.\n")
+    # An audiobook in the Library (Hearth's reader plays them since
+    # 2026-12-11; fixtures/tale.m4b, two seconds of a tone): opened in the
+    # reader as the web would, so the Library lists it.
+    with open(os.path.join(here, "fixtures", "tale.m4b"), "rb") as f:
+        upload(a, "/Walk/Tale.m4b", f.read())
+    tale = next(c for c in call("GET", "/files/list", a, query={"path": "/Walk"})["children"] if c["name"] == "Tale.m4b")
+    call("POST", f"/reader/{tale['id']}/open", a, body={})
     for kind, name in (("document", "Report"), ("spreadsheet", "Budget"), ("presentation", "Slides")):
         try:
             call("POST", "/office/new", a, body={"folder": "/Walk", "kind": kind, "name": name})

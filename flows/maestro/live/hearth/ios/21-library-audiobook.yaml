@@ -1,0 +1,21 @@
+# An audiobook in the Library (seeded: Tale.m4b opened in Hearth's reader,
+# as the web's audiobook player does since 2026-12-11): listed, and what a
+# tap on it does.
+appId: com.danvics.hearth
+---
+- runFlow: parts/start.yaml
+- tapOn: "Library"
+- extendedWaitUntil:
+    visible:
+      id: "library.row.*Tale.*"
+    timeout: 60000
+- takeScreenshot: 01-audiobook-listed
+- tapOn:
+    id: "library.row.*Tale.*"
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible: "nothing to wait for"
+    optional: true
+    timeout: 8000
+- takeScreenshot: 02-audiobook-tapped
+- assertNotVisible: "Update Hearth"

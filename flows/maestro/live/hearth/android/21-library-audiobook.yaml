@@ -1,0 +1,23 @@
+# An audiobook in the Library (seeded: Tale.m4b opened in Hearth's reader,
+# as the web's audiobook player does since 2026-12-11). Tapping it must
+# not open the PDF screen on a sound file.
+appId: com.danvics.hearth
+---
+- runFlow: parts/start.yaml
+- tapOn:
+    id: "nav:library"
+- extendedWaitUntil:
+    visible:
+      id: "book:.*Tale.*"
+    timeout: 60000
+- takeScreenshot: 01-audiobook-listed
+- tapOn:
+    id: "book:.*Tale.*"
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible: "nothing to wait for"
+    optional: true
+    timeout: 8000
+- takeScreenshot: 02-audiobook-tapped
+- assertNotVisible:
+    id: "pdf-screen"
