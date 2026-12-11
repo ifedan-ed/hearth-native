@@ -257,7 +257,10 @@ struct WidestColumn: Layout {
             let asked = view[Fills.self] ? ProposedViewSize.unspecified : ProposedViewSize(width: proposal.width, height: nil)
             widest = max(widest, min(view.sizeThatFits(asked).width, limit))
         }
-        return widest
+        // Rounded up to the whole point: words laid out again at exactly
+        // their own fractional width could wrap one word sooner (the time
+        // took a line the measured row had not kept room for).
+        return min(widest.rounded(.up), limit)
     }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {

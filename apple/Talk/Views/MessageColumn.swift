@@ -17,9 +17,7 @@
 // scrolling back through one). A row is measured once, when it comes, at
 // the column's width, and again only when its message, the width or what
 // rows are drawn with changes: the layout always knows every height, so
-// nothing moves on its own and an older page is put above exactly. As a
-// row first shows, its cell's own height (UIKit's sizing of the real
-// cell) is taken once if it differs, the lines on screen kept in place.
+// nothing moves on its own and an older page is put above exactly.
 //
 // What the column itself does, and nothing else does:
 // - it stays at its foot while its foot is in view: when a message
@@ -126,9 +124,6 @@ struct MessageColumn<Row: View, Epoch: Equatable>: UIViewRepresentable {
             sizer.view.accessibilityElementsHidden = true
             view.addSubview(sizer.view)
             view.laidOut = { [weak self] in self?.askForOlder() }
-            (view.collectionViewLayout as? ColumnLayout)?.takes = { [weak self] item, height in
-                self?.take(item, height) ?? false
-            }
             view.widthChanged = { [weak self] width in self?.remeasure(width: width) }
         }
 
@@ -180,20 +175,6 @@ struct MessageColumn<Row: View, Epoch: Equatable>: UIViewRepresentable {
             return measured
         }
 
-        /// Lines whose cell's own height was taken since they were last
-        /// measured: once each.
-        private var taken: Set<String> = []
-
-        /// A shown cell's own height for line `item`: taken once.
-        private func take(_ item: Int, _ height: CGFloat) -> Bool {
-            guard item < order.count else { return false }
-            let id = order[item]
-            guard !taken.contains(id) else { return false }
-            taken.insert(id)
-            heights[id] = height
-            return true
-        }
-
         /// Hands the layout every line's height, in order.
         private func giveHeights() {
             guard let layout = view?.collectionViewLayout as? ColumnLayout else { return }
@@ -205,7 +186,6 @@ struct MessageColumn<Row: View, Epoch: Equatable>: UIViewRepresentable {
             guard width != measuredWidth else { return }
             measuredWidth = width
             heights.removeAll()
-            taken.removeAll()
             giveHeights()
             view?.collectionViewLayout.invalidateLayout()
         }
@@ -223,12 +203,8 @@ struct MessageColumn<Row: View, Epoch: Equatable>: UIViewRepresentable {
             // What changed is measured again; with a new epoch, everything.
             if redraw {
                 heights.removeAll()
-                taken.removeAll()
             } else {
-                for (id, item) in byId where was[id].map({ $0 != item }) ?? false {
-                    heights[id] = nil
-                    taken.remove(id)
-                }
+                for (id, item) in byId where was[id].map({ $0 != item }) ?? false { heights[id] = nil }
             }
             if ids != order {
                 if order.isEmpty || view.window == nil {
@@ -306,30 +282,6 @@ struct MessageColumn<Row: View, Epoch: Equatable>: UIViewRepresentable {
 final class ColumnLayout: UICollectionViewLayout {
     /// Every line's height, in order (Coordinator.giveHeights).
     var heights: [CGFloat] = []
-    /// A shown cell's own height for line `item`, offered once: whether
-    /// the coordinator takes it (it does once per line, so nothing can
-    /// oscillate; it records it with the line's measured height).
-    var takes: @MainActor (_ item: Int, _ height: CGFloat) -> Bool = { _, _ in false }
-
-    override func shouldInvalidateLayout(forPreferredLayoutAttributes preferred: UICollectionViewLayoutAttributes,
-                                         withOriginalAttributes original: UICollectionViewLayoutAttributes) -> Bool {
-        let item = original.indexPath.item
-        guard item < heights.count, abs(preferred.size.height - original.size.height) > 0.5,
-              takes(item, preferred.size.height) else { return false }
-        heights[item] = preferred.size.height
-        return true
-    }
-
-    override func invalidationContext(forPreferredLayoutAttributes preferred: UICollectionViewLayoutAttributes,
-                                      withOriginalAttributes original: UICollectionViewLayoutAttributes) -> UICollectionViewLayoutInvalidationContext {
-        let context = super.invalidationContext(forPreferredLayoutAttributes: preferred, withOriginalAttributes: original)
-        // A line above what is on screen grew or shrank: what is on screen
-        // stays where it is.
-        if let view = collectionView, original.frame.maxY <= view.contentOffset.y + view.adjustedContentInset.top {
-            context.contentOffsetAdjustment = CGPoint(x: 0, y: preferred.size.height - original.size.height)
-        }
-        return context
-    }
     /// Where each line starts, and the foot of the last.
     private var tops: [CGFloat] = []
     private var total: CGFloat = 0
@@ -388,18 +340,6 @@ final class ColumnCell: UICollectionViewCell {
         super.init(frame: frame)
         insetsLayoutMarginsFromSafeArea = false
         contentView.insetsLayoutMarginsFromSafeArea = false
-    }
-
-    /// The row's own height at the line's width, as UIKit sizes a cell
-    /// (the layout takes it once per line: ColumnLayout.takes). A measured
-    /// height and the row in its cell could differ by a wrapped line at
-    /// the largest text sizes, which clipped the time.
-    override func preferredLayoutAttributesFitting(_ attributes: UICollectionViewLayoutAttributes) -> UICollectionViewLayoutAttributes {
-        let fitted = attributes.copy() as? UICollectionViewLayoutAttributes ?? attributes
-        let size = contentView.systemLayoutSizeFitting(CGSize(width: attributes.size.width, height: UIView.layoutFittingCompressedSize.height),
-                                                       withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel)
-        if size.height > 0 { fitted.size.height = ceil(size.height) }
-        return fitted
     }
 
     @available(*, unavailable)
