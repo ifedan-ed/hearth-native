@@ -235,7 +235,12 @@ async fn talk_end_to_end() {
         talk.messages(room, None, 50).unwrap().iter().any(|x| matches!(x.body, TalkBody::Sticker { .. }))
     })
     .await;
-    let sticker = talk.messages(room, None, 50).unwrap().into_iter().rfind(|x| !x.own && matches!(x.body, TalkBody::Sticker { .. })).unwrap();
+    let sticker = talk
+        .messages(room, None, 50)
+        .unwrap()
+        .into_iter()
+        .rfind(|x| !x.own && matches!(x.body, TalkBody::Sticker { .. }))
+        .unwrap();
     assert!(matches!(sticker.body, TalkBody::Sticker { ref media } if media.width == 256), "{:?}", sticker.body);
     let last = talk.room(room).unwrap().unwrap().last.unwrap();
     assert_eq!((last.kind, last.text.as_str()), (TalkKind::Sticker, "Sticker"));

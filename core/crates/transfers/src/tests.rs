@@ -262,7 +262,8 @@ async fn a_new_upload_of_a_taken_name_goes_beside_it_with_no_conflict() {
     assert_eq!(h.files["/a.txt"].0, b"hello", "Hearth's file is never replaced");
     // The three run at once: each takes the next name free when it
     // arrives, so which of them is "(2)" is the order they reached Hearth.
-    let mut got: Vec<Vec<u8>> = ["/a (2).txt", "/a (3).txt", "/a (4).txt"].iter().map(|n| h.files[*n].0.clone()).collect();
+    let mut got: Vec<Vec<u8>> =
+        ["/a (2).txt", "/a (3).txt", "/a (4).txt"].iter().map(|n| h.files[*n].0.clone()).collect();
     let mut want = vec![b"other".to_vec(), b"third".to_vec(), big];
     got.sort();
     want.sort();

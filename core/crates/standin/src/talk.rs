@@ -1203,7 +1203,10 @@ impl Talk {
                 );
                 let members = self.room(room)?.members.clone();
                 let signer = self.signer(BEN);
-                self.publish(&members, json!({"t": "message", "room": room, "message": Self::message_json(room, &m), "signer": signer}));
+                self.publish(
+                    &members,
+                    json!({"t": "message", "room": room, "message": Self::message_json(room, &m), "signer": signer}),
+                );
                 Some((200, json!({"seq": m.seq})))
             }
             "/standin/talk/typing" => {

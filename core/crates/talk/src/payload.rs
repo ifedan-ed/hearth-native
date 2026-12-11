@@ -645,14 +645,19 @@ mod tests {
         );
         let Body::Sticker { media } = &b else { panic!("{b:?}") };
         assert_eq!((media.pack_sticker, media.width, media.height), (Some(302), 256, 256));
-        let p: Payload = serde_json::from_str(r#"{"v":1,"pic":{"id":0,"key":"","mime":"image/webp"},"sticker":{"id":302,"set":12}}"#).unwrap();
+        let p: Payload = serde_json::from_str(
+            r#"{"v":1,"pic":{"id":0,"key":"","mime":"image/webp"},"sticker":{"id":302,"set":12}}"#,
+        )
+        .unwrap();
         assert_eq!(Body::section(&p), "", "not listed with the chat's media");
     }
 
     /// The first format's mark: a picture sealed into the chat.
     #[test]
     fn a_sealed_sticker_stays_one() {
-        let b = body(r#"{"v":1,"pic":{"id":7,"key":"a2V5","mime":"image/png","w":128,"h":128,"name":"Wave"},"sticker":true}"#);
+        let b = body(
+            r#"{"v":1,"pic":{"id":7,"key":"a2V5","mime":"image/png","w":128,"h":128,"name":"Wave"},"sticker":true}"#,
+        );
         let Body::Sticker { media } = &b else { panic!("{b:?}") };
         assert_eq!((media.id, media.pack_sticker), (7, None));
         let b = body(r#"{"v":1,"pic":{"id":7,"key":"a2V5","mime":"image/png"},"sticker":false}"#);
