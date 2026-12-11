@@ -84,11 +84,14 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.content.FileProvider
 import com.danvics.hearth.R
 import com.danvics.hearth.app.Timings
 import com.danvics.hearth.core.CopilotPart
 import com.danvics.hearth.core.CopilotSteps
 import com.danvics.hearth.core.FileEntry
+import com.danvics.hearth.files.TestSeams
+import com.danvics.hearth.platform.rememberCameraShot
 import com.danvics.hearth.ui.HearthTopBar
 import com.danvics.hearth.ui.hearthColours
 import kotlinx.coroutines.Dispatchers
@@ -338,8 +341,8 @@ private fun Shortcuts(onDismiss: () -> Unit) {
 }
 
 /** The field: what the next question carries (files, a branch, a queued
- *  question), Attach (Files, photos, the device's files), the model,
- *  Make pictures, Send (Stop while it writes). */
+ *  question), Attach (Files, photos, the camera, the device's files), the
+ *  model, Make pictures, Send (Stop while it writes). */
 @Composable
 private fun Composer(model: CopilotModel, field: FocusRequester, pickFile: (onPick: (FileEntry) -> Unit) -> Unit) {
     var text by rememberSaveable { mutableStateOf("") }
@@ -363,6 +366,25 @@ private fun Composer(model: CopilotModel, field: FocusRequester, pickFile: (onPi
     }
     val photos = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(10)) { it.forEach(take) }
     val documents = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { it.forEach(take) }
+    // The system's camera writes into a file of the app's cache, kept
+    // through the activity being recreated behind it; the photo goes up
+    // as a picked one does, under the time it was taken.
+    var shot by rememberCameraShot()
+    val taken: (Boolean) -> Unit = taken@{ ok ->
+        val f = shot ?: return@taken
+        shot = null
+        if (ok && f.length() > 0) model.upload(f, DevicePick.takenName(photoWord, java.time.LocalDateTime.now()), "image/jpeg") else f.delete()
+    }
+    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture(), taken)
+    val hasCamera = remember {
+        context.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_CAMERA_ANY) || TestSeams.takePhoto != null
+    }
+    fun takePhoto() {
+        val dir = java.io.File(context.cacheDir, "camera").apply { mkdirs() }
+        val f = java.io.File(dir, "copilot-${System.nanoTime()}.jpg").also { shot = it }
+        val seam = TestSeams.takePhoto
+        if (seam != null) taken(seam(f)) else camera.launch(FileProvider.getUriForFile(context, context.packageName + ".camera", f))
+    }
     // Sent: the keyboard goes and the field lets go of the focus (as on
     // iOS), so the answer has the screen to stream on and a long press in
     // it can take the focus its selection's menu needs.
@@ -455,6 +477,11 @@ private fun Composer(model: CopilotModel, field: FocusRequester, pickFile: (onPi
                                     attach = false
                                     photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                                 }, modifier = Modifier.testTag("copilot-attach-photos"))
+                            if (hasCamera) {
+                                DropdownMenuItem(text = { Text(stringResource(R.string.take_photo)) },
+                                    leadingIcon = { Icon(painterResource(R.drawable.ic_camera), null) },
+                                    onClick = { attach = false; takePhoto() }, modifier = Modifier.testTag("copilot-attach-camera"))
+                            }
                             DropdownMenuItem(text = { Text(stringResource(R.string.copilot_attach_device)) },
                                 leadingIcon = { Icon(painterResource(R.drawable.ic_upload), null) },
                                 onClick = { attach = false; documents.launch(arrayOf("*/*")) }, modifier = Modifier.testTag("copilot-attach-device"))
@@ -513,6 +540,14 @@ private fun Composer(model: CopilotModel, field: FocusRequester, pickFile: (onPi
 internal object DevicePick {
     /** What was copied: the copy, its name and type. */
     data class Picked(val file: java.io.File, val name: String, val mime: String)
+
+    /** A photo just taken's name: [photo] ("Photo %s") with the time it was
+     *  taken to the second, so several taken in a day keep names of their
+     *  own (the iPhone's camera names them the same way). */
+    fun takenName(photo: String, at: java.time.LocalDateTime): String =
+        photo.replace("%s", at.format(TAKEN)) + ".jpg"
+
+    private val TAKEN = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH.mm.ss")
 
     /** Copies [uri]'s bytes into the cache; a picture without a name of its
      *  own (the photo picker's) is called [photo] with the date. */

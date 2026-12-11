@@ -31,6 +31,11 @@ udid=$(xcrun simctl list devices available -j |
 step "booting $sim ($udid)"
 xcrun simctl boot "$udid" 2>/dev/null
 xcrun simctl bootstatus "$udid" -b >/dev/null
+# A new simulator's keyboard opens with its "Speed up your typing" page
+# over the keys, and the flows' typing then goes nowhere (both flows
+# stopped at sign-in on it, 2026-12-10): marked as seen.
+xcrun simctl spawn "$udid" defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true
+xcrun simctl spawn "$udid" defaults write com.apple.Preferences DidShowContinuousPathIntroduction -bool true
 
 port=18990
 origin="http://127.0.0.1:$port"

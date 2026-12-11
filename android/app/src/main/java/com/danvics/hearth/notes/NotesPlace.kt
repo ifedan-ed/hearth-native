@@ -38,7 +38,8 @@ private val THREE_PANES = 1100.dp
  * A tablet too narrow for two panes ([wide] false, [ownNew] true) is
  * laid out as a phone, with the list's own New button since the shell
  * has none there. [bottom] is the room the phones' floating bar takes
- * under the list.
+ * under the list. [onCapture] shows Quick capture's sheet (in Notes'
+ * bars: Files' New no longer holds it, Maintainer, 2026-12-10).
  */
 @Composable
 fun NotesPlace(
@@ -49,6 +50,7 @@ fun NotesPlace(
     bottom: Dp,
     account: (@Composable () -> Unit)?,
     onProblem: (String) -> Unit,
+    onCapture: () -> Unit,
 ) {
     var folders by rememberSaveable { mutableStateOf(false) }
     val open = model.open
@@ -64,12 +66,12 @@ fun NotesPlace(
             }
             listed -> {
                 BackHandler { listed = false }
-                NotesList(model, null, onFolders = { listed = false }, bottom = bottom, account = account, onProblem = onProblem, onNew = if (ownNew) ({ model.newNote() }) else null)
+                NotesList(model, null, onFolders = { listed = false }, bottom = bottom, account = account, onProblem = onProblem, onNew = if (ownNew) ({ model.newNote() }) else null, onCapture = onCapture)
             }
             else -> {
                 // The list's budget runs from the folder's tap (the first
                 // rows drawn within 100 ms), as from the tab's on tablets.
-                FoldersList(model, onPick = { s -> Timings.start(NotesModel.LIST_SPAN); model.show(s); listed = true }, onBack = null, account = account, root = true, onNew = if (ownNew) ({ model.newNote() }) else null)
+                FoldersList(model, onPick = { s -> Timings.start(NotesModel.LIST_SPAN); model.show(s); listed = true }, onBack = null, account = account, root = true, onNew = if (ownNew) ({ model.newNote() }) else null, onCapture = onCapture)
             }
         }
         return
@@ -87,7 +89,7 @@ fun NotesPlace(
                     BackHandler { folders = false }
                     FoldersList(model, onPick = { s -> model.show(s); folders = false }, onBack = { folders = false }, account = null)
                 } else {
-                    NotesList(model, open, onFolders = if (three) null else ({ folders = true }), bottom = 0.dp, account = null, onProblem = onProblem, onNew = { model.newNote() })
+                    NotesList(model, open, onFolders = if (three) null else ({ folders = true }), bottom = 0.dp, account = null, onProblem = onProblem, onNew = { model.newNote() }, onCapture = onCapture, leadBeside = true)
                 }
             }
             VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)

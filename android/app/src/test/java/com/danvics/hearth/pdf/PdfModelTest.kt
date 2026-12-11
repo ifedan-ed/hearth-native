@@ -101,9 +101,11 @@ class PdfModelTest {
 
             // Sign with a drawn signature saved on Hearth.
             val id = core.addSignature(SignatureRole.SIGNATURE, SignatureSource.DRAWN, DOT)
-            val level = withContext(Dispatchers.Main) { m.sign(SignPlace(0u, 72.0, 650.0, 170.0, 56.0, null), id, SignWith.HEARTH) }
+            val level = withContext(Dispatchers.Main) { m.sign(SignPlace(0u, 72.0, 650.0, 170.0, 56.0, null), id, SignWith.HEARTH, nameDate = false) }
             assertEquals("B-B", level)
             assertTrue(webSide(s, FORM).contains("\"markId\":$id"))
+            // "Show name and date" off reaches Hearth.
+            assertTrue(webSide(s, FORM).contains("\"hideDetails\":true"))
             until { onMain { m.phase } == PdfModel.Phase.Ready }
             onMain { m.close() }
         }

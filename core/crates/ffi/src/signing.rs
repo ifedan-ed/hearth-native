@@ -178,9 +178,15 @@ impl Hearth {
     /// `PdfDocument::sign_refusal` first, so what the PDF's settings
     /// refuse is said before any of this.
     ///
+    /// `name_date` off leaves the name and date off a certificate
+    /// signature's box, so only the picture shows (`Session::sign_pdf`).
+    ///
     /// A conflict on the upload is `Refused` with code `changed` (the
     /// transfer waits for the person's choice in Transfers); offline,
     /// `Offline`.
+    // The apps' one call for signing: each argument is a choice on the
+    // signing screen, flat as the bindings take them.
+    #[allow(clippy::too_many_arguments)]
     pub async fn sign_pdf(
         &self,
         path: String,
@@ -189,6 +195,7 @@ impl Hearth {
         signature: Option<i64>,
         with: SignWith,
         reason: String,
+        name_date: bool,
     ) -> Result<PdfSigned, CoreError> {
         if let Some(id) = upload {
             self.send_transfer_now(id).await?;
@@ -219,7 +226,7 @@ impl Hearth {
                     w: place.width,
                     h: place.height,
                 };
-                let r = self.session.sign_pdf(entry.id, at, signature, with, &reason).await;
+                let r = self.session.sign_pdf(entry.id, at, signature, with, &reason, name_date).await;
                 self.signed_out_check(r.map_err(CoreError::from))?.level
             }
         };

@@ -46,6 +46,9 @@ final class Presenter {
     /// note (nil hides the choice); `capturing` shows its sheet.
     @ObservationIgnored var notes: NotesModel?
     var capturing = false
+    /// A text file open in the app's editor (New text file, a .txt
+    /// opened from a list).
+    var editingText: TextFileModel?
     /// New's documents: the format new ones are made in, set by the shell
     /// when the account has Office (nil hides the choices).
     @ObservationIgnored var officeFormat: String?
@@ -155,10 +158,16 @@ struct ItemMenu: View {
     }
 }
 
-/// Opens a file: Quick Look, the PDF screen, the app's reader for books
-/// (BookOpener), or Hearth's web screens (office and Typst documents).
+/// Opens a file: the app's text editor (.txt), Quick Look, the PDF
+/// screen, the app's reader for books (BookOpener), or Hearth's web
+/// screens (office and Typst documents).
 @MainActor
 func openEntry(_ entry: FileEntry, files: FilesModel, presenter: Presenter, app: AppModel) async {
+    // A text file in the app's editor, as New text file opens one.
+    if entry.isPlainText {
+        presenter.editingText = TextFileModel(entry: entry, files: files)
+        return
+    }
     switch await files.open(entry) {
     case .preview(let url, _): presenter.previewing = url
     case .pdf(let entry): app.openPdf(entry)
@@ -185,6 +194,9 @@ struct ItemPresentations: ViewModifier {
             }
             .sheet(item: $presenter.newTypst) { model in
                 NewTypstSheet(model: model) { presenter.newTypst = nil }
+            }
+            .sheet(item: $presenter.editingText) { model in
+                TextFileEditor(model: model) { presenter.editingText = nil }
             }
             .quickLookPreview($presenter.previewing)
             // One alert for the three questions: several alerts on one view

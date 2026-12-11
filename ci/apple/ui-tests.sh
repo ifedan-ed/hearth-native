@@ -54,8 +54,15 @@ if [ -n "$sim" ]; then
   step "booting $sim ($udid)"
   xcrun simctl boot "$udid" 2>/dev/null
   xcrun simctl bootstatus "$udid" -b >/dev/null
-  # A picture of our own in Photos, the newest, for testShareFromPhotos.
-  xcrun simctl addmedia "$udid" "$root/apple/Hearth/Assets.xcassets/AppIcon.appiconset/icon-1024.png"
+  # Pictures of our own in Photos, the newest, for testShareFromPhotos
+  # (it shares one, five and two): the icon and five copies of other
+  # sizes, so no two are the same picture.
+  pics=$(mktemp -d)
+  for px in 900 800 700 600 500; do
+    sips -z "$px" "$px" "$root/apple/Hearth/Assets.xcassets/AppIcon.appiconset/icon-1024.png" --out "$pics/share-$px.png" >/dev/null
+  done
+  xcrun simctl addmedia "$udid" "$pics"/share-*.png "$root/apple/Hearth/Assets.xcassets/AppIcon.appiconset/icon-1024.png"
+  rm -rf "$pics"
   configs="light:default dark:default light:xxxl dark:xxxl"
 else
   destination="platform=macOS,arch=arm64"

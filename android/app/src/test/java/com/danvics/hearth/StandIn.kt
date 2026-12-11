@@ -49,6 +49,11 @@ class StandIn : AutoCloseable {
         c.disconnect()
     }
 
+    /** The ids of the notifications Hearth has, newest first, as JSON
+     *  ("[3,1]"): its own list (GET /standin/bell). */
+    fun bellIds(): String =
+        Regex("\"id\":(\\d+)").findAll(java.net.URL("$origin/standin/bell").readText()).joinToString(",", "[", "]") { it.groupValues[1] }
+
     /** Its Library and files back as they started. */
     fun reset() = post("/standin/reset", "{}")
 

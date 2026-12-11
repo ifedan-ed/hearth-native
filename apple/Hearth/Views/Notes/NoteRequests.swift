@@ -25,9 +25,27 @@ enum NoteRequest: Equatable, Sendable {
 final class NoteRequests {
     static let shared = NoteRequests()
     private(set) var pending: NoteRequest?
+    /// Counts the requests: what the shells watch to show Notes. They
+    /// watched `pending`, which Notes' own place, once it existed, took
+    /// (and set back to nil) in the same update, before the shell's
+    /// watcher ran; that one then found nothing asked and stayed where it
+    /// was, so New note made a note nobody was shown (Maintainer, 2026-12-10:
+    /// "New note does nothing").
+    private(set) var asked = 0
+    /// The count when a shell last showed Notes for a request.
+    @ObservationIgnored private var shown = 0
 
     func ask(_ r: NoteRequest) {
         pending = r
+        asked += 1
+    }
+
+    /// Whether a request came since Notes was last shown for one (a shell
+    /// made later, after sign-in again, is not sent to Notes by an old
+    /// one); marks it shown.
+    func takeShow() -> Bool {
+        defer { shown = asked }
+        return asked > shown
     }
 
     /// The request, taken by the place that opens it.

@@ -64,6 +64,13 @@ class NotesPasteTest {
         n.config.getOrElseNullable(SemanticsProperties.EditableText) { null }?.text
     }
 
+    /** Whether the page holds a line with [words]: the page's list is
+     *  scrolled to it, as only the lines on screen are drawn (a tablet's
+     *  short landscape page under the keyboard shows two or three). */
+    private fun onPage(words: String): Boolean = runCatching {
+        compose.onNodeWithTag("note-lines").performScrollToNode(hasText(words, substring = true))
+    }.isSuccess
+
     private fun waitFor(name: String, ok: () -> Boolean) {
         try {
             compose.waitUntil(WAIT) { ok() }
@@ -104,7 +111,7 @@ class NotesPasteTest {
             copy(MARKDOWN)
             compose.onNodeWithTag("note-title").performSemanticsAction(SemanticsActions.PasteText)
             // The caret ends after the table, at the note's end.
-            waitFor("markdown") { compose.onAllNodes(hasText("Porto")).fetchSemanticsNodes().isNotEmpty() }
+            waitFor("markdown") { onPage("Porto") }
             Device.shot("paste-markdown-end")
             compose.onNodeWithTag("note-lines").performScrollToIndex(0)
             compose.waitForIdle()
@@ -121,7 +128,7 @@ class NotesPasteTest {
             copy("Bold words and a link", "<p><b>Bold words</b> and <a href=\"https://example.org/x\">a link</a></p><ul><li>from the web</li></ul>")
             compose.onAllNodes(tagStarts("field:")).onLast().performClick()
             compose.onAllNodes(tagStarts("field:")).onLast().performSemanticsAction(SemanticsActions.PasteText)
-            waitFor("html") { compose.onAllNodes(hasText("from the web")).fetchSemanticsNodes().isNotEmpty() }
+            waitFor("html") { onPage("from the web") }
             Device.shot("paste-html")
 
             // Paste as plain text, from the field's menu: the signs stay.
@@ -144,7 +151,7 @@ class NotesPasteTest {
             assertTrue("the menu offers Paste as plain text", screen.hasObject(item))
             Device.shot("paste-menu")
             screen.findObject(item).click()
-            waitFor("plain") { lineTexts().any { it?.contains("# not a heading") == true } && lineTexts().any { it?.contains("- not an item") == true } }
+            waitFor("plain") { onPage("# not a heading") && onPage("- not an item") }
             Device.shot("paste-plain")
 
             // What Hearth holds, as the web would read the page.

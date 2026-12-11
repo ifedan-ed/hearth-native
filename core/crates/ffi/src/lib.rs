@@ -17,6 +17,7 @@ use hearth_core_transfers::Transfers;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
+mod bell;
 mod copilot;
 mod dav;
 mod files;
@@ -29,6 +30,7 @@ mod signing;
 mod talk;
 mod tasks;
 mod updates;
+pub use bell::*;
 pub use copilot::*;
 pub use dav::*;
 pub use files::*;
@@ -59,32 +61,6 @@ pub struct CoreConfig {
     pub version: String,
     /// The device's name (shown in conflict copies' names).
     pub device_name: String,
-}
-
-/// The person's notifications as the web's bell shows them.
-#[derive(uniffi::Record)]
-pub struct NotificationsPage {
-    /// Newest first.
-    pub items: Vec<AppNotification>,
-    /// How many are unread (all, not only those listed): the icon's badge.
-    pub unread: u32,
-}
-
-/// One of Hearth's notifications.
-#[derive(uniffi::Record)]
-pub struct AppNotification {
-    /// Hearth's id (to mark it read).
-    pub id: i64,
-    /// What it is about (Hearth's kind: share, mention, ...).
-    pub kind: String,
-    /// Its line.
-    pub subject: String,
-    /// The path on Hearth a tap opens (the apps route it as a link).
-    pub link: String,
-    /// When it was made (RFC 3339).
-    pub created_at: String,
-    /// Read already.
-    pub read: bool,
 }
 
 /// An error, in the terms the apps act on.
@@ -492,6 +468,11 @@ pub struct Hearth {
     tasks: Mutex<Option<Arc<hearth_core_tasks::Tasks>>>,
     /// Where Tasks tells the app of changes (`tasks_observe`).
     tasks_observer: Arc<Mutex<Option<Arc<dyn TasksObserver>>>>,
+    /// The signed-in account's bell (Hearth's notifications); none while
+    /// signed out.
+    bell: Mutex<Option<Arc<hearth_core_bell::Bell>>>,
+    /// Where the bell tells the app of changes (`bell_observe`).
+    bell_observer: Arc<Mutex<Option<Arc<dyn BellObserver>>>>,
     /// The platform's last word on the network (metered or not), handed
     /// to each account's transfers as they open (`set_metered`).
     metered: std::sync::atomic::AtomicBool,
@@ -521,6 +502,8 @@ impl Hearth {
             notes_observer: Default::default(),
             tasks: Mutex::new(None),
             tasks_observer: Default::default(),
+            bell: Mutex::new(None),
+            bell_observer: Default::default(),
             metered: Default::default(),
         }))
     }
@@ -724,32 +707,6 @@ impl Hearth {
         Ok(self.session.send_report(&report).await?)
     }
 
-    /// The person's notifications (the web bell's list), newest first,
-    /// with the unread count for the icon's badge.
-    pub async fn notifications(&self) -> Result<NotificationsPage, CoreError> {
-        let n = self.session.notifications().await?;
-        Ok(NotificationsPage {
-            items: n
-                .items
-                .into_iter()
-                .map(|i| AppNotification {
-                    id: i.id,
-                    kind: i.kind,
-                    subject: i.subject,
-                    link: i.link,
-                    created_at: i.created_at,
-                    read: i.read,
-                })
-                .collect(),
-            unread: n.unread,
-        })
-    }
-
-    /// Marks one notification read (`id`), or all of them (`None`).
-    pub async fn mark_notifications_read(&self, id: Option<i64>) -> Result<(), CoreError> {
-        Ok(self.session.mark_notifications_read(id).await?)
-    }
-
     /// The server's API version and the oldest builds it serves.
     pub async fn native_info(&self) -> Result<NativeInfo, CoreError> {
         let i = self.session.native_info().await?;
@@ -824,6 +781,9 @@ impl Hearth {
         let sink = Arc::new(tasks::Sink(self.tasks_observer.clone()));
         *self.tasks.lock().unwrap_or_else(|e| e.into_inner()) =
             Some(Arc::new(hearth_core_tasks::Tasks::new(store.clone(), sink)));
+        let sink = Arc::new(bell::Sink(self.bell_observer.clone()));
+        *self.bell.lock().unwrap_or_else(|e| e.into_inner()) =
+            Some(Arc::new(hearth_core_bell::Bell::new(store.clone(), sink)));
         *f = Some((user_id, Arc::new(Files::new(store, transfers, dir))));
         Ok(())
     }
@@ -850,6 +810,9 @@ impl Hearth {
             // Its run loop ends; the account's rows go with the store below.
             t.stop();
         }
+        if let Some(b) = self.bell.lock().unwrap_or_else(|e| e.into_inner()).take() {
+            b.stop();
+        }
         let Ok(dir) = std::fs::read_dir(&self.config.data_dir) else { return };
         for f in dir.flatten() {
             if f.file_name().to_string_lossy().starts_with("account-") {
@@ -870,6 +833,11 @@ impl Hearth {
 
     fn tasks(&self) -> Result<Arc<hearth_core_tasks::Tasks>, CoreError> {
         self.tasks.lock().unwrap_or_else(|e| e.into_inner()).clone().ok_or(CoreError::SignedOut)
+    }
+
+    /// The signed-in account's bell (bell.rs).
+    fn the_bell(&self) -> Result<Arc<hearth_core_bell::Bell>, CoreError> {
+        self.bell.lock().unwrap_or_else(|e| e.into_inner()).clone().ok_or(CoreError::SignedOut)
     }
 
     /// The signed-in account's store (Files' and Talk's rows in one file).

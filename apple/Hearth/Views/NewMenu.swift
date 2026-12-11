@@ -31,10 +31,10 @@ struct NewMenu: View {
 }
 
 /// The things one can make or add into `dir`: a note and a quick capture
-/// (in Notes, when the account has it), a document, spreadsheet or
-/// presentation (in Office, when the account has it), a Typst document, a
-/// scan, a folder, photos, a photo taken now (iPhone
-/// and iPad), files. Each choice only says what it is
+/// (in Notes, when the account has it), a text file (opened in the app's
+/// editor), a document, spreadsheet or presentation (in Office, when the
+/// account has it), a Typst document, a scan, a folder, photos, a photo
+/// taken now (iPhone and iPad), files. Each choice only says what it is
 /// for; the pickers belong to the Presenter's presentations
 /// (NewPresentations), so Home's round actions start the same ones.
 struct NewChoices: View {
@@ -51,6 +51,12 @@ struct NewChoices: View {
             Button { presenter.capturing = true } label: { Label { Text("Quick capture") } icon: { Image("ic_note_quick") } }
                 .accessibilityIdentifier("new.capture")
         }
+        Button {
+            Task { if let made = await files.newTextFile(in: dir) { presenter.editingText = TextFileModel(entry: made, files: files) } }
+        } label: {
+            Label { Text("New text file") } icon: { Image("ic_file_document") }
+        }
+        .accessibilityIdentifier("new.text")
         if let format = presenter.officeFormat {
             ForEach(OfficeKind.all, id: \.self) { kind in
                 Button { presenter.newDocument = files.newDocument(kind, in: dir, format: format) } label: {
@@ -76,7 +82,7 @@ struct NewChoices: View {
         Button { presenter.photosInto = dir } label: { Label { Text("Upload photos") } icon: { Image("ic_image_add") } }
             .accessibilityIdentifier("new.photos")
         #if os(iOS)
-        if UIImagePickerController.isSourceTypeAvailable(.camera) {
+        if CameraPicker.supported {
             Button { presenter.cameraInto = dir } label: { Label { Text("Take photo") } icon: { Image("ic_camera") } }
                 .accessibilityIdentifier("new.camera")
         }

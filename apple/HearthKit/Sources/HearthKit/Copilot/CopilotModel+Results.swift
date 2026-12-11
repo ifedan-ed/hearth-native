@@ -3,8 +3,8 @@
 // slides and poster, the files behind Download (for the share sheet), and
 // saving to Files (a made thing, a picture, a page, an answer as
 // Markdown, PDF, Word, PowerPoint or Excel). Attachments from Files and
-// from the device (a photo, a document), and an attached picture's
-// preview.
+// from the device (a photo, a document, a photo just taken, a scan's
+// pages), and an attached picture's preview.
 
 import Foundation
 import HearthCore
@@ -119,6 +119,26 @@ extension CopilotModel {
             try? FileManager.default.removeItem(at: file)
         }
         do { attached.append(try await core.upload(path: file.path, name: name, mime: mime)) } catch { say(error) }
+    }
+
+    /// A photo just taken (the camera's JPEG, alone in a folder of its
+    /// own), uploaded as a picked photo is; the folder goes with it.
+    public func upload(taken file: URL) async {
+        defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+        await upload(file, name: file.lastPathComponent, mime: "image/jpeg")
+    }
+
+    /// A scan's pages (the scanner's JPEG files, in a folder of the scan's
+    /// own), each uploaded as a picture, in order, named as Scan's
+    /// pictures are. Pictures, not one PDF: a model that sees pictures
+    /// reads them at once, while a scanned PDF has no text for the
+    /// Copilot until Hearth's recognition has read it. The folder goes
+    /// with them.
+    public func upload(scan pages: [URL], name: String = ScanNames.defaultName()) async {
+        defer { if let dir = pages.first?.deletingLastPathComponent() { try? FileManager.default.removeItem(at: dir) } }
+        for (i, page) in pages.enumerated() {
+            await upload(page, name: ScanNames.fileName(name, pdf: false, page: pages.count > 1 ? i + 1 : nil), mime: "image/jpeg")
+        }
     }
 
     /// Takes an attachment off.

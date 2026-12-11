@@ -323,7 +323,7 @@ struct PdfScreen: View {
         guard let place = sign.place, let mark = sign.signature else { return }
         sign.busy = true
         Task {
-            let level = await model.sign(at: place, signature: mark, with: sign.with)
+            let level = await model.sign(at: place, signature: mark, with: sign.with, nameDate: sign.nameDate)
             sign.busy = false
             if let level {
                 foot = .none

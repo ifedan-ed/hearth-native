@@ -1,0 +1,93 @@
+// The share sheet's routing, the names shared files keep, Files' folder
+// and uploads, and New text file with its editor, over FakeCore.
+
+import Foundation
+import HearthCore
+import Testing
+@testable import HearthKit
+
+@MainActor
+struct ShareTargetTests {
+    @Test func filesForFilesAndPhotosNoteForWordsAndLinks() {
+        #expect(ShareRouting.destination(for: [.picture]) == .files)
+        #expect(ShareRouting.destination(for: [.picture, .picture, .picture, .picture, .picture]) == .files)
+        #expect(ShareRouting.destination(for: [.movie]) == .files)
+        #expect(ShareRouting.destination(for: [.file]) == .files)
+        // A page shared with its picture: the picture is a file.
+        #expect(ShareRouting.destination(for: [.link, .picture]) == .files)
+        #expect(ShareRouting.destination(for: [.link]) == .note)
+        #expect(ShareRouting.destination(for: [.text, .link]) == .note)
+        #expect(ShareRouting.destination(for: []) == .note)
+    }
+
+    @Test func aSharedFileKeepsItsOwnNameAndFormat() {
+        let at = Date(timeIntervalSince1970: 1_765_375_402) // 2025-12-10 14:03:22 UTC
+        let utc = TimeZone(identifier: "UTC")!
+        // Photos' name with the format the camera kept (no conversion).
+        #expect(ShareNames.name(suggested: "IMG_0412", extensions: ["heic"], fileName: "x.heic", kind: .picture,
+                                at: at, timeZone: utc) == "IMG_0412.heic")
+        #expect(ShareNames.name(suggested: "IMG_0413.JPG", extensions: ["jpeg", "jpg"], fileName: nil, kind: .picture,
+                                at: at, timeZone: utc) == "IMG_0413.JPG")
+        // No name from the provider: the file's own.
+        #expect(ShareNames.name(suggested: nil, extensions: ["pdf"], fileName: "Lease.pdf", kind: .file,
+                                at: at, timeZone: utc) == "Lease.pdf")
+        // Neither: the kind and the time.
+        #expect(ShareNames.name(suggested: " ", extensions: ["heic"], fileName: nil, kind: .picture,
+                                at: at, timeZone: utc) == "Photo 2025-12-10 14.03.22.heic")
+        #expect(ShareNames.dated(.movie, ext: "mov", at: at, timeZone: utc) == "Video 2025-12-10 14.03.22.mov")
+        #expect(ShareNames.dated(.text, ext: "txt", at: at, timeZone: utc) == "Text 2025-12-10 14.03.22.txt")
+    }
+
+    @Test func namesOfOneShareAreMadeDistinct() {
+        #expect(ShareNames.distinct(["FullSizeRender.jpeg", "FullSizeRender.jpeg", "IMG_1.heic", "fullsizerender.jpeg"])
+            == ["FullSizeRender.jpeg", "FullSizeRender (2).jpeg", "IMG_1.heic", "fullsizerender (3).jpeg"])
+        #expect(ShareNames.distinct(["Notes", "Notes"]) == ["Notes", "Notes (2)"])
+    }
+
+    @Test func filesOffersTheLastFolderAndQueuesEveryItemUnderItsName() throws {
+        let core = FakeCore()
+        let store = MemoryStore()
+        let items = (1...5).map { StagedShare(file: URL(fileURLWithPath: "/staged/\($0)/IMG_000\($0).HEIC"), name: "IMG_000\($0).HEIC", kind: .picture) }
+        let first = ShareToFiles(items: items, core: core, store: store, userId: 4)
+        #expect(first.folder == "/")
+        #expect(first.folderShown == "My files")
+        first.folder = "/Photos/Trips"
+        #expect(first.folderShown == "Photos › Trips")
+        try first.queue()
+        #expect(core.calls.filter { $0.hasPrefix("upload") } == (1...5).map { "upload new IMG_000\($0).HEIC /Photos/Trips true" })
+        // The next share offers that folder, for that account only.
+        #expect(ShareToFiles(items: [], core: core, store: store, userId: 4).folder == "/Photos/Trips")
+        #expect(ShareToFiles(items: [], core: core, store: store, userId: 5).folder == "/")
+    }
+
+    @Test func twoPhotosOfTheSameNameAreBothUploaded() throws {
+        let core = FakeCore()
+        let items = [1, 2].map { StagedShare(file: URL(fileURLWithPath: "/staged/\($0)/FullSizeRender.jpeg"), name: "FullSizeRender.jpeg", kind: .picture) }
+        let share = ShareToFiles(items: items, core: core, store: MemoryStore(), userId: 1)
+        try share.queue()
+        #expect(core.calls.filter { $0.hasPrefix("upload") } == ["upload new FullSizeRender.jpeg / true", "upload new FullSizeRender (2).jpeg / true"])
+    }
+
+    @Test func newTextFileIsMadeAsTheWebNamesItAndSavedAsAnEdit() async throws {
+        let core = FakeCore()
+        let files = FilesModel(core: core, budgets: budgets())
+        let made = await files.newTextFile(in: "/Documents")
+        #expect(core.calls.last == "office import /Documents Text.txt ")
+        #expect(made?.name == "Text.txt")
+        #expect(made?.isPlainText == true)
+
+        let local = FileManager.default.temporaryDirectory.appendingPathComponent("text-\(UUID().uuidString).txt")
+        try Data("Shopping\n".utf8).write(to: local)
+        defer { try? FileManager.default.removeItem(at: local) }
+        core.openFileLocal = local.path
+        let editor = TextFileModel(entry: try #require(made), files: files)
+        await editor.load()
+        #expect(editor.text == "Shopping\n")
+        #expect(!editor.changed)
+        editor.text += "Milk\n"
+        #expect(editor.changed)
+        #expect(editor.save())
+        #expect(!editor.changed)
+        #expect(core.calls.last == "save edit /Documents/Text.txt Shopping\nMilk\n")
+    }
+}

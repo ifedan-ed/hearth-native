@@ -69,12 +69,13 @@ class TalkFlowTest {
             compose.waitUntilAtLeastOneExists(hasTestTag("reaction:local-1:👍"), 5_000)
 
             // A photo full screen; a tap closes it.
-            // The keyboard from sending may still be going down: its last
-            // resize moves the message list (the test machine's and GitHub's dark
-            // look, 2026-12-03; EAS's light look, 2026-12-04). The list is
-            // waited on until it is still, then scrolled to the photo,
-            // which is waited on until still, and tapped once.
-            compose.untilStill("messages")
+            // The keyboard from sending moves the message list as it goes
+            // down (the test machine's and GitHub's dark look, 2026-12-03; EAS's
+            // light look, 2026-12-04; a photo scrolled to and then slid
+            // away, GitHub 2026-12-10): it is put away and waited on until
+            // down and the list still, then the list is scrolled to the
+            // photo, which is waited on until still, and tapped once.
+            Shots.keyboardDown(compose, it, "messages")
             compose.onNodeWithTag("messages").performScrollToNode(hasTestTag("picture:ada-103"))
             compose.untilStill("picture:ada-103")
             // At the largest text the photo can sit partly under the chat's

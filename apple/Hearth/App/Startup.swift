@@ -51,7 +51,7 @@ enum Startup {
             if let updater = try settings.makeUpdater(core: core) {
                 app.updates = UpdateModel(updater: updater) { url in await SystemLinks.open(url) }
             }
-            let runner = TransferRunner(core: core)
+            let runner = TransferRunner(core: core, group: settings.appGroup)
             TransferRunner.shared = runner
             // The system's search and quick actions (Spotlight's index of
             // the recent and favourite files, the App Intents' way in).
@@ -79,6 +79,13 @@ enum Startup {
                 _ = SessionEndMark.take()
                 DeviceWipe.run()
             }
+            // The bell's side of the system: the icon's badge and the
+            // notifications the phone shows; Hearth's silent push has
+            // the bell read its list.
+            app.bellSystem = PhoneBell()
+            #if os(iOS)
+            HearthPush.refreshBell = { [weak app] in await app?.bell?.refresh() ?? false }
+            #endif
             // Notes in Spotlight.
             app.notesIndexer = NoteSpotlight()
             if app.account != nil { FilesDomain.signedIn() }

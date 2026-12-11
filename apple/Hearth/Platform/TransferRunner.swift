@@ -22,17 +22,22 @@ final class TransferRunner {
     let core: any HearthProtocol
     let pump: StepPump
     let session: BackgroundTransfers
+    /// The share extension's session, for the answers to what it started
+    /// (the sheet is gone by then); its pump hands out the rest.
+    let shareSession: BackgroundTransfers
     private var loop: Task<Void, Never>?
     private let log = Logger(subsystem: "com.danvics.hearth", category: "transfers")
     /// Test builds: every transfer through the background session
     /// (HEARTH_TEST_TRANSFERS=background), for its budget.
     let backgroundOnly: Bool
 
-    init(core: any HearthProtocol) {
+    init(core: any HearthProtocol, group: String?) {
         self.core = core
         session = BackgroundTransfers(identifier: BackgroundTransfers.appSession)
         pump = StepPump(core: core, sender: session)
         session.attach(pump)
+        shareSession = BackgroundTransfers(identifier: BackgroundTransfers.shareSession, group: group)
+        shareSession.attach(StepPump(core: core, sender: shareSession))
         #if HEARTH_TEST_SEAMS
         backgroundOnly = ProcessInfo.processInfo.environment["HEARTH_TEST_TRANSFERS"] == "background"
         #else
@@ -133,17 +138,21 @@ final class TransferRunner {
     }
     #endif
 
-    /// The system woke the app for its session's events (the app has one
-    /// background session).
-    func woke(done: @escaping () -> Void) {
-        session.wokeForEvents(done)
+    /// The system woke the app for a session's events: its own, or the
+    /// share extension's.
+    func woke(session identifier: String, done: @escaping () -> Void) {
+        if identifier == BackgroundTransfers.shareSession {
+            shareSession.wokeForEvents(done)
+        } else {
+            session.wokeForEvents(done)
+        }
     }
 }
 
 #if os(iOS)
 /// UIKit's calls that SwiftUI has no form of: the background session's
-/// wake-up, the background refresh's registration at launch, and the
-/// device's push token.
+/// wake-up, the background refresh's registration at launch, the
+/// device's push token and Hearth's silent push.
 @MainActor
 final class AppDelegate: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication,
@@ -154,12 +163,20 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
 
     func application(_ application: UIApplication, handleEventsForBackgroundURLSession identifier: String,
                      completionHandler: @escaping () -> Void) {
-        TransferRunner.shared?.woke(done: completionHandler)
+        TransferRunner.shared?.woke(session: identifier, done: completionHandler)
     }
 
     /// The device's APNs token for Hearth's notifications (HearthPush).
     func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
         HearthPush.received(deviceToken)
+    }
+
+    /// Hearth's silent push (notifications read or removed elsewhere):
+    /// the bell follows, and what the phone shows of them is withdrawn
+    /// (HearthPush.woke).
+    func application(_ application: UIApplication,
+                     didReceiveRemoteNotification userInfo: [AnyHashable: Any]) async -> UIBackgroundFetchResult {
+        await HearthPush.woke()
     }
 
     func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: any Error) {

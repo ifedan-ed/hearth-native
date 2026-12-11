@@ -27,6 +27,8 @@ enum DeviceWipe {
         // index; nil before a server is kept).
         SystemSearch.shared?.clear()
         forgetWebData()
+        // The share sheet's last folders (the App Group's shared values).
+        GroupSettings().removeAll(prefix: ShareToFiles.storePrefix)
     }
 
     /// At start, before the core is made: the session ended while only the

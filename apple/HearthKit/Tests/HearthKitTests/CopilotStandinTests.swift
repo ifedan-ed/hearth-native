@@ -127,6 +127,42 @@ struct CopilotStandinTests {
         return (app, try #require(app.copilot), run)
     }
 
+    /// A photo taken and a scan's two pages attach as pictures, as a picked
+    /// photo does (the same upload), the scan's in order under Scan's
+    /// names; the camera's and the scanner's folders are gone after, and
+    /// the question carries all three.
+    @Test func aPhotoTakenAndAScanAttachAsPictures() async throws {
+        let (_, copilot, run) = try await signedIn()
+        defer { run.cancel() }
+        let jpeg = Data([0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46, 0x49, 0x46, 0xFF, 0xD9])
+        func folder(_ names: [String]) throws -> [URL] {
+            let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            return try names.map {
+                let f = dir.appendingPathComponent($0)
+                try jpeg.write(to: f)
+                return f
+            }
+        }
+        copilot.newChat()
+        let photo = try folder(["Photo 2026-12-10 09.30.12.jpg"])[0]
+        await copilot.upload(taken: photo)
+        let pages = try folder(["page-1.jpg", "page-2.jpg"])
+        await copilot.upload(scan: pages, name: "Scan 2026-12-10 09.31")
+        #expect(copilot.attached.map(\.name) == [
+            "Photo 2026-12-10 09.30.12.jpg", "Scan 2026-12-10 09.31 - 1.jpg", "Scan 2026-12-10 09.31 - 2.jpg",
+        ])
+        #expect(copilot.attached.allSatisfy { $0.kind == "picture" })
+        #expect(copilot.uploading.isEmpty)
+        #expect(!FileManager.default.fileExists(atPath: photo.deletingLastPathComponent().path))
+        #expect(!FileManager.default.fileExists(atPath: pages[0].deletingLastPathComponent().path))
+
+        copilot.send("What is in these?")
+        #expect(copilot.attached.isEmpty)
+        try await eventually { !copilot.writing && (copilot.chat ?? 0) > 0 }
+        #expect(copilot.turns.last?.attachments.count == 3)
+    }
+
     /// A chat whose read failed (Hearth restarting) shows nothing and
     /// says why; a tap on it again reads it again (it was a dead end: the
     /// chat counted as open).

@@ -891,6 +891,17 @@ impl Hearth {
         Ok(id)
     }
 
+    /// Queues an upload of `local` as `name` in `dir` that never replaces
+    /// a file and never stops on a taken name: Hearth having one of that
+    /// name, it goes beside it as "Name (2).ext" (the share sheet's
+    /// files, which know nothing of the folder). `owned` as for `upload`.
+    pub fn upload_new(&self, local: String, owned: bool, dir: String, name: String) -> Result<i64, CoreError> {
+        let dest = store::join(&files::normal(&dir), &name);
+        let id = self.files()?.transfers().upload_new(&PathBuf::from(local), owned, &dest)?;
+        self.observer.transfers_changed();
+        Ok(id)
+    }
+
     /// Saves bytes written to a file by the system's file browser: they
     /// replace Hearth's file only if it is still the version they started
     /// from (a conflict otherwise).

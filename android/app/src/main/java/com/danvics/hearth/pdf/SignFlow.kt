@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import android.content.Context
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -33,6 +34,7 @@ import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -43,7 +45,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -93,6 +97,25 @@ class SignState {
     var certificates by mutableStateOf<SignCertificates?>(null)
     var with by mutableStateOf(SignWith.PICTURE)
     var busy by mutableStateOf(false)
+    /** "Show name and date on the signature": the name and date beside the
+     *  picture in a certificate signature's box, or the picture alone (the
+     *  certificate and time stay in the signature). The person's last
+     *  choice, kept on the device; on at first ([load]). */
+    var nameDate by mutableStateOf(true)
+        private set
+
+    /** Reads the remembered "Show name and date". */
+    fun load(context: Context) {
+        nameDate = prefs(context).getBoolean(NAME_DATE, true)
+    }
+
+    /** Sets "Show name and date" and remembers it for the next signing. */
+    fun setNameDate(context: Context, on: Boolean) {
+        nameDate = on
+        prefs(context).edit().putBoolean(NAME_DATE, on).apply()
+    }
+
+    private fun prefs(context: Context) = context.getSharedPreferences("signing", Context.MODE_PRIVATE)
 
     /** Puts the signature's box with its middle at ([x], [y]) on [page]
      *  of size [pageW] by [pageH] points, inside the page. */
@@ -110,6 +133,7 @@ class SignState {
     companion object {
         const val WIDTH = 170.0
         const val HEIGHT = 56.0
+        private const val NAME_DATE = "nameDate"
     }
 }
 
@@ -244,6 +268,13 @@ fun SignBar(state: SignState, onSign: () -> Unit, onCancel: () -> Unit) {
                 for ((w, label) in choices) {
                     FilterChip(selected = state.with == w, onClick = { state.with = w }, label = { Text(stringResource(label)) },
                         modifier = Modifier.testTag("pdf-sign-with-${w.name.lowercase()}"))
+                }
+            }
+            if (state.with != SignWith.PICTURE) {
+                val context = LocalContext.current
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(stringResource(R.string.pdf_sign_name_date), Modifier.weight(1f))
+                    Switch(checked = state.nameDate, onCheckedChange = { state.setNameDate(context, it) }, modifier = Modifier.testTag("pdf-sign-name-date"))
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -14,7 +14,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeRight
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -56,15 +56,19 @@ class FilesFlowTest {
             Device.shot("home")
 
             // The bell: Hearth's three notifications; one marked read by a
-            // swipe, then all; Hearth has none unread after.
+            // swipe towards the end, then all from the menu; Hearth has
+            // none unread after (BellFlowTest has the rest).
             compose.onNodeWithTag("bell").performClick()
             compose.waitUntilExactlyOneExists(hasTestTag("bell-unread:3"), WAIT)
             Device.shot("bell")
-            compose.onNodeWithTag("bell-item:3").performTouchInput { swipeLeft() }
+            compose.onNodeWithTag("bell-item:3").performTouchInput { swipeRight() }
             compose.waitUntilExactlyOneExists(hasTestTag("bell-read:3"), WAIT)
+            compose.onNodeWithTag("bell-more").performClick()
             compose.onNodeWithTag("bell-read-all").performClick()
             compose.waitUntilExactlyOneExists(hasTestTag("bell-read:1"), WAIT)
-            check(Device.web("GET", "/api/v1/notifications").second.contains("\"unread\":0")) { "Hearth still has unread notifications" }
+            // The marks are the device's at once and reach Hearth through the
+            // bell's outbox a moment later: Hearth is waited for, not read once.
+            compose.waitUntil(20_000) { Device.web("GET", "/api/v1/notifications").second.contains("\"unread\":0") }
             Device.shot("bell-read")
             androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
             compose.waitUntilDoesNotExist(hasTestTag("bell-sheet"), WAIT)
@@ -138,14 +142,34 @@ class FilesFlowTest {
             // button's sheet on phones, Files' New menu on tablets).
             compose.files()
             compose.row("Documents")
-            val newTag = if (compose.onAllNodes(hasTestTag("new"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()) "new" else "plus"
-            compose.onNodeWithTag(newTag, useUnmergedTree = true).performClick()
+            val noteTag = if (compose.onAllNodes(hasTestTag("new"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()) "new" else "plus"
+            compose.onNodeWithTag(noteTag, useUnmergedTree = true).performClick()
             compose.until("new-note")
             compose.onNodeWithTag("new-note", useUnmergedTree = true).performClick()
             compose.until("note-editor")
             Device.shot("new-note")
             // Left empty, the new note is dropped (Apple Notes' way).
             compose.backIfShown()
+            // New text file: Text.txt made in My files and open in the
+            // editor; its words on Hearth after Done.
+            compose.files()
+            compose.row("Documents")
+            val newTag = if (compose.onAllNodes(hasTestTag("new"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()) "new" else "plus"
+            compose.onNodeWithTag(newTag, useUnmergedTree = true).performClick()
+            compose.until("new-text")
+            assertTrue("New note in Files' New", compose.onAllNodes(hasTestTag("new-note"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
+            assertTrue("Quick capture in Files' New", compose.onAllNodes(hasTestTag("new-capture"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
+            Device.shot("new-menu")
+            compose.onNodeWithTag("new-text", useUnmergedTree = true).performClick()
+            compose.until("text-editor")
+            compose.onNodeWithTag("text-editor").performTextInput("Shopping list")
+            compose.waitForIdle()
+            Device.shot("new-text")
+            compose.onNodeWithTag("text-editor-done").performClick()
+            compose.until("text-viewer-edit")
+            compose.waitUntil(40_000) { Device.web("GET", "/api/v1/files/content?path=/Text.txt").second == "Shopping list" }
+            compose.onNodeWithTag("text-viewer-close").performClick()
+            compose.row("Text.txt")
             // An office document opens in Hearth Office, full screen, with
             // its name in the bar; back returns to Files.
             compose.files()

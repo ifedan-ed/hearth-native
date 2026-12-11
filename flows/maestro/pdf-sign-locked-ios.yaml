@@ -30,13 +30,14 @@ name: Locked form signed in its field (iPhone)
 - tapOn:
     id: signin.password
 - inputText: demo
-# The keyboard covers Sign in on a phone.
-- hideKeyboard
-- tapOn:
-    id: signin.submit
+# The password's Go signs in (the keyboard covers Sign in on a phone, and
+# Maestro cannot always hide the password's keyboard: "Couldn't hide the
+# keyboard", 2026-12-10).
+- pressKey: Enter
 - extendedWaitUntil:
     visible:
-      id: home
+      # Home, or the offer after sign-in over it.
+      id: "home|offer.notnow"
     timeout: 30000
 # The offers after sign-in (contacts and calendars), and the system's
 # notifications question, when they come.
