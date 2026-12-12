@@ -196,6 +196,8 @@ class SampleTalk(
 
     override suspend fun attachment(roomId: Long, key: String): String {
         val m = messages[roomId]?.firstOrNull { it.key == key } ?: error("no message $key")
+        // A GIF names GIPHY's address, as the core opens it.
+        (m.body as? Body.Gif)?.let { return gifPicture(it.url) }
         return attachments[m.key]?.let { if (it.startsWith("/")) it else files(it) } ?: error("no attachment for $key")
     }
 

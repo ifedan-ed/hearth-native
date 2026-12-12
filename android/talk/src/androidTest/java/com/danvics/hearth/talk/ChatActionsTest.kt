@@ -2,6 +2,7 @@ package com.danvics.hearth.talk
 
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
@@ -53,7 +54,7 @@ class ChatActionsTest {
             Shots.send(compose)
             compose.waitUntilAtLeastOneExists(hasText("Pin me"), 5_000)
             compose.untilStill("messages")
-            compose.onNode(hasText("Pin me")).performTouchInput { longClick() }
+            compose.onNode(hasText("Pin me") and hasAnyAncestor(hasTestTag("messages"))).performTouchInput { longClick() }
             compose.until("action-pin")
             for (tag in listOf("action-reply", "action-thread", "action-copy", "action-edit", "action-forward", "action-select", "action-delete-all")) {
                 compose.until(tag)
@@ -65,7 +66,7 @@ class ChatActionsTest {
             Shots.shot("chat-pinned")
 
             // Edit: the words in the field, sent as the message's new words.
-            compose.onNode(hasText("Pin me") and !hasTestTag("pinned-bar")).performTouchInput { longClick() }
+            compose.onNode(hasText("Pin me") and hasAnyAncestor(hasTestTag("messages"))).performTouchInput { longClick() }
             compose.until("action-edit")
             compose.onNodeWithTag("action-edit").performClick()
             compose.until("edit-bar")

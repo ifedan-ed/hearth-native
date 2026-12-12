@@ -6,6 +6,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasStateDescription
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
@@ -93,7 +94,7 @@ class TalkFlowTest {
             compose.waitUntilAtLeastOneExists(hasText("On my way"), 5_000)
 
             // A long press: reactions, Reply, Copy, Forward, Delete.
-            compose.onNode(hasText("On my way")).performTouchInput { longClick() }
+            compose.onNode(hasText("On my way") and hasAnyAncestor(hasTestTag("messages"))).performTouchInput { longClick() }
             compose.until("actions")
             Shots.shot("chat-actions")
             compose.onNodeWithTag("react:👍").performClick()

@@ -95,7 +95,8 @@ class ComposerAdditionsTest {
             // A voice note's words, under its bubble.
             compose.onNodeWithTag("messages").performScrollToNode(hasTestTag("transcribe:ada-105"))
             compose.onNodeWithTag("transcribe:ada-105").performClick()
-            compose.until("transcript:ada-105")
+            // (The words are part of the bubble's merged node: found by them.)
+            compose.waitUntilAtLeastOneExists(hasText("Running ten minutes late", substring = true), 20_000)
             Shots.shot("voice-transcript")
         } }
     }
