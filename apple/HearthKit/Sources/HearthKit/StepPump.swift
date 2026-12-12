@@ -23,6 +23,13 @@ public protocol StepSender: AnyObject, Sendable {
     func send(_ step: StepRequest)
     /// The steps' ids of the tasks still under way (to find lost steps).
     func running() async -> Set<String>
+    /// The steps' ids of the tasks under way that have moved no byte yet:
+    /// waiting for the system (which may hold a task made while the app
+    /// was in the background for hours), or for their start time.
+    func idle() async -> Set<String>
+    /// Cancels the tasks of these steps (taken back by the core); their
+    /// ends are not answers.
+    func cancel(_ steps: Set<String>) async
 }
 
 /// One step as a request the platform sends.
@@ -62,14 +69,28 @@ public final class StepPump: Sendable {
 
     private let core: any HearthProtocol
     private let sender: any StepSender
+    private let front = FrontFlag()
 
     public init(core: any HearthProtocol, sender: any StepSender) {
         self.core = core
         self.sender = sender
     }
 
-    /// Hands due steps to the sender (as many as free places in the window).
+    /// The app is in front (true) or behind. In front nothing is handed
+    /// to the sender: the core sends every transfer itself, at once. A
+    /// task handed to a background session is started when the system
+    /// chooses, and one made while the app is behind at its discretion
+    /// (Apple's isDiscretionary): uploads sat at "Zero KB" with the app
+    /// open while their steps waited there (Maintainer, 2026-12-11). The
+    /// share extension's pump is never in front: its sheet closes.
+    public func setInFront(_ inFront: Bool) {
+        front.set(inFront)
+    }
+
+    /// Hands due steps to the sender (as many as free places in the
+    /// window); nothing while the app is in front.
     public func pump() async {
+        guard !front.get() else { return }
         let out = (try? core.transferStepsOut().count) ?? 0
         let free = Int(Self.window) - out
         guard free > 0, let steps = try? core.nextTransferSteps(max: UInt32(free)) else { return }
@@ -109,13 +130,41 @@ public final class StepPump: Sendable {
         try? core.transferStepProgress(step: step, sent: bytes)
     }
 
-    /// At launch: steps the core thinks are out but the sender no longer
-    /// runs (the app was reinstalled, the session reset) go back to the
-    /// queue; then steps are handed out.
-    public func reconcile() async {
-        let running = await sender.running()
-        let lost = ((try? core.transferStepsOut()) ?? []).filter { !running.contains($0) }
-        if !lost.isEmpty { try? core.transferStepsLost(steps: lost) }
-        await pump()
+    /// The app comes to the front (and at launch): every step out that
+    /// is not moving goes back to the core, which sends it itself while
+    /// the app is in front. Lost steps (the app was reinstalled, the
+    /// session reset: no task of any sender has them) and idle ones (a
+    /// task the system has not started, which would otherwise hold its
+    /// transfer and show it at nought for as long as the system waits;
+    /// Maintainer's 20.8 MB upload, 2026-12-11) alike; idle tasks are
+    /// cancelled after the core took their steps back, so their ends are
+    /// never applied. `others` are the process's other senders (the app's
+    /// copy of the share extension's session): a step running in one of
+    /// them is not lost. Nothing is handed out here: in front, the core
+    /// sends.
+    public func reconcile(alongside others: [any StepSender] = []) async {
+        // The steps out first: one handed out after this is not judged.
+        let out = (try? core.transferStepsOut()) ?? []
+        guard !out.isEmpty else { return }
+        let senders: [any StepSender] = [sender] + others
+        var running = Set<String>()
+        var idle = Set<String>()
+        for s in senders {
+            running.formUnion(await s.running())
+            idle.formUnion(await s.idle())
+        }
+        let back = out.filter { !running.contains($0) || idle.contains($0) }
+        guard !back.isEmpty else { return }
+        try? core.transferStepsLost(steps: back)
+        for s in senders { await s.cancel(Set(back)) }
     }
+}
+
+/// Whether the app is in front, read and set from any thread.
+private final class FrontFlag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value = false
+
+    func get() -> Bool { lock.withLock { value } }
+    func set(_ v: Bool) { lock.withLock { value = v } }
 }

@@ -19,6 +19,9 @@ public final class TransfersModel {
     public private(set) var speed: [Int64: Int64] = [:]
     public private(set) var error: String?
     @ObservationIgnored private let core: any HearthProtocol
+    /// Finished and failed transfers the person cleared: no longer
+    /// listed (the core lists a finished one for a minute after).
+    @ObservationIgnored private var cleared: Set<Int64> = []
 
     init(core: any HearthProtocol) {
         self.core = core
@@ -42,7 +45,7 @@ public final class TransfersModel {
     /// Reads the transfers and queued changes again.
     public func reload() {
         do {
-            items = try core.transfers().filter { $0.state != .cancelled }
+            items = try core.transfers().filter { $0.state != .cancelled && !cleared.contains($0.id) }
             pending = try core.pendingChanges()
             for t in items where t.state != .queued {
                 done[t.id] = nil
@@ -82,6 +85,32 @@ public final class TransfersModel {
 
     public func cancel(_ t: TransferInfo) {
         act { try self.core.cancelTransfer(id: t.id) }
+    }
+
+    /// Whether a transfer is over (done, or failed and not to be tried
+    /// again by itself): Clear and a swipe take it off the list.
+    public static func isOver(_ t: TransferInfo) -> Bool {
+        t.state == .done || t.state == .failed
+    }
+
+    /// The transfers Clear removes.
+    public var finished: [TransferInfo] { items.filter(Self.isOver) }
+
+    /// Takes a finished or failed transfer off the list; a failed one is
+    /// given up (its staged copy removed, as Cancel does).
+    public func clear(_ t: TransferInfo) {
+        guard Self.isOver(t) else { return }
+        cleared.insert(t.id)
+        if t.state == .failed {
+            act { try self.core.cancelTransfer(id: t.id) }
+        } else {
+            items.removeAll { $0.id == t.id }
+        }
+    }
+
+    /// Clear: every finished and failed transfer off the list.
+    public func clearFinished() {
+        for t in finished { clear(t) }
     }
 
     /// Lets a refused change go; the folders it touched are listed again.

@@ -1,5 +1,8 @@
 // Uploads and downloads: progress, conflicts to settle (keep both,
 // replace, discard), failures to retry; and changes Hearth refused.
+// Finished transfers leave the list by themselves a minute after (the
+// list is read again every few seconds while shown); Clear takes every
+// finished and failed one off at once, a swipe one of them.
 
 import HearthCore
 import HearthKit
@@ -29,7 +32,15 @@ struct TransfersView: View {
                 }
             }
             Section {
-                ForEach(model.items, id: \.id) { t in row(t) }
+                ForEach(model.items, id: \.id) { t in
+                    row(t)
+                        .swipeActions {
+                            if TransfersModel.isOver(t) {
+                                Button("Remove", role: .destructive) { model.clear(t) }
+                                    .accessibilityIdentifier("transfer.remove")
+                            }
+                        }
+                }
             }
         }
         .overlay {
@@ -43,8 +54,23 @@ struct TransfersView: View {
                 Button("Done") { dismiss() }
                     .accessibilityIdentifier("transfers.done")
             }
+            if !model.finished.isEmpty {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Clear") { model.clearFinished() }
+                        .accessibilityIdentifier("transfers.clear")
+                }
+            }
         }
-        .onAppear { model.reload() }
+        // Read again while shown: a finished transfer leaves the list by
+        // itself (the core lists it for a minute), with nothing else to
+        // say the list changed.
+        .task {
+            model.reload()
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(5))
+                model.reload()
+            }
+        }
     }
 
     private func row(_ t: TransferInfo) -> some View {

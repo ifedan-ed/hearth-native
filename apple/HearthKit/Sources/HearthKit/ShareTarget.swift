@@ -44,13 +44,27 @@ public enum ShareNames {
     /// Photos' name, in the format the camera kept it), else the file's
     /// own name, else one made of the kind and the time ("Photo
     /// 2026-12-10 14.03.22.heic"), as an item with no name of its own has.
+    /// A name the system made up (a temporary copy named by a UUID, as
+    /// Photos may hand a video over with no name of its own:
+    /// "91638622-C8C2-4FC5-9840-5D9F27CBA7CD.MOV", Maintainer's upload of
+    /// 2026-12-11) is no name: the dated one is used, with the file's
+    /// extension.
     public static func name(suggested: String?, extensions: [String], fileName: String?, kind: SharedKind,
                             at date: Date, timeZone: TimeZone = .current) -> String {
-        if let named = PickedName.name(suggested: suggested, extensions: extensions) { return named }
-        if let file = fileName?.trimmingCharacters(in: .whitespacesAndNewlines), !file.isEmpty {
+        if let named = PickedName.name(suggested: suggested, extensions: extensions), !madeUp(named) { return named }
+        let file = fileName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if !file.isEmpty, !madeUp(file) {
             return file.replacingOccurrences(of: "/", with: "-")
         }
-        return dated(kind, ext: extensions.first, at: date, timeZone: timeZone)
+        let own = (file as NSString).pathExtension
+        return dated(kind, ext: own.isEmpty ? extensions.first : own, at: date, timeZone: timeZone)
+    }
+
+    /// Whether a file's name was made up by the system: it starts with a
+    /// UUID (a temporary copy's name, "<UUID>.MOV" or "<UUID>_L0_001.MOV").
+    public static func madeUp(_ fileName: String) -> Bool {
+        let stem = (fileName as NSString).deletingPathExtension
+        return stem.count >= 36 && UUID(uuidString: String(stem.prefix(36))) != nil
     }
 
     /// "Photo 2026-12-10 14.03.22.heic": the kind and the local time, as

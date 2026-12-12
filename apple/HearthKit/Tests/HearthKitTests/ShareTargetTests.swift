@@ -35,6 +35,16 @@ struct ShareTargetTests {
         #expect(ShareNames.name(suggested: " ", extensions: ["heic"], fileName: nil, kind: .picture,
                                 at: at, timeZone: utc) == "Photo 2025-12-10 14.03.22.heic")
         #expect(ShareNames.dated(.movie, ext: "mov", at: at, timeZone: utc) == "Video 2025-12-10 14.03.22.mov")
+        // A name the system made up (a temporary copy named by a UUID) is
+        // no name: the kind and the time, with the file's own extension.
+        let uuid = "91638622-C8C2-4FC5-9840-5D9F27CBA7CD"
+        #expect(ShareNames.name(suggested: nil, extensions: ["mov"], fileName: "\(uuid).MOV", kind: .movie,
+                                at: at, timeZone: utc) == "Video 2025-12-10 14.03.22.MOV")
+        #expect(ShareNames.name(suggested: uuid, extensions: ["mov"], fileName: "\(uuid)_L0_001.mp4", kind: .movie,
+                                at: at, timeZone: utc) == "Video 2025-12-10 14.03.22.mp4")
+        #expect(ShareNames.name(suggested: nil, extensions: ["heic"], fileName: uuid, kind: .picture,
+                                at: at, timeZone: utc) == "Photo 2025-12-10 14.03.22.heic")
+        #expect(!ShareNames.madeUp("IMG_0412.MOV") && !ShareNames.madeUp("Notes 91638622.txt"))
         #expect(ShareNames.dated(.text, ext: "txt", at: at, timeZone: utc) == "Text 2025-12-10 14.03.22.txt")
     }
 
