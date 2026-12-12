@@ -241,21 +241,28 @@ struct ShareSheet: View {
     }
 
     /// The files queued and handed to the background session; "Uploading",
-    /// then the sheet closes. The staged files are the core's now.
+    /// then the sheet closes. The staged files are the core's now. The
+    /// spinner shows meanwhile: the core's work runs off the main thread.
     private func saveFiles() {
         phase = .working
         Task {
             do {
-                try files.queue()
+                try await files.queue()
             } catch {
                 phase = .failed(CoreErrors.message(error))
                 return
             }
-            let session = BackgroundTransfers(identifier: BackgroundTransfers.shareSession,
-                                              group: (try? LaunchSettings.read())?.appGroup)
+            // The process's one session of that identifier: the
+            // extension's process is kept for the next share, and a
+            // second session of one identifier is not run.
+            let session = BackgroundTransfers.named(BackgroundTransfers.shareSession,
+                                                    group: (try? LaunchSettings.read())?.appGroup)
             let pump = StepPump(core: core, sender: session)
             session.attach(pump)
-            await pump.pump()
+            // Off the main thread: the core cuts a film into its chunks
+            // here, and a sheet whose main thread is held shows nothing
+            // (on a busy phone the test saw no outcome for a minute).
+            await Task.detached { await pump.pump() }.value
             await close("Uploading")
         }
     }

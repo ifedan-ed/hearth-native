@@ -80,6 +80,11 @@ public final class CopilotModel {
 
     @ObservationIgnored public let core: any CopilotProtocol
     @ObservationIgnored let budgets: Budgets?
+    /// The updates of a turn taken so far: a view that does not follow the
+    /// end learns from it that words came below, which the end's own
+    /// layout does not say when it is out of view (a lazy list lays out
+    /// only what is near the screen).
+    public private(set) var updates = 0
     /// Told when an update has been taken (the view's frame ends its span).
     @ObservationIgnored public var onTaken: () -> Void = {}
     /// The turn being followed; another start or chat ends it.
@@ -124,6 +129,7 @@ public final class CopilotModel {
             prefs = try await core.refreshPrefs()
             folders = try await core.refreshFolders()
             offline = false
+            settled()
         } catch CoreError.Offline {
             offline = true
         } catch {
@@ -147,6 +153,7 @@ public final class CopilotModel {
         do {
             let fresh = try await core.refreshThread(id: id)
             if chat == id, !writing { show(fresh) }
+            settled()
         } catch CoreError.Offline {
             offline = true
         } catch {
@@ -370,6 +377,7 @@ public final class CopilotModel {
             turns = Array(turns.prefix(Int(u.cut))) + [u.turn]
         }
         if u.finished { writing = false }
+        updates += 1
         budgets?.copilotUpdated(in: ContinuousClock.now - began)
         onTaken()
     }
@@ -410,6 +418,13 @@ public final class CopilotModel {
 
     /// The banner was acted on or dismissed.
     public func bannerSeen() { banner = nil }
+
+    /// Hearth answered a read again: a failure still told (a read while
+    /// Hearth restarted) is over, so its notice goes rather than outlive
+    /// the retry that succeeded.
+    private func settled() {
+        notice = nil
+    }
 
     func say(_ error: any Error) {
         if case .Offline? = error as? CoreError {

@@ -2012,7 +2012,7 @@ final class HearthUITests: XCTestCase {
         text.typeText("Echo")
         shot("share", "05-note")
         inShare("capture.save", photos).tap()
-        XCTAssertTrue(seenInShare("share.done", photos, timeout: 30, shotAs: "06-saved"), "no outcome after Save")
+        XCTAssertTrue(seenInShare("share.done", photos, timeout: 30, shotAs: "06-saved", sheet: "capture.text"), "no outcome after Save")
         XCTAssertTrue(text.waitForNonExistence(timeout: 20), "the sheet did not close")
         var page: [String: Any] = [:]
         XCTAssertTrue(poll(seconds: 90) {
@@ -2063,6 +2063,94 @@ final class HearthUITests: XCTestCase {
         #endif
     }
 
+    /// A film and a photo from Photos to Files (Maintainer's 20.8 MB upload
+    /// stuck at nought under a made-up name, 2026-12-11): both reach
+    /// Hearth whole once the app is opened, the film in several chunks,
+    /// and neither is named by a UUID (Photos' name, else "Video <date>").
+    /// ui-tests.sh puts the film in Photos (ci/apple/make-video.swift).
+    func testShareAVideoAndAPhotoToFiles() throws {
+        try requireStandin()
+        #if os(macOS)
+        throw XCTSkip("the share extension is iPhone and iPad's")
+        #else
+        launch(reset: true)
+        signIn("demo", "demo")
+        files()
+        app.terminate()
+        let before = Set(listed("/"))
+        let photos = XCUIApplication(bundleIdentifier: "com.apple.mobileslideshow")
+        shareVideoAndPhoto(from: photos)
+        XCTAssertTrue(inShare("share.files", photos).waitForExistence(timeout: 60), "the sheet did not start on Files")
+        XCTAssertEqual(shareCount("share.item", photos), 2, "the film and the photo in the sheet")
+        inShare("share.folder", photos).tap()
+        XCTAssertTrue(inShare("share.folder.choose", photos).waitForExistence(timeout: 10))
+        inShare("share.folder.choose", photos).tap()
+        XCTAssertTrue(inShare("share.files", photos).waitForExistence(timeout: 10))
+        shot("share", "09-video-and-photo")
+        inShare("share.save", photos).tap()
+        XCTAssertTrue(seenInShare("share.done", photos, timeout: 30, shotAs: "10-uploading-video", sheet: "share.files"), "no outcome after Save")
+        XCTAssertTrue(inShare("share.files", photos).waitForNonExistence(timeout: 20), "the sheet did not close")
+        // Opened as a person would to see Transfers: whatever the sessions
+        // hold, the app sends it now.
+        launch(reset: false)
+        files()
+        var added: [String: Int] = [:]
+        let arrived = poll(seconds: 180) {
+            added = self.sizes("/").filter { !before.contains($0.key) }
+            return added.count == 2 && added.values.allSatisfy { $0 > 0 }
+        }
+        shot("share", "11-video-in-hearth")
+        XCTAssertTrue(arrived, "the film and the photo on Hearth: \(added)")
+        let film = added.first { ["mov", "mp4", "m4v"].contains(($0.key as NSString).pathExtension.lowercased()) }
+        XCTAssertNotNil(film, "a film among \(added)")
+        XCTAssertGreaterThan(film?.value ?? 0, 10 * 1024 * 1024, "the film whole, more than one chunk: \(added)")
+        for name in added.keys {
+            let stem = (name as NSString).deletingPathExtension
+            XCTAssertNil(UUID(uuidString: String(stem.prefix(36))), "a made-up name: \(name)")
+        }
+        #endif
+    }
+
+    /// An upload whose background task the system never starts (as it
+    /// may hold one made while the app was behind) is taken back when the
+    /// app comes to the front, and sent (Maintainer's upload stuck at "Zero KB
+    /// of 20.8 MB", 2026-12-11). HEARTH_TEST_TRANSFERS=stall-once: every
+    /// transfer goes through the background session, whose first upload
+    /// task is never started.
+    func testStalledUploadRecovers() throws {
+        try requireStandin()
+        #if os(macOS)
+        throw XCTSkip("the background session's stall is iPhone and iPad's")
+        #else
+        app = XCUIApplication()
+        app.launchEnvironment["HEARTH_TEST_TRANSFERS"] = "stall-once"
+        launchPrepared(reset: true, upload: true)
+        signIn("demo", "demo")
+        files()
+        tap("new.menu")
+        choose("new.testfile", "Test file")
+        Thread.sleep(forTimeInterval: 5)
+        XCTAssertFalse(listed("/").contains("Test upload.txt"), "the stalled upload was sent")
+        shot("upload", "05-stalled")
+        XCUIDevice.shared.press(.home)
+        Thread.sleep(forTimeInterval: 2)
+        app.activate()
+        XCTAssertTrue(poll(seconds: 60) { self.listed("/").contains("Test upload.txt") },
+                      "the stalled upload was not sent after the app came back")
+        find("file.Test upload.txt")
+        shot("upload", "06-recovered")
+        // Clear takes the finished upload off Transfers.
+        tap("transfers.open")
+        wait("transfers.clear", timeout: 20)
+        shot("upload", "07-finished")
+        tap("transfers.clear")
+        XCTAssertTrue(element("transfers.clear").waitForNonExistence(timeout: 10), "Clear left finished transfers")
+        XCTAssertFalse(element("transfer.figures").exists, "a cleared transfer still listed")
+        shot("upload", "08-cleared")
+        tap("transfers.done")
+        #endif
+    }
+
     #if os(iOS)
     /// Shares `count` photos from Photos to Files: the sheet starts on
     /// Files with them; into `folder` (nil: My files), picked in the
@@ -2088,7 +2176,7 @@ final class HearthUITests: XCTestCase {
         XCTAssertTrue(inShare("share.files", photos).waitForExistence(timeout: 10))
         shot("share", step)
         inShare("share.save", photos).tap()
-        XCTAssertTrue(seenInShare("share.done", photos, timeout: 30, shotAs: "02-uploading-\(count)"), "no outcome after Save")
+        XCTAssertTrue(seenInShare("share.done", photos, timeout: 30, shotAs: "02-uploading-\(count)", sheet: "share.files"), "no outcome after Save")
         XCTAssertTrue(inShare("share.files", photos).waitForNonExistence(timeout: 20), "the sheet did not close")
         // Sent by the background session with Hearth closed; told when it
         // was not (the app then sends the rest, as it does on a phone).
@@ -2151,16 +2239,77 @@ final class HearthUITests: XCTestCase {
         target.tap()
     }
 
-    /// Whether an element of the share sheet carrying `id` shows within
-    /// `timeout`, looked for in both trees at once (Save's outcome shows
-    /// for under a second: inShare's wait on the host's tree first would
-    /// miss it).
-    private func seenInShare(_ id: String, _ host: XCUIApplication, timeout: TimeInterval, shotAs step: String) -> Bool {
+    /// Opens Photos and shares its film (ui-tests.sh's) and its newest
+    /// photo with Hearth, picked with Select.
+    private func shareVideoAndPhoto(from photos: XCUIApplication) {
+        photos.launch()
+        dismissWelcome(photos)
+        let whatsNew = photos.buttons["Continue"].firstMatch
+        if whatsNew.waitForExistence(timeout: 5) {
+            whatsNew.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            _ = whatsNew.waitForNonExistence(timeout: 10)
+        }
+        for _ in 0..<3 {
+            if !systemButton(photos, ["Close", "Cancel", "Back", "All Photos"], timeout: 2) { break }
+        }
+        let pictures = photos.images.matching(NSPredicate(format: "label BEGINSWITH 'Photo'"))
+        let films = photos.images.matching(NSPredicate(format: "label BEGINSWITH[c] 'Video' OR label CONTAINS[c] 'video,'"))
+        if !films.firstMatch.waitForExistence(timeout: 20) { shot("share", "failed-no-video") }
+        XCTAssertTrue(films.firstMatch.exists, "Photos shows no film")
+        XCTAssertTrue(systemButton(photos, ["Select"], timeout: 10), "no Select in Photos")
+        let screen = photos.frame
+        let onScreen = { (q: XCUIElementQuery) in
+            q.allElementsBoundByIndex.filter { !$0.frame.isEmpty && screen.contains(CGPoint(x: $0.frame.midX, y: $0.frame.midY)) }
+                .sorted { ($0.frame.minY, $0.frame.minX) < ($1.frame.minY, $1.frame.minX) }
+        }
+        let film = onScreen(films).last
+        let photo = onScreen(pictures).last
+        XCTAssertNotNil(film, "the film is not on screen")
+        XCTAssertNotNil(photo, "no photo on screen")
+        film?.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        photo?.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        shot("share", "00-picked-video")
+        XCTAssertTrue(systemButton(photos, ["Share"], timeout: 15), "no Share in Photos")
+        let target = shareTarget(in: photos)
+        if !target.exists { shot("share", "failed-no-target-video") }
+        XCTAssertTrue(target.exists, "the share sheet offers no Hearth")
+        target.tap()
+    }
+
+    /// The files in a folder on Hearth with their sizes (the stand-in's list).
+    private func sizes(_ dir: String) -> [String: Int] {
+        let q = dir.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? dir
+        let json = try? JSONSerialization.jsonObject(with: standinCall("GET", "/api/v1/files/list?path=\(q)")) as? [String: Any]
+        var out: [String: Int] = [:]
+        for c in json?["children"] as? [[String: Any]] ?? [] {
+            if let name = c["name"] as? String { out[name] = (c["size"] as? NSNumber)?.intValue ?? 0 }
+        }
+        return out
+    }
+
+    /// Whether Save's outcome came within `timeout`: an element carrying
+    /// `id` seen, looked for in both trees at once (the outcome shows for
+    /// under a second: inShare's wait on the host's tree first would miss
+    /// it), or the sheet (its element `sheet`) gone after it. On a busy
+    /// simulator one query of the trees can take longer than the outcome
+    /// shows (GitHub's iPad and iPhone runs, 2026-12-12: "no outcome after
+    /// Save" with the sheet already closed); the callers then check on
+    /// Hearth that what was saved arrived, which is the outcome itself.
+    private func seenInShare(_ id: String, _ host: XCUIApplication, timeout: TimeInterval, shotAs step: String,
+                             sheet: String) -> Bool {
         let ext = XCUIApplication(bundleIdentifier: "com.danvics.hearth.share")
+        let inTrees = { (name: String) in
+            host.descendants(matching: .any).matching(identifier: name).firstMatch.exists
+                || ext.descendants(matching: .any).matching(identifier: name).firstMatch.exists
+        }
         let deadline = Date().addingTimeInterval(timeout)
         while Date() < deadline {
-            if host.descendants(matching: .any).matching(identifier: id).firstMatch.exists
-                || ext.descendants(matching: .any).matching(identifier: id).firstMatch.exists {
+            if inTrees(id) {
+                shot("share", step)
+                return true
+            }
+            if !inTrees(sheet) {
+                print("share: the sheet closed before its outcome was seen (\(step))")
                 shot("share", step)
                 return true
             }
@@ -3551,8 +3700,12 @@ final class HearthUITests: XCTestCase {
     /// folder is below the menu's fold, the swipe went to the screen
     /// beside the menu and closed it (testChanges and testUploadConflict,
     /// run 47558709186: "new.folder did not appear" with no menu shown).
+    /// Only an item on screen: at the largest text the New menu, longer
+    /// since build 28, holds New note above its visible part, and a swipe
+    /// on it failed with "visible frame is empty" (testUploadConflict).
     private func openMenuItem() -> XCUIElement? {
-        ["action.open", "new.note", "new.capture", "new.text", "new.photos"].lazy.map { self.element($0) }.first { $0.exists }
+        ["action.open", "new.note", "new.capture", "new.text", "new.photos"].lazy
+            .map { self.element($0) }.first { $0.exists && $0.isHittable }
     }
     #endif
 
@@ -3571,11 +3724,12 @@ final class HearthUITests: XCTestCase {
             // Those label queries over a long menu's hierarchy timed out
             // ("Failed to get matching snapshots", testChanges at xxxl, run
             // 46997554293) before the scrolling below was reached.
-            if let inMenu = openMenuItem() {
-                for _ in 0..<3 {
-                    inMenu.swipeUp()
-                    if byID.waitForExistence(timeout: 2) { byID.tap(); return }
-                }
+            // The item to swipe on is found again each time: a swipe moves
+            // the one before out of view.
+            for _ in 0..<3 {
+                guard let inMenu = openMenuItem() else { break }
+                inMenu.swipeUp()
+                if byID.waitForExistence(timeout: 2) { byID.tap(); return }
             }
             #endif
         }

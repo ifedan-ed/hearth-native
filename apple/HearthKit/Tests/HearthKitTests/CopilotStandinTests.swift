@@ -67,6 +67,8 @@ struct CopilotStandinTests {
         #expect(lines.contains { $0.hasPrefix("Searching") || $0.hasPrefix("Reading") }, "the line showed the steps: \(lines)")
         let chat = try #require(copilot.chat)
         #expect(chat > 0)
+        // Each streamed update counted (the view's Jump to latest reads it).
+        #expect(copilot.updates >= lines.count)
         let turn = try #require(copilot.turns.last)
         #expect(!turn.live)
         var cited: [CopilotSource] = []
@@ -165,7 +167,8 @@ struct CopilotStandinTests {
 
     /// A chat whose read failed (Hearth restarting) shows nothing and
     /// says why; a tap on it again reads it again (it was a dead end: the
-    /// chat counted as open).
+    /// chat counted as open), and the notice goes once that read succeeds
+    /// (it outlived the retry).
     @Test func aChatWhoseReadFailedIsReadAgainOnATap() async throws {
         let (_, copilot, run) = try await signedIn()
         defer { run.cancel() }
@@ -180,7 +183,6 @@ struct CopilotStandinTests {
         #expect(copilot.chat == id)
         #expect(copilot.turns.isEmpty)
         #expect(copilot.notice != nil)
-        copilot.noticeSeen()
         await copilot.open(id)
         #expect(!copilot.turns.isEmpty)
         #expect(copilot.notice == nil)

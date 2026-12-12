@@ -95,6 +95,7 @@ import com.danvics.hearth.platform.rememberCameraShot
 import com.danvics.hearth.ui.HearthTopBar
 import com.danvics.hearth.ui.hearthColours
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -131,7 +132,17 @@ fun CopilotPlace(
     val deletedWord = stringResource(R.string.copilot_deleted, "%s")
     val show = stringResource(R.string.copilot_show)
     val undo = stringResource(R.string.copilot_undo)
-    LaunchedEffect(model) { model.problem.collect { scope.launch { snackbar.showSnackbar(it) } } }
+    // A failure's snackbar, shown or waiting, goes once Hearth answers a
+    // read again (cancelling showSnackbar takes its snackbar away).
+    val failures = remember { mutableListOf<Job>() }
+    LaunchedEffect(model) {
+        model.problem.collect {
+            val shown = scope.launch { snackbar.showSnackbar(it) }
+            failures += shown
+            shown.invokeOnCompletion { failures -= shown }
+        }
+    }
+    LaunchedEffect(model) { model.settled.collect { failures.toList().forEach(Job::cancel) } }
     LaunchedEffect(model) {
         model.banner.collect { b ->
             scope.launch {

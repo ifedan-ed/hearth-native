@@ -35,6 +35,16 @@ struct ShareTargetTests {
         #expect(ShareNames.name(suggested: " ", extensions: ["heic"], fileName: nil, kind: .picture,
                                 at: at, timeZone: utc) == "Photo 2025-12-10 14.03.22.heic")
         #expect(ShareNames.dated(.movie, ext: "mov", at: at, timeZone: utc) == "Video 2025-12-10 14.03.22.mov")
+        // A name the system made up (a temporary copy named by a UUID) is
+        // no name: the kind and the time, with the file's own extension.
+        let uuid = "91638622-C8C2-4FC5-9840-5D9F27CBA7CD"
+        #expect(ShareNames.name(suggested: nil, extensions: ["mov"], fileName: "\(uuid).MOV", kind: .movie,
+                                at: at, timeZone: utc) == "Video 2025-12-10 14.03.22.MOV")
+        #expect(ShareNames.name(suggested: uuid, extensions: ["mov"], fileName: "\(uuid)_L0_001.mp4", kind: .movie,
+                                at: at, timeZone: utc) == "Video 2025-12-10 14.03.22.mp4")
+        #expect(ShareNames.name(suggested: nil, extensions: ["heic"], fileName: uuid, kind: .picture,
+                                at: at, timeZone: utc) == "Photo 2025-12-10 14.03.22.heic")
+        #expect(!ShareNames.madeUp("IMG_0412.MOV") && !ShareNames.madeUp("Notes 91638622.txt"))
         #expect(ShareNames.dated(.text, ext: "txt", at: at, timeZone: utc) == "Text 2025-12-10 14.03.22.txt")
     }
 
@@ -44,7 +54,7 @@ struct ShareTargetTests {
         #expect(ShareNames.distinct(["Notes", "Notes"]) == ["Notes", "Notes (2)"])
     }
 
-    @Test func filesOffersTheLastFolderAndQueuesEveryItemUnderItsName() throws {
+    @Test func filesOffersTheLastFolderAndQueuesEveryItemUnderItsName() async throws {
         let core = FakeCore()
         let store = MemoryStore()
         let items = (1...5).map { StagedShare(file: URL(fileURLWithPath: "/staged/\($0)/IMG_000\($0).HEIC"), name: "IMG_000\($0).HEIC", kind: .picture) }
@@ -53,18 +63,18 @@ struct ShareTargetTests {
         #expect(first.folderShown == "My files")
         first.folder = "/Photos/Trips"
         #expect(first.folderShown == "Photos › Trips")
-        try first.queue()
+        try await first.queue()
         #expect(core.calls.filter { $0.hasPrefix("upload") } == (1...5).map { "upload new IMG_000\($0).HEIC /Photos/Trips true" })
         // The next share offers that folder, for that account only.
         #expect(ShareToFiles(items: [], core: core, store: store, userId: 4).folder == "/Photos/Trips")
         #expect(ShareToFiles(items: [], core: core, store: store, userId: 5).folder == "/")
     }
 
-    @Test func twoPhotosOfTheSameNameAreBothUploaded() throws {
+    @Test func twoPhotosOfTheSameNameAreBothUploaded() async throws {
         let core = FakeCore()
         let items = [1, 2].map { StagedShare(file: URL(fileURLWithPath: "/staged/\($0)/FullSizeRender.jpeg"), name: "FullSizeRender.jpeg", kind: .picture) }
         let share = ShareToFiles(items: items, core: core, store: MemoryStore(), userId: 1)
-        try share.queue()
+        try await share.queue()
         #expect(core.calls.filter { $0.hasPrefix("upload") } == ["upload new FullSizeRender.jpeg / true", "upload new FullSizeRender (2).jpeg / true"])
     }
 

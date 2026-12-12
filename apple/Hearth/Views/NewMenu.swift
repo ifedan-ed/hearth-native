@@ -43,6 +43,17 @@ struct NewChoices: View {
     let presenter: Presenter
 
     var body: some View {
+        #if HEARTH_TEST_SEAMS
+        // The UI tests' stand-in for a picker (which a test cannot
+        // drive): a small file made here, uploaded as a picked one is.
+        // First, so it is in view at the largest text size too (at the
+        // end of the menu, below its fold, a test's swipe to reach it
+        // picked another item).
+        if ProcessInfo.processInfo.environment["HEARTH_TEST_UPLOAD"] == "1" {
+            Button("Test file") { uploadTestFile() }
+                .accessibilityIdentifier("new.testfile")
+        }
+        #endif
         if let newNote = presenter.newNote {
             Button(action: newNote) { Label { Text("New note") } icon: { Image("ic_app_notes") } }
                 .accessibilityIdentifier("new.note")
@@ -89,14 +100,6 @@ struct NewChoices: View {
         #endif
         Button { presenter.filesInto = dir } label: { Label { Text("Upload files") } icon: { Image("ic_upload") } }
             .accessibilityIdentifier("new.files")
-        #if HEARTH_TEST_SEAMS
-        // The UI tests' stand-in for a picker (which a test cannot
-        // drive): a small file made here, uploaded as a picked one is.
-        if ProcessInfo.processInfo.environment["HEARTH_TEST_UPLOAD"] == "1" {
-            Button("Test file") { uploadTestFile() }
-                .accessibilityIdentifier("new.testfile")
-        }
-        #endif
     }
 
     #if HEARTH_TEST_SEAMS

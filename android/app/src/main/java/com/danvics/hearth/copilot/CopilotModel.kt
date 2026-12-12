@@ -136,6 +136,16 @@ class CopilotModel(
     /** Refusals and failures, for the snackbar. */
     val problem: SharedFlow<String> = problems.asSharedFlow()
 
+    /** A failure was told since Hearth last answered a read. */
+    private var unsettled = false
+
+    private val settles = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+
+    /** Hearth answered a read again after a failure was told (a read
+     *  while Hearth restarted): the failure's snackbar goes rather than
+     *  outlive the retry that succeeded. */
+    val settled: SharedFlow<Unit> = settles.asSharedFlow()
+
     private val told = MutableSharedFlow<Banner>(extraBufferCapacity = 4)
 
     /** What was just done (Saved, Deleted), with Show or Undo, for the
@@ -194,6 +204,7 @@ class CopilotModel(
                 prefs = core.refreshPrefs()
                 folders = core.refreshFolders()
                 offline = false
+                settle()
             } catch (e: CoreException.Offline) {
                 offline = true
             } catch (e: CoreException) {
@@ -219,6 +230,7 @@ class CopilotModel(
         viewModelScope.launch {
             try {
                 if (chat == id && !writing) show(core.refreshThread(id))
+                settle()
             } catch (e: CoreException.Offline) {
                 offline = true
             } catch (e: CoreException) {
@@ -761,7 +773,17 @@ class CopilotModel(
 
     private fun say(e: CoreException) {
         val w = e.words()
-        if (w.isNotEmpty()) problems.tryEmit(w)
+        if (w.isNotEmpty()) {
+            unsettled = true
+            problems.tryEmit(w)
+        }
+    }
+
+    /** A read Hearth answered: a failure told before it is over. */
+    private fun settle() {
+        if (!unsettled) return
+        unsettled = false
+        settles.tryEmit(Unit)
     }
 
     private fun <T> ended(otherwise: T, f: () -> T): T = try {

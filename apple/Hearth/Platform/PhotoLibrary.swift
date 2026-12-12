@@ -84,7 +84,11 @@ enum LibraryUploads {
                     Task { @MainActor in files.notice = message }
                     return
                 }
-                let name = PickedName.name(suggested: suggested, extensions: extensions) ?? url.lastPathComponent
+                // The library's name; else, for a temporary copy the
+                // system named by a UUID, "Video 2026-12-11 14.10.05.mov".
+                let kind: SharedKind = type.conforms(to: .movie) ? .movie : .picture
+                let name = ShareNames.name(suggested: suggested, extensions: extensions, fileName: url.lastPathComponent,
+                                           kind: kind, at: Date())
                 let staged = folder.appendingPathComponent(FilesModel.stagedName(name))
                 do {
                     try FileManager.default.moveItem(at: url, to: staged)

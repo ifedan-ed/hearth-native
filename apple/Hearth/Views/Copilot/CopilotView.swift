@@ -207,6 +207,13 @@ private struct ChatView: View {
             moving = phase != .idle && phase != .animating
             if moving { follows = atEnd }
         }
+        // Words came below while the chat does not follow: Jump to latest.
+        // The layout above says so only while the end is laid out; at the
+        // largest text sizes, scrolled up, it is not (the lazy list leaves
+        // it out), and Jump never showed.
+        .onChange(of: model.updates) {
+            if !follows && model.writing { newBelow = true }
+        }
         // A new question (a new turn), once: to its end, following again.
         // A new word moves nothing here; the layout above follows it only
         // while the person is at the end.
