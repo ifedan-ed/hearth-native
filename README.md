@@ -23,7 +23,7 @@ changing PDFs with Hearth's own PDF engine.
 
 | Crate | Job |
 | --- | --- |
-| hearth-core-api | Hearth's HTTP API. Its types and calls are generated at build time from Hearth's OpenAPI document (`core/api/openapi.json`, for the operations listed in `core/api/operations.txt`); unknown members and enum values in answers are read past, so an installed app keeps working with a newer server; files' bytes (uploads, chunks, downloads, ranges) go on a client of their own over HTTP/1.1, one connection per request in flight, while calls and the event stream use HTTP/2 |
+| hearth-core-api | Hearth's HTTP API. Its types and calls are generated at build time from Hearth's OpenAPI document (`core/api/openapi.json`, for the operations listed in `core/api/operations.txt`); unknown members and enum values in answers are read past, so an installed app keeps working with a newer server; files' bytes (uploads, chunks, downloads, ranges) go on a client of their own over HTTP/1.1, one connection per request in flight, while calls and the event stream use HTTP/2; a call the server's front answers for it while Hearth restarts (a 502, 503 or 504 page) is sent again for about 15 seconds before it fails |
 | hearth-core-store | The offline database: one SQLite file per account, WAL mode, forward-only migrations; a cache of what is on the server; folder pages, lists and searches in any of Files' sorts (name, date modified, size, kind; either way; folders first or mixed), each an index range; the person's settings on the device |
 | hearth-core-session | Signing in (password, authenticator code, backup code, passkey, a mailed code and its link, a code from the Hearth app that signs Hearth Talk in on the same device), staying signed in, one-time tickets that sign a web screen in, connecting the device for sync with Hearth's device grant, and the app password of the system's contacts and calendars account (or of an Apple configuration profile), checked and revoked |
 | hearth-core-transfers | Uploads and downloads that go on when the app is closed: each step committed before the next; a download above 10 MiB as ranges, four at a time (by the core or as the platform's background steps), written into place and resumed range by range, a smaller one from where it stopped (either from the start if the file changed on Hearth; one stream from a Hearth without ranges, said in the app's transfer log); one PUT up to 10 MiB, Hearth's chunked upload above, four chunks at a time (three transfers at a time, so at most twelve chunks or ranges in flight, each on its own HTTP/1.1 connection); after any stop (Hearth restarting, the network changing, the app closed) Hearth is asked which chunks it kept and only the rest are sent; a download into another place is one of its own, and one transfer's error never holds the others back; progress and speed as bytes move; sent by the core itself or handed to the platform's background transfer as complete requests; every write carries the condition the person's view had (If-Match, or no overwrite for a new name), and a file changed on Hearth meanwhile becomes a conflict to settle (keep both, named as the web names a copy: `name (2).ext`; replace; discard) |
@@ -896,8 +896,11 @@ iOS 26 and macOS 26, Swift 6 with strict concurrency.
   password and an end date; people, groups and addresses with Can view or
   Can edit and "May share on"; a copy sent through the share sheet.
 - Transfers: progress with bytes and speed, conflicts (Keep both,
-  Replace, Discard), retry and cancel; changes made offline that Hearth
-  refused. In front the core sends transfers itself; in the background a
+  Replace, Discard), retry and cancel; finished ones leave the list a
+  minute after, Clear takes every finished and failed one off, a swipe
+  one; changes made offline that Hearth refused. A photo or video the
+  system gives no name gets "Photo" or "Video" and its date. In front the core sends transfers itself
+  (a step a background session had not started is taken back); in the background a
   background URLSession sends them (a large upload's chunks several at a
   time, one Hearth could not take started again by the system after its
   wait), also when the app is closed, and a background refresh catches up

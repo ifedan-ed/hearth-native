@@ -106,7 +106,10 @@ async fn a_restart_is_waited_through() {
     Mock::given(path("/api/v1/auth/me")).respond_with(restarting(503)).up_to_n_times(1).mount(&server).await;
     Mock::given(path("/api/v1/auth/me")).respond_with(restarting(502)).up_to_n_times(1).mount(&server).await;
     Mock::given(path("/api/v1/auth/me"))
-        .respond_with(ResponseTemplate::new(401).set_body_json(serde_json::json!({"status": 401, "code": "unauthorized", "message": "m"})))
+        .respond_with(
+            ResponseTemplate::new(401)
+                .set_body_json(serde_json::json!({"status": 401, "code": "unauthorized", "message": "m"})),
+        )
         .mount(&server)
         .await;
     let c = Client::new(&server.uri(), &app()).unwrap();
@@ -130,7 +133,10 @@ async fn a_server_that_stays_down_is_said() {
 async fn hearths_own_failure_is_not_repeated() {
     let server = MockServer::start().await;
     Mock::given(path("/api/v1/auth/me"))
-        .respond_with(ResponseTemplate::new(503).set_body_json(serde_json::json!({"status": 503, "code": "unavailable", "message": "busy"})))
+        .respond_with(
+            ResponseTemplate::new(503)
+                .set_body_json(serde_json::json!({"status": 503, "code": "unavailable", "message": "busy"})),
+        )
         .mount(&server)
         .await;
     let c = Client::new(&server.uri(), &app()).unwrap();
