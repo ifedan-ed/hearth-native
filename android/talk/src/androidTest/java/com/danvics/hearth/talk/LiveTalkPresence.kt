@@ -9,6 +9,7 @@ import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -28,7 +29,9 @@ import org.junit.runner.RunWith
  * against a real Hearth (runner argument hearthOrigin) with two temporary
  * accounts read from /data/local/tmp/hearth-live (four lines: A's user and
  * password, B's; put there by the lane, removed after; never in arguments
- * or the log). The app signs in as A; B is this test, talking to Hearth
+ * or the log). Hearth shows the presence only of people who have set
+ * Talk up, so the app first signs in as B (which makes B's Talk keys) and
+ * out again. Then the app signs in as A; B is this test, talking to Hearth
  * itself: it makes a Standard direct chat with A, holds Hearth's event
  * stream open (so B is online), and says it is typing. The app must show
  * B online and typing in the chat's header; and A typing in the app must
@@ -106,6 +109,18 @@ class LiveTalkPresence {
         ServerChoice.choose(ctx, Shots.origin)
         try {
             ActivityScenario.launch<TalkActivity>(Intent(ctx, TalkActivity::class.java)).use { Shots.guard("live-presence") {
+                // B's Talk set up by the app, then signed out.
+                compose.until("login")
+                compose.onNodeWithTag("login").performTextInput(userB)
+                compose.onNodeWithTag("password").performTextInput(passB)
+                compose.onNodeWithTag("password").performImeAction()
+                compose.waitUntilAtLeastOneExists(hasTestTag("nav:Settings"), 60_000)
+                compose.waitUntilAtLeastOneExists(hasTestTag("row:${a.getJSONObject("user").getString("displayName")}"), 60_000)
+                compose.onNodeWithTag("nav:Settings").performClick()
+                compose.until("settings-sign-out")
+                compose.onNodeWithTag("settings-sign-out").performScrollTo().performClick()
+                compose.until("sign-out-confirm")
+                compose.onNodeWithTag("sign-out-confirm").performClick()
                 compose.until("login")
                 compose.onNodeWithTag("login").performTextInput(userA)
                 compose.onNodeWithTag("password").performTextInput(passA)
