@@ -410,7 +410,7 @@ fun clock(ms: Long): String = "%d:%02d,%02d".format(ms / 60_000, ms / 1000 % 60,
 private fun RecordingDot(still: Boolean) {
     val t = rememberInfiniteTransition(label = "dot")
     val a by t.animateFloat(1f, 0.3f, infiniteRepeatable(tween(700), androidx.compose.animation.core.RepeatMode.Reverse), label = "a")
-    Box(Modifier.size(10.dp).alpha(if (still) 1f else a).clip(CircleShape).background(talkColours.danger))
+    Box(Modifier.size(10.dp).alpha(if (still) 1f else a).clip(CircleShape).background(MaterialTheme.colorScheme.error))
 }
 
 /** Locked: the clock and the live waveform over Discard, pause and Send. */
