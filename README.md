@@ -1191,4 +1191,4 @@ denylist over the whole history. A hit fails the run.
 
 ## Licence
 
-AGPL-3.0-or-later.
+MIT (LICENSE). Third-party libraries keep their own licences (NOTICE).
