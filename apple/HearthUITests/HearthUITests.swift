@@ -3691,7 +3691,7 @@ final class HearthUITests: XCTestCase {
     /// since build 28, holds New note above its visible part, and a swipe
     /// on it failed with "visible frame is empty" (testUploadConflict).
     private func openMenuItem() -> XCUIElement? {
-        ["action.open", "new.note", "new.capture", "new.text", "new.photos", "new.camera", "new.scan", "new.files", "new.folder"].lazy
+        ["action.open", "new.note", "new.capture", "new.text", "new.photos"].lazy
             .map { self.element($0) }.first { $0.exists && $0.isHittable }
     }
     #endif
