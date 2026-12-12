@@ -81,7 +81,7 @@ class CallModelTest {
     @Test fun a_call_connects_switches_and_hangs_up() {
         val engine = Recorder()
         var clock = 1_000L
-        val m = CallModel(Samples.talk(), engine, 2, "Ada Okafor", video = true, callId = null) { clock }
+        val m = CallModel(Samples.talk(), engine, 2, "Ada Okafor", video = true, callId = null, clock = { clock })
         assertEquals("nobody in yet: Calling, and it rings", CallPhase.Calling, m.ui.value.phase)
         assertTrue(m.ui.value.ringing)
         engine.people.value = listOf(CallPerson("ada", "Ada Okafor", video = true))
@@ -138,7 +138,7 @@ class CallModelTest {
     @Test fun reconnecting_is_said_while_nothing_arrives_and_while_livekit_mends() {
         val engine = Recorder()
         var clock = 0L
-        val m = CallModel(Samples.talk(), engine, 2, "Ada Okafor", video = false, callId = null) { clock }
+        val m = CallModel(Samples.talk(), engine, 2, "Ada Okafor", video = false, callId = null, clock = { clock })
         suspend fun at(ms: Long, bytes: Long?) {
             clock = ms
             engine.bytes = bytes
