@@ -2012,7 +2012,7 @@ final class HearthUITests: XCTestCase {
         text.typeText("Echo")
         shot("share", "05-note")
         inShare("capture.save", photos).tap()
-        XCTAssertTrue(seenInShare("share.done", photos, timeout: 30, shotAs: "06-saved"), "no outcome after Save")
+        XCTAssertTrue(seenInShare("share.done", photos, timeout: 30, shotAs: "06-saved", sheet: "capture.text"), "no outcome after Save")
         XCTAssertTrue(text.waitForNonExistence(timeout: 20), "the sheet did not close")
         var page: [String: Any] = [:]
         XCTAssertTrue(poll(seconds: 90) {
@@ -2088,7 +2088,7 @@ final class HearthUITests: XCTestCase {
         XCTAssertTrue(inShare("share.files", photos).waitForExistence(timeout: 10))
         shot("share", "09-video-and-photo")
         inShare("share.save", photos).tap()
-        XCTAssertTrue(seenInShare("share.done", photos, timeout: 30, shotAs: "10-uploading-video"), "no outcome after Save")
+        XCTAssertTrue(seenInShare("share.done", photos, timeout: 30, shotAs: "10-uploading-video", sheet: "share.files"), "no outcome after Save")
         XCTAssertTrue(inShare("share.files", photos).waitForNonExistence(timeout: 20), "the sheet did not close")
         // Opened as a person would to see Transfers: whatever the sessions
         // hold, the app sends it now.
@@ -2176,7 +2176,7 @@ final class HearthUITests: XCTestCase {
         XCTAssertTrue(inShare("share.files", photos).waitForExistence(timeout: 10))
         shot("share", step)
         inShare("share.save", photos).tap()
-        XCTAssertTrue(seenInShare("share.done", photos, timeout: 30, shotAs: "02-uploading-\(count)"), "no outcome after Save")
+        XCTAssertTrue(seenInShare("share.done", photos, timeout: 30, shotAs: "02-uploading-\(count)", sheet: "share.files"), "no outcome after Save")
         XCTAssertTrue(inShare("share.files", photos).waitForNonExistence(timeout: 20), "the sheet did not close")
         // Sent by the background session with Hearth closed; told when it
         // was not (the app then sends the rest, as it does on a phone).
@@ -2287,16 +2287,29 @@ final class HearthUITests: XCTestCase {
         return out
     }
 
-    /// Whether an element of the share sheet carrying `id` shows within
-    /// `timeout`, looked for in both trees at once (Save's outcome shows
-    /// for under a second: inShare's wait on the host's tree first would
-    /// miss it).
-    private func seenInShare(_ id: String, _ host: XCUIApplication, timeout: TimeInterval, shotAs step: String) -> Bool {
+    /// Whether Save's outcome came within `timeout`: an element carrying
+    /// `id` seen, looked for in both trees at once (the outcome shows for
+    /// under a second: inShare's wait on the host's tree first would miss
+    /// it), or the sheet (its element `sheet`) gone after it. On a busy
+    /// simulator one query of the trees can take longer than the outcome
+    /// shows (GitHub's iPad and iPhone runs, 2026-12-12: "no outcome after
+    /// Save" with the sheet already closed); the callers then check on
+    /// Hearth that what was saved arrived, which is the outcome itself.
+    private func seenInShare(_ id: String, _ host: XCUIApplication, timeout: TimeInterval, shotAs step: String,
+                             sheet: String) -> Bool {
         let ext = XCUIApplication(bundleIdentifier: "com.danvics.hearth.share")
+        let inTrees = { (name: String) in
+            host.descendants(matching: .any).matching(identifier: name).firstMatch.exists
+                || ext.descendants(matching: .any).matching(identifier: name).firstMatch.exists
+        }
         let deadline = Date().addingTimeInterval(timeout)
         while Date() < deadline {
-            if host.descendants(matching: .any).matching(identifier: id).firstMatch.exists
-                || ext.descendants(matching: .any).matching(identifier: id).firstMatch.exists {
+            if inTrees(id) {
+                shot("share", step)
+                return true
+            }
+            if !inTrees(sheet) {
+                print("share: the sheet closed before its outcome was seen (\(step))")
                 shot("share", step)
                 return true
             }
