@@ -3687,8 +3687,12 @@ final class HearthUITests: XCTestCase {
     /// folder is below the menu's fold, the swipe went to the screen
     /// beside the menu and closed it (testChanges and testUploadConflict,
     /// run 47558709186: "new.folder did not appear" with no menu shown).
+    /// Only an item on screen: at the largest text the New menu, longer
+    /// since build 28, holds New note above its visible part, and a swipe
+    /// on it failed with "visible frame is empty" (testUploadConflict).
     private func openMenuItem() -> XCUIElement? {
-        ["action.open", "new.note", "new.capture", "new.text", "new.photos"].lazy.map { self.element($0) }.first { $0.exists }
+        ["action.open", "new.note", "new.capture", "new.text", "new.photos", "new.camera", "new.scan", "new.files", "new.folder"].lazy
+            .map { self.element($0) }.first { $0.exists && $0.isHittable }
     }
     #endif
 
@@ -3707,11 +3711,12 @@ final class HearthUITests: XCTestCase {
             // Those label queries over a long menu's hierarchy timed out
             // ("Failed to get matching snapshots", testChanges at xxxl, run
             // 46997554293) before the scrolling below was reached.
-            if let inMenu = openMenuItem() {
-                for _ in 0..<3 {
-                    inMenu.swipeUp()
-                    if byID.waitForExistence(timeout: 2) { byID.tap(); return }
-                }
+            // The item to swipe on is found again each time: a swipe moves
+            // the one before out of view.
+            for _ in 0..<3 {
+                guard let inMenu = openMenuItem() else { break }
+                inMenu.swipeUp()
+                if byID.waitForExistence(timeout: 2) { byID.tap(); return }
             }
             #endif
         }

@@ -167,13 +167,15 @@ public final class ShareToFiles {
     /// already has there becomes "Name (2).ext": a share never replaces a
     /// file and never leaves a conflict to settle) and remembers the
     /// folder. Answers the transfers' ids; throws the first refusal, with
-    /// the items before it queued.
+    /// the items before it queued. The core's work (each file taken into
+    /// its store, a film of tens of megabytes) is done off the main
+    /// thread, so the sheet keeps drawing its spinner meanwhile.
     @discardableResult
-    public func queue() throws -> [Int64] {
-        var ids: [Int64] = []
-        for item in items {
-            ids.append(try core.uploadNew(local: item.file.path, owned: true, dir: folder, name: item.name))
-        }
+    public func queue() async throws -> [Int64] {
+        let (core, folder, items) = (self.core, self.folder, self.items)
+        let ids = try await Task.detached {
+            try items.map { try core.uploadNew(local: $0.file.path, owned: true, dir: folder, name: $0.name) }
+        }.value
         store.set(folder, lastFolderKey)
         return ids
     }
