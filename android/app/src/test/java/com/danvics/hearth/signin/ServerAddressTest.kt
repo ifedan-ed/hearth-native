@@ -46,5 +46,15 @@ class ServerCheckTest {
 
     @Test fun nothingListeningIsUnreachable() {
         assertEquals(ServerCheck.Answer.UNREACHABLE, ServerCheck.check("http://127.0.0.1:1"))
+        assertEquals(false, ServerCheck.signupOn("http://127.0.0.1:1"))
+    }
+
+    // Create account is linked only where Hearth's answer says sign-ups are on.
+    @Test fun signupIsReadFromTheAnswer() {
+        assertEquals(true, ServerCheck.signupInAnswer("""{"api":3,"minBuild":{},"signup":true}"""))
+        assertEquals(true, ServerCheck.signupInAnswer("""{"signup" : true}"""))
+        assertEquals(false, ServerCheck.signupInAnswer("""{"api":3,"minBuild":{},"signup":false}"""))
+        assertEquals(false, ServerCheck.signupInAnswer("""{"api":3,"minBuild":{}}"""))
+        assertEquals("https://hearth.example.org/?signup", ServerCheck.createAccount("https://hearth.example.org"))
     }
 }

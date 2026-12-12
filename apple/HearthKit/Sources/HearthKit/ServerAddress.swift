@@ -71,6 +71,27 @@ public enum ServerCheck {
         }
     }
 
+    /// Whether the Hearth at `origin` lets people create accounts from its
+    /// sign-in page (the same answer's `signup`): the sign-in then links
+    /// to `createAccount(origin)`. False when it cannot be asked.
+    public static func signupOn(_ origin: String, session: URLSession = .shared) async -> Bool {
+        guard let url = URL(string: origin + "/api/v1/apps/native") else { return false }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 15
+        guard let (data, response) = try? await session.data(for: request),
+              (response as? HTTPURLResponse)?.statusCode == 200,
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            return false
+        }
+        return object["signup"] as? Bool ?? false
+    }
+
+    /// The web page that creates an account on the Hearth at `origin`
+    /// (its sign-in page opened on Create account).
+    public static func createAccount(_ origin: String) -> URL? {
+        URL(string: origin + "/?signup")
+    }
+
     /// The words the Server field shows for an answer (nil: a Hearth).
     public static func words(_ answer: Answer) -> String? {
         switch answer {
