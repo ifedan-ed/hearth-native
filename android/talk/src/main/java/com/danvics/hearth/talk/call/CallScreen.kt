@@ -23,6 +23,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -278,9 +279,7 @@ private fun Control(icon: Int, label: Int, on: Boolean, tag: String, onClick: ()
 @Composable
 private fun RingWaves() {
     val t = androidx.compose.animation.core.rememberInfiniteTransition(label = "rings")
-    val f by t.animateFloat(
-        0f, 1f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(2400)), label = "ring",
-    )
+    val f by t.animateFloat(0f, 1f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween<Float>(2400)), label = "ring")
     androidx.compose.foundation.Canvas(Modifier.size(340.dp)) {
         for (i in 0 until 3) {
             val p = (f + i / 3f) % 1f
