@@ -1,12 +1,13 @@
-// The chat's bottom bar (the Telegram-style look, docs/design.md): a solid
-// bar with attach, the field (the sticker button at its end) and the
-// microphone that becomes Send while there is text. Over it, what is
-// being written about: the message being edited or answered, and the
-// preview of the draft's link. Holding the microphone records a voice
-// note: slide left to throw it away, slide up to lock it, after which a
-// locked panel holds the clock and the live waveform, Discard, pause and
-// Send. `/xkcd` and words sent opens the picker's comics. As a safe-area
-// inset of the chat it rides on the keyboard.
+// The chat's one bottom bar: attach (+) in a glass circle, the field in a
+// glass capsule with the sticker button and the camera at its end, and
+// the microphone (held to record a voice note) that becomes Send while
+// there is text. A reply or edit being written shows its quote above, and
+// the preview of the draft's link the same way. Selected words offer
+// Format in the edit menu (ComposerField). Held, the microphone records:
+// slide left to throw it away, slide up to lock it, after which a locked
+// bar holds the time, Discard, pause and Send. `/xkcd` and words sent
+// opens the picker's comics. As a safe-area inset of the chat it rides on
+// the keyboard: the field is never hidden.
 
 import HearthKit
 import SwiftUI
@@ -26,154 +27,131 @@ struct ComposerBar: View {
     @State private var pressing = false
     /// Slid up: the recording goes on without the finger.
     @State private var locked = false
-    @ScaledMetric(relativeTo: .body) private var scaled: CGFloat = 40
-    /// The bar's round buttons grow with the text up to 1.4 times.
-    private var side: CGFloat { min(scaled, 40 * 1.4) }
+    @ScaledMetric(relativeTo: .body) private var scaled: CGFloat = 44
+    /// The bar's round buttons grow with the text up to 1.5 times.
+    private var side: CGFloat { min(scaled, 44 * 1.5) }
     private var accent: Color { Color(colours.accent) }
+    private var danger: Color { Color(colours.danger) }
 
     var body: some View {
-        VStack(spacing: 0) {
-            Rectangle().fill(TalkTheme.hair).frame(height: 0.5)
+        VStack(spacing: 8) {
             if let editing = chat.editing { editBar(editing) }
             if let reply = chat.replyingTo { replyBar(reply) }
             if let card = chat.linkPreview { previewBar(card) }
-            Group {
-                if locked && recorder.recording {
-                    lockedPanel
-                } else {
-                    row
+            if locked && recorder.recording {
+                lockedBar
+            } else {
+                HStack(alignment: .bottom, spacing: 10) {
+                    Button(action: attach) {
+                        // The whole circle takes the tap: without a content
+                        // shape, a tap on the icon's own centre did nothing
+                        // on iPad (Expo a30d38b0), so the bar's icon buttons
+                        // all name their shape.
+                        HearthIcon(name: "ic_add", size: 22).frame(width: side, height: side).contentShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .glass(Circle())
+                    .accessibilityLabel("Attach")
+                    .accessibilityIdentifier("composer.attach")
+                    field
+                    action
                 }
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 7)
         }
-        .background(TalkTheme.bar.ignoresSafeArea(edges: .bottom))
+        .padding(.horizontal, 16)
+        .padding(.top, 6)
+        .padding(.bottom, 8)
     }
 
-    // MARK: The row
+    // MARK: The field
 
-    private var row: some View {
+    @ViewBuilder private var field: some View {
         HStack(alignment: .bottom, spacing: 8) {
             if recorder.recording {
-                recordingLine
+                TimelineView(.periodic(from: .now, by: 0.5)) { _ in
+                    HStack(spacing: 8) {
+                        Circle().fill(.red).frame(width: 9, height: 9)
+                        Text(Durations.clock(seconds: Int(recorder.elapsed)))
+                            .font(.body.monospacedDigit())
+                        Spacer()
+                        // Slid up, the recording locks; slid left past the
+                        // mark, letting go deletes.
+                        HearthIcon(name: "ic_lock_open", size: 18).foregroundStyle(.secondary)
+                            .accessibilityIdentifier("composer.lockHint")
+                        HearthIcon(name: "ic_delete", size: 20)
+                            .foregroundStyle(slide == .discarding ? danger : .secondary)
+                    }
+                }
+                .frame(minHeight: side)
+                .accessibilityIdentifier("composer.recording")
             } else {
-                Button(action: attach) {
-                    HearthIcon(name: "ic_attach", size: 26).foregroundStyle(.secondary)
-                        .frame(width: side, height: side).contentShape(Rectangle())
+                ComposerField(text: $chat.draft, format: { mark, sel in chat.format(mark, selection: sel) })
+                    .frame(minHeight: side - 2)
+                Button { pick(.stickers, "") } label: {
+                    HearthIcon(name: "ic_sticker", size: 23).foregroundStyle(.secondary).frame(height: side).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Attach")
-                .accessibilityIdentifier("composer.attach")
-                field
+                .accessibilityLabel("Stickers and GIFs")
+                .accessibilityIdentifier("composer.stickers")
+                if chat.draft.isEmpty {
+                    Button(action: camera) {
+                        HearthIcon(name: "ic_camera", size: 23).foregroundStyle(.secondary).frame(height: side).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Camera")
+                    .accessibilityIdentifier("composer.camera")
+                }
             }
-            action
         }
+        .padding(.leading, 16)
+        .padding(.trailing, 12)
+        .frame(minHeight: side)
+        // Plain glass: the interactive kind takes the touch the field needs.
+        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: side / 2, style: .continuous))
     }
 
-    private var field: some View {
-        HStack(alignment: .bottom, spacing: 6) {
-            ComposerField(text: $chat.draft, format: { mark, sel in chat.format(mark, selection: sel) })
-                .frame(minHeight: side - 2)
-            Button { pick(.stickers, "") } label: {
-                HearthIcon(name: "ic_sticker", size: 24).foregroundStyle(.secondary)
-                    .frame(width: 34, height: side - 2).contentShape(Rectangle())
+    // MARK: Locked recording
+
+    /// Locked: Discard, the time with pause, and Send, in the bar's glass.
+    private var lockedBar: some View {
+        HStack(spacing: 10) {
+            Button { _ = recorder.stop(discard: true); unlock() } label: {
+                HearthIcon(name: "ic_delete", size: 22).foregroundStyle(danger).frame(width: side, height: side).contentShape(Circle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Stickers and GIFs")
-            .accessibilityIdentifier("composer.stickers")
-            if chat.draft.isEmpty {
-                Button(action: camera) {
-                    HearthIcon(name: "ic_camera", size: 23).foregroundStyle(.secondary)
-                        .frame(width: 30, height: side - 2).contentShape(Rectangle())
+            .glass(Circle())
+            .accessibilityLabel("Discard")
+            .accessibilityIdentifier("composer.discard")
+            HStack(spacing: 8) {
+                Circle().fill(recorder.paused ? Color.secondary : .red).frame(width: 9, height: 9)
+                TimelineView(.periodic(from: .now, by: 0.5)) { _ in
+                    Text(Durations.clock(seconds: Int(recorder.elapsed))).font(.body.monospacedDigit())
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Camera")
-                .accessibilityIdentifier("composer.camera")
-            }
-        }
-        .padding(.leading, 12)
-        .padding(.trailing, 6)
-        .background(TalkTheme.field, in: RoundedRectangle(cornerRadius: 19, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 19, style: .continuous).stroke(TalkTheme.fieldEdge, lineWidth: 0.7))
-    }
-
-    // MARK: Recording
-
-    /// Held: the clock and the slide's hint in the field's place.
-    private var recordingLine: some View {
-        HStack(spacing: 8) {
-            RecordingDot()
-            clock.accessibilityIdentifier("composer.recording")
-            Spacer(minLength: 4)
-            HStack(spacing: 4) {
-                HearthIcon(name: "ic_chevron_back", size: 16)
-                Text("Slide left to cancel").lineLimit(1)
-            }
-            .font(.subheadline)
-            .foregroundStyle(slide == .discarding ? TalkTheme.danger : .secondary)
-            .offset(x: slide == .discarding ? -12 : 0)
-            Spacer(minLength: 4)
-        }
-        .frame(minHeight: side)
-        .padding(.leading, 6)
-    }
-
-    /// The recording's time to the hundredth, as the mockups.
-    private var clock: some View {
-        TimelineView(.periodic(from: .now, by: 0.05)) { _ in
-            Text(Self.clock(recorder.elapsed)).font(.body.monospacedDigit())
-        }
-    }
-
-    static func clock(_ t: TimeInterval) -> String {
-        let s = Int(t), cs = Int((t - Double(s)) * 100)
-        return String(format: "%d:%02d,%02d", s / 60, s % 60, cs)
-    }
-
-    /// Locked: the clock and the live waveform over Discard, pause and Send.
-    private var lockedPanel: some View {
-        VStack(spacing: 10) {
-            HStack(spacing: 10) {
-                RecordingDot(still: recorder.paused)
-                clock
-                Spacer(minLength: 8)
-                LiveWave(levels: recorder.recent, colour: accent)
-            }
-            .padding(.horizontal, 14)
-            .frame(minHeight: side)
-            .background(TalkTheme.field.opacity(0.6), in: Capsule())
-            .accessibilityElement(children: .combine)
-            .accessibilityIdentifier("composer.locked")
-            HStack {
-                Button { _ = recorder.stop(discard: true); unlock() } label: {
-                    Label { Text("Discard") } icon: { HearthIcon(name: "ic_delete", size: 22) }
-                        .foregroundStyle(TalkTheme.danger)
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("composer.discard")
                 Spacer()
                 Button { recorder.togglePause() } label: {
-                    HearthIcon(name: recorder.paused ? "ic_mic" : "ic_pause", size: 20)
-                        .foregroundStyle(TalkTheme.danger)
-                        .frame(width: side, height: side)
-                        .overlay(Circle().stroke(TalkTheme.danger, lineWidth: 2))
+                    HearthIcon(name: recorder.paused ? "ic_mic" : "ic_pause", size: 20).frame(width: 36, height: side).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(recorder.paused ? "Go on recording" : "Pause")
                 .accessibilityIdentifier("composer.pause")
-                Spacer()
-                Button { sendRecording() } label: {
-                    HearthIcon(name: "ic_send", size: 20).foregroundStyle(.white)
-                        .frame(width: side, height: side).background(accent, in: Circle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Send")
-                .accessibilityIdentifier("composer.sendVoice")
             }
+            .padding(.leading, 16)
+            .padding(.trailing, 8)
+            .frame(minHeight: side)
+            .glassEffect(.regular, in: Capsule())
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("composer.locked")
+            Button { sendRecording() } label: {
+                HearthIcon(name: "ic_send", size: 20).foregroundStyle(.white)
+                    .frame(width: side, height: side).background(accent, in: Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Send")
+            .accessibilityIdentifier("composer.sendVoice")
         }
     }
 
-    /// The locked panel is done: the microphone's next press starts afresh
+    /// The locked bar is done: the microphone's next press starts afresh
     /// (the press that locked ended with its view, never told).
     private func unlock() {
         locked = false
@@ -190,11 +168,41 @@ struct ComposerBar: View {
 
     // MARK: Send or record
 
+    /// Send later: a few times, a custom one, the chat's scheduled messages.
+    @ViewBuilder private var laterMenu: some View {
+        Section("Send later") {
+            ForEach(Array(LaterPreset.presets(now: .now, calendar: chat.laterCalendar).enumerated()), id: \.offset) { _, p in
+                Button { Task { await chat.schedule(at: p.date) } } label: {
+                    Label(Self.label(p, zone: chat.zone), image: "ic_clock")
+                }
+                .accessibilityIdentifier("later.preset")
+            }
+            Button { chat.laterSheet = .custom } label: { Label("Custom time", image: "ic_calendar") }
+                .accessibilityIdentifier("later.custom")
+        }
+        if let n = chat.chat?.scheduled, n > 0 {
+            Button { chat.laterSheet = .list } label: { Label("Scheduled messages (\(n))", image: "ic_clock") }
+                .accessibilityIdentifier("later.list")
+        }
+    }
+
+    /// A menu time in the person's zone.
+    private static func label(_ p: LaterPreset, zone: TimeZone) -> String {
+        let time = p.date.formatted(Date.FormatStyle(date: .omitted, time: .shortened, timeZone: zone))
+        switch p {
+        case .today: return "Later today, \(time)"
+        case .tomorrow: return "Tomorrow, \(time)"
+        case .monday: return "\(p.date.formatted(Date.FormatStyle(timeZone: zone).weekday(.wide))), \(time)"
+        }
+    }
+
     @ViewBuilder private var action: some View {
         if chat.canSend && !recorder.recording {
             Button { send() } label: {
-                HearthIcon(name: "ic_send", size: 20).foregroundStyle(.white)
-                    .frame(width: side, height: side).background(accent, in: Circle())
+                HearthIcon(name: "ic_send", size: 20)
+                    .foregroundStyle(.white)
+                    .frame(width: side, height: side)
+                    .background(accent, in: Circle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Send")
@@ -202,37 +210,19 @@ struct ComposerBar: View {
             // Touch and hold: Send later.
             .contextMenu { if chat.editing == nil { laterMenu } }
         } else {
-            HearthIcon(name: recorder.recording ? "ic_mic_on" : "ic_mic", size: 24)
-                .foregroundStyle(recorder.recording ? Color.white : Color.secondary)
+            HearthIcon(name: recorder.recording ? "ic_mic_on" : "ic_mic", size: 22)
+                .foregroundStyle(recorder.recording ? Color.white : Color.primary)
                 .frame(width: side, height: side)
-                .background {
-                    if recorder.recording {
-                        Circle().fill(accent).frame(width: side * 2, height: side * 2)
-                            .background(Circle().fill(accent.opacity(0.25)).frame(width: side * 2.8, height: side * 2.8))
-                    }
-                }
-                .overlay(alignment: .bottom) {
-                    if recorder.recording { lockHint.offset(y: -side * 1.4) }
-                }
+                .background(recorder.recording ? AnyShapeStyle(accent) : AnyShapeStyle(Color.clear), in: Circle())
                 .contentShape(Circle())
+                .glass(Circle())
+                .scaleEffect(recorder.recording ? 1.25 : 1)
+                .animation(.spring(duration: 0.2), value: recorder.recording)
                 .gesture(hold)
                 .accessibilityLabel("Voice note")
+                .accessibilityHint("Hold to record")
                 .accessibilityIdentifier("composer.mic")
         }
-    }
-
-    /// Above the held microphone: slide up to lock.
-    private var lockHint: some View {
-        VStack(spacing: 6) {
-            HearthIcon(name: slide == .locked ? "ic_lock" : "ic_lock_open", size: 20)
-            HearthIcon(name: "ic_chevron_up", size: 16)
-        }
-        .foregroundStyle(.secondary)
-        .padding(.vertical, 10)
-        .frame(width: 40)
-        .background(TalkTheme.bar, in: Capsule())
-        .shadow(color: .black.opacity(0.12), radius: 4, y: 1)
-        .accessibilityIdentifier("composer.lockHint")
     }
 
     /// Sends the draft, or for `/xkcd` and words opens the picker's comics.
@@ -270,42 +260,14 @@ struct ComposerBar: View {
             }
     }
 
-    // MARK: Over the row
+    // MARK: Over the bar
 
-    /// Send later: a few times, a custom one, the chat's scheduled messages.
-    @ViewBuilder private var laterMenu: some View {
-        Section("Send later") {
-            ForEach(Array(LaterPreset.presets(now: .now, calendar: chat.laterCalendar).enumerated()), id: \.offset) { _, p in
-                Button { Task { await chat.schedule(at: p.date) } } label: {
-                    Label(Self.label(p, zone: chat.zone), image: "ic_clock")
-                }
-                .accessibilityIdentifier("later.preset")
-            }
-            Button { chat.laterSheet = .custom } label: { Label("Custom time", image: "ic_calendar") }
-                .accessibilityIdentifier("later.custom")
-        }
-        if let n = chat.chat?.scheduled, n > 0 {
-            Button { chat.laterSheet = .list } label: { Label("Scheduled messages (\(n))", image: "ic_clock") }
-                .accessibilityIdentifier("later.list")
-        }
-    }
-
-    /// A menu time in the person's zone.
-    private static func label(_ p: LaterPreset, zone: TimeZone) -> String {
-        let time = p.date.formatted(Date.FormatStyle(date: .omitted, time: .shortened, timeZone: zone))
-        switch p {
-        case .today: return "Later today, \(time)"
-        case .tomorrow: return "Tomorrow, \(time)"
-        case .monday: return "\(p.date.formatted(Date.FormatStyle(timeZone: zone).weekday(.wide))), \(time)"
-        }
-    }
-
-    /// A strip over the row: an icon, a title and a line, and its close.
-    private func strip(icon: String, title: String, line: String, close: String, id: String,
-                       _ dismiss: @escaping () -> Void) -> some View {
+    /// A strip over the bar: an icon or the quote's mark, a title and a
+    /// line, and its close.
+    private func strip<Mark: View>(@ViewBuilder mark: () -> Mark, title: String, line: String, close: String, id: String,
+                                   _ dismiss: @escaping () -> Void) -> some View {
         HStack(spacing: 10) {
-            HearthIcon(name: icon, size: 20).foregroundStyle(accent)
-            Rectangle().fill(accent).frame(width: 2, height: 34)
+            mark()
             VStack(alignment: .leading, spacing: 1) {
                 Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(accent).lineLimit(1)
                 Text(line).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
@@ -313,56 +275,29 @@ struct ComposerBar: View {
             Spacer()
             Button(action: dismiss) { HearthIcon(name: "ic_close", size: 18).frame(width: 32, height: 32).contentShape(Rectangle()) }
                 .buttonStyle(.plain)
-                .foregroundStyle(.secondary)
                 .accessibilityLabel(close)
                 .accessibilityIdentifier(id)
         }
         .padding(.horizontal, 14)
-        .padding(.top, 8)
+        .padding(.vertical, 8)
+        .glass(RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
 
+    /// Editing one's own message: what it said, and Cancel.
     private func editBar(_ message: ChatMessage) -> some View {
-        strip(icon: "ic_edit", title: "Edit message", line: message.summary, close: "Cancel edit", id: "composer.edit.cancel") {
-            chat.cancelEdit()
-        }
+        strip(mark: { HearthIcon(name: "ic_edit", size: 18).foregroundStyle(accent) }, title: "Edit message", line: message.summary,
+              close: "Cancel edit", id: "composer.edit.cancel") { chat.cancelEdit() }
     }
 
     private func replyBar(_ message: ChatMessage) -> some View {
-        strip(icon: "ic_reply", title: message.senderName, line: message.summary, close: "Cancel reply",
-              id: "composer.reply.cancel") { chat.cancelReply() }
+        strip(mark: { Capsule().fill(accent).frame(width: 3, height: 34) }, title: message.senderName, line: message.summary,
+              close: "Cancel reply", id: "composer.reply.cancel") { chat.cancelReply() }
     }
 
+    /// The preview of the draft's link, made by this device: sent with
+    /// the words unless closed.
     private func previewBar(_ card: LinkPreviewDraft) -> some View {
-        strip(icon: "ic_link", title: card.site.isEmpty ? card.title : card.site, line: card.title, close: "No preview",
-              id: "composer.preview.close") { chat.dismissPreview() }
-    }
-}
-
-/// The recording's red dot, breathing while it records.
-struct RecordingDot: View {
-    var still = false
-    @State private var dim = false
-
-    var body: some View {
-        Circle().fill(TalkTheme.danger).frame(width: 10, height: 10)
-            .opacity(dim && !still ? 0.3 : 1)
-            .onAppear { withAnimation(.easeInOut(duration: 0.7).repeatForever()) { dim = true } }
-            .accessibilityHidden(true)
-    }
-}
-
-/// The locked recording's waveform: the latest levels as bars.
-struct LiveWave: View {
-    let levels: [Double]
-    let colour: Color
-
-    var body: some View {
-        HStack(alignment: .center, spacing: 2) {
-            ForEach(Array(levels.suffix(32).enumerated()), id: \.offset) { _, v in
-                Capsule().fill(colour).frame(width: 2.5, height: 4 + 18 * v)
-            }
-        }
-        .frame(height: 24)
-        .accessibilityHidden(true)
+        strip(mark: { HearthIcon(name: "ic_link", size: 18).foregroundStyle(accent) }, title: card.site.isEmpty ? card.title : card.site,
+              line: card.title, close: "No preview", id: "composer.preview.close") { chat.dismissPreview() }
     }
 }

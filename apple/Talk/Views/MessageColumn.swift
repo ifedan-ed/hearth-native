@@ -51,6 +51,9 @@ struct MessageColumn<Row: View, Epoch: Equatable>: UIViewRepresentable {
     /// More messages before the first may be on Hearth.
     let hasOlder: Bool
     let loadOlder: () -> Void
+    /// A line to keep in view (the voice note playing): scrolled to when
+    /// it changes and is not fully shown.
+    var reveal: String? = nil
     /// A row, with everything it reads from the environment given to it
     /// (a cell's content does not inherit the chat's environment).
     @ViewBuilder let row: (ChatItem) -> Row
@@ -90,6 +93,7 @@ struct MessageColumn<Row: View, Epoch: Equatable>: UIViewRepresentable {
             if animated { UIView.animate(withDuration: 0.25) { view.layoutIfNeeded() } }
         }
         coordinator.show(items, epoch: epoch)
+        coordinator.reveal(reveal)
     }
 
     @MainActor
@@ -115,6 +119,20 @@ struct MessageColumn<Row: View, Epoch: Equatable>: UIViewRepresentable {
         /// asked for: one asking per page, and again after a new drag.
         private var askedAt = -1
         private static var cell: String { "row" }
+
+        /// The line last asked to be kept in view.
+        private var revealed: String?
+
+        /// Scrolls `id`'s line into view when it is newly asked for and not
+        /// fully on screen.
+        func reveal(_ id: String?) {
+            guard id != revealed else { return }
+            revealed = id
+            guard let id, let view, let at = order.firstIndex(of: id) else { return }
+            let path = IndexPath(item: at, section: 0)
+            if let cell = view.cellForItem(at: path), view.bounds.inset(by: view.contentInset).contains(cell.frame) { return }
+            view.scrollToItem(at: path, at: .centeredVertically, animated: true)
+        }
 
         func attach(_ view: ColumnView) {
             self.view = view

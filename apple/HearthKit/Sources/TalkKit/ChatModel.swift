@@ -3,6 +3,7 @@
 // or a swipe on a bubble does.
 
 import Foundation
+import HearthCore
 import HearthKit
 import Observation
 
@@ -441,6 +442,38 @@ public final class ChatModel {
         let (text, sel) = Drafts.apply(mark, to: draft, selection: selection)
         draft = text
         return sel
+    }
+
+    // MARK: Voice notes one after another (as WhatsApp plays them)
+
+    /// The voice note playing now (the chat keeps it in view).
+    public var playingVoice: String?
+
+    /// Whether this device has played a voice note (one's own count as played).
+    public func played(_ message: ChatMessage) -> Bool {
+        message.own || talk.voicePlayed(roomId: roomId, key: message.key)
+    }
+
+    /// A voice note started playing: marked played, kept in view.
+    public func voiceStarted(_ message: ChatMessage) {
+        playingVoice = message.key
+        if !message.own { talk.markVoicePlayed(roomId: roomId, key: message.key) }
+    }
+
+    /// Playing stopped (paused, or the queue ended).
+    public func voiceStopped() {
+        playingVoice = nil
+    }
+
+    /// The voice note to play after `message` (the core's rule: the next
+    /// message, if a voice note; never past one of another kind).
+    public func nextVoice(after message: ChatMessage) -> ChatMessage? {
+        let shown = items.compactMap { if case .message(let m) = $0 { m.message } else { nil } }
+        let order = shown.map { m -> TalkQueueItem in
+            if case .voice = m.body { TalkQueueItem(key: m.key, voice: true) } else { TalkQueueItem(key: m.key, voice: false) }
+        }
+        guard let key = talkNextVoice(order: order, current: message.key) else { return nil }
+        return shown.first { $0.key == key }
     }
 
     // MARK: Voice notes' words (on this device only)

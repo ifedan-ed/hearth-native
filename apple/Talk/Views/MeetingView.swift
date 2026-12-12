@@ -72,7 +72,7 @@ struct MeetingView: View {
                 TextField("Your name", text: $model.name)
                     .textContentType(.name)
                     .padding(14)
-                    .chrome(RoundedRectangle(cornerRadius: 14))
+                    .glass(RoundedRectangle(cornerRadius: 14))
                     .accessibilityIdentifier("meeting.name")
                 Button { Task { await model.continueAsGuest() } } label: { Text("Continue").frame(maxWidth: .infinity) }
                     .buttonStyle(.borderedProminent)
@@ -223,7 +223,7 @@ struct MeetingChat: View {
                     TextField("Message", text: $draft, axis: .vertical)
                         .lineLimit(1...4)
                         .padding(12)
-                        .chrome(Capsule())
+                        .glass(Capsule())
                         .accessibilityIdentifier("meeting.chat.field")
                     Button {
                         let text = draft

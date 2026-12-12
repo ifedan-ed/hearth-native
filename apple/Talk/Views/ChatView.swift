@@ -29,24 +29,42 @@ struct ChatView: View {
     @State private var deletingSelected = false
     /// A message's web link open in the browser inside Talk.
     @State private var browsing: BrowsedLink?
-    @Environment(\.joinMeeting) private var joinMeeting
-    @Environment(\.hearthOrigin) private var origin
     /// The picker sheet over the composer, at a tab and with words.
     @State private var picking: PickerModel?
+    /// The chat's one voice player: notes play one after another.
+    @State private var voicePlayer = VoicePlayer()
+    @Environment(\.joinMeeting) private var joinMeeting
+    @Environment(\.hearthOrigin) private var origin
+    /// How far the title's photo and capsule hang below the bar (ChatTitle;
+    /// fixed, as the title barely grows with the text).
+    static let titleOverhang: CGFloat = 52
 
     var body: some View {
         column
             .opensMessageLinks($browsing)
-            .background(ChatWallpaper())
-            // The solid bar above (the Telegram-style look: no glass).
-            .toolbarBackground(TalkTheme.bar, for: .navigationBar)
-            .toolbarBackgroundVisibility(.visible, for: .navigationBar)
+            .background(TalkTheme.ground.ignoresSafeArea())
+            // A soft wash of the ground under the floating top, so the photo,
+            // the name and the buttons read over any message behind them.
+            .overlay(alignment: .top) {
+                LinearGradient(colors: [TalkTheme.edge, TalkTheme.edge.opacity(0)], startPoint: .init(x: 0.5, y: 0.55), endPoint: .bottom)
+                    .frame(height: 150)
+                    .ignoresSafeArea(edges: .top)
+                    .allowsHitTesting(false)
+            }
             .safeAreaInset(edge: .top, spacing: 0) {
                 VStack(spacing: 0) {
                     if chat.finding != nil {
                         FindBar(chat: chat)
                     } else if !chat.pins.isEmpty {
                         PinnedBar(chat: chat)
+                    } else {
+                        // The first message starts below the title's photo
+                        // and capsule, not under them; scrolled, the
+                        // column still passes beneath.
+                        // (At the accessibility sizes the name's capsule
+                        // is two taller lines.)
+                        Color.clear.frame(height: Self.titleOverhang + (typeSize.isAccessibilitySize ? 34 : 0))
+                            .allowsHitTesting(false)
                     }
                 }
             }
@@ -92,7 +110,10 @@ struct ChatView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { toolbar }
             .task { await chat.opened() }
-            .onDisappear { app.closed(chat: chat.roomId) }
+            .onDisappear {
+                voicePlayer.pause()
+                app.closed(chat: chat.roomId)
+            }
             .sheet(item: $picking) { model in
                 PickerSheet(model: model) { picking = nil }
                     .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.medium, .large])
@@ -159,13 +180,14 @@ struct ChatView: View {
             let bubbleMax = min(geo.size.width * 0.8, 560)
             let opener = MessageLinks.action(origin: origin, joinMeeting: joinMeeting) { browsing = BrowsedLink(url: $0) }
             MessageColumn(items: chat.items, room: geo.safeAreaInsets, epoch: RowEpoch(bubbleMax: bubbleMax, colours: colours, typeSize: typeSize, selecting: chat.selected != nil),
-                          hasOlder: chat.hasOlder, loadOlder: { Task { await chat.loadOlder() } }) { item in
+                          hasOlder: chat.hasOlder, loadOlder: { Task { await chat.loadOlder() } }, reveal: chat.playingVoice) { item in
                 MessageRow(item: item, chat: chat, openMedia: { shown = $0 }, forward: { forwarding = $0 }, delete: { deleting = $0 },
                         openLink: { opener($0) })
                     .environment(app)
                     .environment(\.colours, colours)
                     .environment(\.bubbleMax, bubbleMax)
                     .environment(\.openURL, opener)
+                    .environment(\.voicePlayer, voicePlayer)
             }
             // Under the bars above and below (their room is the column's
             // inset), never beside it: on an iPad the chat list floats over
@@ -196,7 +218,7 @@ struct ChatView: View {
             }
         } else {
             ToolbarItem(placement: .principal) {
-                // The name and status open the chat's details.
+                // The photo and name open the chat's details.
                 // ChatTitle names itself (chat.title): an identifier here
                 // would hide it.
                 Button { showingDetails = true } label: { ChatTitle(chat: chat) }
@@ -214,15 +236,6 @@ struct ChatView: View {
                 Button { call(video: false) } label: { Label("Call", image: "ic_call") }
                     .accessibilityIdentifier("chat.call")
             }
-            ToolbarItem(placement: .topBarTrailing) {
-                Button { showingDetails = true } label: {
-                    if let c = chat.chat { ChatAvatar(chat: c, size: 36) }
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Details")
-                .accessibilityIdentifier("chat.avatar")
-            }
-            .sharedBackgroundVisibility(.hidden)
         }
     }
 
@@ -272,7 +285,8 @@ struct MessageRow: View {
                             MessageView(item: m, roomId: chat.roomId, quoted: chat.quoted(by: m.message), openMedia: openMedia,
                                         react: { chat.react(m.message, $0) }, words: chat.words[m.message.key],
                                         transcribing: chat.transcribing.contains(m.message.key),
-                                        transcribe: chat.canTranscribe(m.message) ? { Task { await chat.transcribe(m.message) } } : nil)
+                                        transcribe: chat.canTranscribe(m.message) ? { Task { await chat.transcribe(m.message) } } : nil,
+                                        chat: chat)
                         }
                         .contextMenu { menu(m.message, links: m.links) }
                         if m.message.replies > 0 { ThreadChip(message: m.message) { chat.thread = m.message } }
@@ -359,27 +373,37 @@ struct DayPill: View {
     }
 }
 
-/// The top centre (the Telegram-style look): the chat's name, and under it
-/// who is typing in the accent, else the status in grey.
+/// The top centre: the photo, and under it a glass pill with the name and
+/// the status in the accent.
 struct ChatTitle: View {
     let chat: ChatModel
     @Environment(\.colours) private var colours
 
     var body: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 4) {
-                Text(chat.chat?.name ?? "")
-                    .font(.headline)
-                    .lineLimit(1)
-                if chat.chat?.standard == true { StandardMark(size: 13) }
+        // The photo wholly above the name's capsule (B's order).
+        VStack(spacing: 2) {
+            if let c = chat.chat {
+                ChatAvatar(chat: c, size: 44)
             }
-            if let status = chat.status {
-                Text(status)
-                    .font(.caption)
-                    .foregroundStyle(chat.typingNames.isEmpty ? Color.secondary : Color(colours.accent))
-                    .lineLimit(1)
+            VStack(spacing: 0) {
+                HStack(spacing: 4) {
+                    Text(chat.chat?.name ?? "")
+                        .font(.footnote.weight(.semibold))
+                        .lineLimit(1)
+                    if chat.chat?.standard == true { StandardMark(size: 12) }
+                }
+                if let status = chat.status {
+                    Text(status)
+                        .font(.caption2.weight(.medium))
+                        .foregroundStyle(Color(colours.accent))
+                        .lineLimit(1)
+                }
             }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 4)
+            .glass(Capsule())
         }
+        .padding(.top, 14)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("chat.title")
     }
@@ -440,12 +464,16 @@ struct MediaViewer: View {
     }
 }
 
-/// The chat's pinned messages as a solid strip under its top: a bar in the
+/// The chat's pinned messages as a slim bar under its top: a bar in the
 /// accent, "Pinned" (or "Pinned 2 of 3" when there are several) over the
 /// shown one's first line, a pin at the end; a tap shows the next.
 struct PinnedBar: View {
     let chat: ChatModel
     @Environment(\.colours) private var colours
+    /// How far the title's photo and capsule reach below the bar. Fixed:
+    /// the title's text barely grows (a scaled gap left the bar mid-screen
+    /// at the largest size, EAS 6be379a2).
+    private let titleOverhang = ChatView.titleOverhang
 
     var body: some View {
         if let pin = chat.pins[safe: chat.pinShown] {
@@ -475,9 +503,12 @@ struct PinnedBar: View {
             // As the title above it: it grows to the largest ordinary size
             // only, so it never takes a third of the screen.
             .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-            // A solid strip under the bar (the Telegram-style look).
-            .background(TalkTheme.bar)
-            .overlay(alignment: .bottom) { Rectangle().fill(TalkTheme.hair).frame(height: 0.5) }
+            .glass(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .padding(.horizontal, 12)
+            // Clear of the photo and the name's capsule, which hang below
+            // the bar's own height (ChatTitle).
+            .padding(.top, titleOverhang)
+            .padding(.bottom, 4)
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("chat.pinned")
         }
@@ -506,7 +537,7 @@ struct SelectionBar: View {
         .labelStyle(.titleAndIcon)
         .padding(.horizontal, 24)
         .padding(.vertical, 14)
-        .chrome(Capsule())
+        .glass(Capsule())
         .padding(.horizontal, 16)
         .padding(.bottom, 8)
     }
@@ -558,7 +589,7 @@ struct FindBar: View {
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
-            .chrome(Capsule())
+            .glass(Capsule())
             .padding(.horizontal, 12)
             .padding(.top, 52)
             if !chat.found.isEmpty {
@@ -584,7 +615,7 @@ struct FindBar: View {
                 .scrollBounceBehavior(.basedOnSize)
                 .frame(maxHeight: 320)
                 .fixedSize(horizontal: false, vertical: true)
-                .chrome(RoundedRectangle(cornerRadius: 18))
+                .glass(RoundedRectangle(cornerRadius: 18))
                 .padding(.horizontal, 12)
                 .padding(.top, 6)
             }

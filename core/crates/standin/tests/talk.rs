@@ -461,6 +461,17 @@ async fn picker_stickers_gifs_and_transcripts() {
     assert_eq!(talk.transcript(room, sent.key.clone()), None);
     talk.keep_transcript(room, sent.key.clone(), "see you at ten".into()).unwrap();
     assert_eq!(talk.transcript(room, sent.key.clone()).as_deref(), Some("see you at ten"));
+    // Played marks stay on the device too.
+    assert!(!talk.voice_played(room, sent.key.clone()));
+    talk.mark_voice_played(room, sent.key.clone()).unwrap();
+    assert!(talk.voice_played(room, sent.key.clone()));
+    let order = vec![
+        TalkQueueItem { key: "a".into(), voice: true },
+        TalkQueueItem { key: "b".into(), voice: true },
+        TalkQueueItem { key: "c".into(), voice: false },
+    ];
+    assert_eq!(talk_next_voice(order.clone(), "a".into()).as_deref(), Some("b"));
+    assert_eq!(talk_next_voice(order, "b".into()), None);
     talk.stop();
 }
 

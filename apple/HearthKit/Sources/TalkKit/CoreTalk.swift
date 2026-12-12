@@ -125,6 +125,11 @@ public final class CoreTalk: TalkService, @unchecked Sendable {
     public func previewPicture(roomId: Int64, key: String) async throws -> URL {
         URL(fileURLWithPath: try await talk.previewPicture(roomId: roomId, key: key))
     }
+    public func voicePlayed(roomId: Int64, key: String) -> Bool { talk.voicePlayed(roomId: roomId, key: key) }
+    public func markVoicePlayed(roomId: Int64, key: String) {
+        // A mark that could not be written shows the note as not played.
+        try? talk.markVoicePlayed(roomId: roomId, key: key)
+    }
     public func transcript(roomId: Int64, key: String) -> String? { talk.transcript(roomId: roomId, key: key) }
     public func keepTranscript(roomId: Int64, key: String, text: String) {
         // The cache is the transcript's only home: a failed write leaves

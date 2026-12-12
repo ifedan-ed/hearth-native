@@ -131,6 +131,10 @@ fun ChatScreen(
     val player = remember { VoicePlayer() }
     val recorder = remember { VoiceRecorder(context) }
     val playing by player.playing.collectAsState()
+    // The chat's voice notes, one after another (VoiceRun).
+    val voiceRun = remember(model) {
+        com.danvics.hearth.talk.platform.VoiceRun(player, scope, model::attachment, model::voiceStarted, model::voiceStopped, model::nextVoice)
+    }
     // The message held, with its links (its sheet's Open, Copy and Share).
     var acting by remember { mutableStateOf<ChatItem.Bubble?>(null) }
     // The header's and the bottom bar's heights as laid out: the column
@@ -156,7 +160,7 @@ fun ChatScreen(
             onLongPress = { acting = it },
             onReply = model::replyTo,
             onView = model::view,
-            onPlay = { m -> scope.launch { runCatching { player.toggle(scope, m.key, model.attachment(m)) } } },
+            onPlay = { m -> voiceRun.tap(m) },
             onRetry = model::retry,
             onReact = model::react,
             picture = { m -> runCatching { model.attachment(m) }.getOrNull() },
@@ -188,6 +192,12 @@ fun ChatScreen(
                 countWas = count
             }
     }
+    // The voice note playing stays in view (a run moves down the chat).
+    LaunchedEffect(ui.playingVoice) {
+        val key = ui.playingVoice ?: return@LaunchedEffect
+        val i = ui.items.asReversed().indexOfFirst { it.id == key }
+        if (i >= 0 && list.layoutInfo.visibleItemsInfo.none { it.index == i }) list.animateScrollToItem(i)
+    }
     val newestItem = ui.items.lastOrNull()
     LaunchedEffect(newestItem?.id) {
         val ownSend = (newestItem as? ChatItem.Bubble)?.message?.own == true
@@ -206,10 +216,9 @@ fun ChatScreen(
     // comfortable line on a tablet).
     var columnPx by remember { mutableIntStateOf(0) }
     val bubbleMax = with(density) { if (columnPx == 0) 300.dp else minOf(columnPx * 0.8f, 560.dp.toPx()).toDp() }
-    Box(Modifier.fillMaxSize().onSizeChanged { columnPx = it.width }.testTag("chat")) {
-        ChatWallpaper(Modifier.fillMaxSize())
+    Box(Modifier.fillMaxSize().background(c.ground).onSizeChanged { columnPx = it.width }.testTag("chat")) {
         val reversed = remember(ui.items) { ui.items.asReversed() }
-        val voiceWords = remember(ui.words, ui.transcribing) { VoiceWords(ui.words, ui.transcribing, model::canTranscribe) }
+        val voiceWords = remember(ui.words, ui.transcribing, ui.played) { VoiceWords(ui.words, ui.transcribing, model::canTranscribe, model::voicePlayed) }
         androidx.compose.runtime.CompositionLocalProvider(LocalBubbleMax provides bubbleMax, LocalVoiceWords provides voiceWords) {
         LazyColumn(
             Modifier.fillMaxSize().imePadding().testTag("messages"),
@@ -245,13 +254,14 @@ fun ChatScreen(
                     model.nextPin()
                 }
             }
+            if (selected == null && ui.finding == null) TopFade()
         }
         // Measured inside the bars' and the keyboard's padding: the bar alone.
         // The column fades into the ground behind the floating composer and
         // is hidden under the system's bar below it.
         Column(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                .background(c.bar)
+                .background(androidx.compose.ui.graphics.Brush.verticalGradient(0f to c.ground.copy(alpha = 0f), 0.5f to c.ground))
                 .navigationBarsPadding().imePadding().onSizeChanged { barPx = it.height },
         ) {
             ui.editing?.let { EditBar(it, model::cancelEdit) }
@@ -360,7 +370,7 @@ fun ChatScreen(
 private fun FindBar(query: String, onQuery: (String?) -> Unit) {
     val c = talkColours
     BackHandler { onQuery(null) }
-    Column(Modifier.fillMaxWidth().background(c.bar).testTag("find-bar")) {
+    Column(Modifier.fillMaxWidth().background(c.header).testTag("find-bar")) {
         Spacer(Modifier.windowInsetsTopHeight(WindowInsets.statusBars))
         Row(Modifier.fillMaxWidth().height(72.dp).padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(painterResource(R.drawable.ic_search), null, tint = c.muted)
@@ -397,7 +407,7 @@ private fun FoundList(found: List<Message>, onPick: (Message) -> Unit) {
 @Composable
 private fun SelectionBar(count: Int, onClose: () -> Unit, onCopy: () -> Unit, onForward: () -> Unit, onDelete: () -> Unit) {
     val c = talkColours
-    Column(Modifier.fillMaxWidth().background(c.bar).testTag("selection")) {
+    Column(Modifier.fillMaxWidth().background(c.header).testTag("selection")) {
         Spacer(Modifier.windowInsetsTopHeight(WindowInsets.statusBars))
         Row(Modifier.fillMaxWidth().height(72.dp).padding(start = 4.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onClose, modifier = Modifier.testTag("selection-close")) {
@@ -441,7 +451,7 @@ private fun PinnedBar(pins: List<com.danvics.hearth.talk.model.Pinned>, shown: I
     val p = pins.getOrNull(shown) ?: return
     Row(
         // Grows with the text size (two lines at font scale 2 need more than 44 dp).
-        Modifier.fillMaxWidth().heightIn(min = 44.dp).background(c.bar).clickable(onClick = onTap)
+        Modifier.fillMaxWidth().heightIn(min = 44.dp).background(c.header).clickable(onClick = onTap)
             .padding(horizontal = 16.dp, vertical = 4.dp).testTag("pinned-bar"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -499,19 +509,19 @@ private fun statusBarHeight() = with(androidx.compose.ui.platform.LocalDensity.c
 @Composable
 private fun navBarHeight() = with(androidx.compose.ui.platform.LocalDensity.current) { WindowInsets.navigationBars.getBottom(this).toDp() }
 
-/** The chat's header over the column (solid: the accent in light, the bar
- *  in dark): back, photo, name and presence, find, video, call. */
+/** The chat's header over the column: back, photo, name and presence, video, call. */
 @Composable
 private fun Header(ui: ChatUi, pictures: Pictures, showBack: Boolean, onBack: () -> Unit, onCall: (Boolean) -> Unit, onDetails: () -> Unit, onFind: () -> Unit) {
     val c = talkColours
     val room = ui.room ?: return
+    // Solid; TopFade follows the last of the top bars.
     Column(Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().background(c.header)) {
             Spacer(Modifier.windowInsetsTopHeight(WindowInsets.statusBars))
             Row(Modifier.fillMaxWidth().height(72.dp).padding(start = 4.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (showBack) {
                     IconButton(onClick = onBack, modifier = Modifier.testTag("back")) {
-                        Icon(painterResource(R.drawable.ic_arrow_back), stringResource(com.danvics.hearth.shared.R.string.back), tint = c.onHeader)
+                        Icon(painterResource(R.drawable.ic_arrow_back), stringResource(com.danvics.hearth.shared.R.string.back), tint = c.text)
                     }
                 } else Spacer(Modifier.width(12.dp))
                 // The photo and name open the chat's details: a tap, and the
@@ -529,7 +539,7 @@ private fun Header(ui: ChatUi, pictures: Pictures, showBack: Boolean, onBack: ()
                 Column(Modifier.weight(1f).padding(start = 14.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            room.name, fontSize = 18.sp, fontWeight = FontWeight.Medium, color = c.onHeader, maxLines = 1,
+                            room.name, fontSize = 18.sp, fontWeight = FontWeight.Medium, color = c.text, maxLines = 1,
                             overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
                         )
                         if (room.standard) {
@@ -538,24 +548,31 @@ private fun Header(ui: ChatUi, pictures: Pictures, showBack: Boolean, onBack: ()
                         }
                     }
                     presenceText(ui.presence)?.let {
-                        // Who is typing stands out; online and a group's size are quieter.
-                        val typing = ui.presence is Presence.Typing
-                        Text(it, fontSize = 13.5.sp, fontWeight = FontWeight.Medium, color = if (typing) c.onHeader else c.onHeaderMuted, maxLines = 1, modifier = Modifier.testTag("presence"))
+                        Text(it, fontSize = 13.5.sp, fontWeight = FontWeight.Medium, color = c.accent, maxLines = 1, modifier = Modifier.testTag("presence"))
                     }
                 }
                 }
                 IconButton(onClick = onFind, modifier = Modifier.testTag("find")) {
-                    Icon(painterResource(R.drawable.ic_search), stringResource(R.string.find_in_chat), tint = c.onHeader)
+                    Icon(painterResource(R.drawable.ic_search), stringResource(R.string.find_in_chat), tint = c.text)
                 }
                 IconButton(onClick = { onCall(true) }, modifier = Modifier.testTag("video-call")) {
-                    Icon(painterResource(R.drawable.ic_video), stringResource(R.string.video_call), tint = c.onHeader)
+                    Icon(painterResource(R.drawable.ic_video), stringResource(R.string.video_call), tint = c.text)
                 }
                 IconButton(onClick = { onCall(false) }, modifier = Modifier.testTag("voice-call")) {
-                    Icon(painterResource(R.drawable.ic_call), stringResource(R.string.voice_call), tint = c.onHeader)
+                    Icon(painterResource(R.drawable.ic_call), stringResource(R.string.voice_call), tint = c.text)
                 }
             }
         }
     }
+}
+
+/** Under the bars at the top (the header, and the pinned bar when there is
+ *  one): a short fade, so the column slips under them softly (the mockups'
+ *  mask) rather than showing through, with no gap between the two bars. */
+@Composable
+private fun TopFade() {
+    val c = talkColours
+    Box(Modifier.fillMaxWidth().height(24.dp).background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(c.header, c.header.copy(alpha = 0f)))))
 }
 
 @Composable

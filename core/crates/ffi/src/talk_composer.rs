@@ -7,7 +7,7 @@
 //! in the account's cache, never sent).
 
 use super::{CoreError, Talk, TalkMessage};
-use hearth_core_talk::{compose, payload, preview, stickers};
+use hearth_core_talk::{compose, listening, payload, preview, stickers};
 use std::sync::Arc;
 
 /// A sticker in the picker.
@@ -272,6 +272,23 @@ pub fn talk_pasted_markdown(text: String, html: String) -> Option<String> {
     compose::pasted_markdown(&text, &html)
 }
 
+/// A message of a chat as the voice queue reads it.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct TalkQueueItem {
+    /// The message's key.
+    pub key: String,
+    /// It is a voice note.
+    pub voice: bool,
+}
+
+/// The voice note to play after `current` (listening.rs): the next
+/// message in `order` (oldest first) when it is a voice note, else none.
+#[uniffi::export]
+pub fn talk_next_voice(order: Vec<TalkQueueItem>, current: String) -> Option<String> {
+    let order: Vec<(String, bool)> = order.into_iter().map(|i| (i.key, i.voice)).collect();
+    listening::next_voice(&order, &current)
+}
+
 /// The platform's names of an emoji (Unicode's), for the picker's search
 /// in words ("heart"): the apps' own tables, asked per sticker.
 #[uniffi::export(with_foreign)]
@@ -363,6 +380,16 @@ impl Talk {
     /// A message's preview picture as a file (from the chat's sealed copy).
     pub async fn preview_picture(&self, room_id: i64, key: String) -> Result<String, CoreError> {
         self.check(self.inner.preview_picture(room_id, &key).await)
+    }
+
+    /// Whether this device has played the voice note.
+    pub fn voice_played(&self, room_id: i64, key: String) -> bool {
+        self.inner.voice_played(room_id, &key)
+    }
+
+    /// Marks a voice note played on this device.
+    pub fn mark_voice_played(&self, room_id: i64, key: String) -> Result<(), CoreError> {
+        self.check(self.inner.mark_voice_played(room_id, &key))
     }
 
     /// A voice note's words as this device recognised them, if it did.

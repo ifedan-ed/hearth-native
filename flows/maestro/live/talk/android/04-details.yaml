@@ -122,7 +122,7 @@ appId: com.danvics.hearth.talk
 - waitForAnimationToEnd
 - takeScreenshot: 10-pinned-to-top
 - longPressOn:
-    id: "row:${NAME_B}"
+    id: "pinned:${NAME_B}"
 - tapOn: "Unpin"
 - runScript:
     file: ../../api.js

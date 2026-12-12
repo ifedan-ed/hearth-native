@@ -23,7 +23,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -86,9 +85,7 @@ fun CallScreen(model: CallModel, video: CallVideo, pictureKey: String?, picture:
     val ringback = remember { Ringback() }
     LaunchedEffect(ui.ringing) { ringback.set(ui.ringing) }
     androidx.compose.runtime.DisposableEffect(Unit) { onDispose { ringback.set(false) } }
-    // The Telegram-style call: a deep blue ground under the picture.
-    val ground = Brush.verticalGradient(listOf(Color(0xFF1C78B3), Color(0xFF0D3D66)))
-    Box(Modifier.fillMaxSize().background(ground).testTag("call").semantics { stateDescription = if (ui.ringing) "ringing" else "" }) {
+    Box(Modifier.fillMaxSize().background(Color(0xFF101214)).testTag("call").semantics { stateDescription = if (ui.ringing) "ringing" else "" }) {
         if (ui.people.size >= 2) {
             if (!boardShown) {
                 // Under the self view when the camera is on, so it covers no one,
@@ -99,10 +96,7 @@ fun CallScreen(model: CallModel, video: CallVideo, pictureKey: String?, picture:
         } else if (remote && ui.video) {
             video.Remote(Modifier.fillMaxSize())
         } else {
-            Box(Modifier.align(Alignment.Center), contentAlignment = Alignment.Center) {
-                if (ui.ringing) RingWaves()
-                Avatar(ui.name, 160.dp, pictureKey, picture)
-            }
+            Avatar(ui.name, 160.dp, pictureKey, picture, Modifier.align(Alignment.Center))
         }
         // The shades that keep the white words and controls readable.
         Box(Modifier.fillMaxWidth().height(200.dp).background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.45f), Color.Transparent))))
@@ -275,16 +269,3 @@ private fun Control(icon: Int, label: Int, on: Boolean, tag: String, onClick: ()
     }
 }
 
-/** Rings going out from the picture while the call rings. */
-@Composable
-private fun RingWaves() {
-    val t = androidx.compose.animation.core.rememberInfiniteTransition(label = "rings")
-    val f by t.animateFloat(0f, 1f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween<Float>(2400)), label = "ring")
-    androidx.compose.foundation.Canvas(Modifier.size(340.dp)) {
-        for (i in 0 until 3) {
-            val p = (f + i / 3f) % 1f
-            drawCircle(Color.White.copy(alpha = 0.35f * (1 - p)), radius = (80.dp.toPx()) * (1 + p * 1.1f),
-                style = androidx.compose.ui.graphics.drawscope.Stroke(1.5.dp.toPx()))
-        }
-    }
-}

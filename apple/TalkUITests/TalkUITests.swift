@@ -32,7 +32,7 @@ final class TalkUITests: XCTestCase {
         type("signin.login", "demo")
         type("signin.password", "demo")
         tap("signin.submit")
-        wait("chat.Ada Okafor")
+        wait("pinned.Ada")
         Thread.sleep(forTimeInterval: 1)
         shot("list", "01-chats")
         // A row's swipe: Mute (and Read when unread).
@@ -126,7 +126,7 @@ final class TalkUITests: XCTestCase {
         type("signin.login", "demo")
         type("signin.password", "demo")
         tap("signin.submit")
-        wait("chat.Ada Okafor")
+        wait("pinned.Ada")
         let row = element("chat.Weekend trip")
         reveal(row, in: app)
         shot("bubbles", "00-list")
@@ -196,7 +196,7 @@ final class TalkUITests: XCTestCase {
         type("signin.login", "demo")
         type("signin.password", "demo")
         tap("signin.submit")
-        wait("chat.Ada Okafor")
+        wait("pinned.Ada")
         let row = element("chat.Kemi Alabi")
         reveal(row, in: app)
         let tapped = Date()
@@ -238,7 +238,7 @@ final class TalkUITests: XCTestCase {
         type("signin.login", "demo")
         type("signin.password", "demo")
         tap("signin.submit")
-        tap("chat.Design team")
+        tap("pinned.Design")
         wait("composer.field")
         Thread.sleep(forTimeInterval: 1)
         shot("links", "01-newest")
@@ -397,8 +397,7 @@ final class TalkUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Mute"].firstMatch.exists, "Mute is not in the chat's menu")
         shot("hold", "08-chat-menu")
         app.buttons["Pin"].firstMatch.tap()
-        // Pinned: the row moves up among the pinned and shows the pin.
-        XCTAssertTrue(eventually(timeout: 10) { (self.element("chat.Grace Bello").value as? String)?.contains("Pinned") == true }, "Grace's row is pinned")
+        wait("pinned.Grace")
     }
 
     /// A chat's details (Mute, the members, the media) and Find in chat.
@@ -600,6 +599,27 @@ final class TalkUITests: XCTestCase {
         shot("voice", "02-transcript")
     }
 
+    /// Voice notes back to back play one after another (Grace's two): the
+    /// first played, the second follows by itself; each loses its unplayed
+    /// dot as it starts.
+    func testVoiceRun() throws {
+        launch(reset: true)
+        wait("signin.login")
+        type("signin.login", "demo")
+        type("signin.password", "demo")
+        tap("signin.submit")
+        tap("chat.Grace Bello")
+        wait("voice.unplayed.c9a")
+        XCTAssertTrue(element("voice.unplayed.c9").exists, "both unplayed")
+        shot("voice", "03-run-unplayed")
+        let first = element("message.c9a").buttons["voice.play"]
+        XCTAssertTrue(first.waitForExistence(timeout: 10))
+        first.tap()
+        XCTAssertTrue(element("voice.unplayed.c9a").waitForNonExistence(timeout: 5), "the first marked played")
+        XCTAssertTrue(element("voice.unplayed.c9").waitForNonExistence(timeout: 15), "the second played on by itself")
+        shot("voice", "04-run-played")
+    }
+
     /// A call started here rings until the other side answers: Calling,
     /// the ringback playing; once answered, the clock and no tone.
     func testRingback() throws {
@@ -608,7 +628,7 @@ final class TalkUITests: XCTestCase {
         type("signin.login", "demo")
         type("signin.password", "demo")
         tap("signin.submit")
-        tap("chat.Ada Okafor")
+        tap("pinned.Ada")
         wait("composer.field")
         tap("chat.call")
         wait("call.end")
@@ -630,7 +650,7 @@ final class TalkUITests: XCTestCase {
         type("signin.login", "demo")
         type("signin.password", "demo")
         tap("signin.submit")
-        tap("chat.Family")
+        tap("pinned.Family")
         wait("composer.field")
         tap("chat.video")
         wait("call.grid")
@@ -656,7 +676,7 @@ final class TalkUITests: XCTestCase {
         type("signin.login", "demo")
         type("signin.password", "demo")
         tap("signin.submit")
-        tap("chat.Family")
+        tap("pinned.Family")
         wait("composer.field")
         tap("chat.call")
         wait("call.end")
@@ -1009,7 +1029,7 @@ final class TalkUITests: XCTestCase {
         type("signin.login", "demo")
         type("signin.password", "demo")
         tap("signin.submit")
-        tap("chat.Ada Okafor")
+        tap("pinned.Ada")
         wait("composer.field")
         Thread.sleep(forTimeInterval: 1)
     }

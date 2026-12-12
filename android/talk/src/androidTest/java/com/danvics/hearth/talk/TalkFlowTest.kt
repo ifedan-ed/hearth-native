@@ -6,7 +6,6 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasStateDescription
-import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
@@ -43,8 +42,8 @@ class TalkFlowTest {
     @Test
     fun breakoutAndBoard() {
         Shots.samples(breakout = 2).use { Shots.guard("breakoutAndBoard") {
-            compose.until("row:Family")
-            compose.onNodeWithTag("row:Family").performClick()
+            compose.until("pinned:Family")
+            compose.onNodeWithTag("pinned:Family").performClick()
             compose.until("voice-call")
             compose.onNodeWithTag("voice-call").performClick()
             compose.until("call")
@@ -78,7 +77,7 @@ class TalkFlowTest {
             compose.onNodeWithTag("swipe-mute:Grace Bello").performClick()
 
             // The chat with Ada (pinned).
-            compose.onNodeWithTag("row:Ada Okafor").performClick()
+            compose.onNodeWithTag("pinned:Ada Okafor").performClick()
             compose.until("chat")
             compose.until("presence")
             // The chat's own column settled (on a phone the list has gone).
@@ -94,7 +93,7 @@ class TalkFlowTest {
             compose.waitUntilAtLeastOneExists(hasText("On my way"), 5_000)
 
             // A long press: reactions, Reply, Copy, Forward, Delete.
-            compose.onNode(hasText("On my way") and hasAnyAncestor(hasTestTag("messages"))).performTouchInput { longClick() }
+            compose.onNode(hasText("On my way")).performTouchInput { longClick() }
             compose.until("actions")
             Shots.shot("chat-actions")
             compose.onNodeWithTag("react:👍").performClick()
@@ -169,8 +168,8 @@ class TalkFlowTest {
     @Test
     fun groupCallGrid() {
         Shots.samples().use { Shots.guard("groupCallGrid") {
-            compose.until("row:Family")
-            compose.onNodeWithTag("row:Family").performClick()
+            compose.until("pinned:Family")
+            compose.onNodeWithTag("pinned:Family").performClick()
             compose.until("chat")
             compose.onNodeWithTag("video-call").performClick()
             compose.until("call-grid")

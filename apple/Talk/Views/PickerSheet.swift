@@ -38,7 +38,7 @@ struct PickerSheet: View {
             .padding(.vertical, 8)
             .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             if let error = model.error {
-                Text(error).font(.footnote).foregroundStyle(TalkTheme.danger).accessibilityIdentifier("picker.error")
+                Text(error).font(.footnote).foregroundStyle(Color(colours.danger)).accessibilityIdentifier("picker.error")
             }
             ScrollView {
                 switch model.tab {

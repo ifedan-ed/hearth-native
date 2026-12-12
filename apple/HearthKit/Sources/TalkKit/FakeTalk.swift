@@ -548,6 +548,14 @@ public final class FakeTalk: TalkService, @unchecked Sendable {
         return url
     }
 
+    private var played: Set<String> = []
+    public func voicePlayed(roomId: Int64, key: String) -> Bool {
+        lock.withLock { played.contains("\(roomId)/\(key)") }
+    }
+    public func markVoicePlayed(roomId: Int64, key: String) {
+        lock.withLock { _ = played.insert("\(roomId)/\(key)") }
+    }
+
     public func transcript(roomId: Int64, key: String) -> String? {
         lock.withLock { transcripts["\(roomId)/\(key)"] }
     }
@@ -758,6 +766,12 @@ struct Samples {
             default: .text(last.text)
             }
             messages[chat.id] = [msg("c\(chat.id)", 1, chat.id, from: from, chat.lastAtMs, body, status: last.status)]
+        }
+        // Grace's two voice notes back to back: a run that plays on.
+        if let last = messages[9]?.first {
+            messages[9] = [msg("c9a", 1, 9, from: person(12), last.sentAtMs - 60_000,
+                               .voice(voice, durationMs: 2_000, waveform: Self.waveform(seed: 5))),
+                           msg("c9", 2, 9, from: person(12), last.sentAtMs, last.body)]
         }
         // The Design team's chat also holds links as people send them (a
         // short one, a tracking link of over 300 characters, one inside a

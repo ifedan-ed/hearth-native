@@ -247,6 +247,11 @@ class SampleTalk(
         return card
     }
     override suspend fun previewPicture(roomId: Long, key: String) = files("scene_mountains") ?: error("no sample")
+    private val played = HashSet<String>()
+    override fun voicePlayed(roomId: Long, key: String) = "$roomId/$key" in played
+    override fun markVoicePlayed(roomId: Long, key: String) {
+        played += "$roomId/$key"
+    }
     override fun transcript(roomId: Long, key: String) = transcripts["$roomId/$key"]
     override fun keepTranscript(roomId: Long, key: String, text: String) {
         transcripts["$roomId/$key"] = text
@@ -488,6 +493,15 @@ class SampleTalk(
                 preview = LinkCard("https://en.wikipedia.org/wiki/Kinder_Scout", "Kinder Scout",
                     "The Peak District's highest point, 636 m, a moorland plateau.", "Wikipedia", hasPicture = true)),
         ))
+        // Grace's two voice notes back to back: a run that plays on.
+        messages[4] = mutableListOf(
+            Message("grace-1", 1, 4, PEOPLE[1].userId, PEOPLE[1].name, false, false, at(today, 8, 54),
+                Body.Voice(Media("audio/mp4", "voice.m4a", 0, 0, 0), 2_000, WAVEFORM), null, emptyList(), Status.Read, false, false),
+            Message("grace-2", 2, 4, PEOPLE[1].userId, PEOPLE[1].name, false, false, at(today, 8, 55),
+                Body.Voice(Media("audio/mp4", "voice.m4a", 0, 0, 0), 2_000, WAVEFORM), null, emptyList(), Status.Read, false, false),
+        )
+        attachments["grace-1"] = "voice_sample.wav"
+        attachments["grace-2"] = "voice_sample.wav"
         attachments["ada-103"] = "scene_sunset"
         attachments["ada-105"] = "voice_sample.wav"
         attachments["ada-106"] = "sticker_sun"

@@ -159,4 +159,21 @@ class ComposerTest {
         val out = r.feed(second.copyOfRange(0, 24_000), 48_000).size + r.feed(second.copyOfRange(24_000, 48_000), 48_000).size
         assertTrue("$out bytes", out / 2 in 15_990..16_000)
     }
+
+    @Test fun back_to_back_notes_play_on_until_another_kind() {
+        val talk = Samples.talk()
+        val grace = ChatModel(talk, Samples.times, 4)
+        val notes = talk.messages(4, null, 10)
+        assertEquals(listOf("grace-1", "grace-2"), notes.map { it.key })
+        assertEquals("grace-2", grace.nextVoice(notes[0])?.key)
+        assertNull("the end of the chat", grace.nextVoice(notes[1]))
+        val adaChat = ChatModel(talk, Samples.times, ada)
+        val voice = talk.messages(ada, null, 100).first { it.body is Body.Voice }
+        assertNull("a sticker follows: the run stops", adaChat.nextVoice(voice))
+        assertFalse(grace.voicePlayed(notes[0]))
+        grace.voiceStarted(notes[0])
+        assertTrue(grace.voicePlayed(notes[0]))
+        assertEquals("grace-1", grace.ui.value.playingVoice)
+        assertTrue("kept", ChatModel(talk, Samples.times, 4).voicePlayed(notes[0]))
+    }
 }

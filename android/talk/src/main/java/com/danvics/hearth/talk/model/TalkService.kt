@@ -84,6 +84,10 @@ interface TalkService {
     /** A message's preview picture (from the chat's sealed copy). */
     suspend fun previewPicture(roomId: Long, key: String): String
 
+    // Voice notes played on this device (their marks), for the run of notes.
+    fun voicePlayed(roomId: Long, key: String): Boolean
+    fun markVoicePlayed(roomId: Long, key: String)
+
     // Voice notes' words: recognised on this device, kept in its cache, never sent.
     fun transcript(roomId: Long, key: String): String?
     fun keepTranscript(roomId: Long, key: String, text: String)

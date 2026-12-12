@@ -353,43 +353,29 @@ section 1). Its screens began as direction B of three mockups (Maintainer,
 its bubbles amateur and asked for a chat built the way the mature
 messengers build theirs (Telegram's was the example): the section
 "Bubbles" below is that chat, and is written so the web's Talk can
-follow it.
+follow it. It is Hearth's own look: its tokens, a plain ground, no
+wallpaper, no one else's colours or icons.
 
-On 2026-12-12 Maintainer approved a Telegram-style look for Talk 13
-(mockups in the coordination folder, talk-telegram-mockups; six
-choices): a wallpaper behind the chat; one's own bubbles solid in the
-accent with white words; runs grouped, the tail on the last bubble only
-and the name once per run; solid bars above and below (no glass in the
-chat); stickers and GIFs drawn large with no bubble, a forwarded line,
-link preview cards inside the bubble, a voice note's waveform with its
-transcription under it; the recording and locked-recording panels, the
-picker sheet (Stickers, GIFs, xkcd) and a call screen with the ringback.
-It replaces the plain ground and the "no wallpaper, no link cards" rule
-that stood here before. Icons stay Fluent's; the colours the accent's.
-
-The wallpaper: the ground (#d6e6e9 light, #0d171f dark) with four soft
-washes of colour (#d8ecf3, #cfe7de, #e6ead3, #cddff0; dark #13283a,
-#11292a, #1a2133) and a fixed scatter of small Fluent line doodles
-(home, heart, star, sun, moon, cloud, book, leaf, fire, mail, music) at
-13 to 16% (light) or 7.5% (dark), one per 78 pt tile, the same on both
-platforms (ChatWallpaper).
+Talk departs from the rules above in one place, on purpose: the
+iPhone's top buttons are round floating glass buttons (Liquid Glass)
+over the content rather than a bar. (The gradients of direction B, on
+the ground and on one's own bubbles, are gone.)
 
 Colours (light / dark; the accent follows the account's primary colour
 as everywhere, the values below are Hearth's blue):
 
 | Role | Light | Dark |
 | --- | --- | --- |
-| Chat ground | the wallpaper (above) | the wallpaper (above) |
-| Bars above and below | solid #f7f7f7 (Android: the header the accent with white words, the composer #ffffff) | #1c1c1d (Android #1c2732) |
-| Own bubble | the accent, solid, text white, time white at 78% | the accent 30 to 35% black, text white |
-| Other's bubble | #ffffff, text #1a1a1a | #262628 (Android #1f2c38), text white |
-| A member's name at a run's head | one colour per person: #d0620f, #2f8a3d, #8a4fc8, #1f7ab8 | #f2994a, #6fcf7a, #c39bf2, #5cb3e3 |
+| Chat ground | #f5f5f5 (the fill; Android #f2f4f6) | #141414 (the page; Android #111416) |
+| Own bubble | the accent, 82% white (#d1e6f1 for Hearth's blue), text the page's text | the dark accent, 45% black (#195474), text white |
+| Other's bubble | the surface: #ffffff, text the page's text | #292929 (Android #272a2d), text white |
 | Time in a bubble | the bubble's text at 58% (own), 50% (others') | the same |
 | Ticks | sent: the time's colour; read: the accent | read: white |
+| A member's name at a run's head (groups) | their initials' own colour (the table's last row) | the same |
 | Quote and card inside a bubble | the bar and the name in the accent, on a wash of the accent at 12% | the bar and name in white on one's own bubble (the accent on others'), on a wash of the same at 12% |
 | Code inside a bubble | a wash: black at 6 to 7% | white at 6 to 7% |
 | Hairlines in a bubble (a rule, a table) | black at 16% | white at 16% |
-| Day's pill, a sticker's or GIF's time | #1c4054 at 36%, words white | black at 42%, words white |
+| Day's pill | black at 7%, its words #3c3c43 at 75% | white at 7%, #ebebf5 at 75% |
 | Voice note | play: an accent disc with a white glyph; bars the text at 30% (own) / #b4bcc6, played the accent | bars white at 30% / #5d6470, played white (own) / the accent |
 | Reaction chip | white on a 2 dp ring of the ground | #2a2b2f |
 | Unread badge | the accent fill (#0f6cbd), muted chats' #aeaeb2 (iOS) / #8b9198 (Android) | #2e99d3, muted #636366 / #5b6168 |
@@ -522,40 +508,13 @@ bar (Chats, Calls, Settings) and search as the system's floating bar;
 Android: the search field at the top with the account's photo in it, the
 navigation bar (Chats, Calls, Settings) and a New chat FAB.
 
-Chat: iPhone, a solid bar: back, the name with the status under it
-(who is typing in the accent, else grey) in the middle, video, call and
-the chat's photo on the right; Android, a solid header (the accent in
-light): back, photo, name and status, find, video, call. One solid bar
-at the foot: attach (paperclip), the rounded field with the sticker
-button and the camera inside its end, and the microphone, which becomes
-Send while there is text. Over it, when there is one, the message being
-edited or answered, or the preview of the draft's link, each with its
-close. The field rides on the keyboard. Selected words offer Format in
-the system's edit menu (Bold, Italic, Strikethrough, Monospace, Link,
-Quote; no Underline or Spoiler: a message's Markdown has neither).
-
-Recording: held, the microphone grows to a large accent disc with a
-lock above it (slide up to lock), the bar shows the red dot, the time
-to the hundredth and "Slide left to cancel". Locked: a panel with the
-dot, the time and the live waveform over Discard (red), pause (a red
-ring) and Send (an accent disc).
-
-Picker: a sheet with Stickers, GIFs (only while the admins have GIPHY
-on) and xkcd as a segmented control, a search field, then: the packs'
-row (Recent's clock, each pack's first sticker), "Recently used" and
-each pack as a grid; GIPHY's GIFs or stickers as a grid with "Powered
-by GIPHY"; xkcd's comics as a list.
-
-Stickers stand large with no bubble, the time on a dark pill at their
-foot; a GIF is a rounded picture in its own proportions with a "GIF"
-pill at its top and the time at its foot; both move while on the
-screen. A voice note's bubble has the play disc, the waveform, the
-length and, where the device recognises speech itself, Transcribe (a
-small "words" button); its words, once recognised, stand under a
-hairline in the same bubble. A forwarded message has "Forwarded from
-<name>" under the sender's name. A link's preview is a card inside the
-bubble under the words: a bar in the accent, the site's name, the title,
-the description and the page's picture.
+Chat: iPhone, the person's photo and a glass pill with the name and
+"online" (the accent) at the top centre, back on the left, video and call
+in one glass capsule on the right; Android, the platform's bar (back,
+photo, name and status, video, call). One bottom bar floating over the
+column, which scrolls beneath it: attach (+) at the leading end, the
+rounded field with the camera inside its end, and the microphone, which
+becomes Send while there is text. The field rides on the keyboard.
 
 Standard rooms (Hearth can read them; docs/plans/talk-core.md, section
 10): a small open lock (Fluent lock_open, muted, 14 to 16) after the name
@@ -570,15 +529,27 @@ bot's refusal is in italics; a poll is a bubble with the question
 (semibold), then a row per answer: a ring (filled with the accent when it
 is one's vote), the answer, its count.
 
-Call: the other person's video full screen; with audio only, a deep
-blue ground (#1c78b3 to #0d3d66) with their photo in the middle and,
-while a call started here rings, rings going out from it; the name and
-"Calling" (then the duration) top left; switch camera top right on
-iPhone; the self-view a 112 x 164 dp rounded tile at the top right; the
-controls at the foot: mute (white when on), speaker, video, end (red).
-While it rings the caller hears the ringback (Apple: Talk's own tone,
-tools/talk/ringback.py, in CallKit's audio session; Android: the
-system's supervisory ringtone on the voice call's stream).
+Call: the other person's video full screen (their photo, blurred and
+dimmed, with audio only); the name and duration top left; switch camera
+top right on iPhone; the self-view a 112 x 164 dp rounded tile at the
+top right; one dark glass bar at the foot: mute (white when on), speaker,
+video, end (red).
+
+Talk 13's additions, drawn in this look (no restyle; Maintainer,
+2026-12-12, "Don't rebuild, just add those features"): the sticker
+button in the field opens the picker as a sheet (Stickers, GIFs while
+GIPHY is on, xkcd; a search field; the packs' row, recent and each pack
+as a grid); selected words offer Format in the system's selection menu;
+held, the microphone shows a lock (slide up to lock, left to discard) and
+a locked recording takes the bar's place (Discard, the time with pause,
+Send); a voice note has Transcribe beside its length where the device
+recognises speech, its words under a hairline in the bubble, and an
+accent dot while not yet played; the preview of a draft's link sits over
+the bar as a reply's quote does, and a sent one is a card under the
+words drawn as a quote (a bar, the site, the title, the description,
+the picture); a forwarded message has "Forwarded from <name>" at its
+top; a call started here says Calling and plays the ringback until
+someone joins.
 
 Attach: the platform's sheet with Camera, Photo library and Files as
 large soft round buttons with labels. Nothing else. On Android there is

@@ -32,8 +32,8 @@ class ComposerAdditionsTest {
     @get:Rule val compose = createEmptyComposeRule()
 
     private fun openAda() {
-        compose.until("row:Ada Okafor")
-        compose.onNodeWithTag("row:Ada Okafor").performClick()
+        compose.until("pinned:Ada Okafor")
+        compose.onNodeWithTag("pinned:Ada Okafor").performClick()
         compose.until("field")
     }
 
@@ -98,6 +98,24 @@ class ComposerAdditionsTest {
             // (The words are part of the bubble's merged node: found by them.)
             compose.waitUntilAtLeastOneExists(hasText("Running ten minutes late", substring = true), 20_000)
             Shots.shot("voice-transcript")
+        } }
+    }
+
+    /** Grace's two voice notes back to back: the first played, the second
+     *  follows by itself; each loses its unplayed dot as it starts. */
+    @Test
+    fun voiceRun() {
+        Shots.samples().use { Shots.guard("voiceRun") {
+            compose.until("row:Grace Bello")
+            compose.onNodeWithTag("row:Grace Bello").performClick()
+            // (The dots are inside the bubbles' merged nodes.)
+            val dot = { key: String -> compose.onAllNodes(hasTestTag("unplayed:$key"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+            compose.waitUntil(20_000) { dot("grace-2") }
+            Shots.shot("voice-run-unplayed")
+            compose.onNodeWithTag("play:grace-1", useUnmergedTree = true).performClick()
+            compose.waitUntil(10_000) { !dot("grace-1") }
+            compose.waitUntil(15_000) { !dot("grace-2") }
+            Shots.shot("voice-run-played")
         } }
     }
 

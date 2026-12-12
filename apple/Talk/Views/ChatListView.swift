@@ -1,9 +1,6 @@
-// The chat list (the Telegram-style look, approved 2026-12-12): the
-// pinned chats first on a faintly shaded ground with a pin, then the
-// others; each row the round photo (a green dot while the person is
-// online), the name with a muted mark, the time with one's own ticks, two
-// lines of the last message ("typing…" in the accent) and the unread
-// badge (grey when muted); hairlines between rows from the name on. Swipes: pin (towards the end), mute and read (towards the
+// The chat list (direction B): the large title "Chats", the pinned chats
+// as a row of large round photos, then the other chats as roomy rows with
+// no dividers. Swipes: pin (towards the end), mute and read (towards the
 // start); touch and hold: Pin, Mute, Read, Leave. The search is the tab
 // bar's own search tab (SearchView).
 
@@ -21,13 +18,18 @@ struct ChatListView: View {
 
     var body: some View {
         List(selection: $selection) {
-            ForEach(list.pinned + list.rows) { row in
+            if !list.pinned.isEmpty {
+                PinnedRow(rows: list.pinned, list: list, leaving: $leaving) { selection = $0 }
+                    .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 12, trailing: 16))
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Color.clear)
+            }
+            ForEach(list.rows) { row in
                 ChatRowView(row: row)
                     .tag(row.id)
-                    .listRowInsets(EdgeInsets(top: 0, leading: 12, bottom: 0, trailing: 16))
-                    .listRowSeparatorTint(TalkTheme.hair)
-                    .alignmentGuide(.listRowSeparatorLeading) { d in d[.leading] + ChatRowView.textStart }
-                    .listRowBackground(selection == row.id ? Color(colours.fill) : (row.chat.pinned ? TalkTheme.pinnedRow : Color.clear))
+                    .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 20))
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(selection == row.id ? Color(colours.fill) : Color.clear)
                     .swipeActions(edge: .leading) {
                         Button { Task { await list.togglePinned(row.chat) } } label: {
                             Label(row.chat.pinned ? "Unpin" : "Pin", image: row.chat.pinned ? "ic_pin_off" : "ic_pin")
@@ -81,29 +83,76 @@ struct ChatListView: View {
     }
 }
 
-/// One chat's row (the Telegram-style look): the round photo with a green
-/// dot while the person is online, the name with a muted mark, the time
-/// with one's own ticks before it, two lines of the last message, and the
-/// unread badge (grey when muted) or a pinned chat's pin. At the
-/// accessibility text sizes it stacks: the photo, the name in full, the
-/// time with the badge, then the last message on up to two lines.
+/// The pinned chats: large round photos with the name under, the unread
+/// count on the photo's shoulder. The photos grow with the text size up to
+/// 1.4 times; when three no longer fit (the accessibility sizes) the row
+/// scrolls sideways.
+struct PinnedRow: View {
+    let rows: [ChatRow]
+    let list: ChatListModel
+    @Binding var leaving: Chat?
+    let open: (Int64) -> Void
+    @ScaledMetric(relativeTo: .body) private var scaled: CGFloat = 84
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    private var size: CGFloat { min(scaled, 84 * 1.4) }
+
+    var body: some View {
+        if typeSize.isAccessibilitySize {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(alignment: .top, spacing: 16) { pins(width: size + 16) }
+            }
+        } else {
+            HStack(alignment: .top, spacing: 0) { pins(width: nil) }
+        }
+    }
+
+    /// The pins: spread evenly, or `width` each in the scrolling row.
+    private func pins(width: CGFloat?) -> some View {
+        ForEach(rows) { row in
+            Button { open(row.id) } label: {
+                VStack(spacing: 8) {
+                    ChatAvatar(chat: row.chat, size: size)
+                        .overlay(alignment: .topTrailing) {
+                            if row.chat.unread > 0 {
+                                UnreadBadge(count: row.chat.unread, muted: row.chat.muted, ring: TalkTheme.page)
+                                    .offset(x: 2, y: -2)
+                            }
+                        }
+                    Text(row.shortName)
+                        .font(.footnote.weight(.medium))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                }
+                .frame(width: width)
+                .frame(maxWidth: width == nil ? .infinity : nil)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("pinned.\(row.shortName)")
+            .contextMenu { ChatMenu(chat: row.chat, list: list, leaving: $leaving) }
+        }
+    }
+}
+
+/// One chat's row: the round photo, the name and time, the last message
+/// and the unread badge or the muted mark. At the accessibility text sizes
+/// it stacks: the photo, the name in full, the time with the badge, then
+/// the last message on up to two lines.
 struct ChatRowView: View {
     let row: ChatRow
-    @ScaledMetric(relativeTo: .body) private var scaled: CGFloat = 60
+    @ScaledMetric(relativeTo: .body) private var scaled: CGFloat = 58
     @Environment(\.colours) private var colours
     @Environment(\.dynamicTypeSize) private var typeSize
 
-    /// Where the words start: the photo and its gap (the hairline's start).
-    static let textStart: CGFloat = 60 + 12
-
     /// The photo grows with the text up to 1.5 times.
-    private var photo: CGFloat { min(scaled, 60 * 1.5) }
+    private var photo: CGFloat { min(scaled, 58 * 1.5) }
 
     var body: some View {
         Group {
             if typeSize.isAccessibilitySize {
                 VStack(alignment: .leading, spacing: 6) {
-                    avatar
+                    ChatAvatar(chat: row.chat, size: photo)
                     name
                     HStack(spacing: 8) {
                         time
@@ -113,17 +162,17 @@ struct ChatRowView: View {
                     RowLineView(line: row.line, lines: 2, reserves: false)
                 }
             } else {
-                HStack(spacing: 12) {
-                    avatar
-                    VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 14) {
+                    ChatAvatar(chat: row.chat, size: photo)
+                    VStack(alignment: .leading, spacing: 4) {
                         HStack(alignment: .firstTextBaseline, spacing: 8) {
                             name.lineLimit(1)
                             Spacer(minLength: 4)
                             time
                         }
-                        // Two lines of the last message, always two lines'
-                        // room, so every row is one height.
-                        HStack(alignment: .center, spacing: 8) {
+                        // Two muted lines of the last message, always two
+                        // lines' room, so every row is one height.
+                        HStack(alignment: .top, spacing: 8) {
                             RowLineView(line: row.line, lines: 2, reserves: true)
                             Spacer(minLength: 0)
                             marks
@@ -132,27 +181,13 @@ struct ChatRowView: View {
                 }
             }
         }
-        .padding(.vertical, 8)
+        .padding(.vertical, 13)
         .contentShape(Rectangle())
-        .accessibilityValue(row.chat.pinned ? "Pinned" : "")
     }
 
-    /// The photo, and the online dot on its shoulder.
-    private var avatar: some View {
-        ChatAvatar(chat: row.chat, size: photo)
-            .overlay(alignment: .bottomTrailing) {
-                if row.chat.kind == .direct && row.chat.online {
-                    Circle().fill(TalkTheme.online)
-                        .frame(width: photo * 0.22, height: photo * 0.22)
-                        .overlay(Circle().stroke(TalkTheme.page, lineWidth: 2))
-                        .accessibilityLabel("Online")
-                }
-            }
-    }
-
-    /// The name, the kind's mark after it (a Standard room's always; an
-    /// Encrypted one's when the person also has a Standard chat with one),
-    /// and the muted mark.
+    /// The name, and the kind's mark after it: a Standard room's always;
+    /// an Encrypted one's when the person also has a Standard chat with
+    /// one (two rows of one name, told apart as on the web).
     private var name: some View {
         HStack(spacing: 5) {
             Text(row.chat.name).font(.body.weight(.semibold))
@@ -161,32 +196,24 @@ struct ChatRowView: View {
             } else if row.chat.twin {
                 EncryptedMark()
             }
-            if row.chat.muted {
-                HearthIcon(name: "ic_mute", size: 15).foregroundStyle(.tertiary).accessibilityLabel("Muted")
-            }
         }
     }
 
-    /// The time, one's own ticks before it; never wraps.
+    /// The time never wraps.
     private var time: some View {
-        HStack(spacing: 3) {
-            if case .message(_, _, _, let status?) = row.line {
-                Ticks(status: status, colour: Color(colours.accent), read: Color(colours.accent), height: 11)
-            }
-            Text(row.time)
-                .font(.subheadline.monospacedDigit())
-                .foregroundStyle(.secondary)
-        }
-        .lineLimit(1)
-        .fixedSize()
+        Text(row.time)
+            .font(.subheadline.monospacedDigit())
+            .foregroundStyle(row.chat.unread > 0 && !row.chat.muted ? Color(colours.accent) : .secondary)
+            .lineLimit(1)
+            .fixedSize()
     }
 
-    /// The unread badge, else a pinned chat's pin.
+    /// The unread badge, or the muted mark.
     @ViewBuilder private var marks: some View {
         if row.chat.unread > 0 {
             UnreadBadge(count: row.chat.unread, muted: row.chat.muted)
-        } else if row.chat.pinned {
-            HearthIcon(name: "ic_pin", size: 18).foregroundStyle(.tertiary).accessibilityLabel("Pinned")
+        } else if row.chat.muted {
+            HearthIcon(name: "ic_mute", size: 18).foregroundStyle(.tertiary)
         }
     }
 }
@@ -211,8 +238,11 @@ struct RowLineView: View {
                 .font(.callout)
                 .foregroundStyle(Color(colours.accent))
                 .lineLimit(lines, reservesSpace: reserves)
-        case .message(let sender, let kind, let text, _):
+        case .message(let sender, let kind, let text, let status):
             HStack(alignment: .top, spacing: 4) {
+                if let status {
+                    Ticks(status: status, colour: .secondary, read: Color(colours.accent), height: icon * 12 / 18)
+                }
                 if let icon = Self.icon(kind) {
                     HearthIcon(name: icon, size: self.icon).foregroundStyle(.secondary)
                 }

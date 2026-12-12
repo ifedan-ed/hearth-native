@@ -34,7 +34,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -53,6 +52,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -84,9 +84,9 @@ import com.danvics.hearth.talk.ui.talkColours
 import kotlinx.coroutines.delay
 
 /**
- * The chat's bottom bar (the Telegram-style look, docs/design.md): a solid
- * bar with attach, the field (the sticker button at its end) and the
- * microphone that becomes Send while there is text. Selected words offer
+ * The chat's one floating bar: attach, the field (the sticker button and
+ * the camera at its end) and the microphone that becomes Send while there
+ * is text. Selected words offer
  * Format in the selection's menu (Bold, Italic, Strikethrough, Monospace,
  * Link, Quote, as Telegram's Android), and formatted text pasted from
  * another app comes in as Markdown. Over the bar, the preview of the
@@ -114,8 +114,7 @@ fun ComposerBar(
     var recording by remember { mutableStateOf(false) }
     var locked by remember { mutableStateOf(false) }
     var slide by remember { mutableStateOf(VoiceSlide.Holding) }
-    Column(Modifier.fillMaxWidth().background(c.bar)) {
-        HorizontalDivider(color = c.divider, thickness = 0.5.dp)
+    Column(Modifier.fillMaxWidth()) {
         preview?.let { PreviewStrip(it, onDismissPreview) }
         if (locked && recording) {
             LockedPanel(recorder, onDiscard = {
@@ -125,21 +124,23 @@ fun ComposerBar(
             })
         } else {
             Row(
-                Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 4.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.Bottom,
+                Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp).fillMaxWidth().heightIn(min = 60.dp)
+                    .shadow(4.dp, RoundedCornerShape(30.dp), ambientColor = Color.Black.copy(alpha = 0.08f), spotColor = Color.Black.copy(alpha = 0.08f))
+                    .background(c.high, RoundedCornerShape(30.dp)).padding(start = 6.dp, end = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (recording) {
                     RecordingLine(recorder, slide, Modifier.weight(1f))
                 } else {
-                    IconButton(onClick = onAttach, modifier = Modifier.size(48.dp).testTag("attach")) {
-                        Icon(painterResource(R.drawable.ic_attach), stringResource(R.string.attach), Modifier.size(26.dp), tint = c.muted)
+                    IconButton(onClick = onAttach, modifier = Modifier.size(44.dp, 48.dp).testTag("attach")) {
+                        Icon(painterResource(R.drawable.ic_add), stringResource(R.string.attach), Modifier.size(26.dp), tint = c.muted)
                     }
                     Field(draft, onDraft, onFormat, Modifier.weight(1f))
-                    IconButton(onClick = { onPick(PickerTab.Stickers, "") }, modifier = Modifier.size(48.dp).testTag("stickers")) {
+                    IconButton(onClick = { onPick(PickerTab.Stickers, "") }, modifier = Modifier.size(44.dp, 48.dp).testTag("stickers")) {
                         Icon(painterResource(R.drawable.ic_sticker), stringResource(R.string.stickers_and_gifs), tint = c.muted)
                     }
                     if (draft.isEmpty()) {
-                        IconButton(onClick = onCamera, modifier = Modifier.size(48.dp).testTag("camera")) {
+                        IconButton(onClick = onCamera, modifier = Modifier.size(44.dp, 48.dp).testTag("camera")) {
                             Icon(painterResource(R.drawable.ic_camera), stringResource(R.string.camera), tint = c.muted)
                         }
                     }
@@ -154,7 +155,7 @@ fun ComposerBar(
                 }
                 if (sending) {
                     Box(
-                        Modifier.padding(4.dp).size(44.dp).clip(CircleShape).background(c.accentFill)
+                        Modifier.padding(start = 4.dp).size(44.dp).clip(CircleShape).background(c.accentFill)
                             .combinedClickable(onClick = send, onLongClick = onSendLater,
                                 onLongClickLabel = onSendLater?.let { stringResource(R.string.send_later) })
                             .testTag("send"),
@@ -323,7 +324,7 @@ private fun Mic(
         if (recording) {
             // The lock above the held microphone: slide up to lock.
             Column(
-                Modifier.offset(y = (-96).dp).width(40.dp).clip(RoundedCornerShape(20.dp)).background(c.bar)
+                Modifier.offset(y = (-96).dp).width(40.dp).clip(RoundedCornerShape(20.dp)).background(c.high)
                     .padding(vertical = 10.dp).testTag("lock-hint"),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -333,8 +334,8 @@ private fun Mic(
             }
         }
         Box(
-            Modifier.padding(4.dp).size(if (recording) 72.dp else 44.dp).clip(CircleShape)
-                .background(if (recording) c.accentFill else Color.Transparent)
+            Modifier.padding(start = 4.dp).size(44.dp).clip(CircleShape)
+                .background(if (recording) MaterialTheme.colorScheme.error else c.accentFill)
                 .semantics { contentDescription = label }
                 .testTag("mic")
                 .pointerInput(Unit) {
@@ -366,8 +367,7 @@ private fun Mic(
                 },
             contentAlignment = Alignment.Center,
         ) {
-            Icon(painterResource(R.drawable.ic_mic_on), null, Modifier.size(if (recording) 30.dp else 24.dp),
-                tint = if (recording) c.onAccentFill else c.muted)
+            Icon(painterResource(R.drawable.ic_mic_on), null, Modifier.size(22.dp), tint = c.onAccentFill)
         }
     }
 }
@@ -381,10 +381,10 @@ private fun RecordingLine(recorder: VoiceRecorder, slide: VoiceSlide, modifier: 
         Spacer(Modifier.width(10.dp))
         Clock(recorder, Modifier.testTag("recording"))
         Spacer(Modifier.weight(1f))
-        Icon(painterResource(R.drawable.ic_chevron_back), null, Modifier.size(16.dp), tint = if (slide == VoiceSlide.Discarding) c.danger else c.muted)
+        Icon(painterResource(R.drawable.ic_chevron_back), null, Modifier.size(16.dp), tint = if (slide == VoiceSlide.Discarding) MaterialTheme.colorScheme.error else c.muted)
         Text(
             stringResource(R.string.slide_to_cancel), fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            color = if (slide == VoiceSlide.Discarding) c.danger else c.muted,
+            color = if (slide == VoiceSlide.Discarding) MaterialTheme.colorScheme.error else c.muted,
         )
         Spacer(Modifier.weight(1f))
     }
@@ -419,9 +419,13 @@ private fun LockedPanel(recorder: VoiceRecorder, onDiscard: () -> Unit, onSend: 
     val c = talkColours
     val paused by recorder.paused.collectAsState()
     val levels by recorder.recent.collectAsState()
-    Column(Modifier.fillMaxWidth().padding(12.dp).testTag("locked")) {
+    Column(
+        Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp).fillMaxWidth()
+            .shadow(4.dp, RoundedCornerShape(30.dp), ambientColor = Color.Black.copy(alpha = 0.08f), spotColor = Color.Black.copy(alpha = 0.08f))
+            .background(c.high, RoundedCornerShape(30.dp)).padding(12.dp).testTag("locked"),
+    ) {
         Row(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(c.high).padding(horizontal = 14.dp, vertical = 10.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             RecordingDot(still = paused)
@@ -435,16 +439,16 @@ private fun LockedPanel(recorder: VoiceRecorder, onDiscard: () -> Unit, onSend: 
         Spacer(Modifier.height(10.dp))
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
             Row(Modifier.clip(RoundedCornerShape(20.dp)).clickable(onClick = onDiscard).padding(10.dp).testTag("discard"), verticalAlignment = Alignment.CenterVertically) {
-                Icon(painterResource(R.drawable.ic_delete), null, Modifier.size(22.dp), tint = c.danger)
+                Icon(painterResource(R.drawable.ic_delete), null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.error)
                 Spacer(Modifier.width(6.dp))
-                Text(stringResource(R.string.discard), color = c.danger, fontSize = 16.sp)
+                Text(stringResource(R.string.discard), color = MaterialTheme.colorScheme.error, fontSize = 16.sp)
             }
             Box(
-                Modifier.size(48.dp).clip(CircleShape).border(2.dp, c.danger, CircleShape).clickable { recorder.togglePause() }.testTag("pause"),
+                Modifier.size(48.dp).clip(CircleShape).border(2.dp, MaterialTheme.colorScheme.error, CircleShape).clickable { recorder.togglePause() }.testTag("pause"),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(painterResource(if (paused) R.drawable.ic_mic_on else R.drawable.ic_pause),
-                    stringResource(if (paused) R.string.record else R.string.pause), Modifier.size(22.dp), tint = c.danger)
+                    stringResource(if (paused) R.string.record else R.string.pause), Modifier.size(22.dp), tint = MaterialTheme.colorScheme.error)
             }
             Box(
                 Modifier.size(48.dp).clip(CircleShape).background(c.accentFill).clickable(onClick = onSend).testTag("send-voice"),
@@ -460,10 +464,14 @@ private fun LockedPanel(recorder: VoiceRecorder, onDiscard: () -> Unit, onSend: 
 @Composable
 private fun PreviewStrip(p: LinkPreviewDraft, onDismiss: () -> Unit) {
     val c = talkColours
-    Row(Modifier.fillMaxWidth().padding(start = 14.dp, top = 6.dp).testTag("preview-strip"), verticalAlignment = Alignment.CenterVertically) {
+    // As the reply's quote over the bar (ReplyBar).
+    Row(
+        Modifier.padding(horizontal = 12.dp).padding(bottom = 6.dp).fillMaxWidth().shadow(2.dp, RoundedCornerShape(20.dp))
+            .background(c.high, RoundedCornerShape(20.dp)).padding(start = 12.dp, top = 8.dp, bottom = 8.dp).testTag("preview-strip"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Icon(painterResource(R.drawable.ic_link), null, Modifier.size(20.dp), tint = c.accent)
-        Box(Modifier.padding(horizontal = 10.dp).width(2.dp).height(34.dp).background(c.accent))
-        Column(Modifier.weight(1f)) {
+        Column(Modifier.weight(1f).padding(start = 10.dp)) {
             Text(p.site.ifEmpty { p.title }, color = c.accent, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(p.title, color = c.muted, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }

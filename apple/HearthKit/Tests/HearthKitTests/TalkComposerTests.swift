@@ -266,3 +266,30 @@ struct LinkPreviewTests {
         #expect(chat.linkPreview == nil)
     }
 }
+
+@MainActor
+struct VoiceRunTests {
+    @Test func backToBackNotesPlayOnUntilAnotherKind() throws {
+        let talk = samples()
+        let grace = ChatModel(talk: talk, roomId: 9, time: talkTime, now: { talkNow })
+        let notes = grace.items.compactMap { if case .message(let m) = $0 { m.message } else { nil } }
+        #expect(notes.map(\.key) == ["c9a", "c9"])
+        #expect(grace.nextVoice(after: notes[0])?.key == "c9", "the next voice note plays on")
+        #expect(grace.nextVoice(after: notes[1]) == nil, "the end of the chat")
+        let ada = ChatModel(talk: talk, roomId: 5, time: talkTime, now: { talkNow })
+        let a5 = try #require(ada.items.lazy.compactMap { if case .message(let m) = $0, m.message.key == "a5" { m.message } else { nil } }.first)
+        #expect(ada.nextVoice(after: a5) == nil, "a sticker follows: the run stops")
+    }
+
+    @Test func aNoteIsMarkedPlayedAsItStarts() {
+        let talk = samples()
+        let grace = ChatModel(talk: talk, roomId: 9, time: talkTime, now: { talkNow })
+        let first = grace.items.compactMap { if case .message(let m) = $0 { m.message } else { nil } }[0]
+        #expect(!grace.played(first))
+        grace.voiceStarted(first)
+        #expect(grace.played(first) && grace.playingVoice == "c9a")
+        grace.voiceStopped()
+        #expect(grace.playingVoice == nil)
+        #expect(ChatModel(talk: talk, roomId: 9, time: talkTime, now: { talkNow }).played(first), "kept")
+    }
+}

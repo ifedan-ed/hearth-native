@@ -101,6 +101,11 @@ public protocol TalkService: AnyObject, Sendable {
     /// A message's preview picture (from the chat's sealed copy).
     func previewPicture(roomId: Int64, key: String) async throws -> URL
 
+    // MARK: Voice notes played (on this device) and their queue
+
+    func voicePlayed(roomId: Int64, key: String) -> Bool
+    func markVoicePlayed(roomId: Int64, key: String)
+
     // MARK: Voice notes' words (recognised on this device, never sent)
 
     func transcript(roomId: Int64, key: String) -> String?

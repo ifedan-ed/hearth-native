@@ -1,6 +1,8 @@
 package com.danvics.hearth.talk.chat
 
 import androidx.lifecycle.ViewModel
+import com.danvics.hearth.core.TalkQueueItem
+import com.danvics.hearth.core.talkNextVoice
 import androidx.lifecycle.viewModelScope
 import com.danvics.hearth.talk.model.Body
 import com.danvics.hearth.talk.model.Day
@@ -107,6 +109,10 @@ data class ChatUi(
      *  being recognised now. */
     val words: Map<String, String> = emptyMap(),
     val transcribing: Set<String> = emptySet(),
+    /** The voice note playing (the column keeps it in view), and those
+     *  this device has played (others' unplayed ones show a dot). */
+    val playingVoice: String? = null,
+    val played: Set<String> = emptySet(),
 )
 
 /** Send later's outcome, for the screen to say. */
@@ -209,6 +215,28 @@ class ChatModel(
     /** Waits for the preview being made (tests). */
     suspend fun previewSettled() {
         previewing?.join()
+    }
+
+    // --- Voice notes one after another (as WhatsApp plays them) -------------
+
+    /** A voice note started playing: marked played, kept in view. */
+    fun voiceStarted(m: Message) {
+        if (!m.own) talk.markVoicePlayed(roomId, m.key)
+        state.update { it.copy(playingVoice = m.key, played = it.played + m.key) }
+    }
+
+    /** Playing stopped (paused, or the run ended). */
+    fun voiceStopped() = state.update { it.copy(playingVoice = null) }
+
+    /** Whether a voice note has been played here (one's own count as played). */
+    fun voicePlayed(m: Message): Boolean = m.own || m.key in state.value.played || talk.voicePlayed(roomId, m.key)
+
+    /** The voice note to play after [m] (the core's rule: the next message,
+     *  if a voice note; never past one of another kind). */
+    fun nextVoice(m: Message): Message? {
+        val shown = state.value.items.filterIsInstance<ChatItem.Bubble>().map { it.message }
+        val key = talkNextVoice(shown.map { TalkQueueItem(it.key, it.body is Body.Voice) }, m.key) ?: return null
+        return shown.firstOrNull { it.key == key }
     }
 
     // --- Voice notes' words (on this device only) ----------------------------

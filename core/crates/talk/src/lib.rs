@@ -22,6 +22,8 @@
 //!   GIPHY's GIFs) and the device's own transcripts of voice notes;
 //! - [`events`]: Hearth's live stream into the store, the app told per
 //!   room;
+//! - [`listening`]: voice notes played one after another, and which this
+//!   device has played;
 //! - [`links`]: the links in a message's text (what is drawn, what opens),
 //!   by one set of rules for both apps;
 //! - [`markdown`]: a message's Markdown as the blocks both apps draw;
@@ -56,6 +58,7 @@ pub mod details;
 pub mod events;
 pub mod keys;
 pub mod links;
+pub mod listening;
 pub mod markdown;
 pub mod media;
 pub mod meeting;

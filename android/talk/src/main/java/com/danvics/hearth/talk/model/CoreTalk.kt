@@ -186,6 +186,11 @@ class CoreTalk private constructor(private val talk: TalkInterface, private val 
     override fun sendText(roomId: Long, text: String, replyTo: String?, preview: LinkPreviewDraft) =
         talk.sendTextWithPreview(roomId, text, replyTo, TalkLinkPreview(preview.url, preview.title, preview.text, preview.site, preview.picture)).app()
     override suspend fun previewPicture(roomId: Long, key: String) = talk.previewPicture(roomId, key)
+    override fun voicePlayed(roomId: Long, key: String) = talk.voicePlayed(roomId, key)
+    // A mark that could not be written shows the note as not played.
+    override fun markVoicePlayed(roomId: Long, key: String) {
+        runCatching { talk.markVoicePlayed(roomId, key) }
+    }
     override fun transcript(roomId: Long, key: String) = talk.transcript(roomId, key)
     // The cache is the words' only home: a failed write leaves them to be recognised again.
     override fun keepTranscript(roomId: Long, key: String, text: String) {
